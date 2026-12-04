@@ -2,7 +2,7 @@
 //! the real `gnoblinctl` library entry.
 //!
 //! This is the acceptance story of the compositor: `gnoblin --role compositor`
-//! owns a Wayland socket and the IPC socket; a shell's applications map windows;
+//! owns a Wayland socket and the IPC socket; a plugin's applications map windows;
 //! `gnoblinctl` lists them, watches a focus change, and focuses a window through the
 //! `window.focus` method; a client that exits takes its window with it.
 //!
@@ -48,7 +48,7 @@ impl Watcher {
 
 // A window takes the keyboard when it maps and on a click under the stock window manager; a core with no provider has no focus policy.
 #[test]
-fn a_shell_lists_watches_and_focuses_through_gnoblinctl() {
+fn a_plugin_lists_watches_and_focuses_through_gnoblinctl() {
     let session = Session::start();
 
     // A real client maps a window: the Wayland half of the path.

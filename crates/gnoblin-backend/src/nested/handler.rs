@@ -384,7 +384,7 @@ impl Handler {
         toplevel.set_app_id(self.app_id.clone());
         toplevel.set_title(title.to_owned());
         // Every toplevel asks the parent to draw its frame. What it answers decides whether the session draws one: a
-        // server-side answer is the parent's (or the shell the parent runs) to draw, and anything else is read when the
+        // server-side answer is the parent's (or the plugin the parent runs) to draw, and anything else is read when the
         // configure arrives.
         let decoration = self.decoration_manager.as_ref().map(|manager| {
             let decoration = manager.get_toplevel_decoration(&toplevel, qh, OutputKey(index));

@@ -99,7 +99,7 @@ fn frame_arg(cx: &Cx<'_>, value: &Val) -> Res<FrameId> {
     cx.with_state(value.object()?, |handle: &mut FrameHandle| handle.id)
 }
 
-/// A closure a shell gave, or none: a value that is none takes the closure away.
+/// A closure a plugin gave, or none: a value that is none takes the closure away.
 fn closure_of(value: impl Borrow<Val>) -> Res<Option<Closure>> {
     let value = value.borrow();
     if value.is_none() {

@@ -1,8 +1,8 @@
-//! Touchpad gestures: the gestures a shell has claimed, the configured `touchpad-gestures`
+//! Touchpad gestures: the gestures a plugin has claimed, the configured `touchpad-gestures`
 //! bindings, and the routing of libinput's gesture samples through them.
 //!
 //! A sample is turned into the router's gesture events by [`gnoblin_input::touchpad`]. A gesture
-//! a shell claimed goes to that shell from its begin to its end, and to nothing else; every other
+//! a plugin claimed goes to that plugin from its begin to its end, and to nothing else; every other
 //! gesture goes to the bindings, and a fired binding starts its command. Nothing here reads a
 //! device: the caller passes the tick, the lock state and the
 //! sample. Whether a configured binding can ever receive a sample on real hardware is not proven
@@ -50,7 +50,7 @@ pub(crate) enum TouchpadRoute {
     Dropped,
 }
 
-/// The gestures a shell claimed, the validated touchpad bindings and the one gesture in flight.
+/// The gestures a plugin claimed, the validated touchpad bindings and the one gesture in flight.
 #[derive(Debug, Default)]
 pub(crate) struct TouchpadGestures {
     /// `None` until the document declares bindings: a touchpad with none routes nothing.
@@ -81,7 +81,7 @@ impl TouchpadGestures {
         })
     }
 
-    /// The gestures a shell has claimed, which take precedence over every binding.
+    /// The gestures a plugin has claimed, which take precedence over every binding.
     pub(crate) fn claims_mut(&mut self) -> &mut GestureClaims {
         &mut self.claims
     }
@@ -188,7 +188,7 @@ impl TouchpadGestures {
     }
 }
 
-/// Runs a fired binding: its command starts without a shell.
+/// Runs a fired binding: its command starts without a plugin.
 pub(crate) fn run(fire: &Fire) {
     crate::keyboard::spawn_shortcut_command(&fire.name, &fire.command);
 }

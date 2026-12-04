@@ -122,7 +122,7 @@ fn vec3(point: Point3) -> Val {
 }
 
 impl XrDragEvent<'_> {
-    /// The `xr_drag_event` record, each object in it handed to the shell.
+    /// The `xr_drag_event` record, each object in it handed to the plugin.
     fn record(&self, world: &XrWorld, cx: &Cx<'_>) -> Res<Val> {
         let ray = self.controller.ray(&world.g);
         Ok(Val::Record {
@@ -159,13 +159,13 @@ fn member(cx: &Cx<'_>, name: &str) -> Option<MemberId> {
 fn handler_hook(world: &XrWorld, cx: &Cx<'_>, hook: Hook, event: &XrDragEvent<'_>) -> Option<Res<Val>> {
     let handler = event.binding.handler.borrow().clone()?;
     let member = member(cx, hook.member())?;
-    if !handler.shell.has(member) {
+    if !handler.plugin.has(member) {
         return None;
     }
     Some(
         event
             .record(world, cx)
-            .and_then(|record| handler.shell.call(member, &[record])),
+            .and_then(|record| handler.plugin.call(member, &[record])),
     )
 }
 
@@ -178,9 +178,9 @@ fn report(world: &XrWorld, binding: &BindingData, hook: &str, message: &str) {
 fn claims(world: &XrWorld, cx: &Cx<'_>, binding: &BindingData, controller: &ControllerData) -> Res<Vec<usize>> {
     let handler = binding.handler.borrow().clone();
     if let (Some(handler), Some(member)) = (handler, member(cx, "claims"))
-        && handler.shell.has(member)
+        && handler.plugin.has(member)
     {
-        let answer = handler.shell.call(member, &[])?;
+        let answer = handler.plugin.call(member, &[])?;
         let names: Vec<String> = answer
             .list()?
             .iter()

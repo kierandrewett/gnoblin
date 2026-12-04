@@ -1,4 +1,4 @@
-# The `session` object: the small slice a shell needs to know the compositor is
+# The `session` object: the small slice a plugin needs to know the compositor is
 # up, which version it speaks, and who provides each optional capability.
 #
 # Every member records `since`, the full Gnoblin version that added it. A client
@@ -20,7 +20,7 @@ function = true
 
 # The namespace function `gnoblin.session.poweroff()`. It takes no arguments and returns an
 # operation that finishes `done` once the init system accepts the request, or `failed` with the
-# error that says why it refused. The shell asks the user; the verb does not prompt.
+# error that says why it refused. The plugin asks the user; the verb does not prompt.
 [[object.method]]
 name = "poweroff"
 since = "0.2.0"
@@ -93,11 +93,11 @@ since = "0.2.0"
 
 # The provider of one slot, one property per slot ("Providers and slots").
 #
-# The value is `none`, `services` or `shell`. `none` means the slot has no
+# The value is `none`, `services` or `plugin`. `none` means the slot has no
 # provider at all, so a request for it fails closed with an error that names the
 # slot: the alternative is a prompt that never appears and a caller that waits
 # for its deadline. `services` is the services role's default provider and
-# `shell` means a shell claimed the slot, so the shell draws the prompt and this
+# `plugin` means a plugin claimed the slot, so the plugin draws the prompt and this
 # connection does not.
 #
 # A slot is one property rather than a member of a list because the four slots
@@ -111,7 +111,7 @@ name = "slot_auth_polkit"
 type = "string"
 since = "0.2.0"
 
-# The passphrase and confirm prompt, answered by the shell over the request IPC. Defaults
+# The passphrase and confirm prompt, answered by the plugin over the request IPC. Defaults
 # to `none`: a prompt with no provider fails closed rather than timing out.
 [[object.property]]
 name = "slot_prompt_secret"

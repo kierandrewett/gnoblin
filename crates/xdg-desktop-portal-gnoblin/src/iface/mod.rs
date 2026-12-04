@@ -10,7 +10,7 @@
 //!
 //! # Why the methods block
 //!
-//! A consent prompt is answered by a shell, which is another process, so the D-Bus call
+//! A consent prompt is answered by a plugin, which is another process, so the D-Bus call
 //! that needs the answer waits for it. The wait is a one-shot channel, and `Close` on the
 //! request handle resolves it: the frontend cancels a request by calling
 //! `org.freedesktop.impl.portal.Request.Close`, and the handler must be released rather

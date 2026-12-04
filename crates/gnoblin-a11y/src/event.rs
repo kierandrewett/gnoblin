@@ -63,7 +63,7 @@ pub enum Event {
     AppearanceChanged {
         /// Whether animations must be suppressed.
         reduced_motion: bool,
-        /// Whether the shell and apps must use a high-contrast theme.
+        /// Whether the plugin and apps must use a high-contrast theme.
         high_contrast: bool,
     },
     /// A key went down.

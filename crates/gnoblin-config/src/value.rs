@@ -1,6 +1,6 @@
 //! The neutral value tree a configuration document is built from.
 //!
-//! The shell evaluates the user's config and hands over a tree of tables, lists and
+//! The plugin evaluates the user's config and hands over a tree of tables, lists and
 //! scalars; this crate never sees a script. That boundary is why the tree is a plain
 //! enum instead of a Serde model: a Serde model would force the host to produce
 //! this crate's field names, and a tree keeps the document layer free to report

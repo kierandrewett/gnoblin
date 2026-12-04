@@ -7,7 +7,7 @@
 //! premultiplied colour (`ONE`, `ONE_MINUS_SRC_ALPHA`, for colour and for alpha), which is
 //! what the software renderer's compositing and every GLES pass agree on.
 //!
-//! A shell's own shader pass is another kind of pipeline, one per source (`ShaderPipelines`): the same vertex stage, state and
+//! A plugin's own shader pass is another kind of pipeline, one per source (`ShaderPipelines`): the same vertex stage, state and
 //! layout, with a fragment module compiled from the validated WGSL when a frame first draws the source.
 //!
 //! # The pipeline cache
@@ -67,7 +67,7 @@ use gnoblin_render_frame::redraw::RedrawSignal;
 use gnoblin_render_frame::shader::uniforms::USER_BLOCK_BYTES;
 use gnoblin_render_frame::shader::{SHADER_CACHE_ENTRIES, ShaderCache};
 
-// The shipped pipelines are made when the renderer starts; a shell's are built later on a worker thread.
+// The shipped pipelines are made when the renderer starts; a plugin's are built later on a worker thread.
 
 /// The WGSL of each module of the two pipelines.
 #[derive(Clone, Copy, Debug)]
@@ -272,7 +272,7 @@ impl Pipelines {
             unsafe { device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(&data), None) }
                 .unwrap_or_else(|_| vk::PipelineCache::null());
 
-        // Group 0 holds two dynamic uniform blocks: the shared one every pass reads, and the one a shell's shader pass adds
+        // Group 0 holds two dynamic uniform blocks: the shared one every pass reads, and the one a plugin's shader pass adds
         // (`user_block.wgsl`). Every draw gives an offset for both, so a shipped pass points the second at a block it never reads.
         let uniform_bindings = [0, 1].map(|binding| {
             vk::DescriptorSetLayoutBinding::default()
@@ -331,7 +331,7 @@ impl Pipelines {
 
     /// One pipeline for each of `fragments`, over the shared vertex stage, the shared layout and this render pass.
     ///
-    /// The pipelines differ only in their fragment module, which is why a shell's shader pass can be made with the same call
+    /// The pipelines differ only in their fragment module, which is why a plugin's shader pass can be made with the same call
     /// at run time.
     ///
     /// # Errors
@@ -408,7 +408,7 @@ impl PipelineVariant {
 }
 
 /// What a graphics pipeline is built from: the device, the shared vertex stage, the layout, the render pass and the driver's
-/// cache. All are handles, so the worker thread that builds a shell's pipeline holds a copy. The cache is externally
+/// cache. All are handles, so the worker thread that builds a plugin's pipeline holds a copy. The cache is externally
 /// synchronised and only the worker uses it once the renderer has started.
 #[derive(Clone)]
 pub(super) struct GraphicsContext {
@@ -419,7 +419,7 @@ pub(super) struct GraphicsContext {
     cache: vk::PipelineCache,
     /// Where the cache is written, when it is kept between runs.
     cache_file: Option<PathBuf>,
-    /// How many pipelines have been built: the shipped ones and the shell's.
+    /// How many pipelines have been built: the shipped ones and the plugin's.
     built: Arc<AtomicU64>,
 }
 
@@ -751,13 +751,13 @@ impl Drop for DescriptorArena {
 /// bytes of the view pass; the layers' own is 112.
 pub(super) const BLOCK_RANGE: u64 = 128;
 
-/// The size of a shell's shader pass's own block a descriptor binds, in bytes: `GnoblinUser` in `user_block.wgsl`.
+/// The size of a plugin's shader pass's own block a descriptor binds, in bytes: `GnoblinUser` in `user_block.wgsl`.
 pub(super) const USER_BLOCK_RANGE: u64 = USER_BLOCK_BYTES as u64;
 
-/// A shell's shader pass as a pipeline.
+/// A plugin's shader pass as a pipeline.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct UserPipeline {
-    /// The pipeline: the shared vertex stage and the shell's fragment stage.
+    /// The pipeline: the shared vertex stage and the plugin's fragment stage.
     pub pipeline: vk::Pipeline,
     /// Whether the fragment stage reads the backdrop, so a draw binds group 2.
     pub backdrop: bool,
@@ -869,9 +869,9 @@ fn work(
     }
 }
 
-/// The pipelines of the shell's shader passes: one per source, built on a worker thread the first frame that draws it.
+/// The pipelines of the plugin's shader passes: one per source, built on a worker thread the first frame that draws it.
 ///
-/// The renderer builds the shipped pipelines when it starts, but a shell's source is only known when it writes it. Compiling it
+/// The renderer builds the shipped pipelines when it starts, but a plugin's source is only known when it writes it. Compiling it
 /// and making its pipeline takes milliseconds to tens of milliseconds, so the draw never waits: the frame that first meets a
 /// source asks the worker for it and draws the node without the pass (reported as `compiling`), and when the worker is done it
 /// asks for another frame ([`RedrawSignal`]) and the next draw finds the pipeline in the shared [`ShaderCache`] (64 entries,
@@ -957,7 +957,7 @@ impl ShaderPipelines {
     /// The pipeline for `pass`'s source, or the code of why this frame cannot draw it.
     ///
     /// A source the cache has not seen is sent to the worker and answers [`COMPILING`] until it is built. A refusal is kept in
-    /// the cache, so a broken source is not compiled again. The detail (the shell's line and column, the compiler's or the
+    /// the cache, so a broken source is not compiled again. The detail (the plugin's line and column, the compiler's or the
     /// driver's words) goes to the log once; the code is what the node's `skipped` list shows.
     ///
     /// # Errors

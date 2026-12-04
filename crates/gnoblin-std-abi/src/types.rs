@@ -1,7 +1,7 @@
 //! The std ABI's types, constants, callbacks, table and exports.
 //!
 //! `libgnoblin-std` holds the desktop object model above the core: the collection of clients, workspaces and the layout driver.
-//! A shell that links it reaches it through one versioned table (`GnoblinStdApi`, behind `gnoblin_std_get_api`), written by the
+//! A plugin that links it reaches it through one versioned table (`GnoblinStdApi`, behind `gnoblin_std_get_api`), written by the
 //! same rules as the core's: no Rust type crosses the boundary, strings are `(pointer, length)` UTF-8, inputs are borrowed for the
 //! call, each side frees what it allocated, and a struct a caller passes in starts with `size: u32`.
 //!
@@ -9,8 +9,8 @@
 //!
 //! - Every function takes the **core's** generation context (`GnoblinCtx`) first. The std library keeps its state per generation
 //!   and acts on the compositor only through the installed core, so a retired generation's calls fail the way the core's do.
-//! - The library **never runs a shell callback inside a table call**. A change a call makes is announced from the next turn of the
-//!   shell's dispatch, with the other events of that turn, so a callback cannot re-enter the call that caused it.
+//! - The library **never runs a plugin callback inside a table call**. A change a call makes is announced from the next turn of the
+//!   plugin's dispatch, with the other events of that turn, so a callback cannot re-enter the call that caused it.
 
 use core::ffi::c_void;
 
@@ -18,7 +18,7 @@ use gnoblin_core_abi::{GnoblinCtx, GnoblinDropFn, GnoblinNode, GnoblinObjectApi,
 use gnoblin_core_abi::{abi_aliases, abi_callbacks, abi_consts, abi_exports, abi_structs};
 
 abi_aliases! {
-    /// A registration the std library holds for a shell: a listener on a collection. Owned by the generation that made it;
+    /// A registration the std library holds for a plugin: a listener on a collection. Owned by the generation that made it;
     /// `remove` ends it, and the generation's retirement ends the rest.
     pub type GnoblinStdReg = u64;
     /// A live collection of clients, outputs or workspaces: a root, a workspace's clients, or a selection of another
@@ -85,7 +85,7 @@ abi_consts! {
     pub const STD_COLLECTION_CLIENTS: u32 = 1;
     /// `collection_root` kind: every connected output.
     pub const STD_COLLECTION_OUTPUTS: u32 = 2;
-    /// `collection_root` kind: the workspaces the shell added, in order.
+    /// `collection_root` kind: the workspaces the plugin added, in order.
     pub const STD_COLLECTION_WORKSPACES: u32 = 3;
 
     /// `GnoblinStdEvent.kind`: a member joined the collection.
@@ -109,7 +109,7 @@ abi_consts! {
     /// `GnoblinStdEvent.kind`: an output's mode changed (`text`: `WxH@Hz`).
     pub const STD_EVENT_MODE_CHANGED: u32 = 10;
 
-    /// `collection_listen` flag: tell the listener of every member now, as if each had just been added (the replay a shell that
+    /// `collection_listen` flag: tell the listener of every member now, as if each had just been added (the replay a plugin that
     /// reloads uses to see the clients that are already there). The replay arrives with the next turn's events.
     pub const STD_LISTEN_REPLAY: u32 = 1;
 
@@ -123,7 +123,7 @@ abi_consts! {
     /// `GnoblinStdLayoutSpec.kind`: the library's own floating layout. A window is placed once when it joins the workspace and
     /// is left where the user puts it.
     pub const STD_LAYOUT_FLOATING: u32 = 1;
-    /// `GnoblinStdLayoutSpec.kind`: a layout the shell implements, reached through `vtable`.
+    /// `GnoblinStdLayoutSpec.kind`: a layout the plugin implements, reached through `vtable`.
     pub const STD_LAYOUT_FOREIGN: u32 = 2;
 
     /// `GnoblinStdLayoutSpec.placement`: the first spot of the area that overlaps nothing, else a cascade.
@@ -160,7 +160,7 @@ abi_consts! {
     /// `GnoblinStdOutputPolicy.mode`: one workspace is laid out over the union of the outputs, which show a part each.
     pub const STD_OUTPUTS_EXTEND: u32 = 2;
 
-    /// `GnoblinStdWorkspacePolicy.mode`: the shell adds and removes every workspace itself (the default).
+    /// `GnoblinStdWorkspacePolicy.mode`: the plugin adds and removes every workspace itself (the default).
     pub const STD_WORKSPACES_MANUAL: u32 = 0;
     /// `GnoblinStdWorkspacePolicy.mode`: the library adds one workspace for every output that appears and removes it when the
     /// output goes, its windows moving to a workspace that stays.
@@ -179,7 +179,7 @@ abi_consts! {
     pub const STD_CLIENT_HAS_MIN: u32 = 2;
     /// `GnoblinStdClientState.flags`: `max_width` and `max_height` hold the most the client may be resized to.
     pub const STD_CLIENT_HAS_MAX: u32 = 4;
-    /// `GnoblinStdClientState.flags`: the `fitted_*` fields hold the frame inset the client was last fitted to. A shell that restores
+    /// `GnoblinStdClientState.flags`: the `fitted_*` fields hold the frame inset the client was last fitted to. A plugin that restores
     /// the library after a reload gives it back, so a frame that appeared across the reload is noticed.
     pub const STD_CLIENT_HAS_FITTED: u32 = 8;
     /// `GnoblinStdClientState.flags`, read only: the layout that last placed the client wants it hidden (a monocle's other windows),
@@ -215,7 +215,7 @@ abi_consts! {
     /// Heard on the root collection of outputs; `member` is the output, `text` the compositor's words or empty for success.
     pub const STD_EVENT_APPLIED: u32 = 21;
     /// `GnoblinStdEvent.kind`: something the library did not apply or has to say, once per generation. Heard on the root collection of
-    /// outputs; `text` is the sentence for the shell's diagnostics.
+    /// outputs; `text` is the sentence for the plugin's diagnostics.
     pub const STD_EVENT_NOTE: u32 = 22;
     /// `GnoblinStdDisplaySpec.mode`: the display presents one output.
     pub const STD_PRESENT_SINGLE: u32 = 0;
@@ -447,7 +447,7 @@ abi_consts! {
     pub const STD_DRAG_CLIENT_MAXIMISED: u32 = 2;
     /// `GnoblinStdDragStep.client_flags`: a layout places the client in a tile.
     pub const STD_DRAG_CLIENT_TILED: u32 = 4;
-    /// `GnoblinStdDragStep.client_flags`: the shell floated the client, so a layout leaves it where it is.
+    /// `GnoblinStdDragStep.client_flags`: the plugin floated the client, so a layout leaves it where it is.
     pub const STD_DRAG_CLIENT_FLOATING: u32 = 8;
     /// `GnoblinStdDragStep.client_flags`: the client is a dialog of another window.
     pub const STD_DRAG_CLIENT_DIALOG: u32 = 16;
@@ -592,7 +592,7 @@ abi_structs! {
         pub workspace: GnoblinStdWorkspace,
         /// With `STD_OUTPUT_HAS_RECT`: the output's rectangle in the compositor's logical pixels.
         pub rect: GnoblinStdRect,
-        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the room the shell's bars
+        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the room the plugin's bars
         /// take (`output_set_insets`).
         pub area: GnoblinStdRect,
     }
@@ -819,7 +819,7 @@ abi_structs! {
         pub emit: GnoblinStdEmitFn,
     }
 
-    /// What a built-in layout that belongs to no workspace is asked about: the clients it is to place, where, and what the shell
+    /// What a built-in layout that belongs to no workspace is asked about: the clients it is to place, where, and what the plugin
     /// knows that the layout reads. A copy: the library keeps nothing of it past the call. The clients are ids the caller chooses
     /// and keeps stable for as long as the layout lives (a layout that keeps a tree of them remembers which is which).
     pub struct GnoblinStdLayoutQuery {
@@ -881,9 +881,9 @@ abi_structs! {
         pub len: usize,
     }
 
-    /// The functions of a layout the shell implements. Every function gets the layout's `user` first.
+    /// The functions of a layout the plugin implements. Every function gets the layout's `user` first.
     pub struct GnoblinStdLayoutVtable {
-        /// Size of this struct, set by the shell.
+        /// Size of this struct, set by the plugin.
         pub size: u32,
         /// Zero.
         pub reserved: u32,
@@ -897,7 +897,7 @@ abi_structs! {
         pub area_changed: Option<GnoblinStdAreaHookFn>,
         /// Two clients traded places in the workspace's order.
         pub clients_swapped: Option<GnoblinStdSwapHookFn>,
-        /// The layout's revision: absent means the layout never changes by itself and the shell calls `workspace_invalidate`.
+        /// The layout's revision: absent means the layout never changes by itself and the plugin calls `workspace_invalidate`.
         pub revision: Option<GnoblinStdRevisionFn>,
         /// The divider a drag that pressed a client at a point would move. Absent: the layout has no dividers.
         pub find_split: Option<GnoblinStdFindSplitFn>,
@@ -1113,7 +1113,7 @@ abi_structs! {
         pub y: f64,
     }
 
-    /// A binding of the shell's own: the argument of `binding_drag` and `binding_gesture`.
+    /// A binding of the plugin's own: the argument of `binding_drag` and `binding_gesture`.
     pub struct GnoblinStdBindingSpec {
         /// Size of this struct, set by the caller.
         pub size: u32,
@@ -1148,7 +1148,7 @@ abi_structs! {
         pub size: u32,
         /// `STD_DRAG_CLIENT_*` flags of the window the press landed on; read when the event names a client.
         pub client_flags: u32,
-        /// The step, as the library tells it to a binding of the shell's own: its phase, the pointer, where the press was, the work
+        /// The step, as the library tells it to a binding of the plugin's own: its phase, the pointer, where the press was, the work
         /// area. On every step but the start the caller gives the press as it was on the start.
         pub event: *const GnoblinStdDragEvent,
         /// The pressed window's content rectangle now.
@@ -1312,7 +1312,7 @@ abi_structs! {
 
     /// The versioned function table of `libgnoblin-std`. `size` is the byte size of the table the library filled in; a field is
     /// present when `offset_of(field) + size_of(field) <= size`. Fields are appended in later minors, never moved, retyped or
-    /// removed within a major. Every function takes the core's generation context first and runs on the shell thread.
+    /// removed within a major. Every function takes the core's generation context first and runs on the plugin thread.
     pub struct GnoblinStdApi {
         /// Byte size of this table.
         pub size: u32,
@@ -1347,7 +1347,7 @@ abi_structs! {
         /// Calls `cb` for `event` of the collection (`STD_EVENT_*`): `STD_EVENT_ADDED` and `STD_EVENT_REMOVED` for its
         /// membership, any other for the members it holds. Zero on failure, with `user` not adopted. Never called inside this call.
         pub collection_listen: unsafe extern "C" fn(ctx: GnoblinCtx, collection: GnoblinStdCollection, event: u32, flags: u32, cb: GnoblinStdEventFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinStdReg,
-        /// Adds `member` to a collection the shell may change (a workspace's clients, or the workspaces): on a workspace's
+        /// Adds `member` to a collection the plugin may change (a workspace's clients, or the workspaces): on a workspace's
         /// clients this moves the client from its workspace. `E_REFUSED` for any other collection.
         pub collection_add: unsafe extern "C" fn(ctx: GnoblinCtx, collection: GnoblinStdCollection, member: u64) -> i32,
         /// Removes `member`: 1 when it was removed, 0 when it was absent or refused (the last workspace stays).
@@ -1364,7 +1364,7 @@ abi_structs! {
         pub client_move_to_workspace: unsafe extern "C" fn(ctx: GnoblinCtx, client: GnoblinNode, workspace: GnoblinStdWorkspace) -> i32,
         /// Marks a client floating: a layout leaves it where it is.
         pub client_set_floating: unsafe extern "C" fn(ctx: GnoblinCtx, client: GnoblinNode, floating: u32) -> i32,
-        /// 1 when the shell marked the client floating.
+        /// 1 when the plugin marked the client floating.
         pub client_is_floating: unsafe extern "C" fn(ctx: GnoblinCtx, client: GnoblinNode) -> i32,
 
         /// Makes a workspace and writes its handle to `out`. It is not in the list of added workspaces until `workspace_add`.
@@ -1387,7 +1387,7 @@ abi_structs! {
         pub workspace_set_layout: unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, spec: *const GnoblinStdLayoutSpec) -> i32,
         /// Tells the workspace that its layout changed in a way its revision did not show: it computes again.
         pub workspace_invalidate: unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace) -> i32,
-        /// Writes the collection of the workspace's clients, which the shell may change.
+        /// Writes the collection of the workspace's clients, which the plugin may change.
         pub workspace_clients: unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, out: *mut GnoblinStdCollection) -> i32,
         /// Shows the workspace on an output, swapping it with the one that output showed, and slides the windows when
         /// `duration_ms` asks. `E_REFUSED` when the workspace is not added or no output can show it.
@@ -1424,7 +1424,7 @@ abi_structs! {
         pub workspace_reset_split: unsafe extern "C" fn(ctx: GnoblinCtx, workspace: GnoblinStdWorkspace, token: u64) -> i32,
         /// Writes `easing(t)` to `out`: the CSS timing function `easing` (`STD_EASING_*`) at progress `t`.
         pub easing_sample: unsafe extern "C" fn(ctx: GnoblinCtx, easing: u32, t: f64, out: *mut f64) -> i32,
-        /// Starts staging: property writes (the shell's through `transition_set`, and the library's own layout and style passes)
+        /// Starts staging: property writes (the plugin's through `transition_set`, and the library's own layout and style passes)
         /// are held until `transition_commit`, and what the library holds that they may move (the styles, the workspaces' layouts,
         /// gaps and names, the displays) is kept to put back. `E_BUSY` while this generation stages another transition (each
         /// generation has its own stage).
@@ -1514,7 +1514,7 @@ abi_structs! {
         /// Several bindings may share a chord (one claim serves them): the library asks them in the order of their priority and
         /// then of their registration, and the first to take the drag has it. A drag in flight is cancelled when the window it
         /// pressed closes or the binding is removed. Zero on failure (`E_BUSY` for a chord and a priority that are taken, or a chord
-        /// another shell claimed), with `user` not adopted. Never called inside this call. `remove` ends it.
+        /// another plugin claimed), with `user` not adopted. Never called inside this call. `remove` ends it.
         pub binding_drag: unsafe extern "C" fn(ctx: GnoblinCtx, spec: *const GnoblinStdBindingSpec, cb: GnoblinStdDragFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinStdReg,
         /// Claims the spec's touchpad gesture and calls `cb` for each gesture that matches, with the library's rules: a binding with a
         /// direction waits until the fingers have one (12 touchpad units of swipe or 0.1 of scale) and is asked only if the gesture
@@ -1528,7 +1528,7 @@ abi_structs! {
         /// Makes the built-in layout `kind` (`STD_BUILTIN_*`) with the options given, as `workspace_set_layout_kind` does, but for no
         /// workspace, and writes its handle to `out`. `E_NO_SUCH_MEMBER` for an unknown option, `E_TYPE` for a value of the wrong
         /// type or out of range. The `builtin_*` functions work on a generation that never called `open`: the library's desktop (its
-        /// default workspace, its adoption of windows, its layout pass) starts with `open`, and a shell that keeps its own workspaces
+        /// default workspace, its adoption of windows, its layout pass) starts with `open`, and a plugin that keeps its own workspaces
         /// asks for layouts only. The layouts go with the generation.
         pub builtin_new: unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, options: *const GnoblinStdOption, n_options: usize, out: *mut GnoblinStdBuiltin) -> i32,
         /// Frees a built-in layout, and the state its kind kept.
@@ -1556,14 +1556,14 @@ abi_structs! {
         pub builtin_set_split: unsafe extern "C" fn(ctx: GnoblinCtx, builtin: GnoblinStdBuiltin, token: u64, ratio: f64, cross_ratio: f64) -> i32,
         /// Puts the dividers of the drag named `token` back as they were when `builtin_find_split` returned them.
         pub builtin_reset_split: unsafe extern "C" fn(ctx: GnoblinCtx, builtin: GnoblinStdBuiltin, token: u64) -> i32,
-        /// A write of `key` of `node` was made outside the library, by a shell that keeps a mirror of the tree of its own (the
-        /// TypeScript engine): a transition that played the property lets it go. A shell that makes every write through the library
+        /// A write of `key` of `node` was made outside the library, by a plugin that keeps a mirror of the tree of its own (the
+        /// TypeScript engine): a transition that played the property lets it go. A plugin that makes every write through the library
         /// never needs it.
         pub transition_release: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, key: *const u8, key_len: usize) -> i32,
 
         /// Gives the drag binding `kind` (`STD_BINDING_*`, with the options `layouts::BINDING_KINDS` declares for it; `trigger` and
         /// `priority` are read and ignored: the caller matches the chord) one step of a drag the caller matched itself, and writes
-        /// what the binding wants done to `out`. The steps are the four a binding of the shell's own is told, in order
+        /// what the binding wants done to `out`. The steps are the four a binding of the plugin's own is told, in order
         /// (`STD_DRAG_START`, any number of `STD_DRAG_UPDATE`, then `STD_DRAG_END` or `STD_DRAG_CANCEL`); a start that
         /// `STD_OUTCOME_TOOK` is not set on is a binding that declined, and the caller offers the drag to the next one. The library
         /// keeps nothing between steps: the caller keeps what a step answers that a later one needs (a resize's sides) and gives
@@ -1593,7 +1593,7 @@ abi_structs! {
         /// Fills `out` with what the desk knows about an output: whether it can show a workspace, which one it shows, its rectangle and
         /// the area a layout tiles in on it. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
         pub output_info: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, out: *mut GnoblinStdOutputInfo) -> i32,
-        /// Sets the room the shell's own bars take from the top and the bottom of an output. A layout tiles in what is left, so
+        /// Sets the room the plugin's own bars take from the top and the bottom of an output. A layout tiles in what is left, so
         /// every workspace computes again when it changes. `E_NO_SUCH_NODE` for a node that is not an output the library tracks.
         pub output_set_insets: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinNode, top: f64, bottom: f64) -> i32,
         /// Makes the desk of the span's lead show one workspace over its members (the desks of the other members show nothing of
@@ -1619,7 +1619,7 @@ abi_structs! {
         /// equal ranks go by the order the selections first got a style. `E_TYPE` for the style of anything but a selection.
         pub style_rank: unsafe extern "C" fn(ctx: GnoblinCtx, style: GnoblinStdStyle, rank: f64) -> i32,
         /// Writes the children of a node of the tree to `out`, in tree order, lent until the next call into the library on this thread.
-        /// The library reads the tree as the shell's own writes leave it, so a node made a moment ago is there.
+        /// The library reads the tree as the plugin's own writes leave it, so a node made a moment ago is there.
         pub scene_children: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, out: *mut GnoblinStdMembers) -> i32,
         /// Writes the parent of a node to `out`, or zero for a node that has none.
         pub scene_parent: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, out: *mut GnoblinNode) -> i32,
@@ -1646,7 +1646,7 @@ abi_structs! {
         /// Adds the display to the list and reconciles. `E_BUSY` when a display already has its id, `E_REFUSED` when another display
         /// presents one of its outputs (the words name both).
         pub display_add: unsafe extern "C" fn(ctx: GnoblinCtx, display: GnoblinStdDisplay) -> i32,
-        /// Takes a display of the shell's script out of the list: its mirror and span end and each of its outputs gets a display of the
+        /// Takes a display of the plugin's script out of the list: its mirror and span end and each of its outputs gets a display of the
         /// library's. 1 when it left, 0 for a display of the library's own and for one that is not in the list.
         pub display_remove: unsafe extern "C" fn(ctx: GnoblinCtx, display: GnoblinStdDisplay) -> i32,
         /// Swaps `old` for `next` as one validated change: `old` and every other display of the script that shares an output with
@@ -1687,9 +1687,9 @@ abi_structs! {
         /// namespace this library does not serve. It needs no `open`: a class of the protocol starts the desktop only when it says so.
         pub object_api: unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32,
 
-        /// Begins the desktop of a generation whose shell made the library its desktop: a list with no workspace gets the floating
+        /// Begins the desktop of a generation whose plugin made the library its desktop: a list with no workspace gets the floating
         /// `desktop`, the windows that wait for a workspace join one, and what a reload handed over (where the windows were, what each
-        /// output showed) is given back. A script engine calls it once the shell's entry has loaded, so the workspaces are there before
+        /// output showed) is given back. A script engine calls it once the plugin's entry has loaded, so the workspaces are there before
         /// anything else runs; without it the first turn does the same. It never attaches the library or makes it the desktop: nothing
         /// happens for a generation that never opened the library or is not a desktop, or when the desktop has begun already.
         pub begin_desktop: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
@@ -1711,7 +1711,7 @@ abi_exports! {
     /// terminated and truncated to `cap`, and returns its full length.
     StdLastErrorFn => gnoblin_std_last_error = unsafe extern "C" fn(buf: *mut u8, cap: usize) -> usize;
     /// `int32_t gnoblin_std_init(ctx)`: registers std's default providers (the window manager, the portal dialog UI and the
-    /// configuration observer) with the core through `provider_register` on `ctx`, a core context that is either a shell's
+    /// configuration observer) with the core through `provider_register` on `ctx`, a core context that is either a plugin's
     /// generation or one of the host's own. A provider kind another registrant already holds is left to it. Returns `E_OK`, or
     /// an error with the reason in `gnoblin_std_last_error`. Call it once per context; the providers live as long as `ctx`.
     StdInitFn => gnoblin_std_init = unsafe extern "C" fn(ctx: GnoblinCtx) -> i32;

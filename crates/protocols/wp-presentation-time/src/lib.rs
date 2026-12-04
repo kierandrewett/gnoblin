@@ -101,8 +101,8 @@ pub trait PresentationExt: Host {
     /// answered with, or `None` when no surface was drawn.
     ///
     /// The time is read after the frame reached the output; `output` is the one it reached, whose refresh rate the
-    /// feedback carries. The same reading is what a window's `presented` publishes to the shell
-    /// (`present_frame`), so the client and the shell are told the same instant.
+    /// feedback carries. The same reading is what a window's `presented` publishes to the plugin
+    /// (`present_frame`), so the client and the plugin are told the same instant.
     fn present_feedback(&mut self, output: &Output, surfaces: &[WlSurface], refresh: Refresh) -> Option<Duration> {
         if surfaces.is_empty() {
             return None;

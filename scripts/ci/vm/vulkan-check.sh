@@ -2,10 +2,10 @@
 # The Vulkan renderer on the DRM backend: `compositor.renderer = "vulkan"`, a CPU Vulkan driver (lavapipe) in the guest, the
 # card's LINEAR scan-out buffers written through a mapping.
 #
-#   scripts/ci/vm/vulkan-check.sh QMP_SOCKET SHELL_PATH OUTDIR
+#   scripts/ci/vm/vulkan-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR
 #
 # QMP_SOCKET  the QEMU QMP socket of the guest, whose display is a 2D virtio-vga, which QEMU can capture
-# SHELL_PATH  the shell library gnoblin loads, as a path inside the guest
+# PLUGIN_PATH  the plugin library gnoblin runs (`--plugin PATH`), as a path inside the guest
 # OUTDIR      where the logs, captures and results go (vulkan-results.txt: `check|pass|detail` per line)
 # GUEST_CMD   (environment) the words that run one shell command line in the guest, such as `ssh -p 2242 user@127.0.0.1`
 # GUEST_SESSION (environment) the guest's copy of guest-session.sh, `./guest-session.sh` by default
@@ -24,8 +24,8 @@
 # failed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-qmp=${1:?usage: vulkan-check.sh QMP_SOCKET SHELL_PATH OUTDIR}
-shell_path=${2:?SHELL_PATH}
+qmp=${1:?usage: vulkan-check.sh QMP_SOCKET PLUGIN_PATH OUTDIR}
+plugin_path=${2:?PLUGIN_PATH}
 out=$(mkdir -p "${3:?OUTDIR}" && cd "$3" && pwd)
 session=${GUEST_SESSION:-./guest-session.sh}
 mode=${CI_VM_MODE:-software}
@@ -45,7 +45,7 @@ check() {
 # $out/NAME.*, then a QMP capture of the card's display where there is one.
 session_for() {
     local name=$1 wait=$2 env=$3 client=$4
-    guest "$env $session $shell_path $(printf %q "$client")" >"$out/$name.session.txt" 2>&1 || true
+    guest "$env $session $plugin_path $(printf %q "$client")" >"$out/$name.session.txt" 2>&1 || true
     sleep "$wait"
     guest 'cat ~/session/gnoblin.log' >"$out/$name.gnoblin.log" 2>&1 || true
     guest 'cat ~/session/client.log' >"$out/$name.client.log" 2>&1 || true
@@ -59,8 +59,8 @@ serves() {
     state=$(guest 'pgrep -x gnoblin >/dev/null && echo serving || echo stopped; pgrep -x foot >/dev/null && echo running || echo exited' 2>/dev/null | tr '\n' ' ')
     if ! grep -q serving <<<"$state"; then
         echo "gnoblin stopped (see $name.gnoblin.log)"
-    elif ! grep -q 'the shell .* serves' "$out/$name.gnoblin.log"; then
-        echo "the shell did not start (see $name.gnoblin.log)"
+    elif ! grep -q 'the plugin .* runs from' "$out/$name.gnoblin.log"; then
+        echo "the plugin did not start (see $name.gnoblin.log)"
     elif ! grep -q 'the Vulkan renderer is ready' "$out/$name.gnoblin.log"; then
         echo "no Vulkan renderer (see $name.gnoblin.log)"
     elif grep -q 'frame was refused' "$out/$name.gnoblin.log"; then

@@ -1,10 +1,10 @@
 # The `menus` module of `gnoblin.std`: the window menu.
 #
-# A card of entries opens over the windows when a client asks for its menu, or when a shell shows it. It holds the keyboard, takes
+# A card of entries opens over the windows when a client asks for its menu, or when a plugin shows it. It holds the keyboard, takes
 # every press outside its cards to close itself, and answers the arrows, Home, End, Tab, Return, Escape and a letter. Its members are
 # the public members of the TypeScript library it replaced, with the same meanings.
 #
-# A shell passes a window to a member as the core's `Client`; the window a menu or an entry tells the shell of is its node number as text. An entry (`menu_entry`) is what a person sees in the menu and
+# A plugin passes a window to a member as the core's `Client`; the window a menu or an entry tells the plugin of is its node number as text. An entry (`menu_entry`) is what a person sees in the menu and
 # what runs; the card builds a row (`menu_item`) for each when it opens, so an entry made but not shown has no node.
 namespace = "gnoblin.std"
 version = "0.2.0"
@@ -190,8 +190,8 @@ type = "string"
 
 # One entry of a menu: what it says and what it does. `run` runs after the menu closes. A disabled entry is dimmed and the keyboard
 # skips it. `checked` shows a tick. `submenu` (a list, or `submenu_entries` asked for when it opens) opens a list beside the card instead
-# of running the entry. A `separator` is a gap between groups of entries and has nothing else. An entry a shell answers a provider with stays
-# until the library has read it, even when the shell lets go of it as it answers (a Rust handle does).
+# of running the entry. A `separator` is a gap between groups of entries and has nothing else. An entry a plugin answers a provider with stays
+# until the library has read it, even when the plugin lets go of it as it answers (a Rust handle does).
 [[object]]
 name = "menu_entry"
 since = "0.2.0"
@@ -246,7 +246,7 @@ type = "callback:menu_entries"
 since = "0.2.0"
 
 # One row of a card: a check column, the label, and a mark when it opens a submenu. `selected` is the row the keyboard is on. A disabled
-# row is shown dim and the selection skips it. The card makes its rows when it opens; a shell makes one only to use a `menu_navigator`.
+# row is shown dim and the selection skips it. The card makes its rows when it opens; a plugin makes one only to use a `menu_navigator`.
 [[object]]
 name = "menu_item"
 since = "0.2.0"
@@ -330,7 +330,7 @@ since = "0.2.0"
 readonly = true
 
 # Keyboard selection across a menu and its open submenu. Each card keeps its selection when the submenu closes. The rows it works over
-# are a card's, or rows a shell made.
+# are a card's, or rows a plugin made.
 [[object]]
 name = "menu_navigator"
 since = "0.2.0"
@@ -519,7 +519,7 @@ since = "0.2.0"
 name = "closed"
 since = "0.2.0"
 
-# What a shell implements to change what the window menu shows. A method it leaves out is the library's.
+# What a plugin implements to change what the window menu shows. A method it leaves out is the library's.
 [[object]]
 name = "menu_provider"
 since = "0.2.0"
@@ -583,7 +583,7 @@ since = "0.2.0"
 readonly = true
 optional = true
 
-# What the shell changes of the menu (`menu_provider`).
+# What the plugin changes of the menu (`menu_provider`).
 [[object.property]]
 name = "provider"
 type = "object:menu_provider"
@@ -591,7 +591,7 @@ since = "0.2.0"
 optional = true
 
 # Starts the keyboard move mode of a window, for the "Move" entry. Left out, the entry is shown disabled: the mode belongs to the policy,
-# which a shell without one lacks.
+# which a plugin without one lacks.
 [[object.property]]
 name = "move_with_keys"
 type = "callback:menu_run"

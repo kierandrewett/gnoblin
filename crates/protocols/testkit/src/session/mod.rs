@@ -55,8 +55,8 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 pub mod frame;
 pub mod kde;
 pub mod noops;
+pub mod plugin;
 pub mod primary;
-pub mod shell;
 pub mod tablet;
 pub mod workspace;
 
@@ -263,9 +263,9 @@ impl Session {
         )
     }
 
-    /// Creates a session with a shell's tree attached: the hooks' queue is the shell's way in and its publish hook
-    /// the shell's eyes, as the compositor wires them for a connected shell.
-    pub fn start_shelled(tree: TreeHooks) -> Self {
+    /// Creates a session with a plugin's tree attached: the hooks' queue is the plugin's way in and its publish hook
+    /// the plugin's eyes, as the compositor wires them for a connected plugin.
+    pub fn start_with_plugin(tree: TreeHooks) -> Self {
         Self::create_with(
             Box::new(Headless::new()),
             Protocols::default(),
@@ -274,8 +274,8 @@ impl Session {
         )
     }
 
-    /// [`Session::start_shelled_detached`] with the memory bounds a test chose.
-    pub fn start_shelled_limited(
+    /// [`Session::start_with_plugin_detached`] with the memory bounds a test chose.
+    pub fn start_with_plugin_limited(
         tree: TreeHooks,
         limits: MemoryLimits,
     ) -> (Self, gnoblin_backend::headless::HeadlessHandle) {
@@ -293,8 +293,8 @@ impl Session {
         )
     }
 
-    /// [`Session::start_shelled`] for a session whose outputs a test can hotplug.
-    pub fn start_shelled_detached(tree: TreeHooks) -> (Self, gnoblin_backend::headless::HeadlessHandle) {
+    /// [`Session::start_with_plugin`] for a session whose outputs a test can hotplug.
+    pub fn start_with_plugin_detached(tree: TreeHooks) -> (Self, gnoblin_backend::headless::HeadlessHandle) {
         let backend = Headless::new();
         let outputs = backend.handle();
         (
@@ -312,7 +312,7 @@ impl Session {
         Self::create_with(backend, protocols, wm, TreeHooks::default())
     }
 
-    /// Builds the session with the tree hooks a shell uses.
+    /// Builds the session with the tree hooks a plugin uses.
     fn create_with(
         backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
         protocols: Protocols,
@@ -322,7 +322,7 @@ impl Session {
         Self::create_configured(backend, protocols, wm, tree, MemoryLimits::default())
     }
 
-    /// Builds the session with the tree hooks a shell uses and the memory bounds a test chose.
+    /// Builds the session with the tree hooks a plugin uses and the memory bounds a test chose.
     fn create_configured(
         backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
         protocols: Protocols,
@@ -341,7 +341,7 @@ impl Session {
     }
 
     /// Creates a session with no window-manager provider, as a core with nothing installed runs: `NullWm` places the
-    /// windows and has no focus policy. `tree` is the hooks a shell would hold the tree through.
+    /// windows and has no focus policy. `tree` is the hooks a plugin would hold the tree through.
     pub fn start_core_only(tree: TreeHooks) -> Self {
         let config = Config {
             tree,
@@ -351,7 +351,7 @@ impl Session {
         Self::launch(Box::new(Headless::new()), config)
     }
 
-    /// Creates a shelled session whose configuration declares `workspaces`, one `id:name` item each.
+    /// Creates a plugined session whose configuration declares `workspaces`, one `id:name` item each.
     pub fn start_declaring(workspaces: &[&str], tree: TreeHooks) -> Self {
         let config = Config {
             tree,
@@ -361,7 +361,7 @@ impl Session {
         Self::launch(Box::new(Headless::new()), config)
     }
 
-    /// Creates a session on a given headless backend (the software renderer or the GLES one), with a shell's tree
+    /// Creates a session on a given headless backend (the software renderer or the GLES one), with a plugin's tree
     /// attached: the pixel tests run the same body on every renderer the machine offers.
     pub fn start_on(backend: Headless, tree: TreeHooks) -> Self {
         Self::create_with(Box::new(backend), Protocols::default(), WmOptions::default(), tree)
@@ -883,12 +883,12 @@ impl Client {
     /// Creates a layer surface on an output with no output argument.
     pub fn layer_surface(
         &mut self,
-        shell: &zwlr_layer_shell_v1::ZwlrLayerShellV1,
+        plugin: &zwlr_layer_shell_v1::ZwlrLayerShellV1,
         namespace: &str,
         layer: zwlr_layer_shell_v1::Layer,
     ) -> LayerWindow {
         let surface = self.compositor.create_surface(&self.qh, ());
-        let layer_surface = shell.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
+        let layer_surface = plugin.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
         LayerWindow { surface, layer_surface }
     }
 

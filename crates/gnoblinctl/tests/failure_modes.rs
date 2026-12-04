@@ -507,14 +507,14 @@ fn help_exits_0() {
 }
 
 #[test]
-fn completions_are_written_for_every_shell() {
-    for shell in ["bash", "zsh", "fish"] {
-        let (code, out, err) = run(&["completions", shell], nowhere());
-        assert_eq!(code, 0, "{shell}: {err}");
-        assert!(out.contains("gnoblinctl"), "{shell} script names the command:\n{out}");
+fn completions_are_written_for_every_plugin() {
+    for plugin in ["bash", "zsh", "fish"] {
+        let (code, out, err) = run(&["completions", plugin], nowhere());
+        assert_eq!(code, 0, "{plugin}: {err}");
+        assert!(out.contains("gnoblinctl"), "{plugin} script names the command:\n{out}");
         assert!(
             out.contains("window"),
-            "{shell} script completes a schema object:\n{out}"
+            "{plugin} script completes a schema object:\n{out}"
         );
     }
 }
@@ -686,7 +686,7 @@ fn the_command_tree_matches_the_schema() {
                 && name != "ipc"
                 && name != "completions"
                 && name != "log"
-                && name != "shell"
+                && name != "plugin"
                 && name != "help"
         })
         .collect();

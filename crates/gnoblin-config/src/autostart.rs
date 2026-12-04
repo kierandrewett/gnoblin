@@ -48,7 +48,7 @@ pub fn enabled_autostart(config: &Config) -> Result<Vec<(&str, &[String])>, Stri
 /// of Gnoblin's keyring. Nothing in the session can then tell the user why their apps are
 /// not using Gnoblin's. The check matches the basename of each argv word, so
 /// `/usr/bin/gnome-keyring-daemon` and `dbus-run-session gnome-keyring-daemon` are caught.
-/// It does not parse shell strings: `sh -c "gnome-keyring-daemon --start"` (one word) is
+/// It does not parse plugin strings: `sh -c "gnome-keyring-daemon --start"` (one word) is
 /// missed, and `docs/guides/desktop-services.md` says so.
 pub fn keyring_conflict(keyring_on: bool, name: &str, argv: &[String]) -> Option<String> {
     if !keyring_on {

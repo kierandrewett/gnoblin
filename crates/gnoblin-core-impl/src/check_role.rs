@@ -1,9 +1,9 @@
-//! The dry run of a shell: `gnoblin --role check PATH`.
+//! The dry run of a plugin: `gnoblin --role check PATH`.
 //!
-//! A shell is a module the core loads, so what a module would do when the session starts it is found out by starting it: this role
-//! loads `PATH` the way the shell role does, in a core generation of its own, over a compositor with nothing in it. The tree has the
+//! A plugin is a module the core loads, so what a module would do when the session starts it is found out by starting it: this role
+//! loads `PATH` the way the plugin role does, in a core generation of its own, over a compositor with nothing in it. The tree has the
 //! root and one seat, which every compositor has, and no window, output or device; it answers every attach and accepts every
-//! transaction. Nothing is spawned, no claim is made, no connection is opened. The shell's libraries are the installed ones (a shell
+//! transaction. Nothing is spawned, no claim is made, no connection is opened. The plugin's libraries are the installed ones (a plugin
 //! that links std runs over the installed std library, as in a session), so a refusal the library makes is made here too.
 //!
 //! The answer is on standard output: a first line, `ok` or `error`, and for an error the words the loader gave, as many lines as
@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use gnoblin_compositor::inproc_shell::ShellReports;
+use gnoblin_compositor::inproc_plugin::PluginReports;
 use gnoblin_log::ProcessRole;
 use gnoblin_log::init::{Console, LogOptions, LogSettings, init};
 use gnoblin_tree_client::tree_mirror::{
@@ -20,8 +20,8 @@ use gnoblin_tree_client::tree_mirror::{
 };
 
 use crate::host;
-use crate::native_shell::OneLink;
-use crate::role::{EXIT_FAILED, ShellModule};
+use crate::native_plugin::OneLink;
+use crate::role::{EXIT_FAILED, PluginModule};
 
 /// The id of the inert tree's root node.
 const ROOT: u64 = 1;
@@ -79,13 +79,13 @@ impl TreeLink for InertTree {
     }
 }
 
-/// What the shell reports to nobody.
+/// What the plugin reports to nobody.
 struct Nobody;
 
-impl ShellReports for Nobody {}
+impl PluginReports for Nobody {}
 
 /// Loads the module over the inert tree, prints the verdict and returns the exit code.
-pub(crate) fn serve(module: &ShellModule) -> i32 {
+pub(crate) fn serve(module: &PluginModule) -> i32 {
     let settings = LogSettings {
         console: Console::Off,
         ..LogSettings::default()
@@ -94,10 +94,11 @@ pub(crate) fn serve(module: &ShellModule) -> i32 {
     host::reset_session();
     host::set_tree_link_provider(Box::new(OneLink(RefCell::new(Some(Box::<InertTree>::default())))));
     host::set_reports(Arc::new(Nobody));
-    let mut shell = host::native_shell(&module.path);
-    let code = match shell.start() {
+    let name = crate::native_plugin::plugin_name(&module.path);
+    let mut plugin = host::native_plugin(host::PluginRef::new(1, name), &module.path);
+    let code = match plugin.start() {
         Ok(_) => {
-            shell.stop();
+            plugin.stop();
             println!("ok");
             0
         }

@@ -15,7 +15,7 @@
 //!
 //! # Why the handlers are generic over the host
 //!
-//! The request bodies are [`handle_shell_request`] and [`handle_surface_request`],
+//! The request bodies are [`handle_plugin_request`] and [`handle_surface_request`],
 //! generic over [`gnoblin_wayland::Shell1Host`], and the two `Dispatch2`
 //! implementations below are one-liners that pass `gnoblin_wayland::State`. A test
 //! binds the same global to its own state type and drives the same code: the transport
@@ -44,7 +44,7 @@ use crate::log;
 /// Version 7 is the newest upstream has, and every version below it is a subset: the
 /// requests a client binds below its ceiling are simply never sent, so serving 7 serves
 /// 1 through 7.
-pub const SHELL_VERSION: u32 = 7;
+pub const PLUGIN_VERSION: u32 = 7;
 
 /// The redirect, as a session is given it.
 ///
@@ -82,10 +82,10 @@ impl Redirect {
     /// which is what [`Extension::register`] does.
     pub fn install<S>(&self, display: &DisplayHandle) -> Result<(), ExtensionError>
     where
-        S: wayland_server::GlobalDispatch<gtk_shell1::GtkShell1, ShellData> + 'static,
+        S: wayland_server::GlobalDispatch<gtk_shell1::GtkShell1, PluginData> + 'static,
     {
-        let data = ShellData::new(Arc::clone(&self.admission));
-        display.create_global::<S, gtk_shell1::GtkShell1, ShellData>(SHELL_VERSION, data);
+        let data = PluginData::new(Arc::clone(&self.admission));
+        display.create_global::<S, gtk_shell1::GtkShell1, PluginData>(PLUGIN_VERSION, data);
         Ok(())
     }
 }
@@ -102,18 +102,18 @@ impl Extension for Redirect {
 
 /// The global's data: what every bound `gtk_shell1` starts from.
 #[derive(Debug)]
-pub struct ShellData {
+pub struct PluginData {
     admission: Arc<Admission>,
 }
 
-impl ShellData {
+impl PluginData {
     /// The global's data for one session's admission.
     #[must_use]
     pub fn new(admission: Arc<Admission>) -> Self {
         Self { admission }
     }
 
-    /// The admission every bound shell is given.
+    /// The admission every bound plugin is given.
     #[must_use]
     pub fn admission(&self) -> &Arc<Admission> {
         &self.admission
@@ -122,12 +122,12 @@ impl ShellData {
 
 /// One bound `gtk_shell1`: the admission its requests are screened with.
 #[derive(Debug)]
-pub struct ShellUserData {
+pub struct PluginUserData {
     admission: Arc<Admission>,
 }
 
-impl ShellUserData {
-    /// One bound shell's data.
+impl PluginUserData {
+    /// One bound plugin's data.
     #[must_use]
     pub fn new(admission: Arc<Admission>) -> Self {
         Self { admission }
@@ -161,7 +161,7 @@ impl SurfaceData {
     }
 }
 
-impl GlobalDispatch2<gtk_shell1::GtkShell1, State> for ShellData {
+impl GlobalDispatch2<gtk_shell1::GtkShell1, State> for PluginData {
     fn bind(
         &self,
         _state: &mut State,
@@ -170,25 +170,25 @@ impl GlobalDispatch2<gtk_shell1::GtkShell1, State> for ShellData {
         resource: New<gtk_shell1::GtkShell1>,
         data_init: &mut DataInit<'_, State>,
     ) {
-        let shell = data_init.init(resource, ShellUserData::new(Arc::clone(&self.admission)));
+        let plugin = data_init.init(resource, PluginUserData::new(Arc::clone(&self.admission)));
         // No global app menu and no global menu bar: this desktop draws neither, and a
         // client that is told otherwise exports an app menu nobody shows.
-        shell.capabilities(0);
+        plugin.capabilities(0);
         log::debug!(client = ?client.id(), "a client bound the redirect");
     }
 }
 
-impl Dispatch2<gtk_shell1::GtkShell1, State> for ShellUserData {
+impl Dispatch2<gtk_shell1::GtkShell1, State> for PluginUserData {
     fn request(
         &self,
         state: &mut State,
         _client: &Client,
-        _shell: &gtk_shell1::GtkShell1,
+        _plugin: &gtk_shell1::GtkShell1,
         request: gtk_shell1::Request,
         _handle: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
-        handle_shell_request(state, self.admission(), request, data_init);
+        handle_plugin_request(state, self.admission(), request, data_init);
     }
 }
 
@@ -197,7 +197,7 @@ impl Dispatch2<gtk_shell1::GtkShell1, State> for ShellUserData {
 /// Generic over the host so a test can drive exactly this code with its own state type:
 /// the transport is the same `DataInit`, and the only thing a test replaces is the
 /// compositor.
-pub fn handle_shell_request<H>(
+pub fn handle_plugin_request<H>(
     host: &mut H,
     admission: &Arc<Admission>,
     request: gtk_shell1::Request,
@@ -234,7 +234,7 @@ pub fn handle_shell_request<H>(
             // window for it.
             let window = surface
                 .as_ref()
-                .and_then(|shell_surface| shell_surface.data::<SurfaceData>())
+                .and_then(|plugin_surface| plugin_surface.data::<SurfaceData>())
                 .and_then(|data| match state.surface(data.surface()) {
                     Surface::Window(window) => Some(window),
                     Surface::Gone => None,
@@ -266,7 +266,7 @@ impl Dispatch2<gtk_surface1::GtkSurface1, State> for SurfaceData {
 
 /// One `gtk_surface1` request, mapped and performed against `host`.
 ///
-/// Generic over the host for the same reason as [`handle_shell_request`]: the transport
+/// Generic over the host for the same reason as [`handle_plugin_request`]: the transport
 /// is the same, and a test supplies its own compositor.
 pub fn handle_surface_request<H: Shell1Host>(
     host: &mut H,

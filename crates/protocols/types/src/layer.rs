@@ -1,4 +1,4 @@
-//! What a layer-shell surface publishes of itself, and what a shell may write on its node.
+//! What a layer-shell surface publishes of itself, and what a plugin may write on its node.
 
 use gnoblin_types::{Insets, Rect};
 
@@ -53,11 +53,11 @@ pub struct LayerNodeInfo {
     pub mapped: bool,
 }
 
-/// What the shell wrote on a layer surface's node while it places the surface.
+/// What the plugin wrote on a layer surface's node while it places the surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayerOverride {
-    /// The rectangle the shell wants the surface at, on the output plane. A width or height of 0 is left to the protocol.
+    /// The rectangle the plugin wants the surface at, on the output plane. A width or height of 0 is left to the protocol.
     pub rect: Rect,
-    /// The insets the shell wants the surface to reserve instead of its own exclusive zone's strip, when it wrote four.
+    /// The insets the plugin wants the surface to reserve instead of its own exclusive zone's strip, when it wrote four.
     pub reserve: Option<Insets>,
 }

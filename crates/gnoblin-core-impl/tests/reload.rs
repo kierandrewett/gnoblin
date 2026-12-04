@@ -1,9 +1,9 @@
 //! Native hot reload: example 10, example 18, and the lifetime guarantees of the reload protocol.
 //!
-//! A real shell `.so` is loaded by `NativeShell` into a process that links the installed core (the launcher fixture), over the fake
+//! A real plugin `.so` is loaded by `NativePlugin` into a process that links the installed core (the launcher fixture), over the fake
 //! compositor, and replaced while it runs. Example 10 is built twice from one source in a temporary project, once as it is in
 //! `examples/10-hot-reload` and once with its two constants edited, which is what a developer's edit-and-rebuild loop produces.
-//! Example 18 replaces a running shell with libraries that cannot take over: an `init` that errors, one that panics, a truncated file, a
+//! Example 18 replaces a running plugin with libraries that cannot take over: an `init` that errors, one that panics, a truncated file, a
 //! file that is not a library, a missing file, a library for another ABI major and one that needs a symbol the core lacks, and a
 //! failed build. Each leaves the old generation serving, leaves nothing of itself registered, names its reason in a text the tests
 //! pin, and a good library afterwards still loads.
@@ -64,14 +64,14 @@ fn build_stage() -> Result<Stage, String> {
         ("rooted", "rooted", None),
         ("bad", "bad", None),
         ("panic", "panic", None),
-        ("wrong-abi", "wrong-abi", Some("gnoblin-fixture-shell-hot/wrong-abi")),
+        ("wrong-abi", "wrong-abi", Some("gnoblin-fixture-plugin-hot/wrong-abi")),
         (
             "newer-symbol",
             "newer-symbol",
-            Some("gnoblin-fixture-shell-hot/newer-symbol"),
+            Some("gnoblin-fixture-plugin-hot/newer-symbol"),
         ),
     ] {
-        let mut args = vec!["-p", "gnoblin-fixture-shell-hot"];
+        let mut args = vec!["-p", "gnoblin-fixture-plugin-hot"];
         if let Some(features) = features {
             args.extend(["--features", features]);
         }
@@ -79,8 +79,8 @@ fn build_stage() -> Result<Stage, String> {
         hot.insert(
             name,
             copy_to(
-                &debug.join("libshell_hot.so"),
-                &dir.join(format!("builds/{name}/libshell_hot.so")),
+                &debug.join("libplugin_hot.so"),
+                &dir.join(format!("builds/{name}/libplugin_hot.so")),
             ),
         );
     }
@@ -206,9 +206,9 @@ fn number(line: &str, key: &str) -> f64 {
         .unwrap_or_else(|error| panic!("`{key}` in `{line}` is not a number: {error}"))
 }
 
-/// A fresh place for a shell to be replaced in: its first build is copied there, and the scenario starts it from there.
+/// A fresh place for a plugin to be replaced in: its first build is copied there, and the scenario starts it from there.
 fn live(stage: &Stage, name: &str, first: &Path) -> PathBuf {
-    let path = stage.dir.join(format!("live/{name}/libshell.so"));
+    let path = stage.dir.join(format!("live/{name}/libplugin.so"));
     copy_to(first, &path)
 }
 
@@ -252,7 +252,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
             "mark:one",
             "dump",
             "stats",
-            // The first reload, by a request to the controller as `gnoblinctl shell reload` makes it.
+            // The first reload, by a request to the controller as a change of the plugin's block in `config.kdl` makes it.
             &format!("copy:{v2}"),
             "mark:reload-one",
             "reload",
@@ -266,7 +266,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
             "advance:50",
             "dump",
             "stats",
-            // The second and third reloads are asked for through the controller and served by the shell thread's loop.
+            // The second and third reloads are asked for through the controller and served by the plugin thread's loop.
             "mark:reload-two",
             "request",
             "serve",
@@ -361,7 +361,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "first_window_destroys=0",
         "the compositor's window was not destroyed"
     );
-    // The nodes the shell owns: the badge is the same node (same id), one badge, version 2's `x`; the ephemeral toast is gone.
+    // The nodes the plugin owns: the badge is the same node (same id), one badge, version 2's `x`; the ephemeral toast is gone.
     let canvases_after = run.lines(Some("reload-one"), "canvas ");
     let badge_after = badge(&canvases_after);
     assert_eq!(
@@ -428,7 +428,9 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     let status_waiting: Vec<&str> = run.lines(Some("reload-three"), "status a reload is waiting");
     assert_eq!(
         status_waiting,
-        ["status a reload is waiting (it was requested)"],
+        // `config.kdl` is the only control of a plugin's reload (the user's `gnoblinctl plugin reload` is gone), so the driver's
+        // request is `ReloadTrigger::Config` and the status names it.
+        ["status a reload is waiting (config.kdl changed)"],
         "the request reached the controller before the thread served it"
     );
 
@@ -495,7 +497,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     let maps = final_stats.iter().find(|line| line.starts_with("maps ")).expect("maps");
     assert_eq!(word(maps, "core_copies"), "1");
     assert_eq!(
-        word(maps, "shell_mappings"),
+        word(maps, "plugin_mappings"),
         "4",
         "generations 1 to 4, each in a copy of its own: {maps}"
     );
@@ -505,7 +507,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
 #[test]
 fn example_10_reloaded_with_the_same_build_still_reloads_and_keeps_counting() {
     // A build that changes nothing is a reload like any other: the file is replaced as a build replaces it (written beside, then
-    // renamed over), the running shell is a private copy and is unaffected until the reload, and the kept count goes on.
+    // renamed over), the running plugin is a private copy and is unaffected until the reload, and the kept count goes on.
     let stage = stage();
     let module = live(stage, "example-10-twice", &stage.example_v1);
     let marker = stage.dir.join("live/example-10-twice/helper-started");
@@ -612,7 +614,7 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
             "reload",
             "lock",
             "stats",
-            // 8. A failed build: the build step reports its stderr; no library appears, no reload is asked for, the shell stays.
+            // 8. A failed build: the build step reports its stderr; no library appears, no reload is asked for, the plugin stays.
             "mark:build",
             "build:echo 'error[E0425]: cannot find value `x` in this scope' >&2; exit 101",
             "status",
@@ -635,10 +637,10 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
     };
     expect_reason(
         "bad",
-        &format!("{p}: init failed (E_LOAD): simulated init failure (bad shell)"),
+        &format!("{p}: init failed (E_LOAD): simulated init failure (bad plugin)"),
         1,
     );
-    // The panic text carries the place the shell panicked, which is source-line dependent: the rest is exact.
+    // The panic text carries the place the plugin panicked, which is source-line dependent: the rest is exact.
     let panic = run.lines(Some("panic"), "reload ");
     let panic_prefix = refused(
         &module,
@@ -650,42 +652,42 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
         "{}\nwanted a start of: {panic_prefix}",
         panic[0]
     );
-    assert!(panic[0].contains("fixtures/shell-hot/src/lib.rs:"), "{}", panic[0]);
+    assert!(panic[0].contains("fixtures/plugin-hot/src/lib.rs:"), "{}", panic[0]);
     expect_reason(
         "truncated",
-        &format!("{p}: cannot load the shell library: file too short"),
+        &format!("{p}: cannot load the plugin library: file too short"),
         1,
     );
     expect_reason(
         "garbage",
-        &format!("{p}: cannot load the shell library: invalid ELF header"),
+        &format!("{p}: cannot load the plugin library: invalid ELF header"),
         1,
     );
     expect_reason(
         "missing",
-        &format!("{p}: the shell library does not exist (a build that failed or has not finished leaves no file)"),
+        &format!("{p}: the plugin library does not exist (a build that failed or has not finished leaves no file)"),
         1,
     );
     expect_reason(
         "wrong-abi",
-        &format!("{p}: incompatible ABI: this shell was built for gnoblin ABI 2.3; the installed core is 1.0"),
+        &format!("{p}: incompatible ABI: this plugin was built for gnoblin ABI 2.3; the installed core is 1.0"),
         1,
     );
     expect_reason(
         "newer-symbol",
         &format!(
-            "{p}: incompatible ABI: the shell needs the symbol `gnoblin_future_call`, which the installed core (ABI 1.0) does not \
-             provide; it was built against a newer libgnoblin-core, so install that one or rebuild the shell"
+            "{p}: incompatible ABI: the plugin needs the symbol `gnoblin_future_call`, which the installed core (ABI 1.0) does not \
+             provide; it was built against a newer libgnoblin-core, so install that one or rebuild the plugin"
         ),
         1,
     );
 
     // Through every failure the first generation answered, and nothing of a failed generation did: its callback was registered
     // before it failed and never ran, and the core holds exactly one registration.
-    let lock_lines: Vec<&str> = run.lines(None, "[shell-hot ").into_iter().collect();
+    let lock_lines: Vec<&str> = run.lines(None, "[plugin-hot ").into_iter().collect();
     let v1_answers = lock_lines
         .iter()
-        .filter(|line| **line == "[shell-hot v1] lock.requested")
+        .filter(|line| **line == "[plugin-hot v1] lock.requested")
         .count();
     assert_eq!(
         v1_answers, 7,
@@ -718,7 +720,7 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
     let retained = run.lines(Some("newer-symbol"), "retained=");
     assert_eq!(retained, ["retained=3"], "{}", run.dump());
 
-    // The failed build: the step's stderr is in the status and the log; no reload was asked for; the shell stayed.
+    // The failed build: the step's stderr is in the status and the log; no reload was asked for; the plugin stayed.
     let build = run.lines(Some("build"), "build ");
     assert_eq!(build.len(), 1, "{}", run.dump());
     assert!(
@@ -753,7 +755,7 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
     );
     assert!(
         run.section(Some("recovered"))
-            .contains(&"[shell-hot v2] lock.requested"),
+            .contains(&"[plugin-hot v2] lock.requested"),
         "the new generation answers: {}",
         run.dump()
     );
@@ -776,7 +778,7 @@ fn example_18_a_replacement_that_cannot_take_over_leaves_the_old_generation_serv
 }
 
 #[test]
-fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_the_shell_serves_on() {
+fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_the_plugin_serves_on() {
     let stage = stage();
     let module = live(stage, "example-18-limit", &stage.hot["v1"]);
     let v2 = stage.hot["v2"].to_string_lossy().into_owned();
@@ -813,14 +815,15 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
         [refused(
             &module,
             3,
-            "2 retired shell libraries are still mapped (the limit is 2). Retired native code is never unloaded, so restart \
-             gnoblin to reload the shell again"
+            // The limit counts the retired libraries of every plugin of the session, so the advice is about any plugin.
+            "2 retired plugin libraries are still mapped (the limit is 2). Retired native code is never unloaded, so restart \
+             gnoblin to reload a plugin again"
         )],
         "{}",
         run.dump()
     );
     assert!(
-        run.section(Some("full")).contains(&"[shell-hot v2] lock.requested"),
+        run.section(Some("full")).contains(&"[plugin-hot v2] lock.requested"),
         "the running generation serves on: {}",
         run.dump()
     );
@@ -828,7 +831,7 @@ fn example_18_the_retire_limit_refuses_the_reload_before_anything_is_copied_and_
     assert!(status.contains(&"status generation 3 is running"), "{status:?}");
     // The refusal was made before the library was copied: the map shows three copies (generations 1 to 3), not four.
     let maps = run.lines(Some("full"), "maps ")[0];
-    assert_eq!(word(maps, "shell_mappings"), "3", "{maps}");
+    assert_eq!(word(maps, "plugin_mappings"), "3", "{maps}");
 }
 
 #[test]
@@ -864,7 +867,7 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
         assert_eq!(
             section
                 .iter()
-                .filter(|line| **line == "[shell-hot rooted] the chord's root is its generation's: true")
+                .filter(|line| **line == "[plugin-hot rooted] the chord's root is its generation's: true")
                 .count(),
             1,
             "the chord of the running generation ran once and was handed its own root: {}",
@@ -872,7 +875,7 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
         );
         assert!(
             section.contains(
-                &format!("[shell-hot rooted] the root of the listener for window {window} is its generation's: true")
+                &format!("[plugin-hot rooted] the root of the listener for window {window} is its generation's: true")
                     .as_str()
             ),
             "the listener of the running generation was handed its own root: {}",
@@ -880,7 +883,7 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
         );
     }
     assert!(
-        !run.lines(None, "[shell-hot ")
+        !run.lines(None, "[plugin-hot ")
             .iter()
             .any(|line| line.ends_with(": false")),
         "no callback was handed the root of another generation: {}",
@@ -890,8 +893,8 @@ fn a_callback_is_handed_the_root_of_the_generation_it_runs_in_across_reloads() {
 
 #[test]
 fn example_10_asks_for_its_own_reload_with_a_chord_even_straight_after_a_reload() {
-    // The shell's own request: a chord the shell claimed runs its callback, which calls `request_reload`; nothing but the key press
-    // goes through the compositor, and the controller holds the request until the shell thread serves it. The press comes straight
+    // The plugin's own request: a chord the plugin claimed runs its callback, which calls `request_reload`; nothing but the key press
+    // goes through the compositor, and the controller holds the request until the plugin thread serves it. The press comes straight
     // after a reload is served, which is the case that failed in the first version of this test: the new generation's claims go out
     // with its first transaction, and the scenario pressed the chord by the claim the compositor still listed (the old one) because
     // `serve` did not run the turn that sends them. `serve` runs it now, as `reload` does.
@@ -918,7 +921,7 @@ fn example_10_asks_for_its_own_reload_with_a_chord_even_straight_after_a_reload(
     assert_eq!(run.code, 0, "{}", run.dump());
     let asked = run.section(Some("asked"));
     assert!(
-        asked.contains(&"status a reload is waiting (the shell asked for it)"),
+        asked.contains(&"status a reload is waiting (the plugin asked for it)"),
         "{}",
         run.dump()
     );
@@ -930,7 +933,7 @@ fn example_10_asks_for_its_own_reload_with_a_chord_even_straight_after_a_reload(
     // And again from the generation the chord's own request produced.
     assert!(
         run.section(Some("again"))
-            .contains(&"status a reload is waiting (the shell asked for it)"),
+            .contains(&"status a reload is waiting (the plugin asked for it)"),
         "{}",
         run.dump()
     );

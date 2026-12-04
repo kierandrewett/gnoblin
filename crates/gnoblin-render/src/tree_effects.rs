@@ -1,6 +1,6 @@
 //! A node's `effects` list on the wire and as render passes.
 //!
-//! This is the only place an `effect` entry becomes a [`Pass`] and back. A shell sets the list
+//! This is the only place an `effect` entry becomes a [`Pass`] and back. A plugin sets the list
 //! with a `list_effect` value; each entry is checked here, and a snapshot or a change batch
 //! echoes the passes the scene kept. The `window.add_effect` call and the window's `effect`
 //! objects this replaced are gone.

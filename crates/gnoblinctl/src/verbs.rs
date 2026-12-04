@@ -34,16 +34,14 @@ pub(crate) enum Verb {
     Version,
     /// The configuration document the compositor last accepted.
     ConfigGet,
-    /// Read the configuration again: `config.kdl` and its includes when the session has one, else the shell's document.
+    /// Read the configuration again: `config.kdl` and its includes when the session has one, else the plugin's document.
     ConfigReload,
     /// Check a configuration file on disk, without connecting: the user's `config.kdl` when no path is named.
     ConfigValidate { path: Option<PathBuf> },
-    /// What the shell the compositor runs in its own process is doing.
-    ShellStatus,
-    /// Reload that shell and report how it went.
-    ShellReload,
-    /// Reload it each time its module is rebuilt.
-    ShellWatch { path: Option<PathBuf>, once: bool },
+    /// Every plugin of the session, read-only.
+    PluginList,
+    /// Call the function a plugin exports as `name` with `arguments`, and print its answer.
+    PluginCall { name: String, arguments: Vec<String> },
 }
 
 /// Run a verb that needs the compositor.
@@ -65,9 +63,8 @@ pub(crate) fn execute<T: Transport>(
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
         Verb::ConfigValidate { path } => validate(path.as_deref(), json, out),
-        Verb::ShellStatus => crate::shell::status(client, json, out),
-        Verb::ShellReload => crate::shell::reload(client, json, out),
-        Verb::ShellWatch { path, once } => crate::shell::watch(client, path.as_deref(), *once, json, out, err),
+        Verb::PluginList => crate::plugin::list(client, json, out),
+        Verb::PluginCall { name, arguments } => crate::plugin::call(client, name, arguments, json, out),
     };
     match outcome {
         Ok(code) => code,
@@ -244,7 +241,7 @@ fn config_get<T: Transport>(client: &mut Client<T>, json: bool, out: &mut dyn Wr
 }
 
 /// `config reload`: read the configuration again. A session with a `config.kdl` reads it and its includes itself; any other
-/// session asks the runtime to evaluate the shell again. A document that is refused leaves the last accepted one in force,
+/// session asks the runtime to evaluate the plugin again. A document that is refused leaves the last accepted one in force,
 /// and the refusal comes back as the compositor's `CONFIG_REJECTED` error with the diagnostic, so it reaches
 /// [`Failure::report`] like any other refused request.
 ///
@@ -294,6 +291,7 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
 
 /// `config validate [FILE]`: read a `config.kdl` and everything it includes, and check it the way the session does.
 /// Settings a plugin does not own and `output` sections the compositor refuses are reported as warnings; they do not fail it.
+/// A valid file is followed by its plugin set: every plugin in load order, whether it is on and the load keys of its section.
 ///
 /// With no `FILE` the user's `config.kdl` in the config directory is checked. That one may be absent: the session then
 /// starts from the built-in configuration, which is valid. A file named on the command line must be there.
@@ -333,8 +331,8 @@ fn validate_in(
             (path, note)
         }
     };
-    let warnings = match note {
-        Some(_) => Vec::new(),
+    let (warnings, plugins) = match note {
+        Some(_) => (Vec::new(), gnoblin_kdl::PluginSet::new(&[], gnoblin_kdl::BUNDLED)),
         None => validate_kdl(&path)?,
     };
     let result = if json {
@@ -342,10 +340,26 @@ fn validate_in(
             .iter()
             .map(|warning| warning.strip_prefix("warning: ").unwrap_or(warning))
             .collect();
+        let plugins: Vec<Json> = plugins
+            .plugins()
+            .iter()
+            .map(|plugin| {
+                json!({
+                    "name": plugin.name,
+                    "enabled": plugin.enabled,
+                    "bundled": plugin.bundled,
+                    "configured": plugin.configured,
+                    "path": plugin.path,
+                    "command": plugin.command,
+                    "isolate": plugin.isolate,
+                    "watch": plugin.watch,
+                })
+            })
+            .collect();
         writeln!(
             out,
             "{}",
-            json!({"valid": true, "file": path, "warnings": warnings, "note": note})
+            json!({"valid": true, "file": path, "warnings": warnings, "note": note, "plugins": plugins})
         )
     } else {
         let mut text = String::from("valid\n");
@@ -356,17 +370,45 @@ fn validate_in(
         if let Some(note) = &note {
             text.push_str(&format!("note: {note}\n"));
         }
+        // The text names the plugins the file has a block or leaf for; a bundled plugin the file does not mention is on, and
+        // `--json` lists every plugin of the set.
+        for plugin in plugins.plugins().iter().filter(|plugin| plugin.configured) {
+            text.push_str(&plugin_line(plugin));
+            text.push('\n');
+        }
         write!(out, "{text}")
     };
     result.map_err(Failure::Io)?;
     Ok(0)
 }
 
+/// One plugin of the set as `config validate` prints it: `plugin NAME: on|off`, then what it is and its load keys, in load
+/// order (`plugin my-tiler: on, path ~/t.so, watch`).
+fn plugin_line(plugin: &gnoblin_kdl::PluginEntry) -> String {
+    let mut parts = vec![if plugin.enabled { "on" } else { "off" }.to_owned()];
+    if plugin.bundled {
+        parts.push("bundled".to_owned());
+    }
+    if let Some(path) = &plugin.path {
+        parts.push(format!("path {path}"));
+    }
+    if let Some(command) = &plugin.command {
+        parts.push(format!("command {command}"));
+    }
+    if plugin.isolate {
+        parts.push("isolate".to_owned());
+    }
+    if plugin.watch {
+        parts.push("watch".to_owned());
+    }
+    format!("plugin {}: {}", plugin.name, parts.join(", "))
+}
+
 /// Reads `path` with the configuration layer's own reader: parse, includes, merge, lowering and validation.
 ///
-/// The warnings come back as `warning: FILE:LINE:COLUMN: text` lines. A problem is a refusal that carries every message,
-/// errors and warnings, each with the place it was written.
-fn validate_kdl(path: &Path) -> Result<Vec<String>, Failure> {
+/// The warnings come back as `warning: FILE:LINE:COLUMN: text` lines, with the plugin set the file makes. A problem is a refusal
+/// that carries every message, errors and warnings, each with the place it was written.
+fn validate_kdl(path: &Path) -> Result<(Vec<String>, gnoblin_kdl::PluginSet), Failure> {
     if let Err(error) = std::fs::metadata(path) {
         return Err(Failure::Refusal {
             code: "io".to_owned(),
@@ -384,7 +426,7 @@ fn validate_kdl(path: &Path) -> Result<Vec<String>, Failure> {
             message: messages.join("\n"),
         });
     }
-    Ok(messages)
+    Ok((messages, document.plugin_set()))
 }
 
 /// What the compositor will do with the `output` sections that the schema cannot say: a section the engine refuses is

@@ -375,7 +375,7 @@ pub fn publish(ctx: &egui::Context, resolved: ResolvedStyle) {
     ctx.data_mut(|data| data.insert_temp(Id::unique(STYLE_ID), resolved));
 }
 
-/// The style the shell drew this frame with: the stock one when none was published.
+/// The style the dialog frame drew this frame with: the stock one when none was published.
 #[must_use]
 pub fn resolved(ui: &Ui) -> ResolvedStyle {
     ui.ctx()
@@ -589,7 +589,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::ui::{DialogScheme, DialogShell, DialogUi, Setup, press_events, release_events};
+    use crate::ui::{DialogFrame, DialogScheme, DialogUi, Setup, press_events, release_events};
     use gnoblin_portal_core::model::Settled;
     use gnoblin_types::Tick;
 
@@ -867,9 +867,9 @@ mod tests {
                     ..request()
                 }
                 .clamp();
-                let mut shell = DialogShell::new(setup_with(style));
+                let mut dialog_frame = DialogFrame::new(setup_with(style));
                 let (mut dialog, rects) = probe();
-                shell.layout(&mut dialog, Tick::new(0));
+                dialog_frame.layout(&mut dialog, Tick::new(0));
                 let (deny, allow) = rects_of(&rects);
                 let what = format!("{layout:?} {font_size:?} {scale:?}");
                 assert!(
@@ -906,9 +906,9 @@ mod tests {
                 ..request()
             }
             .clamp();
-            let mut shell = DialogShell::new(setup_with(style));
+            let mut dialog_frame = DialogFrame::new(setup_with(style));
             let (mut dialog, rects) = probe();
-            shell.layout(&mut dialog, Tick::new(0));
+            dialog_frame.layout(&mut dialog, Tick::new(0));
             rects_of(&rects).0.height()
         };
         assert!(height_at(32) > height_at(12));
@@ -925,8 +925,8 @@ mod tests {
             ..request()
         }
         .clamp();
-        let mut stock = DialogShell::new(setup_with(DialogStyle::default()));
-        let mut scaled = DialogShell::new(setup_with(style));
+        let mut stock = DialogFrame::new(setup_with(DialogStyle::default()));
+        let mut scaled = DialogFrame::new(setup_with(style));
         let (mut a, _) = probe();
         let (mut b, rects) = probe();
         stock.layout(&mut a, Tick::new(0));
@@ -954,10 +954,10 @@ mod tests {
             ..request()
         }
         .clamp();
-        let mut shell = DialogShell::new(setup_with(style));
+        let mut dialog_frame = DialogFrame::new(setup_with(style));
         let (mut dialog, _) = probe();
-        let frame = shell.render(&mut dialog, Tick::new(0));
-        assert_eq!((frame.width(), frame.height()), shell.size());
+        let frame = dialog_frame.render(&mut dialog, Tick::new(0));
+        assert_eq!((frame.width(), frame.height()), dialog_frame.size());
         assert!(frame.width() >= 720, "360 points at two pixels to the point");
     }
 
@@ -991,14 +991,14 @@ mod tests {
             ..request()
         }
         .clamp();
-        let mut shell = DialogShell::new(Setup {
+        let mut dialog_frame = DialogFrame::new(Setup {
             width: 480,
             height: 120,
             ..setup_with(style)
         });
         let (mut dialog, _) = probe();
-        let shown = shell.shown(&mut dialog, Tick::new(0));
-        let (width, height) = shell.size();
+        let shown = dialog_frame.shown(&mut dialog, Tick::new(0));
+        let (width, height) = dialog_frame.size();
         assert!(width <= 480 && height <= 120, "{width}x{height} outgrew its bounds");
         assert!(shown.texts.iter().any(|text| text == "Deny"), "{:?}", shown.texts);
         assert!(

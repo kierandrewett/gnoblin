@@ -1,9 +1,9 @@
 # The `workspace` module of `gnoblin.std`: workspaces and the list of them, the desks that say which output shows which workspace and the
-# policies that decide it, the membership of clients, the `layout` interface a shell implements to place windows, and the floating layout.
+# policies that decide it, the membership of clients, the `layout` interface a plugin implements to place windows, and the floating layout.
 #
 # A workspace is a place windows are laid out in. The compositor does not know it: the library makes it, keeps its clients as a collection
-# the shell may change, and asks its layout where they go. Removing a workspace, or a window from one, never closes the window. A shell
-# passes a client to a member, and the library tells the shell of one, as the core's `Client` (`object:gnoblin.model.client`), the same
+# the plugin may change, and asks its layout where they go. Removing a workspace, or a window from one, never closes the window. A plugin
+# passes a client to a member, and the library tells the plugin of one, as the core's `Client` (`object:gnoblin.model.client`), the same
 # object the core's own collections give.
 #
 # The built-in layouts (master and stack, grid, monocle, dwindle, strip, arc, carousel) are classes of this module that `gnoblin-sdkgen`
@@ -44,13 +44,13 @@ values = [
     "extend",
 ]
 
-# Where workspaces come from: the shell adds and removes every one (`manual`), or the library adds one for each output that appears and
+# Where workspaces come from: the plugin adds and removes every one (`manual`), or the library adds one for each output that appears and
 # removes it when the output goes (`per_output`).
 [[enum]]
 name = "workspace_policy_mode"
 since = "0.2.0"
 values = [
-    # The shell adds and removes every workspace.
+    # The plugin adds and removes every workspace.
     "manual",
     # The library adds a workspace for each output that appears and removes it when the output goes.
     "per_output",
@@ -500,7 +500,7 @@ type = "object:layout_rect"
 since = "0.2.0"
 optional = true
 
-# What a layout tiles in on the output: its rectangle less the room the shell's bars take.
+# What a layout tiles in on the output: its rectangle less the room the plugin's bars take.
 [[object.property]]
 name = "area"
 type = "object:layout_rect"
@@ -717,9 +717,9 @@ default = false
 
 # ---- the layout interface and the floating layout ------------------------------------------------------------------------------------
 
-# What a shell implements to place a workspace's windows. `compute` answers where the tiled clients go; every other method is optional and
-# the library does nothing for one the shell left out. Every method runs on the shell thread from the library's layout pass, never inside a
-# call of the shell's. A layout of the library's own (the floating layout, the built-in ones) is an object of a class that extends this
+# What a plugin implements to place a workspace's windows. `compute` answers where the tiled clients go; every other method is optional and
+# the library does nothing for one the plugin left out. Every method runs on the plugin thread from the library's layout pass, never inside a
+# call of the plugin's. A layout of the library's own (the floating layout, the built-in ones) is an object of a class that extends this
 # one, so a workspace takes either.
 [[object]]
 name = "layout"
@@ -845,7 +845,7 @@ name = "b"
 type = "object:gnoblin.model.client"
 
 # A number that changes when one of the layout's own options does, so the workspace computes again. Absent, the layout never changes by
-# itself and the shell calls `invalidate`.
+# itself and the plugin calls `invalidate`.
 [[object.method]]
 name = "revision"
 since = "0.2.0"
@@ -1022,7 +1022,7 @@ name = "token"
 type = "uint"
 
 # The library's floating layout: a window is placed once when it joins the workspace and is left where the user puts it. It is what a
-# workspace has until a shell gives it another.
+# workspace has until a plugin gives it another.
 [[object]]
 name = "floating_layout"
 since = "0.2.0"
@@ -1058,7 +1058,7 @@ type = "object:floating_query"
 
 # ---- clients -------------------------------------------------------------------------------------------------------------------------
 
-# A live list of clients, in order. A workspace's clients are one the shell changes (`add`, `remove`, `swap`, `clear`); the list of every
+# A live list of clients, in order. A workspace's clients are one the plugin changes (`add`, `remove`, `swap`, `clear`); the list of every
 # client and a selection of one (`where`) follow what the library tracks and refuse a change. `add`, `remove`, `contains` and `swap` take the
 # core's `Client`, and `members` lists the core's `Client` objects.
 [[object]]
@@ -1200,7 +1200,7 @@ since = "0.2.0"
 name = "client"
 type = "object:gnoblin.model.client"
 
-# What the library remembers about one client beyond the tree: its workspace, whether the shell floated it, the room its frame takes, the
+# What the library remembers about one client beyond the tree: its workspace, whether the plugin floated it, the room its frame takes, the
 # sizes it allows itself, the rectangle it floats at and the zone it is snapped to.
 [[object]]
 name = "client_state"
@@ -1221,7 +1221,7 @@ since = "0.2.0"
 readonly = true
 optional = true
 
-# Whether the shell floated the client: a layout leaves it where it is.
+# Whether the plugin floated the client: a layout leaves it where it is.
 [[object.property]]
 name = "floating"
 type = "bool"
@@ -1235,7 +1235,7 @@ type = "object:frame_inset"
 since = "0.2.0"
 raises = ["not_found"]
 
-# The least the client may be resized to; none when the shell said nothing.
+# The least the client may be resized to; none when the plugin said nothing.
 [[object.property]]
 name = "min_size"
 type = "object:size_limit"
@@ -1243,7 +1243,7 @@ since = "0.2.0"
 raises = ["not_found"]
 optional = true
 
-# The most the client may be resized to; none when the shell said nothing.
+# The most the client may be resized to; none when the plugin said nothing.
 [[object.property]]
 name = "max_size"
 type = "object:size_limit"
@@ -1251,7 +1251,7 @@ since = "0.2.0"
 raises = ["not_found"]
 optional = true
 
-# The rectangle the client floats at, when the shell kept one.
+# The rectangle the client floats at, when the plugin kept one.
 [[object.property]]
 name = "floating_bounds"
 type = "object:layout_rect"
@@ -1279,7 +1279,7 @@ name = "workspace"
 type = "object:workspace"
 
 # Snaps the client to `zone` of `area`, less the room its frame takes: it tiles there and remembers where it floated. A maximised client
-# floats first. `edge_tiling` is the shell's setting of whether edges tile (left out, it does); with it off nothing happens. Answers
+# floats first. `edge_tiling` is the plugin's setting of whether edges tile (left out, it does); with it off nothing happens. Answers
 # whether the client was snapped.
 [[object.method]]
 name = "snap_to"
@@ -1366,7 +1366,7 @@ type = "object:gnoblin.model.client"
 
 # ---- workspaces ----------------------------------------------------------------------------------------------------------------------
 
-# A place windows are laid out in. A shell makes it, gives it a layout and adds it to `workspaces`; it stays usable after it leaves the
+# A place windows are laid out in. A plugin makes it, gives it a layout and adds it to `workspaces`; it stays usable after it leaves the
 # list. Its id is what finds it across a reload: a workspace an earlier generation left in the library is the one a new workspace of that
 # id becomes. In the script languages `workspace.set(props, options)` writes its properties in one transition (`assign`).
 [[object]]
@@ -1396,8 +1396,8 @@ name = "gaps"
 type = "object:gaps"
 since = "0.2.0"
 
-# The layout that places the workspace's windows; the floating layout until a shell gives another. The windows stay where they are until
-# it computes. None while the layout is one that a shell of the TypeScript library gave through the std table.
+# The layout that places the workspace's windows; the floating layout until a plugin gives another. The windows stay where they are until
+# it computes. None while the layout is one that a plugin of the TypeScript library gave through the std table.
 [[object.property]]
 name = "layout"
 type = "object:layout"
@@ -1682,7 +1682,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 name = "workspace"
 type = "object:workspace"
 
-# Takes every workspace out of the list, closing no window. The last one goes too, which a shell that clears the list fills again.
+# Takes every workspace out of the list, closing no window. The last one goes too, which a plugin that clears the list fills again.
 [[object.method]]
 name = "clear"
 since = "0.2.0"
@@ -1724,7 +1724,7 @@ optional = true
 name = "output"
 type = "uint"
 
-# The area windows are laid out in on the primary output: its rectangle less the room the shell's bars take. None while the tree has no
+# The area windows are laid out in on the primary output: its rectangle less the room the plugin's bars take. None while the tree has no
 # output yet.
 [[object.property]]
 name = "area"
@@ -1837,7 +1837,7 @@ returns = "object:output_desk"
 name = "output"
 type = "uint"
 
-# The room the shell's bars take from the top and the bottom of `output`: every workspace is laid out in what is left.
+# The room the plugin's bars take from the top and the bottom of `output`: every workspace is laid out in what is left.
 [[object.method]]
 name = "set_insets"
 since = "0.2.0"
@@ -1965,7 +1965,7 @@ since = "0.2.0"
 optional = true
 
 # The list of workspaces is `gnoblin.workspaces` of the core's root once this library is loaded: the core has no workspace, so the member is
-# the library's. A shell that loads no std library has no such member.
+# the library's. A plugin that loads no std library has no such member.
 [[augment]]
 target = "core.gnoblin"
 since = "0.2.0"
@@ -2094,7 +2094,7 @@ since = "0.2.0"
 readonly = true
 optional = true
 
-# What a layout tiles in on the output: the output less the room the shell's bars take. None for an output the library has no rectangle
+# What a layout tiles in on the output: the output less the room the plugin's bars take. None for an output the library has no rectangle
 # of.
 [[augment.property]]
 name = "area"

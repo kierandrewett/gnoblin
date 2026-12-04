@@ -1,6 +1,6 @@
 //! The ABI's types, constants, callbacks and exports.
 //!
-//! Everything a shell and the core exchange is declared here and nowhere else. The prefix `Gnoblin` on a type and
+//! Everything a plugin and the core exchange is declared here and nowhere else. The prefix `Gnoblin` on a type and
 //! `GNOBLIN_` on a constant is the C header's namespace; the Rust SDK renames them to idiomatic types.
 //!
 //! The rules every declaration follows:
@@ -8,7 +8,7 @@
 //! - No Rust type crosses the boundary. Strings are `(pointer, length)` UTF-8, never NUL terminated.
 //! - Inputs are borrowed for the call; the core copies what it keeps.
 //! - Each side frees what it allocated: a `GnoblinBuf` and an owned `GnoblinValue` go back through the core's
-//!   `buf_free` and `value_free`; a `user` pointer goes back through the `drop_user` the shell registered with it.
+//!   `buf_free` and `value_free`; a `user` pointer goes back through the `drop_user` the plugin registered with it.
 //! - A struct a caller passes in starts with `size: u32`, set by the caller; the core reads only that many bytes and
 //!   defaults the rest. A struct the core fills in starts with `size` too. This is what makes appending a field
 //!   compatible in both directions.
@@ -16,18 +16,18 @@
 use core::ffi::{c_char, c_int, c_void};
 
 abi_aliases! {
-    /// A generation context: one load of one shell module. Made by the loader, passed to the shell's `init`, and the
+    /// A generation context: one load of one plugin module. Made by the loader, passed to the plugin's `init`, and the
     /// first argument of every table function. After the generation retires every call with it returns `E_RETIRED`.
     pub type GnoblinCtx = u64;
-    /// A registration (a callback the shell handed the core). Owned by the context that made it.
+    /// A registration (a callback the plugin handed the core). Owned by the context that made it.
     pub type GnoblinReg = u64;
     /// A node of the compositor's tree: the schema's node id. Zero is nil.
     pub type GnoblinNode = u64;
     /// A call whose answer arrives later through a callback.
     pub type GnoblinPending = u64;
-    /// A process a shell started.
+    /// A process a plugin started.
     pub type GnoblinProc = u64;
-    /// An object of the object protocol (`GnoblinObjectApi`): a class instance one library holds for a shell. Made by `create`,
+    /// An object of the object protocol (`GnoblinObjectApi`): a class instance one library holds for a plugin. Made by `create`,
     /// `implement`, or handed back by a call; the low 32 bits name a slot and the high 32 bits the slot's generation, so a
     /// handle of an object that is gone is `E_STALE`, never another object. Zero is nil. A handle means something only to the
     /// library and the generation that issued it.
@@ -41,12 +41,12 @@ abi_aliases! {
 }
 
 abi_callbacks! {
-    /// Frees a `user` pointer the shell handed to the core. Called exactly once, on the shell thread, when the
+    /// Frees a `user` pointer the plugin handed to the core. Called exactly once, on the plugin thread, when the
     /// registration it belongs to ends, while the generation's code is still mapped.
     pub type GnoblinDropFn = unsafe extern "C" fn(user: *mut c_void);
     /// A shutdown hook. Runs when the generation retires and at exit, before its registrations are removed.
     pub type GnoblinShutdownFn = unsafe extern "C" fn(user: *mut c_void);
-    /// Work a non-shell thread asked to run on the shell thread (`post`).
+    /// Work a non-plugin thread asked to run on the plugin thread (`post`).
     pub type GnoblinPostFn = unsafe extern "C" fn(user: *mut c_void);
     /// A signal callback. `event` is valid until the callback returns. Returns `E_OK`, or `E_PANIC` when the SDK
     /// trampoline caught a panic.
@@ -62,27 +62,27 @@ abi_callbacks! {
     pub type GnoblinClaimFn = unsafe extern "C" fn(user: *mut c_void, event: *const GnoblinClaimEvent) -> i32;
     /// A timer fired.
     pub type GnoblinTimerFn = unsafe extern "C" fn(user: *mut c_void) -> i32;
-    /// A program the shell started has ended. `exit` is valid until the callback returns.
+    /// A program the plugin started has ended. `exit` is valid until the callback returns.
     pub type GnoblinExitFn = unsafe extern "C" fn(user: *mut c_void, exit: *const GnoblinProcessExit) -> i32;
     /// A closure, an interface method or a signal listener of the object protocol. `member` is zero for a closure value, the
-    /// member id of the method (or property read) for an object the shell implements, and the signal or property id for a listener.
+    /// member id of the method (or property read) for an object the plugin implements, and the signal or property id for a listener.
     /// `args` are borrowed for the call. The callee writes its answer to `out`, which the caller has set to `VALUE_NONE`; the answer's
     /// memory belongs to the callee and the caller copies it before it makes another call into the callee. Returns `E_OK`, or an
     /// error code (`E_PANIC` when a trampoline caught a panic); on an error `out` is not an answer, but a callee may write its own words
     /// for the failure to it as `VALUE_TEXT`, which a caller reads when it is text and otherwise ignores (a callee that writes none leaves
-    /// the `VALUE_NONE` the caller set). It runs on the shell thread, from the turn of the dispatch, never inside a call of the library
+    /// the `VALUE_NONE` the caller set). It runs on the plugin thread, from the turn of the dispatch, never inside a call of the library
     /// that serves the object.
     pub type GnoblinInvokeFn = unsafe extern "C" fn(user: *mut c_void, member: GnoblinMemberId, args: *const GnoblinValue, n_args: usize, out: *mut GnoblinValue) -> i32;
     /// One entry of an object-protocol catalog, from `catalog_each`: a class, then its members, class by class in id order.
     /// `entry` is valid until the callback returns. A nonzero return stops the walk and is returned by `catalog_each`.
     pub type GnoblinCatalogFn = unsafe extern "C" fn(user: *mut c_void, entry: *const GnoblinCatalogEntry) -> i32;
     /// A read of a property, told to the tracker a library holds (`GnoblinObjectApi::track`): the object, its class and the member that
-    /// was read. It is the library's own code calling the tracker's, on the shell thread, inside the `get` that made the read.
+    /// was read. It is the library's own code calling the tracker's, on the plugin thread, inside the `get` that made the read.
     pub type GnoblinTrackFn = unsafe extern "C" fn(user: *mut c_void, obj: GnoblinObj, class: GnoblinClassId, member: GnoblinMemberId);
     /// A write of a property of an object of the core's object model (`gnoblin.model`), offered to the write stage hook
     /// (`GnoblinApi::set_write_stage`) before the core sends it: the node the object stands for, the node's property key and the value, borrowed
     /// for the call. A nonzero return says the hook kept the write, and the core does not send it; zero lets the write go on as if no
-    /// hook were installed. It is the core's own code calling the hook's, on the shell thread, inside the object call that made the write.
+    /// hook were installed. It is the core's own code calling the hook's, on the plugin thread, inside the object call that made the write.
     pub type GnoblinWriteStageFn = unsafe extern "C" fn(user: *mut c_void, node: GnoblinNode, key: GnoblinStr, value: *const GnoblinValue) -> i32;
     /// A read of a property of an object of the core's object model, offered to the write stage hook before the core answers from
     /// its tree: the node and the property key. A nonzero return says the hook holds a value for it, which the callee has written to
@@ -116,7 +116,7 @@ abi_consts! {
     pub const E_TYPE: i32 = -10;
     /// The compositor refused the request.
     pub const E_REFUSED: i32 = -11;
-    /// A shell-thread-only function was called from another thread.
+    /// A plugin-thread-only function was called from another thread.
     pub const E_THREAD: i32 = -12;
     /// A single-holder resource is taken.
     pub const E_BUSY: i32 = -13;
@@ -133,9 +133,9 @@ abi_consts! {
     pub const LOG_DEBUG: u32 = 4;
     /// `log` level: trace.
     pub const LOG_TRACE: u32 = 5;
-    /// `log` level: a warning that is also a sentence for the shell's diagnostics (a script's callback threw, a style was not
-    /// applied, a transaction was refused). The core says it once per site of the generation, and keeps the sentence for the shell to
-    /// take with `take_notices`. A shell that takes notices says them itself, so the core logs a notice only while none does.
+    /// `log` level: a warning that is also a sentence for the plugin's diagnostics (a script's callback threw, a style was not
+    /// applied, a transaction was refused). The core says it once per site of the generation, and keeps the sentence for the plugin to
+    /// take with `take_notices`. A plugin that takes notices says them itself, so the core logs a notice only while none does.
     pub const LOG_NOTICE: u32 = 6;
 
     /// `GnoblinValue.kind`: a boolean, in `bits` (0 or 1).
@@ -235,13 +235,13 @@ abi_consts! {
     pub const CLASS_HANDLE: u32 = 1;
     /// `GnoblinCatalogEntry.kind` of a class: a value, crossing as `VALUE_RECORD`.
     pub const CLASS_RECORD: u32 = 2;
-    /// `GnoblinCatalogEntry.kind` of a class: members the shell implements (`implement`) and the library calls.
+    /// `GnoblinCatalogEntry.kind` of a class: members the plugin implements (`implement`) and the library calls.
     pub const CLASS_INTERFACE: u32 = 3;
     /// `GnoblinCatalogEntry.kind` of a class: one object per generation, made by the first `create`, and functions.
     pub const CLASS_SERVICE: u32 = 4;
     /// `GnoblinCatalogEntry.kind` of a class: a closed set of named values, crossing as `VALUE_ENUM`.
     pub const CLASS_ENUM: u32 = 5;
-    /// `GnoblinCatalogEntry.flags` of a class: an object of it stays until `destroy` (or its parent's) even when the shell
+    /// `GnoblinCatalogEntry.flags` of a class: an object of it stays until `destroy` (or its parent's) even when the plugin
     /// `release`s every reference, as a widget on screen does.
     pub const CLASS_FLAG_RETAINED: u32 = 1;
     /// `GnoblinCatalogEntry.entry`: the entry describes a class.
@@ -257,10 +257,10 @@ abi_consts! {
     /// `GnoblinFailure.kind`: any other failure, which `GnoblinFailure.reason` says the reason of (`not_found`, `read_only`, ...).
     pub const FAIL_STATE: u32 = 3;
 
-    /// `GnoblinShellEntry.flags`: the shell runs its own event loop and drives `dispatch` itself.
-    pub const SHELL_FLAG_FOREIGN_LOOP: u32 = 1;
+    /// `GnoblinPluginEntry.flags`: the plugin runs its own event loop and drives `dispatch` itself.
+    pub const PLUGIN_FLAG_FOREIGN_LOOP: u32 = 1;
 
-    /// `tree_attach` mode: take the tree as the shell, the only one that may change it.
+    /// `tree_attach` mode: take the tree as the plugin, the only one that may change it.
     pub const ATTACH_HOLDER: u32 = 1;
     /// `tree_attach` mode: read the tree and its changes.
     pub const ATTACH_OBSERVER: u32 = 2;
@@ -280,7 +280,7 @@ abi_consts! {
     pub const CLAIM_DEVICE: u32 = 3;
     /// `GnoblinClaim.kind`: every pointer button of the pointers named by `device`.
     pub const CLAIM_POINTER: u32 = 4;
-    /// `GnoblinClaim.kind`: the seat's pointer, keyboard or both (`subject`) for the shell node `node`.
+    /// `GnoblinClaim.kind`: the seat's pointer, keyboard or both (`subject`) for the plugin node `node`.
     pub const CLAIM_GRAB: u32 = 5;
 
     /// `GnoblinClaim.flags`: a chord claim withholds the key from clients and the seat's key state ("grab" in the schema).
@@ -302,7 +302,7 @@ abi_consts! {
     /// `GnoblinSpawn` stream mode: keep the output, up to `output_limit` bytes, for the exit callback.
     pub const STREAM_CAPTURE: u32 = 2;
 
-    /// `provider_register` kind: the window manager that places and focuses windows while no shell holds the tree
+    /// `provider_register` kind: the window manager that places and focuses windows while no plugin host holds the tree
     /// (`GnoblinWmVtable`). At most one is live.
     pub const PROVIDER_WM: u32 = 1;
     /// `provider_register` kind: the UI that shows portal dialogs (`GnoblinUiVtable`). At most one is live.
@@ -377,7 +377,7 @@ abi_consts! {
     /// The most bytes `state_put` keeps across all keys: 16 MiB.
     pub const STATE_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-    /// `node_adopt` result: the node was made by an earlier generation and is the shell's again. A success, like `E_OK`.
+    /// `node_adopt` result: the node was made by an earlier generation and is the plugin's again. A success, like `E_OK`.
     pub const ADOPTED: i32 = 1;
     /// `node_adopt` flag: the node dies with its generation unless the next one adopts it during its `init`.
     pub const NODE_FLAG_EPHEMERAL: u32 = 1;
@@ -423,9 +423,9 @@ abi_structs! {
     /// One effect of a node's `effects` list, the `effect` record of the schema flattened: a parameter the kind does not use is
     /// ignored. Text fields are borrowed for the call. A write of `effects` passes a `GnoblinValue` of kind `VALUE_EFFECTS` whose
     /// `ptr` is an array of these; the list replaces the node's whole list. The array's stride is the `size` of its first record,
-    /// and every record carries the same `size`: this struct grows by appended fields, so a shell built before a field existed
+    /// and every record carries the same `size`: this struct grows by appended fields, so a plugin built before a field existed
     /// passes shorter records than the core's struct, and the core reads each field the record reaches and takes the rest as
-    /// zero. A shell sets `size` to the size of the struct it was built with and indexes its own array with `sizeof`; it never
+    /// zero. A plugin sets `size` to the size of the struct it was built with and indexes its own array with `sizeof`; it never
     /// pads to a size it was not built with.
     pub struct GnoblinEffect {
         /// Size of this struct, set by the caller.
@@ -538,13 +538,13 @@ abi_structs! {
         pub size: u32,
         /// The generation number of this load.
         pub generation: u64,
-        /// How many times this shell has been reloaded before this load.
+        /// How many times this plugin has been reloaded before this load.
         pub reload_count: u32,
-        /// Nonzero when the shell host runs in the isolated child process.
+        /// Nonzero when the plugin host runs in the isolated child process.
         pub isolate: u32,
         /// The path of the module as it was asked for. Valid for the life of the process.
         pub module_path: GnoblinStr,
-        /// The directory a shell may keep state in across reloads; empty when there is none.
+        /// The directory a plugin may keep state in across reloads; empty when there is none.
         pub state_dir: GnoblinStr,
     }
 
@@ -566,14 +566,14 @@ abi_structs! {
         pub stale_calls: u64,
     }
 
-    /// Counters a shell module keeps about itself, returned through `GnoblinShellEntry.stats`. The lifetime tests read
+    /// Counters a plugin module keeps about itself, returned through `GnoblinPluginEntry.stats`. The lifetime tests read
     /// them to prove a retired generation is never called again.
-    pub struct GnoblinShellStats {
-        /// Registrations the shell made.
+    pub struct GnoblinPluginStats {
+        /// Registrations the plugin made.
         pub registered: u64,
-        /// Callbacks of the shell that ran.
+        /// Callbacks of the plugin that ran.
         pub calls: u64,
-        /// `drop_user` calls of the shell that ran.
+        /// `drop_user` calls of the plugin that ran.
         pub drops: u64,
     }
 
@@ -635,7 +635,7 @@ abi_structs! {
         /// The device a claim is scoped to (a name from the seat's `device`), empty for every device. Required for
         /// `CLAIM_DEVICE` and `CLAIM_POINTER`.
         pub device: GnoblinStr,
-        /// A grab's node: the shell node that hears the input.
+        /// A grab's node: the plugin node that hears the input.
         pub node: GnoblinNode,
     }
 
@@ -645,7 +645,7 @@ abi_structs! {
         pub size: u32,
         /// `CLAIM_EVENT_CHORD`, `CLAIM_EVENT_GESTURE`, `CLAIM_EVENT_POINTER_CHORD` or `CLAIM_EVENT_POINTER_BUTTON`.
         pub kind: u32,
-        /// The claim's id, as the shell allocated it.
+        /// The claim's id, as the plugin allocated it.
         pub claim: i64,
         /// A chord's `press`, `release` or `repeat`; a gesture's or drag's phase (`start`, `update`, `end`, `cancel`, or
         /// a gesture's own); a button's `press` or `release`.
@@ -682,7 +682,7 @@ abi_structs! {
         pub stderr: u32,
         /// Zero.
         pub reserved: u32,
-        /// The working directory, empty for the shell's own.
+        /// The working directory, empty for the plugin's own.
         pub cwd: GnoblinStr,
         /// `n_env` strings of the form `NAME=value`, added to the session's environment.
         pub env: *const GnoblinStr,
@@ -845,7 +845,7 @@ abi_structs! {
     }
 
     /// The window manager a provider registers with `provider_register(PROVIDER_WM)`: the decisions the compositor asks while
-    /// no shell holds the tree. Every function runs on the compositor's thread, once per window event and never per frame,
+    /// no plugin host holds the tree. Every function runs on the compositor's thread, once per window event and never per frame,
     /// and is wrapped in `catch_unwind` by the provider, which returns `E_PANIC` after a panic. A mutating function returns
     /// `E_OK`, a `WM_REFUSED_*` refusal (nothing changed) or a negative error; an effect that does not decode or a negative
     /// result takes the provider out of the session: the core logs it once and runs `NullWm` from then on. `user` is the
@@ -990,39 +990,39 @@ abi_structs! {
         pub apply: unsafe extern "C" fn(user: *mut c_void, document: GnoblinStr) -> i32,
     }
 
-    /// What a native shell module exports through its one symbol, `gnoshell_entry_v1`.
-    pub struct GnoblinShellEntry {
-        /// Size of this struct, set by the shell.
+    /// What a native plugin module exports through its one symbol, `gnoplugin_entry_v1`.
+    pub struct GnoblinPluginEntry {
+        /// Size of this struct, set by the plugin.
         pub size: u32,
-        /// The ABI major the shell was built against.
+        /// The ABI major the plugin was built against.
         pub abi_major: u32,
-        /// The ABI minor the shell was built against.
+        /// The ABI minor the plugin was built against.
         pub abi_minor_built: u32,
-        /// `SHELL_FLAG_*` flags.
+        /// `PLUGIN_FLAG_*` flags.
         pub flags: u32,
-        /// Runs once per generation, on the shell thread, with the context made for it. Returns `E_OK` or an error
+        /// Runs once per generation, on the host thread, with the context made for it. Returns `E_OK` or an error
         /// code; on failure everything it registered is removed.
         pub init: unsafe extern "C" fn(api: *const GnoblinApi, ctx: GnoblinCtx) -> i32,
         /// Runs when the generation retires, after its shutdown hooks and before its registrations are removed.
         pub shutdown: unsafe extern "C" fn(ctx: GnoblinCtx),
-        /// Optional counters, for tests and `gnoblinctl shell status`.
-        pub stats: Option<unsafe extern "C" fn(out: *mut GnoblinShellStats)>,
+        /// Optional counters, for tests and `gnoblinctl plugin list`.
+        pub stats: Option<unsafe extern "C" fn(out: *mut GnoblinPluginStats)>,
         /// A label for logs: not NUL terminated, valid for the life of the module.
         pub label: GnoblinStr,
     }
 
-    /// A closure the shell gives the library: the payload of a `VALUE_CLOSURE`. Borrowed for the call; the library copies the three
+    /// A closure the plugin gives the library: the payload of a `VALUE_CLOSURE`. Borrowed for the call; the library copies the three
     /// fields when it keeps the closure. A struct that starts with `size` may grow.
     pub struct GnoblinClosure {
-        /// Size of this struct, set by the shell.
+        /// Size of this struct, set by the plugin.
         pub size: u32,
         /// Zero.
         pub reserved: u32,
         /// Runs the closure: `member` is zero, `args` are what the library passes, `out` takes the answer.
         pub invoke: Option<GnoblinInvokeFn>,
-        /// The shell's pointer, handed back to `invoke`. Adopted by the library when the call that carried the closure succeeds.
+        /// The plugin's pointer, handed back to `invoke`. Adopted by the library when the call that carried the closure succeeds.
         pub user: *mut c_void,
-        /// Frees `user`: called exactly once, on the shell thread, when the library lets go of the closure, while the generation's
+        /// Frees `user`: called exactly once, on the plugin thread, when the library lets go of the closure, while the generation's
         /// code is still mapped.
         pub drop_user: Option<GnoblinDropFn>,
     }
@@ -1037,13 +1037,13 @@ abi_structs! {
         pub value: GnoblinValue,
     }
 
-    /// What a shell implements of an interface class: the argument of `implement`. A struct that starts with `size` may grow.
+    /// What a plugin implements of an interface class: the argument of `implement`. A struct that starts with `size` may grow.
     pub struct GnoblinImpl {
-        /// Size of this struct, set by the shell.
+        /// Size of this struct, set by the plugin.
         pub size: u32,
         /// Zero.
         pub reserved: u32,
-        /// A bit mask of the members the shell defined, `n_words` words long, least significant bit first: member id `m` is bit
+        /// A bit mask of the members the plugin defined, `n_words` words long, least significant bit first: member id `m` is bit
         /// `m % 64` of word `m / 64` (bit 0 is unused). A member whose bit is clear is never called across the ABI: an optional method
         /// runs the library's default when it has one. A required method whose bit is clear refuses `implement` with `E_TYPE`.
         pub implemented: *const u64,
@@ -1051,7 +1051,7 @@ abi_structs! {
         pub n_words: usize,
         /// Runs a member: `member` is the method (or the property to read) the library wants.
         pub invoke: Option<GnoblinInvokeFn>,
-        /// The shell's pointer, handed back to `invoke`. Adopted when `implement` succeeds.
+        /// The plugin's pointer, handed back to `invoke`. Adopted when `implement` succeeds.
         pub user: *mut c_void,
         /// Frees `user`, once, when the library lets go of the object.
         pub drop_user: Option<GnoblinDropFn>,
@@ -1113,13 +1113,13 @@ abi_structs! {
     /// The object protocol of one namespace: classes, properties, methods and signals served from a catalog through a few
     /// functions, so a class added to the catalog needs no function in `GnoblinApi` or `GnoblinStdApi`. Got from `object_api`.
     ///
-    /// Every function runs on the shell thread and returns `E_OK` or a negative error code with the reason in the serving
+    /// Every function runs on the plugin thread and returns `E_OK` or a negative error code with the reason in the serving
     /// library's last-error text. Inputs are borrowed for the call and the library copies what it keeps. A `GnoblinValue` the
     /// library writes is lent: it stays valid until the next call into this table on the calling thread, and is never
     /// `VALUE_OWNED`. A handle the library hands out (a result, a payload, a callback argument) is one reference its receiver
     /// `release`s. The library never runs a closure or an implemented method inside `create`, `update`, `set`, `call` or `destroy`:
-    /// a change announces itself from the next turn of the shell's dispatch, so a handler cannot re-enter the call that caused it.
-    /// A closure inside a value that a call carries is adopted only if the call returns `E_OK`; after any other result the shell
+    /// a change announces itself from the next turn of the plugin's dispatch, so a handler cannot re-enter the call that caused it.
+    /// A closure inside a value that a call carries is adopted only if the call returns `E_OK`; after any other result the plugin
     /// still owns its `user`.
     pub struct GnoblinObjectApi {
         /// Byte size of this table.
@@ -1144,7 +1144,7 @@ abi_structs! {
         /// Ends an object and every object that is its child: its listeners go, `drop_user` of each closure it held runs, and every
         /// handle to it is `E_STALE`.
         pub destroy: unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32,
-        /// Drops one reference the shell holds to an object. An object that nothing else holds ends when the last reference goes,
+        /// Drops one reference the plugin holds to an object. An object that nothing else holds ends when the last reference goes,
         /// unless its class is retained (`CLASS_FLAG_RETAINED`) or it has a parent: those stay until `destroy`.
         pub release: unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32,
         /// Reads a property into `out`. A property never set reads as its catalog default, or the empty value of its type.
@@ -1165,8 +1165,8 @@ abi_structs! {
         pub listen: unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj, member: GnoblinMemberId, cb: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Ends a listener: `drop_user` runs now, or after the delivery that is running returns.
         pub unlisten: unsafe extern "C" fn(ctx: GnoblinCtx, reg: GnoblinReg) -> i32,
-        /// Makes an object of the interface class `class` that the shell implements, and writes its handle to `out`. The library
-        /// adopts `imp.user` when this succeeds and calls its `drop_user` once, when the last holder (the shell's reference and the
+        /// Makes an object of the interface class `class` that the plugin implements, and writes its handle to `out`. The library
+        /// adopts `imp.user` when this succeeds and calls its `drop_user` once, when the last holder (the plugin's reference and the
         /// native objects that took it) lets go.
         pub implement: unsafe extern "C" fn(ctx: GnoblinCtx, class: GnoblinClassId, imp: *const GnoblinImpl, out: *mut GnoblinObj) -> i32,
         /// Writes the class of an object to `out`: the most derived one.
@@ -1214,19 +1214,19 @@ abi_structs! {
         /// Zero.
         pub reserved: u32,
 
-        /// The generation number, module path and reload count of `ctx`. Shell thread.
+        /// The generation number, module path and reload count of `ctx`. Plugin thread.
         pub ctx_info: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinCtxInfo) -> i32,
         /// Writes one line to the core's log, tagged with the generation. Any thread.
         pub log: unsafe extern "C" fn(ctx: GnoblinCtx, level: u32, msg: *const u8, len: usize) -> i32,
-        /// Reports a panic the shell caught, so the core logs it with the generation. Any thread.
+        /// Reports a panic the plugin caught, so the core logs it with the generation. Any thread.
         pub report_panic: unsafe extern "C" fn(ctx: GnoblinCtx, msg: *const u8, len: usize) -> i32,
-        /// Sets the text `gnoblin_last_error` returns on this thread. A shell's `init` calls it to say why it is
+        /// Sets the text `gnoblin_last_error` returns on this thread. A plugin's `init` calls it to say why it is
         /// returning a failure, so the loader can show the reason. Any thread.
         pub set_last_error: unsafe extern "C" fn(ctx: GnoblinCtx, msg: *const u8, len: usize) -> i32,
-        /// Registers a hook that runs when the generation retires and at exit. Shell thread. A registering function
+        /// Registers a hook that runs when the generation retires and at exit. Plugin thread. A registering function
         /// returns zero on failure; the core then has not adopted `user` and does not call `drop_user`.
         pub on_shutdown: unsafe extern "C" fn(ctx: GnoblinCtx, cb: GnoblinShutdownFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
-        /// Asks the host to reload this shell. Any thread.
+        /// Asks the host to reload this plugin. Any thread.
         pub request_reload: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
         /// Asks the host to exit the compositor with `code`. Any thread.
         pub request_exit: unsafe extern "C" fn(ctx: GnoblinCtx, code: i32) -> i32,
@@ -1237,23 +1237,23 @@ abi_structs! {
         pub value_free: unsafe extern "C" fn(value: *mut GnoblinValue) -> i32,
 
         /// Interns a class name (`window`, or `namespace.object`) and returns its id; zero when it is not in the
-        /// catalog. Shell thread.
+        /// catalog. Plugin thread.
         pub catalog_class: unsafe extern "C" fn(ctx: GnoblinCtx, name: *const u8, len: usize) -> u32,
-        /// Looks up a property, method or signal of a class by name. Shell thread.
+        /// Looks up a property, method or signal of a class by name. Plugin thread.
         pub catalog_member: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, kind: u32, name: *const u8, len: usize, out: *mut GnoblinMember) -> i32,
-        /// Enumerates the members of one kind of a class. Shell thread.
+        /// Enumerates the members of one kind of a class. Plugin thread.
         pub catalog_each: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, kind: u32, cb: GnoblinMemberFn, user: *mut c_void) -> i32,
 
         /// Registers a callback for a signal of a class: for one node, or for every node of the class when `node` is
-        /// zero. Shell thread. Zero on failure, with `user` not adopted.
+        /// zero. Plugin thread. Zero on failure, with `user` not adopted.
         pub on_signal: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, class: u32, signal: u32, cb: GnoblinEventFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
-        /// Removes a registration; `drop_user` runs now, or after the running callback returns. Shell thread.
+        /// Removes a registration; `drop_user` runs now, or after the running callback returns. Plugin thread.
         pub remove: unsafe extern "C" fn(reg: GnoblinReg) -> i32,
-        /// Runs `f(user)` on the shell thread at its next `dispatch`. `drop_user` runs instead if the context retires
+        /// Runs `f(user)` on the plugin thread at its next `dispatch`. `drop_user` runs instead if the context retires
         /// first. Any thread.
         pub post: unsafe extern "C" fn(ctx: GnoblinCtx, f: GnoblinPostFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> i32,
         /// Runs queued work and delivers queued events, waiting up to `timeout_ms` for the first. Returns the number
-        /// of callbacks run. Shell thread.
+        /// of callbacks run. Plugin thread.
         pub dispatch: unsafe extern "C" fn(ctx: GnoblinCtx, timeout_ms: u32) -> i32,
 
         /// Fills the core's counters. Any thread.
@@ -1261,68 +1261,68 @@ abi_structs! {
 
         // ---- the tree: attach, read, write ----------------------------------------------------------------------------
 
-        /// Attaches the shell to the compositor's tree: `ATTACH_HOLDER` takes it as the shell (one holder at a time,
+        /// Attaches the plugin to the compositor's tree: `ATTACH_HOLDER` takes it as the plugin (one holder at a time,
         /// `E_BUSY` for a second), `ATTACH_OBSERVER` reads it. Blocks up to the boot wait for the snapshot. A reload's
-        /// generation attaches again and shares the tree the first one holds. Shell thread.
+        /// generation attaches again and shares the tree the first one holds. Plugin thread.
         pub tree_attach: unsafe extern "C" fn(ctx: GnoblinCtx, mode: u32) -> i32,
-        /// Writes the id of the tree's root node to `out`: the parent of the windows and of the shell's top-level nodes. Shell thread.
+        /// Writes the id of the tree's root node to `out`: the parent of the windows and of the plugin's top-level nodes. Plugin thread.
         pub tree_root: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinNode) -> i32,
         /// 1 when `node` is in the tree as this tick sees it (a write made in this tick counts), 0 when it is not, or a
-        /// negative error. Shell thread.
+        /// negative error. Plugin thread.
         pub node_exists: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode) -> i32,
         /// The catalog class id of `node` (`catalog_class`), or zero when the node is not in the tree or its class is not
-        /// in the catalog (`gnoblin_last_error` says which). Shell thread.
+        /// in the catalog (`gnoblin_last_error` says which). Plugin thread.
         pub node_class: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode) -> u32,
-        /// Writes the parent of `node` to `out`: zero for the root and for a node not inserted yet. Shell thread.
+        /// Writes the parent of `node` to `out`: zero for the root and for a node not inserted yet. Plugin thread.
         pub node_parent: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, out: *mut GnoblinNode) -> i32,
         /// Writes the children of `node`, in order, to `out`. The array is valid until the next ABI call on this thread.
-        /// Shell thread.
+        /// Plugin thread.
         pub node_children: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, out: *mut GnoblinNodes) -> i32,
         /// Reads a property of `node`, through this tick's writes: `prop` is the property's id in the node's class
         /// (`catalog_member`). A property that was never set reads as its schema default, or the empty value of its kind (zero,
         /// false, empty text). Text and bytes are owned by the caller (`VALUE_OWNED`, freed with `value_free`); a list is lent
         /// until the next call that lends transient data on this thread (`node_children`, `class_name`, another list read).
-        /// Shell thread.
+        /// Plugin thread.
         pub node_get: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, prop: u32, out: *mut GnoblinValue) -> i32,
         /// Writes the schema name of a catalog class (`window`, `gnoblin.session`) to `out`. The text is valid until the next
-        /// ABI call on this thread. Shell thread.
+        /// ABI call on this thread. Plugin thread.
         pub class_name: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, out: *mut GnoblinStr) -> i32,
 
-        /// Makes a node of `class` in this tick and writes its id to `out`. The id is the shell's own; the node exists in
-        /// this shell's reads at once and in the compositor when the tick's transaction is applied. Shell thread.
+        /// Makes a node of `class` in this tick and writes its id to `out`. The id is the plugin's own; the node exists in
+        /// this plugin's reads at once and in the compositor when the tick's transaction is applied. Plugin thread.
         pub write_create: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, out: *mut GnoblinNode) -> i32,
-        /// Destroys `node` and everything beneath it. Shell thread.
+        /// Destroys `node` and everything beneath it. Plugin thread.
         pub write_destroy: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode) -> i32,
-        /// Inserts `node` under `parent` at `index` (negative appends), moving it from its parent. Shell thread.
+        /// Inserts `node` under `parent` at `index` (negative appends), moving it from its parent. Plugin thread.
         pub write_insert: unsafe extern "C" fn(ctx: GnoblinCtx, parent: GnoblinNode, node: GnoblinNode, index: i64) -> i32,
         /// Sets a property of `node` to `value`. With `seconds > 0` on an `MEMBER_ANIMATED` property the compositor plays
         /// the change over that many seconds. Writes are queued in this tick and sent as one transaction when the dispatch
-        /// cycle ends (or at `flush`). Shell thread.
+        /// cycle ends (or at `flush`). Plugin thread.
         pub write_set: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, prop: u32, value: *const GnoblinValue, seconds: f64) -> i32,
         /// Calls method `method` (its id in the node's class) of `node` with `n_args` arguments, queued like a write. When
-        /// `cb` is given, it receives the compositor's answer once, on the shell thread, and the pending call's handle is
-        /// written to `out` (cancel it with `cancel`); an answer that never comes is the shell's to cancel. Without `cb` nobody
+        /// `cb` is given, it receives the compositor's answer once, on the plugin thread, and the pending call's handle is
+        /// written to `out` (cancel it with `cancel`); an answer that never comes is the plugin's to cancel. Without `cb` nobody
         /// waits: `user` and `drop_user` are ignored and `out` receives zero. A call that fails has not adopted `user`. The
         /// arguments are checked against the method's parameters (`catalog_member` gives their kinds): integers, booleans and
-        /// node ids travel as the call's integers and text as its text. Shell thread.
+        /// node ids travel as the call's integers and text as its text. Plugin thread.
         pub write_call: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, method: u32, args: *const GnoblinValue, n_args: usize, cb: Option<GnoblinAnswerFn>, user: *mut c_void, drop_user: Option<GnoblinDropFn>, out: *mut GnoblinPending) -> i32,
         /// Sends this tick's writes now, as one transaction when the gate allows (one is in flight at a time). `cb` is
-        /// told once when everything sent so far has been answered: `E_OK` with the serial, or the refusal. Shell thread.
+        /// told once when everything sent so far has been answered: `E_OK` with the serial, or the refusal. Plugin thread.
         pub flush: unsafe extern "C" fn(ctx: GnoblinCtx, cb: Option<GnoblinAnswerFn>, user: *mut c_void, drop_user: Option<GnoblinDropFn>, out: *mut GnoblinPending) -> i32,
-        /// Cancels a pending call or flush: its callback never runs and `drop_user` runs now. Shell thread.
+        /// Cancels a pending call or flush: its callback never runs and `drop_user` runs now. Plugin thread.
         pub cancel: unsafe extern "C" fn(pending: GnoblinPending) -> i32,
 
         // ---- events -----------------------------------------------------------------------------------------------------
 
         /// Calls `cb` when a property changes: of one node (`node` nonzero) or of every node of `class`, for property `prop`
         /// of that class or for every property (`prop` zero). A node made in the same batch raises none: it is born with its
-        /// final values. Zero on failure, with `user` not adopted. Shell thread.
+        /// final values. Zero on failure, with `user` not adopted. Plugin thread.
         pub on_change: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, class: u32, prop: u32, cb: GnoblinNodeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Calls `cb` when a node of `class` (zero for every class) comes into the tree: a window appearing. The batch that
-        /// made it has been applied, so the callback reads the node as it will stay. Shell thread.
+        /// made it has been applied, so the callback reads the node as it will stay. Plugin thread.
         pub on_node_created: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, cb: GnoblinNodeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Calls `cb` when a node of `class` (zero for every class) leaves the tree. The node is already gone from reads;
-        /// the event carries what is left of it. Shell thread.
+        /// the event carries what is left of it. Plugin thread.
         pub on_node_destroyed: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, cb: GnoblinNodeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
 
         // ---- input claims, timers, processes, state -------------------------------------------------------------------
@@ -1330,61 +1330,61 @@ abi_structs! {
         /// Claims input on `seat` as `spec` describes (a chord, a touchpad gesture, a pointer's buttons, a device, or an input
         /// grab) and calls `cb` for each event of the claim. The claim is made as a call on the seat in the next
         /// transaction and lasts until `remove(reg)`, which gives it up, or the generation retires. Zero on failure, with
-        /// `user` not adopted. Shell thread.
+        /// `user` not adopted. Plugin thread.
         pub claim: unsafe extern "C" fn(ctx: GnoblinCtx, seat: GnoblinNode, spec: *const GnoblinClaim, cb: Option<GnoblinClaimFn>, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Calls `cb` after `ms` milliseconds, and every `ms` milliseconds when `repeat` is nonzero, until `remove(reg)` or
-        /// the generation retires. Zero on failure, with `user` not adopted. Shell thread.
+        /// the generation retires. Zero on failure, with `user` not adopted. Plugin thread.
         pub timer_add: unsafe extern "C" fn(ctx: GnoblinCtx, ms: u32, repeat: u32, cb: GnoblinTimerFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Starts `argv` (`n_argv` strings) in a process group of its own and writes its handle to `out`. `options` may be
-        /// null. A program the shell's `init` starts waits until the generation takes over, and one that a reload's
+        /// null. A program the plugin's `init` starts waits until the generation takes over, and one that a reload's
         /// generation starts again with the same arguments is adopted, not doubled. `on_exit` is called once when it ends.
-        /// Shell thread.
+        /// Plugin thread.
         pub spawn: unsafe extern "C" fn(ctx: GnoblinCtx, argv: *const GnoblinStr, n_argv: usize, options: *const GnoblinSpawn, on_exit: Option<GnoblinExitFn>, user: *mut c_void, drop_user: Option<GnoblinDropFn>, out: *mut GnoblinProc) -> i32,
-        /// Sends the named signal (`term`, `kill`, `int`, `hup`, `usr1`, `usr2`, `stop`, `cont`) to a process group. Shell thread.
+        /// Sends the named signal (`term`, `kill`, `int`, `hup`, `usr1`, `usr2`, `stop`, `cont`) to a process group. Plugin thread.
         pub proc_kill: unsafe extern "C" fn(ctx: GnoblinCtx, process: GnoblinProc, signal: *const u8, len: usize) -> i32,
-        /// Keeps `bytes` under `key` for the next generation of this shell (a reload), with the caller's `version` number.
-        /// The store is dropped when the compositor restarts and holds at most `STATE_MAX_BYTES` in all. Shell thread.
+        /// Keeps `bytes` under `key` for the next generation of this plugin (a reload), with the caller's `version` number.
+        /// The store is dropped when the compositor restarts and holds at most `STATE_MAX_BYTES` in all. Plugin thread.
         pub state_put: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, bytes: *const u8, len: usize, version: u32) -> i32,
         /// Reads what an earlier generation kept under `key`: the bytes (owned by the caller, freed with `buf_free`) and the
-        /// version they were kept with. `E_NO_SUCH_MEMBER` when nothing is kept under `key`. Shell thread.
+        /// version they were kept with. `E_NO_SUCH_MEMBER` when nothing is kept under `key`. Plugin thread.
         pub state_get: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, out: *mut GnoblinBuf, version: *mut u32) -> i32,
-        /// Makes the node of `class` this shell calls `name`, or finds it again after a reload. If an earlier generation of this
-        /// shell made a node of that class under that name and it is still in the tree, its id is written to `out` and the
+        /// Makes the node of `class` this plugin calls `name`, or finds it again after a reload. If an earlier generation of this
+        /// plugin made a node of that class under that name and it is still in the tree, its id is written to `out` and the
         /// result is `ADOPTED`: the node, its children and every value on it are exactly as they were, so a reload does not
         /// make a second one. Otherwise a node is made as `write_create` does, its `name` property is set to `name`, and the
         /// result is `E_OK`. Asking twice in one generation gives the same node. With `NODE_FLAG_EPHEMERAL` the node dies
         /// with its generation: when the next generation takes over, an ephemeral node it did not adopt during its `init` is
         /// destroyed. Nodes made by `write_create`, and nodes the compositor owns (windows, screens, seats), are never
-        /// destroyed by a reload. Shell thread.
+        /// destroyed by a reload. Plugin thread.
         pub node_adopt: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, name: *const u8, name_len: usize, flags: u32, out: *mut GnoblinNode) -> i32,
         /// Sets a property of `node` to `value` as a timed write: the compositor plays the change over `timing.seconds` along
         /// the curve of `timing.samples`, after `timing.delay`, as part of `timing.tween` when one is named. The property must be
-        /// `MEMBER_ANIMATED`. Writes are queued like `write_set`'s. Shell thread.
+        /// `MEMBER_ANIMATED`. Writes are queued like `write_set`'s. Plugin thread.
         pub write_set_timed: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, prop: u32, value: *const GnoblinValue, timing: *const GnoblinTiming) -> i32,
 
         // ---- the relayed link: a runtime that keeps its own mirror drives the compositor's link as bytes ---------------
 
-        /// Opens the compositor's link for a runtime that keeps its own mirror and replaces `tree_attach` for this shell:
+        /// Opens the compositor's link for a runtime that keeps its own mirror and replaces `tree_attach` for this plugin:
         /// `mode` is `ATTACH_HOLDER` or `ATTACH_OBSERVER`. The core does not attach; the runtime does, through
-        /// `tree_link_attach`. A shell that attached with `tree_attach` gets `E_BUSY`. Shell thread.
+        /// `tree_link_attach`. A plugin that attached with `tree_attach` gets `E_BUSY`. Plugin thread.
         pub tree_link_open: unsafe extern "C" fn(ctx: GnoblinCtx, mode: u32) -> i32,
-        /// Sends the attach request over the opened link, with the protocol `version`. Shell thread.
+        /// Sends the attach request over the opened link, with the protocol `version`. Plugin thread.
         pub tree_link_attach: unsafe extern "C" fn(ctx: GnoblinCtx, version: u64) -> i32,
-        /// Sends one transaction over the opened link: `bytes` is a `gnoblin_tree_client::relay` encoding. Shell thread.
+        /// Sends one transaction over the opened link: `bytes` is a `gnoblin_tree_client::relay` encoding. Plugin thread.
         pub tree_link_send: unsafe extern "C" fn(ctx: GnoblinCtx, bytes: *const u8, len: usize) -> i32,
         /// Takes everything that arrived on the opened link since the last call, as one `gnoblin_tree_client::relay`
         /// encoding in `out` (free it with `buf_free`); an empty batch is a valid encoding. It never waits. A failed link is
-        /// `E_ERR` with the reason. Shell thread.
+        /// `E_ERR` with the reason. Plugin thread.
         pub tree_link_recv: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32,
         /// A descriptor that turns readable when the link has something to take, duplicated for the caller, who closes it;
-        /// negative when the link has none (and the caller polls). Shell thread.
+        /// negative when the link has none (and the caller polls). Plugin thread.
         pub tree_link_fd: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
 
         // ---- listing the compositor's nodes by class ------------------------------------------------------------------
         /// Writes every node of `class` that the compositor has published, as this tick sees it, to `out`, ordered by id (the
         /// order the nodes came into the tree). Windows and layer surfaces arrive unparented: they are not children of the
-        /// root until a shell inserts them, so this is how a shell lists them. The array is valid until the next ABI call on
-        /// this thread. Shell thread.
+        /// root until a plugin inserts them, so this is how a plugin lists them. The array is valid until the next ABI call on
+        /// this thread. Plugin thread.
         pub class_nodes: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, out: *mut GnoblinNodes) -> i32,
 
         // ---- providers and compositor settings --------------------------------------------------------------------------
@@ -1394,7 +1394,7 @@ abi_structs! {
         /// generation lives: when the generation retires, or `remove(reg)` is called, the core stops calling it, runs
         /// `drop_user` on `user` from the thread the provider was called on and falls back (`NullWm`, `NoUi`, no observer).
         /// The window manager, the UI and the observer are one each: a second registration of a kind while one is live is
-        /// `E_BUSY` with `user` not adopted. Zero on failure, with `user` not adopted. Shell thread of the generation, or the
+        /// `E_BUSY` with `user` not adopted. Zero on failure, with `user` not adopted. Plugin thread of the generation, or the
         /// thread that made a context of the host's own (std's).
         pub provider_register: unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, vtable: *const c_void, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Sets a compositor setting by key. The keys, the kind of value each takes, its default and its encoding are one
@@ -1404,40 +1404,40 @@ abi_structs! {
         /// `E_REFUSED` with the reason for a value out of range. Any thread.
         pub setting_set: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, value: *const GnoblinValue) -> i32,
         // ---- the guardian's reports -----------------------------------------------------------------------------------
-        /// Tells the host the shell committed `document` (UTF-8 JSON, `len` bytes) as configuration `revision`, and the compositor
+        /// Tells the host the plugin committed `document` (UTF-8 JSON, `len` bytes) as configuration `revision`, and the compositor
         /// accepted it. The host tells the guardian: one `autostart` line for every enabled entry of the document, then the
-        /// revision accepted. A shell with no configuration document of its own never calls it (the host reports revision zero
-        /// for it). Shell thread.
+        /// revision accepted. A plugin with no configuration document of its own never calls it (the host reports revision zero
+        /// for it). Plugin thread.
         pub report_config: unsafe extern "C" fn(ctx: GnoblinCtx, revision: u64, document: *const u8, len: usize) -> i32,
-        /// Tells the host the shell refused a configuration revision (`revision` is zero when the document never got that far),
-        /// with the reason as UTF-8 text. The guardian is told; the last accepted configuration stays in force. Shell thread.
+        /// Tells the host the plugin refused a configuration revision (`revision` is zero when the document never got that far),
+        /// with the reason as UTF-8 text. The guardian is told; the last accepted configuration stays in force. Plugin thread.
         pub report_config_rejected: unsafe extern "C" fn(ctx: GnoblinCtx, revision: u64, reason: *const u8, len: usize) -> i32,
 
-        // ---- the shell's own event loop, and the compositor's verbs ----------------------------------------------------------
+        // ---- the plugin's own event loop, and the compositor's verbs ----------------------------------------------------------
 
         /// A descriptor that turns readable when `dispatch` has something to do: a post or an event is queued, a timer fell due,
-        /// or the compositor's link has bytes to read. It is level triggered and it never carries data: a shell that owns its
+        /// or the compositor's link has bytes to read. It is level triggered and it never carries data: a plugin that owns its
         /// own event loop (tokio, calloop, GLib, an interpreter's) polls it beside its own sources and calls `dispatch(ctx, 0)`
-        /// when it is readable, which drains it. It is one descriptor for the whole shell instance, so a reload's generation
+        /// when it is readable, which drains it. It is one descriptor for the whole plugin instance, so a reload's generation
         /// gets the same one. The caller owns the duplicate it is given and closes it. Any thread.
         pub wake_fd: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
         /// Calls method `method` (its id in `class`'s catalog list) of an object of the compositor's `gnoblin` namespace (the
-        /// session, idle, outputs) over the shell's owner connection: `object` is the compositor's object identity, or zero for
+        /// session, idle, outputs) over the plugin's owner connection: `object` is the compositor's object identity, or zero for
         /// the class's one object. The answer arrives through `cb` as `write_call`'s does: `E_OK` and the operation's value as
         /// JSON text (empty for a bare `done`), or `E_REFUSED` and the compositor's error code as the text. Arguments are
         /// checked against the method's parameters and sent by their schema names. A call that fails has not adopted `user`.
-        /// Shell thread.
+        /// Plugin thread.
         pub call: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, class: u32, method: u32, args: *const GnoblinValue, n_args: usize, cb: Option<GnoblinAnswerFn>, user: *mut c_void, drop_user: Option<GnoblinDropFn>, out: *mut GnoblinPending) -> i32,
         /// Calls `cb` for every `signal` that an object of the compositor's `gnoblin` namespace raises (`gnoblin.session`'s
-        /// `bell`, `lock_state_changed`, `reload_requested`), over the shell's owner connection, with the payload in the
-        /// signal's schema order. Zero on failure (no owner connection), with `user` not adopted. Shell thread.
+        /// `bell`, `lock_state_changed`, `reload_requested`), over the plugin's owner connection, with the payload in the
+        /// signal's schema order. Zero on failure (no owner connection), with `user` not adopted. Plugin thread.
         pub subscribe: unsafe extern "C" fn(ctx: GnoblinCtx, class: u32, signal: u32, cb: GnoblinEventFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
 
         // ---- the object protocol ---------------------------------------------------------------------------------------
 
         /// The object protocol (`GnoblinObjectApi`) of `namespace`: the classes this library serves, `gnoblin.model` for the core. The
         /// table is static, the same for every context, and valid for the life of the process. `E_NO_SUCH_MEMBER` for a namespace
-        /// this library does not serve. Shell thread.
+        /// this library does not serve. Plugin thread.
         pub object_api: unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32,
 
         /// Installs the write stage hook of this thread, or clears it. With `stage` set, every write of a property that an object of the
@@ -1449,50 +1449,60 @@ abi_structs! {
         /// keeps it alive until it clears the hook. A second hook replaces the first. With `stage` null the call clears the hook when
         /// `user` is the one that installed it, and does nothing otherwise; it never fails, so a caller may clear on any path, even after
         /// its context retired. The hook must not call into the object library that called it. A table too short to hold this field
-        /// (`table_has`) belongs to a core built before it, whose object writes cannot be staged. Shell thread.
+        /// (`table_has`) belongs to a core built before it, whose object writes cannot be staged. Plugin thread.
         pub set_write_stage: unsafe extern "C" fn(ctx: GnoblinCtx, stage: Option<GnoblinWriteStageFn>, peek: Option<GnoblinWriteStagePeekFn>, user: *mut c_void) -> i32,
 
-        /// The serial of the last write of `node`'s `effects` that this shell made, written to `out`: zero when it made none. The node
+        /// The serial of the last write of `node`'s `effects` that this plugin made, written to `out`: zero when it made none. The node
         /// API's writes of `effects` (`write_set`, `write_set_timed`) each take the next serial of the session, so a caller that read
         /// the serial after its own write knows later that the list is still its own when the serial is unchanged, and that
         /// some other write replaced it when it is not. A write that a staged generation made and that was rolled back with its stage
         /// gives its serial back to the one before it. The effects themselves are not carried out by `node_get`; this is the only
         /// read of them. `E_NO_SUCH_NODE` for a node the tree does not hold. A table too short to hold this field (`table_has`)
-        /// belongs to a core built before it, which cannot say. Shell thread.
+        /// belongs to a core built before it, which cannot say. Plugin thread.
         pub node_effects_serial: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, out: *mut u64) -> i32,
 
         /// Takes the notices of the generation `ctx` since the last call: the sentences the libraries and the core logged at `LOG_NOTICE`
-        /// (a callback of the shell threw, something a library was asked for was not applied, the compositor refused a transaction),
+        /// (a callback of the plugin threw, something a library was asked for was not applied, the compositor refused a transaction),
         /// each said once per site of the generation. `out` receives UTF-8 text, the sentences joined by a zero byte, empty when there
-        /// are none; free it with `buf_free`. A shell calls it every turn and keeps the sentences with its own diagnostics: from the
-        /// first call on the core takes the shell to say them and no longer logs them, so a shell that never calls it still finds
+        /// are none; free it with `buf_free`. A plugin calls it every turn and keeps the sentences with its own diagnostics: from the
+        /// first call on the core takes the plugin to say them and no longer logs them, so a plugin that never calls it still finds
         /// them in the log. A table too short to hold this field (`table_has`) belongs to a core built before it, which logs every
-        /// notice. Shell thread.
+        /// notice. Plugin thread.
         pub take_notices: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32,
 
         /// How long until the next timer of the generations that serve falls due, in microseconds, written to `out`: zero when one is
         /// due now, `u64::MAX` when none waits. The timers are the ones scripts and libraries made (`gnoblin.timers.after`, a library's
-        /// wake), on the clock the core was given. A shell that has a loop of its own sleeps on `wake_fd`, which the core arms for the same
-        /// timer; a shell that decides for itself whether a frame is due asks here. `E_STALE` or `E_RETIRED` for a context that is not
-        /// live. A table too short to hold this field (`table_has`) belongs to a core built before it, which cannot say. Shell thread.
+        /// wake), on the clock the core was given. A plugin that has a loop of its own sleeps on `wake_fd`, which the core arms for the same
+        /// timer; a plugin that decides for itself whether a frame is due asks here. `E_STALE` or `E_RETIRED` for a context that is not
+        /// live. A table too short to hold this field (`table_has`) belongs to a core built before it, which cannot say. Plugin thread.
         pub next_timer: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut u64) -> i32,
 
-        /// Begins an `operation` of `gnoblin.model` for a library that is the core's guest in the shell's process (libgnoblin-services):
-        /// a request that library answers later, which a method of its own classes hands to the shell. The handle is written to `out`
-        /// with one reference the caller owns; it gives that reference to the shell or lets it go with the object table's `release`. The
+        /// Begins an `operation` of `gnoblin.model` for a library that is the core's guest in the plugin's process (libgnoblin-services):
+        /// a request that library answers later, which a method of its own classes hands to the plugin. The handle is written to `out`
+        /// with one reference the caller owns; it gives that reference to the plugin or lets it go with the object table's `release`. The
         /// core holds the operation until it settles, whatever happens to the references. The caller settles it once with
-        /// `operation_finish`; a shell may settle it first with `cancel`. One still pending when its generation ends settles failed with
-        /// the code `cancelled` while the shell's code is still mapped, and its `catch` functions run then, so a shell that waits for it
+        /// `operation_finish`; a plugin may settle it first with `cancel`. One still pending when its generation ends settles failed with
+        /// the code `cancelled` while the plugin's code is still mapped, and its `catch` functions run then, so a plugin that waits for it
         /// is never left waiting. `E_STALE` or `E_RETIRED` for a context that is not live. A table too short to hold this field
-        /// (`table_has`) belongs to a core built before it, which cannot begin one. Shell thread.
+        /// (`table_has`) belongs to a core built before it, which cannot begin one. Plugin thread.
         pub operation_begin: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinObj) -> i32,
         /// Settles an operation `operation_begin` began: it succeeded with no value when `code` is empty, and failed with `code` (a
         /// snake_case word: `unavailable`, `not_found`, `denied`, ...) and `words` otherwise. Its listeners are told from the next turn.
-        /// It settles once: an operation that settled already (finished before, cancelled by the shell, or ended with its generation)
+        /// It settles once: an operation that settled already (finished before, cancelled by the plugin, or ended with its generation)
         /// is refused with `E_REFUSED` and changes nothing. `E_TYPE` for an object `operation_begin` did not make, `E_STALE` for one
         /// that is gone, `E_ERR` for text that is not UTF-8, and `E_STALE` or `E_RETIRED` for a context that is not live. A table too
-        /// short to hold this field (`table_has`) belongs to a core built before it. Shell thread.
+        /// short to hold this field (`table_has`) belongs to a core built before it. Plugin thread.
         pub operation_finish: unsafe extern "C" fn(ctx: GnoblinCtx, op: GnoblinObj, code: GnoblinStr, words: GnoblinStr) -> i32,
+
+        /// Exports a function of the generation `ctx` under `name` (any non-empty UTF-8 text; `area::verb`, such as `osd::show`, is
+        /// the convention) in the session's one table of exports, which a `call` bind in `config.kdl` and `gnoblinctl plugin call`
+        /// reach by that name. `invoke` runs it on the plugin thread, from the turn of the dispatch, with `member` zero, the caller's
+        /// arguments (booleans, integers, doubles and text) and `out` for its answer, as a closure of the object protocol runs. When
+        /// two plugins export one name, the one earlier in load order holds it and the later claim waits, dormant, until the holder
+        /// lets it go. Returns a registration that ends with the generation, or with `remove`, when `drop_user` runs once; zero
+        /// for an empty name or a context that is not live (`user` is then not adopted). A table too short to hold this field
+        /// (`table_has`) belongs to a core built before it, which has no exports. Plugin thread.
+        pub export_register: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
 
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
@@ -1502,7 +1512,7 @@ abi_structs! {
 
 // SAFETY: a `GnoblinStr` is a pointer and a length. The type itself never dereferences the pointer; whoever builds one
 // for a static (the SDK, from a string literal) guarantees the bytes live for the whole program. This is what lets a
-// `GnoblinShellEntry`, which holds one, be a `static`.
+// `GnoblinPluginEntry`, which holds one, be a `static`.
 #[allow(unsafe_code)]
 unsafe impl Sync for GnoblinStr {}
 
@@ -1536,7 +1546,7 @@ abi_exports! {
     /// compatibility probe for generated SDK constants.
     CatalogHashFn => gnoblin_catalog_hash = unsafe extern "C" fn() -> u64;
     /// `int gnoblin_main(int argc, char **argv)`: the launcher's entry. `argv` is the launcher's command line as it was
-    /// parsed (the program name, `--role compositor`, then an optional shell path). The core initialises the log, serves
+    /// parsed (the program name, `--role compositor`, then an optional plugin path). The core initialises the log, serves
     /// the role in the calling thread until the session ends and returns the process's exit code. It returns 2 for a
     /// command line it does not serve, 1 for a start that failed and the logout code for a logout.
     MainFn => gnoblin_main = unsafe extern "C" fn(argc: c_int, argv: *const *const c_char) -> c_int;

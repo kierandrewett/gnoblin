@@ -44,8 +44,8 @@ pub(super) fn stem_of(namespace: &Namespace) -> Result<&'static str, String> {
     }
 }
 
-/// Whether a shell imports each module of the namespace's catalog from a path of its own (`gnoblin::services::power`). The services
-/// library's modules are services a shell takes one at a time; the core's and std's are imported from the package root.
+/// Whether a plugin imports each module of the namespace's catalog from a path of its own (`gnoblin::services::power`). The services
+/// library's modules are services a plugin takes one at a time; the core's and std's are imported from the package root.
 pub(super) fn has_module_paths(namespace: &Namespace) -> bool {
     namespace.as_str() == "gnoblin.services"
 }

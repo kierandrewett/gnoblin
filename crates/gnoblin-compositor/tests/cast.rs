@@ -12,7 +12,7 @@ use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::wire::CastSource;
 use gnoblin_client::{Client, ClientError, wire};
 use support::pipewire::Daemon;
-use support::tree::{SIDE, Shell};
+use support::tree::{Plugin, SIDE};
 use support::{Locker, Session};
 
 /// The output the portal names when the user chose none: the first one the session has.
@@ -162,7 +162,7 @@ fn another_connection_can_neither_start_nor_end_a_cast_it_did_not_decide() {
     first.cast_start("/session/1").expect("the holder still can");
 }
 
-// A View as a cast source. The shell makes a View through the tree (`support::tree`), the portal names its node id in `cast.grant`, and
+// A View as a cast source. The plugin makes a View through the tree (`support::tree`), the portal names its node id in `cast.grant`, and
 // the compositor streams the View's picture at the View's size: the same consent, lock and ownership rules as an
 // output, and `no-view` when the View is not in the scene.
 
@@ -183,7 +183,7 @@ fn start_view_cast(
 fn a_view_start_with_no_recorded_consent_is_refused_and_makes_no_node() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let _shell = Shell::with_view(&session);
+    let _plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
     assert_eq!(
         refusal_code(portal.cast_start("/session/view")),
@@ -197,9 +197,9 @@ fn a_view_start_with_no_recorded_consent_is_refused_and_makes_no_node() {
 fn an_approved_view_cast_starts_a_stream_at_the_views_size_and_ends_with_the_session() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let shell = Shell::with_view(&session);
+    let plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
-    let stream = start_view_cast(&mut portal, "/session/view", shell.view).expect("an approved View is cast");
+    let stream = start_view_cast(&mut portal, "/session/view", plugin.view).expect("an approved View is cast");
     assert_eq!(
         (stream.width, stream.height),
         (SIDE, SIDE),
@@ -225,10 +225,10 @@ fn an_approved_view_cast_starts_a_stream_at_the_views_size_and_ends_with_the_ses
 fn a_cast_of_a_view_that_is_not_in_the_scene_is_refused_no_view() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let shell = Shell::with_view(&session);
+    let plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
-    // A node id the shell never made, and an output's number that happens to be the View's low half.
-    let missing = shell.view + 1;
+    // A node id the plugin never made, and an output's number that happens to be the View's low half.
+    let missing = plugin.view + 1;
     assert_eq!(
         refusal_code(start_view_cast(&mut portal, "/session/missing", missing)),
         wire::code::CAPTURE_NO_VIEW
@@ -240,11 +240,11 @@ fn a_cast_of_a_view_that_is_not_in_the_scene_is_refused_no_view() {
 fn a_view_is_never_read_as_an_output_and_an_output_never_as_a_view() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let shell = Shell::with_view(&session);
+    let plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
     // The View's low half is a small number, and no output has it: the grant that names the View streams the
     // View, and the grant that names that small number as an output is refused as an output.
-    let as_output = shell.view & 0xFFFF_FFFF;
+    let as_output = plugin.view & 0xFFFF_FFFF;
     portal
         .cast_grant("/session/output", CastSource::Output(as_output))
         .expect("the answer is recorded as given");
@@ -252,7 +252,7 @@ fn a_view_is_never_read_as_an_output_and_an_output_never_as_a_view() {
         refusal_code(portal.cast_start("/session/output")),
         wire::code::CAPTURE_NO_OUTPUT
     );
-    let stream = start_view_cast(&mut portal, "/session/view", shell.view).expect("the View is cast");
+    let stream = start_view_cast(&mut portal, "/session/view", plugin.view).expect("the View is cast");
     daemon.wait_until_present(stream.node);
 }
 
@@ -260,10 +260,10 @@ fn a_view_is_never_read_as_an_output_and_an_output_never_as_a_view() {
 fn a_view_cast_is_refused_while_the_session_is_locked() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let shell = Shell::with_view(&session);
+    let plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
     portal
-        .cast_grant("/session/view", CastSource::View(shell.view))
+        .cast_grant("/session/view", CastSource::View(plugin.view))
         .expect("the portal reports the user's yes");
 
     let mut locker = Locker::connect(session.wayland());
@@ -280,9 +280,9 @@ fn a_view_cast_is_refused_while_the_session_is_locked() {
 fn the_lock_ends_a_view_cast_that_is_running() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let shell = Shell::with_view(&session);
+    let plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
-    let stream = start_view_cast(&mut portal, "/session/view", shell.view).expect("the View is cast");
+    let stream = start_view_cast(&mut portal, "/session/view", plugin.view).expect("the View is cast");
     daemon.wait_until_present(stream.node);
 
     let mut locker = Locker::connect(session.wayland());
@@ -294,12 +294,12 @@ fn the_lock_ends_a_view_cast_that_is_running() {
 fn destroying_the_view_ends_its_cast() {
     let daemon = Daemon::start();
     let session = session_on(&daemon);
-    let mut shell = Shell::with_view(&session);
+    let mut plugin = Plugin::with_view(&session);
     let mut portal = portal(&session);
-    let stream = start_view_cast(&mut portal, "/session/view", shell.view).expect("the View is cast");
+    let stream = start_view_cast(&mut portal, "/session/view", plugin.view).expect("the View is cast");
     daemon.wait_until_present(stream.node);
 
-    shell.destroy_view();
+    plugin.destroy_view();
     daemon.wait_until_gone(stream.node);
 }
 

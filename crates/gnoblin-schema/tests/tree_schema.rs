@@ -70,7 +70,7 @@ fn the_classes_derive_as_node_core_says() {
 }
 
 #[test]
-fn a_controller_is_a_node_with_a_pose_and_the_values_of_a_hand_and_the_shell_writes_only_its_claims() {
+fn a_controller_is_a_node_with_a_pose_and_the_values_of_a_hand_and_the_plugin_writes_only_its_claims() {
     let catalog = stock();
     let controller = object(&catalog, "controller");
     let property = |name: &str| {
@@ -99,11 +99,11 @@ fn a_controller_is_a_node_with_a_pose_and_the_values_of_a_hand_and_the_shell_wri
         let property = property(name);
         assert_eq!(property.ty, Type::parse(ty).unwrap(), "the type of `{name}`");
         assert_eq!(property.default.as_ref(), Some(&default), "the default of `{name}`");
-        assert!(property.readonly, "`{name}` is the program's: the shell reads it");
+        assert!(property.readonly, "`{name}` is the program's: the plugin reads it");
     }
     let claimed = property("claimed");
     assert_eq!(claimed.ty, Type::parse("list<string>").unwrap());
-    assert!(!claimed.readonly, "the shell writes the claims");
+    assert!(!claimed.readonly, "the plugin writes the claims");
     assert!(!claimed.animated);
     assert!(
         controller.signals.iter().all(|signal| signal.name == "destroyed"),
@@ -281,9 +281,9 @@ fn the_owner_socket_only_tree_is_excluded_by_load_dir_except() {
     );
 }
 
-/// The compositor's own window animations and a window's frame callbacks are the shell's to control (lane
+/// The compositor's own window animations and a window's frame callbacks are the plugin's to control (lane
 /// CoreFrameAnim): the seat's `builtin_motion` switch and a window's pacing and presentation members, each with the
-/// default that keeps today's behaviour, so a shell that writes none of them sees no change.
+/// default that keeps today's behaviour, so a plugin that writes none of them sees no change.
 #[test]
 fn the_motion_switch_and_the_frame_controls_default_to_the_compositors_own_behaviour() {
     let catalog = stock();
@@ -307,7 +307,7 @@ fn the_motion_switch_and_the_frame_controls_default_to_the_compositors_own_behav
     let builtin = property_of(seat, "builtin_motion");
     assert_eq!(builtin.0, Type::parse("bool").unwrap());
     assert_eq!(builtin.1, Some(DefaultValue::Bool(true)));
-    assert!(!builtin.2, "the shell writes it");
+    assert!(!builtin.2, "the plugin writes it");
 
     let measured = [
         ("frame_policy", "string", DefaultValue::Text("auto".to_owned()), false),
@@ -324,9 +324,9 @@ fn the_motion_switch_and_the_frame_controls_default_to_the_compositors_own_behav
     }
 }
 
-/// A shell that holds the tree may place, restack and hide the surfaces the compositor made nodes of: a
+/// The plugin host may place, restack and hide the surfaces the compositor made nodes of: a
 /// popup, a subsurface or a layer surface. Every member is additive with the default that keeps the protocol's own
-/// behaviour, so a shell that writes none of them sees the compositor as before, and what a layer surface asked for is
+/// behaviour, so a plugin that writes none of them sees the compositor as before, and what a layer surface asked for is
 /// read-only.
 #[test]
 fn the_surface_overrides_default_to_the_protocols_own_placement() {

@@ -1,33 +1,182 @@
-//! The attribute macros of the Gnoblin shell SDK.
+//! The attribute macros of the Gnoblin plugin SDK.
 //!
-//! `#[gnoblin::main]` turns an ordinary function into a shell. The function stays as the author wrote it; the macro adds
-//! the one symbol a native shell exports, `gnoshell_entry_v1`, and the descriptor behind it. Everything the descriptor
-//! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a shell
+//! `#[gnoblin::main]` turns an ordinary function into a native plugin. The function stays as the author wrote it; the macro adds
+//! the one symbol a native plugin exports, `gnoplugin_entry_v1`, and the descriptor behind it. Everything the descriptor
+//! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a plugin
 //! depends on (`::gnoblin::__private`), so the macro emits no `unsafe` and no logic of its own.
 //!
 //! ```ignore
 //! #[gnoblin::main]
 //! fn main(g: &gnoblin::Gnoblin) {
-//!     g.log("hello from a shell");
+//!     g.log("hello from a plugin");
 //! }
 //! ```
 //!
 //! The function takes `&Gnoblin` and returns `()` or `Result<(), E>` for any `E: Display`. An `Err` fails the load and its
 //! text is shown to the user.
 //!
-//! The handle the function receives lives for the whole shell, so the macro reads `g: &Gnoblin` as `g: &'static Gnoblin`: a
-//! closure may keep `g` without cloning it. (A callback the shell gives the root receives the root as its first argument, so it
-//! seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
+//! The handle the function receives lives as long as the plugin's generation, so the macro reads `g: &Gnoblin` as
+//! `g: &'static Gnoblin`: a closure may keep `g` without cloning it. (A callback the plugin gives the root receives the root as its
+//! first argument, so it seldom needs to.) That is the one edit the macro makes to the function; everything else is left as written.
 //!
-//! The macro is written against `proc_macro` alone, with no `syn`, so the SDK's build graph stays small: it reads the
-//! function's name and nothing else, and leaves type checking to the compiler.
+//! `#[gnoblin::export("name")]` turns a function into a `gnoblin::Export` of the same name, which the plugin registers with
+//! `g.export(f)` when it starts. A `call` shortcut in `config.kdl` and `gnoblinctl plugin call NAME [ARGS]` reach it by `name`.
+//! Nothing is registered by the attribute alone: a plugin's library may run no code when it is loaded, and the workspace forbids
+//! the `unsafe` a load-time registration would need.
+//!
+//! ```ignore
+//! #[gnoblin::export("osd::show")]
+//! fn show(g: &gnoblin::Gnoblin, args: &[gnoblin::Val]) -> gnoblin::Res<gnoblin::Val> {
+//!     g.log(&format!("osd: {:?}", args));
+//!     Ok(gnoblin::Val::Bool(true))
+//! }
+//!
+//! #[gnoblin::main]
+//! fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+//!     g.export(show)?;
+//!     Ok(())
+//! }
+//! ```
+//!
+//! The macros are written against `proc_macro` alone, with no `syn`, so the SDK's build graph stays small: they read the
+//! function's name and nothing else, and leave type checking to the compiler.
 
-use proc_macro::{Delimiter, Group, Ident, Punct, Spacing, TokenStream, TokenTree};
+use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, TokenStream, TokenTree};
 
-/// Marks the function that starts a native shell.
+/// Makes the function an export: a `const` of the function's name holding a `gnoblin::Export` under `name`, which the plugin
+/// registers with `g.export(f)`.
 ///
-/// Exactly one function per shell crate carries it. The generated entry point records the function, and the SDK calls it
-/// once per generation on the shell thread with the generation's `Gnoblin` handle.
+/// The function takes the root (`&Gnoblin`, read as `&'static Gnoblin` as for `#[gnoblin::main]`) and the caller's arguments
+/// (`&[Val]`), and returns `Res<Val>`: the answer the caller reads, or the failure whose words it reads. Its doc comments and
+/// visibility move to the `const`.
+#[proc_macro_attribute]
+pub fn export(args: TokenStream, item: TokenStream) -> TokenStream {
+    let name = match export_name(args) {
+        Ok(name) => name,
+        Err(message) => return compile_error(message),
+    };
+    let parts = match export_parts(item) {
+        Ok(parts) => parts,
+        Err(message) => return compile_error(message),
+    };
+    let mut body = static_handle(parts.function);
+    body.extend(tokens("::gnoblin::Export::new"));
+    body.extend([TokenTree::Group(Group::new(
+        Delimiter::Parenthesis,
+        [
+            TokenTree::Literal(name),
+            TokenTree::Punct(Punct::new(',', Spacing::Alone)),
+            TokenTree::Ident(parts.ident.clone()),
+        ]
+        .into_iter()
+        .collect(),
+    ))]);
+    let mut output = parts.docs;
+    output.extend(tokens("#[allow(non_upper_case_globals)]"));
+    output.extend(parts.visibility);
+    output.extend(tokens("const"));
+    output.extend([TokenTree::Ident(parts.ident)]);
+    output.extend(tokens(": ::gnoblin::Export ="));
+    output.extend([TokenTree::Group(Group::new(Delimiter::Brace, body))]);
+    output.extend(tokens(";"));
+    output
+}
+
+/// The one string literal `#[gnoblin::export]` takes: the name the function is exported as.
+fn export_name(args: TokenStream) -> Result<Literal, &'static str> {
+    const USAGE: &str = "#[gnoblin::export] takes the export's name: #[gnoblin::export(\"osd::show\")]";
+    let mut tokens = args.into_iter();
+    let (Some(TokenTree::Literal(name)), None) = (tokens.next(), tokens.next()) else {
+        return Err(USAGE);
+    };
+    let text = name.to_string();
+    if !text.starts_with('"') {
+        return Err(USAGE);
+    }
+    if text == "\"\"" {
+        return Err("#[gnoblin::export] needs a name that is not empty");
+    }
+    Ok(name)
+}
+
+/// A function marked `#[gnoblin::export]`, taken apart: its doc comments and visibility (they belong to the `const`), its name,
+/// and the function itself with the rest of its attributes.
+struct ExportParts {
+    docs: TokenStream,
+    visibility: TokenStream,
+    ident: Ident,
+    function: TokenStream,
+}
+
+fn export_parts(item: TokenStream) -> Result<ExportParts, &'static str> {
+    let tokens: Vec<TokenTree> = item.into_iter().collect();
+    let mut parts = ExportParts {
+        docs: TokenStream::new(),
+        visibility: TokenStream::new(),
+        ident: Ident::new("export", proc_macro::Span::call_site()),
+        function: TokenStream::new(),
+    };
+    let mut index = 0;
+    let mut named = false;
+    while index < tokens.len() {
+        match &tokens[index] {
+            TokenTree::Punct(punct) if punct.as_char() == '#' && !named => {
+                let Some(TokenTree::Group(group)) = tokens.get(index + 1) else {
+                    return Err(
+                        "#[gnoblin::export] applies to a function: `fn show(g: &Gnoblin, args: &[Val]) -> Res<Val>`",
+                    );
+                };
+                let is_doc = matches!(group.stream().into_iter().next(), Some(TokenTree::Ident(ident)) if ident.to_string() == "doc");
+                let target = if is_doc { &mut parts.docs } else { &mut parts.function };
+                target.extend(tokens[index..index + 2].iter().cloned());
+                index += 2;
+                continue;
+            }
+            TokenTree::Ident(ident) if ident.to_string() == "pub" && !named => {
+                parts.visibility.extend([tokens[index].clone()]);
+                if let Some(TokenTree::Group(group)) = tokens.get(index + 1)
+                    && group.delimiter() == Delimiter::Parenthesis
+                {
+                    parts.visibility.extend([tokens[index + 1].clone()]);
+                    index += 1;
+                }
+                index += 1;
+                continue;
+            }
+            TokenTree::Ident(ident) if ident.to_string() == "async" && !named => {
+                return Err("#[gnoblin::export] cannot be async: an export answers before the call returns");
+            }
+            TokenTree::Ident(ident) if ident.to_string() == "fn" && !named => {
+                let Some(TokenTree::Ident(name)) = tokens.get(index + 1) else {
+                    return Err("#[gnoblin::export] must be on a function with a name");
+                };
+                if matches!(tokens.get(index + 2), Some(TokenTree::Punct(punct)) if punct.as_char() == '<') {
+                    return Err("#[gnoblin::export] cannot be generic");
+                }
+                parts.ident = name.clone();
+                named = true;
+            }
+            _ => {}
+        }
+        parts.function.extend([tokens[index].clone()]);
+        index += 1;
+    }
+    if named {
+        Ok(parts)
+    } else {
+        Err("#[gnoblin::export] applies to a function: `fn show(g: &Gnoblin, args: &[Val]) -> Res<Val>`")
+    }
+}
+
+/// Fixed source text as tokens.
+fn tokens(source: &str) -> TokenStream {
+    source.parse().unwrap_or_default()
+}
+
+/// Marks the function that starts a native plugin.
+///
+/// Exactly one function per plugin crate carries it. The generated entry point records the function, and the SDK calls it
+/// once per generation on the host thread with the generation's `Gnoblin` handle.
 #[proc_macro_attribute]
 pub fn main(args: TokenStream, item: TokenStream) -> TokenStream {
     if !args.is_empty() {
@@ -52,7 +201,7 @@ fn function_name(item: &TokenStream) -> Result<String, &'static str> {
     while let Some(token) = tokens.next() {
         let TokenTree::Ident(ident) = token else { continue };
         match ident.to_string().as_str() {
-            "async" => return Err("#[gnoblin::main] cannot be async: a shell's entry function runs to completion"),
+            "async" => return Err("#[gnoblin::main] cannot be async: a plugin's entry function runs to completion"),
             "fn" => {
                 let Some(TokenTree::Ident(name)) = tokens.next() else {
                     return Err("#[gnoblin::main] must be on a function with a name");
@@ -137,11 +286,11 @@ const _: () = {{
         ::gnoblin::__private::IntoInit::into_init({name}(gnoblin))
     }}
 
-    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinShellEntry =
+    static __GNOBLIN_ENTRY: ::gnoblin::__private::GnoblinPluginEntry =
         ::gnoblin::__private::entry(::gnoblin::__private::GnoblinStr::borrowed(env!("CARGO_PKG_NAME")));
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn gnoshell_entry_v1() -> *const ::gnoblin::__private::GnoblinShellEntry {{
+    pub extern "C" fn gnoplugin_entry_v1() -> *const ::gnoblin::__private::GnoblinPluginEntry {{
         ::gnoblin::__private::set_user(__gnoblin_user);
         &__GNOBLIN_ENTRY
     }}

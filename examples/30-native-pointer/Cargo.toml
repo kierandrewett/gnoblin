@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-pointer"
-description = "Example 30: a native shell that binds a pointer drag, a click and a touchpad swipe on the seat's input context of libgnoblin-core, with a drag that is cancelled when the shell is reloaded."
+description = "Example 30: a native plugin that binds a pointer drag, a click and a touchpad swipe on the seat's input context of libgnoblin-core, with a drag that is cancelled when the plugin is reloaded."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 name = "native_pointer"
 crate-type = ["cdylib"]
 
-# The shell depends on the SDK alone, without std. The classes it uses (at the root of `gnoblin`) are written at build time from the
+# The plugin depends on the SDK alone, without std. The classes it uses (at the root of `gnoblin`) are written at build time from the
 # library's catalog and call the library through its object table.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin", default-features = false }

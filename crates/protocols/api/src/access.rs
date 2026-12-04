@@ -96,7 +96,7 @@ pub enum Global {
     /// trusted service does not get another View's pixels.
     ViewSource,
     /// `zwlr_virtual_pointer_manager_v1`: a client that moves, clicks and scrolls the session's pointer,
-    /// which acts on every other client's windows and on the shell's own nodes.
+    /// which acts on every other client's windows and on the plugin's own nodes.
     VirtualPointer,
     /// `ext_workspace_manager_v1`: a client reads the session's workspaces.
     Workspace,
@@ -202,7 +202,7 @@ pub enum ClientRole {
     #[default]
     Unprivileged,
     /// Marked by the compositor as one of its own clients: the runtime, a service role
-    /// or a shell it started.
+    /// or a plugin it started.
     Trusted,
     /// Connected on the privileged socket, which is how the session's own processes
     /// reach the controls an application must not have.
@@ -227,7 +227,7 @@ pub enum ClientRole {
 /// `ext_foreign_toplevel_image_capture_source_manager_v1`) are *not* here: they name an output or
 /// another client's window as a source, which a View reader has no business reading. Everything
 /// else — the compositor, the seat, the outputs, `xdg_wm_base`, the session lock, the layer
-/// shell, the data device, input emulation — is hidden, so a global added later is invisible to
+/// plugin, the data device, input emulation — is hidden, so a global added later is invisible to
 /// this role until someone adds its name here on purpose.
 pub const VIEW_INTERFACES: [&str; 3] = [
     "wl_shm",

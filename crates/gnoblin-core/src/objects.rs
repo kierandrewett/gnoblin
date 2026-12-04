@@ -25,9 +25,9 @@ mod generated_api {
 pub use generated_api::*;
 
 thread_local! {
-    /// The handle `Host::objects` made last on this thread, with the generation it is for: a shell opens the model once. The handle is
+    /// The handle `Host::objects` made last on this thread, with the generation it is for: a plugin opens the model once. The handle is
     /// leaked, like the host handle (`private::init`), so the slot has nothing to drop: a thread-local that needs dropping registers a
-    /// destructor with the loader on first use, and the loader then refuses to unmap the shell's library at `dlclose`, which is what
+    /// destructor with the loader on first use, and the loader then refuses to unmap the plugin's library at `dlclose`, which is what
     /// the host's opt-in unload of a retired generation relies on.
     static OPENED: Cell<Option<(GnoblinCtx, &'static Objects)>> = const { Cell::new(None) };
     /// The root [`root_of`] made last on this thread, with the generation it is for. Leaked for the same reason as `OPENED`.
@@ -76,7 +76,7 @@ pub fn for_generation(ctx: GnoblinCtx) -> gnoblin_object::Res<Objects> {
 
 /// The root of the object model of the generation `ctx`: what every callback of the typed classes is handed first, so a callback reaches
 /// the whole model without capturing a clone of the root. Asked again for the same generation, it gives the root it made before; the
-/// root is made once per generation and leaked like the host handle, so the reference lives as long as the shell runs. A generation that
+/// root is made once per generation and leaked like the host handle, so the reference lives as long as the plugin runs. A generation that
 /// has retired gets the error the retired generation gives, never the root of a newer one.
 ///
 /// # Errors
@@ -94,17 +94,17 @@ pub fn root_of(ctx: GnoblinCtx) -> gnoblin_object::Res<&'static Gnoblin> {
     Ok(root)
 }
 
-/// What a shell does with the root of the object model besides reading its classes: log, claim key chords, keep state across a reload
+/// What a plugin does with the root of the object model besides reading its classes: log, claim key chords, keep state across a reload
 /// and reach the handle the classes are made from. They are the calls of the entry function's generation, which is the one running on
 /// this thread.
 ///
 /// [`keep_state`](Gnoblin::keep_state) and [`kept_state`](Gnoblin::kept_state) only forward to the host layer's calls of the same name,
-/// and what they keep is the host's one store. They are here because hot reload is part of what the docs teach a shell to do from the
-/// root object (`docs/write-your-first-shell.md`), and a shell that keeps state need not reach for [`Gnoblin::host`].
+/// and what they keep is the host's one store. They are here because hot reload is part of what the docs teach a plugin to do from the
+/// root object (`docs/write-your-first-plugin.md`), and a plugin that keeps state need not reach for [`Gnoblin::host`].
 impl Gnoblin {
     /// The handle of the generation that is running: the host layer under the root.
     fn running() -> &'static Host {
-        crate::private::current_gnoblin().expect("the root `Gnoblin` is used inside a shell's generation")
+        crate::private::current_gnoblin().expect("the root `Gnoblin` is used inside a plugin's generation")
     }
 
     /// Writes an informational line to the core's log, tagged with this generation.
@@ -132,7 +132,7 @@ impl Gnoblin {
     /// `Err` is logged).
     ///
     /// ```no_run
-    /// # fn shell(g: &gnoblin_core::Gnoblin) -> gnoblin_core::Res<()> {
+    /// # fn plugin(g: &gnoblin_core::Gnoblin) -> gnoblin_core::Res<()> {
     /// g.bind("Super+q", |g| {
     ///     if let Some(client) = g.clients()?.focused()? {
     ///         client.close()?;
@@ -156,7 +156,7 @@ impl Gnoblin {
         host.bind(chord, move |_| f(root))
     }
 
-    /// Keeps `bytes` under `key` for the next generation of this shell (a reload), with a `version` of the caller's choosing: a new
+    /// Keeps `bytes` under `key` for the next generation of this plugin (a reload), with a `version` of the caller's choosing: a new
     /// generation that finds a version it does not understand starts from nothing. The store is dropped when the compositor restarts
     /// and holds at most 16 MiB.
     ///
@@ -176,9 +176,61 @@ impl Gnoblin {
         Self::running().kept_state(key)
     }
 
+    /// Exports `export` (a function marked `#[gnoblin::export("name")]`) under its name, where a `call` shortcut in `config.kdl`
+    /// and `gnoblinctl plugin call NAME [ARGS]` reach it. The function runs with the root of this generation and the caller's
+    /// arguments; what it answers is what the caller reads. [`Host::export`] takes a closure instead.
+    ///
+    /// ```no_run
+    /// # use gnoblin_core::{Export, Gnoblin, Res, Val};
+    /// fn show(g: &'static Gnoblin, args: &[Val]) -> Res<Val> {
+    ///     let text = args.first().map(|arg| arg.text()).transpose()?.unwrap_or("");
+    ///     g.log(&format!("osd: {text}"));
+    ///     Ok(Val::Bool(true))
+    /// }
+    /// const SHOW: Export = Export::new("osd::show", show);
+    ///
+    /// # fn plugin(g: &Gnoblin) -> gnoblin_core::Res<()> {
+    /// g.export(SHOW)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates exports, or the generation has retired.
+    pub fn export(&self, export: Export) -> Result<crate::host::Subscription> {
+        let host = Self::running();
+        let root = root_of(host.ctx())?;
+        let run = export.run;
+        host.export(export.name, move |args| run(root, args))
+    }
+
     /// The host layer of the running generation, for the language runtimes and the libraries built on this crate.
     #[doc(hidden)]
     pub fn host(&self) -> &'static Host {
         Self::running()
+    }
+}
+
+/// A function a plugin exports by name: what `#[gnoblin::export("name")]` makes of the function it marks, and what
+/// [`Gnoblin::export`] registers. Nothing is exported until the plugin registers it, so a plugin chooses when, and whether.
+#[derive(Clone, Copy, Debug)]
+pub struct Export {
+    name: &'static str,
+    run: fn(&'static Gnoblin, &[gnoblin_object::Val]) -> gnoblin_object::Res<gnoblin_object::Val>,
+}
+
+impl Export {
+    /// The function `run`, to be exported as `name` (`area::verb`, such as `osd::show`, is the convention).
+    pub const fn new(
+        name: &'static str,
+        run: fn(&'static Gnoblin, &[gnoblin_object::Val]) -> gnoblin_object::Res<gnoblin_object::Val>,
+    ) -> Export {
+        Export { name, run }
+    }
+
+    /// The name it is exported as.
+    pub const fn name(&self) -> &'static str {
+        self.name
     }
 }

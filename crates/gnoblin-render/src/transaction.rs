@@ -27,12 +27,12 @@
 //!   (`not-finite`) and form a curve from 0 to 1, monotonic and within `[0, 1]`
 //!   (`bad-curve`).
 //! - `call`: node exists; the class has the method (`unknown-member`).
-//! - `new`: the class exists (`unknown-class`); the shell makes neither a `window` nor a
+//! - `new`: the class exists (`unknown-class`); the plugin makes neither a `window` nor a
 //!   `surface` (`not-owner`: the compositor makes every window node and every client
 //!   surface node); the id is free (`duplicate-node`); the scene's caps hold
 //!   (`too-many-nodes`).
 //! - `insert`: both nodes exist (`unknown-node`); the root is not moved
-//!   (`root-immutable`); the actor may move the node (`not-owner`: the shell never moves a
+//!   (`root-immutable`); the actor may move the node (`not-owner`: the plugin never moves a
 //!   node the compositor parented, which includes a window's toplevel surface node); the
 //!   move is not a cycle (`cycle`); it puts no window under a window and no node that holds
 //!   a window under one (`window-nested`); and it is not deeper than the cap (`too-deep`).
@@ -66,7 +66,7 @@
 //!
 //! [`Code::as_str`] gives each code's wire spelling.
 //! Codes that belong to other slices (`stale-base`, `invalid-serial`,
-//! `not-privileged`, `shell-already-attached`, `not-holder`, `bad-paint`) are declared so the
+//! `not-privileged`, `plugin-already-attached`, `not-holder`, `bad-paint`) are declared so the
 //! spellings live in one place; this module never returns them. A scene refusal
 //! with no table code maps to `bad-value`.
 
@@ -81,7 +81,7 @@ use crate::scene::{NodeSpec, Scene, SceneError};
 use crate::scene_ids::Actor;
 
 /// The most ops one transaction may carry. A longer batch is refused `too-large`. The bound is the wire's
-/// ([`gnoblin_proto::TREE_MAX_OPS`]), so a shell's gate splits a longer tick by the number this check refuses at.
+/// ([`gnoblin_proto::TREE_MAX_OPS`]), so a plugin's gate splits a longer tick by the number this check refuses at.
 pub const MAX_OPS: usize = gnoblin_proto::TREE_MAX_OPS;
 
 /// The longest animation a `set` may ask for, in seconds.
@@ -149,8 +149,8 @@ pub enum Code {
     InvalidSerial,
     /// Declared for another slice: the actor lacks the privilege.
     NotPrivileged,
-    /// Declared for another slice: the shell is already attached.
-    ShellAlreadyAttached,
+    /// Declared for another slice: the plugin is already attached.
+    PluginAlreadyAttached,
     /// The connection is an observer, and the op is one only the tree's holder may send.
     NotHolder,
     /// An observer wrote the head camera's pose faster than the compositor takes it (`ipc::tree::PoseLimiter`).
@@ -187,7 +187,7 @@ impl Code {
             Self::StaleBase => "stale-base",
             Self::InvalidSerial => "invalid-serial",
             Self::NotPrivileged => "not-privileged",
-            Self::ShellAlreadyAttached => "shell-already-attached",
+            Self::PluginAlreadyAttached => "plugin-already-attached",
             Self::NotHolder => "not-holder",
             Self::RateLimited => "rate-limited",
             Self::BadPaint => "bad-paint",
@@ -494,10 +494,10 @@ pub enum TweenControl {
     Reverse(bool),
 }
 
-/// The end of one timed `set`, reported to the shell as the `track_ended` signal: the compositor's clock says when an
-/// animation is over, not the shell's.
+/// The end of one timed `set`, reported to the plugin as the `track_ended` signal: the compositor's clock says when an
+/// animation is over, not the plugin's.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ShellTrackEnd {
+pub struct PluginTrackEnd {
     /// The node the `set` wrote.
     pub node: NodeId,
     /// The property's key, as the schema names it.
@@ -554,7 +554,7 @@ pub struct SeatInput {
 pub struct TreeApplied {
     /// Every change, in op order.
     pub changes: Vec<TreeChange>,
-    /// What the shell's writes to animated properties ask of the compositor's tracks, in op order: a
+    /// What the plugin's writes to animated properties ask of the compositor's tracks, in op order: a
     /// track to play, or a track to end because the property was set at once.
     pub motion: Vec<Motion>,
     /// Method calls, for the compositor to run.
@@ -658,8 +658,8 @@ fn new_node(
         return Err(Code::UnknownClass);
     }
     // The compositor makes every window node and every client surface node, so the tree can say what a window is: a
-    // shell that could make one could name any node a window or a client's surface.
-    if actor == Actor::Shell && matches!(class, "window" | "surface") {
+    // plugin that could make one could name any node a window or a client's surface.
+    if actor == Actor::Plugin && matches!(class, "window" | "surface") {
         return Err(Code::NotOwner);
     }
     work.insert_as(actor, id, NodeSpec::new(Rect::new(0, 0, 0, 0)))
@@ -723,7 +723,7 @@ fn call_method(work: &Scene, classes: &dyn ClassInfo, call: TreeCall, applied: &
     Ok(())
 }
 
-/// A pointer input to a window through a seat. Only the shell may send one: it is not a scene
+/// A pointer input to a window through a seat. Only the plugin may send one: it is not a scene
 /// change, so the compositor delivers it and records nothing.
 fn pointer_input(
     work: &Scene,
@@ -733,7 +733,7 @@ fn pointer_input(
     input: PointerInput,
     applied: &mut TreeApplied,
 ) -> Result<(), Code> {
-    if actor != Actor::Shell {
+    if actor != Actor::Plugin {
         return Err(Code::NotOwner);
     }
     match work.class(node) {
@@ -780,7 +780,7 @@ fn check_writable(
 const OBSERVER_CAMERA: (&str, &str) = ("camera", "head");
 
 /// The properties of a `controller` an observer writes: its pose and the values of the hand. `claimed` is not among
-/// them, the shell writes it.
+/// them, the plugin writes it.
 pub const OBSERVER_CONTROLLER_KEYS: [&str; 13] = [
     "x",
     "y",
@@ -875,7 +875,7 @@ fn set_value(
     if let Some(timing) = timing {
         let list = info.kind == ValueType::ListDouble && matches!(key, "rotation" | "scale");
         // The compositor reads a surface's place and size once per frame and acts on them (a configure, a reserved strip),
-        // so it takes the value the shell settles on and not each step of a curve towards it.
+        // so it takes the value the plugin settles on and not each step of a curve towards it.
         let placed = work.class(node) == Some("surface") && matches!(key, "x" | "y" | "width" | "height");
         if !info.animated || !(info.kind == ValueType::Double || list) || placed {
             return Err(Code::NotAnimated);
@@ -928,15 +928,15 @@ pub fn land_at_once(scene: &mut Scene, animation: &Animation) -> Result<(), Code
 }
 
 /// The compositor's own write of `value` as `key` of `node`: a value it reports, such as a window's title or a seat's
-/// pointer, rather than one a shell sent. It is the one way the compositor writes a tree value, so the change a mirror
+/// pointer, rather than one a plugin sent. It is the one way the compositor writes a tree value, so the change a mirror
 /// is told of is always one the scene took.
 ///
-/// The write is checked against the class the way a shell's `set` is, except that it may write a `readonly`
+/// The write is checked against the class the way a plugin's `set` is, except that it may write a `readonly`
 /// property: those are the compositor's to report. The node must exist (`unknown-node`), and a value of a property the
 /// schema declares on the node's class must be of its kind and within its caps (`wrong-type`, `not-finite`,
 /// `too-large`, a node reference to a live node of the property's class), as [`validate_and_apply`] checks them. A
 /// property the schema does not declare on the class (a compositor run with no tree schema, or a test's table that
-/// declares only what its shell writes) is held to the scene alone: the compositor's names are held to the schema
+/// declares only what its plugin writes) is held to the scene alone: the compositor's names are held to the schema
 /// catalog where it names them, not at each write.
 ///
 /// The value is stored as the tree's value, not drawn: what the compositor reports it has already done to the scene's
@@ -1228,7 +1228,7 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
-    // A surface the shell may place is a popup, a subsurface or a layer surface. A lock surface, the cursor and a drag
+    // A surface the plugin may place is a popup, a subsurface or a layer surface. A lock surface, the cursor and a drag
     // icon are the compositor's, and so is a node that names no role at all.
     if let ("placement_override", TreeValue::Bool(true)) = (key, value)
         && !matches!(work.text(node, "role"), Some("popup" | "subsurface" | "layer"))

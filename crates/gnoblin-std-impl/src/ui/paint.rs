@@ -1,4 +1,4 @@
-//! Paint lists: the `paint_op` records a shell gives or the library builds, checked, and the bytes the compositor's `content` holds.
+//! Paint lists: the `paint_op` records a plugin gives or the library builds, checked, and the bytes the compositor's `content` holds.
 //!
 //! The encoding is `gnoblin-paint`'s (`list.rs`), the crate the compositor decodes and draws with, so what is written is what is
 //! read. This module reads a `paint_op` record the way the TypeScript toolkit's encoder did: a number that is not finite or a colour

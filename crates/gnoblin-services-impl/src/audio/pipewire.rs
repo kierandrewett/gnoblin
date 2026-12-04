@@ -3,7 +3,7 @@
 //! It starts the first time a generation gets the `audio` service and runs for the rest of the process, so a reload keeps it and its
 //! connection. It binds every node the service follows (to hear its `Props` and its info), the links (for a stream's target) and the
 //! `default` metadata, feeds each event into the [`AudioGraph`], and publishes the graph's reading after it ([`super::publish_raw`]). A
-//! shell's write arrives as an [`AudioCommand`] on a channel the loop reads; the client confirms it once PipeWire has taken it (a core sync after the
+//! plugin's write arrives as an [`AudioCommand`] on a channel the loop reads; the client confirms it once PipeWire has taken it (a core sync after the
 //! write is answered), so the write's value stops overriding the graph's only when the graph has it.
 //!
 //! A connection that cannot be made or is lost publishes `not-running` and is tried again after [`RECONNECT_DELAY`]; the writes that wait
@@ -161,7 +161,7 @@ impl PipewireClient {
         }
     }
 
-    /// A shell's write.
+    /// A plugin's write.
     fn command(&self, command: AudioCommand) {
         match command {
             AudioCommand::Props {

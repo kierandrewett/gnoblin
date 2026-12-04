@@ -1,8 +1,8 @@
 //! A session whose configuration is a `config.kdl`: it starts from the file and the files it includes, applies an edit to any of
-//! them while it runs, answers `config.reload` by reading them again, and keeps the file's sections over what a shell commits.
+//! them while it runs, answers `config.reload` by reading them again, and keeps the file's sections over what a plugin commits.
 //!
 //! The setting the tests watch is a device's: the headless backend records what each virtual device was given, so an `input`
-//! section of the file is seen to reach a mouse and a touchpad the way a shell's committed document does
+//! section of the file is seen to reach a mouse and a touchpad the way a plugin's committed document does
 //! (`input_settings.rs`). Everything runs against a real session; the files are real files in a temporary directory, saved the
 //! way an editor saves them (a temporary file renamed over the target).
 
@@ -287,16 +287,17 @@ fn document_of(runtime: &mut Client<UnixTransport>) -> String {
 }
 
 #[test]
-fn a_section_of_config_kdl_replaces_the_shells_and_the_shells_other_sections_stay() {
+fn a_section_of_config_kdl_replaces_the_plugins_and_the_plugins_other_sections_stay() {
     let files = Files::new();
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
-    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let (_session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 
-    // The shell's document names `input` too, and a section the file does not have.
+    // The plugin's document names `input` too, and a section the file does not have.
     runtime
         .commit_config(br#"{"input":{"touchpad":{"tap-to-click":true}},"keyring":{"enabled":false}}"#)
         .expect("the runtime commits");
@@ -308,12 +309,12 @@ fn a_section_of_config_kdl_replaces_the_shells_and_the_shells_other_sections_sta
     );
     assert!(
         !document.contains("tap-to-click"),
-        "the shell's `input` is replaced whole: {document}"
+        "the plugin's `input` is replaced whole: {document}"
     );
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
     wait_for_settings(&tap, TOUCHPAD, &[]);
 
-    // An edit of the file keeps what the shell committed under it.
+    // An edit of the file keeps what the plugin committed under it.
     files.save("config.kdl", TOUCHPAD_TAP);
     wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
     let document = document_of(&mut runtime);
@@ -328,7 +329,8 @@ fn a_section_with_a_problem_is_dropped_at_start_and_the_rest_is_used() {
         "input {\n    mouse {\n        speed \"fast\"\n    }\n}\nkeyring {\n    enabled #false\n}\n",
     );
     let tap = OutputTap::new();
-    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let (_session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     let document = document_of(&mut runtime);
@@ -345,7 +347,8 @@ fn a_section_with_a_problem_keeps_its_last_accepted_value_while_the_session_runs
     let files = Files::new();
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
-    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let (_session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -490,22 +493,23 @@ fn saving_config_kdl_again_unchanged_retries_an_output_section_the_output_refuse
     });
 }
 
-/// The runtime's document in `files`' session, committed as the shell would: a touchpad setting and a keyring one.
-const SHELL_DOCUMENT: &[u8] = br#"{"input":{"touchpad":{"tap-to-click":true}},"keyring":{"enabled":false}}"#;
+/// The runtime's document in `files`' session, committed as the plugin would: a touchpad setting and a keyring one.
+const PLUGIN_DOCUMENT: &[u8] = br#"{"input":{"touchpad":{"tap-to-click":true}},"keyring":{"enabled":false}}"#;
 
 #[test]
-fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_goes_back_to_the_shells_document() {
+fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_goes_back_to_the_plugins_document() {
     let files = Files::new();
     let tap = OutputTap::new();
-    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let (session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
-    // No file yet: the session's configuration is what the shell commits.
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    // No file yet: the session's configuration is what the plugin commits.
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
     wait_for_settings(&tap, MOUSE, &[]);
 
-    // The file appears: it is read and applied, and it is laid over the shell's document from then on.
+    // The file appears: it is read and applied, and it is laid over the plugin's document from then on.
     files.write("config.kdl", MOUSE_FAST);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
     wait_for_settings(&tap, TOUCHPAD, &[]);
@@ -514,14 +518,14 @@ fn a_config_kdl_created_after_the_session_started_applies_and_deleting_it_goes_b
     // `config.reload` is answered from the file now, with no one to ask.
     let reload = Command::run(session.socket(), &["config", "reload"]);
     assert_eq!(reload.code, 0, "{}", reload.err);
-    // What the shell commits goes under the file.
+    // What the plugin commits goes under the file.
     runtime
-        .commit_config(SHELL_DOCUMENT)
+        .commit_config(PLUGIN_DOCUMENT)
         .expect("the runtime commits again");
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
     wait_for_settings(&tap, TOUCHPAD, &[]);
 
-    // The file is deleted: the shell's document is the configuration again, and the directory is still watched.
+    // The file is deleted: the plugin's document is the configuration again, and the directory is still watched.
     fs::remove_file(files.path("config.kdl")).expect("delete the file");
     wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
     wait_for_settings(&tap, MOUSE, &[]);
@@ -558,7 +562,7 @@ fn a_config_kdl_that_appears_broken_is_refused_and_a_repaired_one_applies() {
 }
 
 #[test]
-fn a_shell_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_settings() {
+fn a_plugin_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_settings() {
     let files = Files::new();
     files.write("config.kdl", MOUSE_FAST);
     let (first, tap) = files.start();
@@ -568,33 +572,36 @@ fn a_shell_commit_after_a_broken_config_kdl_start_keeps_the_last_accepted_file_s
 
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    let (_second, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    let (_second, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
-    // The shell commits while the file is still broken: the file's last accepted sections stay over it.
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    // The plugin commits while the file is still broken: the file's last accepted sections stay over it.
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
     let document = document_of(&mut runtime);
     assert!(document.contains(r#""speed":0.5"#), "{document}");
 }
 
 #[test]
-fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_document() {
+fn a_config_kdl_that_appears_broken_does_not_take_over_the_plugins_last_good_document() {
     let files = Files::new();
-    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.so"));
+    let plugin_settings_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
     let tap = OutputTap::new();
-    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| {
+    let (session, mut ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
         StartupDocument::from_config_file(
-            files.source().with_shell_home(Some(shell_home.clone())),
-            Some(shell_home.clone()),
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
+            Some(plugin_settings_home.clone()),
         )
         .apply_with(config, Some("headless"), &HostView::default(), None)
         .expect("the headless backend is chosen");
     });
     let mut runtime = runtime(&mut ends);
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     files.write("config.kdl", "input {\n    mouse {\n");
     wait_for("a reload names the syntax error", || {
         let reload = Command::run(session.socket(), &["config", "reload"]);
@@ -604,8 +611,8 @@ fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_docu
         .commit_config(br#"{"keyring":{"enabled":true}}"#)
         .expect("the runtime commits again");
     let store = Store::new(files.state.path());
-    wait_for("the shell's last good is the second commit", || {
-        let kept = store.load(&files.path("shell.so")).ok()?;
+    wait_for("the plugin's last good is the second commit", || {
+        let kept = store.load(&files.path("plugin.so")).ok()?;
         kept.config
             .keyring
             .and_then(|keyring| keyring.enabled)
@@ -619,21 +626,23 @@ fn a_config_kdl_that_appears_broken_does_not_take_over_the_shells_last_good_docu
 }
 
 #[test]
-fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_shells_last_good_document() {
+fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_plugins_last_good_document() {
     let files = Files::new();
     let store = Store::new(files.state.path());
-    let shell = files.path("shell.so");
-    // The shell has a last good document; this `config.kdl` has never been read, and is broken from the start.
+    let plugin = files.path("plugin.so");
+    // The plugin has a last good document; this `config.kdl` has never been read, and is broken from the start.
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
-    store.save(&shell, &kept).expect("kept for the shell");
+    store.save(&plugin, &kept).expect("kept for the plugin");
     files.write("config.kdl", "input {\n    mouse {\n");
-    let shell_home = DocumentHome::new(store.clone(), shell.clone());
+    let plugin_settings_home = DocumentHome::new(store.clone(), plugin.clone());
     let tap = OutputTap::new();
-    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| {
+    let (_session, mut ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
-        // As the process builds them: the file exists, so the document is filed under it; the shell's home is the fallback.
+        // As the process builds them: the file exists, so the document is filed under it; the plugin's home is the fallback.
         StartupDocument::from_config_file(
-            files.source().with_shell_home(Some(shell_home.clone())),
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
             Some(files.home()),
         )
         .apply_with(config, Some("headless"), &HostView::default(), None)
@@ -643,8 +652,8 @@ fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_shells_
     runtime
         .commit_config(br#"{"keyring":{"enabled":true}}"#)
         .expect("the runtime commits");
-    wait_for("the shell's last good is the commit", || {
-        let kept = store.load(&shell).ok()?;
+    wait_for("the plugin's last good is the commit", || {
+        let kept = store.load(&plugin).ok()?;
         kept.config
             .keyring
             .and_then(|keyring| keyring.enabled)
@@ -658,13 +667,14 @@ fn a_config_kdl_that_is_broken_at_the_first_start_does_not_take_over_the_shells_
 }
 
 #[test]
-fn deleting_the_config_kdl_of_a_session_with_no_shell_home_keeps_the_files_last_good_and_not_the_shells_commit() {
+fn deleting_the_config_kdl_of_a_session_with_no_plugin_home_keeps_the_files_last_good_and_not_the_plugins_commit() {
     let files = Files::new();
     files.write("config.kdl", MOUSE_FAST);
     let store = Store::new(files.state.path());
     let tap = OutputTap::new();
-    // No shell was located, so there is no home for the shell's document.
-    let (session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    // No plugin was located, so there is no home for the plugin's document.
+    let (session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
@@ -674,14 +684,14 @@ fn deleting_the_config_kdl_of_a_session_with_no_shell_home_keeps_the_files_last_
         (reload.code == 0).then_some(())
     });
     wait_for_settings(&tap, MOUSE, &[]);
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
     let kept = store
         .load(&files.path("config.kdl"))
         .expect("the file's last good is kept");
     assert!(
         kept.config.keyring.is_none(),
-        "the shell's commit is not filed under a config.kdl that is gone"
+        "the plugin's commit is not filed under a config.kdl that is gone"
     );
 }
 
@@ -690,8 +700,8 @@ fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on
     let files = Files::new();
     let store = Store::new(files.state.path());
     let tap = OutputTap::new();
-    // No shell was located and no file is there: the session has a store but nowhere filed yet.
-    let (_session, _ends) = Session::start_privileged_configured(&["shell"], |config| {
+    // No plugin was located and no file is there: the session has a store but nowhere filed yet.
+    let (_session, _ends) = Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
         StartupDocument::from_config_file(files.source().with_store(Some(store.clone())), None)
             .apply_with(config, Some("headless"), &HostView::default(), None)
@@ -708,19 +718,24 @@ fn a_config_kdl_that_appears_in_a_session_that_kept_nothing_is_kept_from_then_on
 /// The ends of a privileged session's connections.
 type Ends = Vec<(String, std::os::unix::net::UnixStream)>;
 
-/// A session over `files` whose shell's document is filed under `shell.so`, filing the file's own document under `home`.
-fn start_with_shell_home(files: &Files, tap: &OutputTap, home: Option<DocumentHome>) -> (Session, Ends) {
-    let shell_home = DocumentHome::new(Store::new(files.state.path()), files.path("shell.so"));
-    Session::start_privileged_configured(&["shell"], |config| {
+/// A session over `files` whose plugin's document is filed under `plugin.so`, filing the file's own document under `home`.
+fn start_with_plugin_home(files: &Files, tap: &OutputTap, home: Option<DocumentHome>) -> (Session, Ends) {
+    let plugin_settings_home = DocumentHome::new(Store::new(files.state.path()), files.path("plugin.so"));
+    Session::start_privileged_configured(&["plugin-host"], |config| {
         config.output_tap = Some(tap.clone());
-        StartupDocument::from_config_file(files.source().with_shell_home(Some(shell_home.clone())), home.clone())
-            .apply_with(config, Some("headless"), &HostView::default(), None)
-            .expect("the headless backend is chosen");
+        StartupDocument::from_config_file(
+            files
+                .source()
+                .with_plugin_settings_home(Some(plugin_settings_home.clone())),
+            home.clone(),
+        )
+        .apply_with(config, Some("headless"), &HostView::default(), None)
+        .expect("the headless backend is chosen");
     })
 }
 
 #[test]
-fn a_config_kdl_broken_at_the_first_start_with_no_shell_home_keeps_nothing() {
+fn a_config_kdl_broken_at_the_first_start_with_no_plugin_home_keeps_nothing() {
     let files = Files::new();
     files.write("config.kdl", "input {\n    mouse {\n");
     let (session, tap) = files.start();
@@ -737,47 +752,49 @@ fn a_config_kdl_broken_at_the_first_start_with_no_shell_home_keeps_nothing() {
 }
 
 #[test]
-fn a_config_kdl_broken_at_the_first_start_leaves_an_empty_shell_store_empty() {
+fn a_config_kdl_broken_at_the_first_start_leaves_an_empty_plugin_store_empty() {
     let files = Files::new();
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    let (session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (session, _ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[]);
     let reload = Command::run(session.socket(), &["config", "reload"]);
     assert_ne!(reload.code, 0, "the file is still broken");
     let store = Store::new(files.state.path());
     assert!(
-        store.load(&files.path("shell.so")).is_err(),
-        "nothing is filed for the shell before it commits"
+        store.load(&files.path("plugin.so")).is_err(),
+        "nothing is filed for the plugin before it commits"
     );
     assert!(store.load(&files.path("config.kdl")).is_err());
 }
 
-/// The shell's last good document, kept from an earlier session.
-fn keep_for_the_shell(files: &Files) -> Store {
+/// The plugin's last good document, kept from an earlier session.
+fn keep_for_the_plugin(files: &Files) -> Store {
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"cursor":{"size":24}}"#).expect("a document");
-    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
+    store
+        .save(&files.path("plugin.so"), &kept)
+        .expect("kept for the plugin");
     store
 }
 
-/// The cursor size the store keeps for the shell.
-fn shell_cursor(files: &Files, store: &Store) -> Option<i64> {
+/// The cursor size the store keeps for the plugin.
+fn plugin_cursor(files: &Files, store: &Store) -> Option<i64> {
     store
-        .load(&files.path("shell.so"))
+        .load(&files.path("plugin.so"))
         .ok()
         .and_then(|kept| kept.config.cursor)
         .and_then(|cursor| cursor.size)
 }
 
 #[test]
-fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_shell() {
+fn deleting_config_kdl_before_the_plugin_commits_files_no_empty_document_for_the_plugin() {
     let files = Files::new();
-    let store = keep_for_the_shell(&files);
+    let store = keep_for_the_plugin(&files);
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
-    let (session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (session, _ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
     fs::remove_file(files.path("config.kdl")).expect("delete the file");
@@ -786,11 +803,11 @@ fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_
         (reload.code == 0).then_some(())
     });
     wait_for_settings(&tap, MOUSE, &[]);
-    // The store keeps one document. The shell has committed nothing, so nothing is filed for it: the file's last accepted
-    // document stays, and no empty document takes its place under the shell.
+    // The store keeps one document. The plugin has committed nothing, so nothing is filed for it: the file's last accepted
+    // document stays, and no empty document takes its place under the plugin.
     assert!(
-        store.load(&files.path("shell.so")).is_err(),
-        "no empty document is filed for the shell"
+        store.load(&files.path("plugin.so")).is_err(),
+        "no empty document is filed for the plugin"
     );
     let kept = store
         .load(&files.path("config.kdl"))
@@ -799,13 +816,13 @@ fn deleting_config_kdl_before_the_shell_commits_files_no_empty_document_for_the_
 }
 
 #[test]
-fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_shells_last_good_document() {
+fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_plugins_last_good_document() {
     let files = Files::new();
-    let store = keep_for_the_shell(&files);
-    let shell_home = DocumentHome::new(store.clone(), files.path("shell.so"));
+    let store = keep_for_the_plugin(&files);
+    let plugin_settings_home = DocumentHome::new(store.clone(), files.path("plugin.so"));
     let tap = OutputTap::new();
-    // No file at the start: the session's document is filed under the shell.
-    let (session, _ends) = start_with_shell_home(&files, &tap, Some(shell_home));
+    // No file at the start: the session's document is filed under the plugin.
+    let (session, _ends) = start_with_plugin_home(&files, &tap, Some(plugin_settings_home));
     add_devices(&tap);
     files.write("config.kdl", "input {\n    mouse {\n");
     wait_for("a reload names the syntax error", || {
@@ -818,20 +835,20 @@ fn a_config_kdl_that_appears_broken_and_is_deleted_leaves_the_shells_last_good_d
         let reload = Command::run(session.socket(), &["config", "reload"]);
         (!reload.err.contains("config.kdl:")).then_some(())
     });
-    assert_eq!(shell_cursor(&files, &store), Some(24));
+    assert_eq!(plugin_cursor(&files, &store), Some(24));
     assert!(store.load(&files.path("config.kdl")).is_err());
 }
 
 #[test]
 fn config_kdl_deleted_and_written_again_applies_the_new_file_and_files_it_under_the_file() {
     let files = Files::new();
-    let store = keep_for_the_shell(&files);
+    let store = keep_for_the_plugin(&files);
     files.write("config.kdl", MOUSE_FAST);
     let tap = OutputTap::new();
-    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (_session, mut ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 
     // An editor that saves by deleting the file and writing it again.
@@ -848,20 +865,22 @@ fn config_kdl_deleted_and_written_again_applies_the_new_file_and_files_it_under_
             .filter(|size| *size == 48)
     });
     assert!(
-        store.load(&files.path("shell.so")).is_err(),
-        "the file was never gone for longer than a save, so nothing was filed for the shell in between"
+        store.load(&files.path("plugin.so")).is_err(),
+        "the file was never gone for longer than a save, so nothing was filed for the plugin in between"
     );
 }
 
 #[test]
-fn the_shells_first_commit_after_a_config_kdl_broken_at_the_first_start_needs_no_restart_for_what_it_sets() {
+fn the_plugins_first_commit_after_a_config_kdl_broken_at_the_first_start_needs_no_restart_for_what_it_sets() {
     let files = Files::new();
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"keyring":{"enabled":false}}"#).expect("a document");
-    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
+    store
+        .save(&files.path("plugin.so"), &kept)
+        .expect("kept for the plugin");
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (_session, mut ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     let mut runtime = runtime(&mut ends);
     // The services role reads what the first commit saved, and the session saved nothing before this one: the keyring
     // setting it carries is in force when the role starts.
@@ -879,30 +898,31 @@ fn the_shells_first_commit_after_a_config_kdl_broken_at_the_first_start_needs_no
 }
 
 #[test]
-fn a_shell_commit_while_config_kdl_is_broken_at_the_first_start_with_no_shell_home_is_kept_nowhere() {
+fn a_plugin_commit_while_config_kdl_is_broken_at_the_first_start_with_no_plugin_home_is_kept_nowhere() {
     let files = Files::new();
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    // No shell was located, so there is no home for the shell's document.
-    let (_session, mut ends) = Session::start_privileged_configured(&["shell"], |config| files.configure(config, &tap));
+    // No plugin was located, so there is no home for the plugin's document.
+    let (_session, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
     let mut runtime = runtime(&mut ends);
     add_devices(&tap);
-    runtime.commit_config(SHELL_DOCUMENT).expect("the runtime commits");
+    runtime.commit_config(PLUGIN_DOCUMENT).expect("the runtime commits");
     wait_for_settings(&tap, TOUCHPAD, &[Setting::TapToClick(true)]);
     let store = Store::new(files.state.path());
     assert!(
         store.load(&files.path("config.kdl")).is_err(),
-        "a shell's commit filed under the file would be taken for the file's last good document at the next start"
+        "a plugin's commit filed under the file would be taken for the file's last good document at the next start"
     );
 }
 
 #[test]
-fn a_config_kdl_deleted_when_it_says_what_the_shell_says_files_the_document_under_the_shell() {
+fn a_config_kdl_deleted_when_it_says_what_the_plugin_says_files_the_document_under_the_plugin() {
     let files = Files::new();
     let store = Store::new(files.state.path());
     files.write("config.kdl", "cursor {\n    size 48\n}\n");
     let tap = OutputTap::new();
-    let (_session, mut ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (_session, mut ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     let mut runtime = runtime(&mut ends);
     runtime
         .commit_config(br#"{"cursor":{"size":48}}"#)
@@ -911,28 +931,30 @@ fn a_config_kdl_deleted_when_it_says_what_the_shell_says_files_the_document_unde
         store.load(&files.path("config.kdl")).ok().map(|_| ())
     });
 
-    // The document in force does not change, but it is the shell's now, and the store has to say so: the next start, with
-    // no `config.kdl`, looks it up under the shell.
+    // The document in force does not change, but it is the plugin's now, and the store has to say so: the next start, with
+    // no `config.kdl`, looks it up under the plugin.
     fs::remove_file(files.path("config.kdl")).expect("delete the file");
-    wait_for("the document is kept under the shell", || {
-        store.load(&files.path("shell.so")).ok().map(|_| ())
+    wait_for("the document is kept under the plugin", || {
+        store.load(&files.path("plugin.so")).ok().map(|_| ())
     });
 }
 
 #[test]
-fn deleting_a_config_kdl_broken_at_the_first_start_keeps_the_shells_last_good_document_in_force() {
+fn deleting_a_config_kdl_broken_at_the_first_start_keeps_the_plugins_last_good_document_in_force() {
     let files = Files::new();
     let store = Store::new(files.state.path());
     let kept = gnoblin_config::Config::from_json_bytes(br#"{"input":{"mouse":{"speed":0.5}}}"#).expect("a document");
-    store.save(&files.path("shell.so"), &kept).expect("kept for the shell");
+    store
+        .save(&files.path("plugin.so"), &kept)
+        .expect("kept for the plugin");
     files.write("config.kdl", "input {\n    mouse {\n");
     let tap = OutputTap::new();
-    let (_session, _ends) = start_with_shell_home(&files, &tap, Some(files.home()));
+    let (_session, _ends) = start_with_plugin_home(&files, &tap, Some(files.home()));
     add_devices(&tap);
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 
-    // The file never read, so the session is not a `config.kdl` session: deleting it before the shell commits changes
-    // nothing, and does not apply an empty document over the shell's.
+    // The file never read, so the session is not a `config.kdl` session: deleting it before the plugin commits changes
+    // nothing, and does not apply an empty document over the plugin's.
     fs::remove_file(files.path("config.kdl")).expect("delete the file");
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(tap.device_settings(MOUSE).as_deref(), Some(&[Setting::Speed(0.5)][..]));

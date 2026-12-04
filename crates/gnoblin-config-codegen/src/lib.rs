@@ -326,6 +326,7 @@ pub const HOOKS: &[&str] = &[
     "gestures",
     "output",
     "pad_button",
+    "shortcut",
     "tablet",
     "workspace",
     "workspaces",

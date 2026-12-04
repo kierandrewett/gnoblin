@@ -20,7 +20,7 @@ use crate::floating::{grow, shrink};
 use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
-use crate::shell_state::Snap;
+use crate::plugin_state::Snap;
 use crate::ui::{CanvasEvent, CanvasHandle, Cid, Special, Ui, WidgetKind, box_members, canvas_members, en, ui_of};
 
 /// How far an arrow key moves or resizes the window, in pixels.

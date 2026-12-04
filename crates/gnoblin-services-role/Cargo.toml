@@ -36,7 +36,7 @@ gnoblin-service-privacy = { path = "../gnoblin-service-privacy" }
 gnoblin-service-location = { path = "../gnoblin-service-location" }
 # The Secret Service agent: the role serves it when `keyring.enabled` is true.
 gnoblin-service-keyring = { path = "../gnoblin-service-keyring" }
-# The notification daemon: the role links it, and a shell's `serve` claims `org.freedesktop.Notifications` through it.
+# The notification daemon: the role links it, and a plugin's `serve` claims `org.freedesktop.Notifications` through it.
 gnoblin-service-notifications = { path = "../gnoblin-service-notifications" }
 # The hand-off socket the Secret Service listens on sits under the runtime directory the role finds.
 gnoblin-keyring-handoff = { path = "../gnoblin-keyring-handoff" }

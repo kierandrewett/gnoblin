@@ -4,7 +4,7 @@
 //! portal request that needs a dialog (`no-ui`) and leaves the compositor settings at their defaults. What the desktop does by
 //! convention is std's, registered here as C vtables through the core's `provider_register`:
 //!
-//! - the window manager that places and focuses windows while no shell holds the tree, `gnoblin-std-wm`'s `Fallback`;
+//! - the window manager that places and focuses windows while no plugin host holds the tree, `gnoblin-std-wm`'s `Fallback`;
 //! - the portal dialog UI, `gnoblin-std-portal`'s `PortalUi`;
 //! - the window motion: the compositor's fades and placement tween last 200 ms in a session that has std, and are instant in one that
 //!   does not (core's default), as `register_defaults` sets them;
@@ -14,8 +14,8 @@
 //!   the one table both std and the compositor use, `gnoblin_config::observer`.
 //!
 //! [`register_defaults`] is the one entry. It runs from `gnoblin_std_init` (the compositor process opening std for the stock
-//! session, on a context of the host's own that never retires) and from `open` (a shell that uses std, on its own generation, so a
-//! reload of that shell hands the providers over to the next generation of it). A kind that is already registered is `E_BUSY`
+//! session, on a context of the host's own that never retires) and from `open` (a plugin that uses std, on its own generation, so a
+//! reload of that plugin hands the providers over to the next generation of it). A kind that is already registered is `E_BUSY`
 //! and is left as it is: whoever registered first decides.
 #![allow(unsafe_code)]
 
@@ -107,7 +107,7 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
 }
 
 /// The desktop's window motion: the compositor's built-in fades and placement tween last as long as the stock look says. The core's own
-/// default is none (a core-only shell moves its windows itself), so this is std's policy, set for every session that has std. The
+/// default is none (a core-only plugin moves its windows itself), so this is std's policy, set for every session that has std. The
 /// document has nothing to say about it yet (`animations` is a carried section that nothing reads).
 const fn stock_motion() -> ObserverSettings {
     ObserverSettings {
@@ -330,7 +330,8 @@ mod tests {
     #[test]
     fn an_empty_document_puts_every_setting_back_to_its_default() {
         let all = settings("{}");
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(false));
+        // Edge snap is on by default (PluginDecisions 2026-12-03).
+        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(true));
         assert_eq!(
             value(&all, "wm.drag_constraint"),
             SettingValue::Text("work_area".into())

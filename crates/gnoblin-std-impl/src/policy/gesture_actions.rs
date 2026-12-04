@@ -3,7 +3,7 @@
 //! A gesture is bound like a chord (`Swipe4`, `Pinch3`: the gesture and its finger count) and the core claims it, so no client sees it. An action
 //! runs once, when the fingers lift, for the way the gesture went; a cancelled gesture runs nothing. The five named actions are
 //! `workspace.next`, `workspace.previous`, `window.close`, `window.minimise` (also spelt `window.minimize`) and `window.toggle-maximise`, and a
-//! shell can give a function instead of a name.
+//! plugin can give a function instead of a name.
 
 use std::rc::Rc;
 

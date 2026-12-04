@@ -7,8 +7,8 @@
 //! (`focus_mode`, `focus_new_windows`, `raise_on_click`, `auto_raise`, `auto_raise_delay`, `focus_change_on_pointer_rest`) and are read on
 //! every event; the seat's words for the modes translate: `click` is click, `hover` is sloppy and `hover-strict` is follow-mouse.
 //!
-//! Nothing here runs before `focus_policy.start`. The library starts it when it becomes a generation's desktop (`events::open`), because a shell
-//! that holds the tree is the one that decides focus and a desktop with no focused window cannot receive a key; a shell with a focus policy of its
+//! Nothing here runs before `focus_policy.start`. The library starts it when it becomes a generation's desktop (`events::open`), because a plugin
+//! that holds the tree is the one that decides focus and a desktop with no focused window cannot receive a key; a plugin with a focus policy of its
 //! own calls `focus_policy.stop`. The ids of an enum's values
 //! are their places in the catalog, counted from 1.
 
@@ -70,7 +70,7 @@ fn flag(fields: &[Val], at: usize, default: bool) -> Res<bool> {
 }
 
 impl Settings {
-    /// The settings a shell gave as a record; a field it left out is the documented default.
+    /// The settings a plugin gave as a record; a field it left out is the documented default.
     fn read(value: &Val) -> Res<Settings> {
         let fields = value.record()?;
         let defaults = Settings::default();
@@ -226,7 +226,7 @@ fn decision(settings: &Settings, event: Occasion) -> FocusVerdict {
     }
 }
 
-/// The event a shell gave as a record.
+/// The event a plugin gave as a record.
 fn event_of(value: &Val) -> Res<Occasion> {
     let fields = value.record()?;
     let kind = fields
@@ -277,7 +277,7 @@ pub(crate) struct Focus {
     listening: Vec<Subscription>,
 }
 
-/// The policy's clock, in milliseconds: the shell's, or the core's (see `Ui::core_now`).
+/// The policy's clock, in milliseconds: the plugin's, or the core's (see `Ui::core_now`).
 fn clock(ui: &Ui) -> f64 {
     let source = ui.policy.borrow().focus.now.clone();
     ui.clock_ms(source.as_ref(), "the focus policy's clock")
@@ -299,7 +299,7 @@ pub(super) fn start(ui: &Rc<Ui>) -> Res<()> {
     if ui.policy.borrow().focus.started {
         return Ok(());
     }
-    // The library holds the windows that were there before the shell started, so a window that comes later is told from them.
+    // The library holds the windows that were there before the plugin started, so a window that comes later is told from them.
     look(ui.ctx, |_| Ok(()))?;
     let weak = Rc::downgrade(ui);
     let created =
@@ -373,7 +373,7 @@ fn watch_for_unlock(ui: &Rc<Ui>) {
     }
 }
 
-/// A new window: it takes focus as the settings say, unless the shell found it already open. Under the lock it does not: the window that
+/// A new window: it takes focus as the settings say, unless the plugin found it already open. Under the lock it does not: the window that
 /// had the keyboard before the lock is the one the compositor gives it back to at the unlock, and a window taking it now would be the
 /// one it gives it to. The arrival takes it at the unlock instead, when no window has it then.
 fn added(ui: &Rc<Ui>, client: u64) {

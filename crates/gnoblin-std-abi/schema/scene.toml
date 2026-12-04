@@ -1,11 +1,11 @@
-# The `scene` module of `gnoblin.std`: nodes, views and cameras a shell makes in the compositor's tree.
+# The `scene` module of `gnoblin.std`: nodes, views and cameras a plugin makes in the compositor's tree.
 #
-# A scene node is a node of the tree that the library made for the shell. The library remembers what kind it made (a plain node, a
+# A scene node is a node of the tree that the library made for the plugin. The library remembers what kind it made (a plain node, a
 # view, a camera, a flat camera), so a property means what it means for that kind (a flat camera's `zoom` is the node's scale), and it
 # checks every write before the tree sees it: a number is finite, a projection is one of the three names, a zoom is above zero. A write
 # made while a transition is being staged is held with it, so a camera can be moved, zoomed and rolled by a transition.
 #
-# Nodes are retained: they stay in the tree when the shell lets go of its reference, and end with `destroy`, with their parent, or
+# Nodes are retained: they stay in the tree when the plugin lets go of its reference, and end with `destroy`, with their parent, or
 # when the generation ends. A `view` draws a client or a workspace without moving it; a workspace is drawn as a mirror of child views
 # that the library keeps in step with the windows on it.
 namespace = "gnoblin.std"
@@ -14,7 +14,7 @@ local = true
 title = "Scene"
 
 # What a pointer that reaches a node does: `forward` hits the node and, for a view of a client, goes on into the client in the client's
-# own surface coordinates; `capture` hits the node and stops there, and the shell hears the node's `pointer` signal; `none` misses the
+# own surface coordinates; `capture` hits the node and stops there, and the plugin hears the node's `pointer` signal; `none` misses the
 # node, and its children are still tested.
 [[enum]]
 name = "input_mode"
@@ -22,7 +22,7 @@ since = "0.2.0"
 values = [
     # The node is hit and, for a view of a client, the pointer goes on into the client.
     "forward",
-    # The node is hit and the pointer stops there. The shell hears the node's `pointer` signal.
+    # The node is hit and the pointer stops there. The plugin hears the node's `pointer` signal.
     "capture",
     # The node is missed, and its children are still tested.
     "none",
@@ -275,7 +275,7 @@ type = "string"
 name = "dispose"
 since = "0.2.0"
 
-# A node of the compositor's tree that the library made for the shell: placed in its parent's units, with children, and with a
+# A node of the compositor's tree that the library made for the plugin: placed in its parent's units, with children, and with a
 # `pointer` signal when it takes input. A plain `scene_node` draws nothing; it groups what is under it.
 [[object]]
 name = "scene_node"
@@ -866,7 +866,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# The scene: the one tree the shell's nodes hang from. Its functions need nothing but the tree.
+# The scene: the one tree the plugin's nodes hang from. Its functions need nothing but the tree.
 [[object]]
 name = "scene"
 since = "0.2.0"
@@ -977,12 +977,12 @@ optional = true
 name = "name"
 type = "string"
 
-# The scene is `gnoblin.scene` of the core's root once this library is loaded: the core has no scene tree of the shell's own.
+# The scene is `gnoblin.scene` of the core's root once this library is loaded: the core has no scene tree of the plugin's own.
 [[augment]]
 target = "core.gnoblin"
 since = "0.2.0"
 
-# The one tree the shell's nodes hang from.
+# The one tree the plugin's nodes hang from.
 [[augment.property]]
 name = "scene"
 type = "object:scene"

@@ -1,10 +1,10 @@
-//! A shell's whole view of the tree, with no language in it: the link, the mirror, the per-tick transaction builder and the
+//! A plugin's whole view of the tree, with no language in it: the link, the mirror, the per-tick transaction builder and the
 //! gate that keeps one transaction in flight.
 //!
-//! [`TreeSession`] is what `gnoblin-core-impl` holds for a native shell (the mirror and the builder
+//! [`TreeSession`] is what `gnoblin-core-impl` holds for a native plugin (the mirror and the builder
 //! live in the core, once, so no language runtime carries a mirror of its own that could drift). It does three things:
 //!
-//! - **Attach** ([`boot_mirror`]): ask for the tree, wait for the whole snapshot, build the mirror from it. The JavaScript shell
+//! - **Attach** ([`boot_mirror`]): ask for the tree, wait for the whole snapshot, build the mirror from it. The JavaScript plugin
 //!   boots through the same function.
 //! - **Pump** ([`TreeSession::pump`]): read what the compositor sent, apply the change batches to the mirror, hand the
 //!   gate its replies, and return what happened in the order it arrived: the node events, the answers, the input signals. A
@@ -13,7 +13,7 @@
 //!   refusal and resend rules of [`crate::gate`].
 //!
 //! Reads go through the builder, so a write made in this tick is visible to a read in the same tick before the compositor
-//! has seen it. Nothing here is thread-safe: a session belongs to the shell thread.
+//! has seen it. Nothing here is thread-safe: a session belongs to the plugin thread.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -26,7 +26,7 @@ use crate::tree_mirror::{
     TxBuilder, TxError, wire_class,
 };
 
-/// The protocol version the shell attaches with.
+/// The protocol version the plugin attaches with.
 pub const ATTACH_VERSION: u64 = 1;
 
 /// How long the boot waits for the compositor's attach reply and its complete snapshot.
@@ -35,7 +35,7 @@ pub const BOOT_WAIT: Duration = Duration::from_secs(5);
 /// The pause between boot polls while the reply is still on its way.
 const BOOT_POLL: Duration = Duration::from_millis(5);
 
-/// The epoch limit and the shift of a node id the shell makes: the epoch and a count, so no two nodes of one shell share
+/// The epoch limit and the shift of a node id the plugin makes: the epoch and a count, so no two nodes of one plugin share
 /// an id and none is the id of a node the compositor made.
 const EPOCH_SHIFT: u32 = 32;
 const EPOCH_LIMIT: u64 = 1 << 31;
@@ -43,7 +43,7 @@ const EPOCH_LIMIT: u64 = 1 << 31;
 /// Why a session could not boot or go on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionError {
-    /// The link to the compositor failed or sent something the shell cannot take.
+    /// The link to the compositor failed or sent something the plugin cannot take.
     Link(String),
     /// The mirror refused a snapshot or a change batch: the session cannot go on and must attach again.
     Mirror(String),
@@ -56,8 +56,8 @@ pub enum SessionError {
 impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Link(why) => write!(f, "shell link: {why}"),
-            Self::Mirror(why) => write!(f, "shell mirror: {why}"),
+            Self::Link(why) => write!(f, "plugin link: {why}"),
+            Self::Mirror(why) => write!(f, "plugin mirror: {why}"),
             Self::NoAttach => f.write_str("the compositor did not answer the attach"),
             Self::IncompleteSnapshot => f.write_str("the snapshot did not complete"),
         }
@@ -184,7 +184,7 @@ pub struct TickMark {
     sent: u64,
 }
 
-/// A shell's connection to the tree: the link, the mirror, the builder of the tick and the gate.
+/// A plugin's connection to the tree: the link, the mirror, the builder of the tick and the gate.
 pub struct TreeSession {
     link: Box<dyn TreeLink>,
     mirror: TreeMirror,
@@ -196,7 +196,7 @@ pub struct TreeSession {
     carried: Vec<TreeIncoming>,
     /// Diagnostics of a flush, delivered by the next pump.
     carried_effects: GateEffects,
-    /// The count of the last node id this shell made.
+    /// The count of the last node id this plugin made.
     counter: u64,
     /// The last call token handed out.
     tokens: u64,
@@ -286,7 +286,7 @@ impl TreeSession {
         true
     }
 
-    /// Drops every write this tick holds, for a stage that began before the shell had a tree to mark. Returns `false`,
+    /// Drops every write this tick holds, for a stage that began before the plugin had a tree to mark. Returns `false`,
     /// and leaves the tick as it is, when a transaction has been sent.
     pub fn discard_tick(&mut self) -> bool {
         if self.gate.transactions_sent() != 0 {
@@ -296,7 +296,7 @@ impl TreeSession {
         true
     }
 
-    /// Moves this session's node ids and call tokens up to ranges of their own, for a shell that has a second maker of nodes on
+    /// Moves this session's node ids and call tokens up to ranges of their own, for a plugin that has a second maker of nodes on
     /// the same link (a language runtime with a mirror of its own, relayed through the core): that maker counts from one, so this
     /// side counts from `ids` and `tokens` and the two never give the compositor the same id or token. Never moves a counter
     /// back.
@@ -313,7 +313,7 @@ impl TreeSession {
     }
 
     /// The schema class of `node` (`window`, the name the catalog knows), as this tick sees it. The mirror spells a class the
-    /// way the JavaScript shell does (`Window`); a native shell and the catalog use the schema's own lowercase name.
+    /// way the JavaScript plugin does (`Window`); a native plugin and the catalog use the schema's own lowercase name.
     pub fn class_of(&self, node: NodeId) -> Option<String> {
         self.tick
             .node(&self.mirror, node)
@@ -338,7 +338,7 @@ impl TreeSession {
 
     // ---- writes: queued in this tick's builder -------------------------------------------------------------------
 
-    /// The next id this shell may give a node it creates.
+    /// The next id this plugin may give a node it creates.
     fn mint(&mut self) -> Option<NodeId> {
         let epoch = self.mirror.epoch();
         if epoch >= EPOCH_LIMIT || self.counter + 1 >= 1 << EPOCH_SHIFT {
@@ -348,11 +348,11 @@ impl TreeSession {
         Some((epoch << EPOCH_SHIFT) | self.counter)
     }
 
-    /// Makes a node of `class` (the schema name, `canvas`) in this tick, with an id of this shell's.
+    /// Makes a node of `class` (the schema name, `canvas`) in this tick, with an id of this plugin's.
     ///
     /// # Errors
     ///
-    /// [`WriteError::OutOfIds`] when the shell has used every id of its epoch.
+    /// [`WriteError::OutOfIds`] when the plugin has used every id of its epoch.
     pub fn create(&mut self, class: &str) -> Result<NodeId, WriteError> {
         let id = self.mint().ok_or(WriteError::OutOfIds)?;
         self.tick.new_node(&self.mirror, id, class).map_err(WriteError::Tx)?;
@@ -563,7 +563,7 @@ impl TreeSession {
 pub enum WriteError {
     /// The builder's own check: a node that is not there, a cycle, the root.
     Tx(TxError),
-    /// The shell has used every node id of its epoch.
+    /// The plugin has used every node id of its epoch.
     OutOfIds,
 }
 
@@ -571,7 +571,7 @@ impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Tx(error) => error.fmt(f),
-            Self::OutOfIds => f.write_str("the shell has no node ids left"),
+            Self::OutOfIds => f.write_str("the plugin has no node ids left"),
         }
     }
 }

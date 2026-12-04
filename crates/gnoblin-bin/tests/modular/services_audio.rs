@@ -1,15 +1,15 @@
-//! Example 41 run for real against a private PipeWire: the shipped binary serving a shell that binds volume keys
+//! Example 41 run for real against a private PipeWire: the shipped binary serving a plugin that binds volume keys
 //! on the services library's `audio`, with a `pipewire` daemon of its own (`PIPEWIRE_RUNTIME_DIR`) that holds two null sinks and the
 //! `default` metadata object. No session manager runs: the test writes `default.audio.sink` itself, as WirePlumber would.
 //!
-//! What is asserted is what PipeWire holds after the shell's writes, read back with `pw-dump`, and what the shell logs:
+//! What is asserted is what PipeWire holds after the plugin's writes, read back with `pw-dump`, and what the plugin logs:
 //!
-//! 1. the shell reads both sinks at full volume, unmuted;
-//! 2. the test makes `gnoblin-test-a` the default and the shell is told (`default_changed`);
+//! 1. the plugin reads both sinks at full volume, unmuted;
+//! 2. the test makes `gnoblin-test-a` the default and the plugin is told (`default_changed`);
 //! 3. `Super+Down` lowers its volume one step: the node's `channelVolumes` are the cube of 0.95 on both channels;
 //! 4. `Super+m` mutes it: the node's `mute` is true;
 //! 5. `Super+n` makes the next output the default: `audio.set_default`'s operation succeeds and the `default` metadata's
-//!    `default.configured.audio.sink` names `gnoblin-test-b`; once the test makes it the default the shell is told.
+//!    `default.configured.audio.sink` names `gnoblin-test-b`; once the test makes it the default the plugin is told.
 //!
 //! The suite needs the `pipewire`, `pw-dump` and `pw-metadata` programs. Without `pipewire` each test says so on stderr and returns.
 
@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use gnoblin_service_testkit::Bus;
 use serde_json::Value;
 
-use crate::support::native_shell::{
-    Gnoblin, Home, KEY_DOWN, KEY_M, KEY_N, Launch, Typist, services_shells, staged_library_path,
+use crate::support::native_plugin::{
+    Gnoblin, Home, KEY_DOWN, KEY_M, KEY_N, Launch, Typist, services_plugins, staged_library_path,
 };
 
 /// A minimal daemon: the native protocol, the access check that lets a local client in, the adapter that makes the null sinks, the
@@ -218,14 +218,14 @@ fn environment<'a>(pipewire: &'a PipeWire, bus: &'a Bus) -> [(&'static str, &'a 
 /// Steps 1 to 5 of the module's list.
 #[track_caller]
 fn assert_the_volume_keys_write_to_pipewire(session: &mut Gnoblin, pipewire: &PipeWire) {
-    session.wait_log("the shell read both sinks", |line| {
+    session.wait_log("the plugin read both sinks", |line| {
         line.contains("audio ")
             && line.contains("available=true")
             && line.contains("gnoblin-test-a:1:false")
             && line.contains("gnoblin-test-b:1:false")
     });
     pipewire.make_default("gnoblin-test-a");
-    session.wait_log("the shell was told the default", |line| {
+    session.wait_log("the plugin was told the default", |line| {
         line.contains("audio default_changed: output gnoblin-test-a")
     });
 
@@ -258,18 +258,18 @@ fn assert_the_volume_keys_write_to_pipewire(session: &mut Gnoblin, pipewire: &Pi
         "set_default writes the configured default"
     );
     pipewire.make_default("gnoblin-test-b");
-    session.wait_log("the shell was told the new default", |line| {
+    session.wait_log("the plugin was told the new default", |line| {
         line.contains("audio default_changed: output gnoblin-test-b")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]
-fn example_41_a_rust_shell_writes_volume_mute_and_default_to_pipewire() {
+fn example_41_a_rust_plugin_writes_volume_mute_and_default_to_pipewire() {
     let Some(pipewire) = PipeWire::start() else { return };
     let bus = Bus::start();
     let mut launch = Launch::compositor(&[])
-        .with_arg(services_shells().audio.clone())
+        .with_plugin(services_plugins().audio.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     for (key, value) in environment(&pipewire, &bus) {
         launch = launch.with_env(key, value);

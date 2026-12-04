@@ -1,7 +1,7 @@
 //! Who may call the private interface: a program of the user's session, not an application in a sandbox.
 //!
 //! The private `org.gnoblin.Notifications1` reads and answers every notification of every application, and takes the name from the user's
-//! chosen daemon: it is the shell's, so a sandboxed caller is refused. The bus names a caller's process; the process says whether it is
+//! chosen daemon: it is the plugin's, so a sandboxed caller is refused. The bus names a caller's process; the process says whether it is
 //! in a sandbox. A Flatpak application has `/proc/<pid>/root/.flatpak-info` (the file xdg-desktop-portal reads), and a snap's AppArmor
 //! label starts with `snap.`. A caller whose process the bus cannot name is refused too: no process has the pid 0, so it cannot be told
 //! from one in a sandbox.

@@ -18,7 +18,7 @@
 //!
 //! 1. **No state directory, or no configuration path.** Nothing is kept, so the session starts from the defaults and
 //!    keeps nothing it accepts. Said at debug, with the reason.
-//! 2. **No stored document, or one kept for another configuration.** A first login, or a session that changed shell: the
+//! 2. **No stored document, or one kept for another configuration.** A first login, or a session that changed plugin: the
 //!    defaults, said at debug.
 //! 3. **A stored document that cannot be read** (not private to this user, torn, refused by this version's schema). The
 //!    defaults, with a warning that names the error, the store's file, the configuration path and the settings that use
@@ -127,19 +127,12 @@ impl StartupDocument {
         let Some(store) = Store::from_env() else {
             return Self::from_config_file(ConfigSource::new(path, gnoblin_kdl::Options::default()), None);
         };
-        // Where the document is kept while there is no `config.kdl`: under the shell that runs.
-        let shell_home = gnoblin_config::locate_shell(&environment)
-            .ok()
-            .map(|located| DocumentHome::new(store.clone(), located.path().to_path_buf()));
-        let source = ConfigSource::new(path.clone(), gnoblin_kdl::Options::default())
-            .with_shell_home(shell_home.clone())
-            .with_store(Some(store.clone()));
-        let home = if source.exists() {
-            Some(DocumentHome::new(store, path))
-        } else {
-            shell_home
-        };
-        Self::from_config_file(source, home)
+        // The document is kept under `config.kdl`'s path, whether or not the file exists yet: no plugin has a document of its own.
+        let home = DocumentHome::new(store.clone(), path.clone());
+        let source = ConfigSource::new(path, gnoblin_kdl::Options::default())
+            .with_plugin_settings_home(Some(home.clone()))
+            .with_store(Some(store));
+        Self::from_config_file(source, Some(home))
     }
 
     /// The document `source`'s `config.kdl` says, kept in `home` when there is one.
@@ -147,14 +140,14 @@ impl StartupDocument {
     /// A section that does not validate is dropped and the rest is used. A file that cannot be read at all starts from what
     /// `home` keeps, else the defaults. The files are watched either way.
     ///
-    /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the document of the
-    /// shell it runs), and watches the directory the file will appear in. When it does, it is read and applied live.
+    /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the plugin settings
+    /// layer), and watches the directory the file will appear in. When it does, it is read and applied live.
     #[must_use]
     pub fn from_config_file(mut source: ConfigSource, home: Option<DocumentHome>) -> Self {
         if !source.exists() {
             let (_, watch) = source.read(None);
             source.record(watch, None);
-            let source = source.with_shell_home(home.clone());
+            let source = source.with_plugin_settings_home(home.clone());
             return Self {
                 source: Some(source),
                 ..home.map_or_else(Self::default, Self::load)
@@ -181,19 +174,19 @@ impl StartupDocument {
                     "the configuration cannot be used; the last accepted document is used, else the defaults"
                 );
                 let fallback = home.map_or_else(Self::default, Self::load);
-                // A file that was never read has no last good document of its own: the session is a shell's until the file
-                // is repaired. It starts from the shell's last good document and files what the shell commits under the
-                // shell; with no shell home it starts from the defaults and files nothing, so a shell commit is never kept
+                // A file that was never read has no last good document of its own: the session runs on the plugin settings layer
+                // until the file is repaired. It starts from that layer's last good document and files what the plugin host
+                // commits under its home; with no home it starts from the defaults and files nothing, so a commit is never kept
                 // under `config.kdl`, where the next start would take it for the file's.
                 if fallback.config.is_none() {
                     source.record(watch, None);
-                    let shell = source.shell_home().cloned();
+                    let settings = source.plugin_settings_home().cloned();
                     return Self {
                         source: Some(source),
-                        ..shell.map_or_else(Self::default, Self::load)
+                        ..settings.map_or_else(Self::default, Self::load)
                     };
                 }
-                // The document the file last came to stands for the file until it is repaired, so a shell commit made in
+                // The document the file last came to stands for the file until it is repaired, so a plugin settings commit made in
                 // the meantime is laid under it rather than replacing it (and the file's last-good with it).
                 source.record(watch, fallback.config.as_ref());
                 Self {
@@ -363,7 +356,7 @@ mod tests {
     #[test]
     fn a_kept_document_is_read_back_from_its_home() {
         let state = tempfile::tempdir().expect("a temporary directory");
-        let home = DocumentHome::new(Store::new(state.path()), state.path().join("shell.so"));
+        let home = DocumentHome::new(Store::new(state.path()), state.path().join("plugin.so"));
         home.save(&document()).expect("the document is kept");
         let loaded = StartupDocument::load(home.clone());
         assert_eq!(loaded.config(), Some(&document()));
@@ -380,7 +373,7 @@ mod tests {
     fn an_unreadable_document_starts_from_the_defaults_and_keeps_its_home() {
         let state = tempfile::tempdir().expect("a temporary directory");
         let store = Store::new(state.path());
-        let home = DocumentHome::new(store.clone(), state.path().join("shell.so"));
+        let home = DocumentHome::new(store.clone(), state.path().join("plugin.so"));
         home.save(&document()).expect("the document is kept");
         std::fs::write(store.path(), b"torn").expect("the kept file is overwritten");
         let loaded = StartupDocument::load(home.clone());
@@ -413,7 +406,7 @@ mod fallback_tests {
         assert_eq!(
             source.accepted(),
             Some(kept.document()),
-            "a shell commit must be laid under the last good document, not replace it"
+            "a plugin commit must be laid under the last good document, not replace it"
         );
     }
 }

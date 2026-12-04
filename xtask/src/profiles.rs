@@ -1,6 +1,6 @@
 //! The `profile-unwind` check, run by `cargo xtask deps`: no Cargo profile may set `panic = "abort"`.
 //!
-//! The shell host contains a panic at every boundary it calls: a shell callback and a window-manager
+//! The plugin host contains a panic at every boundary it calls: a plugin callback and a window-manager
 //! provider each run under `catch_unwind`, and the supervisor counts a panic as a strike. An aborting
 //! profile turns the first of them into the end of the session, silently, so the root manifest states
 //! `panic = "unwind"` and this
@@ -38,7 +38,7 @@ fn abort_profiles(source: &str, text: &str) -> Result<Vec<String>, String> {
         .iter()
         .filter(|(_, profile)| profile.get("panic").and_then(toml::Value::as_str) == Some("abort"))
         .map(|(name, _)| {
-            format!("{source}: `[profile.{name}]` sets `panic = \"abort\"`; core and shells need unwinding panics")
+            format!("{source}: `[profile.{name}]` sets `panic = \"abort\"`; core and plugins need unwinding panics")
         })
         .collect())
 }

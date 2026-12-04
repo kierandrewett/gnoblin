@@ -96,7 +96,7 @@ fn a_paint_list_that_decodes_is_stored_and_published() {
     let mut scene = scene();
     let mut ops = make("canvas", 10);
     ops.push(set_bytes(10, "content", a_list()));
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
     assert!(applied.changes.iter().any(|change| matches!(
         change,
         TreeChange::Set { node, key, value: TreeValue::Bytes(bytes) } if *node == id(10) && key == "content" && *bytes == a_list()
@@ -109,7 +109,7 @@ fn empty_content_is_the_empty_list_and_is_accepted() {
     let mut scene = scene();
     let mut ops = make("canvas", 10);
     ops.push(set_bytes(10, "content", Vec::new()));
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn f42_content_that_does_not_decode_is_bad_paint_and_the_canvas_keeps_its_conten
     let mut scene = scene();
     let mut ops = make("canvas", 10);
     ops.push(set_bytes(10, "content", a_list()));
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
     let before = tree_hash(&scene);
 
     for junk in [b"not a paint list".to_vec(), a_list()[..9].to_vec(), {
@@ -128,7 +128,7 @@ fn f42_content_that_does_not_decode_is_bad_paint_and_the_canvas_keeps_its_conten
         let refusal = validate_and_apply(
             &mut scene,
             &Table,
-            Actor::Shell,
+            Actor::Plugin,
             TreeTransaction::new(vec![set_bytes(10, "content", junk)]),
         )
         .expect_err("a value that does not decode is refused");
@@ -169,12 +169,12 @@ fn f42_an_oversized_list_is_bad_paint_and_the_canvas_keeps_its_content() {
     let mut scene = scene();
     let mut ops = make("canvas", 10);
     ops.push(set_bytes(10, "content", a_list()));
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
     for (what, code, ops) in lists {
         let refusal = validate_and_apply(
             &mut scene,
             &Table,
-            Actor::Shell,
+            Actor::Plugin,
             TreeTransaction::new(vec![set_bytes(10, "content", encode(&PaintList { ops }))]),
         )
         .expect_err("an oversized list is refused");
@@ -189,7 +189,8 @@ fn a_bad_paint_refuses_the_whole_transaction() {
     let before = tree_hash(&scene);
     let mut ops = make("canvas", 10);
     ops.push(set_bytes(10, "content", vec![1, 2, 3]));
-    let refusal = validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect_err("refused");
+    let refusal =
+        validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect_err("refused");
     assert_eq!((refusal.failed_op, refusal.code), (2, Code::BadPaint));
     assert_eq!(tree_hash(&scene), before, "the canvas the transaction made is not kept");
 }
@@ -199,7 +200,7 @@ fn bytes_on_a_node_that_is_not_a_canvas_are_not_checked_as_a_paint_list() {
     let mut scene = scene();
     let mut ops = make("node", 10);
     ops.push(set_bytes(10, "blob", vec![1, 2, 3]));
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("any bytes are fine");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("any bytes are fine");
 }
 
 #[test]
@@ -219,7 +220,7 @@ fn writing_content_bumps_the_revision_and_damages_the_node() {
         value: TreeValue::Double(10.0),
         timing: None,
     });
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
     assert_eq!(scene.content_revision(id(10)), Some(0));
     scene.take_damage();
     scene.take_dirty();
@@ -227,7 +228,7 @@ fn writing_content_bumps_the_revision_and_damages_the_node() {
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_bytes(10, "content", a_list())]),
     )
     .expect("applies");
@@ -247,7 +248,7 @@ fn writing_content_bumps_the_revision_and_damages_the_node() {
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_bytes(10, "content", a_list())]),
     )
     .expect("applies");
@@ -266,14 +267,14 @@ fn measure_is_a_method_of_a_canvas_only() {
         text: gnoblin_secret::SecretText::new("sans\nHello".to_owned()),
         token: 7,
     });
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("applies");
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("applies");
     assert_eq!(applied.calls.len(), 1);
     assert_eq!(applied.calls[0].method, "measure");
 
     let refusal = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![TreeOp::TreeCall {
             node: id(11),
             method: "measure".into(),
@@ -301,7 +302,7 @@ fn a_canvas_is_placed_in_the_frame_over_the_window_or_under_it_and_a_word_that_i
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(make("canvas", 10)),
     )
     .expect("applies");
@@ -316,7 +317,7 @@ fn a_canvas_is_placed_in_the_frame_over_the_window_or_under_it_and_a_word_that_i
         validate_and_apply(
             &mut scene,
             &Table,
-            Actor::Shell,
+            Actor::Plugin,
             TreeTransaction::new(vec![set_text(10, "placement", word)]),
         )
         .expect("applies");
@@ -333,7 +334,7 @@ fn a_canvas_is_placed_in_the_frame_over_the_window_or_under_it_and_a_word_that_i
     let refusal = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_text(10, "placement", "sideways")]),
     )
     .expect_err("a placement that is not one of the three is refused");

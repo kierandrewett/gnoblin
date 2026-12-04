@@ -202,7 +202,7 @@ fn attach_refusal_is_an_error() {
 }
 
 #[test]
-fn the_client_attaches_as_an_observer_so_the_shell_keeps_the_tree() {
+fn the_client_attaches_as_an_observer_so_the_plugin_keeps_the_tree() {
     let (client, mut server) = UnixStream::pair().expect("socket pair");
     let owner = thread::spawn(move || {
         let attach = read_frame(&mut server).expect("read attach").expect("attach frame");
@@ -232,7 +232,7 @@ fn texts(node: u64, key: &str, values: &[&str]) -> change::Properties {
 }
 
 #[test]
-fn a_controllers_claimed_list_is_in_the_model_from_the_snapshot_and_follows_the_shell() {
+fn a_controllers_claimed_list_is_in_the_model_from_the_snapshot_and_follows_the_plugin() {
     let hand = snapshot_node(
         6,
         0,

@@ -1,7 +1,7 @@
 //! `notifications`: the session's notification daemon, read through the services role's agent (`org.gnoblin.Notifications1`).
 //!
-//! Gnoblin's agent owns `org.freedesktop.Notifications`, stores and expires what applications send, and survives a reload of the shell;
-//! this module is the shell's view of it. The client (`client`, with the feature `dbus`) runs on the library's D-Bus thread for the rest of
+//! Gnoblin's agent owns `org.freedesktop.Notifications`, stores and expires what applications send, and survives a reload of the plugin;
+//! this module is the plugin's view of it. The client (`client`, with the feature `dbus`) runs on the library's D-Bus thread for the rest of
 //! the process once the first generation gets the service. It follows the agent's name, reads what is open when the agent appears, and
 //! folds each signal the agent sends into the [`Reading`] the service publishes ([`NOTIFICATIONS`]).
 //!
@@ -267,7 +267,7 @@ impl Reading {
     }
 }
 
-/// A call the shell makes of the agent, which the client makes on its thread.
+/// A call the plugin makes of the agent, which the client makes on its thread.
 pub(crate) enum Command {
     /// `Serve` with these capabilities.
     Serve {
@@ -512,7 +512,7 @@ fn capabilities_of(cx: &Cx<'_>, options: Option<&Val>) -> Res<Vec<String>> {
     Ok(capabilities)
 }
 
-/// A call of the shell on the agent: the core operation the client settles. `make` builds the command from the reply, or says why the
+/// A call of the plugin on the agent: the core operation the client settles. `make` builds the command from the reply, or says why the
 /// call is not made; a failure settles the operation at once.
 fn call(cx: &Cx<'_>, make: impl FnOnce(Reply) -> Result<Command, (Reply, (&'static str, String))>) -> Res<Val> {
     let reply = Reply::begin(cx.ctx())?;

@@ -32,7 +32,7 @@ gnoblin-schema = { path = "../gnoblin-schema" }
 gnoblin-config = { path = "../gnoblin-config" }
 # `config validate` reads the files with the reader's options, so an include's `~/` expands as it does in a session.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
-# `shell list` walks the native module lookup that the session walks, so the two cannot disagree.
+# `plugin list` walks the native module lookup that the session walks, so the two cannot disagree.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 serde_json.workspace = true
 

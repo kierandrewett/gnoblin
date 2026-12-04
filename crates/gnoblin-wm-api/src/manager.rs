@@ -5,10 +5,10 @@ use gnoblin_types::{Insets, OutputId, Point, Rect, Size, WindowId};
 use crate::policy::NewWindowFocus;
 use crate::window::{Open, OutputRecord, Standing, Window, WindowKind, WmEffect, WmRefusal};
 
-/// What decides where windows go and which one has focus, while no shell holds the tree.
+/// What decides where windows go and which one has focus, while no plugin host holds the tree.
 ///
 /// The compositor keeps exactly one provider per session. It tells the provider about every window and output, and asks
-/// it for decisions as [`WmEffect`]s, which it applies. While a shell holds the tree the shell decides: the compositor
+/// it for decisions as [`WmEffect`]s, which it applies. While the plugin host holds the tree the plugin decides: the compositor
 /// keeps the provider's record current and applies none of its placement, stacking or focus effects.
 ///
 /// A provider holds no Smithay type and reads no clock. The paint order and the focus come in as [`Standing`], so the

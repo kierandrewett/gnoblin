@@ -1,6 +1,6 @@
 //! One socket, one dispatcher, one reader thread per client.
 //!
-//! Design/rust-compositor.md, "One IPC": every client of the compositor — shells,
+//! Design/rust-compositor.md, "One IPC": every client of the compositor — plugins,
 //! `gnoblinctl`, the portal, the services role, the script runtime — speaks one
 //! binary protocol on one socket, and the first frame is the fixed-layout
 //! handshake. This module is that socket.
@@ -60,7 +60,7 @@
 //!    compositor's own dialog instead, `ipc/secret.rs`), and both sides of a request
 //!    always learn its one completion:
 //!    `src/ipc/requests.rs`'s own tests.
-//! 9. **A shell replaces the built-in portal dialog and its answer is trusted.** The claimant's
+//! 9. **A plugin replaces the built-in portal dialog and its answer is trusted.** The claimant's
 //!    `allow` settles a request only after the arming window and only if it is exactly `allow`;
 //!    every other outcome (a decline, a bad answer, a deadline, a claimant that left) hands the
 //!    request to the built-in dialog, and a requester that left or a lock ends the offer:
@@ -156,6 +156,17 @@ pub(crate) enum IpcEvent {
     ConfigChanged,
     /// Stop serving.
     Shutdown,
+    /// The plugin host ran a `plugin.call` (or found nothing to run): the answer for the connection that asked.
+    PluginCalled {
+        /// The connection that asked.
+        client: ClientId,
+        /// The request's namespace, member and id, which the answer carries back.
+        namespace: String,
+        member: String,
+        request_id: u64,
+        /// The export's answer in words, or why nothing ran or how it failed.
+        outcome: Result<String, String>,
+    },
 }
 
 /// The channel every producer of an [`Event`] shares.
@@ -222,7 +233,7 @@ pub(crate) struct PrivilegedInputs {
 
 /// What the dispatcher serves and reaches beside the graph.
 pub(crate) struct Services {
-    /// The shell's tree, served on the `tree` namespace.
+    /// The plugin's tree, served on the `tree` namespace.
     pub(crate) tree: TreeHostHandle,
     /// The X11 session the accepted document asks for, and the loop that runs it.
     pub(crate) xwayland: crate::xwayland::XwaylandReconciler,
@@ -236,8 +247,8 @@ pub(crate) struct Services {
     pub(crate) last_good: Option<crate::DocumentHome>,
     /// The polkit helper the passphrase dialog runs, or [`None`] to look in the usual install paths.
     pub(crate) polkit_helper: Option<PathBuf>,
-    /// The shell the compositor runs in its own process, if it runs one.
-    pub(crate) shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
+    /// The plugin host the compositor runs in its own process, if it runs one: one host, serving every plugin.
+    pub(crate) plugin_host: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
     /// The providers registered through the C ABI.
     pub(crate) providers: crate::providers::ProviderSlots,
     /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
@@ -296,7 +307,7 @@ impl IpcServer {
             last_good,
             config_source,
             polkit_helper,
-            shell,
+            plugin_host,
             providers,
             reporter,
         } = services;
@@ -314,9 +325,9 @@ impl IpcServer {
         // The Wayland server adopts the guardian's `view` handovers, which are not owner connections.
         let wayland = control.clone();
         // The started document is applied, and kept, as an accepted one only when it is the file's own: read now, or the
-        // file's last accepted document standing in for a broken one. A file that was never read leaves the session as a
-        // shell's: it started from the shell's last good document or the defaults, and nothing is accepted until the shell
-        // commits or the file is repaired, so a first commit is compared with the document the services role reads.
+        // file's last accepted document standing in for a broken one. A file that was never read leaves the session on the
+        // plugin settings layer: it started from that layer's last good document or the defaults, and nothing is accepted until
+        // the plugin host commits or the file is repaired, so a first commit is compared with the document the services role reads.
         let started = config_source
             .as_ref()
             .is_some_and(|source| source.accepted().is_some())
@@ -342,8 +353,9 @@ impl IpcServer {
             xwayland,
             power,
             consent: Consent::new(eis),
-            shell,
+            plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
+            answers: events.clone(),
         };
         if let Some(started) = started {
             dispatcher.apply_started(started);
@@ -817,8 +829,10 @@ struct Dispatcher {
     requests: Requests,
     /// The `config.reload` requests waiting for the runtime to answer them.
     reload: Reload,
-    /// What `shell.reload` and `shell.status` reach: the shell the compositor runs in its own process, if it runs one.
-    shell: Option<Arc<dyn crate::inproc_shell::ShellControl>>,
+    /// What `plugin.list` reaches: the plugin host the compositor runs in its own process, if it runs one.
+    plugin_host: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
+    /// Where the plugin host's answers to `plugin.call` come back to this thread from.
+    answers: Sender<IpcEvent>,
     /// The documents each commit is compared with, to name the settings it accepts without applying.
     applied: StartedDocuments,
     /// Where each committed document is kept as the last accepted one; [`None`] keeps nothing.
@@ -829,9 +843,9 @@ struct Dispatcher {
     providers: crate::providers::ProviderSlots,
     /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
     reporter: Arc<Mutex<gnoblin_client::Reporter>>,
-    /// The built-in passphrase dialog: it serves a `prompt.secret` request no shell claimed.
+    /// The built-in passphrase dialog: it serves a `prompt.secret` request no plugin claimed.
     secret: SecretService,
-    /// The built-in lock card: it serves a locked session whose shell does not hold the lock screen.
+    /// The built-in lock card: it serves a locked session whose plugin does not hold the lock screen.
     lock_card: LockCardService,
     /// Every connection that reached the socket, keyed by client.
     connections: BTreeMap<ClientId, Connection>,
@@ -841,7 +855,7 @@ struct Dispatcher {
     /// deadline it measures. The compositor is the only party that needs a clock here:
     /// the broker takes its tick as an argument, so the model stays replayable.
     start: Instant,
-    /// The shell's tree, served on the `tree` namespace.
+    /// The plugin's tree, served on the `tree` namespace.
     tree: TreeHostHandle,
     /// The X11 session the accepted document asks for, and the loop that runs it.
     xwayland: crate::xwayland::XwaylandReconciler,
@@ -865,8 +879,9 @@ struct FileConfig {
     /// file read at the start (or its last good document stands for it), becomes one when the file appears or is repaired
     /// and stops being one when it is deleted. The directory is watched all the while.
     active: bool,
-    /// The document the runtime last committed. The file is laid over it, section by section.
-    shell: Option<gnoblin_config::Value>,
+    /// The plugin settings layer: what the plugin host last committed of the settings every plugin wrote (one layer for
+    /// all plugins, written by the plugin host). config.kdl's sections lie over it, section by section.
+    plugin_settings: Option<gnoblin_config::Value>,
     /// What tells the dispatcher a file changed; [`None`] when the operating system's watcher cannot be started.
     watcher: Option<ConfigWatcher>,
     /// When a change that was seen is read: [`DEBOUNCE`] after the latest one.
@@ -878,10 +893,10 @@ impl FileConfig {
         let watcher = ConfigWatcher::start(events.clone(), source.watch());
         Self {
             // A file that was never read (broken at the first start) is no `config.kdl` session yet: deleting it goes back to
-            // nothing, and a shell commit is not laid under it.
+            // nothing, and the plugin settings layer is not laid under it.
             active: source.accepted().is_some(),
             source,
-            shell: None,
+            plugin_settings: None,
             watcher,
             // An edit made between the read the session started from and the watcher being in place was not seen, so the
             // files are read once more as soon as the dispatcher runs; an unchanged document applies nothing.
@@ -940,6 +955,13 @@ impl Dispatcher {
                         file.due = Some(Instant::now() + DEBOUNCE);
                     }
                 }
+                IpcEvent::PluginCalled {
+                    client,
+                    namespace,
+                    member,
+                    request_id,
+                    outcome,
+                } => self.plugin_called(client, namespace, member, request_id, outcome),
                 IpcEvent::Shutdown => break,
             }
             self.flush();
@@ -1015,8 +1037,8 @@ impl Dispatcher {
             wire::member::CONFIG_CURRENT => self.configuration(client, envelope),
             wire::member::CONFIG_RELOAD => self.reload(client, envelope),
             wire::member::CONFIG_REJECT => self.reject(client, envelope),
-            wire::member::SHELL_RELOAD => self.shell_control(client, envelope, true),
-            wire::member::SHELL_STATUS => self.shell_control(client, envelope, false),
+            wire::member::PLUGIN_LIST => self.plugin_list(client, envelope),
+            wire::member::PLUGIN_CALL => self.plugin_call(client, envelope),
             wire::member::PORTAL_UI => self.portal_ui(client, envelope),
             wire::member::PORTAL_CANCEL => self.portal_cancel(client, envelope),
             wire::member::PORTAL_KEY => self.portal_key(client, envelope),
@@ -1088,13 +1110,13 @@ impl Dispatcher {
         }
     }
 
-    /// Offer a `portal.ui` request to the shell that claimed the slot, in place of the built-in
-    /// dialog, or to the shell that observes the built-in dialogs, before it. Returns whether it was offered.
+    /// Offer a `portal.ui` request to the plugin that claimed the slot, in place of the built-in
+    /// dialog, or to the plugin that observes the built-in dialogs, before it. Returns whether it was offered.
     ///
     /// The claimant draws the dialog and answers. An observer only sees the request for a short window
     /// ([`OBSERVE_MS`]) and can refuse it; anything else it does leaves the request to the built-in dialog.
     ///
-    /// Nothing is offered, and the built-in dialog serves the request, when no shell holds either slot,
+    /// Nothing is offered, and the built-in dialog serves the request, when no plugin holds either slot,
     /// the holder is the requester itself or is gone, the session is locked (the built-in
     /// path refuses it as locked), or the request cannot be routed (an interface the compositor
     /// does not know, an id already held, a timeout too short to leave the built-in a window).
@@ -1396,7 +1418,7 @@ impl Dispatcher {
         }
     }
 
-    /// `slot.claim`: a shell takes a slot over, or the services role publishes its own.
+    /// `slot.claim`: a plugin takes a slot over, or the services role publishes its own.
     fn claim_slot(&mut self, client: ClientId, envelope: &Envelope) {
         let (slot, provider) = match wire::read_slot_claim(envelope.payload().unwrap_or(&[])) {
             Ok(claim) => claim,
@@ -1499,22 +1521,22 @@ impl Dispatcher {
         }
     }
 
-    /// The document the session applies for what the runtime committed. A session with a `config.kdl` lays each section of the
-    /// file over the runtime's document, so a setting the file names is the file's whatever the shell's script computed; a
+    /// The document the session applies for the plugin settings layer the plugin host committed. A session with a `config.kdl` lays
+    /// each section of the file over that layer, so a setting the file names is the file's whatever a plugin wrote; a
     /// document that did not decode is passed on as it is, to be recorded and reported as before.
     fn layered(
         &mut self,
         decoded: Result<gnoblin_config::Config, String>,
         document: Vec<u8>,
     ) -> (Result<gnoblin_config::Config, String>, Vec<u8>) {
-        let (Some(file), Ok(shell)) = (&mut self.file_config, &decoded) else {
+        let (Some(file), Ok(plugin)) = (&mut self.file_config, &decoded) else {
             return (decoded, document);
         };
-        file.shell = Some(shell.document().clone());
+        file.plugin_settings = Some(plugin.document().clone());
         if !file.active {
             return (decoded, document);
         }
-        match layer(file.shell.as_ref(), file.source.accepted()) {
+        match layer(file.plugin_settings.as_ref(), file.source.accepted()) {
             Ok(layered) => {
                 let bytes = layered.document_json().into_bytes();
                 (Ok(layered), bytes)
@@ -1678,9 +1700,9 @@ impl Dispatcher {
     ///
     /// * The file is there and the session was not reading it: the session is a `config.kdl` session from now on, and the
     ///   document is filed under the file.
-    /// * The file is gone and the session was reading it: the document goes back to what the runtime committed, and is filed
-    ///   under the shell again.
-    /// * Otherwise the document is the file's laid over what the runtime committed; an edit that changes nothing gives no new
+    /// * The file is gone and the session was reading it: the document goes back to the plugin settings layer,
+    ///   and is filed under its home again.
+    /// * Otherwise the document is the file's laid over the plugin settings layer; an edit that changes nothing gives no new
     ///   revision and applies nothing but another try of the `output` sections that are not in force.
     ///
     /// The session changes what it reads and where it files the document only once the new document is accepted: a file that
@@ -1718,8 +1740,8 @@ impl Dispatcher {
         // The read's watch set is installed, and a file that arrived in a newly found directory meanwhile is read too.
         let (exists, read, watch) = settle(&file.source, file.watcher.as_mut(), steady);
         file.source.record(watch, None);
-        let shell = file.shell.clone();
-        let shell_home = file.source.shell_home().cloned();
+        let plugin_settings = file.plugin_settings.clone();
+        let plugin_settings_home = file.source.plugin_settings_home().cloned();
         let store = file.source.store().cloned();
         if !exists {
             if !was_active {
@@ -1729,17 +1751,17 @@ impl Dispatcher {
                     notices: Vec::new(),
                 });
             }
-            // The document is what the shell committed, filed under the shell. A shell that has committed nothing has
-            // nothing to file, and the shell's home keeps what it had; with no shell home nothing is kept at all.
-            let config = layer(shell.as_ref(), None).map_err(|report| report.to_string())?;
-            let keep = shell_home.as_ref().filter(|_| shell.is_some());
+            // The document is the plugin settings layer, filed under its home. A host that has committed nothing has nothing
+            // to file, and the home keeps what it had; with no home nothing is kept at all.
+            let config = layer(plugin_settings.as_ref(), None).map_err(|report| report.to_string())?;
+            let keep = plugin_settings_home.as_ref().filter(|_| plugin_settings.is_some());
             let accepted = self.accept_if_changed(config, keep)?;
             if let Some(file) = &mut self.file_config {
                 file.source.forget();
                 file.active = false;
             }
-            self.last_good = shell_home;
-            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is what the shell committed");
+            self.last_good = plugin_settings_home;
+            log::info!(area = "config", path = %path.display(), "config.kdl is gone; the configuration is the plugin settings layer");
             return Ok(accepted);
         }
         if !was_active {
@@ -1749,13 +1771,14 @@ impl Dispatcher {
             |message| log::warn!(area = "config", path = %path.display(), %message, "the configuration cannot be read; the running one stays in force"),
         )?;
         // The file's document is kept under the file once there is one (a file that appeared or was repaired after a broken
-        // first read). A session that kept nothing for a shell files it in its store, when it has one.
+        // first read). A session that kept no plugin settings layer files it in its store, when it has one.
         let home = match self.last_good.as_ref() {
             Some(home) if home.source() == path => Some(home.clone()),
             Some(home) => Some(home.rekeyed(path.clone())),
             None => store.map(|store| crate::DocumentHome::new(store, path.clone())),
         };
-        let layered = layer(shell.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
+        let layered =
+            layer(plugin_settings.as_ref(), Some(reading.config.document())).map_err(|report| report.to_string())?;
         let before = self.requests.configuration().0;
         let accepted = self.accept_if_changed(layered, home.as_ref())?;
         self.last_good = home;
@@ -1891,29 +1914,89 @@ impl Dispatcher {
         }
     }
 
-    /// `shell.reload` and `shell.status`: the shell the compositor runs in its own process. The reload is a request the shell's
-    /// thread takes between dispatches, so both answer at once with the status; the caller reads the outcome back with
-    /// `shell.status`.
-    fn shell_control(&mut self, client: ClientId, envelope: &Envelope, reload: bool) {
-        let Some(shell) = &self.shell else {
+    /// `plugin.list`: the plugins of the host the compositor runs in its own process, as the host thread last wrote them.
+    fn plugin_list(&mut self, client: ClientId, envelope: &Envelope) {
+        let Some(host) = &self.plugin_host else {
             self.refuse(
                 client,
                 envelope,
-                wire::code::NO_SHELL,
-                "the compositor runs no shell in its own process, so it has none to reload; an isolated shell (`--isolate`) \
-                 reloads itself when its files change (`--watch`)",
+                wire::code::NO_PLUGIN_HOST,
+                "the compositor runs no plugin host in its own process, so it has no plugin to list",
             );
             return;
         };
-        let status = if reload { shell.reload() } else { shell.status() };
+        let rows = host.list();
         if let Some(connection) = self.connections.get_mut(&client) {
             connection.send(&Envelope::reply(
                 wire::NAMESPACE,
                 envelope.member.clone(),
                 envelope.request_id,
-                wire::shell_status_payload(&status),
+                wire::plugin_list_payload(&rows),
             ));
         }
+    }
+
+    /// `plugin.call`: a call of a plugin's export, queued for the plugin host thread. This thread never waits for it: the host's answer
+    /// comes back as [`IpcEvent::PluginCalled`], and [`Dispatcher::plugin_called`] replies.
+    fn plugin_call(&mut self, client: ClientId, envelope: &Envelope) {
+        let (name, args) = match wire::read_plugin_call(envelope.payload().unwrap_or(&[])) {
+            Ok(call) => call,
+            Err(reason) => {
+                self.refuse(
+                    client,
+                    envelope,
+                    wire::code::UNKNOWN_MEMBER,
+                    &format!("the call did not decode: {reason}"),
+                );
+                return;
+            }
+        };
+        let Some(host) = &self.plugin_host else {
+            self.refuse(
+                client,
+                envelope,
+                wire::code::NO_PLUGIN_HOST,
+                "the compositor runs no plugin host in its own process, so it has no plugin to call",
+            );
+            return;
+        };
+        let answers = self.answers.clone();
+        let (namespace, member, request_id) =
+            (envelope.namespace.clone(), envelope.member.clone(), envelope.request_id);
+        host.call(
+            name,
+            args,
+            Box::new(move |outcome| {
+                // The dispatcher may have stopped meanwhile; the caller's connection ended with it.
+                let _ = answers.send(IpcEvent::PluginCalled {
+                    client,
+                    namespace,
+                    member,
+                    request_id,
+                    outcome,
+                });
+            }),
+        );
+    }
+
+    /// The plugin host's answer to a `plugin.call`: the export's answer, or a refusal that says no plugin holds the name or how the
+    /// export failed.
+    fn plugin_called(
+        &mut self,
+        client: ClientId,
+        namespace: String,
+        member: String,
+        request_id: u64,
+        outcome: Result<String, String>,
+    ) {
+        let Some(connection) = self.connections.get_mut(&client) else {
+            return;
+        };
+        let frame = match outcome {
+            Ok(answer) => Envelope::reply(namespace, member, request_id, wire::plugin_call_payload(&answer)),
+            Err(message) => Envelope::error(namespace, member, request_id, wire::code::PLUGIN_CALL_FAILED, &message),
+        };
+        connection.send(&frame);
     }
 
     /// `config.reject`: the runtime refused the document it was asked to reload.
@@ -1981,7 +2064,7 @@ impl Dispatcher {
     }
 
     /// `attach`: queued for the frame, which decides it at the current serial. The answer and
-    /// the snapshot follow in `tree_attached`, so the shell has a whole tree before any change.
+    /// the snapshot follow in `tree_attached`, so the plugin has a whole tree before any change.
     fn tree_attach(&mut self, client: ClientId, envelope: &Envelope) {
         let Some(args) = envelope.payload_as::<AttachArgs>() else {
             self.refuse(client, envelope, MALFORMED, "the attach arguments do not decode");
@@ -2023,7 +2106,7 @@ impl Dispatcher {
 
     /// The frame told the connection something about the tree: a batch it applied, the outcome of a queued attach or the
     /// answer to a queued transaction. Its messages go out in the order the tree host puts them
-    /// ([`TreeDelivery::into_messages`]), which is the order an in-process shell hears them in.
+    /// ([`TreeDelivery::into_messages`]), which is the order an in-process plugin hears them in.
     fn tree_delivered(&mut self, client: ClientId, delivery: TreeDelivery) {
         let Some(connection) = self.connections.get_mut(&client) else {
             return;
@@ -2722,7 +2805,7 @@ impl Dispatcher {
         self.finish(object, &operation, outcome);
     }
 
-    /// Serves `output.apply`: the configuration of one output, handed to the loop as the `key=value` text a shell's
+    /// Serves `output.apply`: the configuration of one output, handed to the loop as the `key=value` text a plugin's
     /// `screen.apply` takes, so it runs through the same engine, and every key left out keeps its value: the layout is
     /// resolved first, every mode and scale is tested on the backend, the outputs are driven in order, and a refusal
     /// puts back what was driven. The
@@ -2787,7 +2870,7 @@ impl Dispatcher {
 
     /// Serves the visual verbs that change how a window is drawn: `set_opacity`, `set_scale`,
     /// `set_offset` and `reset_visuals`. The frame, workspace, focus and what the application
-    /// sees do not change. The loop applies the value to the window's own shell visuals, so a
+    /// sees do not change. The loop applies the value to the window's own plugin visuals, so a
     /// window rule's opacity and the placement animations keep applying alongside them. The
     /// operation completes `done` only when the value was applied; a refusal completes with its
     /// reason. A connection that is not the session owner's is refused `denied` before the graph
@@ -3236,8 +3319,8 @@ fn requires_owner(member: &str) -> bool {
             | wire::member::CONFIG_REJECT
             | wire::member::CONFIG_CURRENT
             | wire::member::CONFIG_RELOAD
-            | wire::member::SHELL_RELOAD
-            | wire::member::SHELL_STATUS
+            | wire::member::PLUGIN_LIST
+            | wire::member::PLUGIN_CALL
             | wire::member::OFFER
             | wire::member::CLAIM
             | wire::member::ANSWER
@@ -3304,7 +3387,7 @@ fn object_argument(arguments: &gnoblin_model::Fields, name: &str) -> Option<gnob
     }
 }
 
-/// The `key=value` text a shell's `screen.apply` takes, from the arguments of `output.apply`.
+/// The `key=value` text a plugin's `screen.apply` takes, from the arguments of `output.apply`.
 ///
 /// Every parameter is optional and a key left out is left out of the text, so the engine keeps that setting as the text
 /// form of `screen.apply` does: a call that carries only `supersample` changes only the factor. An empty `mode` keeps

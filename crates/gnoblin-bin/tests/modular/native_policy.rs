@@ -1,12 +1,12 @@
-//! Example 32 run for real: the shipped binary serving a shell that starts the window policy of `libgnoblin-std`,
+//! Example 32 run for real: the shipped binary serving a plugin that starts the window policy of `libgnoblin-std`,
 //! with a real Wayland client that asks to go fullscreen, to maximise and to leave maximised.
 //!
-//! What is asserted is what the shell logs and what the compositor's tree holds: a listener of the shell hears each request first and
+//! What is asserted is what the plugin logs and what the compositor's tree holds: a listener of the plugin hears each request first and
 //! logs it, the fullscreen request is taken by the listener (so the stock answer does not run and the window stays out of fullscreen), the
 //! maximise request is answered by the stock policy (the window fills the screen), and the request to leave maximised ends it. One core and one std are mapped.
 
 use crate::screen_of;
-use crate::support::native_shell::{Gnoblin, std_shells};
+use crate::support::native_plugin::{Gnoblin, std_plugins};
 use crate::support::{Mapper, Window, scene};
 
 use super::native_std::{assert_one_core_one_std, start_std};
@@ -26,16 +26,16 @@ fn window_of(session: &Gnoblin, app: &str) -> Window {
 
 #[track_caller]
 fn a_window_asks_and_the_policy_answers(session: &mut Gnoblin) {
-    session.wait_log("the shell started the policy", |line| line.contains("policy: running"));
+    session.wait_log("the plugin started the policy", |line| line.contains("policy: running"));
     // The gesture bindings: made, set with ways and actions, installed, and the way of a gesture told, as the replays of the std crate hold
-    // the gestures themselves to the TypeScript library's. A touchpad is not something this session can give a shell.
+    // the gestures themselves to the TypeScript library's. A touchpad is not something this session can give a plugin.
     for needed in [
         "policy: the gesture bindings are installed",
         "policy: an action that is not one is refused",
     ] {
         assert!(
             session.log().iter().any(|line| line.text.contains(needed)),
-            "the shell never said {needed:?}: {}",
+            "the plugin never said {needed:?}: {}",
             session.log_text()
         );
     }
@@ -60,7 +60,7 @@ fn a_window_asks_and_the_policy_answers(session: &mut Gnoblin) {
     session.wait_for("the window is in the tree", |session| scene(&session.ipc()).len() == 1);
     let plain = window_of(session, "plain");
 
-    // The listener of the shell hears a request first, and one it takes is not answered by the stock policy.
+    // The listener of the plugin hears a request first, and one it takes is not answered by the stock policy.
     mapper.fullscreen(0);
     session.wait_log("the listener refuses fullscreen", |line| {
         line.contains(&format!("policy: request fullscreen of window {}", plain.id))
@@ -72,7 +72,7 @@ fn a_window_asks_and_the_policy_answers(session: &mut Gnoblin) {
     let after = window_of(session, "plain");
     assert!(
         (after.width, after.height) != (width, height),
-        "a fullscreen request the shell took leaves the window as it was: {}",
+        "a fullscreen request the plugin took leaves the window as it was: {}",
         session.log_text()
     );
 
@@ -96,7 +96,7 @@ fn a_window_asks_and_the_policy_answers(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_32_a_std_shell_starts_the_window_policy_and_a_client_asks_for_fullscreen_and_maximise() {
-    let mut session = start_std(&std_shells().policy);
+fn example_32_a_std_plugin_starts_the_window_policy_and_a_client_asks_for_fullscreen_and_maximise() {
+    let mut session = start_std(&std_plugins().policy);
     a_window_asks_and_the_policy_answers(&mut session);
 }

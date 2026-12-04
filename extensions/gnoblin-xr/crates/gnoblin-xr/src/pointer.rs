@@ -87,7 +87,7 @@ impl Pointer {
         state: &ControllerState,
         time: i64,
     ) -> Result<(), TreeError> {
-        // The seat comes with the session, not with the first hit: the stock shell builds the room, and so the Views
+        // The seat comes with the session, not with the first hit: the stock desktop builds the room, and so the Views
         // a ray could hit, only once the seat exists.
         self.ensure_seat(tree)?;
         let dt = self.time.map_or(0.0, |previous| seconds(time.saturating_sub(previous)));
@@ -117,7 +117,7 @@ impl Pointer {
     }
 
     /// Ends the pointer's part in the session: releases the buttons a grab still holds, leaves the window the ray was
-    /// over, and destroys the seat if this pointer made it, so the stock shell takes the room down. A pointer that never
+    /// over, and destroys the seat if this pointer made it, so the stock desktop takes the room down. A pointer that never
     /// got a seat sends nothing. The pointer is ready to start again afterwards, with a new seat.
     ///
     /// # Errors

@@ -96,7 +96,7 @@ pub struct FrameReport<'a> {
 /// With a `dump`, each picture copied into a swapchain is also written to its directory.
 ///
 /// The swapchains are destroyed and the captures closed before it returns. When the session ends but the owner is
-/// still there, the controller nodes and the `xr` seat the pointer made are destroyed too, so the stock shell takes the
+/// still there, the controller nodes and the `xr` seat the pointer made are destroyed too, so the stock desktop takes the
 /// room down: a headset that is gone leaves no room, and no hand, behind.
 ///
 /// # Errors
@@ -148,7 +148,7 @@ pub fn run<R: Runtime, P: Presenter, S: FrameSource>(
 struct Parts {
     surfaces: Surfaces,
     pointer: Pointer,
-    /// Turns the right hand into the pointer's input, withholding what the shell has claimed.
+    /// Turns the right hand into the pointer's input, withholding what the plugin has claimed.
     arbiter: Arbiter,
     /// The `controller` node of each hand.
     controllers: Controllers,
@@ -659,7 +659,7 @@ mod tests {
         }
     }
 
-    /// The room the stock shell builds (`data/retired shell/gnoblin/shell/xr.retired shell`) for two 400 by 300 windows: millimetres, the
+    /// The room the stock desktop built (its `xr` room, before the desktop became plugins) for two 400 by 300 windows: millimetres, the
     /// room's floor 1.4 m under the head, the focused window's View (id 2, window 3) at the front 1.5 m ahead and
     /// 1.15 times larger, and the other's (id 5, window 6) 0.6 rad round the ring to the right, facing the viewer.
     fn stock_ring() -> Vec<snapshot_node::Properties> {
@@ -695,7 +695,7 @@ mod tests {
                     double(4, "metres", 0.001),
                 ],
             ),
-            // Back to front, as the stock shell lists them: the focused View last.
+            // Back to front, as the stock desktop lists them: the focused View last.
             view(
                 5,
                 6,
@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn the_gaze_through_the_stock_ring_enters_the_front_window_on_the_xr_seat() {
-        // The whole path of one frame, from the head's pose to the owner's op: the planner places the stock shell's
+        // The whole path of one frame, from the head's pose to the owner's op: the planner places the stock desktop's
         // Views, the head's forward axis is the ray when no controller is tracked, the pick finds the front panel
         // and the pointer sends motion for its window on the seat it made.
         let (sink, ops) = std::sync::mpsc::channel();

@@ -2,9 +2,9 @@
 # bar shows.
 #
 # The session's services role already watches PipeWire for this and serves the answer on the session bus as `org.gnoblin.Privacy`; the
-# service is a client of that interface, so a shell sees what the session computed and the process opens no second watch of PipeWire. The
-# client runs on the library's D-Bus thread, once for the whole process: it connects the first time a shell gets the service and is not
-# asked again when a shell reloads. When `org.gnoblin.Privacy` is not on the session bus the service says so and starts reading as soon as
+# service is a client of that interface, so a plugin sees what the session computed and the process opens no second watch of PipeWire. The
+# client runs on the library's D-Bus thread, once for the whole process: it connects the first time a plugin gets the service and is not
+# asked again when a plugin reloads. When `org.gnoblin.Privacy` is not on the session bus the service says so and starts reading as soon as
 # it appears. The service only reads.
 namespace = "gnoblin.services"
 version = "0.2.0"

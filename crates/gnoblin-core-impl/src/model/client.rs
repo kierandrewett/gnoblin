@@ -1,6 +1,6 @@
 //! `client`: a toplevel window the compositor manages, as a handle over its tree node.
 //!
-//! Reads go through the tree as this tick sees it, so a write the shell made is read back at once, and through the values the window had
+//! Reads go through the tree as this tick sees it, so a write the plugin made is read back at once, and through the values the window had
 //! when it went once it is gone. A write is a write of the node's property, checked here so the failure names the member.
 
 use gnoblin_core_abi as abi;
@@ -206,7 +206,7 @@ pub(super) fn register(builder: &mut Builder) {
         .ctor(|_, _| {
             Err(Fail::refused(
                 ErrorCode::Unsupported,
-                "a client is made by the compositor, not by a shell",
+                "a client is made by the compositor, not by a plugin",
             ))
         })
         .get("id", |state, _| Ok(Val::Text(state.node.to_string())))

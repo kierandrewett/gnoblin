@@ -1,8 +1,8 @@
-//! The compositor's own lock card: a clock and a masked password entry over the lock cover, for a session whose shell
+//! The compositor's own lock card: a clock and a masked password entry over the lock cover, for a session whose plugin
 //! does not hold the lock screen.
 //!
-//! A stock shell draws the lock screen and takes the typed password. This is the built-in that serves when none does:
-//! no shell attached, one that died while the session was locked, or one that never engaged the lock. Without it the
+//! A stock plugin draws the lock screen and takes the typed password. This is the built-in that serves when none does:
+//! no plugin attached, one that died while the session was locked, or one that never engaged the lock. Without it the
 //! user sees a black cover with nothing to type into. The session decides
 //! when the card is wanted and takes the keys for it (`gnoblin-wayland`, `lock_card.rs`); this module only draws it and
 //! turns keys into a password. [`LockCardService::pump`] returns the [`LockCardScene`]: the overlay to show or clear and
@@ -11,18 +11,18 @@
 //! # What a script cannot do to it
 //!
 //! - It is not a tree node. A script reaches the compositor only through the tree, which has no way to set it, draw over
-//!   it, move it or close it. It is the last layer of the frame, above the shell's own lock screen.
-//! - While it is up every key goes to it and to no shell node, client or binding, so nothing but the compositor sees
+//!   it, move it or close it. It is the last layer of the frame, above the plugin's own lock screen.
+//! - While it is up every key goes to it and to no plugin node, client or binding, so nothing but the compositor sees
 //!   the password. [`LockUi`] keeps it in a
 //!   wiped [`SecretText`], the key events are overwritten once routed, and the password is checked by the same PAM
-//!   worker the shell's `authenticate` uses. Nothing here logs more than that the card appeared.
-//! - There is no way to dismiss it: no Escape, no button. It goes when the session unlocks, or when a shell holds the
+//!   worker the plugin's `authenticate` uses. Nothing here logs more than that the card appeared.
+//! - There is no way to dismiss it: no Escape, no button. It goes when the session unlocks, or when a plugin holds the
 //!   lock screen.
 //!
 //! # Failure modes
 //!
-//! - The shell comes up while the card is up: the session stops wanting the card once the shell has engaged the lock, and
-//!   the card, with whatever was typed in it, is dropped. The shell's screen is drawn from the same frame.
+//! - The plugin comes up while the card is up: the session stops wanting the card once the plugin has engaged the lock, and
+//!   the card, with whatever was typed in it, is dropped. The plugin's screen is drawn from the same frame.
 //! - The session unlocks while the card is up: the same.
 //! - Several wrong passwords: the check's rate limiter answers `rate-limited` with the wait, and the card says so.
 //! - An Enter on an empty entry, or while a check runs, is ignored.
@@ -30,7 +30,7 @@
 use gnoblin_portal::{LockNotice, LockUi};
 use gnoblin_portal_core::model::ScreenKey;
 use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, Setup};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;
@@ -56,7 +56,7 @@ pub(crate) struct LockCardScene {
 
 /// The built-in lock card.
 pub(crate) struct LockCardService {
-    shell: DialogShell,
+    frame: DialogFrame,
     setup: Setup,
     zone: Zone,
     /// The card on screen, while it is.
@@ -84,7 +84,7 @@ impl LockCardService {
             style: DialogStyle::default(),
         };
         Self {
-            shell: DialogShell::new(setup),
+            frame: DialogFrame::new(setup),
             setup,
             zone,
             ui: None,
@@ -108,7 +108,7 @@ impl LockCardService {
         };
         self.setup.scheme = scheme;
         self.setup.style = crate::portal::dialog_style(config);
-        self.shell = DialogShell::new(self.setup);
+        self.frame = DialogFrame::new(self.setup);
         self.dirty = true;
     }
 
@@ -142,7 +142,7 @@ impl LockCardService {
         if self.ui.is_none() {
             log::info!(
                 area = "lock",
-                "no shell holds the lock screen: the built-in lock card is up"
+                "no plugin holds the lock screen: the built-in lock card is up"
             );
             self.ui = Some(LockUi::new());
             self.minute = None;
@@ -198,7 +198,7 @@ impl LockCardService {
         if (self.setup.width, self.setup.height) != (width, height) {
             self.setup.width = width;
             self.setup.height = height;
-            self.shell.set_bounds(width, height);
+            self.frame.set_bounds(width, height);
             self.dirty = true;
         }
     }
@@ -207,7 +207,7 @@ impl LockCardService {
     fn frame_modal(&mut self, output: OutputId, rect: Rect, now: Tick) -> Option<Modal> {
         let ui = self.ui.as_mut()?;
         self.dirty = false;
-        let frame = self.shell.render(ui, now);
+        let frame = self.frame.render(ui, now);
         let width = u32::try_from(frame.width()).ok()?;
         let height = u32::try_from(frame.height()).ok()?;
         let image = Image::new(Size::new(width, height), frame.width() * 4, frame.bytes().to_vec())?;

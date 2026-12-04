@@ -62,7 +62,6 @@ To diagnose it:
 These commands do not connect to a session, and work before Gnoblin is running:
 
 - `gnoblinctl config validate [FILE]`
-- `gnoblinctl shell list`
 - `gnoblinctl completions SHELL`
 
 ## Exit codes
@@ -240,35 +239,31 @@ reloaded: revision 3
   them all.
 - A section that reads but does not validate keeps the value it had and is reported as a note, and the command exits 0.
 
-## Shell
+## Plugins
 
-- `gnoblinctl shell list` prints every shell module `gnoblin` can run, in the order it looks, and marks the one that would run.
-  With none, it says that the built-in desktop runs. It needs no session, and it is the table `gnoblin --list-shells` prints.
-- `gnoblinctl shell status` prints the running shell's generation, how many reloads committed and failed, the last outcome and
-  the last failed build.
-    - A shell module that failed its start begins with `state: failed` and the error until a reload loads it.
-    - `--json` adds `state` (`running`, `failed` or `stopped`) and `error`.
-- `gnoblinctl shell reload` asks the shell to reload and waits until it has: a reload runs on the shell's own thread between its
-  callbacks, so the command reads the status until one has finished.
-- `gnoblinctl shell watch [PATH] [--once]` reloads the shell each time its module (default: the one `gnoblin` finds) is rebuilt,
-  until interrupted; `--once` exits after the first reload, with that reload's exit code.
+`config.kdl` is the only control for plugins: edit a plugin's block to switch it on or off or point it at another file, and the
+session applies the edit when the file is saved. A plugin with `watch true` reloads when its file is rebuilt.
+
+- `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state (`running`, `failed`,
+  `missing` or `disabled`), where its file came from (`bundled`, `user`, `installed` or `path`), the file, the running
+  generation and the last error. Indented under each loaded plugin are its reloads committed and failed, the retired
+  libraries kept mapped, a waiting reload, the last reload's outcome and the last failed build.
+- `--json` prints one object per plugin with the members `name`, `state`, `source`, `path`, `generation`, `error` and
+  `status`.
 
 ```sh
-gnoblinctl shell reload
+gnoblinctl plugin list
 ```
 
 ```text
-reloaded: generation 3
+window-frames  running   bundled    /usr/lib64/gnoblin/plugins/libwindow_frames.so  generation 1
+    generation 1 is running
+    0 reload(s) committed, 0 failed
+launcher       disabled
 ```
 
-A reload that cannot take over leaves the running shell serving, exits 1 and prints the shell host's own text:
-
-```text
-gnoblinctl: reload-failed: reload of /home/me/dev/tiler/target/debug/libtiler.so failed, still running generation 2: /home/me/dev/tiler/target/debug/libtiler.so: cannot load the shell library: file too short
-```
-
-The shell members are the session owner's, as `config reload` is. A session whose shell module is not in the compositor's
-process (the built-in desktop runs, or `--isolate`) answers `no-shell`.
+A reload that cannot take over leaves the running generation serving, and the plugin's row keeps the reason in its error.
+`plugin list` is the session owner's, as `config reload` is. A session that runs no plugin host answers `no-plugin-host`.
 
 ## Logs
 

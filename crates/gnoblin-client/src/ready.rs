@@ -1,7 +1,7 @@
 //! Whether a socket has something to read, and waiting for any of several to have.
 //!
 //! A read with a timeout waits out the whole timeout when nothing has arrived, and that wait is a cost per link per
-//! turn for a shell that holds several connections. Asking the kernel first, with a zero timeout, costs a system call
+//! turn for a plugin that holds several connections. Asking the kernel first, with a zero timeout, costs a system call
 //! and nothing more, so a read is made only when it will return at once; and one `poll(2)` over every connection lets a
 //! quiet loop sleep until any of them has bytes or its next deadline comes.
 

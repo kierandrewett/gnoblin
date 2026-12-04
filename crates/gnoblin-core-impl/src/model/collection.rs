@@ -1,6 +1,6 @@
 //! `client_collection` and `output_collection`: live views of the windows and outputs.
 //!
-//! A root holds what the compositor made, a list holds what a shell put in it, and a selection (`where`) holds the members of another
+//! A root holds what the compositor made, a list holds what a plugin put in it, and a selection (`where`) holds the members of another
 //! collection that match a query, following them as they change. All three tell their listeners when a member joins or leaves, and
 //! hear what happens to a member after the member's own listeners do.
 
@@ -49,7 +49,7 @@ fn id_of(cx: &Cx<'_>, kind: CollKind, member: Obj) -> Option<String> {
     }
 }
 
-/// Refuses a change of a collection a shell may not change.
+/// Refuses a change of a collection a plugin may not change.
 fn changeable(state: &CollState, what: &str) -> Res<()> {
     if state.mutable {
         Ok(())

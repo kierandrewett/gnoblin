@@ -2,8 +2,8 @@
 #
 # The compositor publishes how long the session has been idle (`idle_ms` of its `idle` object) and how many holds keep it awake
 # (`inhibitors`: Wayland idle-inhibit surfaces and the holders `inhibit` recorded). A watch is a threshold over that reading and nothing
-# else, so a shell's watch behaves like the compositor's own idle notifications: an inhibitor delays `idle` as it delays a screen blank, and
-# one that appears while the session is idle resumes it. The connection to the compositor is opened the first time a shell makes a watch or
+# else, so a plugin's watch behaves like the compositor's own idle notifications: an inhibitor delays `idle` as it delays a screen blank, and
+# one that appears while the session is idle resumes it. The connection to the compositor is opened the first time a plugin makes a watch or
 # a hold. A watch is told from the turn after the reading that moved it.
 namespace = "gnoblin.model"
 version = "0.2.0"

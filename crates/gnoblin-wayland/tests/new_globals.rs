@@ -676,7 +676,7 @@ fn an_icon_is_set_by_name_on_a_toplevel() {
         let window = set.titled("icon window").expect("the window");
         assert_eq!(window.icon_buffer_count, 0, "a named icon carries no buffers");
 
-        // Clearing the icon removes the name the shell reads.
+        // Clearing the icon removes the name the plugin reads.
         manager.set_icon(&toplevel, None);
         surface.commit();
         client.roundtrip();

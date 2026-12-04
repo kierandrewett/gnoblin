@@ -56,7 +56,7 @@ pub struct ObservedWindow {
 /// the work area leaves out.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ObservedLayer {
-    /// The namespace the client named, which is how a shell recognises its own bars.
+    /// The namespace the client named, which is how a plugin recognises its own bars.
     pub namespace: String,
     /// `background`, `bottom`, `top` or `overlay`.
     pub layer: String,
@@ -68,7 +68,7 @@ pub struct ObservedLayer {
     /// Whether it has committed a buffer, which is what "shown" means for one.
     pub mapped: bool,
     /// What it takes out of its output's work area: the strip its exclusive zone asks for along its anchored edge, or the
-    /// insets a shell that places it chose instead (`reserve` on its node).
+    /// insets a plugin that places it chose instead (`reserve` on its node).
     pub reserved: Insets,
 }
 
@@ -241,9 +241,9 @@ pub enum WindowChangeRefusal {
     Refused,
 }
 
-/// One change to how the compositor draws a window, as the shell's window methods set it.
+/// One change to how the compositor draws a window, as the plugin's window methods set it.
 ///
-/// These are the shell's own values. The window rule's opacity and the placement animations
+/// These are the plugin's own values. The window rule's opacity and the placement animations
 /// are separate and multiply with them, so setting one never overwrites another. Each value
 /// carries the amount the caller set, so repeating a request is a no-op.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,7 +254,7 @@ pub enum WindowVisual {
     Scale(f64),
     /// The drawn offset, in logical pixels, from where the window is placed.
     Offset { x: f64, y: f64 },
-    /// Every shell visual back to its default.
+    /// Every plugin visual back to its default.
     Reset,
 }
 

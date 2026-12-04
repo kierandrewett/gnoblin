@@ -45,7 +45,7 @@ fn declared_slot_properties() -> Vec<(String, Type)> {
 #[test]
 fn the_published_slots_are_the_session_properties() {
     // The failure mode: the registry publishes a property the schema does not declare, so
-    // a subscribing client drops it and a shell sees fewer slots than exist. The whole
+    // a subscribing client drops it and a plugin sees fewer slots than exist. The whole
     // field set is compared with the schema, both names and types.
     let mut published: Vec<String> = Slots::new().fields().keys().cloned().collect();
     let mut declared: Vec<String> = declared_slot_properties().into_iter().map(|(name, _)| name).collect();
@@ -82,14 +82,14 @@ fn a_client_learns_who_provides_each_slot() {
         .create(TypeKey::gnoblin("session"), properties)
         .expect("the slot fields are the schema's");
 
-    let mut shell = server.connect(VERSION).expect("versions match");
-    let snapshot = shell.subscribe(Filter::All).expect("subscribe");
+    let mut plugin = server.connect(VERSION).expect("versions match");
+    let snapshot = plugin.subscribe(Filter::All).expect("subscribe");
     let view = &snapshot.objects()[0];
     assert_eq!(view.id(), session);
     assert_eq!(
         view.properties().get("slot_prompt_secret"),
         Some(&Value::Text("none".to_owned())),
-        "a prompt has no provider until a shell claims the slot"
+        "a prompt has no provider until a plugin claims the slot"
     );
     assert_eq!(
         view.properties().get("slot_auth_polkit"),
@@ -97,9 +97,9 @@ fn a_client_learns_who_provides_each_slot() {
     );
 
     server
-        .set(session, "slot_prompt_secret", Value::Text("shell".to_owned()))
+        .set(session, "slot_prompt_secret", Value::Text("plugin".to_owned()))
         .expect("the property is declared as a string");
-    let observation = shell.next_event().expect("the diff reaches the subscriber");
+    let observation = plugin.next_event().expect("the diff reaches the subscriber");
     match observation {
         Event::Model(Observation::Changed {
             object,
@@ -109,7 +109,7 @@ fn a_client_learns_who_provides_each_slot() {
         }) => {
             assert_eq!(object, session);
             assert_eq!(property, "slot_prompt_secret");
-            assert_eq!(value, Value::Text("shell".to_owned()));
+            assert_eq!(value, Value::Text("plugin".to_owned()));
         }
         other => panic!("expected a property diff, got {other:?}"),
     }

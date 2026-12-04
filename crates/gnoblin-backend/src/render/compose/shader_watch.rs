@@ -22,7 +22,7 @@ pub(super) struct ShaderWatch {
     /// The strikes and refusals.
     pub(super) watchdog: Watchdog,
     /// The sources a renderer could not build a program for, with its reason. Not a strike: the node's `skipped` names the pass with
-    /// the reason, and the source is tried again whenever a renderer is made. It is bounded, because a shell can write sources
+    /// the reason, and the source is tried again whenever a renderer is made. It is bounded, because a plugin can write sources
     /// without end and each one a driver refuses would add an entry.
     pub(super) unbuildable: BTreeMap<ShaderKey, String>,
 }

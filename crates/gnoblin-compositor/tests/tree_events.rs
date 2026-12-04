@@ -1,5 +1,5 @@
-//! Window requests reach the shell as `event` frames on the window's node. The shell is the policy authority while it
-//! holds the tree: a request arrives as an event and the window manager does not act on it. With no shell the window
+//! Window requests reach the plugin as `event` frames on the window's node. The plugin is the policy authority while it
+//! holds the tree: a request arrives as an event and the window manager does not act on it. With no plugin the window
 //! manager acts as it always has.
 
 mod support;
@@ -26,7 +26,7 @@ fn event<M: prost::Message + Default>(wire: &mut Wire, member: &str) -> M {
 
 /// Re-attaches on the same connection until the snapshot holds a window titled `title`, and
 /// returns the window's node id. The composer creates the window node on the frame after the
-/// client maps the window, so the first attach may not see it yet. The shell holds the tree
+/// client maps the window, so the first attach may not see it yet. The plugin host holds the tree
 /// afterwards, so the window's requests become events for this connection.
 fn attach_holding_window(wire: &mut Wire, title: &str) -> u64 {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -87,7 +87,7 @@ fn event_for_request(wire: &mut Wire, request: &str) -> EventPayload {
 }
 
 #[test]
-fn a_maximise_request_while_a_shell_holds_the_tree_is_an_event_for_the_window_node() {
+fn a_maximise_request_while_a_plugin_holds_the_tree_is_an_event_for_the_window_node() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let window = client.map_window("org.example.window", "Requested");
@@ -104,10 +104,10 @@ fn a_maximise_request_while_a_shell_holds_the_tree_is_an_event_for_the_window_no
 }
 
 #[test]
-fn a_maximise_request_with_no_shell_is_acted_on_by_the_window_manager_as_before() {
+fn a_maximise_request_with_no_plugin_is_acted_on_by_the_window_manager_as_before() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
-    let window = client.map_window("org.example.window", "Unshelled");
+    let window = client.map_window("org.example.window", "Unplugged");
 
     client.request_maximize(&window);
 

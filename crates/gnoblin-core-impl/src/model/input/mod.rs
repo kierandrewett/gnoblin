@@ -1,4 +1,4 @@
-//! `input`: the input matcher of the core. A shell binds a trigger on an input context; the library claims the chord, the pointer button or the
+//! `input`: the input matcher of the core. A plugin binds a trigger on an input context; the library claims the chord, the pointer button or the
 //! gesture on the seat, shares one claim between the bindings of one trigger, and runs the right binding when the input happens.
 //!
 //! It ports the behaviour of the removed TypeScript library's bindings and input:
@@ -6,9 +6,9 @@
 //! - [`trigger`]: the grammar, one implementation for every language, and the seat claim a trigger needs;
 //! - [`binding`]: the `binding` and `binding_collection` classes, and the rules a collection keeps (ids, conflicts, who follows it);
 //! - [`claims`]: the claims a context holds on its seat and the registrations that stand on them, in the order of precedence;
-//! - [`context`]: the `input_context` class, one for each seat and one for each context a shell makes;
+//! - [`context`]: the `input_context` class, one for each seat and one for each context a plugin makes;
 //! - [`devices`] and [`settings`]: the `device` classes and the roster a seat context keeps of the devices the seat reports, and the ledger
-//!   of the settings a shell wrote to them;
+//!   of the settings a plugin wrote to them;
 //! - [`manager`]: the `input_manager` service, the contexts it holds and how a claim's events find their context;
 //! - [`keys`], [`pointer`] and [`gesture`]: the matchers of a key chord, of a pointer button (a click or a drag) and of a touchpad gesture,
 //!   and [`hooks`], which they share. [`Matcher`] is the seam they plug into.
@@ -19,7 +19,7 @@
 //! drag or a gesture that is under way ends when a window closes, a binding goes, a context ends ([`Matcher::cancel_all`]), and when the
 //! generation does ([`end_inflight`], from the shutdown hook of the object library).
 //!
-//! Nothing here calls the shell while the table or the matchers are borrowed: a binding's function, a hook and a scope run from a turn
+//! Nothing here calls the plugin while the table or the matchers are borrowed: a binding's function, a hook and a scope run from a turn
 //! ([`gnoblin_object::server::Cx::later`]) on what the table said, and the table is looked at again after each call. The one call that is
 //! not from a turn is the `cancel` of a generation that ends, which no turn would follow.
 
@@ -70,13 +70,13 @@ impl BindingTier {
 pub(super) enum BindingAction {
     /// The trigger is claimed and swallowed: the press reaches no client and nothing runs.
     Swallow,
-    /// A function the shell gave. It answers `false` to decline.
+    /// A function the plugin gave. It answers `false` to decline.
     Closure(Closure),
-    /// An object the shell implements (`key_binding`), held for as long as the binding is.
+    /// An object the plugin implements (`key_binding`), held for as long as the binding is.
     Handler(Obj),
-    /// An object the shell implements (`pointer_drag_binding`), held for as long as the binding is.
+    /// An object the plugin implements (`pointer_drag_binding`), held for as long as the binding is.
     Drag(Obj),
-    /// An object the shell implements (`gesture_binding`), held for as long as the binding is.
+    /// An object the plugin implements (`gesture_binding`), held for as long as the binding is.
     Gesture(Obj),
 }
 
@@ -113,7 +113,7 @@ pub(super) struct ContextFollow {
 /// The bindings of one holder, by id, in the order they were added.
 pub(super) struct BindingSet {
     pub tier: BindingTier,
-    /// The name of the context or the device that owns it, empty for a collection a shell made.
+    /// The name of the context or the device that owns it, empty for a collection a plugin made.
     pub owner: String,
     pub bindings: Vec<Obj>,
     pub follows: Vec<ContextFollow>,
@@ -176,7 +176,7 @@ pub(super) struct ContextRec {
     pub name: String,
     /// The seat whose claims it makes, or 0 while it is in no list.
     pub seat: u64,
-    /// Made by a shell: it holds devices of a seat, not a seat.
+    /// Made by a plugin: it holds devices of a seat, not a seat.
     pub scripted: bool,
     pub life: Life,
     /// The collection of the bindings added to the context itself.
@@ -258,7 +258,7 @@ pub(super) struct InputTable {
     pub follow_serial: u64,
     /// The contexts of the seats, by the seat's node, in the order the seats appeared.
     pub seats: Vec<(u64, Obj)>,
-    /// The contexts a shell added, in the order it added them.
+    /// The contexts a plugin added, in the order it added them.
     pub scripted: Vec<Obj>,
     pub contexts: HashMap<Obj, ContextRec>,
     pub collections: HashMap<Obj, BindingSet>,
@@ -266,7 +266,7 @@ pub(super) struct InputTable {
     pub devices: HashMap<Obj, InputDevice>,
     /// The context that holds each claim, by the claim's id.
     pub routes: HashMap<i64, Obj>,
-    /// What a shell wrote to the settings of the devices.
+    /// What a plugin wrote to the settings of the devices.
     pub settings: settings::SettingsLedger,
 }
 
@@ -275,13 +275,13 @@ thread_local! {
     static MATCHERS: PerGeneration<Matchers> = PerGeneration::new();
 }
 
-/// Runs `work` on the table of the generation `ctx`. `work` must not call the shell or reach the table again.
+/// Runs `work` on the table of the generation `ctx`. `work` must not call the plugin or reach the table again.
 fn with<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut InputTable) -> R) -> R {
     INPUT.with(|input| input.with(ctx, work))
 }
 
-/// What a shell wrote to the settings in the generation `ctx`: the ledger's revision and its document, none while the generation has written
-/// nothing. The shell host commits it ([`crate::document`]); this makes no table for a generation that never touched a setting.
+/// What a plugin wrote to the settings in the generation `ctx`: the ledger's revision and its document, none while the generation has written
+/// nothing. The plugin host commits it ([`crate::document`]); this makes no table for a generation that never touched a setting.
 pub(crate) fn written(ctx: GnoblinCtx) -> Option<(u64, String)> {
     INPUT
         .with(|input| input.peek(ctx, |table| (table.settings.revision(), table.settings.document())))
@@ -295,7 +295,7 @@ pub(crate) fn written_revision(ctx: GnoblinCtx) -> u64 {
         .unwrap_or(0)
 }
 
-/// Runs `work` on the matchers of the generation `ctx`. `work` must not call the shell.
+/// Runs `work` on the matchers of the generation `ctx`. `work` must not call the plugin.
 fn with_matchers<R>(ctx: GnoblinCtx, work: impl FnOnce(&mut Matchers) -> R) -> R {
     MATCHERS.with(|matchers| matchers.with(ctx, work))
 }
@@ -329,8 +329,8 @@ pub(super) fn client_gone(cx: &Cx<'_>, client: Obj) {
 }
 
 /// The generation is going: every drag and gesture its bindings run ends now, with the `cancel` of its hooks, so the binding that took it
-/// is told while the shell's code is still mapped. The next generation hears nothing of what the old one had begun. A turn queued for later
-/// would never run, so this calls the shell at once.
+/// is told while the plugin's code is still mapped. The next generation hears nothing of what the old one had begun. A turn queued for later
+/// would never run, so this calls the plugin at once.
 pub(crate) fn end_inflight(ctx: GnoblinCtx) {
     let Some(manager) = with(ctx, |table| (table.manager != 0).then_some(table.manager)) else {
         return;
@@ -359,7 +359,7 @@ pub(in crate::model) fn reduced_motion(cx: &Cx<'_>) -> bool {
     super::values::attached(cx) && seat::main_seat().is_some_and(seat::reduced_motion)
 }
 
-/// Whether the compositor accepts a shader effect from a shell: what the shell wrote to `compositor.user-shaders` in this generation, which
+/// Whether the compositor accepts a shader effect from a plugin: what the plugin wrote to `compositor.user-shaders` in this generation, which
 /// the compositor reads at the next login, and else what the main seat says the running compositor holds. True while there is no seat to say
 /// otherwise.
 pub(in crate::model) fn user_shaders(cx: &Cx<'_>) -> bool {
@@ -380,7 +380,7 @@ pub(in crate::model) fn write_user_shaders(cx: &Cx<'_>, value: &Val) -> Res<()> 
     Ok(())
 }
 
-/// What a shell wrote to `setting` in this generation, none while it wrote nothing: a setting of no device, read by the service it is of.
+/// What a plugin wrote to `setting` in this generation, none while it wrote nothing: a setting of no device, read by the service it is of.
 pub(in crate::model) fn written_setting(
     cx: &Cx<'_>,
     setting: settings::DeviceSetting,

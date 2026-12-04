@@ -33,7 +33,7 @@
 //! | `slot.release`                | client    | slot                                              |
 //! | `config.commit`               | privileged| document bytes                                    |
 //! | `config.current`              | privileged| nothing; the last accepted revision and document  |
-//! | `shell.reload`, `shell.status`| privileged| nothing; the in-process shell's status             |
+//! | `plugin.reload`, `plugin.status`| privileged| nothing; the in-process plugin's status             |
 //!
 //! Every observation payload starts with its revision, so the client can enforce
 //! the same ordering rule the graph does and never has to infer it.
@@ -100,11 +100,13 @@ pub mod member {
     /// Privileged runtime to compositor: the reload it was asked for was refused. The
     /// message says where the document is wrong.
     pub const CONFIG_REJECT: &str = "config.reject";
-    /// Privileged client to compositor: reload the shell the compositor runs in its own process. Answered at once with
-    /// the shell's status; the reload itself runs on the shell's thread, and the status says when it has.
-    pub const SHELL_RELOAD: &str = "shell.reload";
-    /// Privileged client to compositor: what the in-process shell is doing: its generation, how its reloads went.
-    pub const SHELL_STATUS: &str = "shell.status";
+    /// Privileged client to compositor: every plugin of the session in load order, with its state, where its file came from, its
+    /// running generation and its last error (`gnoblinctl plugin list`). Read-only: `config.kdl` is the only control.
+    pub const PLUGIN_LIST: &str = "plugin.list";
+    /// Privileged client to compositor: call a function a plugin exports, by its name in the session's one table of exports, with
+    /// arguments as text (`gnoblinctl plugin call`). The reply is the export's answer; a refusal says no plugin holds the name, or
+    /// how the export failed.
+    pub const PLUGIN_CALL: &str = "plugin.call";
     /// Privileged client to compositor: ask the built-in portal UI to decide a
     /// request. The answer comes later, as the reply to this request.
     pub const PORTAL_UI: &str = "portal.ui";
@@ -166,8 +168,10 @@ pub mod code {
     pub const CONFIG_REJECTED: &str = "config-rejected";
     /// No runtime role is connected, so nothing can reload the configuration.
     pub const NO_RUNTIME: &str = "no-runtime";
-    /// The session runs no shell in the compositor's process, so there is nothing here to reload.
-    pub const NO_SHELL: &str = "no-shell";
+    /// The session runs no plugin host in the compositor's process, so there is no plugin to list or call.
+    pub const NO_PLUGIN_HOST: &str = "no-plugin-host";
+    /// No plugin holds the export a `plugin.call` named, or the export failed; the message says which, naming the plugin.
+    pub const PLUGIN_CALL_FAILED: &str = "plugin-call-failed";
     /// The runtime did not answer the reload within its deadline.
     pub const RELOAD_TIMEOUT: &str = "reload-timeout";
     /// No provider claims the slot, so the request was not offered.
@@ -214,7 +218,7 @@ pub const PORTAL_OPTION_WINDOW: &str = "window";
 /// What the user approved a screen cast of, as `cast.grant` names it.
 ///
 /// An output is named by its number, or by [`OUTPUT_FIRST`] for the first one the compositor has. A View is named
-/// by its node id, which the shell or an extension that made the View knows and a sandboxed app does not: the
+/// by its node id, which the plugin or an extension that made the View knows and a sandboxed app does not: the
 /// portal can only name a View the caller named itself. A window is named by its compositor identity (the `id` of
 /// its `window` object), and the user was asked about that one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,99 +448,106 @@ pub fn config_reload(request_id: u64) -> Envelope {
     Envelope::request(NAMESPACE, member::CONFIG_RELOAD, request_id, Vec::new())
 }
 
-/// A request to reload the shell the compositor runs in its own process. Privileged, and empty.
-pub fn shell_reload(request_id: u64) -> Envelope {
-    Envelope::request(NAMESPACE, member::SHELL_RELOAD, request_id, Vec::new())
+/// A request for the plugins of the session. Privileged, and empty.
+pub fn plugin_list(request_id: u64) -> Envelope {
+    Envelope::request(NAMESPACE, member::PLUGIN_LIST, request_id, Vec::new())
 }
 
-/// A request for the status of the shell the compositor runs in its own process. Privileged, and empty.
-pub fn shell_status(request_id: u64) -> Envelope {
-    Envelope::request(NAMESPACE, member::SHELL_STATUS, request_id, Vec::new())
-}
-
-/// What an in-process shell reports about itself: the answer to `shell.status` and `shell.reload`.
+/// One plugin as `plugin.list` reports it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ShellStatus {
-    /// The running generation, `None` before the first load and after the shell ended.
-    pub generation: Option<u64>,
-    /// Reloads that committed.
-    pub reloads: u64,
-    /// Reloads that failed and left the running generation serving.
-    pub failures: u64,
-    /// Builds that failed since the last good one, as the developer loop reported them.
-    pub build_failures: u64,
-    /// Whether a reload was asked for and has not started.
-    pub pending: bool,
-    /// What the last reload came to: the generation that took over, or why it did not.
-    pub last: Option<Result<u64, String>>,
-    /// Why the shell did not start, while it has not: the loader's text, with the file, line and column of the script. A
-    /// shell that failed its start serves nothing and waits for a reload; `None` once a generation runs.
-    pub failed: Option<String>,
-    /// The whole status as the shell host prints it.
-    pub summary: String,
+pub struct PluginRow {
+    /// Its name: the name of its block in `config.kdl`, or of its file for one named on the command line.
+    pub name: String,
+    /// `running`, `failed`, `missing` or `disabled`.
+    pub state: String,
+    /// Where its file was found: `bundled`, `user`, `installed` or `path`; empty when it was not looked for.
+    pub source: String,
+    /// Its file; empty when it was not found.
+    pub path: String,
+    /// The running generation, 0 when none runs.
+    pub generation: u64,
+    /// Why it failed or is missing, or why its last reload did not take over; empty when nothing went wrong.
+    pub error: String,
+    /// The plugin host's account of its generation chain, one fact per line: the running generation, the reloads committed and
+    /// failed, the retired libraries kept mapped, a waiting reload, the last reload's outcome and the last failed build. Empty
+    /// when the plugin was never loaded.
+    pub status: String,
 }
 
-/// Encode the answer to `shell.status` and `shell.reload`.
-pub fn shell_status_payload(status: &ShellStatus) -> Vec<u8> {
+/// Encode the answer to `plugin.list`.
+pub fn plugin_list_payload(rows: &[PluginRow]) -> Vec<u8> {
     let mut writer = Writer::new();
-    writer.u64(status.generation.unwrap_or(0));
-    writer.u64(status.reloads);
-    writer.u64(status.failures);
-    writer.u64(status.build_failures);
-    writer.u8(u8::from(status.pending));
-    match &status.last {
-        None => writer.u8(0),
-        Some(Ok(generation)) => {
-            writer.u8(1);
-            writer.u64(*generation);
-        }
-        Some(Err(message)) => {
-            writer.u8(2);
-            writer.text(message);
-        }
+    writer.u64(rows.len() as u64);
+    for row in rows {
+        writer.text(&row.name);
+        writer.text(&row.state);
+        writer.text(&row.source);
+        writer.text(&row.path);
+        writer.u64(row.generation);
+        writer.text(&row.error);
+        writer.text(&row.status);
     }
-    match &status.failed {
-        None => writer.u8(0),
-        Some(message) => {
-            writer.u8(1);
-            writer.text(message);
-        }
-    }
-    writer.text(&status.summary);
     writer.finish()
 }
 
-/// Decode the answer to `shell.status` and `shell.reload`.
-pub fn read_shell_status(payload: &[u8]) -> Result<ShellStatus, WireError> {
+/// Decode the answer to `plugin.list`.
+pub fn read_plugin_list(payload: &[u8]) -> Result<Vec<PluginRow>, WireError> {
     let mut reader = FrameReader::new(payload);
-    let generation = reader.u64()?;
-    let reloads = reader.u64()?;
-    let failures = reader.u64()?;
-    let build_failures = reader.u64()?;
-    let pending = reader.u8()? != 0;
-    let last = match reader.u8()? {
-        0 => None,
-        1 => Some(Ok(reader.u64()?)),
-        2 => Some(Err(reader.text()?)),
-        other => return Err(WireError::Tag(other)),
-    };
-    let failed = match reader.u8()? {
-        0 => None,
-        1 => Some(reader.text()?),
-        other => return Err(WireError::Tag(other)),
-    };
-    let summary = reader.text()?;
+    let count = reader.u64()?;
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        rows.push(PluginRow {
+            name: reader.text()?,
+            state: reader.text()?,
+            source: reader.text()?,
+            path: reader.text()?,
+            generation: reader.u64()?,
+            error: reader.text()?,
+            status: reader.text()?,
+        });
+    }
     reader.done()?;
-    Ok(ShellStatus {
-        generation: (generation != 0).then_some(generation),
-        reloads,
-        failures,
-        build_failures,
-        pending,
-        last,
-        failed,
-        summary,
-    })
+    Ok(rows)
+}
+
+/// A call of the export `name` with `args`, each as text (`gnoblinctl plugin call NAME ARGS`). Privileged. The plugin host reads each
+/// argument as `config.kdl` reads a bare value; the reply carries the export's answer in words.
+pub fn plugin_call(request_id: u64, name: &str, args: &[String]) -> Envelope {
+    let mut writer = Writer::new();
+    writer.text(name);
+    writer.u64(args.len() as u64);
+    for arg in args {
+        writer.text(arg);
+    }
+    Envelope::request(NAMESPACE, member::PLUGIN_CALL, request_id, writer.finish())
+}
+
+/// Decode a `plugin.call` request: the export's name and its arguments.
+pub fn read_plugin_call(payload: &[u8]) -> Result<(String, Vec<String>), WireError> {
+    let mut reader = FrameReader::new(payload);
+    let name = reader.text()?;
+    let count = reader.u64()?;
+    let mut args = Vec::new();
+    for _ in 0..count {
+        args.push(reader.text()?);
+    }
+    reader.done()?;
+    Ok((name, args))
+}
+
+/// Encode the answer to `plugin.call`: what the export answered, in words.
+pub fn plugin_call_payload(answer: &str) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.text(answer);
+    writer.finish()
+}
+
+/// Decode the answer to `plugin.call`.
+pub fn read_plugin_call_answer(payload: &[u8]) -> Result<String, WireError> {
+    let mut reader = FrameReader::new(payload);
+    let answer = reader.text()?;
+    reader.done()?;
+    Ok(answer)
 }
 
 /// A request telling the compositor the runtime refused the reload, with the reason.
@@ -1850,10 +1861,10 @@ mod tests {
 
     #[test]
     fn a_slot_claim_and_a_release_round_trip() {
-        let frame = slot_claim(1, "auth.polkit", Provider::Shell);
+        let frame = slot_claim(1, "auth.polkit", Provider::Plugin);
         assert_eq!(
             read_slot_claim(frame.payload().expect("payload")),
-            Ok(("auth.polkit".to_owned(), Provider::Shell))
+            Ok(("auth.polkit".to_owned(), Provider::Plugin))
         );
         let frame = slot_claim(2, "prompt.secret", Provider::Services);
         assert_eq!(
@@ -2149,29 +2160,47 @@ mod tests {
         );
     }
 
-    /// The status of a shell that did not start carries why, and the status of one that runs carries nothing.
+    /// Each plugin's row comes back as it was sent, a failed one with its error.
     #[test]
-    fn a_shell_status_carries_the_failed_start() {
-        let failed = ShellStatus {
-            failed: Some("/x/libshell.so: undefined symbol: gnoblin_shell_v1".to_owned()),
-            last: Some(Err(
-                "reload of /x/libshell.so failed, no generation is running: y".to_owned()
-            )),
-            summary: "state: failed\n".to_owned(),
-            ..ShellStatus::default()
-        };
+    fn the_plugin_list_carries_each_row() {
+        let rows = vec![
+            PluginRow {
+                name: "window-frames".to_owned(),
+                state: "running".to_owned(),
+                source: "bundled".to_owned(),
+                path: "/usr/lib64/gnoblin/plugins/libwindow_frames.so".to_owned(),
+                generation: 3,
+                error: String::new(),
+                status: "generation 3 is running\n2 reload(s) committed, 0 failed\n".to_owned(),
+            },
+            PluginRow {
+                name: "broken".to_owned(),
+                state: "failed".to_owned(),
+                source: "path".to_owned(),
+                path: "/x/libbroken.so".to_owned(),
+                generation: 0,
+                error: "/x/libbroken.so: not a gnoblin plugin".to_owned(),
+                status: String::new(),
+            },
+        ];
         assert_eq!(
-            read_shell_status(&shell_status_payload(&failed)).expect("the answer decodes"),
-            failed
+            read_plugin_list(&plugin_list_payload(&rows)).expect("the answer decodes"),
+            rows
         );
-        let running = ShellStatus {
-            generation: Some(3),
-            reloads: 2,
-            ..ShellStatus::default()
-        };
+    }
+
+    #[test]
+    fn a_plugin_call_carries_the_name_and_every_argument_and_its_answer_the_words() {
+        let args = vec!["Volume 40%".to_owned(), "40".to_owned(), String::new()];
+        let request = plugin_call(7, "osd::show", &args);
+        assert_eq!(request.member, member::PLUGIN_CALL);
         assert_eq!(
-            read_shell_status(&shell_status_payload(&running)).expect("the answer decodes"),
-            running
+            read_plugin_call(request.payload().expect("a payload")).expect("the request decodes"),
+            ("osd::show".to_owned(), args)
+        );
+        assert_eq!(
+            read_plugin_call_answer(&plugin_call_payload("shown")).expect("the answer decodes"),
+            "shown"
         );
     }
 }

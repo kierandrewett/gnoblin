@@ -11,7 +11,7 @@ The controller input model for `gnoblin-xr`. It has no OpenXR types, no socket a
   secondary edge, then the scroll. `any_down()` says whether a button is down.
 - `PointerEvent::Button { button, pressed }` and `PointerEvent::Scroll { dx, dy }`.
 - `pointing_ray(aim, head)`: the ray from the aim pose, else the head's gaze, else nothing.
-- `Arbiter::sample(&hands, claims, now) -> ControllerState`: the right hand as the pointer's sample under the shell's
+- `Arbiter::sample(&hands, claims, now) -> ControllerState`: the right hand as the pointer's sample under the plugin's
   claims. `now` is the frame's display time in nanoseconds and the arbiter's only clock.
 
 ## Rules

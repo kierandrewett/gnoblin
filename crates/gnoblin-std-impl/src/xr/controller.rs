@@ -1,4 +1,4 @@
-//! One tracked hand: a `controller` node the XR program writes, what the library reads of it once a frame, and the inputs the shell
+//! One tracked hand: a `controller` node the XR program writes, what the library reads of it once a frame, and the inputs the plugin
 //! claims on it.
 
 use std::cell::{Cell, RefCell};
@@ -211,13 +211,13 @@ impl ControllerData {
             .map_err(|error| {
                 Fail::new(
                     error.kind().code(),
-                    format!("{}: the shell refused the write ({error})", self.target()),
+                    format!("{}: the plugin refused the write ({error})", self.target()),
                 )
             })
     }
 }
 
-/// Reads a list of input names a shell claims.
+/// Reads a list of input names a plugin claims.
 ///
 /// # Errors
 ///

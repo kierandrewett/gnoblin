@@ -1,4 +1,4 @@
-//! The compositor's built-in lock card, with no shell attached, against a real compositor.
+//! The compositor's built-in lock card, with no plugin attached, against a real compositor.
 //!
 //! The session and the way the tests type and read the tree are `support/lock_session.rs`: the session is
 //! [`Compositor::run`] on a headless backend with its sockets in a temporary directory, its lock check is the scripted
@@ -81,7 +81,7 @@ fn the_right_password_typed_at_the_locked_session_unlocks_it() {
         }
         assert!(
             Instant::now() < deadline,
-            "a locked session with no shell never unlocked: {seen:?}"
+            "a locked session with no plugin never unlocked: {seen:?}"
         );
     }
 }
@@ -97,7 +97,7 @@ fn the_card_takes_the_password_and_the_window_hears_none_of_it() {
     let seen = view(&session.ipc());
     assert!(
         !seen.engaged && seen.texts.is_empty(),
-        "a lock screen is up although no shell draws one: {seen:?}"
+        "a lock screen is up although no plugin draws one: {seen:?}"
     );
     // An empty password and a wrong one never unlock; the right one does. The client is dispatched between the attempts,
     // so it hears whatever the compositor gives it.

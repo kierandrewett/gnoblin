@@ -11,12 +11,11 @@
 //! has. Both are the shipped interfaces: a line this file looks for is a line an operator
 //! sees.
 //!
-//! # The shell is an isolated child
+//! # Plugins run in the compositor
 //!
-//! Every session here runs its shell with `--isolate`: the shell is then a child of the guardian (`gnoblin --role shell`) with a
-//! privileged connection and a report descriptor of its own, which is the supervision these tests are about. A shell in the
-//! compositor's process is `tests/native_shell.rs`'s. The shell is a native example module, so a session needs no runtime
-//! library and no configuration directory.
+//! Every session here runs one native example module with `--plugin`. Plugins run on the compositor's plugin host thread, so the
+//! guardian's children are the compositor and the services role (and the XR extension when a test opts in); what a plugin does is
+//! `tests/modular`'s. The module is a native example, so a session needs no configuration directory.
 //!
 //! # Why every test sets `GNOBLIN_TEST_FAST`
 //!
@@ -38,7 +37,7 @@ use rustix::process::{Pid, Signal};
 use tempfile::TempDir;
 
 mod support;
-use support::native_shell::shells;
+use support::native_plugin::plugins;
 
 /// The binary under test, built by cargo for this test.
 const BIN: &str = env!("CARGO_BIN_EXE_gnoblin");
@@ -107,11 +106,11 @@ impl Session {
 
     /// Start a session with extra environment for the guardian and its children.
     fn start_with(extra: &[(&str, &str)]) -> Session {
-        Session::start_shell(&shells().minimal, extra)
+        Session::start_plugin(&plugins().minimal, extra)
     }
 
-    /// Start a session whose isolated shell is `shell`, with extra environment for the guardian and its children.
-    fn start_shell(shell: &std::path::Path, extra: &[(&str, &str)]) -> Session {
+    /// Start a session that runs `plugin`, with extra environment for the guardian and its children.
+    fn start_plugin(plugin: &std::path::Path, extra: &[(&str, &str)]) -> Session {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
         let log = directory.path().join("session.log");
@@ -119,18 +118,17 @@ impl Session {
         let bus = Bus::start();
         let mut command = Command::new(BIN);
         command
-            .arg("--isolate")
-            .arg(shell)
+            .arg("--plugin")
+            .arg(plugin)
             .env("XDG_RUNTIME_DIR", directory.path())
             // The portal child owns a name on the session bus, so the session gets a bus of its own: the
             // ambient one is another session's (or, on a build machine, there is none at all).
             .env("DBUS_SESSION_BUS_ADDRESS", bus.address())
             .env("XDG_STATE_HOME", directory.path().join("state"))
-            // Discovery reads the config and data directories, so the session must not use the machine's own.
+            // Plugin lookup reads the config and data directories, so the session must not use the machine's own.
             .env("XDG_CONFIG_HOME", directory.path().join("config"))
             .env("XDG_DATA_HOME", directory.path().join("data"))
             .env("HOME", directory.path().join("home"))
-            .env_remove("GNOBLIN_SHELL")
             // A terminal opened from a Gnoblin session inherits that session's descriptor variable. The guardian
             // under test is no child of it, and `environment` takes this variable to mean "a child's own environment".
             .env_remove("GNOBLIN_READY_FD")
@@ -210,23 +208,6 @@ impl Session {
             assert!(
                 Instant::now() < deadline,
                 "the session never logged `{text}`; it said:\n{log}"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    /// Wait until the log contains `text` at least `times` times, and return the whole log.
-    #[track_caller]
-    fn wait_for_times(&self, text: &str, times: usize) -> String {
-        let deadline = Instant::now() + TIMEOUT;
-        loop {
-            let log = self.log();
-            if log.matches(text).count() >= times {
-                return log;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "the session never logged `{text}` {times} times; it said:\n{log}"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -337,7 +318,7 @@ fn mid_exec(error: &std::io::Error) -> bool {
 
 /// Wait until `pid` is running `command`, by its command line.
 ///
-/// The XR stand-in is a shell script that `exec`s `sleep`: one pid, two programs. As the shell it is still starting
+/// The XR stand-in is a shell script that `exec`s `sleep`: one pid, two programs. As the plugin it is still starting
 /// (bash rewrites the environment it imports, in place, while it does) and then it replaces itself, so none of its
 /// `/proc` entries can be trusted until it has become `sleep`. Once it has, nothing replaces it again. This waits for
 /// that, and for nothing else about the process.
@@ -503,13 +484,13 @@ fn the_guardian_starts_a_session_a_client_can_use() {
     // real client: a session that answers it is a session whose three children are up.
     session.sessions();
     let log = session.log();
-    for child in ["compositor", "services", "shell"] {
+    for child in ["compositor", "services"] {
         assert!(log.contains(&format!("started {child} (")), "no {child} in:\n{log}");
     }
-    // The shell reported that it accepted its (empty) configuration, and the guardian recorded it.
+    // The plugin reported that it accepted its (empty) configuration, and the guardian recorded it.
     assert!(
         log.contains("configuration revision 0 accepted"),
-        "the shell's report is heard:\n{log}"
+        "the plugin's report is heard:\n{log}"
     );
 }
 
@@ -526,48 +507,6 @@ fn killing_the_services_child_restarts_it() {
         log.contains("restarting services in"),
         "the restart is reported:\n{log}"
     );
-    session.sessions();
-}
-
-#[test]
-fn a_killed_shell_restarts_and_reports_again() {
-    // The property the whole privileged connection exists for: the shell dies, a new one starts, and it rejoins the descriptor
-    // its role owns rather than being refused for the rest of the session, and loads the module again.
-    let session = Session::start();
-    session.wait_for("configuration revision 0 accepted");
-    let first = session.pid("shell");
-    kill(first);
-    let log = session.wait_for_times("configuration revision 0 accepted", 2);
-    assert!(
-        log.contains("started shell (generation 2"),
-        "the shell came back:\n{log}"
-    );
-    assert!(
-        !log.contains("GNOBLIN_IPC_FD is not set"),
-        "the restarted shell was given its connection:\n{log}"
-    );
-    session.sessions();
-}
-
-#[test]
-fn a_crash_looping_shell_is_cut_off_and_reported() {
-    // The shell exits at once on every start (the fault fixture fails its `init` when told to), which is the crash loop the
-    // circuit breaker exists for. With the fast ladder it is three restarts and then a stop.
-    let fixture = tempfile::tempdir().expect("a fixture directory");
-    std::fs::write(fixture.path().join("fail-init"), "").expect("the command file");
-    let session = Session::start_shell(
-        &shells().fault,
-        &[("GNOBLIN_FIXTURE_DIR", fixture.path().to_str().expect("a path"))],
-    );
-    let log = session.wait_for("the session is degraded");
-    assert!(
-        log.contains("failed after 3 restarts"),
-        "the breaker tripped after its budget:\n{log}"
-    );
-    // It stopped rather than burning a core: no start after the failure.
-    let starts = log.matches("started shell (").count();
-    assert!(starts <= 4, "the shell was started {starts} times:\n{log}");
-    // And the session is still usable: the compositor and the services role were left alone.
     session.sessions();
 }
 
@@ -612,31 +551,20 @@ fn a_termination_signal_stops_the_session_in_reverse_order() {
 fn a_privileged_descriptor_reaches_only_its_own_role() {
     let session = Session::start();
     session.wait_for("configuration revision 0 accepted");
-    let host = session.pid("shell");
+    let compositor = session.pid("compositor");
     let services = session.pid("services");
 
-    // Each privileged child was given a descriptor, and the two are different connections.
-    let host_fd = inherited(host, "GNOBLIN_IPC_FD").expect("the shell was given a connection");
+    // The services role was given a connection of its own.
     let services_fd = inherited(services, "GNOBLIN_IPC_FD").expect("the services role was given a connection");
-    let host_socket = socket_at(host, host_fd).expect("the shell's connection is a descriptor");
     let services_socket = socket_at(services, services_fd).expect("the services connection is a descriptor");
-    assert!(host_socket.starts_with("socket:["), "{host_socket}");
-    assert_ne!(
-        host_socket, services_socket,
-        "the two roles were given the same connection"
-    );
+    assert!(services_socket.starts_with("socket:["), "{services_socket}");
 
-    // The failure this prevents: one role inherits the other's connection, so two processes
-    // speak one IPC stream and both see the other's frames.
+    // The failure this prevents: another process inherits the services connection, so two processes speak one IPC stream and
+    // both see the other's frames. The compositor holds the other end of the pair, which is a different socket.
     assert!(
-        !socket_inodes(services).contains(&host_socket),
-        "the services role holds the shell's connection: {:?}",
-        socket_inodes(services)
-    );
-    assert!(
-        !socket_inodes(host).contains(&services_socket),
-        "the shell holds the services connection: {:?}",
-        socket_inodes(host)
+        !socket_inodes(compositor).contains(&services_socket),
+        "the compositor holds the services connection: {:?}",
+        socket_inodes(compositor)
     );
 }
 
@@ -671,7 +599,7 @@ fn an_opted_in_xr_extension_is_given_a_wayland_socket_no_other_child_has() {
     ]);
     session.wait_for("configuration revision 0 accepted");
     let xr = session.pid("xr");
-    let host = session.pid("shell");
+    let services = session.pid("services");
     let compositor = session.pid("compositor");
     // `started xr` is logged when the guardian's `spawn` returns, not when the stand-in has finished starting.
     wait_for_command(xr, &["sleep", "600"]);
@@ -681,12 +609,12 @@ fn an_opted_in_xr_extension_is_given_a_wayland_socket_no_other_child_has() {
     let held = socket_at(xr, number).expect("the socket is a descriptor of the extension");
     assert!(held.starts_with("socket:["), "{held}");
     assert!(
-        inherited(host, "WAYLAND_SOCKET").is_none(),
+        inherited(services, "WAYLAND_SOCKET").is_none(),
         "only the extension is handed a connection"
     );
     assert!(
-        !socket_inodes(host).contains(&held),
-        "the shell holds the extension's connection"
+        !socket_inodes(services).contains(&held),
+        "the services role holds the extension's connection"
     );
     assert!(
         !socket_inodes(compositor).contains(&held),
@@ -712,18 +640,19 @@ fn a_crash_looping_xr_extension_is_dropped_and_the_session_carries_on() {
         !log.contains("the session is degraded"),
         "an optional extension does not degrade the session:\n{log}"
     );
-    // The compositor, shell and services are untouched, and the session still answers.
+    // The compositor, plugin and services are untouched, and the session still answers.
     session.sessions();
     assert!(!session.log().contains("session stopping"), "{}", session.log());
 }
 
 #[test]
 fn the_guardian_refuses_to_start_without_a_runtime_directory() {
-    let shell = &shells().minimal;
+    let plugin = &plugins().minimal;
     // A guardian with nowhere to put a socket is a session manager's configuration error, and
     // it says so instead of starting children that cannot connect.
     let output = Command::new(BIN)
-        .arg(shell)
+        .arg("--plugin")
+        .arg(plugin)
         .env("XDG_RUNTIME_DIR", "")
         .env("GNOBLIN_IPC_SOCKET", "")
         .env("XDG_STATE_HOME", std::env::temp_dir())

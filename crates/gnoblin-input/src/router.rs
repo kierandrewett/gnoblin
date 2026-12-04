@@ -13,7 +13,7 @@
 //! sends its release there, whatever the priority order says by then:
 //!
 //! - A grab that starts while a key is held (the lock screen covering the session,
-//!   a shell taking the keyboard for a launcher) does not steal that key's release.
+//!   a plugin taking the keyboard for a launcher) does not steal that key's release.
 //! - A grab that ends before its own press is released keeps the release, so the
 //!   client never receives an orphan release after the grab.
 //! - A binding removed by a reload while its press is held still consumes the
@@ -42,7 +42,7 @@ use gnoblin_types::{ButtonState, DeviceId, KeyCode, KeyState, Keysym, Modifiers}
 /// Which devices a grab takes.
 ///
 /// The lock cover and exclusive input capture take both; a popup or a keyboard-only
-/// shell takes one. A grab takes precedence over every binding for as long as it is
+/// plugin takes one. A grab takes precedence over every binding for as long as it is
 /// active, which is the "grab, then bindings, then client" rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {

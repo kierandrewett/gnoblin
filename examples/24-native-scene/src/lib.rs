@@ -1,6 +1,6 @@
 //! Example 24: the scene of `libgnoblin-std`.
 //!
-//! A scene node is a node of the compositor's tree that the library makes for the shell. This shell makes a perspective camera and a
+//! A scene node is a node of the compositor's tree that the library makes for the plugin. This plugin makes a perspective camera and a
 //! view that draws the first window through it, places both, mounts them under the scene's root, and logs the placement it reads
 //! back. Every line it logs starts with `scene:`.
 
@@ -47,6 +47,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         camera.node()?,
         camera.fov()?
     ));
-    // The nodes are retained: they stay in the tree when the shell lets go of its references.
+    // The nodes are retained: they stay in the tree when the plugin lets go of its references.
     Ok(())
 }

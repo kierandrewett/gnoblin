@@ -30,7 +30,7 @@ fn value_type(ty: &SchemaType) -> Option<ValueType> {
     })
 }
 
-/// The schema facts for the `tree` namespace, read from the catalog. The shell hands this
+/// The schema facts for the `tree` namespace, read from the catalog. The plugin hands this
 /// to the transaction layer as its [`ClassInfo`].
 #[derive(Debug)]
 pub struct TreeClasses {

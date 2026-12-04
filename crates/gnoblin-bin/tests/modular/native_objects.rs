@@ -1,14 +1,14 @@
-//! Example 26 run for real: the shipped binary serving a shell that makes a workspace through the classes of
+//! Example 26 run for real: the shipped binary serving a plugin that makes a workspace through the classes of
 //! `libgnoblin-std`, with real Wayland clients that map windows.
 //!
-//! The shell gives its workspace the library's master and stack layout, then, when a third window joins, a layout of its own (equal
+//! The plugin gives its workspace the library's master and stack layout, then, when a third window joins, a layout of its own (equal
 //! columns), then the library's layout again with its divider moved the way a drag moves it (`find_split`, `set_split`). What is asserted
 //! is what the compositor's tree holds: master and stack tiles that differ, three columns of one width and one height, and a master that
 //! grew when the divider moved. One core and one std are mapped.
 
 use std::collections::BTreeMap;
 
-use crate::support::native_shell::{Gnoblin, std_shells};
+use crate::support::native_plugin::{Gnoblin, std_plugins};
 use crate::support::{Mapper, scene, snapshot};
 
 use super::native_std::{assert_one_core_one_std, start_std};
@@ -23,13 +23,13 @@ fn rects(session: &Gnoblin) -> Rects {
 }
 
 #[track_caller]
-fn the_workspace_is_laid_out_by_the_library_and_by_the_shell(session: &mut Gnoblin) {
+fn the_workspace_is_laid_out_by_the_library_and_by_the_plugin(session: &mut Gnoblin) {
     session.wait_log("the workspace is in the list", |line| {
         line.contains("objects: the workspace main is in the list at index 0")
     });
     // The library tells the compositor which workspace the primary output shows: the seat's `active_workspace`, which an
     // `ext-workspace-v1` client is served as that workspace's `active` state.
-    session.wait_for("the seat's active workspace is the shell's workspace", |session| {
+    session.wait_for("the seat's active workspace is the plugin's workspace", |session| {
         snapshot(&session.ipc()).iter().any(|node| {
             node.class == "seat"
                 && node
@@ -50,9 +50,9 @@ fn the_workspace_is_laid_out_by_the_library_and_by_the_shell(session: &mut Gnobl
     });
 
     mapper.map_window("c", "c");
-    session.wait_log("the shell's own layout tiles three windows", |line| {
+    session.wait_log("the plugin's own layout tiles three windows", |line| {
         line.to_lowercase()
-            .contains("a layout of the shell's own tiles 3 windows: true")
+            .contains("a layout of the plugin's own tiles 3 windows: true")
     });
     session.wait_for("three columns of one width", |session| {
         let now = rects(session);
@@ -83,7 +83,7 @@ fn the_workspace_is_laid_out_by_the_library_and_by_the_shell(session: &mut Gnobl
 }
 
 #[test]
-fn example_26_a_std_shell_lays_out_a_workspace_with_its_own_layout_and_moves_a_divider() {
-    let mut session = start_std(&std_shells().objects);
-    the_workspace_is_laid_out_by_the_library_and_by_the_shell(&mut session);
+fn example_26_a_std_plugin_lays_out_a_workspace_with_its_own_layout_and_moves_a_divider() {
+    let mut session = start_std(&std_plugins().objects);
+    the_workspace_is_laid_out_by_the_library_and_by_the_plugin(&mut session);
 }

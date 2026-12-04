@@ -6,7 +6,7 @@
 //!
 //! | The host                                          | The session draws                          |
 //! | ------------------------------------------------- | ------------------------------------------ |
-//! | answers server-side                               | nothing: the host, or the shell it runs, owns the frame |
+//! | answers server-side                               | nothing: the host, or the plugin it runs, owns the frame |
 //! | answers client-side                               | a minimal frame, under `auto`               |
 //! | has no `xdg-decoration`                           | a minimal frame, under `auto`               |
 //! | holds the window full screen                      | nothing                                     |

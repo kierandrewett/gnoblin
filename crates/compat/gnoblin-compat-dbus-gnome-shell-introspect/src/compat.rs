@@ -24,7 +24,7 @@ pub enum IntrospectCall {
     GetWindows,
     /// The application list, which this adapter does not serve.
     GetRunningApplications,
-    /// Whether the shell's animations are enabled.
+    /// Whether the plugin's animations are enabled.
     AnimationsEnabled,
     /// The screen's size.
     ScreenSize,

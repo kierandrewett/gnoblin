@@ -2,9 +2,9 @@
 //! translation between them.
 //!
 //! Every protocol handler in [`crate::protocols`] turns a request into a call on the window-manager provider
-//! ([`WindowManager`], which holds the record of windows and outputs) or, while a shell holds the tree, into an event
+//! ([`WindowManager`], which holds the record of windows and outputs) or, while the plugin host holds the tree, into an event
 //! on the window's node. The decisions the provider returns come back here, where they become client configures, seat
-//! focus and output enter/leave. The provider decides nothing while a shell is attached: the shell does
+//! focus and output enter/leave. The provider decides nothing while a plugin is attached: the plugin does
 //! ([`State::decider`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -113,11 +113,11 @@ use gnoblin_wayland_types::window::WindowRequest;
 
 use crate::log;
 
-/// The one workspace the compositor keeps. The shell owns the workspaces it arranges; this is the single implicit
+/// The one workspace the compositor keeps. The plugin owns the workspaces it arranges; this is the single implicit
 /// space the session's object graph publishes, so a control request that names it is a no-op and any other is unknown.
 pub(crate) const IMPLICIT_WORKSPACE: WorkspaceId = WorkspaceId::new(1);
 
-/// The Linux evdev code of the left button, which a touch stands for when the shell is told of it.
+/// The Linux evdev code of the left button, which a touch stands for when the plugin is told of it.
 const BTN_LEFT: u32 = 0x110;
 
 /// How many window menu requests the session keeps for a reader to catch up on. A reader
@@ -259,7 +259,7 @@ pub struct State {
     // The Smithay protocol state, one field per protocol module.
     /// The `wl_compositor` state, which every `wl_surface` is created through.
     pub(crate) compositor_state: CompositorState,
-    /// The `xdg_wm_base` state, the shell that every toplevel and popup is created from.
+    /// The `xdg_wm_base` state, the plugin that every toplevel and popup is created from.
     pub(crate) xdg_shell_state: XdgShellState,
     /// The `wl_shm` state, which advertises the shared-memory formats clients can use.
     pub(crate) shm_state: ShmState,
@@ -274,12 +274,12 @@ pub struct State {
     pub(crate) popup_grabs: Vec<crate::popup::HeldGrab>,
     /// The windows whose surface trees are to be built again, and the surfaces that committed since they were.
     pub(crate) surface_trees: crate::surface_tree::SurfaceTrees,
-    /// The popups the shell placed, so one it stops placing is put back where the protocol says.
+    /// The popups the plugin placed, so one it stops placing is put back where the protocol says.
     pub(crate) surface_overrides: crate::surface_override::SurfaceOverrides,
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
-    /// How the shell paces each window's frame callbacks, and what the pacing remembers between frames.
+    /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
     /// Smithay's: see `gnoblin-wayland-zxdg-output-v1`.
@@ -293,7 +293,7 @@ pub struct State {
     /// handler in [`crate::decoration`] answers its requests.
     #[allow(dead_code)]
     pub(crate) decoration_state: Option<XdgDecorationState>,
-    /// Whether the shell's decorations were available when the windows last heard what the compositor answers
+    /// Whether the plugin's decorations were available when the windows last heard what the compositor answers
     /// `xdg-decoration`. A change re-sends the answer to every window.
     pub(crate) decorations_seen: bool,
     /// The decoration objects that are alive and the managers that made them, so a toplevel destroyed before its
@@ -323,7 +323,7 @@ pub struct State {
     /// The layer shell, which places bars and docks against output edges and feeds
     /// their exclusive zones to the window manager as reserved insets.
     pub(crate) layer_shell_state: WlrLayerShellState,
-    /// The standardised toplevel list, which a shell reads through
+    /// The standardised toplevel list, which a plugin reads through
     /// `gnoblin-wayland-ext-foreign-toplevel-list-v1`.
     pub(crate) foreign_toplevel_list_state: ForeignToplevelListState,
     /// The activation tokens, decided by `gnoblin-authority`.
@@ -470,11 +470,11 @@ pub struct State {
     /// the configuration, because a protocol handler must not re-read a document on
     /// the session's own turn.
     pub(crate) titlebar_actions: TitlebarActions,
-    /// The declared workspaces, one `id:name` item each, published on the main seat for the shell.
+    /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
     pub(crate) workspace_names: Vec<String>,
     /// How many times a client rang the bell. The count is published so a reader can
     /// see that it happened; the visual bell is `gnoblin-a11y`'s and the audible one
-    /// is the shell's.
+    /// is the plugin's.
     bells: u64,
     /// The window menu requests made recently, oldest first. Bounded by
     /// `MENU_REQUESTS_KEPT`; the sequence number is what a reader publishes by.
@@ -545,13 +545,13 @@ pub struct State {
     /// (`Config::window_process_override`). `None` in a real session.
     pub(crate) window_process_override: Option<crate::WindowProcess>,
 
-    /// The window-manager provider: the record of windows and outputs, and the decisions applied while no shell
+    /// The window-manager provider: the record of windows and outputs, and the decisions applied while no plugin
     /// holds the tree. `NullWm` when the session was started with no provider.
     ///
-    /// Crate-visible because every protocol module turns a request into a call on it; while a shell holds
+    /// Crate-visible because every protocol module turns a request into a call on it; while a plugin holds
     /// the tree the record is kept current and its decisions are not applied.
     pub(crate) wm: Box<dyn WindowManager>,
-    /// The window management options, published on the main seat where the shell reads them.
+    /// The window management options, published on the main seat where the plugin reads them.
     pub(crate) options: WmOptions,
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
@@ -575,17 +575,17 @@ pub struct State {
     /// Whether a device has put the pointer anywhere yet. Until it has, the pointer is at the layout's corner by
     /// default and no surface is under it in any sense a client should hear of.
     pointer_placed: bool,
-    /// The shell node the pointer ray is over, when the shell's tree picks one. Its edges are
-    /// sent to the shell; no client holds the pointer while it is set.
-    shell_hover: Option<NodeId>,
-    /// The shell node a button press landed on and the button that did, until that button is released. While it is
+    /// The plugin node the pointer ray is over, when the plugin's tree picks one. Its edges are
+    /// sent to the plugin; no client holds the pointer while it is set.
+    plugin_hover: Option<NodeId>,
+    /// The plugin node a button press landed on and the button that did, until that button is released. While it is
     /// set the node is sent the pointer's motion and the release wherever the pointer goes, and no client hears the
     /// pointer.
-    shell_grab: Option<(NodeId, u32)>,
-    /// The seat input the shell holds: its grab, its button claims and the presses each took.
+    plugin_grab: Option<(NodeId, u32)>,
+    /// The seat input the plugin holds: its grab, its button claims and the presses each took.
     pub(crate) input_tables: crate::seat_grab::SeatInputTables,
-    /// The cursor the shell chose over the client's, and the image it decoded to.
-    pub(crate) shell_cursor: crate::shell_cursor::ShellCursorState,
+    /// The cursor the plugin chose over the client's, and the image it decoded to.
+    pub(crate) plugin_cursor: crate::plugin_cursor::PluginCursorState,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -622,7 +622,7 @@ pub struct State {
     /// The protocol bookkeeping the lock needs: held confirmations, lock surfaces, the
     /// cover generation and the presentation barrier.
     pub(crate) lock_tables: ExtSessionLockV1Tables,
-    /// The lock's password checks: the `authenticate` calls the shell makes are run here,
+    /// The lock's password checks: the `authenticate` calls the plugin makes are run here,
     /// off the loop, and settle the session's unlock (see [`crate::lock_auth`]).
     pub(crate) lock_auth: crate::lock_auth::LockAuth,
 
@@ -920,10 +920,10 @@ impl State {
             pointer_position: SmithayPoint::from((0.0, 0.0)),
             pointer_origin: None,
             pointer_placed: false,
-            shell_hover: None,
-            shell_grab: None,
+            plugin_hover: None,
+            plugin_grab: None,
             input_tables: crate::seat_grab::SeatInputTables::default(),
-            shell_cursor: crate::shell_cursor::ShellCursorState::default(),
+            plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
             composer: Composer::with_tree(tree.painter.clone(), tree.classes.clone()),
@@ -950,7 +950,7 @@ impl State {
         // The main seat is the compositor's own seat in the scene, named as the wl_seat is.
         state.composer.add_main_seat(seat_name);
         state.publish_seat_policy();
-        // The session lock's node: a shell that attaches while the session is locked reads its
+        // The session lock's node: a plugin that attaches while the session is locked reads its
         // state in the snapshot.
         state.composer.add_lock_node();
         // Every extension registers before the loop runs, so no client can observe a
@@ -982,8 +982,8 @@ impl State {
     /// window, so a script learns it asked too late rather than seeing a silent success, and
     /// `Err` with the reason when the change is refused. Close goes to the toplevel when the
     /// window has one and to the X11 policy otherwise; the three state changes are window
-    /// requests, which the shell answers while it holds the tree. Move, resize and output are
-    /// the record's while no shell holds the tree, and refused while one does: a shell places
+    /// requests, which the plugin answers while it holds the tree. Move, resize and output are
+    /// the record's while no plugin host holds the tree, and refused while one does: a plugin places
     /// its own windows.
     pub(crate) fn window_control(&mut self, window: WindowId, change: WindowChange) -> Result<(), WindowChangeRefusal> {
         let Some(managed) = self.wm.window(window) else {
@@ -1020,14 +1020,14 @@ impl State {
                 },
             ),
             // The compositor keeps one implicit workspace: naming it changes nothing, and any other is the
-            // shell's, which moves a window with `Window:move_to`.
+            // plugin's, which moves a window with `Window:move_to`.
             WindowChange::Workspace(workspace) if workspace == IMPLICIT_WORKSPACE => Ok(()),
             WindowChange::Workspace(_) => Err(WindowChangeRefusal::UnknownTarget),
             WindowChange::Output(output) => self.move_to_output_by_command(window, output),
         }
     }
 
-    /// Applies one shell visual request from the IPC. A closed window is `Gone`, and a locked
+    /// Applies one plugin visual request from the IPC. A closed window is `Gone`, and a locked
     /// session refuses the change, because the cover draws over the window and the value would
     /// show nowhere. A value outside its documented range is refused by the composer and the
     /// window keeps its drawing. The window's rule opacity and placement animation are separate
@@ -1040,11 +1040,11 @@ impl State {
             return Err(WindowVisualRefusal::Locked);
         }
         let applied = match change {
-            WindowVisual::Opacity(opacity) => self.composer.set_shell_opacity(window, opacity as f32),
-            WindowVisual::Scale(scale) => self.composer.set_shell_scale(window, scale as f32),
-            WindowVisual::Offset { x, y } => self.composer.set_shell_offset(window, x, y),
+            WindowVisual::Opacity(opacity) => self.composer.set_plugin_opacity(window, opacity as f32),
+            WindowVisual::Scale(scale) => self.composer.set_plugin_scale(window, scale as f32),
+            WindowVisual::Offset { x, y } => self.composer.set_plugin_offset(window, x, y),
             WindowVisual::Reset => {
-                self.composer.reset_shell_visuals(window);
+                self.composer.reset_plugin_visuals(window);
                 Ok(())
             }
         };
@@ -1478,9 +1478,9 @@ impl State {
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
-                // A shell that holds the tree hides the windows of a desk with no output itself (its `visible`). The
+                // The plugin host hides the windows of a desk with no output itself (its `visible`). The
                 // compositor hiding them as well would drop their nodes once the fade ended, and the window would come
-                // back as one the shell had never seen, with nothing of its workspace, its place or its snap.
+                // back as one the plugin had never seen, with nothing of its workspace, its place or its snap.
                 effects.retain(|effect| !matches!(effect, WmEffect::Visible { visible: false, .. }));
             }
             self.apply_decided(effects);
@@ -1683,7 +1683,7 @@ impl State {
         }
     }
 
-    /// Applies the decisions of the no-shell fallback. While a shell holds the tree it decides placement,
+    /// Applies the decisions of the no-plugin fallback. While the plugin host holds the tree it decides placement,
     /// stacking and focus, so only the window's presence on the outputs is kept: the record has otherwise only been
     /// kept current.
     pub(crate) fn apply_decided(&mut self, effects: Vec<WmEffect>) {
@@ -1692,7 +1692,7 @@ impl State {
 
     /// Replaces the window-manager provider with `next` (the null one for `None`), after teaching it what the old one held.
     /// A client the new provider placed or showed differently is told, as a decision of the provider is, except that while a
-    /// shell holds the tree only the windows' presence on the outputs is kept, as for any decision.
+    /// plugin holds the tree only the windows' presence on the outputs is kept, as for any decision.
     pub(crate) fn set_window_manager(&mut self, next: Option<Box<dyn WindowManager + Send>>) {
         let mut next: Box<dyn WindowManager> = match next {
             Some(provider) => provider,
@@ -1716,15 +1716,15 @@ impl State {
         self.apply_decided(effects);
     }
 
-    /// Applies `effects` in full when no shell holds the tree, and only those `shell_keeps` names while one does.
-    fn apply_filtered(&mut self, effects: Vec<WmEffect>, shell_keeps: impl Fn(&WmEffect) -> bool) {
+    /// Applies `effects` in full when no plugin host holds the tree, and only those `plugin_keeps` names while one does.
+    fn apply_filtered(&mut self, effects: Vec<WmEffect>, plugin_keeps: impl Fn(&WmEffect) -> bool) {
         if self.composer.holder_attached() {
             let (kept, dropped): (Vec<WmEffect>, Vec<WmEffect>) =
-                effects.into_iter().partition(|effect| shell_keeps(effect));
+                effects.into_iter().partition(|effect| plugin_keeps(effect));
             log::trace!(
                 area = "wm",
                 dropped = dropped.len(),
-                "a shell holds the tree; its decisions stand"
+                "the plugin host holds the tree; its decisions stand"
             );
             self.apply(kept);
             return;
@@ -1733,7 +1733,7 @@ impl State {
     }
 
     /// Forgets a closed window: the record drops it. Focus moves on when it held it, as
-    /// the record decides without a shell, and is cleared while one holds the tree: the shell moves its own focus.
+    /// the record decides without a plugin, and is cleared while one holds the tree: the plugin moves its own focus.
     pub(crate) fn window_closed(&mut self, window: WindowId) {
         let effects = self.with_seat(|wm, seat| wm.close(window, seat));
         if self.composer.holder_attached() {
@@ -1858,7 +1858,7 @@ impl State {
         if focused.is_some() {
             self.layers.on_demand = None;
         }
-        // A keyboard-exclusive layer surface above the shell layer keeps the keyboard:
+        // A keyboard-exclusive layer surface above the plugin layer keeps the keyboard:
         // the protocol makes that promise for the top and overlay layers, so a bar's
         // own focus is not taken by whatever window maps next.
         if let Some(grab) = self.layer_keyboard_focus() {
@@ -1972,9 +1972,9 @@ impl State {
         // and the popups are told before the new window hears it has focus.
         self.dismiss_popup_grabs_for_focus(target.as_ref());
         let focused = target.as_ref().and_then(|surface| self.window_of(surface));
-        // A surface, even one that is no window, replaces the shell's node as the seat focus.
+        // A surface, even one that is no window, replaces the plugin's node as the seat focus.
         if target.is_some() {
-            self.composer.release_shell_focus();
+            self.composer.release_plugin_focus();
         }
         self.composer.set_main_seat_focus(focused);
         self.remember_layout();
@@ -2018,7 +2018,7 @@ impl State {
         }
         self.composer.set_main_seat_pointer(position.x, position.y);
         // A modal takes the pointer: it hears where the pointer went, to hover what it draws there and to place the next
-        // press, and no client or shell node hears the motion.
+        // press, and no client or plugin node hears the motion.
         if self.active_modal().is_some() {
             self.modal_events.push(ModalEvent::PointerMotion {
                 x: position.x,
@@ -2026,14 +2026,14 @@ impl State {
             });
             return;
         }
-        // A shell's pointer-chord drag holds the pointer: the shell is told of the motion with the frame, and no
+        // A plugin's pointer-chord drag holds the pointer: the plugin is told of the motion with the frame, and no
         // client hears it. The pointer is given the surface under it when the drag ends.
         if self.pointer_captured() {
             self.note_capture_motion(time);
             self.send_held_relative_motion(delta, time);
             return;
         }
-        // A shell's grab of the pointer holds it the same way: its node hears the motion wherever the pointer goes. A
+        // A plugin's grab of the pointer holds it the same way: its node hears the motion wherever the pointer goes. A
         // node that has gone this instant leaves the motion unheard until the grab ends with the next input or frame.
         if self.pointer_grabbed() {
             if let Some((node, local)) = self.pointer_grab_target() {
@@ -2042,16 +2042,16 @@ impl State {
             self.send_held_relative_motion(delta, time);
             return;
         }
-        // A shell node that a press holds hears the motion wherever the pointer goes, and no client hears it.
-        if let Some((node, _)) = self.shell_grab {
+        // A plugin node that a press holds hears the motion wherever the pointer goes, and no client hears it.
+        if let Some((node, _)) = self.plugin_grab {
             if let Some(local) = self.grab_local(node) {
                 self.tree.input(node, TreeInput::Motion { x: local.x, y: local.y });
                 self.send_held_relative_motion(delta, time);
                 return;
             }
-            self.shell_grab = None;
+            self.plugin_grab = None;
         }
-        self.shell_pointer(self.pointer_target(position));
+        self.plugin_pointer(self.pointer_target(position));
         let focus = self.surface_under(position);
         self.pointer_origin = focus.as_ref().map(|(_, origin)| *origin);
         self.pointer_placed = true;
@@ -2086,7 +2086,7 @@ impl State {
         self.update_pointer_constraints();
     }
 
-    /// The vector of a motion no client hears the position of (a shell holds the pointer), for the client under it that asked
+    /// The vector of a motion no client hears the position of (a plugin holds the pointer), for the client under it that asked
     /// for relative motion, as it was sent before.
     fn send_held_relative_motion(&mut self, delta: Option<SmithayPoint<f64, Logical>>, time: InputTime) {
         if let Some(delta) = delta {
@@ -2098,10 +2098,10 @@ impl State {
     ///
     /// Any input counts as activity: it is what ends an idle period and what the idle
     /// notifications are derived from. It is recorded before the event is routed, so a
-    /// key a binding consumes still counts as the user being present. A shell's grab stands
-    /// only while the shell holds the tree, its node is there and the lock allows it, so it is
+    /// key a binding consumes still counts as the user being present. A plugin's grab stands
+    /// only while the plugin host holds the tree, its node is there and the lock allows it, so it is
     /// checked before the event is routed: a locked session never sends a key or button into a
-    /// grab. The lock card takes every key while it is up, ahead of the shell and every client.
+    /// grab. The lock card takes every key while it is up, ahead of the plugin and every client.
     /// While a modal is active it takes the keys and pointer buttons, and the clients see none
     /// of them; the rest of the input is dropped for the same reason. While the session is
     /// locked no modal is active, so the event goes to the lock's own focus.
@@ -2131,7 +2131,7 @@ impl State {
         self.route_scroll(scroll, time);
     }
 
-    /// Sends a scroll to what is under the pointer: a shell node gets the pixel distance and no client does, and a
+    /// Sends a scroll to what is under the pointer: a plugin node gets the pixel distance and no client does, and a
     /// client gets one `wl_pointer` axis group. A scroll that moved nothing and stopped nothing sends nothing.
     fn route_scroll(
         &mut self,
@@ -2141,12 +2141,12 @@ impl State {
         if scroll.is_empty() {
             return;
         }
-        // A wheel over a shell node is the shell's: the tree gets the pixel distance, and no client does. The
-        // shell's grab of the pointer takes the wheel wherever the pointer is.
+        // A wheel over a plugin node is the plugin's: the tree gets the pixel distance, and no client does. The
+        // plugin's grab of the pointer takes the wheel wherever the pointer is.
         let picked = if self.pointer_grabbed() {
             self.pointer_grab_target()
         } else {
-            self.shell_pick(self.pointer_position)
+            self.plugin_pick(self.pointer_position)
         };
         if self.pointer_grabbed() && picked.is_none() {
             return;
@@ -2439,8 +2439,8 @@ impl State {
             surface.send_configure();
         }
         if newly_mapped {
-            // A new window takes focus only as `window_management.focus_new_windows` allows. With no shell the
-            // record decides; a shell decides in its own `Window:on_ready`.
+            // A new window takes focus only as `window_management.focus_new_windows` allows. With no plugin the
+            // record decides; a plugin decides in its own `Window:on_ready`.
             let policy = self.options.new_window_focus;
             let effects = self.with_seat(|wm, seat| {
                 if wm.may_take_focus(window, policy, seat) {
@@ -2467,7 +2467,7 @@ impl State {
     /// is the same point of the geometry whatever the shadow's width. A client that set no geometry has the whole
     /// surface as its window.
     ///
-    /// While a floating window has no shell and is not being resized, the record also takes its size: the initial configure
+    /// While a floating window has no plugin and is not being resized, the record also takes its size: the initial configure
     /// suggested none, so the client chose.
     fn follow_window_geometry(&mut self, window: WindowId, surface: &WlSurface) {
         let geometry = xdg_geometry(surface);
@@ -2534,8 +2534,8 @@ impl State {
         }
     }
 
-    /// The workspaces the object graph publishes: the one the compositor keeps. The shell's workspaces are
-    /// nodes of its own tree, and the shell owns them.
+    /// The workspaces the object graph publishes: the one the compositor keeps. The plugin's workspaces are
+    /// nodes of its own tree, and the plugin owns them.
     fn observed_workspaces() -> Vec<crate::observation::ObservedWorkspace> {
         vec![crate::observation::ObservedWorkspace { id: IMPLICIT_WORKSPACE }]
     }
@@ -2607,8 +2607,8 @@ impl State {
         ))
     }
 
-    /// Publishes the window management policy on the main seat, where the stock shell reads
-    /// it. Startup and every reload call this, so the shell always reads the live config.
+    /// Publishes the window management policy on the main seat, where the stock plugin reads
+    /// it. Startup and every reload call this, so the plugin always reads the live config.
     pub(crate) fn publish_seat_policy(&mut self) {
         let options = self.options;
         let titlebar = self.titlebar_actions;
@@ -2629,7 +2629,7 @@ impl State {
         self.composer.publish_main_seat_policy(&policy);
     }
 
-    /// The spelling the stock shell matches on for a titlebar gesture.
+    /// The spelling the stock plugin matches on for a titlebar gesture.
     fn titlebar_action_name(action: TitlebarAction) -> &'static str {
         match action {
             TitlebarAction::ToggleMaximize => "toggle-maximize",
@@ -2643,14 +2643,14 @@ impl State {
     }
 
     /// Sets whether property changes land at once, see [`Composer::set_reduced_motion`], and
-    /// republishes the main seat's `reduced_motion` for the stock shell to read.
+    /// republishes the main seat's `reduced_motion` for the stock plugin to read.
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
         self.composer.set_reduced_motion(reduced);
         self.publish_seat_policy();
     }
 
     /// Applies the accepted window management options and titlebar gestures, then republishes
-    /// the seat policy the stock shell reads.
+    /// the seat policy the stock plugin reads.
     pub(crate) fn apply_window_management(
         &mut self,
         options: WmOptions,
@@ -2668,7 +2668,7 @@ impl State {
     pub(crate) fn apply_touchpad_gestures(&mut self, gestures: &[gnoblin_config::Gesture]) {
         match crate::touchpad::TouchpadGestures::from_config(gestures) {
             Ok(mut next) => {
-                // Claims belong to the shell that made them, not to the document.
+                // Claims belong to the plugin that made them, not to the document.
                 std::mem::swap(next.claims_mut(), self.touchpad_gestures.claims_mut());
                 self.touchpad_gestures = next;
             }
@@ -2710,7 +2710,7 @@ impl State {
                 .unwrap_or_default()
         });
         let transient_for = parent.as_ref().and_then(|parent| self.window_of(parent));
-        // The shell reads the relation as the node's `parent_window`, so it can centre a dialog in its parent and
+        // The plugin reads the relation as the node's `parent_window`, so it can centre a dialog in its parent and
         // move the two together; the record below keeps it for the window manager's own policy.
         self.composer.set_window_parent(window, transient_for);
         // xdg_toplevel.set_parent makes a window transient, so any parented toplevel is a
@@ -2747,14 +2747,14 @@ impl State {
         self.window_of(surface)
     }
 
-    /// Routes a client's window request to the shell as an event on the window's node, and
-    /// returns true, when the shell holds the tree and the session is not locked: the shell is
+    /// Routes a client's window request to the plugin as an event on the window's node, and
+    /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
     /// the policy authority, so the window manager does not act on the request. Otherwise
     /// returns false and the request takes its usual path.
-    pub(crate) fn request_to_shell(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
+    pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
-            .and_then(|window| self.shell_decides_for(window))
+            .and_then(|window| self.plugin_decides_for(window))
         else {
             return false;
         };
@@ -2762,17 +2762,17 @@ impl State {
         true
     }
 
-    /// The window's node, when the shell decides for the window ([`State::decider`]). `None` when the provider acts
+    /// The window's node, when the plugin decides for the window ([`State::decider`]). `None` when the provider acts
     /// instead.
-    fn shell_decides_for(&self, window: WindowId) -> Option<NodeId> {
-        if self.decider(window) != Decider::Shell {
+    fn plugin_decides_for(&self, window: WindowId) -> Option<NodeId> {
+        if self.decider(window) != Decider::Plugin {
             return None;
         }
         self.composer.window_node(window)
     }
 
     /// Records a window's app id that changed from a path that is not the toplevel's own commit, and republishes
-    /// the node's texts, so the shell's rules read the new one.
+    /// the node's texts, so the plugin's rules read the new one.
     pub(crate) fn window_app_id_set(&mut self, window: WindowId, app_id: &str) -> bool {
         if self.wm.window(window).is_none() {
             return false;
@@ -2788,9 +2788,9 @@ impl State {
     }
 
     /// Publishes a window's focus and window-manager state to its node in the tree. Focus is
-    /// read from the keyboard, so the caller only names the window. While a shell holds the tree
+    /// read from the keyboard, so the caller only names the window. While the plugin host holds the tree
     /// the node's own `fullscreen`, `maximised` and `minimised` are published back unchanged: they are
-    /// the shell's to write.
+    /// the plugin's to write.
     pub(crate) fn publish_window_state(&mut self, window: WindowId) {
         let Some(state) = self.window_flags(window) else {
             return;
@@ -2838,7 +2838,7 @@ impl State {
         }
     }
 
-    /// The rectangle a window is drawn at, for popup positioning and the observers: where the shell that holds the
+    /// The rectangle a window is drawn at, for popup positioning and the observers: where the plugin that holds the
     /// tree put it, otherwise the record's. `None` when the window closed.
     pub(crate) fn geometry_of(&self, window: WindowId) -> Option<Rect> {
         let managed = self.wm.window(window)?;
@@ -2859,11 +2859,11 @@ impl State {
             log::debug!(area = "menu", ?window, "a request for a closed window was dropped");
             return false;
         }
-        // A shell that holds the tree draws the menu: it hears the request as an event on the window's node, with the
+        // The plugin host draws the menu: it hears the request as an event on the window's node, with the
         // anchor, and no `menu_requested` signal goes out, so a second program subscribed to it does not open a
-        // second menu over the shell's.
-        if let Some(node) = self.shell_decides_for(window) {
-            log::debug!(area = "menu", ?window, source = source.as_str(), "sent to the shell");
+        // second menu over the plugin's.
+        if let Some(node) = self.plugin_decides_for(window) {
+            log::debug!(area = "menu", ?window, source = source.as_str(), "sent to the plugin");
             self.tree.menu(node, anchor.x(), anchor.y());
             return true;
         }
@@ -2899,7 +2899,7 @@ impl State {
     /// surfaces: without this call a session on the nested backend would show its first
     /// frame and then stall.
     ///
-    /// A window the shell paces ([`crate::frame_policy`]) is answered as its `frame_policy` says: a `hold` window is
+    /// A window the plugin paces ([`crate::frame_policy`]) is answered as its `frame_policy` says: a `hold` window is
     /// not, and a `throttle` window is answered once its interval has passed. A throttled window that is waiting
     /// arms a timer for the time it has left, because a frame is drawn only when something changed.
     pub(crate) fn send_frame_callbacks(&mut self, time: u32) {
@@ -3001,7 +3001,7 @@ impl State {
         self.frame_pacer.waiting()
     }
 
-    /// Follows the shell's `frame_policy` of each window: a change asks for a frame-callback pass at the end of this
+    /// Follows the plugin's `frame_policy` of each window: a change asks for a frame-callback pass at the end of this
     /// iteration, even when nothing was drawn, because a window that was held or throttled may be owed an answer now.
     pub(crate) fn follow_frame_policies(&mut self) {
         let composer = &self.composer;
@@ -3209,8 +3209,8 @@ impl State {
     ///
     /// It is the seam a test and the parity harness drive window movement with until the input layer produces
     /// drag rectangles of its own: the request takes the same path a control request's does, including the
-    /// work-area constraint and the configure the client receives. It refuses nothing a shell could place: a
-    /// shell holding the tree is the one that places windows, and the seam is not for it.
+    /// work-area constraint and the configure the client receives. It refuses nothing a plugin could place: a
+    /// plugin holding the tree is the one that places windows, and the seam is not for it.
     pub(crate) fn move_window(&mut self, window: WindowId, geometry: Rect) {
         if let Ok(effects) = self.wm.move_resize(window, geometry) {
             self.apply(effects);
@@ -3226,7 +3226,7 @@ impl State {
     /// Rings the session bell: counts it for the published snapshot and, when the document
     /// asks for a visual bell, flashes the screen.
     ///
-    /// The window is the one that asked, when the protocol named one. A shell that wanted to
+    /// The window is the one that asked, when the protocol named one. A plugin that wanted to
     /// say *which* application is asking reads it from the snapshot; the flash itself does
     /// not depend on it, since a frame flash covers the focused window.
     pub(crate) fn ring_bell(&mut self, window: Option<WindowId>) {
@@ -3305,7 +3305,7 @@ impl State {
         } else {
             None
         };
-        // The published lists follow the record, so a shell and a test read the same answer as the
+        // The published lists follow the record, so a plugin and a test read the same answer as the
         // compositor's own.
         self.sync_authority_lock();
         self.sync_foreign_toplevels();
@@ -3368,7 +3368,7 @@ impl State {
                 },
             );
         }
-        // The shell reads the same answer on the window's node.
+        // The plugin reads the same answer on the window's node.
         for (window, unresponsive) in liveness {
             self.composer.set_window_unresponsive(window, unresponsive);
         }
@@ -3399,12 +3399,12 @@ impl State {
         }
     }
 
-    /// Focuses a window, as a shell's `window.focus` does, through the same decision a click's activation takes. The
+    /// Focuses a window, as a plugin's `window.focus` does, through the same decision a click's activation takes. The
     /// return value is whether the record holds focus on it now, which is what a caller that has to answer an
     /// operation needs; a window that has closed is not focused and is not invented.
     ///
-    /// It is an explicit command, not a client's request, so it moves the focus whether or not a shell holds the
-    /// tree. Raising is the shell's, and the record leaves it alone while one does.
+    /// It is an explicit command, not a client's request, so it moves the focus whether or not a plugin holds the
+    /// tree. Raising is the plugin's, and the record leaves it alone while one does.
     pub(crate) fn focus_window(&mut self, window: WindowId) -> bool {
         if self.wm.window(window).is_none() {
             return false;
@@ -3417,7 +3417,7 @@ impl State {
         self.focus == Some(window)
     }
 
-    /// Asks for a window to take focus on a shell's behalf, as `Window:present()` does.
+    /// Asks for a window to take focus on a plugin's behalf, as `Window:present()` does.
     ///
     /// The first state that stops the request is the answer: a closed window, a covered
     /// session, a window that is not on screen, or input within [`PRESENT_QUIET_MS`]. Only
@@ -3440,24 +3440,24 @@ impl State {
         PresentAnswer::Focused(self.focus_window(window))
     }
 
-    /// The shell node the pointer ray picks, with the point in its local space. Only an
-    /// unlocked session whose shell holds the tree has one: a locked session routes the ray to
+    /// The plugin node the pointer ray picks, with the point in its local space. Only an
+    /// unlocked session whose plugin holds the tree has one: a locked session routes the ray to
     /// the lock surface, and a window topmost at the point takes it.
-    fn shell_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
+    fn plugin_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
-        // A layer surface drawn above the shell's nodes covers them.
+        // A layer surface drawn above the plugin's nodes covers them.
         if self.layer_above_at(position) {
             return None;
         }
-        self.composer.shell_node_at(PointF::new(position.x, position.y))
+        self.composer.plugin_node_at(PointF::new(position.x, position.y))
     }
 
-    /// Sends the shell the pointer edges over its nodes. A ray that enters a node, moves over it
+    /// Sends the plugin the pointer edges over its nodes. A ray that enters a node, moves over it
     /// or leaves it sends the matching edge; a pick of `None` leaves the node it was over.
-    pub(crate) fn shell_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
-        let previous = self.shell_hover;
+    pub(crate) fn plugin_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
+        let previous = self.plugin_hover;
         let current = pick.map(|(node, _)| node);
         if let Some(old) = previous.filter(|old| Some(*old) != current) {
             self.tree.input(old, TreeInput::Leave);
@@ -3471,21 +3471,21 @@ impl State {
             };
             self.tree.input(node, input);
         }
-        self.shell_hover = current;
+        self.plugin_hover = current;
     }
 
-    /// The pointer's position in the local space of the shell node a press holds. `None` once the node has gone, and
-    /// whenever the session is locked or no shell holds the tree: a grab is the shell's and ends with its tree.
+    /// The pointer's position in the local space of the plugin node a press holds. `None` once the node has gone, and
+    /// whenever the session is locked or no plugin host holds the tree: a grab is the plugin's and ends with its tree.
     fn grab_local(&self, node: NodeId) -> Option<PointF> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
         let position = self.pointer_position;
         self.composer
-            .shell_node_local(node, PointF::new(position.x, position.y))
+            .plugin_node_local(node, PointF::new(position.x, position.y))
     }
 
-    /// Whether a press that picked `node` at `picked` may hold it: a node of the shell's own that the ray reached
+    /// Whether a press that picked `node` at `picked` may hold it: a node of the plugin's own that the ray reached
     /// directly. A window is the client's, and a node the ray reached through a View is in the View's picture, where the
     /// plane the pointer moves in is not the node's.
     fn is_grabbable(&self, node: NodeId, picked: PointF) -> bool {
@@ -3495,14 +3495,14 @@ impl State {
                 .is_some_and(|local| (local.x - picked.x).abs() < 0.5 && (local.y - picked.y).abs() < 0.5)
     }
 
-    /// Activates the window under the pointer, as the fallback does for a press when no shell holds the tree.
+    /// Activates the window under the pointer, as the fallback does for a press when no plugin host holds the tree.
     fn activate_under_pointer(&mut self) {
         self.activate_at(self.pointer_position);
     }
 
     /// Focuses the window under a point, and raises it when `raise_on_click` asks. A pointer press and a touch down
-    /// are the same request. While a shell holds the tree the press is an edge on the window's node instead
-    /// (a touch is a left press and release there), and the shell decides.
+    /// are the same request. While the plugin host holds the tree the press is an edge on the window's node instead
+    /// (a touch is a left press and release there), and the plugin decides.
     pub(crate) fn activate_at(&mut self, position: SmithayPoint<f64, Logical>) {
         if self.composer.holder_attached() {
             let on_window = self
@@ -3686,15 +3686,15 @@ impl State {
                 .is_some_and(|entry| entry.surface.wl_surface().is_some())
     }
 
-    /// The node the shell is told the pointer is over while it holds the tree: a node of its own that the ray
-    /// picks, otherwise the window under the ray. A window's pointer edges are the shell's to read (its focus and
+    /// The node the plugin is told the pointer is over while it holds the tree: a node of its own that the ray
+    /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
     fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
-        // A layer surface drawn above the windows takes the pointer from the shell's nodes and every window beneath it.
+        // A layer surface drawn above the windows takes the pointer from the plugin's nodes and every window beneath it.
         if self.layer_above_at(position) {
             return None;
         }
-        if let Some(pick) = self.shell_pick(position) {
+        if let Some(pick) = self.plugin_pick(position) {
             return Some(pick);
         }
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
@@ -3723,7 +3723,7 @@ impl State {
         if self.lock.state() != LockState::Unlocked {
             return self.lock_surface_under(position);
         }
-        // The popups of the layer surfaces are above everything, and the layers above the windows cover the shell's nodes
+        // The popups of the layer surfaces are above everything, and the layers above the windows cover the plugin's nodes
         // and the windows both.
         if let Some(hit) = self
             .layer_surface_under(position, LayerPick::Popups)
@@ -3731,8 +3731,8 @@ impl State {
         {
             return Some(hit);
         }
-        // A shell node the ray picks covers the windows beneath it: the pointer goes to the shell.
-        if self.shell_pick(position).is_some() {
+        // A plugin node the ray picks covers the windows beneath it: the pointer goes to the plugin.
+        if self.plugin_pick(position).is_some() {
             return None;
         }
         let picked = self.window_pick(position);
@@ -3745,9 +3745,9 @@ impl State {
         let Some((window, local)) = picked else {
             return self.layer_surface_under(position, LayerPick::Below);
         };
-        // A window with a surface the shell placed or hid is picked from the order the scene draws its surfaces in.
+        // A window with a surface the plugin placed or hid is picked from the order the scene draws its surfaces in.
         if self.owner_has_surface_overrides(TreeOwner::Window(window)) {
-            return self.shell_surface_under(TreeOwner::Window(window), position, false);
+            return self.plugin_surface_under(TreeOwner::Window(window), position, false);
         }
         let root = self.windows.get(&window)?.surface.wl_surface()?;
         // The scene picks the window by its node, which is the window geometry, so the point it reports is relative to
@@ -4006,7 +4006,7 @@ impl State {
                 continue;
             }
             let mut seat: Seat<Self> = self.seat_state.new_wl_seat(&self.display_handle, name);
-            // The seat's own pointer carries the shell's inputs to windows; the main
+            // The seat's own pointer carries the plugin's inputs to windows; the main
             // seat's pointer and its focus are never touched by them.
             seat.add_pointer();
             self.extra_seats.insert(id, seat);
@@ -4119,7 +4119,7 @@ impl Host for State {
         // The surface trees of the windows that changed reach the composer before it reports its own changes and
         // takes its damage, so a popup that committed since the last frame is drawn in this one.
         self.flush_surface_trees();
-        // A shell's pointer-chord drags are told of the pointer's latest place once per frame, ahead of the
+        // A plugin's pointer-chord drags are told of the pointer's latest place once per frame, ahead of the
         // frame's tree work so the batch that frame publishes carries it.
         self.flush_pointer_captures();
         self.refresh_seat_grab();
@@ -4137,8 +4137,8 @@ impl Host for State {
         for node in self.composer.take_lock_requested() {
             self.tree.requested(node);
         }
-        // The shell's animations that ended by the compositor's clock since the last frame lead this frame's batch.
-        for end in self.composer.take_shell_track_ends() {
+        // The plugin's animations that ended by the compositor's clock since the last frame lead this frame's batch.
+        for end in self.composer.take_plugin_track_ends() {
             self.tree.track_ended(end);
         }
         // A window's node is created on the frame after it maps, so the focus is published
@@ -4149,15 +4149,15 @@ impl Host for State {
         // damage is taken, so a transaction applied here draws in this frame.
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
-        // The shell's timed writes play as tracks, or land at once under reduced motion.
+        // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
-        self.composer.apply_shell_motion(motion);
+        self.composer.apply_plugin_motion(motion);
         // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
-        for end in self.composer.take_shell_track_ends() {
+        for end in self.composer.take_plugin_track_ends() {
             self.tree.track_ended(end);
         }
-        // A `secure` the shell wrote on a window's node marks the window for capture.
-        self.composer.follow_shell_secure();
+        // A `secure` the plugin wrote on a window's node marks the window for capture.
+        self.composer.follow_plugin_secure();
         // A capture whose target now holds secure content ends before the frame's replies go out, so a mark is
         // acknowledged only once the streams it cut have ended.
         let newly = self.composer.take_newly_secure();
@@ -4172,60 +4172,60 @@ impl Host for State {
             });
         }
         held.send();
-        // A seat focus the shell wrote in the drain moves the keyboard to that window. The
+        // A seat focus the plugin wrote in the drain moves the keyboard to that window. The
         // compositor's own focus was published above, before the drain, so it never reads back.
-        if self.composer.main_seat_focus_written_by_shell() {
+        if self.composer.main_seat_focus_written_by_plugin() {
             let written = self.composer.main_seat_focus_window();
             if self.lock.state() == LockState::Unlocked {
                 self.focus = written;
-                // A shell node holds the seat focus: the window keeps none, and the keys go to the shell.
+                // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
                 if written.is_none() {
-                    self.composer.hold_seat_focus_for_shell();
+                    self.composer.hold_seat_focus_for_plugin();
                 }
                 let target = written.and_then(|window| self.surface_of(window));
                 self.set_keyboard_focus(target);
             } else {
-                // A locked session's keyboard is the lock's (`refresh_lock_focus`): the shell's lock screen takes the
+                // A locked session's keyboard is the lock's (`refresh_lock_focus`): the plugin's lock screen takes the
                 // keys through its own node, and an external locker's surface keeps the keyboard it was given. What
-                // the shell writes is the window focus the session comes back to. A window it names (a window that
+                // the plugin writes is the window focus the session comes back to. A window it names (a window that
                 // arrived under the lock and took the focus) is the one that has the keyboard at the unlock; a node
                 // of its own (the lock screen's entry) leaves the window that had the focus before the lock where it
-                // was, so an unlock through the shell's screen gives the keyboard back as the card's does.
+                // was, so an unlock through the plugin's screen gives the keyboard back as the card's does.
                 match written {
                     Some(window) => {
                         self.focus = Some(window);
                         self.composer.set_main_seat_focus(Some(window));
                     }
-                    None => self.composer.hold_seat_focus_for_shell(),
+                    None => self.composer.hold_seat_focus_for_plugin(),
                 }
             }
         }
-        // The shell's answers to window requests: its `close` calls, then the state and size it wrote.
+        // The plugin's answers to window requests: its `close` calls, then the state and size it wrote.
         let window_calls = self.tree.take_window_calls();
         self.run_window_calls(window_calls);
-        // The shell's output configurations wait for the loop, which holds the backend they drive.
+        // The plugin's output configurations wait for the loop, which holds the backend they drive.
         let output_calls = self.tree.take_output_calls();
         self.queue_output_applies(output_calls);
         let window_writes = self.tree.take_window_writes();
         self.answer_window_writes(window_writes);
         self.follow_decorations_available();
-        // The workspace list a panel reads follows what the shell wrote to the seat and the outputs the session has.
+        // The workspace list a panel reads follows what the plugin wrote to the seat and the outputs the session has.
         gnoblin_wayland_protocols::ext_workspace_v1::follow(self);
         self.follow_frame_policies();
-        // The popups, subsurfaces and layer surfaces the shell placed, restacked or hid in those transactions.
+        // The popups, subsurfaces and layer surfaces the plugin placed, restacked or hid in those transactions.
         self.follow_surface_overrides();
-        // The X11 windows the shell restacked in those transactions, restacked in the X server.
+        // The X11 windows the plugin restacked in those transactions, restacked in the X server.
         self.follow_x11_stacking();
-        // The cursor the shell wrote in this frame's transactions is the one the frame draws.
-        self.follow_shell_cursor();
+        // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
+        self.follow_plugin_cursor();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();
         self.begin_authentications(authentications);
-        // A shell that detached took its claims with it. They go before this frame's claims apply, so the shell
+        // A plugin that detached took its claims with it. They go before this frame's claims apply, so the plugin
         // that replaced it, whose first claims may be in this same frame, keeps the ones it makes.
         if let Some(kept) = self.tree.take_reaped() {
-            self.release_shell_claims(&kept);
+            self.release_plugin_claims(&kept);
         }
         let lock_calls = self.tree.take_lock_calls();
         self.run_lock_calls(&lock_calls);
@@ -4235,7 +4235,7 @@ impl Host for State {
         let destroyed = self.tree.take_destroyed();
         self.release_seat_nodes(&destroyed);
         self.deliver_seat_inputs();
-        // Placement follows the shell's hold as the drain left it. A hand-over moves windows, and the places the
+        // Placement follows the plugin's hold as the drain left it. A hand-over moves windows, and the places the
         // observation and the lists publish are read after this frame, so they are published now and not as a side
         // effect of whichever frame is presented next.
         if self.composer.follow_placement() {
@@ -4246,7 +4246,7 @@ impl Host for State {
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
-        // The shell's lock screen is drawn over the cover, so a change to it describes the cover again.
+        // The plugin's lock screen is drawn over the cover, so a change to it describes the cover again.
         if self.composer.take_lock_ui_changed() && self.lock.state() != LockState::Unlocked {
             self.lock_tables.forget_painted();
         }
@@ -4256,7 +4256,7 @@ impl Host for State {
         // `secure` mark must never read the picture drawn before it. The loop's own publish (`poll_capture`) runs
         // before the frame draws, so it alone would serve the old picture for one more turn.
         self.publish_view_pictures();
-        // A View's picture is final for this frame, so a shell's `capture` writes what the View shows now.
+        // A View's picture is final for this frame, so a plugin's `capture` writes what the View shows now.
         let view_captures = self.tree.take_view_captures();
         self.run_view_captures(view_captures);
         self.last_frame = None;
@@ -4304,7 +4304,7 @@ impl Host for State {
         if let Some(modal) = self.active_modal().filter(|modal| modal.output() == output) {
             frame.push_layer(Layer::Overlay(modal.overlay().clone()));
         }
-        // The lock card is above the modal and above the shell's lock screen: nothing a script draws covers it.
+        // The lock card is above the modal and above the plugin's lock screen: nothing a script draws covers it.
         if let Some(card) = self.lock_card_active().filter(|card| card.output() == output) {
             frame.push_layer(Layer::Overlay(card.overlay().clone()));
         }
@@ -4382,7 +4382,7 @@ impl Host for State {
                 self.move_pointer_by(position, Some(delta), time);
             }
             InputEvent::PointerLeave => {
-                self.shell_pointer(None);
+                self.plugin_pointer(None);
                 let pointer = self.pointer.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 pointer.motion(
@@ -4402,26 +4402,26 @@ impl Host for State {
                 button,
                 pressed,
             } => {
-                // A button a claimed pointer chord matches is the shell's: neither a client nor a shell node
-                // hears it, and the shell hears the drag it starts instead.
+                // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
+                // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {
                     return;
                 }
-                // A press or release over a shell node, or over a window while a shell holds the tree, is an
-                // edge the shell reads: its focus and raise policy follows the window's. Without a shell the
+                // A press or release over a plugin node, or over a window while the plugin host holds the tree, is an
+                // edge the plugin reads: its focus and raise policy follows the window's. Without a plugin the
                 // fallback focuses the window a press lands on.
                 //
-                // A press that lands on a node of the shell's own holds it, as an implicit grab does, until that button
+                // A press that lands on a node of the plugin's own holds it, as an implicit grab does, until that button
                 // is released: the node hears the motion and the release wherever the pointer has gone, so a drag that
                 // starts on a thin resize handle or on a titlebar is not lost when the pointer leaves it.
-                let held = self.shell_grab.map(|(node, _)| node);
+                let held = self.plugin_grab.map(|(node, _)| node);
                 let target = match held {
                     Some(node) => self.grab_local(node).map(|local| (node, local)),
                     None => self.pointer_target(self.pointer_position),
                 };
                 if pressed && held.is_none() {
                     self.layer_press(self.pointer_position);
-                    self.shell_grab = target
+                    self.plugin_grab = target
                         .filter(|(node, local)| self.is_grabbable(*node, *local))
                         .map(|(node, _)| (node, button));
                 }
@@ -4436,9 +4436,9 @@ impl Host for State {
                 } else if pressed {
                     self.activate_under_pointer();
                 }
-                let released_grab = !pressed && self.shell_grab.is_some_and(|(_, started)| started == button);
+                let released_grab = !pressed && self.plugin_grab.is_some_and(|(_, started)| started == button);
                 if released_grab {
-                    self.shell_grab = None;
+                    self.plugin_grab = None;
                 }
                 let pointer = self.pointer.clone();
                 let serial = SERIAL_COUNTER.next_serial();
@@ -4497,7 +4497,7 @@ impl Host for State {
                 gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
                 time,
             ),
-            // A gesture a shell claimed goes to that shell and to no client or binding; any other is
+            // A gesture a plugin claimed goes to that plugin and to no client or binding; any other is
             // routed to a configured binding and never to a client. While the session is locked it
             // fires nothing: bindings do not run on the lock screen.
             InputEvent::Touchpad(sample) => {

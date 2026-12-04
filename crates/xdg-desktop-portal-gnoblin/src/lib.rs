@@ -12,14 +12,14 @@
 //! # The one rule this crate is built around
 //!
 //! No app gets a capture or an injection without a user's answer, and the answer comes from
-//! the shell:
+//! the plugin:
 //!
 //! - **The portal owns the request.** The session table, the request handle, the response
 //!   code, the cancellation and the lifetime are this crate's ([`consent`]).
-//! - **The shell owns the dialogue.** Every choice is a `Request` offered to the
-//!   `portal.ui` slot over the privileged IPC connection ([`host`]). A shell that claims
+//! - **The plugin owns the dialogue.** Every choice is a `Request` offered to the
+//!   `portal.ui` slot over the privileged IPC connection ([`host`]). A plugin that claims
 //!   the slot draws the prompt; this crate never does.
-//! - **No shell, no capture.** Without a provider the offer is refused before it is made,
+//! - **No plugin, no capture.** Without a provider the offer is refused before it is made,
 //!   and the caller learns that `portal.ui` has no provider. That is the fail-closed
 //!   answer, and it is why the refusal names the slot.
 //! - **The compositor owns the pixels.** A granted request ends in one call the compositor
@@ -61,10 +61,10 @@
 //!   binary, so the first call to the bus name starts it. `data/gnoblin.portal` lists the
 //!   interfaces it serves and `data/portals.conf` routes to it. Installed under
 //!   `/usr/share/dbus-1/services` and `/usr/share/xdg-desktop-portal/portals`. An activated
-//!   process has no privileged IPC connection, so it runs with [`host::NoShell`]: consent is
+//!   process has no privileged IPC connection, so it runs with [`host::NoPlugin`]: consent is
 //!   refused, and `Settings` still answers.
 //! - **The services role.** Starts the same binary with the IPC connection as an inherited
-//!   descriptor, which is what lets a capture be offered to the shell at all.
+//!   descriptor, which is what lets a capture be offered to the plugin at all.
 //!
 //! `tests/activation.rs` starts the built binary on a private bus, with no IPC, and checks
 //! the name, `Settings`, the refusals and the exit on bus loss.

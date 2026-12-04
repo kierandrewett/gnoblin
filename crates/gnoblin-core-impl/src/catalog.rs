@@ -5,7 +5,7 @@
 //! list of that kind plus one. Ids are stable for the life of the process and only meaningful against the core that
 //! issued them, which is why the SDK looks names up once.
 //!
-//! A bare class name (`window`) is a class of the `tree` namespace, the one a shell edits; any other namespace is written
+//! A bare class name (`window`) is a class of the `tree` namespace, the one a plugin edits; any other namespace is written
 //! `namespace.object` (`gnoblin.session`).
 
 use gnoblin_core_abi::{self as abi, GnoblinMember, GnoblinStr};

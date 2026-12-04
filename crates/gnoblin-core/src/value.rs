@@ -1,7 +1,7 @@
-//! Values, events and catalog members: the safe view of what the core passes to a shell.
+//! Values, events and catalog members: the safe view of what the core passes to a plugin.
 //!
 //! Everything the core hands a callback is borrowed for the duration of that callback, so the types here carry a
-//! lifetime and cannot be kept. A shell that wants to keep a value copies it out.
+//! lifetime and cannot be kept. A plugin that wants to keep a value copies it out.
 #![allow(unsafe_code)]
 
 use gnoblin_core_abi::{self as abi, GnoblinEvent, GnoblinMember, GnoblinNode, GnoblinStr, GnoblinValue};
@@ -31,7 +31,7 @@ pub struct Class(pub u32);
 pub enum MemberKind {
     /// A typed value the compositor keeps and publishes changes of.
     Property,
-    /// A call the shell can make.
+    /// A call the plugin can make.
     Method,
     /// A notification the compositor sends.
     Signal,
@@ -99,7 +99,7 @@ impl CatalogMember {
 /// A value the core passed in a callback. It borrows from the callback's arguments.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum ShellValue<'a> {
+pub enum PluginValue<'a> {
     /// A boolean.
     Bool(bool),
     /// A signed integer.
@@ -113,7 +113,7 @@ pub enum ShellValue<'a> {
     /// A node id.
     Node(NodeId),
     /// A list of values.
-    List(Vec<ShellValue<'a>>),
+    List(Vec<PluginValue<'a>>),
     /// A list of strings.
     Texts(Vec<&'a str>),
     /// Opaque bytes, and text that was not valid UTF-8.
@@ -121,47 +121,50 @@ pub enum ShellValue<'a> {
     /// Secret text. Copy it out before the callback returns; never log it.
     Secret(&'a [u8]),
     /// A record: its properties in schema order.
-    Record(Vec<ShellValue<'a>>),
+    Record(Vec<PluginValue<'a>>),
     /// A kind a newer core sends that this SDK does not know.
     Unsupported(u32),
 }
 
-impl<'a> ShellValue<'a> {
+impl<'a> PluginValue<'a> {
     /// Decodes a raw value.
     ///
     /// # Safety
     ///
     /// `raw.ptr` and `raw.len` must describe what `raw.kind` says they do, for the lifetime `'a`. A value the core passes
     /// in a callback satisfies this until the callback returns.
-    pub(crate) unsafe fn from_raw(raw: &GnoblinValue) -> ShellValue<'a> {
+    pub(crate) unsafe fn from_raw(raw: &GnoblinValue) -> PluginValue<'a> {
         // SAFETY (all arms): the caller guarantees the pointer and length match the kind, as documented on the function.
         match raw.kind {
-            abi::VALUE_BOOL => ShellValue::Bool(raw.bits != 0),
+            abi::VALUE_BOOL => PluginValue::Bool(raw.bits != 0),
             // The bit pattern is two's complement by the ABI's definition.
-            abi::VALUE_INT => ShellValue::Int(raw.bits as i64),
-            abi::VALUE_UINT => ShellValue::Uint(raw.bits),
-            abi::VALUE_DOUBLE => ShellValue::Double(f64::from_bits(raw.bits)),
-            abi::VALUE_NODE => ShellValue::Node(NodeId(raw.bits)),
+            abi::VALUE_INT => PluginValue::Int(raw.bits as i64),
+            abi::VALUE_UINT => PluginValue::Uint(raw.bits),
+            abi::VALUE_DOUBLE => PluginValue::Double(f64::from_bits(raw.bits)),
+            abi::VALUE_NODE => PluginValue::Node(NodeId(raw.bits)),
             abi::VALUE_TEXT => {
                 let bytes = unsafe { bytes_of(raw) };
                 match std::str::from_utf8(bytes) {
-                    Ok(text) => ShellValue::Text(text),
-                    Err(_) => ShellValue::Bytes(bytes),
+                    Ok(text) => PluginValue::Text(text),
+                    Err(_) => PluginValue::Bytes(bytes),
                 }
             }
-            abi::VALUE_BYTES => ShellValue::Bytes(unsafe { bytes_of(raw) }),
-            abi::VALUE_SECRET => ShellValue::Secret(unsafe { bytes_of(raw) }),
+            abi::VALUE_BYTES => PluginValue::Bytes(unsafe { bytes_of(raw) }),
+            abi::VALUE_SECRET => PluginValue::Secret(unsafe { bytes_of(raw) }),
             abi::VALUE_LIST | abi::VALUE_RECORD => {
                 let items = if raw.ptr.is_null() || raw.len == 0 {
                     &[][..]
                 } else {
                     unsafe { std::slice::from_raw_parts(raw.ptr.cast::<GnoblinValue>(), raw.len) }
                 };
-                let values = items.iter().map(|item| unsafe { ShellValue::from_raw(item) }).collect();
+                let values = items
+                    .iter()
+                    .map(|item| unsafe { PluginValue::from_raw(item) })
+                    .collect();
                 if raw.kind == abi::VALUE_LIST {
-                    ShellValue::List(values)
+                    PluginValue::List(values)
                 } else {
-                    ShellValue::Record(values)
+                    PluginValue::Record(values)
                 }
             }
             abi::VALUE_TEXTS => {
@@ -170,7 +173,7 @@ impl<'a> ShellValue<'a> {
                 } else {
                     unsafe { std::slice::from_raw_parts(raw.ptr.cast::<GnoblinStr>(), raw.len) }
                 };
-                ShellValue::Texts(
+                PluginValue::Texts(
                     items
                         .iter()
                         .map(|item| {
@@ -184,7 +187,7 @@ impl<'a> ShellValue<'a> {
                         .collect(),
                 )
             }
-            other => ShellValue::Unsupported(other),
+            other => PluginValue::Unsupported(other),
         }
     }
 }
@@ -240,17 +243,17 @@ impl<'a> SignalEvent<'a> {
     }
 
     /// The payload field at `index`, in schema order.
-    pub fn value(&self, index: usize) -> Option<ShellValue<'a>> {
+    pub fn value(&self, index: usize) -> Option<PluginValue<'a>> {
         if index >= self.raw.n_values || self.raw.values.is_null() {
             return None;
         }
         // SAFETY: the core passes `n_values` values at `values` that stay valid until the callback returns, and
         // `index` is below `n_values`. The event borrows from the callback's arguments, which is what `'a` is.
-        Some(unsafe { ShellValue::from_raw(&*self.raw.values.add(index)) })
+        Some(unsafe { PluginValue::from_raw(&*self.raw.values.add(index)) })
     }
 
     /// Every payload field, in schema order.
-    pub fn values(&self) -> Vec<ShellValue<'a>> {
+    pub fn values(&self) -> Vec<PluginValue<'a>> {
         (0..self.len()).filter_map(|index| self.value(index)).collect()
     }
 }
@@ -277,23 +280,23 @@ mod tests {
         // SAFETY: scalar kinds read only `bits`.
         unsafe {
             assert_eq!(
-                ShellValue::from_raw(&scalar(abi::VALUE_BOOL, 1)),
-                ShellValue::Bool(true)
+                PluginValue::from_raw(&scalar(abi::VALUE_BOOL, 1)),
+                PluginValue::Bool(true)
             );
             assert_eq!(
-                ShellValue::from_raw(&scalar(abi::VALUE_INT, (-5i64) as u64)),
-                ShellValue::Int(-5)
+                PluginValue::from_raw(&scalar(abi::VALUE_INT, (-5i64) as u64)),
+                PluginValue::Int(-5)
             );
-            assert_eq!(ShellValue::from_raw(&scalar(abi::VALUE_UINT, 7)), ShellValue::Uint(7));
+            assert_eq!(PluginValue::from_raw(&scalar(abi::VALUE_UINT, 7)), PluginValue::Uint(7));
             assert_eq!(
-                ShellValue::from_raw(&scalar(abi::VALUE_DOUBLE, 1.5f64.to_bits())),
-                ShellValue::Double(1.5)
+                PluginValue::from_raw(&scalar(abi::VALUE_DOUBLE, 1.5f64.to_bits())),
+                PluginValue::Double(1.5)
             );
             assert_eq!(
-                ShellValue::from_raw(&scalar(abi::VALUE_NODE, 9)),
-                ShellValue::Node(NodeId(9))
+                PluginValue::from_raw(&scalar(abi::VALUE_NODE, 9)),
+                PluginValue::Node(NodeId(9))
             );
-            assert_eq!(ShellValue::from_raw(&scalar(999, 0)), ShellValue::Unsupported(999));
+            assert_eq!(PluginValue::from_raw(&scalar(999, 0)), PluginValue::Unsupported(999));
         }
     }
 
@@ -305,11 +308,11 @@ mod tests {
         value.ptr = good.as_ptr().cast();
         value.len = good.len();
         // SAFETY: `ptr` and `len` describe the live array `good`.
-        assert_eq!(unsafe { ShellValue::from_raw(&value) }, ShellValue::Text("hello"));
+        assert_eq!(unsafe { PluginValue::from_raw(&value) }, PluginValue::Text("hello"));
         value.ptr = bad.as_ptr().cast();
         value.len = bad.len();
         // SAFETY: `ptr` and `len` describe the live array `bad`.
-        assert_eq!(unsafe { ShellValue::from_raw(&value) }, ShellValue::Bytes(&bad));
+        assert_eq!(unsafe { PluginValue::from_raw(&value) }, PluginValue::Bytes(&bad));
     }
 
     #[test]
@@ -320,8 +323,8 @@ mod tests {
         list.len = items.len();
         // SAFETY: `ptr` and `len` describe the live array `items` of `GnoblinValue`.
         assert_eq!(
-            unsafe { ShellValue::from_raw(&list) },
-            ShellValue::List(vec![ShellValue::Uint(1), ShellValue::Bool(false)])
+            unsafe { PluginValue::from_raw(&list) },
+            PluginValue::List(vec![PluginValue::Uint(1), PluginValue::Bool(false)])
         );
     }
 }

@@ -25,7 +25,7 @@ mod protocol_crates;
 mod stage;
 #[cfg(test)]
 mod test_fixtures;
-mod watch_shell;
+mod watch_plugin;
 
 // The C-type grammar and the header renderer live in the generator library, which needs them to read the ABIs; the commands here
 // keep their `crate::abi_c` spelling.
@@ -60,9 +60,9 @@ subcommands:
                      install or remove the session tree; see xtask/src/dist.rs
   dist-check ...     check an installed or staged tree: core SONAME and exports, NEEDED entries and how they resolve,
                      links, header, pkg-config, manifest and layout, glibc floor; see xtask/src/dist_check.rs
-  watch-shell PROJECT [--once] [--release] [--debounce MS] [-- CARGO_ARGS...]
-                     rebuild a native shell project when its source changes, so a compositor watching the library reloads it;
-                     a failed build leaves the library and prints the compiler's output; see xtask/src/watch_shell.rs
+  watch-plugin PROJECT [--once] [--release] [--debounce MS] [-- CARGO_ARGS...]
+                     rebuild a native plugin project when its source changes, so a compositor watching the library reloads it;
+                     a failed build leaves the library and prints the compiler's output; see xtask/src/watch_plugin.rs
   stage [--release | --profile NAME] [--no-build]
                      build gnoblin-core-impl and name it libgnoblin-core.so.1 beside the binary, so `cargo build -p gnoblin-bin`
                      output runs; see xtask/src/stage.rs
@@ -92,7 +92,7 @@ fn main() -> ExitCode {
         ("logging", []) => logging::run(),
         ("native-libs", []) => native_libs::run(),
         ("stage", _) => stage::run(&rest),
-        ("watch-shell", _) => watch_shell::run(&rest),
+        ("watch-plugin", _) => watch_plugin::run(&rest),
         ("docs-coverage", _) => docs_coverage::run(&rest),
         ("docs-examples", _) => docs_examples::run_examples(&rest),
         ("compat-report", []) => compat_report::run(false),

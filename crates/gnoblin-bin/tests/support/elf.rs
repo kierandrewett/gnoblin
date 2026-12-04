@@ -1,5 +1,5 @@
 //! Reading a shared object to validate it: `readelf -d` for what it needs,
-//! `nm -D` for what it defines and wants, `ldd` for where the loader finds it. The sessions that run a native shell and the
+//! `nm -D` for what it defines and wants, `ldd` for where the loader finds it. The sessions that run a native plugin and the
 //! upgrade suite share these, so the same facts are asserted of a golden binary, of an example and of a library in a prefix.
 //!
 //! The tools are binutils and glibc's `ldd`; a test that needs one fails, never skips, when it is missing.
@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::native_shell::repo_root;
+use super::native_plugin::repo_root;
 
 /// Runs a binutils (or coreutils) tool on `path` and returns its standard output. `LD_LIBRARY_PATH` is cleared so `ldd` shows what
 /// the run path alone resolves.
@@ -72,33 +72,33 @@ pub fn symbols(path: &Path, which: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The SONAME of the core library, as a shell records it.
+/// The SONAME of the core library, as a plugin records it.
 pub fn is_core(name: &str) -> bool {
     name == "libgnoblin-core.so.1"
 }
 
-/// The SONAME of the std library, as a std shell records it.
+/// The SONAME of the std library, as a std plugin records it.
 pub fn is_std(name: &str) -> bool {
     name == "libgnoblin-std.so.1"
 }
 
-/// The dependency facts of a shell, core-only or std: it links the installed core, and std when it
-/// uses std, and no other library of ours; it defines nothing but `gnoshell_entry_v1` (no copy of the compositor, the core or std);
+/// The dependency facts of a plugin, core-only or std: it links the installed core, and std when it
+/// uses std, and no other library of ours; it defines nothing but `gnoplugin_entry_v1` (no copy of the compositor, the core or std);
 /// every `gnoblin_` symbol it needs is one the core (or std) exports.
 #[track_caller]
-pub fn assert_shell_dependencies(shell: &Path, uses_std: bool) {
-    let facts = dynamic(shell);
+pub fn assert_plugin_dependencies(plugin: &Path, uses_std: bool) {
+    let facts = dynamic(plugin);
     assert_eq!(
         facts.needed.iter().filter(|name| is_core(name)).count(),
         1,
         "{} names the core exactly once: {facts:?}",
-        shell.display()
+        plugin.display()
     );
     assert_eq!(
         facts.needed.iter().filter(|name| is_std(name)).count(),
         usize::from(uses_std),
         "{} names std exactly when it uses std: {facts:?}",
-        shell.display()
+        plugin.display()
     );
     let ours: Vec<&String> = facts.needed.iter().filter(|name| name.contains("gnoblin")).collect();
     assert_eq!(
@@ -108,13 +108,13 @@ pub fn assert_shell_dependencies(shell: &Path, uses_std: bool) {
     );
     assert_eq!(
         facts.runpath, None,
-        "a shell carries no run path: the prefix finds its libraries"
+        "a plugin carries no run path: the prefix finds its libraries"
     );
     assert_eq!(
-        symbols(shell, "--defined-only"),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
-        "{} defines only the shell entry",
-        shell.display()
+        symbols(plugin, "--defined-only"),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
+        "{} defines only the plugin entry",
+        plugin.display()
     );
     let core_exports: BTreeSet<String> = fs::read_to_string(repo_root().join("crates/gnoblin-core-abi/exports.txt"))
         .expect("the core's export list")
@@ -123,14 +123,14 @@ pub fn assert_shell_dependencies(shell: &Path, uses_std: bool) {
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect();
-    for name in symbols(shell, "--undefined-only")
+    for name in symbols(plugin, "--undefined-only")
         .into_iter()
         .filter(|name| name.starts_with("gnoblin_"))
     {
         assert!(
             core_exports.contains(&name) || (uses_std && name.starts_with("gnoblin_std_")),
             "{} needs `{name}`, which neither the core nor std exports",
-            shell.display()
+            plugin.display()
         );
     }
 }

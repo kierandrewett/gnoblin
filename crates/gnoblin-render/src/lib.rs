@@ -38,7 +38,7 @@
 //!   point through the inverse of the same matrix chain, so a hit cannot
 //!   disagree with the drawn position.
 //! - **A window is a window node's subtree.** The scene never holds a `window` node with another `window` node above it
-//!   ([`SceneError::WindowNested`]), whoever moves it, and the shell's transactions cannot make a `window` or a `surface`
+//!   ([`SceneError::WindowNested`]), whoever moves it, and the plugin's transactions cannot make a `window` or a `surface`
 //!   node (`not-owner`), so the compositor's window nodes are the only ones. [`Scene::subtree_extent`] is the rectangle a
 //!   window's subtree draws into. See `DESIGN.md`.
 //!
@@ -176,7 +176,7 @@ pub use gnoblin_types::{OutputId, PointF, Rect, RectF, Scale, Transform, Unsuppo
 pub use matrix::Mat4;
 /// The node tree, its node kinds, hit results and the scene error type.
 pub use scene::{DEFAULT_DAMAGE_RECT_LIMIT, Hit, Node, NodeKind, NodeSpec, Scene, SceneError};
-/// Who may create, move and destroy a node: the compositor or the shell.
+/// Who may create, move and destroy a node: the compositor or the plugin.
 pub use scene_ids::Actor;
 /// Animation tracks: the player, its specs and its terminal reports.
 pub use tween::{TrackEnd, TrackEndReason, TrackError, TrackSettle, TrackSpec, TrackStart, TweenPlayer};

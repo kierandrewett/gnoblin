@@ -27,7 +27,7 @@ use crate::workspace::{Gaps, Spec};
 pub(super) struct WorkspaceRef {
     ctx: GnoblinCtx,
     handle: Id,
-    /// The object of the layout the shell gave, held for as long as the workspace has it.
+    /// The object of the layout the plugin gave, held for as long as the workspace has it.
     layout: Option<Obj>,
 }
 
@@ -38,7 +38,7 @@ impl WorkspaceRef {
     }
 }
 
-/// The object of the workspace `handle`: the one a shell has, or a new one. Hands it out.
+/// The object of the workspace `handle`: the one a plugin has, or a new one. Hands it out.
 pub(super) fn workspace_val(cx: &mut Cx<'_>, handle: Id) -> Res<Val> {
     let obj = workspace_obj(cx, handle)?;
     cx.handout(obj)
@@ -81,7 +81,7 @@ fn id_of(st: &State, handle: Id) -> crate::error::Res<String> {
 
 // ---- the workspace --------------------------------------------------------------------------------------------------------------
 
-/// Gives the workspace the layout `value` names: the library's layout object, or one the shell implements. The workspace holds the object
+/// Gives the workspace the layout `value` names: the library's layout object, or one the plugin implements. The workspace holds the object
 /// for as long as it has the layout, and lets the object of the layout it had go.
 fn assign_layout(cx: &mut Cx<'_>, held: &mut WorkspaceRef, value: &Val) -> Res<()> {
     let obj = value.object()?;
@@ -253,7 +253,7 @@ fn register_workspace(builder: &mut Builder) {
             let layout = look(held.ctx, |st| st.workspace_layout(held.handle))?;
             Ok(layout
                 .find_split(client, x, y)
-                .map_or(Val::None, |split| super::shell_layout::split_val(&split)))
+                .map_or(Val::None, |split| super::plugin_layout::split_val(&split)))
         })
         .method_ref("set_split", |held, _, args| {
             let ratio = args[1].double()?;
@@ -307,8 +307,8 @@ fn register_list(builder: &mut Builder) {
         .ctor(|cx, _| {
             let ctx = cx.ctx();
             hold(ctx, Kind::WorkspaceList, 0, cx.me());
-            // The desktop starts with the list: its default workspace, and the adoption of the windows that wait. A shell that has the
-            // list is a shell of the classes, whose workspaces the compositor is told of (`State::publish_active_workspace`).
+            // The desktop starts with the list: its default workspace, and the adoption of the windows that wait. A plugin that has the
+            // list is a plugin of the classes, whose workspaces the compositor is told of (`State::publish_active_workspace`).
             crate::events::open(ctx).map_err(Fail::from)?;
             edit(ctx, |st| {
                 st.publish_active = true;
@@ -471,7 +471,7 @@ pub(crate) fn client_frame_inset(cx: &mut Cx<'_>, client: &Val) -> Res<Val> {
     ]))
 }
 
-/// `output.area`: what a layout tiles in on the core's `Output` `output`, the output less the room the shell's bars take; none for an
+/// `output.area`: what a layout tiles in on the core's `Output` `output`, the output less the room the plugin's bars take; none for an
 /// output the library has no rectangle of, or one that is gone.
 pub(crate) fn output_area(cx: &mut Cx<'_>, output: &Val) -> Res<Val> {
     let Some(output) = live_output(cx.ctx(), "area", output)? else {

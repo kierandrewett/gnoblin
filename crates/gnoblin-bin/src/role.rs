@@ -3,13 +3,13 @@
 //! The executable has all its roles in one binary. The command line:
 //!
 //! ```text
-//! gnoblin [--shell NAME] [--watch] [--isolate] [--list-shells] [PATH]
+//! gnoblin [--plugin PATH]... [--watch]
 //! ```
 //!
-//! `PATH` is always a path (so `./myshell.so` works); `--shell` is always a name; the two together are a usage error. Everything
-//! else is the guardian's own business: `--role` is what the guardian starts its children with, and it is the only flag that is
-//! not about choosing and running a shell. A role is a word a supervisor passes, not a configuration surface, and every other
-//! knob belongs to the configuration a role reads.
+//! The plugins a session runs are the ones `config.kdl` enables (every bundled plugin unless its block says `false`, and every
+//! plugin with a block of its own); `--plugin PATH` adds a plugin file after them, for a developer who runs a build without writing
+//! a block, and `--watch` reloads those when they are rebuilt. `--role` is what the guardian starts its children with. A role is a
+//! word a supervisor passes, not a configuration surface, and every other knob belongs to the configuration a role reads.
 //!
 //! A role name this build does not have is a command line error, the same as any other unknown word: the supervisor's exit 2
 //! names the roles that exist.
@@ -21,36 +21,26 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 /// One role of the process model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// The default: session start and end, supervision, environment and recovery. It resolves the shell.
+    /// The default: session start and end, supervision, environment and recovery.
     Guardian,
-    /// Wayland, rendering, input, outputs, the policy core, the object store and the IPC socket. It runs the shell in its
-    /// own process unless the shell is isolated.
+    /// Wayland, rendering, input, outputs, the policy core, the object store, the IPC socket and the plugin host thread.
     Compositor,
-    /// The shell host in a process of its own: what `--isolate` starts, connected to the compositor over its socket.
-    Shell,
     /// The D-Bus agents: polkit, GeoClue, prompts, privacy, screen saver, idle.
     Services,
-    /// The dry run of a shell module over a tree with nothing in it, which is what `cargo xtask dist-check` asks for. It
-    /// prints its verdict and exits; it starts no session.
+    /// The dry run of one plugin module over a tree with nothing in it, which is what `cargo xtask dist-check` asks for. It prints its
+    /// verdict and exits; it starts no session.
     Check,
 }
 
 impl Role {
     /// Every role, in the order the plan lists them.
-    pub const ALL: [Role; 5] = [
-        Role::Guardian,
-        Role::Compositor,
-        Role::Shell,
-        Role::Services,
-        Role::Check,
-    ];
+    pub const ALL: [Role; 4] = [Role::Guardian, Role::Compositor, Role::Services, Role::Check];
 
     /// The word the command line uses.
     pub fn name(self) -> &'static str {
         match self {
             Role::Guardian => "guardian",
             Role::Compositor => "compositor",
-            Role::Shell => "shell",
             Role::Services => "services",
             Role::Check => "check",
         }
@@ -61,76 +51,45 @@ impl Role {
         Role::ALL.into_iter().find(|role| role.name() == name)
     }
 
-    /// Whether this role loads a shell module, and so takes `--watch` and a `PATH`.
-    pub fn loads_shell(self) -> bool {
-        matches!(self, Role::Guardian | Role::Compositor | Role::Shell | Role::Check)
+    /// Whether this role takes plugin files (`--plugin PATH`, `--watch`).
+    pub fn loads_plugins(self) -> bool {
+        matches!(self, Role::Guardian | Role::Compositor | Role::Check)
     }
 }
 
-/// The text `--help` ends with: where the shell comes from and how to say which.
+/// The text `--help` ends with: where the plugins come from.
 const AFTER_HELP: &str = "\
-Which shell runs, first match wins (a tier that names a shell that is not there is an error, never a fall-through):
-  1. the command line: PATH, or --shell NAME
-  2. GNOBLIN_SHELL: a path when it contains '/', else a name
-  3. $XDG_CONFIG_HOME/gnoblin/shell.so
-  4. $XDG_DATA_HOME/gnoblin/shells/
-  5. each $XDG_DATA_DIRS entry's gnoblin/shells/, in order
-
-With no shell in any tier, gnoblin runs its built-in desktop: four workspaces, titlebars, the window menu and the launcher \
-on Super+space.
-Several equally preferred shells in one tier are an error that lists them (a shell named `default` wins inside a shells/ \
-directory), and exits 1 before any compositor starts. `gnoblin --list-shells` prints every shell in every tier and marks the \
-one that would run.";
+Which plugins run: every bundled plugin unless config.kdl switches it off (`window-menu false`), then every plugin with a block \
+in config.kdl, in the order the blocks are written, then each --plugin PATH. A plugin is found by its block's `path`, else in \
+$XDG_CONFIG_HOME/gnoblin/plugins/, the XDG data directories' gnoblin/plugins/, and the bundled plugins beside the core. \
+Edits to config.kdl apply live; `gnoblinctl plugin list` shows what runs.";
 
 /// The command line.
 ///
 /// `--version` prints the version the IPC serves. `--role` is the guardian's children's flag and is shown under its own
-/// heading, not among the shell options.
+/// heading, not among the plugin options.
 pub fn command() -> Command {
     Command::new("gnoblin")
-        .about("Gnoblin session entry point: starts the compositor and the shell you choose.")
+        .about("Gnoblin session entry point: starts the compositor and its plugins.")
         .version(version_line())
         .after_help(AFTER_HELP)
         .arg(
-            Arg::new("shell")
+            Arg::new("plugin")
+                .long("plugin")
                 .value_name("PATH")
+                .action(ArgAction::Append)
                 .value_parser(value_parser!(PathBuf))
                 .help(
-                    "Run this shell: a module (`./libmyshell.so`), a directory holding `shell.so`, or a `name.toml` \
-                     launcher. Relative to the working directory.",
+                    "Also run this plugin module (`./target/debug/libmyplugin.so`), after the ones config.kdl enables. \
+                     Relative to the working directory; may be given more than once.",
                 ),
-        )
-        .arg(
-            Arg::new("named")
-                .long("shell")
-                .value_name("NAME")
-                .conflicts_with("shell")
-                .help("Run the installed shell called NAME (see --list-shells). Not a path: use PATH for that."),
         )
         .arg(
             Arg::new("watch")
                 .long("watch")
                 .action(ArgAction::SetTrue)
-                .help(
-                    "Reload the shell when its module (and a launcher's target) changes. Watches the shell discovery \
-                     selects when no PATH is given.",
-                ),
-        )
-        .arg(
-            Arg::new("isolate")
-                .long("isolate")
-                .action(ArgAction::SetTrue)
-                .help(
-                    "Run the shell in a process of its own, connected to the compositor over its socket, so a crash in \
-                     shell code cannot take the compositor with it.",
-                ),
-        )
-        .arg(
-            Arg::new("list")
-                .long("list-shells")
-                .action(ArgAction::SetTrue)
-                .conflicts_with_all(["watch", "isolate"])
-                .help("Print every shell discovery can see, in precedence order, and mark the one that would run."),
+                .requires("plugin")
+                .help("Reload each --plugin module when it is rebuilt. A block in config.kdl says `watch true` instead."),
         )
         .next_help_heading("Roles (what the session starts its children as)")
         .arg(
@@ -141,20 +100,18 @@ pub fn command() -> Command {
                 .value_parser(Role::ALL.map(Role::name))
                 .help(
                     "The role this process plays. The default, `guardian`, supervises the session; `compositor` runs it \
-                     in the foreground (with PATH, running that shell in its process; with none, alone); `shell` is the \
-                     isolated shell host, `services` the D-Bus agents and `check` the dry run of a shell module.",
+                     in the foreground with its plugin host; `services` runs the D-Bus agents and `check` the dry run of one \
+                     plugin module (--plugin PATH).",
                 ),
         )
 }
 
-/// The shell module the command line names by path, if it names one.
-pub fn path_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
-    matches.get_one::<PathBuf>("shell").cloned()
-}
-
-/// The installed shell the command line names with `--shell`, if it does.
-pub fn name_from_matches(matches: &ArgMatches) -> Option<String> {
-    matches.get_one::<String>("named").cloned()
+/// The plugin modules the command line adds, in order.
+pub fn plugins_from_matches(matches: &ArgMatches) -> Vec<PathBuf> {
+    matches
+        .get_many::<PathBuf>("plugin")
+        .map(|paths| paths.cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Whether a boolean flag was given.
@@ -198,7 +155,7 @@ pub fn from_matches(matches: &ArgMatches) -> Result<Role, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, command, flag, from_matches, name_from_matches, path_from_matches, version_line};
+    use super::{Role, command, flag, from_matches, plugins_from_matches, version_line};
 
     #[test]
     fn every_role_round_trips_through_its_name() {
@@ -207,9 +164,9 @@ mod tests {
         }
         assert_eq!(Role::from_name("compositorr"), None);
         assert_eq!(
-            Role::from_name("runtime"),
+            Role::from_name("plugin"),
             None,
-            "the script runtime role is the shell role now"
+            "no plugin runs in a process of its own"
         );
     }
 
@@ -217,6 +174,7 @@ mod tests {
     fn the_command_line_defaults_to_the_guardian() {
         let matches = command().try_get_matches_from(["gnoblin"]).expect("no flag is fine");
         assert_eq!(from_matches(&matches), Ok(Role::Guardian));
+        assert!(plugins_from_matches(&matches).is_empty());
     }
 
     #[test]
@@ -230,56 +188,31 @@ mod tests {
     }
 
     #[test]
-    fn a_positional_argument_is_the_shell_path() {
+    fn each_plugin_flag_adds_a_plugin_in_order() {
         let matches = command()
-            .try_get_matches_from(["gnoblin", "./libshell.so"])
-            .expect("a path is accepted");
-        assert_eq!(from_matches(&matches), Ok(Role::Guardian));
-        assert_eq!(
-            path_from_matches(&matches),
-            Some(std::path::PathBuf::from("./libshell.so"))
-        );
-        assert_eq!(name_from_matches(&matches), None);
-        let none = command().try_get_matches_from(["gnoblin"]).expect("no flag is fine");
-        assert_eq!(path_from_matches(&none), None);
-    }
-
-    #[test]
-    fn the_shell_flags_are_read() {
-        let matches = command()
-            .try_get_matches_from(["gnoblin", "--shell", "tiler", "--watch", "--isolate"])
+            .try_get_matches_from(["gnoblin", "--plugin", "./liba.so", "--watch", "--plugin", "./libb.so"])
             .expect("the flags are accepted");
-        assert_eq!(name_from_matches(&matches).as_deref(), Some("tiler"));
-        assert!(flag(&matches, "watch") && flag(&matches, "isolate") && !flag(&matches, "list"));
-        assert_eq!(path_from_matches(&matches), None);
-        let matches = command()
-            .try_get_matches_from(["gnoblin", "--list-shells"])
-            .expect("the list flag is accepted");
-        assert!(flag(&matches, "list"));
-        let matches = command()
-            .try_get_matches_from(["gnoblin", "--role", "shell", "./libshell.so"])
-            .expect("the children's flag is accepted");
-        assert_eq!(from_matches(&matches), Ok(Role::Shell));
         assert_eq!(
-            path_from_matches(&matches),
-            Some(std::path::PathBuf::from("./libshell.so"))
+            plugins_from_matches(&matches),
+            [
+                std::path::PathBuf::from("./liba.so"),
+                std::path::PathBuf::from("./libb.so")
+            ]
         );
+        assert!(flag(&matches, "watch"));
     }
 
     #[test]
-    fn a_path_and_a_name_together_are_a_usage_error() {
-        let error = command()
-            .try_get_matches_from(["gnoblin", "--shell", "tiler", "./x.so"])
-            .expect_err("a path and a name together");
-        assert!(error.use_stderr(), "a usage error, not help: {error}");
-    }
-
-    #[test]
-    fn listing_does_not_take_the_flags_that_run_a_shell() {
-        for flags in [["--watch"], ["--isolate"]] {
-            let mut words = vec!["gnoblin", "--list-shells"];
-            words.extend(flags);
-            assert!(command().try_get_matches_from(words).is_err());
+    fn a_positional_path_a_watch_alone_and_the_removed_flags_are_usage_errors() {
+        for words in [
+            &["gnoblin", "./x.so"][..],
+            &["gnoblin", "--watch"][..],
+            &["gnoblin", "--isolate"][..],
+            &["gnoblin", "--list-plugins"][..],
+            &["gnoblin", "--role", "plugin"][..],
+        ] {
+            let error = command().try_get_matches_from(words).expect_err("refused");
+            assert!(error.use_stderr(), "a usage error, not help: {error}");
         }
     }
 
@@ -309,11 +242,6 @@ mod tests {
         // description of it. The guardian role itself is `gnoblin-session`'s supervisor.
         let plan = gnoblin_session::Plan::standard(false, false, false, Vec::new()).expect("the standard plan");
         let children: Vec<&str> = plan.children().iter().map(|child| child.name.as_str()).collect();
-        for child in ["compositor", "services", "shell"] {
-            assert!(
-                children.contains(&child),
-                "`{child}` is in the standard plan: {children:?}"
-            );
-        }
+        assert_eq!(children, ["compositor", "services"]);
     }
 }

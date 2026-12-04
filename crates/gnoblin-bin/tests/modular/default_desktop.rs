@@ -1,5 +1,5 @@
-//! The built-in default desktop run for real: `gnoblin` with no shell named and none in any tier, installed in a prefix with the
-//! desktop beside its core, started as the guardian on a headless backend with real Wayland clients.
+//! The bundled plugins run for real: `gnoblin` with no plugin named and no `config.kdl`, installed in a prefix with the bundled
+//! plugins beside its core, started as the guardian on a headless backend with real Wayland clients.
 //!
 //! What is asserted is what the session holds: the stock `ext_workspace_manager_v1` client is told the four workspaces `1` to `4`,
 //! with `1` the one shown, a window that asks for server-side decorations gets a titlebar that draws its title, a maximise request is
@@ -7,7 +7,7 @@
 //! `Super+5`, past the last one, does nothing.
 
 use crate::screen_of;
-use crate::support::native_shell::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
 use crate::support::{Mapper, Window, scene, snapshot};
 
 use super::native_frame::draws_under;
@@ -32,18 +32,21 @@ fn hidden(session: &Gnoblin, app: &str) -> bool {
 }
 
 #[test]
-fn with_no_shell_named_the_session_runs_the_built_in_desktop() {
+fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
     let prefix = Prefix::new();
-    let desktop = prefix.install_desktop();
+    let bundled = prefix.install_bundled();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
-    let chosen = session.wait_log("the guardian runs the built-in desktop", |line| {
-        line.contains("so the built-in desktop runs")
-    });
-    assert!(chosen.text.contains(&desktop.display().to_string()), "{}", chosen.text);
     session.wait_serving();
-    session.wait_log("the desktop serves in process", |line| {
-        line.contains("serves in process")
+    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last.
+    let last = session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
     });
+    assert!(
+        last.text
+            .contains(&bundled.last().expect("a bundled plugin").display().to_string()),
+        "{}",
+        last.text
+    );
 
     // The four workspaces are listed, and the first of them is the one shown.
     let mut panel = Panel::connect(&session.wayland_privileged());
@@ -102,13 +105,13 @@ fn autostart_config(markers: &[(&str, &std::path::Path)]) -> String {
     text
 }
 
-/// The autostart entries of `config.kdl` start with a session that runs the built-in desktop, which commits no document of its own,
+/// The autostart entries of `config.kdl` start with a session that runs the bundled plugins, which commit no document of their own,
 /// and an entry added to the file while the session runs starts too: the compositor, which reads the file, tells the guardian each
 /// document it accepts.
 #[test]
-fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
+fn the_autostart_entries_of_config_kdl_start_under_the_bundled_plugins() {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     let fixture = home.root().join("fixture");
     let (first, second) = (fixture.join("welcome"), fixture.join("later"));
@@ -132,7 +135,7 @@ fn the_autostart_entries_of_config_kdl_start_under_the_built_in_desktop() {
 #[test]
 fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_session() {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     home.write(
         "config/gnoblin/config.kdl",
@@ -217,13 +220,13 @@ const DECLARED: &str = r#"workspaces {
 fn the_desktop_has_the_workspaces_the_configuration_declares() {
     // E2E E3: the config's Main/Web/Code were shown nowhere; the desktop always made `1` to `4`.
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     home.write("config/gnoblin/config.kdl", DECLARED);
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    session.wait_log("the desktop serves in process", |line| {
-        line.contains("serves in process")
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
     });
     let mut panel = Panel::connect(&session.wayland_privileged());
     // Super+2 shows the second declared workspace: the desktop's own list is the configuration's, not one the compositor serves while
@@ -239,12 +242,12 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
 /// How long the guardian holds an autostart entry for a display (`DISPLAY_WAIT` in `gnoblin-session`).
 const DISPLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// What an autostart entry of a session of the built-in desktop is given for X11, with the `PATH` `path` makes under the home's
+/// What an autostart entry of a session of the bundled plugins is given for X11, with the `PATH` `path` makes under the home's
 /// root and an X server of the host (`:4242`) in the environment the session starts from: the `DISPLAY` the entry got (empty for
 /// none) and how long after the guardian accepted the configuration the entry started.
 fn autostart_display(path: impl FnOnce(&std::path::Path) -> String) -> (Gnoblin, String, std::time::Duration) {
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let home = Home::new();
     let marker = home.root().join("display");
     let part = home.root().join("display.part");
@@ -372,10 +375,10 @@ fn paints(session: &Gnoblin, text: &str) -> bool {
     })
 }
 
-/// With `notifications.server "auto"` (the default) the built-in desktop serves `org.freedesktop.Notifications`, so a notification an
+/// With `notifications.server "auto"` (the default) the bundled plugins serve `org.freedesktop.Notifications`, so a notification an
 /// application sends over D-Bus is shown: a toast that paints its application, summary and body, which then removes itself.
 #[test]
-fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
+fn the_bundled_plugins_serve_notifications_and_show_each_in_a_toast() {
     use futures_lite::future::block_on;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -383,7 +386,7 @@ fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
     const NAME: &str = "org.freedesktop.Notifications";
     let bus = gnoblin_service_testkit::Bus::start();
     let prefix = Prefix::new();
-    prefix.install_desktop();
+    prefix.install_bundled();
     let launch = Launch::guardian(&[])
         .with_binary(prefix.binary())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
@@ -406,7 +409,7 @@ fn the_built_in_desktop_serves_notifications_and_shows_each_in_a_toast() {
     while !owned() {
         assert!(
             Instant::now() < deadline,
-            "the built-in desktop never served {NAME}: {}",
+            "the bundled plugins never served {NAME}: {}",
             session.log_text()
         );
         std::thread::sleep(Duration::from_millis(50));

@@ -2,7 +2,7 @@
 //! Output profiles, displays, viewports and the display manager of `libgnoblin-std`, held to what the classes of the removed TypeScript
 //! library did.
 //!
-//! Each test replays a case of the TypeScript library's display tests as a shell written over the object protocol: the same screens, the same
+//! Each test replays a case of the TypeScript library's display tests as a plugin written over the object protocol: the same screens, the same
 //! windows, the same steps, over the real core and the real library and the fake compositor. The TypeScript run asserted these; nothing was
 //! recorded as a fixture for displays (`tests/ORACLE.md`), so the expectations below are the ones of the TypeScript tests,
 //! with the words of the native checks.
@@ -127,7 +127,7 @@ fn field(value: &Val, at: usize) -> Val {
 
 // ---- the world ---------------------------------------------------------------------------------------------------------------------
 
-/// A shell over screen `A` (`DP-1`, 1000 by 800, primary) and, when `second`, screen `B` (`HDMI-A-1`, 600 by 400 at x 1000), a seat and one
+/// A plugin over screen `A` (`DP-1`, 1000 by 800, primary) and, when `second`, screen `B` (`HDMI-A-1`, 600 by 400 at x 1000), a seat and one
 /// window (id 3), with three workspaces whose layout gives a window the whole area, in the list.
 struct World {
     rig: Rig,
@@ -252,7 +252,7 @@ impl World {
         self.rig.make("output_profile", &[("match", matching(connector))])
     }
 
-    /// A display of the shell's own: `selectors`, a name, a mode and the workspace its viewport holds.
+    /// A display of the plugin's own: `selectors`, a name, a mode and the workspace its viewport holds.
     fn display(&self, id: &str, selectors: Vec<Val>, mode: u32, content: Option<&W>) -> W {
         let display = self.rig.make("display", &[("selectors", Val::List(selectors))]);
         display.set("id", t(id));
@@ -471,8 +471,9 @@ fn assigning_a_viewports_content_shows_the_workspace_on_that_display_as_show_doe
 
 #[test]
 fn showing_a_workspace_another_output_shows_gives_that_output_the_keyboard_and_swaps_nothing() {
-    // Super+N in the built-in desktop: as in sway, a workspace already on show on another output stays there and that output takes the
-    // keyboard. It used to swap the two outputs' workspaces, so the window on the other output jumped under the pointer.
+    // Super+N with std's workspace keys: as in sway, a workspace already on show on another output stays there and
+    // that output takes the keyboard. It used to swap the two outputs' workspaces, so the window on the other output
+    // jumped under the pointer.
     let mut w = world(true);
     assert_eq!(w.shown(), "output-0=one output-1=two");
     w.two.obj("clients").call("add", &[w.rig.client(3)]);
@@ -539,7 +540,7 @@ fn a_viewport_that_no_display_shows_keeps_its_workspace_and_a_camera_of_its_own(
     );
 }
 
-// ---- displays of the shell's own -----------------------------------------------------------------------------------------------------
+// ---- displays of the plugin's own -----------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_script_display_is_listed_and_an_output_is_presented_by_one_display_at_a_time() {
@@ -552,7 +553,7 @@ fn a_script_display_is_listed_and_an_output_is_presented_by_one_display_at_a_tim
     assert_eq!(
         w.listed(),
         "display-HDMI-A-1:single:1:two left:single:1:three",
-        "the display for DP-1 is the shell's, which shows the workspace it asked for"
+        "the display for DP-1 is the plugin's, which shows the workspace it asked for"
     );
     let fail = refused(w.manager.try_call("add_display", &[rival.val()]));
     assert_eq!(fail.code, abi::E_REFUSED);
@@ -714,7 +715,7 @@ fn display_arguments_are_checked() {
 }
 
 #[test]
-fn the_displays_a_shell_makes_are_numbered_in_the_order_they_are_made() {
+fn the_displays_a_plugin_makes_are_numbered_in_the_order_they_are_made() {
     let w = world(true);
     let a = w.profile("DP-1");
     let first = w

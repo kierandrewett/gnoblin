@@ -1,5 +1,5 @@
 //! The tree session over the fake compositor: attach, the events a batch raises, writes flushed as one transaction, and a
-//! refusal sent again. These are the rules every shell runtime shares (`gnoblin_tree_client::session`), proved without a
+//! refusal sent again. These are the rules every plugin runtime shares (`gnoblin_tree_client::session`), proved without a
 //! language on top.
 
 use std::time::Duration;
@@ -113,7 +113,7 @@ fn a_write_is_readable_at_once_and_goes_out_as_one_transaction_on_flush() {
 }
 
 #[test]
-fn a_node_the_shell_makes_gets_an_id_of_its_own_and_lands_in_the_compositor() {
+fn a_node_the_plugin_makes_gets_an_id_of_its_own_and_lands_in_the_compositor() {
     let comp = FakeCompositor::new();
     let mut session = session(&comp);
     let canvas = session.create("canvas").expect("an id");
@@ -126,7 +126,7 @@ fn a_node_the_shell_makes_gets_an_id_of_its_own_and_lands_in_the_compositor() {
     session.insert(canvas, ROOT, -1).expect("the root is there");
     session.flush().expect("a flush");
     assert_eq!(comp.children(ROOT), [canvas]);
-    // The compositor's ids and the shell's cannot meet: the shell's carry the epoch in the high half.
+    // The compositor's ids and the plugin's cannot meet: the plugin's carry the epoch in the high half.
     let other = session.create("canvas").expect("an id");
     assert_eq!(other, canvas + 1);
 }
@@ -141,7 +141,7 @@ fn a_stale_refusal_is_sent_again_on_the_next_base() {
     session
         .set(WINDOW, "x", MirrorValue::Double(5.0), instant())
         .expect("the node exists");
-    // A second write the shell may make: a window's `title` is the compositor's (`read-only`), so the shell writes `y`.
+    // A second write the plugin may make: a window's `title` is the compositor's (`read-only`), so the plugin writes `y`.
     session
         .set(WINDOW, "y", MirrorValue::Double(6.0), instant())
         .expect("the node exists");

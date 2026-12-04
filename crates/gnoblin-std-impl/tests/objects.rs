@@ -2,7 +2,7 @@
 //! recorded fixtures `tiling_*.json` keep.
 //!
 //! Each fixture holds the script it was recorded from, played to the TypeScript std before that was removed. This file plays the same
-//! scripts, taken from the fixtures, to `shell-objects`, which makes its workspace, its layouts, their actions and a client's size limits through the classes of
+//! scripts, taken from the fixtures, to `plugin-objects`, which makes its workspace, its layouts, their actions and a client's size limits through the classes of
 //! `workspace.toml` (`gnoblin_std::objects`), over the real core and the real `libgnoblin-std.so.1`. After each step the rectangles and the
 //! placement properties a layout writes must be the fixture's, number for number.
 //!
@@ -12,10 +12,10 @@
 //!    binding classes are the policy and input lanes' (NpStdPolicy, NpCoreInput). The divider a split-resize drag moves is covered
 //!    from the object protocol by `modular::native_objects` (`find_split`, `set_split`, `reset_split` of a workspace).
 //! 2. The fixtures `examples_tiling_layouts`, `examples_floating_placement` and `anim_style_transitions` come from scenarios with fixture
-//!    shells of their own (the layouts shell, the example 2 shell, the transitions shell). Those shells use the prelude of `gnoblin-std`,
+//!    plugins of their own (the layouts plugin, the example 2 plugin, the transitions plugin). Those plugins use the prelude of `gnoblin-std`,
 //!    which calls the classes, so `examples.rs` and `anim_style.rs` replay them through the classes.
 //! 3. A number is the fixture's within 1e-9 of its size: the carousel's depth differs from the TypeScript run's in the last binary digit
-//!    (`-1559.3945806691095` and `-1559.3945806691097`), which the shell's decimal output and the fixture's JSON both carry as they were.
+//!    (`-1559.3945806691095` and `-1559.3945806691097`), which the plugin's decimal output and the fixture's JSON both carry as they were.
 
 #[path = "../../gnoblin-core-impl/tests/support/mod.rs"]
 mod support;
@@ -42,7 +42,7 @@ const BINDING_FIXTURES: &[&str] = &[
 
 struct Staged {
     dir: PathBuf,
-    shell: PathBuf,
+    plugin: PathBuf,
 }
 
 fn build_stage() -> Result<Staged, String> {
@@ -59,7 +59,7 @@ fn build_stage() -> Result<Staged, String> {
             "-p",
             "gnoblin-fixture-launcher",
             "-p",
-            "gnoblin-fixture-shell-objects",
+            "gnoblin-fixture-plugin-objects",
             "--features",
             "gnoblin-core-impl/test-driver",
         ],
@@ -70,18 +70,18 @@ fn build_stage() -> Result<Staged, String> {
     copy_to(&debug.join("libgnoblin_core_impl.so"), &dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &dir.join(LAUNCHER));
     copy_to(&debug.join("libgnoblin_std_impl.so"), &dir.join("libgnoblin-std.so.1"));
-    let shell = copy_to(
-        &debug.join("libshell_objects.so"),
-        &dir.join("shells/libshell_objects.so"),
+    let plugin = copy_to(
+        &debug.join("libplugin_objects.so"),
+        &dir.join("plugins/libplugin_objects.so"),
     );
-    Ok(Staged { dir, shell })
+    Ok(Staged { dir, plugin })
 }
 
 fn stage() -> &'static Staged {
     static STAGE: LazyLock<Result<Staged, String>> = LazyLock::new(build_stage);
     match &*STAGE {
         Ok(stage) => stage,
-        Err(message) => panic!("cannot build the objects shell: {message}"),
+        Err(message) => panic!("cannot build the objects plugin: {message}"),
     }
 }
 
@@ -94,7 +94,7 @@ fn list(text: &str) -> Value {
     )
 }
 
-/// What the shell printed, as the fixture holds it: one object for each step with the windows it listed.
+/// What the plugin printed, as the fixture holds it: one object for each step with the windows it listed.
 fn steps_of(stdout: &str) -> Value {
     let mut steps: Vec<Value> = Vec::new();
     for line in stdout.lines() {
@@ -138,7 +138,7 @@ fn steps_of(stdout: &str) -> Value {
     Value::Array(steps)
 }
 
-/// Plays `script` to the objects shell in the launcher.
+/// Plays `script` to the objects plugin in the launcher.
 fn native(script: &str) -> Value {
     let stage = stage();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -150,14 +150,14 @@ fn native(script: &str) -> Value {
     let (stdout, stderr, code) = run_with_env(
         &stage.dir,
         &["std_script"],
-        &[&stage.shell],
+        &[&stage.plugin],
         &[
             ("LD_LIBRARY_PATH", stage.dir.as_path()),
             ("GNOBLIN_TEST_SCRIPT", file.as_path()),
         ],
     );
     assert_eq!(code, 0, "{stdout}\n{stderr}");
-    assert!(stderr.contains("objects shell is running"), "{stderr}");
+    assert!(stderr.contains("objects plugin is running"), "{stderr}");
     assert!(!stderr.contains("cannot"), "{stderr}");
     assert!(!stdout.contains("bad script line"), "{stdout}");
     steps_of(&stdout)

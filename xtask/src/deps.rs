@@ -14,7 +14,7 @@ use crate::metadata::{Dep, DepKind, Graph, Lints, Package};
 /// The plan's "Dependency rules" first bullet names `gnoblin-schema`,
 /// `gnoblin-proto`, `gnoblin-config`, `gnoblin-model`,
 /// `gnoblin-lock` and `gnoblin-authority`; `gnoblin-client` joins them because
-/// the runtime, services, portal and shells link it and it must never pull a
+/// the runtime, services, portal and plugins link it and it must never pull a
 /// compositor in behind itself. `gnoblin-types` joins them because it holds the
 /// primitives all of them pass around.
 ///
@@ -123,7 +123,7 @@ const HUB_FRAME: &str = "gnoblin-render-frame";
 /// what hosts these crates, and a crate that named it would make that edge a
 /// cycle.
 ///
-/// `gnoblin-plugin-host` is the language-neutral host of the shell: generations, the loader, the
+/// `gnoblin-plugin-host` is the language-neutral host of the plugin: generations, the loader, the
 /// strike policy, the watcher and the reload protocol.
 /// The core library (`gnoblin-core-impl`) consumes it, so it is below it: it may name the ABI types
 /// and the log facade and no compositor or engine crate. The edge from the compositor side to it is
@@ -135,9 +135,9 @@ const CLIENT_SIDE: &[&str] = &[
     "xdg-desktop-portal-gnoblin",
 ];
 
-/// The SDK tier: the crates compiled into a shell. A shell author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
+/// The SDK tier: the crates compiled into a plugin. A plugin author depends on `gnoblin` alone (`gnoblin = "0.2"`), which re-exports
 /// `gnoblin-core` at its root, `gnoblin-std` as `gnoblin::std` and `gnoblin-services` as `gnoblin::services`. They hold `extern`
-/// declarations and safe wrappers and are compiled into the shell, so they may never carry a workspace crate along (see
+/// declarations and safe wrappers and are compiled into the plugin, so they may never carry a workspace crate along (see
 /// [`sdk_isolation`]).
 const SDK: &[&str] = &[
     "gnoblin-core-abi",
@@ -199,7 +199,7 @@ const STD_PORTAL_ALLOWED: &[&str] = &[
 /// The crates that may omit `[lints] workspace = true` and restate the table with
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
 /// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros` and `gnoblin-std` of the SDK, the
-/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture shell (which exports `gnoshell_unload_safe`), the shell host (whose
+/// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
 /// `native` module is the one loader and is the only module that opens libraries), and every [`IMPL`] crate. An addition here
 /// is a reviewed change.
 const LINT_OPT_OUT: &[&str] = &[
@@ -211,7 +211,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-core-abi",
     "gnoblin-bin",
     "gnoblin-fixture-launcher",
-    "gnoblin-fixture-shell-hot",
+    "gnoblin-fixture-plugin-hot",
     "gnoblin-lock-auth",
     "gnoblin-macros",
     "gnoblin-plugin-host",
@@ -233,7 +233,7 @@ const LINT_OPT_OUT: &[&str] = &[
 /// `client-side-isolation`'s, not this one's.
 const SESSION_BINARY: &str = "gnoblin-bin";
 
-/// The core library crate: the compositor, the compat wiring and the shell host linked into `libgnoblin-core.so.1`. The
+/// The core library crate: the compositor, the compat wiring and the plugin host linked into `libgnoblin-core.so.1`. The
 /// launcher reaches it through the ABI and never names it ([`core_through_abi`]); it is the one crate besides the launcher
 /// that may link the compat host, because the compositor role it serves is what wires the adapters in.
 const CORE_LIBRARY: &str = "gnoblin-core-impl";
@@ -267,11 +267,10 @@ const COMPAT_HOSTS: &[&str] = &[COMPAT_HOST];
 /// (`gnoblin_main`), reached only through the link stub and never as a Cargo edge ([`core_through_abi`]).
 ///
 /// What remains are role entry points, named because the binary is what runs a role:
-/// `gnoblin-session` for the guardian, `gnoblin-services-role` for the services role the guardian
-/// starts, and `gnoblin-plugin-lookup`, the pure rule that names the shell a start runs. Each is the
-/// top of its own process, so an edge to it decides nothing the composition root decides — the
-/// compositor, the engine and the policy crates stay out of reach either way.
-const BINARY_ROOTS: &[&str] = &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup"];
+/// `gnoblin-session` for the guardian and `gnoblin-services-role` for the services role the guardian
+/// starts. Each is the top of its own process, so an edge to it decides nothing the composition root
+/// decides — the compositor, the engine and the policy crates stay out of reach either way.
+const BINARY_ROOTS: &[&str] = &["gnoblin-session", "gnoblin-services-role"];
 
 /// Foundation crates the launcher names for itself: the `logging` section it reads before it installs the log of a role
 /// that is not the compositor's (`gnoblin-config`), and the IPC version `--version` prints (`gnoblin-proto`). Both are
@@ -796,7 +795,7 @@ fn portal_layering(package: &Package, dep: &Dep) -> Option<String> {
 
 /// The portal's own crates, each with the only dependencies it may name. The core holds the
 /// dialog models only: plain data, no egui, and it names the primitive and schema crates.
-/// The egui layer `gnoblin-portal-ui` holds the [`DialogUi`] trait, the shell that runs it
+/// The egui layer `gnoblin-portal-ui` holds the [`DialogUi`] trait, the plugin that runs it
 /// and the CPU painter: it names egui and the core, never a dialog crate. Each dialog UI
 /// crate names egui, the core and the egui layer, never another UI crate or `gnoblin-portal`.
 /// `gnoblin-portal` wires the UI crates into one constructor map. An allowlist, not a
@@ -875,7 +874,7 @@ const PIPEWIRE_EXPORT_ALLOWED: &[&str] = &[
 
 /// Crates allowed to link `pipewire` directly. `gnoblin-pipewire-export` is the frame export;
 /// `gnoblin-service-privacy` reads capture-node state from the registry; `gnoblin-services-impl`
-/// is the shell's audio client (devices, streams, volumes, defaults; design/contrib-services.md,
+/// is the plugin's audio client (devices, streams, volumes, defaults; design/contrib-services.md,
 /// phase 2). Each is listed here so that a new PipeWire user is a reviewed change to this rule,
 /// not an accident.
 const PIPEWIRE_LINKERS: &[&str] = &[
@@ -890,7 +889,7 @@ const PIPEWIRE_LINKERS: &[&str] = &[
 /// reads the graph itself, because its question (is a capture node running right now) is
 /// answered by the registry and not by the frame export, and its only other link to the rest of
 /// the workspace is the log crate; the services library reads and writes the graph for a
-/// shell's volume controls, in the shell's process and behind its feature `pipewire`.
+/// plugin's volume controls, in the plugin's process and behind its feature `pipewire`.
 fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
     if package.name == "gnoblin-pipewire-export" {
         if dep.name == "pipewire" || dep.name.starts_with("gnoblin-") {
@@ -1108,8 +1107,8 @@ fn keyring_handoff_isolation(package: &Package, dep: &Dep) -> Option<String> {
     ))
 }
 
-/// The ABI crates and the macro crate are the leaves of the shell SDK: a shell compiles them, so they name no workspace crate
-/// (not even as a build dependency), and nothing of the compositor can reach a shell through them. The edges among them are the std
+/// The ABI crates and the macro crate are the leaves of the plugin SDK: a plugin compiles them, so they name no workspace crate
+/// (not even as a build dependency), and nothing of the compositor can reach a plugin through them. The edges among them are the std
 /// and services ABIs', which build on the core ABI's handles, strings, error codes and declaration macros.
 const ABI_LEAVES: &[&str] = &[
     "gnoblin-core-abi",
@@ -1126,7 +1125,7 @@ fn abi_leaf(package: &Package, dep: &Dep) -> Option<String> {
         return None;
     }
     Some(format!(
-        "`{}` is a leaf of the shell SDK and may not depend on workspace crates, but depends on `{}`",
+        "`{}` is a leaf of the plugin SDK and may not depend on workspace crates, but depends on `{}`",
         package.name, dep.name
     ))
 }
@@ -1200,7 +1199,7 @@ const KEYRING_HANDOFF_CRATE: &str = "gnoblin-keyring-handoff";
 const PAM_KEYRING_CRATE: &str = "pam-gnoblin-keyring";
 
 /// The core library's scenario driver (feature `test-driver`, never in a shipped build: `dist-check` rejects its export) loads
-/// shells into one process and needs a compositor to drive them against, so `gnoblin-core-impl` takes the test kit's fake
+/// plugins into one process and needs a compositor to drive them against, so `gnoblin-core-impl` takes the test kit's fake
 /// compositor as an optional dependency of that feature.
 const TESTKIT_IN_THE_DRIVER: &str = "gnoblin-core-impl";
 
@@ -1336,8 +1335,8 @@ fn is_std(name: &str) -> bool {
     STD.contains(&name)
 }
 
-/// An SDK crate is compiled into every shell, so it names only SDK crates among the workspace's own:
-/// a shell must never carry the compositor, a foundation crate or an implementation into itself. The
+/// An SDK crate is compiled into every plugin, so it names only SDK crates among the workspace's own:
+/// a plugin must never carry the compositor, a foundation crate or an implementation into itself. The
 /// one other edge is the build-time schema `gnoblin-core-abi` generates its constants from, which
 /// ships no code. A development dependency is exempt, as for every rule that guards what ships.
 fn sdk_isolation(package: &Package, dep: &Dep) -> Option<String> {
@@ -1352,7 +1351,7 @@ fn sdk_isolation(package: &Package, dep: &Dep) -> Option<String> {
         return None;
     }
     Some(format!(
-        "an SDK crate names only SDK crates ({}) among workspace crates; `{}` would be compiled into every shell",
+        "an SDK crate names only SDK crates ({}) among workspace crates; `{}` would be compiled into every plugin",
         SDK.join(", "),
         dep.name
     ))
@@ -1402,7 +1401,7 @@ fn services_beside_std(package: &Package, dep: &Dep) -> Option<String> {
 
 /// The crates that run the generator: the SDK and library crates whose `build.rs` renders what they embed or include, and the workspace
 /// automation that installs and checks it. The edge is a build dependency only (a development dependency for a test that reads the
-/// rendered files), so the generator is never part of a shell, a library or the session.
+/// rendered files), so the generator is never part of a plugin, a library or the session.
 const SDKGEN_USERS: &[&str] = &[
     "gnoblin-core",
     "gnoblin-std",
@@ -1602,12 +1601,9 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_may_name_the_foundation_contracts_it_reads_and_the_plugin_lookup_rule() {
+    fn the_launcher_may_name_the_foundation_contracts_it_reads() {
         assert_eq!(
-            violations(&[(
-                "gnoblin-bin",
-                &["gnoblin-config", "gnoblin-plugin-lookup", "gnoblin-proto"]
-            )]),
+            violations(&[("gnoblin-bin", &["gnoblin-config", "gnoblin-proto"])]),
             Vec::<String>::new()
         );
     }
@@ -1865,10 +1861,7 @@ mod tests {
     fn the_session_binary_may_name_every_role_entry_crate() {
         // The binary is what runs a role, so it names the crates that own one.
         assert_eq!(
-            violations(&[(
-                "gnoblin-bin",
-                &["gnoblin-session", "gnoblin-services-role", "gnoblin-plugin-lookup",],
-            )]),
+            violations(&[("gnoblin-bin", &["gnoblin-session", "gnoblin-services-role"],)]),
             Vec::<String>::new()
         );
     }
@@ -2716,7 +2709,7 @@ mod tests {
             "gnoblin-core-impl",
             "gnoblin-std-impl",
             "gnoblin-plugin-host",
-            "gnoblin-fixture-shell-hot",
+            "gnoblin-fixture-plugin-hot",
         ] {
             assert_eq!(with_lints(name, restated("deny", true)), Vec::<String>::new(), "{name}");
             assert_eq!(with_lints(name, Lints::Inherited), Vec::<String>::new(), "{name}");

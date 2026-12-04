@@ -18,7 +18,7 @@ use super::client::Win;
 use super::{FramePart, PartRole, Shape, outlet, titlebar};
 use crate::ui::widget::{Cid, Ui, en as ui_en};
 
-/// How a part names itself in a message: the class name a shell's log shows.
+/// How a part names itself in a message: the class name a plugin's log shows.
 fn title_of(role: &PartRole) -> &'static str {
     match role {
         PartRole::Titlebar(_) => "Titlebar",

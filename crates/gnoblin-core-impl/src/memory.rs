@@ -1,9 +1,9 @@
-//! Owned buffers and values the core lends to a shell and takes back.
+//! Owned buffers and values the core lends to a plugin and takes back.
 //!
-//! The shell and the core are separate libraries with separate allocator state, so the core never frees shell memory and
-//! the shell never frees core memory. A function that returns owned
-//! data hands out a `GnoblinBuf` or an owned `GnoblinValue`, and the shell gives it back through `buf_free` or
-//! `value_free`. Every allocation lent out is recorded here by address, so a pointer the shell forges, or frees twice, is
+//! The plugin and the core are separate libraries with separate allocator state, so the core never frees plugin memory and
+//! the plugin never frees core memory. A function that returns owned
+//! data hands out a `GnoblinBuf` or an owned `GnoblinValue`, and the plugin gives it back through `buf_free` or
+//! `value_free`. Every allocation lent out is recorded here by address, so a pointer the plugin forges, or frees twice, is
 //! refused (`E_STALE`) instead of reaching the allocator.
 #![allow(unsafe_code)]
 
@@ -21,7 +21,7 @@ fn live() -> MutexGuard<'static, BTreeMap<usize, usize>> {
     LIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Lends `bytes` to the shell. The buffer is freed with `buf_free`.
+/// Lends `bytes` to the plugin. The buffer is freed with `buf_free`.
 pub fn lend_bytes(mut bytes: Vec<u8>) -> GnoblinBuf {
     bytes.shrink_to_fit();
     let (len, cap) = (bytes.len(), bytes.capacity());
@@ -38,7 +38,7 @@ pub fn lend_bytes(mut bytes: Vec<u8>) -> GnoblinBuf {
     GnoblinBuf { ptr, len, cap }
 }
 
-/// Lends `text` to the shell as an owned `VALUE_TEXT`. The value is freed with `value_free`.
+/// Lends `text` to the plugin as an owned `VALUE_TEXT`. The value is freed with `value_free`.
 pub fn lend_text(text: String) -> GnoblinValue {
     let buf = lend_bytes(text.into_bytes());
     GnoblinValue {

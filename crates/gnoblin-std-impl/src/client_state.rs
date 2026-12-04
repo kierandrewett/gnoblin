@@ -1,9 +1,9 @@
 //! The C table's view of a client's state (`client_state`, `client_set_state`, `client_snap`, `client_unsnap`): `GnoblinStdClientState`
-//! and its flag bits are a codec of [`ClientProps`](crate::shell_state::ClientProps), which is where the rules are. Nothing past this
+//! and its flag bits are a codec of [`ClientProps`](crate::plugin_state::ClientProps), which is where the rules are. Nothing past this
 //! file knows the struct: the object protocol (`workspace_objects/clients.rs`) and the frame decorations call the record directly.
 //!
 //! A write of the struct is a whole-record write, as the ABI says: the inset, both limits, the floating rectangle and the fitted frame
-//! are taken from it (a flag that is clear takes the value away), the snap and the floating flag are not touched. A shell that reads
+//! are taken from it (a flag that is clear takes the value away), the snap and the floating flag are not touched. A plugin that reads
 //! the struct, changes a field and writes it back therefore keeps the rest; one that builds it afresh sets them all.
 #![allow(unsafe_code)]
 
@@ -16,7 +16,7 @@ use gnoblin_std_abi::{
 
 use crate::error::Fail;
 use crate::floating::Inset;
-use crate::shell_state::{ClientProps, check_finite};
+use crate::plugin_state::{ClientProps, check_finite};
 use crate::table::{call, fill_out, mutate, read, read_ext};
 
 fn rect_out(rect: &Rect) -> GnoblinStdRect {

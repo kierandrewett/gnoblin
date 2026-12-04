@@ -20,7 +20,7 @@
 //! key. An instant `set` cancels the track on its key. The tween advances by the
 //! difference between a frame's `now` and the previous frame's `now`, before that
 //! frame's inputs apply. Only the transaction layer and the tween run here: the
-//! harness runs no shell.
+//! harness runs no plugin.
 //!
 //! # File format
 //!
@@ -44,7 +44,7 @@
 //! - `frame <now>`: starts a frame at `now` milliseconds. Times must not decrease.
 //!   Inputs before the first frame are refused.
 //! - `pointer <x> <y>`: a scripted pointer event on the current frame.
-//! - `txn compositor|shell` opens a transaction. Its op lines follow, then `end`
+//! - `txn compositor|plugin` opens a transaction. Its op lines follow, then `end`
 //!   closes it. A transaction that is never closed is refused.
 //!   - `new <class> <id>`
 //!   - `insert <node> <parent> <index|last>`
@@ -319,7 +319,7 @@ pub fn from_text(text: &str) -> Result<Session, ParseError> {
             }
             "txn" => {
                 let actor = parse_actor(line.word("an actor")?)
-                    .ok_or_else(|| line.error("expected `compositor` or `shell`"))?;
+                    .ok_or_else(|| line.error("expected `compositor` or `plugin`"))?;
                 line.finish()?;
                 if frames.is_empty() {
                     return Err(line.error("input before the first `frame`"));
@@ -349,14 +349,14 @@ fn push_input(frames: &mut [Frame], input: Input, line: &Line<'_>) -> Result<(),
 fn actor_name(actor: Actor) -> &'static str {
     match actor {
         Actor::Compositor => "compositor",
-        Actor::Shell => "shell",
+        Actor::Plugin => "plugin",
     }
 }
 
 fn parse_actor(word: &str) -> Option<Actor> {
     match word {
         "compositor" => Some(Actor::Compositor),
-        "shell" => Some(Actor::Shell),
+        "plugin" => Some(Actor::Plugin),
         _ => None,
     }
 }

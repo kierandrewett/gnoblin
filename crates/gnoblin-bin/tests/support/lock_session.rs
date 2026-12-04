@@ -37,7 +37,7 @@ pub const KEY_ENTER: u32 = 28;
 /// keyboard is announced first, as a backend announces a real one.
 pub const KEYBOARD: DeviceId = DeviceId::new(7);
 
-/// How long a shell may stop renewing its lease on the lock screen, and then stay away, before the compositor's card
+/// How long a plugin may stop renewing its lease on the lock screen, and then stay away, before the compositor's card
 /// takes the password: the lease lapses after `LOCK_UI_LEASE_MS` and the card waits `LOCK_UI_GRACE_MS` more.
 pub const CARD_WITHIN: Duration =
     Duration::from_millis(gnoblin_wayland::LOCK_UI_LEASE_MS + gnoblin_wayland::LOCK_UI_GRACE_MS);

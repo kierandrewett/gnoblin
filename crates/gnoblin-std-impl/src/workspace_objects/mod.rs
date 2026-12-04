@@ -1,23 +1,23 @@
 //! The classes of `workspace.toml`: workspaces and the list of them, the desks and their policies, the clients a workspace holds and
-//! what the library remembers about each, the `layout` interface a shell implements, the floating layout and the built-in ones.
+//! what the library remembers about each, the `layout` interface a plugin implements, the floating layout and the built-in ones.
 //!
 //! The removed TypeScript library's workspaces, desks, membership and client state were the reference. The
 //! object model behind them was ported before the object protocol existed (`workspace.rs`, `desks.rs`, `collection.rs`,
-//! `shell_state.rs`, `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
+//! `plugin_state.rs`, `client_state.rs`, `layout.rs`, `builtin/`), so the std table's `workspace_*`, `collection_*`, `client_*` and `policy_*` functions
 //! and these classes see one set of workspaces, one list of clients and one layout pass.
-//! What this module adds is the objects: a name for each of them that a shell holds, and the signals the library tells them.
+//! What this module adds is the objects: a name for each of them that a plugin holds, and the signals the library tells them.
 //!
-//! A workspace object is a name for a workspace the library keeps; the library keeps the workspaces of the list whether a shell holds
+//! A workspace object is a name for a workspace the library keeps; the library keeps the workspaces of the list whether a plugin holds
 //! them or not. Asking again for the same workspace gives the same object. A layout is an object of its own that a workspace holds:
 //! a layout of the library's (the floating one, or a built-in kind) is an object of a class that extends the interface `layout`, and
-//! one a shell implements is an object of the interface itself, which the library calls from its layout pass (`shell_layout.rs`).
+//! one a plugin implements is an object of the interface itself, which the library calls from its layout pass (`plugin_layout.rs`).
 //!
 //! The library starts the desktop when one of these classes is used (`events::open`): a workspace is where its windows are, so the
 //! default workspace, the adoption of windows and the window policy come with the first call, as they come with `open` of the table.
 
 pub(crate) mod clients;
 pub(crate) mod layouts;
-pub(crate) mod shell_layout;
+pub(crate) mod plugin_layout;
 mod stock;
 mod values;
 mod workspaces;
@@ -27,7 +27,7 @@ use gnoblin_object::Res;
 use gnoblin_object::server::{Builder, Cx};
 
 use crate::error::Res as StdRes;
-use crate::generation::{Kind, held};
+use crate::generation::Kind;
 use crate::object::with_lib;
 use crate::state::{Id, Notice, State, Std};
 
@@ -38,7 +38,7 @@ pub(crate) use workspaces::{
     output_area, output_workspace, show_on_output, show_workspace,
 };
 
-// The object of each workspace, of each collection of clients and of the list of workspaces a shell was given is kept in the
+// The object of each workspace, of each collection of clients and of the list of workspaces a plugin was given is kept in the
 // generation's record (`generation/`): one for each, so asking again gives the one object, and the signals reach it.
 
 /// Runs `work` over the library's state as its desktop, for a change.
@@ -54,39 +54,43 @@ pub(super) fn look<R>(ctx: GnoblinCtx, work: impl FnOnce(&State) -> StdRes<R>) -
 }
 
 /// Tells the objects of the library what a notice says happened, from the next turn: a client joined or left a collection or a workspace,
-/// a workspace joined or left the list, a workspace was shown on an output or stopped being shown. It runs outside any borrow of the state,
-/// as the delivery of the notice to the table's listeners does.
+/// a workspace joined or left the list, a workspace was shown on an output or stopped being shown. Every generation that shares the
+/// library's state and holds an object for it hears it, with its own handle of each client. It runs outside any borrow of the state, as
+/// the delivery of the notice to the table's listeners does.
 pub(crate) fn announce(std: &Std, notice: &Notice) {
-    let (ctx, told) = {
-        let st = std.st.borrow();
-        (st.ctx, values::told_by(&st, notice))
-    };
-    for (home, signal, fields) in told {
-        let obj = match home {
-            values::SignalHome::Workspace(id) => held(ctx, Kind::Workspace, id),
-            values::SignalHome::Collection(id) => held(ctx, Kind::Collection, id),
-            values::SignalHome::List => held(ctx, Kind::WorkspaceList, 0),
-        };
-        let Some(obj) = obj else { continue };
-        let _ = with_lib(|lib| {
-            lib.with_cx(ctx, obj, |cx| {
-                let fields: Res<Vec<_>> = fields
-                    .into_iter()
-                    .map(|field| match field {
-                        values::SignalField::Plain(value) => Ok(value),
-                        values::SignalField::Client(node) => values::client_val(ctx, node),
-                        values::SignalField::Workspace(id) => Ok(workspaces::plain_workspace(cx, id)),
-                    })
-                    .collect();
-                match fields {
-                    Ok(fields) => cx.emit(signal, fields),
-                    Err(fail) => cx.log(
-                        gnoblin_core_abi::LOG_WARN,
-                        &format!("the signal `{signal}` was not told: {fail}"),
-                    ),
-                }
-            })
-        });
+    let told = values::told_by(&std.st.borrow(), notice);
+    if told.is_empty() {
+        return;
+    }
+    for generation in crate::generation::sharing(std) {
+        let ctx = generation.ctx();
+        for (home, signal, fields) in &told {
+            let obj = match home {
+                values::SignalHome::Workspace(id) => generation.objects.get(Kind::Workspace, *id),
+                values::SignalHome::Collection(id) => generation.objects.get(Kind::Collection, *id),
+                values::SignalHome::List => generation.objects.get(Kind::WorkspaceList, 0),
+            };
+            let Some(obj) = obj else { continue };
+            let _ = with_lib(|lib| {
+                lib.with_cx(ctx, obj, |cx| {
+                    let fields: Res<Vec<_>> = fields
+                        .iter()
+                        .map(|field| match field {
+                            values::SignalField::Plain(value) => Ok(value.clone()),
+                            values::SignalField::Client(node) => values::client_val(ctx, *node),
+                            values::SignalField::Workspace(id) => Ok(workspaces::plain_workspace(cx, *id)),
+                        })
+                        .collect();
+                    match fields {
+                        Ok(fields) => cx.emit(signal, fields),
+                        Err(fail) => cx.log(
+                            gnoblin_core_abi::LOG_WARN,
+                            &format!("the signal `{signal}` was not told: {fail}"),
+                        ),
+                    }
+                })
+            });
+        }
     }
 }
 

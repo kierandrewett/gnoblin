@@ -14,7 +14,7 @@
 //! 8. A filter's blur paints outside the frame's damage.
 //! 9. A filter's blur does not fade with the layer.
 //! 10. The pictures a filter leases are not given back, so the pool grows with every frame.
-//! 11. A grade over a shell's shader pass is dropped, because the pass has no grade of its own.
+//! 11. A grade over a plugin's shader pass is dropped, because the pass has no grade of its own.
 //! 12. A layer with glass and a filter blur draws one of them only.
 
 use super::tests::{gles, probe};

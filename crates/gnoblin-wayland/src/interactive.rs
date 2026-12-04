@@ -1,8 +1,8 @@
-//! Interactive move and resize of a toplevel, run by the compositor when no shell holds the tree.
+//! Interactive move and resize of a toplevel, run by the compositor when no plugin host holds the tree.
 //!
 //! `xdg_toplevel.move` and `xdg_toplevel.resize` ask the compositor to start a user gesture on the window. The
-//! serial is the one of the button or touch down that began it. While a shell holds the tree the request is a `move` or
-//! `resize` event on the window's node and the shell runs the drag (`State::request_to_shell`); this module is the
+//! serial is the one of the button or touch down that began it. While the plugin host holds the tree the request is a `move` or
+//! `resize` event on the window's node and the plugin runs the drag (`State::request_to_plugin`); this module is the
 //! other path: the compositor's own record moves the window.
 //!
 //! A gesture is a Smithay grab on the device whose event the serial names. The grab takes the pointer or the touch point
@@ -364,7 +364,7 @@ impl TouchGrab<State> for TouchDrag {
 }
 
 impl State {
-    /// Starts a move or resize gesture a client asked for, with no shell to run it.
+    /// Starts a move or resize gesture a client asked for, with no plugin to run it.
     ///
     /// The request is honoured only with the serial of a grab on the main seat's pointer or touch that began on a
     /// surface of the same client; any other is ignored, as the protocol allows.

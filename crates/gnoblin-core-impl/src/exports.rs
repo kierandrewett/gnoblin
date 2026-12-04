@@ -59,7 +59,7 @@ pub unsafe extern "C" fn gnoblin_get_api(want_major: u32, built_minor: u32, out:
             set_code_error(
                 abi::E_ABI,
                 format!(
-                    "incompatible ABI: this shell was built for gnoblin ABI {want_major}.{built_minor}; the installed core is {}.{}",
+                    "incompatible ABI: this plugin was built for gnoblin ABI {want_major}.{built_minor}; the installed core is {}.{}",
                     abi::ABI_MAJOR,
                     abi::ABI_MINOR
                 ),

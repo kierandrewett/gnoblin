@@ -1,9 +1,9 @@
-//! Effects: an ordered list of named passes: blur, shadow, border, background, filter and the shell's own shader.
+//! Effects: an ordered list of named passes: blur, shadow, border, background, filter and the plugin's own shader.
 //!
 //! The plan gives the renderer effects as GLES passes (Renderer card). This
 //! module is the scene-side description of those passes: a pass names what it
 //! is, carries the values the effect needs, and is validated where it enters
-//! the scene, so the renderer never has to guess. A shader the shell wrote is a pass too
+//! the scene, so the renderer never has to guess. A shader the plugin wrote is a pass too
 //! ([`ShaderPass`]); the compositor ships blur, shadow (outer or inset), border, background and filter, and the tree
 //! refuses any other kind.
 //!
@@ -275,7 +275,7 @@ impl ShaderKey {
     }
 }
 
-/// A user shader pass: the WGSL the shell wrote, the numbers it reads as `p[0..8]`, and whether it samples the backdrop.
+/// A user shader pass: the WGSL the plugin wrote, the numbers it reads as `p[0..8]`, and whether it samples the backdrop.
 ///
 /// The scene stores what the wire carried after the compositor checked the source with
 /// `gnoblin_render_frame::shader::user::validate` (the validator needs `naga`, which this crate does not link), and `backdrop` is
@@ -319,7 +319,7 @@ impl ShaderPass {
         self.key
     }
 
-    /// The numbers the shell wrote, at most [`MAX_SHADER_PARAMS`].
+    /// The numbers the plugin wrote, at most [`MAX_SHADER_PARAMS`].
     #[must_use]
     pub fn params(&self) -> &[f32] {
         &self.params
@@ -381,7 +381,7 @@ pub enum Pass {
     },
     /// A grade and a blur of everything the node paints.
     Filter(FilterParams),
-    /// A shader the shell wrote.
+    /// A shader the plugin wrote.
     Shader(ShaderPass),
 }
 

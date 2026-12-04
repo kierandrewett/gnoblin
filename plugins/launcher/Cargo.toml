@@ -1,0 +1,19 @@
+[package]
+name = "gnoblin-plugin-launcher"
+description = "Bundled plugin `launcher`: Super+space opens the launcher, which starts what is typed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `liblauncher.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "launcher"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 //! The tree on the composer's live scene. A node the composer creates is visible to a read
-//! at the frame boundary, a shell transaction applies in that frame and is answered after
+//! at the frame boundary, a plugin transaction applies in that frame and is answered after
 //! it, a refused one changes nothing, and a change the compositor recorded is announced in
-//! the batch ahead of the shell's own changes.
+//! the batch ahead of the plugin's own changes.
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use gnoblin_backend::render::compose::Composer;
 use gnoblin_render::transaction::{
-    ClassInfo, PropertyInfo, ShellTrackEnd, Timing, TreeChange, TreeOp, TreeTransaction, TreeValue, ValueType,
+    ClassInfo, PluginTrackEnd, PropertyInfo, Timing, TreeChange, TreeOp, TreeTransaction, TreeValue, ValueType,
 };
 use gnoblin_render::{Actor, NodeSpec};
 use gnoblin_types::{NodeId, Rect};
@@ -48,7 +48,7 @@ impl ClassInfo for Table {
 /// A node the composer creates, standing in for a compositor-owned window.
 const WINDOW: NodeId = NodeId::new(0x300);
 
-/// A second composer-created node, which the shell writes, so the shell's change does not
+/// A second composer-created node, which the plugin writes, so the plugin's change does not
 /// conflict with the compositor's change to `WINDOW` in the same frame.
 const OTHER: NodeId = NodeId::new(0x301);
 
@@ -159,49 +159,49 @@ fn a_composer_node_is_visible_to_a_read_at_the_frame_boundary() {
     assert!(take_batches().is_empty(), "a read alone publishes no batch");
 }
 
-/// F21: the shell dies while the lock is engaged. The lock node stays under the root at the
-/// state the compositor published, and a new shell's first read at the frame boundary, its
+/// F21: the plugin dies while the lock is engaged. The lock node stays under the root at the
+/// state the compositor published, and a new plugin's first read at the frame boundary, its
 /// snapshot, sees `locked`.
 #[test]
-fn a_shell_that_attaches_while_the_lock_is_engaged_reads_the_lock_state() {
+fn a_plugin_that_attaches_while_the_lock_is_engaged_reads_the_lock_state() {
     let mut composer = composer_with_window();
     let lock = composer.add_lock_node().expect("a lock node");
     composer.set_lock_state("locked");
 
-    let mut dead_shell = new_frame();
-    drain(&mut dead_shell, &mut composer);
-    drop(dead_shell);
+    let mut dead_plugin = new_frame();
+    drain(&mut dead_plugin, &mut composer);
+    drop(dead_plugin);
     take_batches();
 
     let root = composer.with_scene(|scene| scene.root_ids()[0]);
     assert_eq!(
         composer.with_scene(|scene| scene.parent(lock)),
         Some(root),
-        "the lock stays in the scene under the root after the shell is gone"
+        "the lock stays in the scene under the root after the plugin is gone"
     );
 
-    let mut new_shell = new_frame();
+    let mut new_plugin = new_frame();
     type Reading = (Option<String>, Option<String>);
     let seen: Arc<Mutex<Option<Reading>>> = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&seen);
-    new_shell.queue().read(move |scene, _| {
+    new_plugin.queue().read(move |scene, _| {
         *sink.lock().expect("the read lock is not poisoned") = Some((
             scene.class(lock).map(str::to_owned),
             scene.text(lock, "state").map(str::to_owned),
         ));
     });
-    drain(&mut new_shell, &mut composer);
+    drain(&mut new_plugin, &mut composer);
 
     let (class, state) = seen
         .lock()
         .expect("the read lock is not poisoned")
         .take()
-        .expect("the new shell's read ran in its frame");
+        .expect("the new plugin's read ran in its frame");
     assert_eq!(class.as_deref(), Some("lock"));
     assert_eq!(
         state.as_deref(),
         Some("locked"),
-        "the new shell's snapshot shows the lock engaged"
+        "the new plugin's snapshot shows the lock engaged"
     );
 }
 
@@ -260,7 +260,7 @@ fn a_refused_transaction_is_answered_after_the_frame_and_leaves_the_node() {
 }
 
 #[test]
-fn a_compositor_change_is_announced_ahead_of_the_shell_change_in_one_batch() {
+fn a_compositor_change_is_announced_ahead_of_the_plugin_change_in_one_batch() {
     let mut composer = composer_with_window();
     let mut frame = new_frame();
     let replies: Replies = Arc::default();
@@ -291,7 +291,7 @@ fn a_compositor_change_is_announced_ahead_of_the_shell_change_in_one_batch() {
     assert_eq!(
         batches.len(),
         1,
-        "the compositor's change and the shell's share one batch"
+        "the compositor's change and the plugin's share one batch"
     );
     let changes = &batches[0].changes;
     assert_eq!(changes.len(), 2, "got {changes:?}");
@@ -301,7 +301,7 @@ fn a_compositor_change_is_announced_ahead_of_the_shell_change_in_one_batch() {
     );
     assert!(
         matches!(&changes[1], TreeChange::Set { node, key, .. } if *node == OTHER && key == "opacity"),
-        "the shell's set follows, got {changes:?}"
+        "the plugin's set follows, got {changes:?}"
     );
 }
 
@@ -511,11 +511,11 @@ fn a_window_node_is_announced_ready_once_in_the_batch_that_follows_its_mapping()
 /// A window node the owner creates under the root, a valid target for a seat's `focus`.
 const FOCUS_WINDOW: NodeId = NodeId::new(0x500);
 
-/// A plain `node` with `input` off, which a seat's `focus` refuses: it is not a window and not a shell input node.
+/// A plain `node` with `input` off, which a seat's `focus` refuses: it is not a window and not a plugin input node.
 const PLAIN_NODE: NodeId = NodeId::new(0x501);
 
-/// A plain `node` with `input` on, a shell node that a seat may focus to receive keys.
-const SHELL_NODE: NodeId = NodeId::new(0x502);
+/// A plain `node` with `input` on, a plugin node that a seat may focus to receive keys.
+const PLUGIN_NODE: NodeId = NodeId::new(0x502);
 
 /// A schema with a `seat` whose `focus` is a writable reference to a `window`.
 struct FocusTable;
@@ -588,7 +588,7 @@ fn create_focus_scene() -> TreeTransaction {
         },
         TreeOp::New {
             class: "node".to_owned(),
-            id: SHELL_NODE,
+            id: PLUGIN_NODE,
         },
     ])
 }
@@ -650,20 +650,20 @@ fn a_seat_focus_on_a_non_window_node_is_refused_and_keeps_the_old_focus() {
 }
 
 #[test]
-fn a_seat_focus_on_a_shell_node_with_input_on_is_accepted_and_keeps_the_node() {
+fn a_seat_focus_on_a_plugin_node_with_input_on_is_accepted_and_keeps_the_node() {
     let mut frame = focus_frame();
     let mut composer = Composer::new();
     let replies = Replies::default();
     submit(&frame, 0, create_focus_scene(), &replies);
     drain(&mut frame, &mut composer);
-    submit(&frame, 1, set_focus(Some(SHELL_NODE)), &replies);
+    submit(&frame, 1, set_focus(Some(PLUGIN_NODE)), &replies);
     drain(&mut frame, &mut composer);
     assert_eq!(replies.lock().unwrap().last(), Some(&(2, true)));
-    assert_eq!(focus_of(&mut composer), Some(SHELL_NODE));
+    assert_eq!(focus_of(&mut composer), Some(PLUGIN_NODE));
 }
 
 #[test]
-fn a_shell_node_that_holds_the_seat_focus_is_the_key_target_until_it_is_released() {
+fn a_plugin_node_that_holds_the_seat_focus_is_the_key_target_until_it_is_released() {
     let mut frame = focus_frame();
     let mut composer = Composer::new();
     let main = composer.add_main_seat("main").expect("a main seat");
@@ -678,25 +678,25 @@ fn a_shell_node_that_holds_the_seat_focus_is_the_key_target_until_it_is_released
             timing: None,
         }])
     };
-    submit(&frame, 1, focus_main(Some(SHELL_NODE)), &replies);
+    submit(&frame, 1, focus_main(Some(PLUGIN_NODE)), &replies);
     drain(&mut frame, &mut composer);
     assert_eq!(replies.lock().unwrap().last(), Some(&(2, true)));
-    assert!(composer.main_seat_focus_written_by_shell());
-    composer.hold_seat_focus_for_shell();
-    assert_eq!(composer.shell_key_target(), Some(SHELL_NODE));
+    assert!(composer.main_seat_focus_written_by_plugin());
+    composer.hold_seat_focus_for_plugin();
+    assert_eq!(composer.plugin_key_target(), Some(PLUGIN_NODE));
 
     composer.set_main_seat_focus(None);
     assert_eq!(
         composer.main_seat_focus(),
-        Some(SHELL_NODE),
-        "a publish of no window does not take the shell's focus back"
+        Some(PLUGIN_NODE),
+        "a publish of no window does not take the plugin's focus back"
     );
-    assert_eq!(composer.shell_key_target(), Some(SHELL_NODE));
+    assert_eq!(composer.plugin_key_target(), Some(PLUGIN_NODE));
 
-    composer.release_shell_focus();
+    composer.release_plugin_focus();
     composer.set_main_seat_focus(None);
     assert_eq!(composer.main_seat_focus(), None);
-    assert_eq!(composer.shell_key_target(), None);
+    assert_eq!(composer.plugin_key_target(), None);
 }
 
 #[test]
@@ -735,7 +735,7 @@ fn a_seat_focus_with_a_non_node_value_is_refused_wrong_type() {
     assert_eq!(focus_of(&mut composer), None);
 }
 
-/// A schema whose `node` class has the animated doubles the shell tweens (`x`, `opacity` and `width`), and a `tween`
+/// A schema whose `node` class has the animated doubles the plugin tweens (`x`, `opacity` and `width`), and a `tween`
 /// with the play state of the tracks that join it.
 struct Animated;
 
@@ -798,7 +798,7 @@ impl Live {
         }
     }
 
-    /// One frame in which the shell writes `key` on the window: tweened over `seconds` when given,
+    /// One frame in which the plugin writes `key` on the window: tweened over `seconds` when given,
     /// at once otherwise. Whether the write applied.
     fn write(&mut self, key: &str, value: f64, seconds: Option<f64>) -> bool {
         let timing = seconds.map(|seconds| Timing::new(seconds, vec![0.0, 0.5, 1.0]));
@@ -810,13 +810,13 @@ impl Live {
         }])
     }
 
-    /// One frame in which the shell sends `ops` as one transaction. Whether it applied.
+    /// One frame in which the plugin sends `ops` as one transaction. Whether it applied.
     fn apply(&mut self, ops: Vec<TreeOp>) -> bool {
         submit(&self.frame, self.serial, TreeTransaction::new(ops), &self.replies);
         let Self { composer, frame, .. } = self;
         composer.with_scene(|scene| frame.drain(scene, Instant::now));
         let motion = frame.take_motion();
-        composer.apply_shell_motion(motion);
+        composer.apply_plugin_motion(motion);
         let (serial, applied) = *self
             .replies
             .lock()
@@ -848,7 +848,7 @@ fn with_reduced_motion_on_a_timed_set_lands_at_once_and_registers_no_track() {
     assert!(live.write("x", 40.0, Some(0.5)));
 
     assert_eq!(live.x(), 40.0, "the node holds the final value on the next frame");
-    assert_eq!(live.composer.shell_tracks_running(), 0, "no track was registered");
+    assert_eq!(live.composer.plugin_tracks_running(), 0, "no track was registered");
     live.composer.advance_motion(500);
     assert_eq!(live.x(), 40.0, "and nothing moves it afterwards");
     take_batches();
@@ -869,7 +869,7 @@ fn every_animated_property_lands_at_once_under_reduced_motion() {
         .composer
         .with_scene(|scene| scene.transform(WINDOW).map(|transform| transform.base.offset.y));
     assert_eq!(y, Some(12.0));
-    assert_eq!(live.composer.shell_tracks_running(), 0);
+    assert_eq!(live.composer.plugin_tracks_running(), 0);
     take_batches();
 }
 
@@ -880,12 +880,12 @@ fn with_reduced_motion_off_a_timed_set_runs_a_tween_to_its_target() {
     assert!(live.write("x", 40.0, Some(0.5)));
 
     assert_eq!(live.x(), 0.0, "the node starts where it was");
-    assert_eq!(live.composer.shell_tracks_running(), 1, "one track runs");
+    assert_eq!(live.composer.plugin_tracks_running(), 1, "one track runs");
     live.composer.advance_motion(250);
     assert_near(live.x(), 20.0, "halfway through, the node is halfway there");
     live.composer.advance_motion(250);
     assert_eq!(live.x(), 40.0, "the tween lands on its target");
-    assert_eq!(live.composer.shell_tracks_running(), 0, "and its track is gone");
+    assert_eq!(live.composer.plugin_tracks_running(), 0, "and its track is gone");
     take_batches();
 }
 
@@ -898,12 +898,12 @@ fn a_size_tweens_in_whole_pixels_and_lands_on_its_target() {
     assert!(live.write("width", f64::from(target), Some(0.5)));
 
     assert_eq!(live.width(), start, "the node starts at its size");
-    assert_eq!(live.composer.shell_tracks_running(), 1, "a width is a track");
+    assert_eq!(live.composer.plugin_tracks_running(), 1, "a width is a track");
     live.composer.advance_motion(250);
     assert_eq!(live.width(), start + 50, "halfway through the size is halfway there");
     live.composer.advance_motion(250);
     assert_eq!(live.width(), target, "and it lands on its target");
-    assert_eq!(live.composer.shell_tracks_running(), 0);
+    assert_eq!(live.composer.plugin_tracks_running(), 0);
     take_batches();
 }
 
@@ -917,18 +917,18 @@ fn toggling_reduced_motion_at_runtime_changes_the_next_write_only() {
     live.composer.set_reduced_motion(true);
     live.composer.advance_motion(250);
     assert_near(live.x(), 30.0, "a track already running finishes");
-    assert_eq!(live.composer.shell_tracks_running(), 1);
+    assert_eq!(live.composer.plugin_tracks_running(), 1);
 
     assert!(live.write("x", 100.0, Some(1.0)));
     assert_eq!(live.x(), 100.0, "the next write lands at once and ends the old track");
-    assert_eq!(live.composer.shell_tracks_running(), 0);
+    assert_eq!(live.composer.plugin_tracks_running(), 0);
     live.composer.advance_motion(1000);
     assert_eq!(live.x(), 100.0, "the old track does not come back");
 
     live.composer.set_reduced_motion(false);
     assert!(live.write("x", 0.0, Some(1.0)));
     assert_eq!(live.x(), 100.0, "the write after the toggle back tweens again");
-    assert_eq!(live.composer.shell_tracks_running(), 1);
+    assert_eq!(live.composer.plugin_tracks_running(), 1);
     live.composer.advance_motion(1000);
     assert_eq!(live.x(), 0.0);
     take_batches();
@@ -944,7 +944,7 @@ fn a_set_without_a_duration_ends_the_tween_running_on_its_property() {
 
     assert_eq!(live.x(), 7.0, "the plain set lands");
     assert_eq!(
-        live.composer.shell_tracks_running(),
+        live.composer.plugin_tracks_running(),
         0,
         "and the tween no longer owns the property"
     );
@@ -963,7 +963,7 @@ fn a_second_timed_set_replaces_the_tween_and_starts_from_where_the_node_is() {
     assert!(live.write("x", 0.0, Some(1.0)));
 
     assert_near(live.x(), 20.0, "the new tween starts from the drawn value");
-    assert_eq!(live.composer.shell_tracks_running(), 1, "one track owns the property");
+    assert_eq!(live.composer.plugin_tracks_running(), 1, "one track owns the property");
     live.composer.advance_motion(500);
     assert_near(live.x(), 10.0, "mid-tween");
     take_batches();
@@ -1013,7 +1013,7 @@ fn a_scrub_moves_the_presented_position_and_the_end_is_reported_once() {
         0.0,
         "a track that joins a held tween starts held at its start value"
     );
-    assert_eq!(live.composer.shell_tracks_running(), 1);
+    assert_eq!(live.composer.plugin_tracks_running(), 1);
     // The scrub: 0 -> 0.4 -> 0.1 -> 1. Each is one write, and the pose follows it at once.
     for (progress, expected) in [(0.4, 40.0), (0.1, 10.0), (1.0, 100.0)] {
         assert!(live.apply(vec![tween_set("progress", TreeValue::Double(progress))]));
@@ -1022,14 +1022,14 @@ fn a_scrub_moves_the_presented_position_and_the_end_is_reported_once() {
     // Time does not move a held track, and a held track at 1 has not ended.
     live.composer.advance_motion(5000);
     assert_near(live.x(), 100.0, "held at the target");
-    assert_eq!(live.composer.shell_tracks_running(), 1);
-    assert!(live.composer.take_shell_track_ends().is_empty(), "nothing ended yet");
+    assert_eq!(live.composer.plugin_tracks_running(), 1);
+    assert!(live.composer.take_plugin_track_ends().is_empty(), "nothing ended yet");
     // Let it go: it ends on the next frame, once.
     assert!(live.apply(vec![tween_set("paused", TreeValue::Bool(false))]));
     live.composer.advance_motion(16);
     assert_eq!(
-        live.composer.take_shell_track_ends(),
-        [ShellTrackEnd {
+        live.composer.take_plugin_track_ends(),
+        [PluginTrackEnd {
             node: WINDOW,
             key: "x".to_owned(),
             group: Some(TWEEN),
@@ -1037,7 +1037,7 @@ fn a_scrub_moves_the_presented_position_and_the_end_is_reported_once() {
         }]
     );
     live.composer.advance_motion(1000);
-    assert!(live.composer.take_shell_track_ends().is_empty(), "reported once");
+    assert!(live.composer.take_plugin_track_ends().is_empty(), "reported once");
     take_batches();
 }
 
@@ -1052,7 +1052,7 @@ fn a_reversed_group_runs_back_to_the_start_and_reports_cancelled() {
     assert_near(live.x(), 30.0, "back along the same path");
     live.composer.advance_motion(400);
     assert_eq!(live.x(), 0.0, "the start value, exactly");
-    let ends = live.composer.take_shell_track_ends();
+    let ends = live.composer.take_plugin_track_ends();
     assert_eq!(ends.len(), 1);
     assert!(
         !ends[0].completed,
@@ -1070,8 +1070,8 @@ fn a_delayed_write_holds_its_start_value_and_a_plain_write_ends_it_cancelled() {
     live.composer.advance_motion(200);
     assert_near(live.x(), 10.0, "100 ms into the animation");
     assert!(live.write("x", 7.0, None));
-    let ends = live.composer.take_shell_track_ends();
-    assert_eq!(ends.len(), 1, "the shell's own write ends the track once: {ends:?}");
+    let ends = live.composer.take_plugin_track_ends();
+    assert_eq!(ends.len(), 1, "the plugin's own write ends the track once: {ends:?}");
     assert!(!ends[0].completed);
     assert_eq!(live.x(), 7.0);
     take_batches();
@@ -1104,11 +1104,11 @@ impl ClassInfo for SurfaceTable {
     }
 }
 
-/// A shell's transaction on a layer surface's node reaches the composer in the frame and is acted on there; a write of
-/// the override to a node the shell may not place is refused with `not-owner` and changes nothing; and the composer gives
-/// the placement back when the shell lets go of the tree.
+/// A plugin's transaction on a layer surface's node reaches the composer in the frame and is acted on there; a write of
+/// the override to a node the plugin may not place is refused with `not-owner` and changes nothing; and the composer gives
+/// the placement back when the plugin lets go of the tree.
 #[test]
-fn a_shells_transaction_places_a_layer_node_in_the_frame_and_the_detach_gives_it_back() {
+fn a_plugins_transaction_places_a_layer_node_in_the_frame_and_the_detach_gives_it_back() {
     use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
 
     let mut composer = Composer::new();
@@ -1166,7 +1166,7 @@ fn a_shells_transaction_places_a_layer_node_in_the_frame_and_the_detach_gives_it
             rect: Rect::new(100, 0, 400, 30),
             reserve: Some(gnoblin_types::Insets::new(0, 0, 0, 12)),
         }),
-        "the shell's rectangle and strip are what the composer reads"
+        "the plugin's rectangle and strip are what the composer reads"
     );
 
     let applied = replies.lock().expect("the reply lock is not poisoned").len();
@@ -1179,7 +1179,7 @@ fn a_shells_transaction_places_a_layer_node_in_the_frame_and_the_detach_gives_it
     drain(&mut frame, &mut composer);
     assert!(
         !replies.lock().expect("the reply lock is not poisoned")[applied].1,
-        "the override is refused on a node with no role the shell may place"
+        "the override is refused on a node with no role the plugin may place"
     );
     composer.with_scene(|scene| {
         assert_eq!(
@@ -1194,7 +1194,7 @@ fn a_shells_transaction_places_a_layer_node_in_the_frame_and_the_detach_gives_it
     assert_eq!(
         composer.layer_override(layer),
         None,
-        "the shell let go: the protocol places it again"
+        "the plugin let go: the protocol places it again"
     );
     composer.with_scene(|scene| {
         assert_eq!(

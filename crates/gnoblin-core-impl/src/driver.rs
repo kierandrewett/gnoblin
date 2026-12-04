@@ -1,7 +1,7 @@
 //! The scenario driver behind `gnoblin_test_main`, compiled only with the `test-driver` feature.
 //!
-//! The integration tests (`tests/scenarios.rs`) need to load real shell modules into a real process and look at the result:
-//! one core mapping, a contained panic, a swap without stale calls, an upgrade of the core under a shell that was not
+//! The integration tests (`tests/scenarios.rs`) need to load real plugin modules into a real process and look at the result:
+//! one core mapping, a contained panic, a swap without stale calls, an upgrade of the core under a plugin that was not
 //! rebuilt. The core is a `cdylib` that a launcher links, so a test cannot call into it as Rust; instead it runs the
 //! `gnoblin-fixture-launcher` binary, which links the stub and calls this one extra export. Each scenario is one process
 //! so its statics start fresh, and each prints `key=value` lines the tests assert on.
@@ -56,27 +56,27 @@ pub unsafe extern "C" fn gnoblin_test_main(argc: c_int, argv: *const *const c_ch
         }
         let arg = |index: usize| args.get(index).map(PathBuf::from);
         match (args.get(1).map(String::as_str), arg(2), arg(3), arg(4)) {
-            (Some("run"), Some(shell), _, _) => run(&shell),
-            (Some("panic"), Some(shell), _, _) => panic_scenario(&shell),
+            (Some("run"), Some(plugin), _, _) => run(&plugin),
+            (Some("panic"), Some(plugin), _, _) => panic_scenario(&plugin),
             (Some("hot"), Some(v1), Some(v2), bad) => hot(&v1, &v2, bad.as_deref()),
             (Some("abandon"), Some(v1), Some(v2), _) => abandon(&v1, &v2),
-            (Some("dup"), Some(shell), _, _) => dup(&shell),
-            (Some("upgrade"), Some(shell), _, _) => upgrade(&shell),
-            (Some("thread"), Some(shell), _, _) => threads(&shell),
-            (Some("load"), Some(shell), _, _) => load_only(&shell),
-            (Some("refused_link"), Some(shell), _, _) => refused_link(&shell),
-            (Some("wake"), Some(shell), _, _) => wake(&shell),
-            (Some("retain"), Some(shell), limit, _) => retain(&shell, limit.as_deref()),
+            (Some("dup"), Some(plugin), _, _) => dup(&plugin),
+            (Some("upgrade"), Some(plugin), _, _) => upgrade(&plugin),
+            (Some("thread"), Some(plugin), _, _) => threads(&plugin),
+            (Some("load"), Some(plugin), _, _) => load_only(&plugin),
+            (Some("refused_link"), Some(plugin), _, _) => refused_link(&plugin),
+            (Some("wake"), Some(plugin), _, _) => wake(&plugin),
+            (Some("retain"), Some(plugin), limit, _) => retain(&plugin, limit.as_deref()),
             (Some("unload"), Some(safe), Some(unsure), Some(plain)) => unload(&safe, &unsure, &plain),
-            (Some("example01"), Some(shell), _, _) => crate::driver_examples::minimal(&shell),
-            (Some("example02"), Some(shell), _, _) => crate::driver_examples::std_prelude(&shell),
-            (Some("example02_spec"), Some(shell), _, _) => crate::driver_examples::spec_text(&shell),
-            (Some("example06"), Some(shell), _, _) => crate::driver_examples::rust_layout(&shell),
-            (Some("example08"), Some(shell), _, _) => crate::driver_examples::tiler(&shell),
-            (Some("std_layouts"), Some(shell), _, _) => crate::driver_examples::std_layouts(&shell),
-            (Some("std_bindings"), Some(shell), _, _) => crate::driver_examples::std_bindings(&shell),
-            (Some("std_script"), Some(shell), _, _) => crate::driver_script::run(&shell),
-            (Some("std_anim"), Some(shell), _, _) => crate::driver_anim::std_anim(&shell),
+            (Some("example01"), Some(plugin), _, _) => crate::driver_examples::minimal(&plugin),
+            (Some("example02"), Some(plugin), _, _) => crate::driver_examples::std_prelude(&plugin),
+            (Some("example02_spec"), Some(plugin), _, _) => crate::driver_examples::spec_text(&plugin),
+            (Some("example06"), Some(plugin), _, _) => crate::driver_examples::rust_layout(&plugin),
+            (Some("example08"), Some(plugin), _, _) => crate::driver_examples::tiler(&plugin),
+            (Some("std_layouts"), Some(plugin), _, _) => crate::driver_examples::std_layouts(&plugin),
+            (Some("std_bindings"), Some(plugin), _, _) => crate::driver_examples::std_bindings(&plugin),
+            (Some("std_script"), Some(plugin), _, _) => crate::driver_script::run(&plugin),
+            (Some("std_anim"), Some(plugin), _, _) => crate::driver_anim::std_anim(&plugin),
             _ => {
                 out!(
                     "usage: gnoblin-fixture-launcher <run|panic|hot|abandon|dup|upgrade|thread|load|refused_link|retain|unload|reload|example01|example02|example06|example08|std_layouts|std_bindings> MODULE..."
@@ -99,8 +99,8 @@ fn publish(class: &str, signal: &str, values: Vec<OwnedValue>) {
     }
 }
 
-pub(crate) fn shell_stats_line(prefix: &str, module: &Module) {
-    match module.shell_stats() {
+pub(crate) fn plugin_stats_line(prefix: &str, module: &Module) {
+    match module.plugin_stats() {
         Some(stats) => out!(
             "{prefix} registered={} calls={} drops={}",
             stats.registered,
@@ -133,11 +133,11 @@ pub(crate) fn core_stats_line(prefix: &str, ctx: abi::GnoblinCtx) {
     );
 }
 
-/// The core and shell mappings of this process, read from `/proc/self/maps`.
+/// The core and plugin mappings of this process, read from `/proc/self/maps`.
 pub(crate) fn maps_line() {
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
     let mut cores = std::collections::BTreeSet::new();
-    let mut shells = std::collections::BTreeSet::new();
+    let mut plugins = std::collections::BTreeSet::new();
     for line in maps.lines() {
         let Some(path) = line.split_whitespace().nth(5) else {
             continue;
@@ -147,7 +147,7 @@ pub(crate) fn maps_line() {
             cores.insert(path.to_owned());
         }
         if path.contains("/gen-") || name.starts_with("gen-") {
-            shells.insert(path.to_owned());
+            plugins.insert(path.to_owned());
         }
     }
     // One library maps in several segments, one line each: count the files.
@@ -161,9 +161,9 @@ pub(crate) fn maps_line() {
         })
         .collect();
     out!(
-        "maps core_copies={} shell_mappings={} std_mappings={}",
+        "maps core_copies={} plugin_mappings={} std_mappings={}",
         cores.len(),
-        shells.len(),
+        plugins.len(),
         std_copies.len()
     );
     for core in &cores {
@@ -189,9 +189,9 @@ fn load_or_report(path: &std::path::Path, copying: Copying, reload_count: u32) -
     }
 }
 
-/// Spike 3: load a shell, deliver an event, and show that there is one core mapping.
-fn run(shell: &std::path::Path) -> i32 {
-    let module = match load_or_report(shell, Copying::Unique, 0) {
+/// Spike 3: load a plugin, deliver an event, and show that there is one core mapping.
+fn run(plugin: &std::path::Path) -> i32 {
+    let module = match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(code) => return code,
     };
@@ -202,14 +202,14 @@ fn run(shell: &std::path::Path) -> i32 {
     publish("lock", "requested", vec![]);
     pump(&module, 3);
     maps_line();
-    shell_stats_line("shell_stats", &module);
+    plugin_stats_line("plugin_stats", &module);
     core_stats_line("core_stats", module.ctx());
     0
 }
 
 /// Load only: print what loading says. For a module that is expected to fail.
-fn load_only(shell: &std::path::Path) -> i32 {
-    match load_or_report(shell, Copying::Unique, 0) {
+fn load_only(plugin: &std::path::Path) -> i32 {
+    match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => {
             module.retire();
             0
@@ -227,14 +227,14 @@ impl host::TreeLinkProvider for RefusedLink {
     }
 }
 
-/// A shell loaded on a core that has a link to a compositor which fails to open. The entry function attaches before it runs, so the
-/// load fails with the link's own text, where a core with no link at all (`load`) starts the shell.
-fn refused_link(shell: &std::path::Path) -> i32 {
+/// A plugin loaded on a core that has a link to a compositor which fails to open. The entry function attaches before it runs, so the
+/// load fails with the link's own text, where a core with no link at all (`load`) starts the plugin.
+fn refused_link(plugin: &std::path::Path) -> i32 {
     host::reset_session();
     host::set_tree_link_provider(Box::new(RefusedLink));
-    match load_or_report(shell, Copying::Unique, 0) {
+    match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => {
-            out!("UNEXPECTED the shell started on a refused link");
+            out!("UNEXPECTED the plugin started on a refused link");
             module.retire();
             1
         }
@@ -242,10 +242,10 @@ fn refused_link(shell: &std::path::Path) -> i32 {
     }
 }
 
-/// A shell with an event loop of its own (`wake_fd`): load it (its `init` runs the loop), activate it, retire it, and give the
+/// A plugin with an event loop of its own (`wake_fd`): load it (its `init` runs the loop), activate it, retire it, and give the
 /// threads it left behind time to find out that their generation is gone.
-fn wake(shell: &std::path::Path) -> i32 {
-    let module = match load_or_report(shell, Copying::Unique, 0) {
+fn wake(plugin: &std::path::Path) -> i32 {
+    let module = match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(code) => return code,
     };
@@ -261,9 +261,9 @@ fn wake(shell: &std::path::Path) -> i32 {
     0
 }
 
-/// Spike 4: a panic in a shell callback and in a core export is contained, logged, and the next event is delivered.
-fn panic_scenario(shell: &std::path::Path) -> i32 {
-    let module = match load_or_report(shell, Copying::Unique, 0) {
+/// Spike 4: a panic in a plugin callback and in a core export is contained, logged, and the next event is delivered.
+fn panic_scenario(plugin: &std::path::Path) -> i32 {
+    let module = match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(code) => return code,
     };
@@ -278,7 +278,7 @@ fn panic_scenario(shell: &std::path::Path) -> i32 {
         panic!("selftest panic inside the core export")
     });
     out!("selftest_panic rc={rc} last_error={:?}", last_error());
-    shell_stats_line("shell_stats", &module);
+    plugin_stats_line("plugin_stats", &module);
     core_stats_line("core_stats", module.ctx());
     out!("still_alive=true");
     0
@@ -296,7 +296,7 @@ fn hot(v1: &std::path::Path, v2: &std::path::Path, bad: Option<&std::path::Path>
     }
     publish("lock", "requested", vec![]);
     pump(&old, 2);
-    shell_stats_line("old_before_swap", &old);
+    plugin_stats_line("old_before_swap", &old);
     core_stats_line("core_one_generation", old.ctx());
 
     let new = match load_or_report(v2, Copying::Unique, 1) {
@@ -311,8 +311,8 @@ fn hot(v1: &std::path::Path, v2: &std::path::Path, bad: Option<&std::path::Path>
     // A staged generation receives nothing, while the old one still serves.
     publish("lock", "requested", vec![]);
     pump(&old, 2);
-    shell_stats_line("new_while_staged", &new);
-    shell_stats_line("old_while_new_staged", &old);
+    plugin_stats_line("new_while_staged", &new);
+    plugin_stats_line("old_while_new_staged", &old);
 
     // Commit: activate the new generation and retire the old in one step, with no dispatch between them.
     if new.activate().is_err() {
@@ -324,16 +324,16 @@ fn hot(v1: &std::path::Path, v2: &std::path::Path, bad: Option<&std::path::Path>
         old.generation(),
         old.state()
     );
-    let at_retire = old.shell_stats().map_or(0, |stats| stats.calls);
-    shell_stats_line("old_after_retire", &old);
+    let at_retire = old.plugin_stats().map_or(0, |stats| stats.calls);
+    plugin_stats_line("old_after_retire", &old);
 
     for _ in 0..5 {
         publish("lock", "requested", vec![]);
     }
     pump(&new, 5);
-    let after = old.shell_stats().map_or(0, |stats| stats.calls);
+    let after = old.plugin_stats().map_or(0, |stats| stats.calls);
     out!("stale_calls_into_retired={}", after - at_retire);
-    shell_stats_line("new_active", &new);
+    plugin_stats_line("new_active", &new);
 
     // A call from the retired generation's code is refused and does nothing.
     let Some((class_id, signal_id)) = catalog_ids("lock", "requested") else {
@@ -360,7 +360,7 @@ fn hot(v1: &std::path::Path, v2: &std::path::Path, bad: Option<&std::path::Path>
         }
         publish("lock", "requested", vec![]);
         pump(&new, 2);
-        shell_stats_line("after_failed_reload", &new);
+        plugin_stats_line("after_failed_reload", &new);
         core_stats_line("core_after_failed_reload", new.ctx());
         out!("retired_libraries={}", host::retired_libraries());
     }
@@ -387,30 +387,30 @@ fn abandon(v1: &std::path::Path, v2: &std::path::Path) -> i32 {
     };
     publish("lock", "requested", vec![]);
     pump(&old, 2);
-    shell_stats_line("new_before_abandon", &new);
+    plugin_stats_line("new_before_abandon", &new);
     core_stats_line("core_two_generations", old.ctx());
     let removed = new.abandon();
     out!("abandoned removed={removed} state={:?}", new.state());
-    shell_stats_line("new_after_abandon", &new);
+    plugin_stats_line("new_after_abandon", &new);
     core_stats_line("core_after_abandon", old.ctx());
     publish("lock", "requested", vec![]);
     pump(&old, 2);
-    shell_stats_line("old_still_serving", &old);
-    shell_stats_line("new_after_more_events", &new);
+    plugin_stats_line("old_still_serving", &old);
+    plugin_stats_line("new_after_more_events", &new);
     0
 }
 
 /// Spike 5a: opening the same path twice returns one handle; unique copies return distinct ones.
-fn dup(shell: &std::path::Path) -> i32 {
-    let a = host::load(shell, Copying::SamePath, 0);
-    let b = host::load(shell, Copying::SamePath, 0);
+fn dup(plugin: &std::path::Path) -> i32 {
+    let a = host::load(plugin, Copying::SamePath, 0);
+    let b = host::load(plugin, Copying::SamePath, 0);
     let (Ok(a), Ok(b)) = (a, b) else {
         out!("load_failed");
         return 1;
     };
     out!("same_path handles_equal={}", a.library_handle() == b.library_handle());
-    let c = host::load(shell, Copying::Unique, 0);
-    let d = host::load(shell, Copying::Unique, 0);
+    let c = host::load(plugin, Copying::Unique, 0);
+    let d = host::load(plugin, Copying::Unique, 0);
     let (Ok(c), Ok(d)) = (c, d) else {
         out!("load_failed");
         return 1;
@@ -423,10 +423,10 @@ fn dup(shell: &std::path::Path) -> i32 {
     0
 }
 
-/// Spike 6: the core's ABI and table size, and a shell built against some minor running on it.
-fn upgrade(shell: &std::path::Path) -> i32 {
+/// Spike 6: the core's ABI and table size, and a plugin built against some minor running on it.
+fn upgrade(plugin: &std::path::Path) -> i32 {
     out!("core_abi={}.{} table_size={}", abi::ABI_MAJOR, abi::ABI_MINOR, API.size);
-    let module = match load_or_report(shell, Copying::Unique, 0) {
+    let module = match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(code) => return code,
     };
@@ -435,12 +435,12 @@ fn upgrade(shell: &std::path::Path) -> i32 {
     }
     publish("lock", "requested", vec![]);
     pump(&module, 2);
-    shell_stats_line("shell_stats", &module);
+    plugin_stats_line("plugin_stats", &module);
     0
 }
 
 /// How many module copies of this process are mapped now (the loader's copies are named `gen-N-...`).
-fn shell_mappings() -> usize {
+fn plugin_mappings() -> usize {
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
     maps.lines()
         .filter_map(|line| line.split_whitespace().nth(5))
@@ -452,7 +452,7 @@ fn shell_mappings() -> usize {
 /// Retention is bounded and visible: reload over and over under a small limit. Each reload retires the previous
 /// generation, which stays mapped and counted; the load past the limit is refused with the restart text, and the running
 /// generation keeps serving.
-fn retain(shell: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
+fn retain(plugin: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
     let max = limit
         .and_then(|limit| limit.to_str())
         .and_then(|text| text.parse::<usize>().ok())
@@ -470,7 +470,7 @@ fn retain(shell: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
     let mut running: Option<Module> = None;
     let rounds = u32::try_from(max).unwrap_or(u32::MAX).saturating_add(3);
     for round in 0..rounds {
-        match host::load(shell, Copying::Unique, round) {
+        match host::load(plugin, Copying::Unique, round) {
             Ok(module) => {
                 if let Err(message) = module.activate() {
                     out!("activate_failed {message}");
@@ -494,10 +494,10 @@ fn retain(shell: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
                 if let Some(module) = &running {
                     publish("lock", "requested", vec![]);
                     pump(module, 2);
-                    shell_stats_line("serving_after_refusal", module);
+                    plugin_stats_line("serving_after_refusal", module);
                 }
                 out!("retained_after_refusal={}", host::retired_libraries());
-                out!("shell_mappings={}", shell_mappings());
+                out!("plugin_mappings={}", plugin_mappings());
                 return 0;
             }
         }
@@ -506,7 +506,7 @@ fn retain(shell: &std::path::Path, limit: Option<&std::path::Path>) -> i32 {
     1
 }
 
-/// Unloading is opt-in and proven: a retired generation that reports (`gnoshell_unload_safe`) it has nothing running is
+/// Unloading is opt-in and proven: a retired generation that reports (`gnoplugin_unload_safe`) it has nothing running is
 /// unmapped, and every other case keeps its library mapped with the reason.
 fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::Path) -> i32 {
     let load = |path: &std::path::Path, count: u32| match load_or_report(path, Copying::Unique, count) {
@@ -537,7 +537,7 @@ fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::P
     out!(
         "after_default retained={} mappings={}",
         host::retired_libraries(),
-        shell_mappings()
+        plugin_mappings()
     );
 
     host::set_retire_policy(RetirePolicy {
@@ -577,7 +577,7 @@ fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::P
     out!(
         "before_unload retained={} mappings={}",
         host::retired_libraries(),
-        shell_mappings()
+        plugin_mappings()
     );
 
     // The one that proves it is unmapped, and the list gives its entry back.
@@ -586,7 +586,7 @@ fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::P
             "unloaded retained={} unloaded_total={} mappings={}",
             stats.count,
             stats.unloaded,
-            shell_mappings()
+            plugin_mappings()
         ),
         Err((_module, why)) => {
             out!("UNEXPECTED refused {why:?}");
@@ -596,7 +596,7 @@ fn unload(safe: &std::path::Path, unsure: &std::path::Path, plain: &std::path::P
     // The core serves on: the running generation still gets its events.
     publish("lock", "requested", vec![]);
     pump(&running, 2);
-    shell_stats_line("running_after_unload", &running);
+    plugin_stats_line("running_after_unload", &running);
     core_stats_line("core_after_unload", running.ctx());
     0
 }
@@ -607,10 +607,10 @@ unsafe extern "C" fn mark_posted(_user: *mut c_void) {
     POSTED_RAN.store(true, Ordering::SeqCst);
 }
 
-/// Thread affinity: shell-thread functions refuse another thread, any-thread functions work, and posted work runs on the
-/// shell thread.
-fn threads(shell: &std::path::Path) -> i32 {
-    let module = match load_or_report(shell, Copying::Unique, 0) {
+/// Thread affinity: plugin-thread functions refuse another thread, any-thread functions work, and posted work runs on the
+/// plugin thread.
+fn threads(plugin: &std::path::Path) -> i32 {
+    let module = match load_or_report(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(code) => return code,
     };

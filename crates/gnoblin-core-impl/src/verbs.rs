@@ -3,13 +3,13 @@
 //!
 //! The tree link carries nodes. The `gnoblin` namespace is the owner socket's object graph and it does not travel on the tree
 //! link: a verb such as `session.logout` is one `call` on the compositor's object, answered by an operation that finishes
-//! later, and a signal such as `session.bell` is an observation of that graph. So the shell instance holds one more connection
-//! for them, a [`VerbLink`], opened the first time a shell calls a verb or subscribes to a signal.
+//! later, and a signal such as `session.bell` is an observation of that graph. So the plugin instance holds one more connection
+//! for them, a [`VerbLink`], opened the first time a plugin calls a verb or subscribes to a signal.
 //!
 //! The core's side of it is small and is here: a call is checked against the catalog (its class, its method, the arguments'
 //! kinds) and handed to the link with a token; whatever the link learns comes back through [`answered`] and [`signalled`], from
-//! any thread, as the events the shell's registrations already match (`ShellEvent::Answer`, and the same signal delivery
-//! `on_signal` serves, with the payload in the schema's field order). So a call's answer and a signal are delivered on the shell
+//! any thread, as the events the plugin's registrations already match (`PluginEvent::Answer`, and the same signal delivery
+//! `on_signal` serves, with the payload in the schema's field order). So a call's answer and a signal are delivered on the plugin
 //! thread, in the mailbox's order, and a generation that retires takes its pending calls and subscriptions with it, as every
 //! other registration does.
 //!
@@ -32,7 +32,7 @@ use gnoblin_proto::Version;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 
 use crate::catalog::DefaultDef;
-use crate::events::{AnswerNotice, OwnerNotice, ShellEvent, SignalDelivery};
+use crate::events::{AnswerNotice, OwnerNotice, PluginEvent, SignalDelivery};
 use crate::values::OwnedValue;
 use crate::{catalog, log, registry};
 
@@ -79,7 +79,7 @@ pub enum OwnerRequest {
     ReloadConfig,
 }
 
-/// The shell instance's connection for verbs and the `gnoblin` namespace's signals.
+/// The plugin instance's connection for verbs and the `gnoblin` namespace's signals.
 pub trait VerbLink {
     /// Starts `call`. The answer is published with [`answered`] when the compositor gives it, from any thread; an `Err` here is a
     /// call that never went out (the connection is gone), and nothing is published for it.
@@ -107,7 +107,7 @@ pub trait VerbLink {
     }
 }
 
-/// What the host gives the core to reach the compositor's verbs: a way to open a link, on the shell thread, the first time a shell
+/// What the host gives the core to reach the compositor's verbs: a way to open a link, on the plugin thread, the first time a plugin
 /// calls a verb or subscribes to a signal.
 pub trait VerbLinkProvider {
     /// Opens the link. A link that cannot be opened fails the call or the subscription that asked, with this text.
@@ -133,7 +133,7 @@ pub fn answered(token: u64, outcome: Result<Option<Value>, VerbFailure>) {
             error: failure.code,
         },
     };
-    registry::publish_event(ShellEvent::Answer(notice));
+    registry::publish_event(PluginEvent::Answer(notice));
 }
 
 /// Publishes the answer to an [`OwnerRequest`] that went out under `token`: its value as text, or the failure as the compositor's code
@@ -151,20 +151,20 @@ pub fn answered_text(token: u64, outcome: Result<String, (String, String)>) {
             error: code,
         },
     };
-    registry::publish_event(ShellEvent::Answer(notice));
+    registry::publish_event(PluginEvent::Answer(notice));
 }
 
-/// Tells the shell that a property of the one object of `class` changed: the link's `property` now answers the new value. Any thread.
+/// Tells the plugin that a property of the one object of `class` changed: the link's `property` now answers the new value. Any thread.
 pub fn property_changed(class: &str, name: &str) {
-    registry::publish_event(ShellEvent::Owner(OwnerNotice::Property {
+    registry::publish_event(PluginEvent::Owner(OwnerNotice::Property {
         class: class.to_owned(),
         name: name.to_owned(),
     }));
 }
 
-/// Tells the shell that the owner connection ended. Any thread.
+/// Tells the plugin that the owner connection ended. Any thread.
 pub fn owner_lost(why: &str) {
-    registry::publish_event(ShellEvent::Owner(OwnerNotice::Lost(why.to_owned())));
+    registry::publish_event(PluginEvent::Owner(OwnerNotice::Lost(why.to_owned())));
 }
 
 /// Publishes a signal `object` of type `class` raised: `signal`, with its `fields` by their schema names. The payload is built in
@@ -380,7 +380,7 @@ impl OwnerSocketLink {
     }
 }
 
-/// What a request of its own does on its connection: the answer, as the text the shell reads.
+/// What a request of its own does on its connection: the answer, as the text the plugin reads.
 fn run_request(client: &mut Client<UnixTransport>, request: OwnerRequest) -> Result<String, ClientError> {
     match request {
         OwnerRequest::Lock => {
@@ -630,7 +630,7 @@ fn serve(
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .retain(|(class, _), _| class != "idle");
-                        registry::publish_event(ShellEvent::Owner(OwnerNotice::IdleGone(
+                        registry::publish_event(PluginEvent::Owner(OwnerNotice::IdleGone(
                             "the idle object went away".to_owned(),
                         )));
                     }

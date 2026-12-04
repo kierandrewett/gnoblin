@@ -1,13 +1,13 @@
-# The golden shells of example 12: binaries built once against the ABI named here and run, unchanged, against every later
+# The golden plugins of example 12: binaries built once against the ABI named here and run, unchanged, against every later
 # core and std library. Written by regenerate.sh; reviewed like source. `cargo xtask abi-check` verifies the hashes and the
 # dynamic facts of the files (NEEDED, exports) on every run, and the modular tests run them in real sessions.
-# A line is `shell <kind> <path> <sha256> <bytes>`.
+# A line is `plugin <kind> <path> <sha256> <bytes>`.
 core-abi 1.0
 std-abi 1.0
-base 55128b286b1e1822e030db25725478d799a310a2
-catalog 0x8d9a5c8fd0c2c922
+base 7ceff8a8ed6f7f4b58102dd81f1930da634f63ae
+catalog 0x1f16da57394ac12e
 toolchain rustc 1.99.1 (58cf8f9c3 2026-10-13)
-shell core-only bin/libgolden_core_shell.so 850ecdf2ba192d79c52473c04fc914369d07fa3b030ed6c60de3047d83dc227d 297752
-shell std bin/libgolden_std_shell.so 0fe44b86fd700723536098dc32b8bad685db3976122ea1bcd64e25a0ef518fd9 294360
-# The effects shell links the SDK of 239370c00b3cae42a08a17418b81ba280535c752, the last commit before GnoblinEffect grew its shader fields (152 bytes).
-shell core-only bin/libgolden_effects_shell.so 321fc9b666b9fea227d35fc71dd407920e08b630778dc84ba5db4929b15ebd3e 306040
+plugin core-only bin/libgolden_core_plugin.so d4c15185812a05796f695b7728281a42d2ae95c231b7bca9dcbd622de7cad213 341288
+plugin std bin/libgolden_std_plugin.so 0bb34ec3838ff699a1de95680126deda95d0a34245294179ab32618003c394bc 370448
+# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader fields (152 bytes).
+plugin core-only bin/libgolden_effects_plugin.so 1f9c216f86f0aa7de8fd8dbe1f8cb8cf3705b8f91af9503b7c965bc6a7cba973 328648

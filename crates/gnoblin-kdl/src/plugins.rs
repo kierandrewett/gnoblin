@@ -37,6 +37,10 @@
 //! Whether a plugin is on: a [`BUNDLED`] plugin is on unless its section says `enabled false`; any other plugin is on when it
 //! has a section, unless that says `enabled false`. See [`is_enabled`].
 //!
+//! [`PluginSet`] is every plugin the session knows of, in load order: the bundled plugins that have no section first, in their
+//! bundled order, then every plugin that has a section, in the order the sections were first written. A plugin later in the
+//! order wins a conflict with an earlier one, so a plugin the user configured wins over a bundled default.
+//!
 //! Nothing here loads a plugin. The sections are read and checked, so a mistake in one is a message with a file and a line, and
 //! the host that loads the plugins reads the same values. This crate knows no core section, so the caller passes their names.
 
@@ -44,8 +48,21 @@ use crate::ast::{Node, Scalar};
 use crate::diagnostic::Diagnostic;
 use crate::source::Span;
 
-/// The plugins that ship with Gnoblin and are on without a section. Empty until the stock plugins are bundled.
-pub const BUNDLED: &[&str] = &[];
+/// The plugins that ship with Gnoblin and are on without a section, in their load order. Each is a crate under `plugins/` in the
+/// source tree, installed in `<libdir>/gnoblin/plugins/` (`cargo xtask dist`, `cargo xtask stage`); `name false` turns one off.
+/// A name here must not be a core section of `config.kdl` (`workspaces` and `notifications` are).
+pub const BUNDLED: &[&str] = &[
+    "workspace-switcher",
+    "window-frames",
+    "window-menu",
+    "window-state",
+    "alerts",
+    "pointer-drags",
+    "workspace-slide",
+    "launcher",
+    "notification-toasts",
+    "media-keys",
+];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin.
 pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate", "watch"];
@@ -90,6 +107,106 @@ pub fn is_enabled(name: &str, section: Option<&PluginSection>, bundled: &[&str])
         section.is_none_or(PluginSection::is_on)
     } else {
         section.is_some_and(PluginSection::is_on)
+    }
+}
+
+/// One plugin of a [`PluginSet`]: its name, whether it is on, and the load keys of its section.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginEntry {
+    /// The plugin's name.
+    pub name: String,
+    /// Whether the plugin is on ([`is_enabled`]).
+    pub enabled: bool,
+    /// Whether it ships with Gnoblin ([`BUNDLED`]).
+    pub bundled: bool,
+    /// Whether `config.kdl` has a section for it.
+    pub configured: bool,
+    /// `path`, as written.
+    pub path: Option<String>,
+    /// `command`, as written.
+    pub command: Option<String>,
+    /// `isolate`, `false` when the section does not say.
+    pub isolate: bool,
+    /// `watch`, `false` when the section does not say.
+    pub watch: bool,
+}
+
+impl PluginEntry {
+    fn from_section(section: &PluginSection, bundled: &[&str]) -> Self {
+        Self {
+            name: section.name.clone(),
+            enabled: is_enabled(&section.name, Some(section), bundled),
+            bundled: bundled.contains(&section.name.as_str()),
+            configured: true,
+            path: section.path.clone(),
+            command: section.command.clone(),
+            isolate: section.isolate == Some(true),
+            watch: section.watch == Some(true),
+        }
+    }
+
+    fn bundled_default(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            enabled: true,
+            bundled: true,
+            configured: false,
+            path: None,
+            command: None,
+            isolate: false,
+            watch: false,
+        }
+    }
+}
+
+/// Every plugin the session knows of, in load order: the bundled plugins with no section, in bundled order, then every plugin
+/// with a section, in the order the sections were first written. A plugin that is off is in the set too, so the set lists what
+/// could run; [`PluginSet::enabled`] is what does.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginSet {
+    plugins: Vec<PluginEntry>,
+}
+
+impl PluginSet {
+    /// The set the sections `sections` (as [`read_sections`] gives them, in the order first written) make with the bundled plugins
+    /// `bundled`. A name with two sections cannot happen after the merge; if it does, the first is kept.
+    #[must_use]
+    pub fn new(sections: &[PluginSection], bundled: &[&str]) -> Self {
+        let mut plugins: Vec<PluginEntry> = bundled
+            .iter()
+            .filter(|name| !sections.iter().any(|section| section.name == **name))
+            .map(|name| PluginEntry::bundled_default(name))
+            .collect();
+        for section in sections {
+            if !plugins.iter().any(|plugin| plugin.name == section.name) {
+                plugins.push(PluginEntry::from_section(section, bundled));
+            }
+        }
+        Self { plugins }
+    }
+
+    /// Every plugin, in load order.
+    #[must_use]
+    pub fn plugins(&self) -> &[PluginEntry] {
+        &self.plugins
+    }
+
+    /// The plugins that are on, in load order.
+    pub fn enabled(&self) -> impl Iterator<Item = &PluginEntry> {
+        self.plugins.iter().filter(|plugin| plugin.enabled)
+    }
+
+    /// The plugin called `name`, if the set has it.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&PluginEntry> {
+        self.plugins.iter().find(|plugin| plugin.name == name)
+    }
+
+    /// Adds `entry` at the end of the load order, replacing a plugin of the same name (which leaves its place): what a plugin
+    /// named on the command line (`gnoblin --plugin PATH`) is.
+    pub fn push(&mut self, entry: PluginEntry) {
+        self.plugins.retain(|plugin| plugin.name != entry.name);
+        self.plugins.push(entry);
     }
 }
 

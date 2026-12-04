@@ -30,7 +30,7 @@ pub struct Interop {
     ///
     /// The table belongs to the global rather than to one client, because a parent
     /// relation is a fact about two windows and not about the connection that stated it:
-    /// a shell that reconnects reads the same relations.
+    /// a plugin that reconnects reads the same relations.
     relations: Arc<Mutex<ParentRelations>>,
 }
 

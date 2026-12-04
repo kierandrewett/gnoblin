@@ -1,4 +1,4 @@
-//! Example 38 (`examples/38-native-options`), run for real: the shipped binary serving a shell that makes std objects with the options
+//! Example 38 (`examples/38-native-options`), run for real: the shipped binary serving a plugin that makes std objects with the options
 //! record of their constructors.
 //!
 //! A constructor takes the properties its catalog names first, and then one optional record
@@ -12,18 +12,18 @@
 //! - a class whose constructor does not take an option sets it after it makes the object (`OutputProfile` takes only the match): the id
 //!   and the settings reach the object, and an empty id or a scale out of range fails the create call with the library's words and
 //!   leaves no object in the list;
-//! - the positional constructor of every shell so far changes: `Workspace("plain")` and `OutputProfile(match)` read what they always did.
+//! - the positional constructor of every plugin so far changes: `Workspace("plain")` and `OutputProfile(match)` read what they always did.
 
-use crate::support::native_shell::{Gnoblin, std_shells};
+use crate::support::native_plugin::{Gnoblin, std_plugins};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
-/// The line the shell logs that starts with `ctoropts: ` and then `text`.
+/// The line the plugin logs that starts with `ctoropts: ` and then `text`.
 #[track_caller]
 fn said(session: &mut Gnoblin, text: &str) -> String {
     let wanted = format!("ctoropts: {text}");
     session
-        .wait_log(&format!("the shell said `{wanted}`"), |line| line.contains(&wanted))
+        .wait_log(&format!("the plugin said `{wanted}`"), |line| line.contains(&wanted))
         .text
 }
 
@@ -31,7 +31,7 @@ fn said(session: &mut Gnoblin, text: &str) -> String {
 fn the_options_are_set_as_the_objects_are_made(session: &mut Gnoblin) {
     said(session, "running");
 
-    // The constructor of every shell so far is unchanged: the library's name (an empty name reads as the id) and gaps.
+    // The constructor of every plugin so far is unchanged: the library's name (an empty name reads as the id) and gaps.
     said(session, "plain workspace: id=plain name=\"plain\" gaps=0/0");
     // Every option reads back at once.
     said(session, "main workspace: id=main name=\"Main\" gaps=6/12 layout=true");
@@ -63,7 +63,7 @@ fn the_options_are_set_as_the_objects_are_made(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_38_a_std_shell_makes_objects_with_the_options_of_their_constructors() {
-    let mut session = start_std(&std_shells().options);
+fn example_38_a_std_plugin_makes_objects_with_the_options_of_their_constructors() {
+    let mut session = start_std(&std_plugins().options);
     the_options_are_set_as_the_objects_are_made(&mut session);
 }

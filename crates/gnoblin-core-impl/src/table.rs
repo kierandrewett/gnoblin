@@ -93,11 +93,12 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     next_timer: api_next_timer,
     operation_begin: api_operation_begin,
     operation_finish: api_operation_finish,
+    export_register: api_export_register,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
 
-/// UTF-8 text the shell lent for the call, or a recorded `E_ERR` for a null pointer or invalid text.
+/// UTF-8 text the plugin lent for the call, or a recorded `E_ERR` for a null pointer or invalid text.
 ///
 /// # Safety
 ///
@@ -913,6 +914,23 @@ unsafe extern "C" fn api_operation_finish(
     })
 }
 
+unsafe extern "C" fn api_export_register(
+    ctx: GnoblinCtx,
+    name: GnoblinStr,
+    invoke: abi::GnoblinInvokeFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "export_register", || {
+        // SAFETY: the table's contract passes `name` as readable text for the call.
+        let name = match unsafe { text(name.ptr, name.len, "export_register") } {
+            Ok(name) => name,
+            Err(_) => return 0,
+        };
+        crate::plugin_exports::register(ctx, name, invoke, user, drop_user)
+    })
+}
+
 #[cfg(feature = "next-minor")]
 unsafe extern "C" fn api_uptime_ms() -> u64 {
     static START: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
@@ -921,7 +939,7 @@ unsafe extern "C" fn api_uptime_ms() -> u64 {
     })
 }
 
-/// Logs that a table was handed out, once per request: useful when a shell fails to find a core of the right major.
+/// Logs that a table was handed out, once per request: useful when a plugin fails to find a core of the right major.
 pub(crate) fn note_table_request(want_major: u32, built_minor: u32) {
     log::debug!("table requested for ABI {want_major}.{built_minor}");
 }

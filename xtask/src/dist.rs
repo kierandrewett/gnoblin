@@ -11,8 +11,8 @@
 //! The layout is the one `cargo xtask dist-check` checks, with `--libdir` (`lib`, `lib64` or a multiarch
 //! directory) naming where libraries go: the core library `libgnoblin_core_impl.so` is installed as
 //! `<libdir>/libgnoblin-core.so.<major>.<minor>.<patch>` with the SONAME link and the linker link, the generated header
-//! `include/gnoblin/core.h` and `<libdir>/pkgconfig/gnoblin-core.pc` go with it, and the directories shell packages install
-//! into (`share/gnoblin/shells`, `<libdir>/gnoblin/shells`) are made. All of these need the core library to have been built.
+//! `include/gnoblin/core.h` and `<libdir>/pkgconfig/gnoblin-core.pc` go with it, and the directories plugin packages install
+//! into (`share/gnoblin/plugins`, `<libdir>/gnoblin/plugins`) are made. All of these need the core library to have been built.
 //!
 //! Every installed path is listed in `share/gnoblin/install-manifest` as `<digest>  <path>`, relative to the prefix: a
 //! file's sha256, `symlink:<target>` for a link, `dir` for a directory the install made. An install replaces only entries
@@ -51,9 +51,21 @@ const STD_BUILT_NAME: &str = "libgnoblin_std_impl.so";
 /// What cargo names the services library's `cdylib` (`libgnoblin_services_impl.so`); dist installs it under the SONAME's name too.
 const SERVICES_BUILT_NAME: &str = "libgnoblin_services_impl.so";
 
-/// What cargo names the built-in desktop's `cdylib` (`crates/gnoblin-desktop`); dist installs it as `<libdir>/gnoblin/libgnoblin-desktop.so`,
-/// where the guardian looks for it.
-pub(crate) const DESKTOP_BUILT_NAME: &str = "libgnoblin_desktop.so";
+/// Where the bundled plugins are installed, relative to the prefix: the plugin host's bundled directory, `<core libdir>/gnoblin/plugins`.
+pub(crate) const BUNDLED_DIR: &str = "@LIBDIR@/gnoblin/plugins";
+
+/// The bundled plugins (`gnoblin_kdl::BUNDLED`, each a crate under `plugins/`): each plugin's config name, its Cargo package and the
+/// file Cargo writes for it (`window-menu`, `gnoblin-plugin-window-menu`, `libwindow_menu.so`), which is also the name the plugin
+/// host looks it up by.
+pub(crate) fn bundled_plugins() -> impl Iterator<Item = (&'static str, String, String)> {
+    gnoblin_kdl::BUNDLED.iter().map(|name| {
+        (
+            *name,
+            format!("gnoblin-plugin-{name}"),
+            format!("lib{}.so", name.replace('-', "_")),
+        )
+    })
+}
 
 /// What the manifest records for a directory the install made, where a file has its sha256: the directory is ours while it
 /// stays empty, and is removed with the install only then (another package may install into it).
@@ -102,6 +114,8 @@ enum InstallItem {
     /// there and skipped when it is not. An optional extension has its own workspace, so building the
     /// session alone must still install.
     BuiltIfPresent { name: &'static str, to: &'static str },
+    /// Every bundled plugin the build wrote ([`bundled_plugins`]), installed in [`BUNDLED_DIR`] under the name Cargo gave it.
+    BundledPlugins,
     /// A shared library the build wrote: installed as `<libdir>/<stem>.so.<major>.<minor>.<patch>` with the SONAME link
     /// `<stem>.so.<major>` and the linker link `<stem>.so`, when `target/<profile>/<name>` is there.
     BuiltLibrary {
@@ -235,7 +249,7 @@ const ITEMS: &[InstallItem] = &[
         requires_built: CORE_BUILT_NAME,
     },
     // The std library, the same way: the versioned file with its SONAME and linker links, its header (which includes core.h) and its
-    // pkg-config file (which requires gnoblin-core). Only when the build wrote it: a tree without it is a tree whose shells use the core
+    // pkg-config file (which requires gnoblin-core). Only when the build wrote it: a tree without it is a tree whose plugins use the core
     // alone, which is a supported install (example 17).
     InstallItem::BuiltLibrary {
         name: STD_BUILT_NAME,
@@ -254,7 +268,7 @@ const ITEMS: &[InstallItem] = &[
         kind: Generated::StdPkgConfig,
         requires_built: STD_BUILT_NAME,
     },
-    // The services library, the same way, when the build wrote it: a prefix without it is a prefix whose shells read no services.
+    // The services library, the same way, when the build wrote it: a prefix without it is a prefix whose plugins read no services.
     InstallItem::BuiltLibrary {
         name: SERVICES_BUILT_NAME,
         stem: "libgnoblin-services",
@@ -272,21 +286,18 @@ const ITEMS: &[InstallItem] = &[
         kind: Generated::ServicesPkgConfig,
         requires_built: SERVICES_BUILT_NAME,
     },
-    // The built-in desktop: the native module the guardian runs when no tier has a shell, which it looks for beside the core. It
-    // links std, so a build that wrote it wrote std too.
-    InstallItem::BuiltIfPresent {
-        name: DESKTOP_BUILT_NAME,
-        to: "@LIBDIR@/gnoblin/libgnoblin-desktop.so",
-    },
-    // The two places a shell package installs into: launcher files under `share`, the modules they name under the core's
+    // The bundled plugins, which the plugin host loads from the core's library directory unless `config.kdl` turns them off. They
+    // link std, so a build that wrote them wrote std too.
+    InstallItem::BundledPlugins,
+    // The two places a plugin package installs into: launcher files under `share`, the modules they name under the core's
     // library directory (`module` in a launcher file is relative to it). The install makes them so discovery finds a directory,
     // empty, on a fresh install.
     InstallItem::Dir {
-        to: "share/gnoblin/shells",
+        to: "share/gnoblin/plugins",
         requires_built: CORE_BUILT_NAME,
     },
     InstallItem::Dir {
-        to: "@LIBDIR@/gnoblin/shells",
+        to: "@LIBDIR@/gnoblin/plugins",
         requires_built: CORE_BUILT_NAME,
     },
 ];
@@ -654,6 +665,19 @@ fn plan(repo: &Path, built: &Path, libdir: &str) -> Result<Vec<Planned>, DistErr
                     });
                 }
             }
+            InstallItem::BundledPlugins => {
+                for (_, _, file) in bundled_plugins() {
+                    let source = built.join(&file);
+                    if source.is_file() {
+                        planned.push(Planned {
+                            to: format!("{}/{file}", expand_libdir(BUNDLED_DIR, libdir)),
+                            content: PlannedContent::File(source),
+                            mode: FileMode::Program,
+                            template: false,
+                        });
+                    }
+                }
+            }
             InstallItem::BuiltLibrary {
                 name,
                 stem,
@@ -761,7 +785,7 @@ fn core_pkg_config(libdir: &str) -> String {
     pkg_config(
         libdir,
         "gnoblin-core",
-        "The Gnoblin compositor core library: the shell ABI",
+        "The Gnoblin compositor core library: the plugin ABI",
         (
             gnoblin_core_abi::ABI_MAJOR,
             gnoblin_core_abi::ABI_MINOR,
@@ -1467,7 +1491,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shell_directories_and_the_desktop_are_part_of_a_core_install() {
+    fn the_plugin_directories_and_the_bundled_plugins_are_part_of_a_core_install() {
         let dir = scratch("dist-plan-layout");
         let core_dir = dir.join("fixture-core");
         fs::create_dir_all(&core_dir).unwrap();
@@ -1475,7 +1499,7 @@ mod tests {
         let without = plan(&repo_root(), &fake_build(&dir, None, None).join("release"), "lib64").unwrap();
         assert!(
             without.iter().all(|entry| entry.content != PlannedContent::Dir),
-            "a build without the core makes no shell directory"
+            "a build without the core makes no plugin directory"
         );
         let with = plan(
             &repo_root(),
@@ -1483,36 +1507,74 @@ mod tests {
             "lib64",
         )
         .unwrap();
-        for directory in ["share/gnoblin/shells", "lib64/gnoblin/shells"] {
+        for directory in ["share/gnoblin/plugins", "lib64/gnoblin/plugins"] {
             assert!(
                 with.iter()
                     .any(|entry| entry.to == directory && entry.content == PlannedContent::Dir),
                 "{directory} is not planned"
             );
         }
-        // The built-in desktop is installed beside the core when the build wrote it, which the guardian runs on a fresh install.
+        // Each bundled plugin the build wrote is installed in the core's plugin directory, where the plugin host finds it.
         let release = fake_build(&dir, None, Some(&core)).join("release");
-        fs::write(release.join(DESKTOP_BUILT_NAME), b"fake desktop").unwrap();
+        fs::write(release.join("libwindow_menu.so"), b"fake plugin").unwrap();
         let with = plan(&repo_root(), &release, "lib64").unwrap();
-        let desktop = with
+        let menu = with
             .iter()
-            .find(|entry| entry.to == "lib64/gnoblin/libgnoblin-desktop.so")
-            .expect("the built-in desktop is planned");
-        assert_eq!(desktop.content, PlannedContent::File(release.join(DESKTOP_BUILT_NAME)));
+            .find(|entry| entry.to == "lib64/gnoblin/plugins/libwindow_menu.so")
+            .expect("the bundled plugin is planned");
+        assert_eq!(menu.content, PlannedContent::File(release.join("libwindow_menu.so")));
+        assert!(
+            !with
+                .iter()
+                .any(|entry| entry.to == "lib64/gnoblin/plugins/liblauncher.so"),
+            "a plugin the build did not write is not planned"
+        );
+    }
+
+    /// `gnoblin_kdl::BUNDLED` and the crates under `plugins/` are one list: each bundled plugin is the package and library
+    /// [`bundled_plugins`] names, and every crate there is bundled.
+    #[test]
+    fn every_bundled_plugin_is_a_crate_under_plugins_and_every_crate_there_is_bundled() {
+        let plugins = repo_root().join("plugins");
+        for (name, package, file) in bundled_plugins() {
+            let manifest = fs::read_to_string(plugins.join(name).join("Cargo.toml"))
+                .unwrap_or_else(|error| panic!("plugins/{name}/Cargo.toml: {error}"));
+            assert!(
+                manifest.contains(&format!("name = \"{package}\"")),
+                "plugins/{name}: {manifest}"
+            );
+            let library = file.trim_start_matches("lib").trim_end_matches(".so");
+            assert!(
+                manifest.contains(&format!("name = \"{library}\"")),
+                "plugins/{name}: {manifest}"
+            );
+            assert!(
+                manifest.contains("crate-type = [\"cdylib\"]"),
+                "plugins/{name}: {manifest}"
+            );
+        }
+        let mut crates: Vec<String> = fs::read_dir(&plugins)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        crates.sort();
+        let mut bundled: Vec<&str> = gnoblin_kdl::BUNDLED.to_vec();
+        bundled.sort_unstable();
+        assert_eq!(crates, bundled);
     }
 
     #[test]
     fn the_manifest_records_a_directory_and_the_removal_order_puts_directories_last() {
         let good = sha256_hex(b"x");
-        let text = format!("dir  lib/gnoblin/shells\n{good}  lib/a.so\ndir  lib/gnoblin\n");
+        let text = format!("dir  lib/gnoblin/plugins\n{good}  lib/a.so\ndir  lib/gnoblin\n");
         let manifest = parse_manifest(Path::new("m"), &text).unwrap();
-        assert_eq!(manifest["lib/gnoblin/shells"], DIR_DIGEST);
+        assert_eq!(manifest["lib/gnoblin/plugins"], DIR_DIGEST);
         assert_eq!(
             removal_order(&manifest)
                 .iter()
                 .map(|(path, _)| path.as_str())
                 .collect::<Vec<_>>(),
-            ["lib/a.so", "lib/gnoblin/shells", "lib/gnoblin"],
+            ["lib/a.so", "lib/gnoblin/plugins", "lib/gnoblin"],
             "files first, then directories deepest first"
         );
         assert!(parse_manifest(Path::new("m"), "directory  lib/x\n").is_err());
@@ -1526,16 +1588,16 @@ mod tests {
         let core = good_core(&core_dir);
         let target = fake_build(&dir, None, Some(&core));
         let destdir = dir.join("dest");
-        // A shell package installed first: its directory is adopted, not refused, and not removed with ours.
+        // A plugin package installed first: its directory is adopted, not refused, and not removed with ours.
         let root = install_root(&destdir, "/usr");
-        fs::create_dir_all(root.join("share/gnoblin/shells")).unwrap();
-        fs::write(root.join("share/gnoblin/shells/tiler.toml"), b"module = \"x\"\n").unwrap();
+        fs::create_dir_all(root.join("share/gnoblin/plugins")).unwrap();
+        fs::write(root.join("share/gnoblin/plugins/tiler.toml"), b"module = \"x\"\n").unwrap();
 
         install(&repo_root(), &options(&destdir, &target, "lib64")).unwrap();
         let manifest = read_manifest(&root.join(MANIFEST)).unwrap();
-        assert_eq!(manifest["share/gnoblin/shells"], DIR_DIGEST);
-        assert_eq!(manifest["lib64/gnoblin/shells"], DIR_DIGEST);
-        assert!(root.join("lib64/gnoblin/shells").is_dir());
+        assert_eq!(manifest["share/gnoblin/plugins"], DIR_DIGEST);
+        assert_eq!(manifest["lib64/gnoblin/plugins"], DIR_DIGEST);
+        assert!(root.join("lib64/gnoblin/plugins").is_dir());
         assert_eq!(manifest_problems(&root).unwrap().0, Vec::<String>::new());
 
         let mut remove = options(&destdir, &target, "lib64");
@@ -1546,7 +1608,7 @@ mod tests {
             "the empty module directory went with the install"
         );
         assert!(
-            root.join("share/gnoblin/shells/tiler.toml").is_file(),
+            root.join("share/gnoblin/plugins/tiler.toml").is_file(),
             "the other package's launcher file stays"
         );
         assert!(!root.join(MANIFEST).exists());
@@ -1554,7 +1616,7 @@ mod tests {
         // A file where a directory belongs is not ours to replace.
         let fresh = dir.join("fresh");
         fs::create_dir_all(fresh.join("usr/share/gnoblin")).unwrap();
-        fs::write(fresh.join("usr/share/gnoblin/shells"), b"not a directory").unwrap();
+        fs::write(fresh.join("usr/share/gnoblin/plugins"), b"not a directory").unwrap();
         let error = install(&repo_root(), &options(&fresh, &target, "lib64")).unwrap_err();
         assert!(matches!(error, DistError::Foreign(_)), "{error}");
     }

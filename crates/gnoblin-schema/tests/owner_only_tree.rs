@@ -25,15 +25,15 @@ const OWNER_PATHS: &[(&str, &str)] = &[
     ),
     (
         "crates/gnoblin-core-impl/build.rs",
-        "the core library is the owner side of the shell ABI. The catalog is names and types \
-         only, no authority: the in-process shell host is the owner by construction (it holds the tree), and what a loaded \
+        "the core library is the owner side of the plugin ABI. The catalog is names and types \
+         only, no authority: the in-process plugin host is the owner by construction (it holds the tree), and what a loaded \
          module may do is decided by the owner socket's peer check and the observer rules, not by what the catalog lists. \
          No other crate links the library, and every client-side crate, portal and service still loads the catalog \
          without `tree`, which this test keeps true",
     ),
     (
         "crates/gnoblin-sdkgen/src/model.rs",
-        "the SDK generator writes the vocabulary of a shell, which runs in the owner's process: the typed node classes of every \
+        "the SDK generator writes the vocabulary of a plugin, which runs in the owner's process: the typed node classes of every \
          SDK (`Window`, `Seat`, `View`, `Screen`, ...) are the `tree` namespace, and the same catalog fingerprint is what the \
          core reports as `gnoblin_catalog_hash`, so it must see what the core embeds. It writes names and types only, no \
          authority. Its output reaches only the SDK crates and the script runtimes, which sit on the owner side",

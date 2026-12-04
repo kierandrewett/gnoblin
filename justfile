@@ -91,26 +91,26 @@ dupes:
 dupes-warn:
     cargo xtask dupes --warn
 
-# Fail when the C ABI and its lock files disagree (crates/gnoblin-*-abi/abi.lock), or when a golden shell of example 12
-# (tests/modular/golden) is not the binary golden.lock records or has stopped looking like a shell.
+# Fail when the C ABI and its lock files disagree (crates/gnoblin-*-abi/abi.lock), or when a golden plugin of example 12
+# (tests/modular/golden) is not the binary golden.lock records or has stopped looking like a plugin.
 abi-check:
     cargo xtask abi-check
 
-# Ask whether the stored golden shells are what this machine's toolchain builds from the current SDK sources. Informational: a
+# Ask whether the stored golden plugins are what this machine's toolchain builds from the current SDK sources. Informational: a
 # different toolchain or linker may differ, and only an owner replaces them (tests/modular/golden/regenerate.sh).
 golden-check:
     tests/modular/golden/regenerate.sh --check
 
 # The modular framework's suites (examples/README.md). Stage the core and std libraries, then run the shipped binary with native
-# shells on a headless backend: the `modular` target, `native_shell*` (examples 1 and 8, the failures, the verbs, the spelling),
-# `reload_session` (examples 10 and 18 and the bound on retired libraries), `startup` (examples 13 to 16, and `--shell NAME` for
-# example 14), `std_providers` (example 17), `shell_prefix` (a std shell and a core-only shell started from a prefix the loader does
-# not search), `roles`, and `abi_upgrade` (example 12: the golden shells on the next minor, refused on another major, and the
+# plugins on a headless backend: the `modular` target, `native_plugin*` (examples 1 and 8, the failures, the verbs, the spelling),
+# `reload_session` (examples 10 and 18 and the bound on retired libraries), `startup` (examples 13 to 16: plugins found by their
+# `config.kdl` blocks), `std_providers` (example 17), `plugin_prefix` (a std plugin and a core-only plugin started from a prefix the loader does
+# not search), `roles`, and `abi_upgrade` (example 12: the golden plugins on the next minor, refused on another major, and the
 # dependency validation with `readelf -d`, `nm -D`, `ldd` and `/proc/PID/maps`). Then the crates whose tests drive the real core and
 # std libraries with a fake compositor: lifetimes, stale callbacks, generations, the C ABI. Add a suite here when it joins them.
 modular:
     cargo xtask stage
-    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_shell --test native_shell_failures --test native_shell_verbs --test native_shell_spelling --test std_providers --test shell_prefix --test reload_session --test startup --test roles
+    cargo test --locked -p gnoblin-bin --test modular --test abi_upgrade --test native_plugin --test native_plugin_failures --test native_plugin_verbs --test native_plugin_spelling --test std_providers --test plugin_prefix --test reload_session --test startup --test roles
     cargo test --locked -p gnoblin-core-impl -p gnoblin-plugin-host -p gnoblin-std-impl
     cargo test --locked -p gnoblinctl
 
@@ -135,12 +135,12 @@ renderer-test renderer:
         cargo test --locked -p gnoblin-bin --test gpu_memory_soak -- --ignored --nocapture
 
 # The installed tree the DRM VM checks copy into each guest (scripts/ci/vm/run.sh): a debug build installed under
-# DESTDIR with the run path that finds the core, and the example std shell beside it as DESTDIR/shell/libstd_prelude.so.
+# DESTDIR with the run path that finds the core, and the example std plugin beside it as DESTDIR/plugin/libstd_prelude.so.
 vm-dist destdir:
     cargo build --locked --workspace
     cargo xtask dist install --prefix "{{destdir}}/prefix" --profile debug
-    mkdir -p "{{destdir}}/shell"
-    cp "${CARGO_TARGET_DIR:-target}/debug/libstd_prelude.so" "{{destdir}}/shell/"
+    mkdir -p "{{destdir}}/plugin"
+    cp "${CARGO_TARGET_DIR:-target}/debug/libstd_prelude.so" "{{destdir}}/plugin/"
 
 # Fail on a -sys crate whose system package the CI install list lacks (scripts/ci-install-system-libraries.sh).
 native-libs:
@@ -196,10 +196,10 @@ stage *args:
 # Check how the session links and what it installs. The debug build tree first (the core staged, the binary recording
 # NEEDED libgnoblin-core.so.1 once and running with no LD_LIBRARY_PATH), then installs into three temporary trees (a private
 # prefix with lib, a /usr stage with lib64, a /usr stage with a multiarch library directory) and checks each with the rules
-# of `cargo xtask dist-check`: the core's SONAME and exports, no Rust runtime symbols, a shell fixture that needs the
+# of `cargo xtask dist-check`: the core's SONAME and exports, no Rust runtime symbols, a plugin fixture that needs the
 # core only and defines no gnoblin_*, every gnoblin NEEDED resolving inside the tree, links, header, pkg-config, the manifest
-# and the glibc floor. The trees the launcher can run from (`--run`) also load a core-only shell and a std shell and start a
-# headless session with each, reading /proc/PID/maps: a std shell runs on the std beside the core and a core-only shell maps
+# and the glibc floor. The trees the launcher can run from (`--run`) also load a core-only plugin and a std plugin and start a
+# headless session with each, reading /proc/PID/maps: a std plugin runs on the std beside the core and a core-only plugin maps
 # no std, from a prefix the loader does not search. Needs a C compiler and pkg-config (a machine that links Rust has the
 # first). See xtask/src/dist_check.rs.
 dist-check:
@@ -210,19 +210,19 @@ dist-check:
     trap 'rm -rf "$scratch"' EXIT
     cargo build --workspace
     cargo xtask stage --no-build
-    cargo xtask dist-check --staged --shell "$target/debug/libshell_min.so" --std-shell "$target/debug/libstd_prelude.so" --run
+    cargo xtask dist-check --staged --plugin "$target/debug/libplugin_min.so" --std-plugin "$target/debug/libstd_prelude.so" --run
     # A private prefix: the binary finds the core through its $ORIGIN/../lib run path alone.
     cargo xtask dist install --prefix "$scratch/prefix" --profile debug
-    cargo xtask dist-check --prefix "$scratch/prefix" --shell "$target/debug/libshell_min.so" --std-shell "$target/debug/libstd_prelude.so" --run
+    cargo xtask dist-check --prefix "$scratch/prefix" --plugin "$target/debug/libplugin_min.so" --std-plugin "$target/debug/libstd_prelude.so" --run
     env -u LD_LIBRARY_PATH "$scratch/prefix/bin/gnoblin" --version
     cargo xtask dist uninstall --prefix "$scratch/prefix"
     # A distribution stage: /usr with lib64 (still inside the run path), then with a multiarch directory, which only the
     # loader's default search path reaches, so it is checked without running the binary.
     cargo xtask dist install --prefix /usr --destdir "$scratch/lib64" --libdir lib64 --profile debug
-    cargo xtask dist-check --prefix /usr --destdir "$scratch/lib64" --libdir lib64 --shell "$target/debug/libshell_min.so" --std-shell "$target/debug/libstd_prelude.so" --run
+    cargo xtask dist-check --prefix /usr --destdir "$scratch/lib64" --libdir lib64 --plugin "$target/debug/libplugin_min.so" --std-plugin "$target/debug/libstd_prelude.so" --run
     multiarch="lib/$(uname -m)-linux-gnu"
     cargo xtask dist install --prefix /usr --destdir "$scratch/multiarch" --libdir "$multiarch" --profile debug
-    cargo xtask dist-check --prefix /usr --destdir "$scratch/multiarch" --libdir "$multiarch" --shell "$target/debug/libshell_min.so" --std-shell "$target/debug/libstd_prelude.so"
+    cargo xtask dist-check --prefix /usr --destdir "$scratch/multiarch" --libdir "$multiarch" --plugin "$target/debug/libplugin_min.so" --std-plugin "$target/debug/libstd_prelude.so"
 
 # Check advisories, licences, duplicate versions and git sources.
 deny:

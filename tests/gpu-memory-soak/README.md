@@ -19,8 +19,8 @@ lock cycles, the capture frames, refusals and sessions, the process's resident s
 
 - The host is a gVisor build instance with no GPU and no DRM node: the renderers are llvmpipe (software GLES) and lavapipe
   (software Vulkan), they report no video memory, and the `drm-memory-*` counters of fdinfo are not measured.
-- The test binary is a debug build, and the compositor and the stock shell share its process, so the resident set
-  includes the shell.
+- The test binary is a debug build, and the compositor and the stock desktop share its process, so the resident set
+  includes the desktop.
 - The Vulkan run had the validation layer removed from the instance and stopped at 6144 MiB on purpose.
 - Twenty-five minutes shows a leak of kilobytes a cycle only when it adds up to more than the allocator's noise.
 

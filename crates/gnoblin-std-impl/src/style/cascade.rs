@@ -59,7 +59,7 @@ impl Left {
     }
 
     /// Whether the node still holds the effects this left: the core numbers every write of a node's effects, and a list that was
-    /// written since (by a generation that started after this one, or by the shell's own node writes) has another serial. The effects
+    /// written since (by a generation that started after this one, or by the plugin's own node writes) has another serial. The effects
     /// cannot be read, so a serial that cannot be read is no proof, and the list is left.
     fn effects_held(&self, node: &gnoblin_core::host::Node) -> bool {
         match self.effects {
@@ -74,8 +74,8 @@ thread_local! {
     /// The windows a generation that retired left styled, with what it left on each, for the generation that takes over. A reload
     /// commits the new generation before the old one retires, and the new one's first turn comes after, so the old one hands its
     /// windows over here. An owning successor writes the style it holds for each of them, an empty one included; one with no style of
-    /// its own takes off what the old one wrote and the node still holds. The set is the shell thread's, as every generation of the
-    /// shell is. Compositor node ids are never handed out twice in a session, so an entry that is never taken costs one write at most.
+    /// its own takes off what the old one wrote and the node still holds. The set is the plugin thread's, as every generation of the
+    /// plugin is. Compositor node ids are never handed out twice in a session, so an entry that is never taken costs one write at most.
     static HANDOVER: RefCell<HashMap<NodeId64, Left>> = RefCell::new(HashMap::new());
 }
 
@@ -444,7 +444,7 @@ impl State {
                 .carried
                 .extend(HANDOVER.with(|left| std::mem::take(&mut *left.borrow_mut())));
         }
-        // A shell that keeps its styles itself (a native one, which has made no scope here) has this pass leave its windows alone: the
+        // A plugin that keeps its styles itself (a native one, which has made no scope here) has this pass leave its windows alone: the
         // first scope made here, or `style_reset`, is what makes the library the styles' owner. The windows an earlier generation left
         // styled are the exception: whoever takes over restyles them, and with nothing to say that is taking the style off.
         let owning = !self.styles.by_scope.is_empty() || self.styles.owned;
@@ -494,7 +494,7 @@ impl State {
     /// The generation ends. A window it left styled (an effect, an opacity other than 1 or a corner radius on the node, or one it was
     /// handed and never restyled) is the next generation's to restyle when `successor` says one is open: it is handed over, so a
     /// reload that keeps the style writes it once more and one that drops it takes it off. With no generation to take over (a
-    /// shutdown, or a reload to a shell that does not use the library) the style comes off the windows now. Whether windows were
+    /// shutdown, or a reload to a plugin that does not use the library) the style comes off the windows now. Whether windows were
     /// handed over.
     pub(crate) fn retire_styles(&mut self, successor: bool) -> bool {
         let mut left: HashMap<NodeId64, Left> = std::mem::take(&mut self.styles.carried);
@@ -526,7 +526,7 @@ impl State {
     }
 
     /// Puts back what a window with no style holds, for what `left` says an earlier generation wrote: an opacity, a corner radius and
-    /// effects only while the node still holds them (a later write of the shell's own stays; the effects are told by the core's serial
+    /// effects only while the node still holds them (a later write of the plugin's own stays; the effects are told by the core's serial
     /// of their last write). A window whose opacity a running transition plays keeps it: that is the script's own.
     fn take_off(&self, client: NodeId64, left: &Left) {
         if !crate::nodes::alive(&self.g, client) {
@@ -599,7 +599,7 @@ impl State {
         }
         applied.corner = Some(mapping.corner_radius);
         // What the style asks for and the window does not get is said once per generation, as every sentence the library has for the
-        // shell's diagnostics is (`note`); `style_warnings` keeps the list for the window it is about.
+        // plugin's diagnostics is (`note`); `style_warnings` keeps the list for the window it is about.
         for note in &notes {
             self.note(format!("not applied: style.{note}"));
         }

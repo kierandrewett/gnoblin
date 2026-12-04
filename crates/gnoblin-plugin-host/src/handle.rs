@@ -1,9 +1,9 @@
 //! Handle encoding.
 //!
-//! A handle the shell holds (a context, a registration) is a `u64`: 24 bits of tag above 40 bits of index. The index is
+//! A handle the plugin holds (a context, a registration) is a `u64`: 24 bits of tag above 40 bits of index. The index is
 //! a sequence number the host never reuses; the tag is a hash of the index and the handle's kind. A value that is not a
 //! handle the host issued, or that is a registration passed where a context is wanted, fails the tag test and is
-//! rejected as stale instead of being looked up, so a shell's arithmetic mistake cannot reach another object.
+//! rejected as stale instead of being looked up, so a plugin's arithmetic mistake cannot reach another object.
 
 /// The kind of a generation context handle.
 pub const KIND_CTX: u64 = 1;

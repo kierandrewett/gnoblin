@@ -40,7 +40,7 @@
 //!    notification cannot be sent to a recycled object id.
 //! 5. **A named hold outlives the connection that made it.** A holder belongs to the IPC
 //!    connection that recorded it, and the compositor releases a connection's holders when it
-//!    ends, so a shell that is killed without giving its holds back cannot keep the display
+//!    ends, so a plugin that is killed without giving its holds back cannot keep the display
 //!    awake for ever: `a_connection_that_closes_gives_back_only_its_own_holds` in
 //!    `gnoblin-compositor`'s `tests/idle.rs`.
 
@@ -86,7 +86,7 @@ pub struct ExtIdleNotifyV1Tables {
     notifications: Vec<ExtIdleNotifyV1Notification>,
     /// The surfaces whose clients asked that the session never idle.
     inhibits: Vec<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>,
-    /// The named holders the session's own clients (the ScreenSaver bridge, a shell's
+    /// The named holders the session's own clients (the ScreenSaver bridge, a plugin's
     /// script) asked to keep it awake, each with the IPC connection that holds it. A holder
     /// is an opaque name scoped to its connection: two connections that use one name hold
     /// twice, and a connection releases only its own. Adding a held pair again changes

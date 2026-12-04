@@ -1,6 +1,6 @@
-//! Example 8: a shell with no workspaces and no scene graph.
+//! Example 8: a plugin with no workspaces and no scene graph.
 //!
-//! The windows of the compositor are the whole model. The shell tiles them master-and-stack on the primary screen by writing each
+//! The windows of the compositor are the whole model. The plugin tiles them master-and-stack on the primary screen by writing each
 //! window's rectangle, in the order the windows opened in (the oldest is the master until the user chooses another), and it
 //! makes no node of its own: no canvas, no camera, no view. There is no `Workspace` object because there is nothing a
 //! workspace would hold that the tree does not.

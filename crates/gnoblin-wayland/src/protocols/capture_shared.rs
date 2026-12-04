@@ -3,7 +3,7 @@
 //!
 //! Three globals serve one path. `ext-image-copy-capture-v1` is the modern protocol,
 //! `ext-image-capture-source-v1` names what to capture, and
-//! `zwlr_screencopy_manager_v1` is what shells and tools use today. All three hand their
+//! `zwlr_screencopy_manager_v1` is what plugins and tools use today. All three hand their
 //! frames to the same rules in `gnoblin-capture` and to the same pixel copy; the
 //! rest of this module is that shared part. [`Pixels`] implements
 //! [`gnoblin_capture::CaptureSource`] over the last frame each output drew, so an
@@ -33,7 +33,7 @@
 //!
 //! ## Access
 //!
-//! The globals are gated by the session's one access roster, exactly like the shell
+//! The globals are gated by the session's one access roster, exactly like the plugin
 //! protocols: [`gnoblin_wayland_api::access::Global::Screencopy`] and
 //! [`gnoblin_wayland_api::access::Global::ImageCopyCapture`] are privileged, so an application that did
 //! not earn the role never sees them, and `Global::is_advertised` also answers the
@@ -226,7 +226,7 @@ pub(crate) struct CaptureTables {
     /// The picture of each View drawn on the GPU that a consumer read back, with the revision of the scene it was
     /// read from. It is dropped when the composer draws the View again.
     pub(crate) view_readbacks: BTreeMap<NodeId, (u64, Arc<Image>)>,
-    /// The shell's `capture` calls on Views drawn on the GPU, which wait for the loop to read the picture back.
+    /// The plugin's `capture` calls on Views drawn on the GPU, which wait for the loop to read the picture back.
     pub(crate) view_stills: Vec<gnoblin_render::transaction::TreeCall>,
     /// The frames of sessions of Views drawn on the GPU that were asked for before the View had a picture.
     pub(crate) view_copies: Vec<PendingViewCopy>,
@@ -267,7 +267,7 @@ impl CaptureTables {
     /// Creates every capture global for a session, in the order the protocol crates were always created in.
     ///
     /// Every global takes its per-client answer from the session's one roster, which is
-    /// the same answer the shell protocols get: capture is one more privileged
+    /// the same answer the plugin protocols get: capture is one more privileged
     /// capability, not a policy of its own.
     pub(crate) fn new(registrar: &Registrar<'_>) -> Self {
         let ext_image_capture_source_v1::CaptureSources {
@@ -657,7 +657,7 @@ impl State {
             log::info!(area = "capture", %target, "a screen cast was refused: the session is locked");
             return Err(CastRefusal::Locked);
         }
-        // A View the shell made since the loop last looked is a target now, as it is for a view-source session.
+        // A View the plugin made since the loop last looked is a target now, as it is for a view-source session.
         self.capture.views = self.composer.views().into_iter().collect();
         let Some(bounds) = self.capture_bounds(target) else {
             log::info!(area = "capture", %target, "a screen cast was refused: no such target");

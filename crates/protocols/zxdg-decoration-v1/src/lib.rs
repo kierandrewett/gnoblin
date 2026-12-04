@@ -6,17 +6,17 @@
 //! client asked for (`client`, `server`, or `unset`) and `decoration` is the answer (`client`, `server`, or `none`).
 //! The two enums are [`DecorationWanted`] and [`WindowDecoration`], in `gnoblin-wayland-types`.
 //!
-//! Gnoblin's own decorations are the stock `Titlebar` shell node, not a protocol a client speaks.
+//! Gnoblin's own decorations are the stock `Titlebar` plugin node, not a protocol a client speaks.
 //! The compositor draws no frame itself, so it promises server-side
-//! only while a shell that holds the tree has declared that it draws one: the main seat's `decorations_available`. A
-//! window that asked for server-side with nobody drawing would be undecorated and unmovable, so with no shell, or
+//! only while the plugin host has declared that it draws one: the main seat's `decorations_available`. A
+//! window that asked for server-side with nobody drawing would be undecorated and unmovable, so with no plugin, or
 //! one that has not declared decorations, every client is told client-side ([`negotiated`]).
 //!
 //! - A client that asks for client-side is told client-side, and so is one that asks for no preference.
-//! - A client that asks for server-side is told server-side while the shell declares decorations, and is sent
-//!   client-side again when that stops (a shell reload that turns decorations off, or a shell that dies).
+//! - A client that asks for server-side is told server-side while the plugin declares decorations, and is sent
+//!   client-side again when that stops (a plugin reload that turns decorations off, or a plugin that dies).
 //! - A Wayland client that never binds the manager draws its own frame: it is `client` and `unset`.
-//! - An X11 window has no decoration protocol. The shell frames it, so it is `server` while the shell declares
+//! - An X11 window has no decoration protocol. The plugin frames it, so it is `server` while the plugin declares
 //!   decorations and `none` while it does not.
 //!
 //! The compositor answers the requests: it implements Smithay's `XdgDecorationHandler`, reads the ask with
@@ -127,7 +127,7 @@ impl DecorationLinks {
     }
 }
 
-/// What a client that asked for `wanted` is told, given whether a shell draws decorations. Server-side only when the
+/// What a client that asked for `wanted` is told, given whether a plugin draws decorations. Server-side only when the
 /// client asked for it and somebody will draw the frame.
 #[must_use]
 pub const fn negotiated(wanted: DecorationWanted, available: bool) -> WindowDecoration {
@@ -166,7 +166,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_server_side_ask_with_a_shell_drawing_is_answered_server_side() {
+    fn only_a_server_side_ask_with_a_plugin_drawing_is_answered_server_side() {
         for (wanted, available, answer) in [
             (DecorationWanted::Server, true, WindowDecoration::Server),
             (DecorationWanted::Server, false, WindowDecoration::Client),

@@ -1,5 +1,5 @@
 #![allow(unsafe_code)]
-//! The library over the generations of one shell, in this process, over the real core and the fake compositor: a generation that is
+//! The library over the generations of one plugin, in this process, over the real core and the fake compositor: a generation that is
 //! staged and thrown away (a reload whose `init` failed) retires in the library though its shutdown hooks never run, a retiring
 //! generation hands its windows to its successor and to no generation that was thrown away, and a generation that retires leaves no
 //! entry behind in the maps the library keeps per generation.
@@ -70,7 +70,7 @@ impl Session {
         }
     }
 
-    /// Opens the library's desktop on `ctx` and begins it, as a shell's `init` does.
+    /// Opens the library's desktop on `ctx` and begins it, as a plugin's `init` does.
     fn open_desktop(&self, ctx: GnoblinCtx) {
         // SAFETY: `open` and `begin_desktop` take only the context.
         assert_eq!(unsafe { (self.std.open)(ctx) }, abi::E_OK, "{}", last_error());
@@ -353,4 +353,73 @@ fn a_retired_generation_leaves_nothing_in_the_library() {
         .filter(|(_, count)| *count != 0)
         .collect();
     assert_eq!(kept, []);
+}
+
+/// The id of the window the library of `ctx` tells of first, read through `ctx`'s own handle of the core's `Client`.
+fn first_window_id(session: &Session, ctx: GnoblinCtx) -> String {
+    let std = session.objects(ctx, "gnoblin.std");
+    let collection = std.class("client_collection").expect("the collection class");
+    let all = std
+        .member(collection, abi::MEMBER_METHOD, "all")
+        .expect("`client_collection.all`");
+    let Val::Object { obj: list, .. } = std.call_static(collection, all, &[]).expect("every window") else {
+        panic!("`all` answers a collection");
+    };
+    let members = std
+        .member(collection, abi::MEMBER_PROPERTY, "members")
+        .and_then(|member| std.get(list, member))
+        .expect("the collection's members");
+    let Some(Val::Foreign { obj, .. }) = members.list().expect("a list").first().cloned() else {
+        panic!("the window is the core's object: {members:?}");
+    };
+    let core = session.objects(ctx, "gnoblin.model");
+    core.class_of(obj)
+        .and_then(|class| core.member(class, abi::MEMBER_PROPERTY, "id"))
+        .and_then(|member| core.get(obj, member))
+        .expect("the client's id")
+        .text()
+        .expect("the id is text")
+        .to_owned()
+}
+
+/// Two plugins over the plugin host's one std model see one window: the same id, through a handle each of its own, and the same
+/// workspace, before and after one of them moves it.
+#[test]
+fn two_plugins_see_the_same_window_id_and_the_same_workspace_membership() {
+    let session = Session::new();
+    let host_ctx = host::open_generation("host").expect("the host's generation opens");
+    assert_eq!(
+        gnoblin_std_impl::gnoblin_std_init(host_ctx),
+        abi::E_OK,
+        "{}",
+        last_error()
+    );
+    session.open_desktop(host_ctx);
+    let one = host::open_generation("one").expect("a plugin opens");
+    let two = host::open_generation("two").expect("a plugin opens");
+    session.open_desktop(one);
+    session.open_desktop(two);
+
+    let id_one = first_window_id(&session, one);
+    let id_two = first_window_id(&session, two);
+    assert_eq!(id_one, WINDOW.to_string(), "the first plugin sees the window");
+    assert_eq!(id_one, id_two, "both plugins see the same window id");
+    assert_eq!(
+        session.workspace_of_window(one),
+        session.workspace_of_window(two),
+        "both plugins have the window on the same workspace"
+    );
+
+    let away = session.workspace(one, "away");
+    // SAFETY: plain values.
+    let moved = unsafe { (session.std.client_move_to_workspace)(one, WINDOW, away) };
+    assert_eq!(moved, 1, "the window moved: {}", last_error());
+    assert_eq!(
+        session.workspace_of_window(two),
+        away,
+        "the other plugin sees the window on the workspace the first moved it to"
+    );
+    host::close_generation(two);
+    host::close_generation(one);
+    host::close_generation(host_ctx);
 }

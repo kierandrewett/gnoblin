@@ -60,7 +60,7 @@ pub(super) enum PassKind {
     InsetShadow,
     /// A ring along a layer's edge.
     Border,
-    /// A shell's shader pass, by the key of its source.
+    /// A plugin's shader pass, by the key of its source.
     User(ShaderKey),
     /// One sweep of a blur, and the write that resolves it.
     Blur,

@@ -1,6 +1,6 @@
-//! Example 43: the shell side of the notification daemon, from the services library (`libgnoblin-services`).
+//! Example 43: the plugin side of the notification daemon, from the services library (`libgnoblin-services`).
 //!
-//! The shell serves notifications, so Gnoblin owns `org.freedesktop.Notifications` for the session, and logs what the library reads when it
+//! The plugin serves notifications, so Gnoblin owns `org.freedesktop.Notifications` for the session, and logs what the library reads when it
 //! starts and what it is told after: notifications that arrive, are sent again under their id, or close. It binds `Super+s` to serve
 //! again, `Super+Return` to choose the first action of the newest notification, `Super+d` to dismiss it and `Super+r` to reply to it. It
 //! uses the core and the services library and no std. Every line it logs starts with `notifications`.
@@ -57,7 +57,7 @@ fn settled(name: String, operation: gnoblin::Operation) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Serves notifications, and tells the applications that the shell draws actions and takes a reply.
+/// Serves notifications, and tells the applications that the plugin draws actions and takes a reply.
 fn serve(g: &Gnoblin) -> gnoblin::Result<()> {
     let options = ServerOptions {
         actions: Some(true),
@@ -151,7 +151,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     notifications
         .on_available_changed(|g, available| {
             let _ = show_notifications(g, "changed");
-            // The services role may start after the shell: serve again when the agent appears.
+            // The services role may start after the plugin: serve again when the agent appears.
             if available
                 && !service(g)
                     .and_then(|notifications| notifications.serving())

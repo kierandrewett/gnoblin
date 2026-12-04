@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Home, errors};
-use gnoblin_kdl::{PluginSection, is_enabled, read_sections};
+use gnoblin_kdl::{PluginSection, PluginSet, is_enabled, read_sections};
 
 /// The core sections this fixture knows. The crate itself knows none.
 const CORE: &[&str] = &["input", "output", "window-management"];
@@ -262,9 +262,33 @@ fn a_plugin_that_is_not_bundled_is_on_when_its_section_exists() {
 }
 
 #[test]
-fn no_plugin_is_bundled_yet() {
-    assert!(gnoblin_kdl::BUNDLED.is_empty(), "phase 4 fills the list");
+fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
+    assert!(!gnoblin_kdl::BUNDLED.is_empty());
+    for name in gnoblin_kdl::BUNDLED {
+        assert!(is_enabled(name, None, gnoblin_kdl::BUNDLED), "{name}");
+        assert!(
+            !is_enabled(name, Some(&section(name, Some(false))), gnoblin_kdl::BUNDLED),
+            "{name}"
+        );
+    }
+    // Another plugin is on only with a section.
     assert!(!is_enabled("dwindle", None, gnoblin_kdl::BUNDLED));
+    let (sections, errs) = sections_of("window-menu false\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    let set = PluginSet::new(&sections, gnoblin_kdl::BUNDLED);
+    let names: Vec<&str> = set.plugins().iter().map(|entry| entry.name.as_str()).collect();
+    let mut expected: Vec<&str> = gnoblin_kdl::BUNDLED
+        .iter()
+        .copied()
+        .filter(|name| *name != "window-menu")
+        .collect();
+    expected.push("window-menu");
+    assert_eq!(
+        names, expected,
+        "the bundled plugins without a section, then the sections in order"
+    );
+    assert!(!set.get("window-menu").expect("window-menu").enabled);
+    assert!(set.get("launcher").expect("launcher").enabled);
 }
 
 #[test]
@@ -285,5 +309,154 @@ fn a_bare_or_hash_boolean_casts_and_a_quoted_one_is_refused_with_how_to_write_it
             "config.kdl:4:3: expected true or false; \"false\" in quotes is a string, write false",
             "config.kdl:6:11: expected true or false, not \"yes\"",
         ]
+    );
+}
+
+/// The set `main` makes with the bundled plugins `bundled`, as (name, enabled) in load order.
+fn set_of(main: &str, files: &[(&str, &str)], bundled: &[&str]) -> Vec<(String, bool)> {
+    let (sections, errs) = sections_of(main, files);
+    assert_eq!(errs, Vec::<String>::new());
+    PluginSet::new(&sections, bundled)
+        .plugins()
+        .iter()
+        .map(|plugin| (plugin.name.clone(), plugin.enabled))
+        .collect()
+}
+
+fn on(names: &[(&str, bool)]) -> Vec<(String, bool)> {
+    names
+        .iter()
+        .map(|(name, enabled)| ((*name).to_owned(), *enabled))
+        .collect()
+}
+
+#[test]
+fn the_load_order_is_the_bundled_plugins_without_a_section_then_every_section_as_first_written() {
+    let bundled = ["workspaces", "window-frames", "launcher"];
+    assert_eq!(
+        set_of("", &[], &bundled),
+        on(&[("workspaces", true), ("window-frames", true), ("launcher", true)]),
+        "with no section the bundled plugins load in bundled order"
+    );
+    assert_eq!(
+        set_of(
+            "my-tiler {\n    path \"/t.so\"\n}\nworkspaces {\n    gaps 4\n}\nfocus-dim true\n",
+            &[],
+            &bundled
+        ),
+        on(&[
+            ("window-frames", true),
+            ("launcher", true),
+            ("my-tiler", true),
+            ("workspaces", true),
+            ("focus-dim", true),
+        ]),
+        "a bundled plugin with a section takes the section's place, after every bundled plugin without one"
+    );
+}
+
+#[test]
+fn a_section_keeps_the_place_it_was_first_written_at_across_includes() {
+    let bundled = ["workspaces"];
+    assert_eq!(
+        set_of(
+            "b true\ninclude \"drop.kdl\"\na {\n    watch true\n}\n",
+            &[("drop.kdl", "a true\nb {\n    watch true\n}\n")],
+            &bundled
+        ),
+        on(&[("workspaces", true), ("b", true), ("a", true)]),
+    );
+}
+
+#[test]
+fn a_bundled_plugin_is_on_by_default_and_off_with_its_leaf_or_enabled_false() {
+    let bundled = ["workspaces", "window-menu", "launcher"];
+    assert_eq!(
+        set_of("window-menu false\nlauncher {\n    enabled false\n}\n", &[], &bundled),
+        on(&[("workspaces", true), ("window-menu", false), ("launcher", false)]),
+    );
+    let (sections, _) = sections_of("window-menu false\n", &[]);
+    let set = PluginSet::new(&sections, &bundled);
+    assert_eq!(
+        set.enabled().map(|plugin| plugin.name.as_str()).collect::<Vec<_>>(),
+        vec!["workspaces", "launcher"]
+    );
+    let menu = set.get("window-menu").expect("an off plugin is in the set");
+    assert!(menu.bundled && menu.configured && !menu.enabled);
+    let first = set.get("workspaces").expect("a bundled default");
+    assert!(first.bundled && !first.configured && first.enabled);
+}
+
+#[test]
+fn a_leaf_and_a_block_of_one_plugin_merge_into_one_entry_whichever_comes_first() {
+    let bundled = ["window-menu"];
+    let (sections, errs) = sections_of(
+        "window-menu {\n    watch true\n}\nwindow-menu false\nmy-tiler false\nmy-tiler {\n    path \"/t.so\"\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    let set = PluginSet::new(&sections, &bundled);
+    assert_eq!(set.plugins().len(), 2, "one entry per name: {set:?}");
+    let menu = set.get("window-menu").expect("the bundled plugin");
+    assert!(
+        !menu.enabled && menu.watch,
+        "the leaf sets enabled and keeps the block's watch"
+    );
+    let tiler = set.get("my-tiler").expect("the third-party plugin");
+    assert!(!tiler.enabled, "the block keeps the leaf's enabled false");
+    assert_eq!(tiler.path.as_deref(), Some("/t.so"));
+}
+
+#[test]
+fn a_plugin_that_is_not_bundled_is_on_with_a_section_and_off_with_enabled_false() {
+    assert_eq!(
+        set_of(
+            "focus-dim {\n    strength 0.4\n}\nnight-tint {\n    enabled false\n    watch true\n}\nclock true\n",
+            &[],
+            &[]
+        ),
+        on(&[("focus-dim", true), ("night-tint", false), ("clock", true)]),
+    );
+}
+
+#[test]
+fn the_load_keys_are_carried_into_the_set_and_unset_flags_are_false() {
+    let (sections, _) = sections_of(
+        "a {\n    path \"/a.so\"\n    watch true\n}\nb {\n    command \"uv run b.py\"\n    isolate true\n}\n",
+        &[],
+    );
+    let set = PluginSet::new(&sections, &[]);
+    let a = set.get("a").expect("a");
+    assert_eq!(
+        (a.path.as_deref(), a.command.as_deref(), a.isolate, a.watch),
+        (Some("/a.so"), None, false, true)
+    );
+    let b = set.get("b").expect("b");
+    assert_eq!(
+        (b.path.as_deref(), b.command.as_deref(), b.isolate, b.watch),
+        (None, Some("uv run b.py"), true, false)
+    );
+}
+
+#[test]
+fn a_plugin_pushed_from_the_command_line_loads_last_and_replaces_its_name() {
+    let (sections, _) = sections_of("dev false\n", &[]);
+    let mut set = PluginSet::new(&sections, &["workspaces", "dev"]);
+    set.push(gnoblin_kdl::PluginEntry {
+        name: "dev".to_owned(),
+        enabled: true,
+        bundled: false,
+        configured: false,
+        path: Some("/dev.so".to_owned()),
+        command: None,
+        isolate: false,
+        watch: true,
+    });
+    assert_eq!(
+        set.plugins()
+            .iter()
+            .map(|plugin| (plugin.name.as_str(), plugin.enabled))
+            .collect::<Vec<_>>(),
+        vec![("workspaces", true), ("dev", true)]
     );
 }

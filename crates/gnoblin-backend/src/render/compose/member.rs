@@ -19,7 +19,7 @@ macro_rules! names {
 /// The classes of the nodes the composer makes.
 pub mod class {
     names! {
-        /// The generic node: the shell's root.
+        /// The generic node: the plugin's root.
         NODE = "node";
         /// A window's node.
         WINDOW = "window";
@@ -81,7 +81,7 @@ pub mod window {
         MAXIMISED = "maximised";
         /// Whether it is minimised.
         MINIMISED = "minimised";
-        /// Whether the shell tiled it.
+        /// Whether the plugin tiled it.
         TILED = "tiled";
         /// Whether its client stopped answering pings.
         UNRESPONSIVE = "unresponsive";
@@ -97,7 +97,7 @@ pub mod window {
         APPMENU_SERVICE = "appmenu_service";
         /// The DBus path of its application menu.
         APPMENU_PATH = "appmenu_path";
-        /// How the shell paces the client.
+        /// How the plugin paces the client.
         FRAME_POLICY = "frame_policy";
         /// The rate a `throttle` policy paces at.
         FRAME_RATE = "frame_rate";
@@ -203,23 +203,23 @@ pub mod seat {
         EFFECT_KINDS = "effect_kinds";
         /// Whether the tree accepts a `shader` effect.
         USER_SHADERS = "user_shaders";
-        /// Whether the shell draws decorations.
+        /// Whether the plugin draws decorations.
         DECORATIONS_AVAILABLE = "decorations_available";
-        /// The workspace the shell declared active.
+        /// The workspace the plugin declared active.
         ACTIVE_WORKSPACE = "active_workspace";
         /// Whether the compositor's own window animations play.
         BUILTIN_MOTION = "builtin_motion";
-        /// The scope of the shell's input grab.
+        /// The scope of the plugin's input grab.
         GRABBED = "grabbed";
-        /// The shell's cursor shape.
+        /// The plugin's cursor shape.
         CURSOR_SHAPE = "cursor_shape";
-        /// The shell's cursor image.
+        /// The plugin's cursor image.
         CURSOR_IMAGE = "cursor_image";
-        /// The shell's cursor hotspot, left.
+        /// The plugin's cursor hotspot, left.
         CURSOR_HOTSPOT_X = "cursor_hotspot_x";
-        /// The shell's cursor hotspot, top.
+        /// The plugin's cursor hotspot, top.
         CURSOR_HOTSPOT_Y = "cursor_hotspot_y";
-        /// Whether the shell hid the cursor.
+        /// Whether the plugin hid the cursor.
         CURSOR_HIDDEN = "cursor_hidden";
         /// The workspaces the desktop has.
         DESKTOP_WORKSPACES = "desktop_workspaces";
@@ -231,7 +231,7 @@ pub mod lock {
     names! {
         /// The session lock's state.
         STATE = "state";
-        /// Whether the shell's lock screen is up.
+        /// Whether the plugin's lock screen is up.
         ENGAGED = "engaged";
     }
 }
@@ -243,11 +243,11 @@ pub mod surface {
         ROLE = "role";
         /// Whether the surface is mapped.
         MAPPED = "mapped";
-        /// Whether the shell places it.
+        /// Whether the plugin places it.
         PLACEMENT_OVERRIDE = "placement_override";
-        /// The shell's order among its siblings.
+        /// The plugin's order among its siblings.
         STACK = "stack";
-        /// The strip the shell reserves for it.
+        /// The strip the plugin reserves for it.
         RESERVE = "reserve";
         /// A layer surface's namespace.
         NAMESPACE = "namespace";

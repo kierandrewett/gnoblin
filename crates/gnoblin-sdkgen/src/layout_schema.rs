@@ -7,7 +7,7 @@
 //! the generator runs; the library registers its implementation from the same table (`workspace_objects/stock.rs`).
 //!
 //! A kind `dwindle` is the class `dwindle_layout`, which extends the interface `layout` (so a workspace takes it where it takes a
-//! shell's own layout). Each option is a property, in the table's order, and the constructor takes them all. Each action is a method;
+//! plugin's own layout). Each option is a property, in the table's order, and the constructor takes them all. Each action is a method;
 //! an action that takes nothing and answers a value that may be absent (`strip.pin`) is a read-only optional property instead, because
 //! only an object result may be none. An enumeration option is the enum `<kind>_<option>`, its members counted from one in the order
 //! the table lists them (the table numbers them from zero without a gap, which a test checks).
@@ -253,7 +253,7 @@ mod tests {
     }
 
     /// A class that extends the interface `layout` is a class of the Rust SDK, with the interface's methods and its own options, and
-    /// the interface itself is what a shell implements.
+    /// the interface itself is what a plugin implements.
     #[test]
     fn a_class_that_extends_an_interface_is_rendered_in_rust() {
         let spec = crate::SdkSpec::load(&crate::workspace_root()).expect("the specification loads");

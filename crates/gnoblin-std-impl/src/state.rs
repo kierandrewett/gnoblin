@@ -1,15 +1,15 @@
-//! What the library keeps for one shell generation, and how a shell's callbacks are reached.
+//! What the library keeps for one plugin generation, and how a plugin's callbacks are reached.
 //!
 //! A generation that calls `open` gets one [`Std`], kept in its record (`generation/`), which is keyed by the core's context handle: a
-//! shell has one thread, and everything here runs on it. The [`State`] inside is the object model of the desktop: the clients, outputs and
+//! plugin has one thread, and everything here runs on it. The [`State`] inside is the object model of the desktop: the clients, outputs and
 //! workspaces, the collections over them, the desks that say which output shows which workspace, and the notices that are waiting
-//! to be told to the shell's listeners.
+//! to be told to the plugin's listeners.
 //!
 //! ## The rule about callbacks
 //!
-//! The library never runs a shell callback while it holds a borrow of its state and never inside a table call. A change queues a
+//! The library never runs a plugin callback while it holds a borrow of its state and never inside a table call. A change queues a
 //! [`Notice`]; [`Std::drain`] delivers the queue, outside any borrow, at the end of a callback the library itself received from the
-//! core and at the start of the next turn (the posted pass in `turn.rs`). A shell's listener may therefore call any table function.
+//! core and at the start of the next turn (the posted pass in `turn.rs`). A plugin's listener may therefore call any table function.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -26,7 +26,7 @@ use crate::collection::Coll;
 use crate::desks::{Desk, Policy, Slide};
 use crate::error::{Fail, Res};
 use crate::layout::LayoutObj;
-use crate::shell_state::ClientProps;
+use crate::plugin_state::ClientProps;
 use crate::turn::PlacementWrite;
 use crate::workspace::Workspace;
 use gnoblin_object::ErrorCode;
@@ -50,19 +50,19 @@ pub(crate) fn next_id() -> Id {
     })
 }
 
-/// What the library knows about one window: where it is, what the shell says about it ([`ClientProps`]), what the layout pass wrote
+/// What the library knows about one window: where it is, what the plugin says about it ([`ClientProps`]), what the layout pass wrote
 /// to it ([`PlacementWrite`]) and the bookkeeping of a dialog that follows its parent (`parent`, `last_pos`, `centred`).
 ///
-/// The dialog bookkeeping is neither the shell's record nor the pass's: a shell never reads or writes it, a reload does not carry it,
+/// The dialog bookkeeping is neither the plugin's record nor the pass's: a plugin never reads or writes it, a reload does not carry it,
 /// and the pass never looks at it. It is read and written by `events.rs` (a dialog follows its parent, focus goes back to it) and
 /// `workspace.rs` (a dialog is centred once), the code that owns the rule, so it stays here with the window's membership.
 #[derive(Debug, Default)]
 pub(crate) struct ClientRec {
-    /// The window was in the tree when the shell opened the library: a layout is not offered it as an arrival.
+    /// The window was in the tree when the plugin opened the library: a layout is not offered it as an arrival.
     pub(crate) preexisting: bool,
     /// The workspace the client is on.
     pub(crate) workspace: Option<Id>,
-    /// What the shell says about the client and the library keeps for it.
+    /// What the plugin says about the client and the library keeps for it.
     pub(crate) state: ClientProps,
     /// What the last layout pass wrote to the window's rectangle and whether it took.
     pub(crate) writes: PlacementWrite,
@@ -81,7 +81,7 @@ pub(crate) struct ClientRec {
     pub(crate) last_pos: (f64, f64),
 }
 
-/// A change that is waiting to be told to the shell's listeners.
+/// A change that is waiting to be told to the plugin's listeners.
 #[derive(Debug, Clone)]
 pub(crate) struct Notice {
     /// One of the `STD_EVENT_*` kinds.
@@ -114,8 +114,10 @@ impl Notice {
     }
 }
 
-/// A listener the shell registered: its callback and the closure behind `user`, freed exactly once when the last reference goes.
+/// A listener the plugin registered: its callback and the closure behind `user`, freed exactly once when the last reference goes.
 pub(crate) struct RegData {
+    /// The generation that registered it: when the model is shared by several plugins, it goes when that generation retires.
+    pub(crate) owner: GnoblinCtx,
     pub(crate) coll: Id,
     pub(crate) event: u32,
     cb: GnoblinStdEventFn,
@@ -125,6 +127,7 @@ pub(crate) struct RegData {
 
 impl RegData {
     pub(crate) fn new(
+        owner: GnoblinCtx,
         coll: Id,
         event: u32,
         cb: GnoblinStdEventFn,
@@ -132,6 +135,7 @@ impl RegData {
         drop_user: Option<GnoblinDropFn>,
     ) -> RegData {
         RegData {
+            owner,
             coll,
             event,
             cb,
@@ -140,11 +144,11 @@ impl RegData {
         }
     }
 
-    /// Calls the shell's listener with `event`. A panic is contained: the shell's trampoline catches its own, and this catches
+    /// Calls the plugin's listener with `event`. A panic is contained: the plugin's trampoline catches its own, and this catches
     /// whatever else would unwind through the library.
     fn call(&self, event: &GnoblinStdEvent) {
-        // SAFETY: `cb` and `user` are what the shell passed to `collection_listen`; the library adopted `user` and frees it only
-        // in `drop`, after the last reference to this registration, so it is live for the call. The callback runs on the shell
+        // SAFETY: `cb` and `user` are what the plugin passed to `collection_listen`; the library adopted `user` and frees it only
+        // in `drop`, after the last reference to this registration, so it is live for the call. The callback runs on the plugin
         // thread, the one this code runs on.
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe { (self.cb)(self.user, event) }));
     }
@@ -153,7 +157,7 @@ impl RegData {
 impl Drop for RegData {
     fn drop(&mut self) {
         if let Some(drop_user) = self.drop_user.take() {
-            // SAFETY: the shell gave `user` and its `drop_user` together; this is the one call, made when the last reference to
+            // SAFETY: the plugin gave `user` and its `drop_user` together; this is the one call, made when the last reference to
             // the registration is gone, so nothing can use `user` after it.
             let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop_user(self.user) }));
         }
@@ -173,7 +177,7 @@ pub(crate) struct State {
     pub(crate) ctx: GnoblinCtx,
     /// The first turn has run: windows that waited get a workspace and a layout starts placing arrivals.
     pub(crate) opened: bool,
-    /// The shell made the library its desktop (`open`): the default workspace, the adoption of windows and the window policy are
+    /// The plugin made the library its desktop (`open`): the default workspace, the adoption of windows and the window policy are
     /// the library's. Until it does, the library only holds what animation, styles and the scene need.
     pub(crate) desktop: bool,
     /// Where the windows were and what each output showed in the generation this one replaces, until the desktop begins: a reload
@@ -186,7 +190,7 @@ pub(crate) struct State {
     pub(crate) outputs: Vec<NodeId>,
     /// The output profiles and the displays, and what reconciles them with the outputs (`displays.rs`).
     pub(crate) disp: crate::displays::Displays,
-    /// The room the shell's own bars take from the top and the bottom of each output (`output_set_insets`).
+    /// The room the plugin's own bars take from the top and the bottom of each output (`output_set_insets`).
     pub(crate) insets: HashMap<NodeId, (f64, f64)>,
     /// The added workspaces, in order.
     pub(crate) workspaces: Vec<Id>,
@@ -197,7 +201,7 @@ pub(crate) struct State {
     pub(crate) desks: Vec<Desk>,
     pub(crate) regs: HashMap<Id, Rc<RegData>>,
     pub(crate) notices: Vec<Notice>,
-    /// Layouts that were replaced: dropped outside any borrow, because dropping one runs the shell's `drop_user`.
+    /// Layouts that were replaced: dropped outside any borrow, because dropping one runs the plugin's `drop_user`.
     pub(crate) graveyard: Vec<Rc<LayoutObj>>,
     pub(crate) slides: Vec<Slide>,
     /// Workspaces whose windows stay drawn until a slide away from them ends.
@@ -211,7 +215,7 @@ pub(crate) struct State {
     /// The `id:name` items this library last wrote to the seat's `desktop_workspaces`, the workspace list the compositor serves to a client
     /// of `ext-workspace-v1` (`desks.rs`, `State::publish_active_workspace`).
     pub(crate) list_written: Option<Vec<String>>,
-    /// A shell uses the workspace classes (`gnoblin.workspaces`): only then does the library write `active_workspace`. A shell that
+    /// A plugin uses the workspace classes (`gnoblin.workspaces`): only then does the library write `active_workspace`. A plugin that
     /// drives workspaces through the std table (the oracle's fixtures run one) leaves the seat's property alone.
     pub(crate) publish_active: bool,
     pub(crate) counters: Counters,
@@ -235,7 +239,7 @@ pub(crate) struct State {
     pub(crate) anim: crate::animation::engine::AnimState,
     /// Styles: what each scope sets and what was applied to each client.
     pub(crate) styles: crate::style::cascade::StyleState,
-    /// The scene nodes the shell made.
+    /// The scene nodes the plugin made.
     pub(crate) scene: crate::scene::SceneState,
     /// The session's colour scheme as a style query names it: `dark` while the appearance prefers dark, else `light`. It is `light` until
     /// the first selection that names `scheme` makes the library follow the appearance (`follow_scheme`).
@@ -275,7 +279,7 @@ impl Std {
         self.st.borrow().g.clone()
     }
 
-    /// Tells the shell's listeners what is queued, in order, until nothing is left. Runs outside any borrow of the state; a
+    /// Tells the plugin's listeners what is queued, in order, until nothing is left. Runs outside any borrow of the state; a
     /// listener that changes something queues more, which this delivers too. Delivery is not re-entrant: a call made from inside
     /// a listener leaves its notices for the loop that is running.
     pub(crate) fn drain(&self) {
@@ -288,7 +292,7 @@ impl Std {
                 (std::mem::take(&mut st.notices), std::mem::take(&mut st.graveyard))
             };
             let had_graveyard = !graveyard.is_empty();
-            // Dropping a replaced layout runs the shell's `drop_user`, which may queue more notices: look again.
+            // Dropping a replaced layout runs the plugin's `drop_user`, which may queue more notices: look again.
             drop(graveyard);
             if notices.is_empty() && !had_graveyard {
                 break;
@@ -369,7 +373,7 @@ pub(crate) fn lookup(ctx: GnoblinCtx) -> Res<Rc<Std>> {
 }
 
 /// The library state of the generation `ctx` for the functions that need no desktop (animation, styles, the scene): it is made, with
-/// no desktop, when the generation has none yet. A shell that keeps its own workspaces calls only these, so the library must not
+/// no desktop, when the generation has none yet. A plugin that keeps its own workspaces calls only these, so the library must not
 /// become a second window manager beside it (its default workspace, its adoption of windows, the window policy it registers).
 ///
 /// # Errors
@@ -384,7 +388,7 @@ pub(crate) fn lookup_quiet(ctx: GnoblinCtx) -> Res<Rc<Std>> {
 
 /// The state of `ctx` if it is open, without an error.
 pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Std>> {
-    crate::generation::find(ctx)?.model()
+    crate::generation::model_of(ctx).ok().flatten()
 }
 
 /// The library state that owns registration `reg`.

@@ -2,7 +2,7 @@
 //!
 //! This crate is built as a `cdylib` whose SONAME is `libgnoblin-std.so.1` (set in `build.rs`; Cargo names the file
 //! `libgnoblin_std_impl.so`, and dist installs it under the SONAME). It exports three symbols (`exports.rs`) and one versioned function
-//! table (`table.rs`); everything a shell does with it goes through the table. `gnoblin-std-abi` is the
+//! table (`table.rs`); everything a plugin does with it goes through the table. `gnoblin-std-abi` is the
 //! contract, and the fixtures recorded from the removed TypeScript library (`tests/fixtures/reference`) hold what it does.
 //!
 //! What it holds, in the order a request meets it:
@@ -11,7 +11,7 @@
 //!   configuration observer) and `gnoblin_std_init`, which does it.
 //! - `table`: the C functions, each contained against a panic, each reading the caller's structs by their own `size`.
 //! - `state`: the object model of one generation (clients, outputs, workspaces, desks, collections, listeners) and the one rule
-//!   about callbacks: the library never runs a shell callback inside a table call or while it holds a borrow of its state.
+//!   about callbacks: the library never runs a plugin callback inside a table call or while it holds a borrow of its state.
 //! - `events`: `open`, and what the library hears from the core (a window appearing, going, changing; an output the same).
 //! - `collection`: live collections and their selections (`where`), with tracked views that announce members that stop matching.
 //! - `workspace`: workspaces and the membership of clients in them, dialogs, the keyboard when a window closes. A workspace keeps its
@@ -19,7 +19,7 @@
 //!   the layout pass knows of it, and whether it is due a compute, is its own (`workspace::pass`).
 //! - `desks`: which output shows which workspace; the output policies (separate, duplicate, extend) and the workspace policy
 //!   (manual, per output); showing a workspace, with a slide.
-//! - `layout` and `floating`: the layout objects (the library's floating layout, and a layout the shell implements through a C
+//! - `layout` and `floating`: the layout objects (the library's floating layout, and a layout the plugin implements through a C
 //!   table) and the floating placement; `fit` refits windows to a new work area.
 //! - `turn`: the pass that runs once after the listeners of a dispatch turn: it tells the listeners what changed, computes the dirty
 //!   workspaces that are shown, writes their placements, and shows and hides windows.
@@ -35,10 +35,10 @@
 //!   which a generation retires: through the hook when it is replaced or stopped (handing on to its successors), and through the guard
 //!   the hook owns when it is abandoned and its hooks never run.
 //!
-//! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the
-//! generation that the shell does, made by `gnoblin_core::private::gnoblin_for`. It names the core SDK and the two ABI crates and
+//! The library reaches the compositor only through the installed core, as the plugin's guest: it holds the same handle on the
+//! generation that the plugin does, made by `gnoblin_core::private::gnoblin_for`. It names the core SDK and the two ABI crates and
 //! nothing of the core's implementation, so it runs on any ABI-compatible core. Nothing outside this crate's own tests may depend on
-//! it as a Rust library (`impl-sealed`): a shell that does carries a second copy of the object model, which is the failure
+//! it as a Rust library (`impl-sealed`): a plugin that does carries a second copy of the object model, which is the failure
 //! `cargo xtask dist-check` exists to catch.
 
 mod animation;
@@ -67,11 +67,11 @@ mod menus;
 mod nodes;
 mod object;
 mod objects;
+mod plugin;
+mod plugin_state;
 mod policy;
 mod providers;
 mod scene;
-mod shell;
-mod shell_state;
 mod splits;
 mod standalone;
 mod state;
@@ -83,7 +83,7 @@ mod workspace;
 mod workspace_objects;
 mod xr;
 
-pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_last_error};
+pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error};
 
 /// What a test of the toolkit may change (the measurer of text). Not part of the library's interface: it is built for this crate's own
 /// tests, which enable the feature through a development dependency on the crate itself.

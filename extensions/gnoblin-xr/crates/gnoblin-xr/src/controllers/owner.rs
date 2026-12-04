@@ -3,7 +3,7 @@
 //! It answers the attach with a snapshot, applies every `new`, `set` and `destroy` of an owner transaction to a tree of
 //! its own, publishes the matching change batch before it answers (as the compositor does, so the client's mirror shows
 //! the write by the time the transaction returns), and keeps every transaction it saw. A test reads the tree the
-//! program built, makes the next transaction fail with a code, and writes a `claimed` list the way the shell does.
+//! program built, makes the next transaction fail with a code, and writes a `claimed` list the way the plugin does.
 //! Nothing here has met a real compositor: the compositor's own rules for observers are tested in `gnoblin-compositor`.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -54,7 +54,7 @@ struct State {
     refusals: VecDeque<&'static str>,
 }
 
-/// The fake owner's handle: what it saw, what it holds, and what the shell would write.
+/// The fake owner's handle: what it saw, what it holds, and what the plugin would write.
 #[derive(Clone)]
 pub(crate) struct Owner {
     state: Arc<Mutex<State>>,
@@ -244,7 +244,7 @@ impl Owner {
         locked(&self.state).refusals.push_back(code);
     }
 
-    /// The shell writes `claimed` on `node`: the owner publishes the change as it would for the holder's write.
+    /// The plugin writes `claimed` on `node`: the owner publishes the change as it would for the holder's write.
     pub fn claim(&self, node: u64, names: &[&str]) {
         let serial = self.serial.fetch_add(1, Ordering::SeqCst) + 1;
         let change = change::Properties {

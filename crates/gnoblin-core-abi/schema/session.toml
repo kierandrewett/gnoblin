@@ -3,7 +3,7 @@
 #
 # Each verb is one call on the compositor's `session` object and returns an `operation` that settles when the compositor answers:
 # nothing in a turn waits for logind. The calls and the signals travel on a connection to the compositor's owner socket that the library
-# opens the first time a shell asks for one; a shell with none (no compositor to ask) has every verb refused `unavailable`.
+# opens the first time a plugin asks for one; a plugin with none (no compositor to ask) has every verb refused `unavailable`.
 namespace = "gnoblin.model"
 version = "0.2.0"
 local = true
@@ -178,7 +178,7 @@ name = "sequence"
 type = "uint"
 since = "0.2.0"
 
-# The shell's monotonic clock when it happened. Not a wall clock.
+# The plugin's monotonic clock when it happened. Not a wall clock.
 [[object.property]]
 name = "time"
 type = "uint"
@@ -208,7 +208,7 @@ name = "sequence"
 type = "uint"
 since = "0.2.0"
 
-# The shell's monotonic clock when it happened. Not a wall clock.
+# The plugin's monotonic clock when it happened. Not a wall clock.
 [[object.property]]
 name = "time"
 type = "uint"
@@ -220,7 +220,7 @@ name = "session_listener"
 since = "0.2.0"
 kind = "interface"
 
-# The session is up: the compositor's first announcement to the shell.
+# The session is up: the compositor's first announcement to the plugin.
 [[object.method]]
 name = "on_ready"
 since = "0.2.0"
@@ -245,7 +245,7 @@ type = "object:session"
 name = "count"
 type = "uint"
 
-# Somebody asked for a reload of the shell; `generation` is the generation that is running.
+# Somebody asked for a reload of the plugin; `generation` is the generation that is running.
 [[object.method]]
 name = "on_reload_requested"
 since = "0.2.0"
@@ -422,7 +422,7 @@ since = "0.2.0"
 name = "listener"
 type = "object:session_listener"
 
-# The session is up: the compositor's first announcement to the shell.
+# The session is up: the compositor's first announcement to the plugin.
 [[object.signal]]
 name = "ready"
 since = "0.2.0"
@@ -457,7 +457,7 @@ type = "object:session"
 name = "count"
 type = "uint"
 
-# Somebody asked for a reload of the shell.
+# Somebody asked for a reload of the plugin.
 [[object.signal]]
 name = "reload_requested"
 since = "0.2.0"
@@ -498,7 +498,7 @@ name = "runtime"
 since = "0.2.0"
 kind = "service"
 
-# What the last accepted reload this shell asked for gave, or nothing before one did.
+# What the last accepted reload this plugin asked for gave, or nothing before one did.
 [[object.property]]
 name = "last_reload"
 type = "object:reload_result"
@@ -564,18 +564,18 @@ type = "object:runtime"
 name = "failure"
 type = "object:config_reload_failed"
 
-# `gnoblin.compositor`: the compositor's own settings. The compositor reads them when it starts, so a shell writes one to the `compositor`
+# `gnoblin.compositor`: the compositor's own settings. The compositor reads them when it starts, so a plugin writes one to the `compositor`
 # section of the configuration document (the host commits `input_manager.document`, which holds it with the device settings) and it applies
-# at the next login. Until then the object reads what the shell wrote, and what the running compositor holds for a setting no shell wrote.
+# at the next login. Until then the object reads what the plugin wrote, and what the running compositor holds for a setting no plugin wrote.
 [[object]]
 name = "compositor_settings"
 since = "0.2.0"
 kind = "service"
 
-# Whether the compositor accepts a shader effect from a shell (`compositor.user-shaders`, true unless it is switched off). While it is
+# Whether the compositor accepts a shader effect from a plugin (`compositor.user-shaders`, true unless it is switched off). While it is
 # false the compositor refuses the effects of a node that hold a shader. Writing it sets `compositor.user-shaders` in the document from the
 # next login, and it reads back as written until then; a write of anything but a boolean is refused. `reset` takes it back. It reads what the
-# running compositor holds when no shell wrote it, which is true while the compositor has not said.
+# running compositor holds when no plugin wrote it, which is true while the compositor has not said.
 [[object.property]]
 name = "user_shaders"
 type = "bool"

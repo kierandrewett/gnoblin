@@ -4,7 +4,7 @@
 //! `$XDG_RUNTIME_DIR/gnoblin/ipc.sock`, found through `GNOBLIN_IPC_SOCKET`. Both
 //! the path and the stream belong here rather than in each client, because every
 //! client of the IPC — `gnoblinctl`, the runtime, the services role, the portal,
-//! the shells and the tests — has to find the same socket and speak the same
+//! the plugins and the tests — has to find the same socket and speak the same
 //! handshake on it. One copy is what keeps them from disagreeing.
 //!
 //! [`UnixTransport`] is deliberately descriptor-less: a frame and its

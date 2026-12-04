@@ -29,7 +29,7 @@
 //! The plan gives the services role the default provider of `auth.polkit`,
 //! `location.agent` and `idle.policy`, and this process draws no UI. An offer that reaches
 //! it therefore ends as declined at once, which its host reports as "the provider would not
-//! answer": that is the fail-closed answer for a session with no shell, and it is
+//! answer": that is the fail-closed answer for a session with no plugin, and it is
 //! deliberately not a wait until the deadline.
 //!
 //! # Failure modes first

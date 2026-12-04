@@ -771,7 +771,7 @@ fn only_windows_are_windows() {
 }
 
 #[test]
-fn the_shells_own_children_of_a_window_keep_their_place_between_the_surfaces() {
+fn the_plugins_own_children_of_a_window_keep_their_place_between_the_surfaces() {
     let (mut composer, _output, window) = drawing();
     let node = node_of(&composer, window);
     let titlebar = NodeId::new(5);
@@ -779,8 +779,8 @@ fn the_shells_own_children_of_a_window_keep_their_place_between_the_surfaces() {
         let mut spec = NodeSpec::new(Rect::new(0, 0, 100, 10));
         spec.parent = Some(node);
         scene
-            .insert_as(Actor::Shell, titlebar, spec)
-            .expect("a shell node under the window");
+            .insert_as(Actor::Plugin, titlebar, spec)
+            .expect("a plugin node under the window");
     });
     let mut below = subsurface(10, (0, 0), (20, 20), BLUE);
     below.behind = true;
@@ -794,7 +794,7 @@ fn the_shells_own_children_of_a_window_keep_their_place_between_the_surfaces() {
     assert_eq!(
         composer.scene.children(node),
         Some(&[behind, toplevel, titlebar, above][..]),
-        "a surface behind the window, then the window's own surface, then the shell's node, then the surfaces above"
+        "a surface behind the window, then the window's own surface, then the plugin's node, then the surfaces above"
     );
 }
 
@@ -1284,12 +1284,12 @@ fn a_view_of_a_window_shows_the_window_geometry_not_the_shadow() {
     }
 }
 
-// A shell that holds the tree places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
+// The plugin host places, restacks and hides the surfaces of a window (`placement_override`, `stack` and
 // `visible` on a `surface` node), and the composer draws and reports what it wrote.
 
-/// The shell writes `values` on `node` as a transaction would: its place as the node's offset and as its `x` and `y`
+/// The plugin writes `values` on `node` as a transaction would: its place as the node's offset and as its `x` and `y`
 /// values, the rest as values.
-fn shell_writes(composer: &mut Composer, node: NodeId, at: Option<(f32, f32)>, values: &[(&str, TreeValue)]) {
+fn plugin_writes(composer: &mut Composer, node: NodeId, at: Option<(f32, f32)>, values: &[(&str, TreeValue)]) {
     composer.with_scene(|scene| {
         if let Some((x, y)) = at {
             scene
@@ -1307,56 +1307,56 @@ fn shell_writes(composer: &mut Composer, node: NodeId, at: Option<(f32, f32)>, v
     });
 }
 
-fn shell_holds(composer: &mut Composer, holds: bool) {
+fn plugin_holds(composer: &mut Composer, holds: bool) {
     composer.with_scene(|scene| scene.set_holder_attached(holds));
     composer.follow_placement();
 }
 
 #[test]
-fn a_subsurface_the_shell_placed_is_drawn_where_it_wrote_and_where_the_client_put_it_again_after_the_detach() {
+fn a_subsurface_the_plugin_placed_is_drawn_where_it_wrote_and_where_the_client_put_it_again_after_the_detach() {
     let (mut composer, output, window) = drawing();
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (20, 20), BLUE)]);
     let before = shown(&mut composer, output);
     assert_eq!(probe(&before, 115, 115), BLUE, "the control: the client's place");
 
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let node = tree_node(&composer, window, 10);
-    shell_writes(
+    plugin_writes(
         &mut composer,
         node,
         Some((60.0, 60.0)),
         &[("placement_override", TreeValue::Bool(true))],
     );
     assert_eq!(
-        composer.follow_surface_shell(),
+        composer.follow_surface_plugin(),
         vec![TreeOwner::Window(window)],
         "the window is told it changed"
     );
     let image = shown(&mut composer, output);
     assert_eq!(probe(&image, 115, 115), RED, "the subsurface left the client's place");
-    assert_eq!(probe(&image, 165, 165), BLUE, "and is where the shell wrote");
+    assert_eq!(probe(&image, 165, 165), BLUE, "and is where the plugin wrote");
     assert_eq!(
-        composer.follow_surface_shell(),
+        composer.follow_surface_plugin(),
         Vec::<TreeOwner>::new(),
         "a change is noticed once"
     );
 
-    // The client commits again: its own place is not the one drawn while the shell places the surface.
+    // The client commits again: its own place is not the one drawn while the plugin places the surface.
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (20, 20), BLUE)]);
     let image = shown(&mut composer, output);
     assert_eq!(
         probe(&image, 165, 165),
         BLUE,
-        "the shell's place survives the client's commit"
+        "the plugin's place survives the client's commit"
     );
     assert_eq!(probe(&image, 115, 115), RED);
 
-    shell_holds(&mut composer, false);
+    plugin_holds(&mut composer, false);
     let image = shown(&mut composer, output);
     assert_eq!(
         probe(&image, 115, 115),
         BLUE,
-        "the client's place is back once the shell lets go"
+        "the client's place is back once the plugin lets go"
     );
     assert_eq!(probe(&image, 165, 165), RED);
     assert_eq!(
@@ -1367,13 +1367,13 @@ fn a_subsurface_the_shell_placed_is_drawn_where_it_wrote_and_where_the_client_pu
 }
 
 #[test]
-fn a_surface_the_shell_did_not_place_keeps_the_place_it_has_whatever_the_shell_wrote_there() {
+fn a_surface_the_plugin_did_not_place_keeps_the_place_it_has_whatever_the_plugin_wrote_there() {
     let (mut composer, output, window) = drawing();
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (20, 20), BLUE)]);
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let node = tree_node(&composer, window, 10);
     composer.take_tree_changes();
-    shell_writes(&mut composer, node, Some((60.0, 60.0)), &[]);
+    plugin_writes(&mut composer, node, Some((60.0, 60.0)), &[]);
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (20, 20), BLUE)]);
     let image = shown(&mut composer, output);
     assert_eq!(
@@ -1386,7 +1386,7 @@ fn a_surface_the_shell_did_not_place_keeps_the_place_it_has_whatever_the_shell_w
             change,
             TreeChange::Set { node: set, key, value: TreeValue::Double(x) } if *set == node && key == "x" && *x == 10.0
         )),
-        "the shell is told where the surface really is"
+        "the plugin is told where the surface really is"
     );
 }
 
@@ -1394,15 +1394,15 @@ fn a_surface_the_shell_did_not_place_keeps_the_place_it_has_whatever_the_shell_w
 fn a_popup_stays_where_the_protocol_configured_it_because_the_protocol_engine_moves_it() {
     let (mut composer, output, window) = drawing();
     composer.set_window_surfaces(window, vec![popup(10, (90, 90), (40, 40), BLUE)]);
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let node = tree_node(&composer, window, 10);
-    shell_writes(
+    plugin_writes(
         &mut composer,
         node,
         Some((0.0, 0.0)),
         &[("placement_override", TreeValue::Bool(true))],
     );
-    composer.follow_surface_shell();
+    composer.follow_surface_plugin();
     let image = shown(&mut composer, output);
     assert_eq!(
         probe(&image, 215, 215),
@@ -1410,19 +1410,19 @@ fn a_popup_stays_where_the_protocol_configured_it_because_the_protocol_engine_mo
         "a popup moves with its configure, not with the node"
     );
     assert_eq!(
-        composer.surface_shell(TreeOwner::Window(window)),
-        vec![SurfaceShell {
+        composer.surface_plugin(TreeOwner::Window(window)),
+        vec![SurfacePlugin {
             key: 10,
             role: TreeSurfaceRole::Popup,
             placed: Some((90.0, 90.0)),
             hidden: false,
         }],
-        "and the node says where it is, not what the shell asked"
+        "and the node says where it is, not what the plugin asked"
     );
 }
 
 #[test]
-fn the_shells_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_behind_the_parent() {
+fn the_plugins_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_behind_the_parent() {
     let (mut composer, output, window) = drawing();
     composer.set_window_surfaces(
         window,
@@ -1438,9 +1438,9 @@ fn the_shells_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_
         "the control: the later surface is on top"
     );
 
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let blue = tree_node(&composer, window, 10);
-    shell_writes(
+    plugin_writes(
         &mut composer,
         blue,
         None,
@@ -1449,7 +1449,7 @@ fn the_shells_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_
             ("stack", TreeValue::Int(1)),
         ],
     );
-    composer.follow_surface_shell();
+    composer.follow_surface_plugin();
     let image = shown(&mut composer, output);
     assert_eq!(probe(&image, 115, 115), BLUE, "stack 1 raises it over the other");
     let order = composer.pick_order(TreeOwner::Window(window));
@@ -1459,8 +1459,8 @@ fn the_shells_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_
         "and the pointer finds it first, then the other, then the window"
     );
 
-    shell_writes(&mut composer, blue, None, &[("stack", TreeValue::Int(-1))]);
-    composer.follow_surface_shell();
+    plugin_writes(&mut composer, blue, None, &[("stack", TreeValue::Int(-1))]);
+    composer.follow_surface_plugin();
     let image = shown(&mut composer, output);
     assert_eq!(
         probe(&image, 115, 115),
@@ -1476,7 +1476,7 @@ fn the_shells_stack_orders_surfaces_that_share_a_parent_and_a_negative_one_goes_
 }
 
 #[test]
-fn a_surface_the_shell_hid_is_not_drawn_or_picked_and_nor_is_anything_that_hangs_from_it() {
+fn a_surface_the_plugin_hid_is_not_drawn_or_picked_and_nor_is_anything_that_hangs_from_it() {
     let (mut composer, output, window) = drawing();
     let child = tree_surface(11, Some(10), TreeSurfaceRole::Subsurface, (5, 5), (10, 10), GREEN);
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (30, 30), BLUE), child]);
@@ -1484,7 +1484,7 @@ fn a_surface_the_shell_hid_is_not_drawn_or_picked_and_nor_is_anything_that_hangs
     assert_eq!(probe(&image, 112, 112), BLUE);
     assert_eq!(probe(&image, 118, 118), GREEN, "the control: both are drawn");
 
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let node = tree_node(&composer, window, 10);
     composer.with_scene(|scene| scene.set_visible(node, false).expect("hide"));
     let image = shown(&mut composer, output);
@@ -1500,8 +1500,8 @@ fn a_surface_the_shell_hid_is_not_drawn_or_picked_and_nor_is_anything_that_hangs
         "the pointer reaches neither"
     );
     assert_eq!(
-        composer.surface_shell(TreeOwner::Window(window)),
-        vec![SurfaceShell {
+        composer.surface_plugin(TreeOwner::Window(window)),
+        vec![SurfacePlugin {
             key: 10,
             role: TreeSurfaceRole::Subsurface,
             placed: None,
@@ -1509,7 +1509,7 @@ fn a_surface_the_shell_hid_is_not_drawn_or_picked_and_nor_is_anything_that_hangs
         }]
     );
 
-    shell_holds(&mut composer, false);
+    plugin_holds(&mut composer, false);
     assert_eq!(
         probe(&shown(&mut composer, output), 112, 112),
         BLUE,
@@ -1553,18 +1553,18 @@ fn the_pick_order_is_the_draw_order_with_popups_above_everything() {
 }
 
 #[test]
-fn a_subsurface_the_shell_moved_outside_its_window_is_reachable_there() {
+fn a_subsurface_the_plugin_moved_outside_its_window_is_reachable_there() {
     let (mut composer, _output, window) = drawing();
     composer.set_window_surfaces(window, vec![subsurface(10, (10, 10), (20, 20), BLUE)]);
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     let node = tree_node(&composer, window, 10);
-    shell_writes(
+    plugin_writes(
         &mut composer,
         node,
         Some((300.0, 10.0)),
         &[("placement_override", TreeValue::Bool(true))],
     );
-    composer.follow_surface_shell();
+    composer.follow_surface_plugin();
     let window_node = node_of(&composer, window);
     let hit = composer.scene.hit_test(PointF::new(410.0, 115.0));
     assert_eq!(
@@ -1575,7 +1575,7 @@ fn a_subsurface_the_shell_moved_outside_its_window_is_reachable_there() {
 }
 
 #[test]
-fn a_layer_surfaces_node_carries_its_request_and_is_the_shells_to_place() {
+fn a_layer_surfaces_node_carries_its_request_and_is_the_plugins_to_place() {
     let (mut composer, _output, _window) = drawing();
     let info = LayerNodeInfo {
         namespace: "bar".to_owned(),
@@ -1610,15 +1610,15 @@ fn a_layer_surfaces_node_carries_its_request_and_is_the_shells_to_place() {
             "{key} is published"
         );
     }
-    assert_eq!(composer.layer_override(node), None, "no shell, no override");
+    assert_eq!(composer.layer_override(node), None, "no plugin, no override");
 
-    shell_holds(&mut composer, true);
+    plugin_holds(&mut composer, true);
     assert_eq!(
         composer.layer_override(node),
         None,
-        "a shell that has not asked for the override has none"
+        "a plugin that has not asked for the override has none"
     );
-    shell_writes(
+    plugin_writes(
         &mut composer,
         node,
         Some((100.0, 20.0)),
@@ -1636,8 +1636,8 @@ fn a_layer_surfaces_node_carries_its_request_and_is_the_shells_to_place() {
         })
     );
 
-    // The shell lets go: the override is released and the node is the protocol's again.
-    shell_holds(&mut composer, false);
+    // The plugin lets go: the override is released and the node is the protocol's again.
+    plugin_holds(&mut composer, false);
     assert_eq!(composer.layer_override(node), None);
     composer.update_layer_node(node, &info, Rect::new(0, 0, 800, 30), false);
     assert_eq!(composer.scene.bounds(node), Some(Rect::new(0, 0, 800, 30)));

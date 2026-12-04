@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-client"
-description = "Rust client library for the IPC, used by gnoblinctl, the runtime, services, the portal, tests and shells."
+description = "Rust client library for the IPC, used by gnoblinctl, the runtime, services, the portal, tests and plugins."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

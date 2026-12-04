@@ -1,4 +1,4 @@
-//! `libgnoblin-services`: the optional library of desktop services a shell reads, beside std.
+//! `libgnoblin-services`: the optional library of desktop services a plugin reads, beside std.
 //!
 //! This crate is built as a `cdylib` whose SONAME is `libgnoblin-services.so.1` (set in `build.rs`; Cargo names the file
 //! `libgnoblin_services_impl.so`, and dist installs it under the SONAME). It exports three symbols (`exports.rs`) and one versioned
@@ -10,7 +10,7 @@
 //!
 //! - `object`: the classes of the catalog, served by `gnoblin-object`, and how the library ties them to the core: a generation is
 //!   attached the first time it makes an object, and its objects go when its shutdown hook runs or when it is thrown away unserved.
-//!   Nothing is registered with the core, so a shell that reads the battery changes no policy of the desktop, and a core-only shell can
+//!   Nothing is registered with the core, so a plugin that reads the battery changes no policy of the desktop, and a core-only plugin can
 //!   use it without std.
 //! - `backend`: what a service's client shares with the generations that read it. A client runs at process scope, on a thread of the
 //!   library's own, and folds what it hears into one reading; each generation that reads the service is posted one turn when the
@@ -19,7 +19,7 @@
 //! - `dbus`: what the clients of D-Bus services share: a thread of their own, and following a bus name.
 //! - `power`: the battery, from UPower's display device on the system bus (`power/upower.rs`, with the feature `dbus`).
 //! - `audio`: the sound devices and streams, their volumes and the default devices, from PipeWire's graph (`audio/pipewire.rs`, with the
-//!   feature `pipewire`, folded by `audio/graph.rs`). `set_default` hands the shell a core `operation` that the client settles
+//!   feature `pipewire`, folded by `audio/graph.rs`). `set_default` hands the plugin a core `operation` that the client settles
 //!   (`gnoblin_core::private::operation_begin`).
 //! - `privacy`: whether a microphone or a camera is in use, from the session's `org.gnoblin.Privacy` on the session bus
 //!   (`privacy/agent.rs`, with the feature `dbus`).
@@ -28,11 +28,11 @@
 //!   the player's D-Bus method returned.
 //! - `notifications`: the session's notification daemon, read through the services role's agent (`org.gnoblin.Notifications1` on the
 //!   session bus, `notifications/client.rs` with the feature `dbus`). The agent owns `org.freedesktop.Notifications` and keeps the
-//!   notifications, so a reload of the shell loses neither; the client folds the agent's signals into a log of events each
+//!   notifications, so a reload of the plugin loses neither; the client folds the agent's signals into a log of events each
 //!   generation is told from, and `serve`, `invoke`, `dismiss` and `reply` return core `operation`s.
 //!
-//! The library reaches the compositor only through the installed core, as the shell's guest: it holds the same handle on the generation
-//! that the shell does (`gnoblin_core::private::gnoblin_for`). It names nothing of std. Nothing outside this crate's own tests may depend
+//! The library reaches the compositor only through the installed core, as the plugin's guest: it holds the same handle on the generation
+//! that the plugin does (`gnoblin_core::private::gnoblin_for`). It names nothing of std. Nothing outside this crate's own tests may depend
 //! on it as a Rust library (`impl-sealed`).
 
 mod audio;

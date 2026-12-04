@@ -1,7 +1,7 @@
 //! The `tree` namespace on the owner socket.
 //!
 //! `attach` and `transact` are answered with Reply frames; `snapshot` and `changes` are Event
-//! frames the compositor sends after them. Only one shell holds the tree: a second connection's
+//! frames the compositor sends after them. Only one plugin holds the tree: a second connection's
 //! attach is refused until the holder detaches or its connection closes. A holder that attaches
 //! again on the same connection (the mirror's gap recovery) gets a fresh epoch and snapshot.
 
@@ -97,7 +97,7 @@ fn attach_once_released(session: &Session, request_id: u64) -> (Wire, AttachedPa
     }
 }
 
-/// Create one node of class `node` under `parent`, with the shell's pre-allocated `id`.
+/// Create one node of class `node` under `parent`, with the plugin's pre-allocated `id`.
 fn create(id: u64, parent: u64) -> Vec<op::Properties> {
     vec![
         op::Properties {
@@ -145,7 +145,7 @@ fn the_owner_attaches_and_is_answered_with_its_root_and_a_snapshot() {
 }
 
 #[test]
-fn a_second_shell_is_refused_while_the_first_holds_the_tree() {
+fn a_second_plugin_is_refused_while_the_first_holds_the_tree() {
     let session = Session::start();
     let mut first = Wire::connect(session.socket());
     attach_and_snapshot(&mut first, 1);
@@ -155,14 +155,14 @@ fn a_second_shell_is_refused_while_the_first_holds_the_tree() {
     let refusal = second.receive().expect("an error frame");
     assert_eq!(
         refusal.error_code(),
-        Some("shell-already-attached"),
-        "the second shell is refused while the first holds the tree"
+        Some("plugin-already-attached"),
+        "the second plugin is refused while the first holds the tree"
     );
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn the_same_shell_attaching_again_gets_a_new_epoch_and_a_fresh_snapshot() {
+fn the_same_plugin_attaching_again_gets_a_new_epoch_and_a_fresh_snapshot() {
     let session = Session::start();
     let mut wire = Wire::connect(session.socket());
     let (first, _) = attach_and_snapshot(&mut wire, 1);
@@ -173,14 +173,14 @@ fn the_same_shell_attaching_again_gets_a_new_epoch_and_a_fresh_snapshot() {
 }
 
 #[test]
-fn the_hold_is_released_when_the_shell_disconnects() {
+fn the_hold_is_released_when_the_plugin_disconnects() {
     let session = Session::start();
     let mut first = Wire::connect(session.socket());
     attach_and_snapshot(&mut first, 1);
     drop(first);
 
     // The compositor sees the closed connection on its own thread, so an attach may be refused
-    // until it has. The hold is released once a new shell's attach succeeds.
+    // until it has. The hold is released once a new plugin's attach succeeds.
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let mut next = Wire::connect(session.socket());
@@ -233,7 +233,7 @@ fn a_transaction_is_applied_and_its_changes_are_published_at_the_next_serial() {
     session.stop().expect("the session stops cleanly");
 }
 
-/// Starts a session with the memory publication on (a short period) and waits until the shell hears the screen's `key`
+/// Starts a session with the memory publication on (a short period) and waits until the plugin hears the screen's `key`
 /// with a value `wanted` accepts, as a change or in the snapshot it attached with.
 ///
 /// The other tests of this file run with the publication off (`support`), because a publication is a change batch that
@@ -268,12 +268,12 @@ fn the_screen_publishes(key: &str, wanted: impl Fn(f64) -> bool) {
 }
 
 #[test]
-fn a_screens_memory_reaches_the_shell_as_a_change_once_the_period_passes() {
+fn a_screens_memory_reaches_the_plugin_as_a_change_once_the_period_passes() {
     the_screen_publishes("gpu_memory_target_bytes", |bytes| bytes > 0.0);
 }
 
 #[test]
-fn the_memory_budget_reaches_the_shell_on_the_screen_node() {
+fn the_memory_budget_reaches_the_plugin_on_the_screen_node() {
     // The default budget is in force when no bound is set, and it is what the screen says.
     the_screen_publishes("gpu_memory_budget_bytes", |bytes| {
         (bytes - gnoblin_wayland::DEFAULT_BUDGET_BYTES as f64).abs() < 1.0
@@ -994,7 +994,7 @@ fn a_canvas_paint_list_is_published_as_bytes_and_read_back_in_the_next_snapshot(
     assert_eq!(content.value_kind, "bytes");
     assert_eq!(content.value_bytes, paint_list());
 
-    // A shell that attaches afterwards reads the content in its snapshot.
+    // A plugin that attaches afterwards reads the content in its snapshot.
     drop(wire);
     let (_wire, _attached, nodes) = attach_once_released(&session, 3);
     let canvas = nodes
@@ -1147,8 +1147,8 @@ fn capture(
 }
 
 /// A View asked for a still writes a PNG of what it shows and answers the path, and answers a path outside the
-/// session's runtime directory with `bad-value` and writes nothing. Ported from the old shell rig's
-/// `a_view_capture_the_shell_asks_for_writes_a_png_and_answers_its_path`, which was the only test of the call.
+/// session's runtime directory with `bad-value` and writes nothing. Ported from the old plugin rig's
+/// `a_view_capture_the_plugin_asks_for_writes_a_png_and_answers_its_path`, which was the only test of the call.
 #[test]
 fn a_views_capture_writes_a_png_and_answers_its_path_and_refuses_a_path_outside_the_runtime_directory() {
     let session = Session::start();
@@ -1234,7 +1234,7 @@ fn a_transaction_is_visible_in_the_snapshot_of_the_next_attach() {
 }
 
 /// Attaches a holder once the previous one has let go and re-attaches it until the snapshot satisfies `done`: the
-/// compositor reaps a detached shell's nodes in a frame of its own, after the close.
+/// compositor reaps a detached plugin's nodes in a frame of its own, after the close.
 fn snapshot_until(
     session: &Session,
     what: &str,
@@ -1270,10 +1270,10 @@ fn reattach_skipping_changes(wire: &mut Wire, request_id: u64) -> (AttachedPaylo
     }
 }
 
-/// The nodes the old shell made are destroyed with its connection, so the
-/// next shell builds on the compositor's tree and not on a second copy of its own.
+/// The nodes the old plugin made are destroyed with its connection, so the
+/// next plugin builds on the compositor's tree and not on a second copy of its own.
 #[test]
-fn a_detached_shells_nodes_are_destroyed_with_its_connection() {
+fn a_detached_plugins_nodes_are_destroyed_with_its_connection() {
     let session = Session::start();
     let mut first = Wire::connect(session.socket());
     let (attached, _) = attach_and_snapshot(&mut first, 1);
@@ -1285,7 +1285,7 @@ fn a_detached_shells_nodes_are_destroyed_with_its_connection() {
     let _: ReplyPayload = reply(&mut first, "transact");
     drop(first);
 
-    let (_holder, _, nodes) = snapshot_until(&session, "the old shell's nodes were never destroyed", |nodes| {
+    let (_holder, _, nodes) = snapshot_until(&session, "the old plugin's nodes were never destroyed", |nodes| {
         !nodes.iter().any(|node| node.id == 1000 || node.id == 1001)
     });
     assert!(
@@ -1295,9 +1295,9 @@ fn a_detached_shells_nodes_are_destroyed_with_its_connection() {
     session.stop().expect("the session stops cleanly");
 }
 
-/// A window the old shell put under one of its nodes goes back under the root, and is not destroyed with the node.
+/// A window the old plugin put under one of its nodes goes back under the root, and is not destroyed with the node.
 #[test]
-fn a_window_the_detached_shell_parented_goes_back_to_the_root_when_its_node_is_destroyed() {
+fn a_window_the_detached_plugin_parented_goes_back_to_the_root_when_its_node_is_destroyed() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let _window = client.map_window("org.example.held", "Held");
@@ -1317,11 +1317,11 @@ fn a_window_the_detached_shell_parented_goes_back_to_the_root_when_its_node_is_d
     let applied: ReplyPayload = reply_skipping_changes(&mut first, "transact");
     assert!(
         applied.applied,
-        "the shell parents the window under its node: {applied:?}"
+        "the plugin parents the window under its node: {applied:?}"
     );
     drop(first);
 
-    let (_holder, _, nodes) = snapshot_until(&session, "the old shell's node was never destroyed", |nodes| {
+    let (_holder, _, nodes) = snapshot_until(&session, "the old plugin's node was never destroyed", |nodes| {
         !nodes.iter().any(|node| node.id == 1000)
     });
     let held = window_titled(&nodes, "Held").expect("the window outlives the node it sat under");
@@ -1330,9 +1330,9 @@ fn a_window_the_detached_shell_parented_goes_back_to_the_root_when_its_node_is_d
     session.stop().expect("the session stops cleanly");
 }
 
-/// A seat an observer made belongs to the observer's connection, not to the shell: the shell detaching leaves it.
+/// A seat an observer made belongs to the observer's connection, not to the plugin: the plugin detaching leaves it.
 #[test]
-fn an_observers_seat_outlives_the_shell_that_detached() {
+fn an_observers_seat_outlives_the_plugin_that_detached() {
     let session = Session::start();
     let mut observer = Wire::connect(session.socket());
     let (watching, _) = attach_observer(&mut observer, 1);
@@ -1351,10 +1351,10 @@ fn an_observers_seat_outlives_the_shell_that_detached() {
         create(1000, attached.root),
     );
     let applied: ReplyPayload = reply_skipping_changes(&mut first, "transact");
-    assert!(applied.applied, "the shell makes a node: {applied:?}");
+    assert!(applied.applied, "the plugin makes a node: {applied:?}");
     drop(first);
 
-    let (_holder, _, nodes) = snapshot_until(&session, "the old shell's node was never destroyed", |nodes| {
+    let (_holder, _, nodes) = snapshot_until(&session, "the old plugin's node was never destroyed", |nodes| {
         !nodes.iter().any(|node| node.id == 1000)
     });
     assert!(
@@ -1470,8 +1470,8 @@ fn hear_out_the_start_up(wire: &mut Wire, mut serial: u64) -> u64 {
 /// Reads change batches until the changes published so far satisfy `done`.
 ///
 /// What follows a snapshot is not always a batch. A frame tells a connection its changes and then its events, and a
-/// window node's `ready` event is the frame's that made the node. When that same frame decided the shell's attach, the
-/// shell hears the node in the snapshot (the frame's reads run after the node is made) and then its `ready`, so the
+/// window node's `ready` event is the frame's that made the node. When that same frame decided the plugin's attach, the
+/// plugin hears the node in the snapshot (the frame's reads run after the node is made) and then its `ready`, so the
 /// `ready` of a window the snapshot already holds is passed over here. Any other frame between the batches fails.
 fn changes_until(wire: &mut Wire, done: impl Fn(&[change::Properties]) -> bool) -> Vec<change::Properties> {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -1516,10 +1516,10 @@ fn a_mapped_window_is_a_window_node_with_its_title_and_app_id() {
     session.stop().expect("the session stops cleanly");
 }
 
-/// A window's state and geometry the compositor set before any shell attached are in the snapshot the shell then reads:
+/// A window's state and geometry the compositor set before any plugin attached are in the snapshot the plugin then reads:
 /// the composer writes them to the window's node, not only to a change stream nobody was listening to.
 #[test]
-fn a_window_maximised_before_a_shell_attaches_is_maximised_with_its_size_in_the_snapshot() {
+fn a_window_maximised_before_a_plugin_attaches_is_maximised_with_its_size_in_the_snapshot() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let window = client.map_window("org.example.window", "Maximised early");
@@ -2051,7 +2051,7 @@ fn keyboard_changes_until(
 
 // A window takes the keyboard when it maps and on a click under the stock window manager; a core with no provider has no focus policy.
 #[test]
-fn a_shell_write_of_the_seat_focus_moves_the_keyboard_to_that_window() {
+fn a_plugin_write_of_the_seat_focus_moves_the_keyboard_to_that_window() {
     use support::KeyboardFocus::{Enter, Leave};
 
     let session = Session::start();
@@ -2154,7 +2154,7 @@ fn set_node_ref(node: u64, key: &str, target: u64) -> op::Properties {
     }
 }
 
-/// Create one `view` node under `parent`, with the shell's pre-allocated `id`.
+/// Create one `view` node under `parent`, with the plugin's pre-allocated `id`.
 fn create_view(id: u64, parent: u64) -> Vec<op::Properties> {
     vec![
         op::Properties {
@@ -2287,7 +2287,7 @@ fn a_value_set_after_the_snapshot_is_published_once_and_not_repeated_in_it() {
     session.stop().expect("the session stops cleanly");
 }
 
-// The shell tells a client how big it is and how it is placed by writing its window node: `width` and `height` are
+// The plugin tells a client how big it is and how it is placed by writing its window node: `width` and `height` are
 // the configure size, and `tiled` is the four tiled edge states with the work area as the bounds
 // (the `Window` members). These tests read what the client receives.
 
@@ -2295,11 +2295,11 @@ fn a_value_set_after_the_snapshot_is_published_once_and_not_repeated_in_it() {
 fn apply(wire: &mut Wire, request_id: u64, base_serial: u64, ops: Vec<op::Properties>) -> u64 {
     transact(wire, request_id, base_serial, base_serial + 1, ops);
     let applied: ReplyPayload = reply_skipping_changes(wire, "transact");
-    assert!(applied.applied, "the shell's write applies: {applied:?}");
+    assert!(applied.applied, "the plugin's write applies: {applied:?}");
     applied.serial
 }
 
-/// The client's view of a window after the shell's writes: its size, states and bounds.
+/// The client's view of a window after the plugin's writes: its size, states and bounds.
 type Configured = ((i32, i32), Vec<xdg_toplevel::State>, Option<(i32, i32)>);
 
 /// What the client last received for `window`.
@@ -2327,7 +2327,7 @@ const TILED_EDGES: [xdg_toplevel::State; 4] = [
 ];
 
 #[test]
-fn a_shell_write_of_a_windows_size_reaches_its_client_as_a_configure() {
+fn a_plugin_write_of_a_windows_size_reaches_its_client_as_a_configure() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let window = client.map_window("org.example.window", "Sized");
@@ -2346,18 +2346,18 @@ fn a_shell_write_of_a_windows_size_reaches_its_client_as_a_configure() {
     let (_, states, bounds) = configured(&mut client, &window);
     assert!(
         TILED_EDGES.iter().all(|edge| !states.contains(edge)),
-        "a window the shell did not tile has no tiled edge: {states:?}"
+        "a window the plugin did not tile has no tiled edge: {states:?}"
     );
     // A configure_bounds of 0 by 0 is the protocol's "no bounds".
     assert!(
         bounds.is_none_or(|bounds| bounds == (0, 0)),
-        "a window the shell did not tile is sent no bounds: {bounds:?}"
+        "a window the plugin did not tile is sent no bounds: {bounds:?}"
     );
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn a_shell_write_of_tiled_sends_the_four_tiled_edges_and_the_work_area_as_bounds() {
+fn a_plugin_write_of_tiled_sends_the_four_tiled_edges_and_the_work_area_as_bounds() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let window = client.map_window("org.example.window", "Tiled");
@@ -2381,7 +2381,7 @@ fn a_shell_write_of_tiled_sends_the_four_tiled_edges_and_the_work_area_as_bounds
     for edge in TILED_EDGES {
         assert!(states.contains(&edge), "the tiled window is told {edge:?}: {states:?}");
     }
-    // Nothing reserves space on the session's one output, so its work area is the screen the shell reads.
+    // Nothing reserves space on the session's one output, so its work area is the screen the plugin reads.
     let screen = nodes
         .iter()
         .find(|node| node.class == "screen")
@@ -2401,7 +2401,7 @@ fn a_shell_write_of_tiled_sends_the_four_tiled_edges_and_the_work_area_as_bounds
 }
 
 #[test]
-fn a_shell_write_of_tiled_false_takes_the_tiled_edges_off_again() {
+fn a_plugin_write_of_tiled_false_takes_the_tiled_edges_off_again() {
     let session = Session::start();
     let mut client = Client::connect(session.wayland());
     let window = client.map_window("org.example.window", "Untiled");
@@ -2441,7 +2441,7 @@ fn a_shell_write_of_tiled_false_takes_the_tiled_edges_off_again() {
     let (_, states, _) = configured(&mut client, &window);
     assert!(
         TILED_EDGES.iter().all(|edge| !states.contains(edge)),
-        "a window the shell untiled has no tiled edge: {states:?}"
+        "a window the plugin untiled has no tiled edge: {states:?}"
     );
     session.stop().expect("the session stops cleanly");
 }
@@ -2486,13 +2486,13 @@ fn unparented_seat(id: u64, name: &str) -> Vec<op::Properties> {
 }
 
 #[test]
-fn an_observer_attaches_while_the_shell_holds_the_tree_and_hears_its_changes() {
+fn an_observer_attaches_while_the_plugin_holds_the_tree_and_hears_its_changes() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
-    transact(&mut shell, 2, 0, 1, create(1000, held.root));
-    let _: ChangesPayload = event(&mut shell, "changes");
-    let _: ReplyPayload = reply(&mut shell, "transact");
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
+    transact(&mut plugin, 2, 0, 1, create(1000, held.root));
+    let _: ChangesPayload = event(&mut plugin, "changes");
+    let _: ReplyPayload = reply(&mut plugin, "transact");
 
     let mut observer = Wire::connect(session.socket());
     let (attached, nodes) = attach_observer(&mut observer, 1);
@@ -2500,20 +2500,20 @@ fn an_observer_attaches_while_the_shell_holds_the_tree_and_hears_its_changes() {
     assert_eq!(attached.serial, 1);
     assert!(
         nodes.iter().any(|node| node.id == 1000),
-        "the observer's snapshot holds what the shell made: {nodes:?}"
+        "the observer's snapshot holds what the plugin made: {nodes:?}"
     );
 
-    transact(&mut shell, 3, 1, 2, create(1001, held.root));
-    let from_shell: ChangesPayload = event(&mut shell, "changes");
-    let _: ReplyPayload = reply(&mut shell, "transact");
+    transact(&mut plugin, 3, 1, 2, create(1001, held.root));
+    let from_plugin: ChangesPayload = event(&mut plugin, "changes");
+    let _: ReplyPayload = reply(&mut plugin, "transact");
     let heard: ChangesPayload = event(&mut observer, "changes");
-    assert_eq!(heard.serial, from_shell.serial, "the observer hears the same batch");
+    assert_eq!(heard.serial, from_plugin.serial, "the observer hears the same batch");
     assert!(heard.changes.iter().any(|c| c.kind == "created" && c.node == 1001));
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn any_number_of_observers_attach_and_a_shell_still_attaches_after_them() {
+fn any_number_of_observers_attach_and_a_plugin_still_attaches_after_them() {
     let session = Session::start();
     let mut first = Wire::connect(session.socket());
     let (a, _) = attach_observer(&mut first, 1);
@@ -2521,8 +2521,8 @@ fn any_number_of_observers_attach_and_a_shell_still_attaches_after_them() {
     let (b, _) = attach_observer(&mut second, 1);
     assert_ne!(a.epoch, b.epoch);
 
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
     assert_ne!(held.epoch, a.epoch);
     assert_ne!(held.epoch, b.epoch);
 
@@ -2530,7 +2530,7 @@ fn any_number_of_observers_attach_and_a_shell_still_attaches_after_them() {
     attach(&mut again, 1);
     assert_eq!(
         again.receive().expect("an error frame").error_code(),
-        Some("shell-already-attached"),
+        Some("plugin-already-attached"),
         "a second holder is still refused (F2)"
     );
     session.stop().expect("the session stops cleanly");
@@ -2539,8 +2539,8 @@ fn any_number_of_observers_attach_and_a_shell_still_attaches_after_them() {
 #[test]
 fn an_observer_is_refused_a_structural_op_and_the_whole_transaction_with_it() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
     let id = u64::from(attached.epoch as u32) << 32 | 1;
@@ -2577,10 +2577,10 @@ fn an_observer_is_refused_a_structural_op_and_the_whole_transaction_with_it() {
 }
 
 #[test]
-fn an_observer_makes_a_seat_and_the_shell_and_the_observer_hear_of_it() {
+fn an_observer_makes_a_seat_and_the_plugin_and_the_observer_hear_of_it() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
     let id = u64::from(attached.epoch as u32) << 32 | 1;
@@ -2592,7 +2592,7 @@ fn an_observer_makes_a_seat_and_the_shell_and_the_observer_hear_of_it() {
         "an observer's new seat with its name applies: {applied:?}"
     );
 
-    let heard = changes_until(&mut shell, |all| {
+    let heard = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.kind == "created" && c.node == id)
             && all.iter().any(|c| c.kind == "set" && c.node == id && c.key == "name")
     });
@@ -2600,7 +2600,7 @@ fn an_observer_makes_a_seat_and_the_shell_and_the_observer_hear_of_it() {
         heard
             .iter()
             .any(|c| c.kind == "set" && c.node == id && c.key == "name" && c.value_text == "xr"),
-        "the shell hears the seat's name: {heard:?}"
+        "the plugin hears the seat's name: {heard:?}"
     );
     session.stop().expect("the session stops cleanly");
 }
@@ -2608,8 +2608,8 @@ fn an_observer_makes_a_seat_and_the_shell_and_the_observer_hear_of_it() {
 #[test]
 fn an_observer_sends_pointer_input_on_its_seat_to_a_window() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
     let id = u64::from(attached.epoch as u32) << 32 | 1;
@@ -2621,7 +2621,7 @@ fn an_observer_sends_pointer_input_on_its_seat_to_a_window() {
     let mut client = Client::connect(session.wayland());
     client.map_window("org.example.window", "Observed target");
     client.pointers_on_every_seat();
-    let window = window_node_after_mapping(&mut shell, "Observed target");
+    let window = window_node_after_mapping(&mut plugin, "Observed target");
 
     transact(
         &mut observer,
@@ -2654,11 +2654,11 @@ fn an_observer_sends_pointer_input_on_its_seat_to_a_window() {
 #[test]
 fn an_observer_destroys_its_own_seat_and_not_another_connections() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
-    transact(&mut shell, 2, 0, 1, create_seat(1000, held.root, "shell-seat"));
-    let _: ChangesPayload = event(&mut shell, "changes");
-    let _: ReplyPayload = reply(&mut shell, "transact");
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
+    transact(&mut plugin, 2, 0, 1, create_seat(1000, held.root, "plugin-seat"));
+    let _: ChangesPayload = event(&mut plugin, "changes");
+    let _: ReplyPayload = reply(&mut plugin, "transact");
 
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
@@ -2683,20 +2683,20 @@ fn an_observer_destroys_its_own_seat_and_not_another_connections() {
 #[test]
 fn an_observers_seats_are_destroyed_when_it_disconnects() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
     let id = u64::from(attached.epoch as u32) << 32 | 1;
     transact(&mut observer, 2, 0, 0, unparented_seat(id, "xr"));
     let made: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(made.applied, "{made:?}");
-    changes_until(&mut shell, |all| {
+    changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.kind == "created" && c.node == id)
     });
 
     drop(observer);
-    let gone = changes_until(&mut shell, |all| {
+    let gone = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.kind == "destroyed" && c.node == id)
     });
     assert!(gone.iter().any(|c| c.kind == "destroyed" && c.node == id));
@@ -2724,11 +2724,11 @@ fn an_unknown_attach_mode_is_malformed() {
 #[test]
 fn an_observer_is_refused_a_call_a_second_seat_of_the_same_name_and_input_on_a_seat_it_did_not_make() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
-    transact(&mut shell, 2, 0, 1, create_seat(1000, held.root, "shell-seat"));
-    let _: ChangesPayload = event(&mut shell, "changes");
-    let _: ReplyPayload = reply(&mut shell, "transact");
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
+    transact(&mut plugin, 2, 0, 1, create_seat(1000, held.root, "plugin-seat"));
+    let _: ChangesPayload = event(&mut plugin, "changes");
+    let _: ReplyPayload = reply(&mut plugin, "transact");
 
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
@@ -2748,7 +2748,7 @@ fn an_observer_is_refused_a_call_a_second_seat_of_the_same_name_and_input_on_a_s
     let refused: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert_eq!(refused.code, "not-holder", "a call is the holder's");
 
-    // Input on the shell's seat, which the observer did not make: refused whole.
+    // Input on the plugin's seat, which the observer did not make: refused whole.
     transact(
         &mut observer,
         4,
@@ -2782,13 +2782,13 @@ fn an_observer_is_refused_a_call_a_second_seat_of_the_same_name_and_input_on_a_s
 #[test]
 fn an_observer_does_not_become_the_holder_when_the_holder_detaches() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
 
-    drop(shell);
-    // The observer still has no hold: a structural op is refused, and a shell can take the tree.
+    drop(plugin);
+    // The observer still has no hold: a structural op is refused, and a plugin can take the tree.
     let (mut next, taken, _) = attach_once_released(&session, 1);
     assert_ne!(taken.epoch, held.epoch);
     transact(
@@ -2806,7 +2806,7 @@ fn an_observer_does_not_become_the_holder_when_the_holder_detaches() {
 
     transact(&mut next, 2, 0, 1, create(1000, taken.root));
     let applied: ReplyPayload = reply_skipping_changes(&mut next, "transact");
-    assert!(applied.applied, "the new shell holds the tree: {applied:?}");
+    assert!(applied.applied, "the new plugin holds the tree: {applied:?}");
     session.stop().expect("the session stops cleanly");
 }
 
@@ -2814,7 +2814,7 @@ fn an_observer_does_not_become_the_holder_when_the_holder_detaches() {
 const KEY_A: u32 = 30;
 const KEY_B: u32 = 48;
 
-/// The `key` events the shell is sent within `window`, in order, as `(node, key, pressed)`. Every other frame (a change
+/// The `key` events the plugin is sent within `window`, in order, as `(node, key, pressed)`. Every other frame (a change
 /// batch, the lock's `requested`) is read and skipped.
 fn key_events_within(wire: &mut Wire, window: Duration, want: usize) -> Vec<(u64, String, bool, String)> {
     wire.set_read_timeout(Duration::from_millis(100));
@@ -2840,7 +2840,7 @@ fn wait_for_lock_request(wire: &mut Wire) {
     wire.set_read_timeout(Duration::from_millis(100));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        assert!(Instant::now() < deadline, "the lock request never reached the shell");
+        assert!(Instant::now() < deadline, "the lock request never reached the plugin");
         let Some(envelope) = wire.receive_within() else {
             continue;
         };
@@ -2854,11 +2854,11 @@ fn wait_for_lock_request(wire: &mut Wire) {
     }
 }
 
-/// A key from the real input path, an EI client's keyboard, reaches the shell as an `event` of kind `key` on the node
+/// A key from the real input path, an EI client's keyboard, reaches the plugin as an `event` of kind `key` on the node
 /// that holds the seat focus, press then release; and once the session is locked, a key emits nothing. The session
-/// lock's cover owns every key, so none reaches the shell's node.
+/// lock's cover owns every key, so none reaches the plugin's node.
 #[test]
-fn a_key_reaches_the_shell_node_holding_the_focus_and_nothing_reaches_it_while_locked() {
+fn a_key_reaches_the_plugin_node_holding_the_focus_and_nothing_reaches_it_while_locked() {
     use gnoblin_input_eis::Caps;
     use support::ei::EiClient;
 
@@ -2870,12 +2870,12 @@ fn a_key_reaches_the_shell_node_holding_the_focus_and_nothing_reaches_it_while_l
         .find(|node| node.class == "seat")
         .expect("the main seat node")
         .id;
-    // The shell makes a node that takes input (`input` is true by default) and holds the seat's focus on it.
+    // The plugin makes a node that takes input (`input` is true by default) and holds the seat's focus on it.
     let mut ops = create(1000, attached.root);
     ops.push(set_node_ref(seat, "focus", 1000));
     transact(&mut wire, 2, attached.serial, attached.serial + 1, ops);
     let applied: ReplyPayload = reply_skipping_changes(&mut wire, "transact");
-    assert!(applied.applied, "the shell's node takes the seat focus: {applied:?}");
+    assert!(applied.applied, "the plugin's node takes the seat focus: {applied:?}");
 
     // The keyboard is the real input path: an EI client the session grants the keyboard to.
     let socket = session.directory().join("eis.sock");
@@ -2902,23 +2902,23 @@ fn a_key_reaches_the_shell_node_holding_the_focus_and_nothing_reaches_it_while_l
             (1000, "a".to_owned(), true, "a".to_owned()),
             (1000, "a".to_owned(), false, "a".to_owned())
         ],
-        "the key reaches the shell as an event on the focused node, press then release"
+        "the key reaches the plugin as an event on the focused node, press then release"
     );
 
-    // The session locks: the compositor tells the shell, and from then on a key reaches nobody the shell owns.
+    // The session locks: the compositor tells the plugin, and from then on a key reaches nobody the plugin owns.
     let mut locker = support::Locker::connect(session.wayland());
     locker.lock();
     wait_for_lock_request(&mut wire);
     // The lock ends the EI session itself, so the real input path is closed at the EIS gate before the router sees a key.
-    // The router's own `Unlocked` gate for the shell's node is covered at the unit level (`tests/tree_frame.rs`,
-    // `tests/tree_live.rs` in gnoblin-wayland); this test pins that no key edge reaches the shell on the real path.
+    // The router's own `Unlocked` gate for the plugin's node is covered at the unit level (`tests/tree_frame.rs`,
+    // `tests/tree_live.rs` in gnoblin-wayland); this test pins that no key edge reaches the plugin on the real path.
     remote.wait_for("the lock to end the EI session", |client| client.disconnected);
     remote.key(KEY_B, true);
     remote.key(KEY_B, false);
     let locked = key_events_within(&mut wire, Duration::from_millis(1500), 1);
     assert!(
         locked.is_empty(),
-        "no key reaches the shell while the session is locked: {locked:?}"
+        "no key reaches the plugin while the session is locked: {locked:?}"
     );
     session.stop().expect("the session stops cleanly");
 }
@@ -2926,7 +2926,7 @@ fn a_key_reaches_the_shell_node_holding_the_focus_and_nothing_reaches_it_while_l
 // ---------------------------------------------------------------------------
 // The head camera: what the XR extension, an observer, may write on it.
 
-/// The serial after the shell made the head camera and the nodes beside it: what an observer's first write is built on.
+/// The serial after the plugin made the head camera and the nodes beside it: what an observer's first write is built on.
 const CREATED: u64 = 1;
 
 /// A camera node named `name`, under `parent`.
@@ -2937,22 +2937,22 @@ fn create_camera(id: u64, parent: u64, name: &str) -> Vec<op::Properties> {
     ops
 }
 
-/// The shell makes the room's head camera and a plain node named `head`, and an observer attaches beside it.
-/// Returns the shell's wire and serial, the observer's wire, and the ids: the head camera, another camera, a node.
+/// The plugin makes the room's head camera and a plain node named `head`, and an observer attaches beside it.
+/// Returns the plugin's wire and serial, the observer's wire, and the ids: the head camera, another camera, a node.
 fn head_camera_session(session: &Session) -> (Wire, Wire, [u64; 3]) {
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
     let (head, other, plain) = (1000, 1001, 1002);
     let mut ops = create_camera(head, held.root, "head");
     ops.extend(create_camera(other, held.root, "other"));
     ops.extend(create(plain, held.root));
     ops.push(set_text(plain, "name", "head"));
-    transact(&mut shell, 2, 0, 1, ops);
-    let applied: ReplyPayload = reply_skipping_changes(&mut shell, "transact");
+    transact(&mut plugin, 2, 0, 1, ops);
+    let applied: ReplyPayload = reply_skipping_changes(&mut plugin, "transact");
     assert!(applied.applied, "{applied:?}");
     let mut observer = Wire::connect(session.socket());
     attach_observer(&mut observer, 1);
-    (shell, observer, [head, other, plain])
+    (plugin, observer, [head, other, plain])
 }
 
 fn pose_ops(camera: u64) -> Vec<op::Properties> {
@@ -2965,19 +2965,19 @@ fn pose_ops(camera: u64) -> Vec<op::Properties> {
 }
 
 #[test]
-fn an_observer_writes_the_head_cameras_pose_and_the_shell_hears_it() {
+fn an_observer_writes_the_head_cameras_pose_and_the_plugin_hears_it() {
     let session = Session::start();
-    let (mut shell, mut observer, [head, ..]) = head_camera_session(&session);
+    let (mut plugin, mut observer, [head, ..]) = head_camera_session(&session);
     transact(&mut observer, 2, CREATED, 2, pose_ops(head));
     let applied: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(applied.applied, "the head pose applies: {applied:?}");
-    let heard = changes_until(&mut shell, |all| {
+    let heard = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.node == head && c.key == "rotation")
     });
     for key in ["x", "y", "z"] {
         assert!(
             heard.iter().any(|c| c.node == head && c.key == key),
-            "the shell hears {key}: {heard:?}"
+            "the plugin hears {key}: {heard:?}"
         );
     }
     let x = heard.iter().find(|c| c.node == head && c.key == "x").expect("x");
@@ -2988,7 +2988,7 @@ fn an_observer_writes_the_head_cameras_pose_and_the_shell_hears_it() {
 #[test]
 fn an_observer_may_not_write_any_other_node_or_property() {
     let session = Session::start();
-    let (_shell, mut observer, [head, other, plain]) = head_camera_session(&session);
+    let (_plugin, mut observer, [head, other, plain]) = head_camera_session(&session);
     let refused = |observer: &mut Wire, request_id: u64, ops: Vec<op::Properties>| {
         transact(observer, request_id, CREATED, 2, ops);
         let reply: ReplyPayload = reply_skipping_changes(observer, "transact");
@@ -3020,7 +3020,7 @@ fn an_observer_may_not_write_any_other_node_or_property() {
 #[test]
 fn a_pose_that_is_not_finite_is_refused_and_the_camera_keeps_its_last_pose() {
     let session = Session::start();
-    let (mut shell, mut observer, [head, ..]) = head_camera_session(&session);
+    let (mut plugin, mut observer, [head, ..]) = head_camera_session(&session);
     transact(&mut observer, 2, CREATED, 2, pose_ops(head));
     let applied: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(applied.applied, "{applied:?}");
@@ -3036,8 +3036,8 @@ fn a_pose_that_is_not_finite_is_refused_and_the_camera_keeps_its_last_pose() {
         assert!(!reply.applied, "{bad}: {reply:?}");
         assert_eq!((reply.code.as_str(), reply.failed_op), ("not-finite", 1), "{bad}");
     }
-    // The shell's mirror shows the first pose and never the refused x of 7.
-    let heard = changes_until(&mut shell, |all| {
+    // The plugin's mirror shows the first pose and never the refused x of 7.
+    let heard = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.node == head && c.key == "rotation")
     });
     assert!(
@@ -3054,18 +3054,18 @@ fn a_pose_that_is_not_finite_is_refused_and_the_camera_keeps_its_last_pose() {
 }
 
 #[test]
-fn the_layer_budget_is_the_observers_to_write_and_not_the_shells() {
+fn the_layer_budget_is_the_observers_to_write_and_not_the_plugins() {
     let session = Session::start();
-    let (mut shell, mut observer, [head, other, _]) = head_camera_session(&session);
+    let (mut plugin, mut observer, [head, other, _]) = head_camera_session(&session);
     transact(
-        &mut shell,
+        &mut plugin,
         3,
         1,
         2,
         vec![set_number(head, "layer_budget", "uint", 0, 4, 0.0)],
     );
-    let refused: ReplyPayload = reply_skipping_changes(&mut shell, "transact");
-    assert_eq!(refused.code, "read-only", "the shell cannot write it: {refused:?}");
+    let refused: ReplyPayload = reply_skipping_changes(&mut plugin, "transact");
+    assert_eq!(refused.code, "read-only", "the plugin cannot write it: {refused:?}");
 
     transact(
         &mut observer,
@@ -3076,7 +3076,7 @@ fn the_layer_budget_is_the_observers_to_write_and_not_the_shells() {
     );
     let applied: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(applied.applied, "{applied:?}");
-    let heard = changes_until(&mut shell, |all| {
+    let heard = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.node == head && c.key == "layer_budget")
     });
     let budget = heard.iter().find(|c| c.key == "layer_budget").expect("the budget");
@@ -3097,7 +3097,7 @@ fn the_layer_budget_is_the_observers_to_write_and_not_the_shells() {
 #[test]
 fn a_burst_of_pose_writes_is_refused_rate_limited_and_the_rest_still_applies() {
     let session = Session::start();
-    let (_shell, mut observer, [head, ..]) = head_camera_session(&session);
+    let (_plugin, mut observer, [head, ..]) = head_camera_session(&session);
     // All sent before any answer is read: the compositor sees them within a millisecond or two of each other.
     let sent = 60_u64;
     for request_id in 0..sent {
@@ -3173,7 +3173,7 @@ fn a_connection_that_is_not_the_owner_cannot_write_the_head_pose() {
 #[test]
 fn a_second_observer_cannot_write_another_camera_a_node_or_destroy_the_first_observers_seat() {
     let session = Session::start();
-    let (_shell, mut first, [_, other, plain]) = head_camera_session(&session);
+    let (_plugin, mut first, [_, other, plain]) = head_camera_session(&session);
     let mut second = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut second, 1);
     let seat = u64::from(attached.epoch as u32) << 32 | 7;
@@ -3213,34 +3213,34 @@ fn a_second_observer_cannot_write_another_camera_a_node_or_destroy_the_first_obs
 }
 
 #[test]
-fn the_shells_own_writes_to_the_head_camera_are_not_disturbed_by_an_observer_writing_its_pose() {
+fn the_plugins_own_writes_to_the_head_camera_are_not_disturbed_by_an_observer_writing_its_pose() {
     let session = Session::start();
-    let (mut shell, mut observer, [head, ..]) = head_camera_session(&session);
-    // The shell sets the rig, then the observer writes the pose on top, then the shell writes again. Each is built on
+    let (mut plugin, mut observer, [head, ..]) = head_camera_session(&session);
+    // The plugin sets the rig, then the observer writes the pose on top, then the plugin writes again. Each is built on
     // the serial the last one left, as a real client's would be.
-    let mut serial = apply(&mut shell, 3, CREATED, vec![set_double(head, "ipd", 0.07)]);
+    let mut serial = apply(&mut plugin, 3, CREATED, vec![set_double(head, "ipd", 0.07)]);
     transact(&mut observer, 2, serial, 3, pose_ops(head));
     let posed: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(posed.applied, "{posed:?}");
     serial = posed.serial;
-    // The shell's writes are the holder's: no cap applies to them, however many.
+    // The plugin's writes are the holder's: no cap applies to them, however many.
     for step in 0..20_u64 {
         serial = apply(
-            &mut shell,
+            &mut plugin,
             10 + step,
             serial,
             vec![set_double(head, "near", 0.5 + step as f64)],
         );
     }
-    // And the shell still may not write what only the observer writes.
+    // And the plugin still may not write what only the observer writes.
     transact(
-        &mut shell,
+        &mut plugin,
         40,
         serial,
         serial + 1,
         vec![set_number(head, "layer_budget", "uint", 0, 3, 0.0)],
     );
-    let refused: ReplyPayload = reply_skipping_changes(&mut shell, "transact");
+    let refused: ReplyPayload = reply_skipping_changes(&mut plugin, "transact");
     assert_eq!(refused.code, "read-only", "{refused:?}");
 
     let mut later = Wire::connect(session.socket());
@@ -3249,13 +3249,17 @@ fn the_shells_own_writes_to_the_head_camera_are_not_disturbed_by_an_observer_wri
     assert_eq!(
         value("ipd"),
         Some(0.07),
-        "the shell's rig survived the observer's writes"
+        "the plugin's rig survived the observer's writes"
     );
-    assert_eq!(value("x"), Some(1500.0), "and the observer's pose survived the shell's");
+    assert_eq!(
+        value("x"),
+        Some(1500.0),
+        "and the observer's pose survived the plugin's"
+    );
     assert_eq!(
         value("near"),
         Some(19.5),
-        "the last of the shell's twenty writes is the one that stands"
+        "the last of the plugin's twenty writes is the one that stands"
     );
     assert!(
         prop_of(&nodes, head, "layer_budget").is_none(),
@@ -3297,25 +3301,25 @@ fn set_texts(node: u64, key: &str, value: &[&str]) -> op::Properties {
     }
 }
 
-/// The shell holds the tree and an observer, the XR program, has made a right hand. Returns both wires, the hand's id
-/// and the batch the shell heard the hand arrive in.
+/// The plugin host holds the tree and an observer, the XR program, has made a right hand. Returns both wires, the hand's id
+/// and the batch the plugin heard the hand arrive in.
 fn hand_session(session: &Session) -> (Wire, Wire, u64, ChangesPayload) {
-    let mut shell = Wire::connect(session.socket());
-    attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    attach_and_snapshot(&mut plugin, 1);
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);
     let hand = u64::from(attached.epoch as u32) << 32 | 1;
     transact(&mut observer, 2, 0, 0, unparented_controller(hand, "right"));
     let made: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(made.applied, "the observer makes its controller: {made:?}");
-    let arrived: ChangesPayload = event(&mut shell, "changes");
-    (shell, observer, hand, arrived)
+    let arrived: ChangesPayload = event(&mut plugin, "changes");
+    (plugin, observer, hand, arrived)
 }
 
 #[test]
-fn an_observer_makes_a_controller_and_the_shell_hears_its_class_and_values() {
+fn an_observer_makes_a_controller_and_the_plugin_hears_its_class_and_values() {
     let session = Session::start();
-    let (_shell, _observer, hand, heard) = hand_session(&session);
+    let (_plugin, _observer, hand, heard) = hand_session(&session);
     let created = heard
         .changes
         .iter()
@@ -3331,9 +3335,9 @@ fn an_observer_makes_a_controller_and_the_shell_hears_its_class_and_values() {
 }
 
 #[test]
-fn only_the_shell_writes_the_claimed_list_and_only_the_observer_writes_the_rest() {
+fn only_the_plugin_writes_the_claimed_list_and_only_the_observer_writes_the_rest() {
     let session = Session::start();
-    let (mut shell, mut observer, hand, arrived) = hand_session(&session);
+    let (mut plugin, mut observer, hand, arrived) = hand_session(&session);
 
     // The observer's claim is refused.
     transact(&mut observer, 3, 0, 0, vec![set_texts(hand, "claimed", &["grip"])]);
@@ -3344,9 +3348,9 @@ fn only_the_shell_writes_the_claimed_list_and_only_the_observer_writes_the_rest(
         "{refused:?}"
     );
 
-    // The shell's claim applies and the observer hears it.
+    // The plugin's claim applies and the observer hears it.
     let claimed = apply(
-        &mut shell,
+        &mut plugin,
         4,
         arrived.serial,
         vec![set_texts(hand, "claimed", &["grip", "thumbstick"])],
@@ -3357,9 +3361,15 @@ fn only_the_shell_writes_the_claimed_list_and_only_the_observer_writes_the_rest(
     let list = heard.iter().find(|c| c.key == "claimed").expect("claimed");
     assert_eq!(list.value_texts, ["grip", "thumbstick"]);
 
-    // The shell does not write a value the program measures.
-    transact(&mut shell, 5, claimed, claimed + 1, vec![set_double(hand, "grip", 0.0)]);
-    let readonly: ReplyPayload = reply_skipping_changes(&mut shell, "transact");
+    // The plugin does not write a value the program measures.
+    transact(
+        &mut plugin,
+        5,
+        claimed,
+        claimed + 1,
+        vec![set_double(hand, "grip", 0.0)],
+    );
+    let readonly: ReplyPayload = reply_skipping_changes(&mut plugin, "transact");
     assert_eq!(readonly.code, "read-only", "{readonly:?}");
 
     // The observer keeps writing the values after the claim.
@@ -3378,7 +3388,7 @@ fn only_the_shell_writes_the_claimed_list_and_only_the_observer_writes_the_rest(
 #[test]
 fn a_controller_is_destroyed_by_its_observer_when_the_hand_is_lost_and_with_the_connection() {
     let session = Session::start();
-    let (mut shell, mut observer, hand, _) = hand_session(&session);
+    let (mut plugin, mut observer, hand, _) = hand_session(&session);
     // A lost hand: the observer destroys the node itself.
     let second = hand + 1;
     transact(&mut observer, 3, 0, 0, unparented_controller(second, "left"));
@@ -3387,12 +3397,12 @@ fn a_controller_is_destroyed_by_its_observer_when_the_hand_is_lost_and_with_the_
     transact(&mut observer, 4, made.serial, made.serial + 1, vec![destroy_op(second)]);
     let gone: ReplyPayload = reply_skipping_changes(&mut observer, "transact");
     assert!(gone.applied, "the observer destroys its own controller: {gone:?}");
-    changes_until(&mut shell, |all| {
+    changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.kind == "destroyed" && c.node == second)
     });
 
     drop(observer);
-    let heard = changes_until(&mut shell, |all| {
+    let heard = changes_until(&mut plugin, |all| {
         all.iter().any(|c| c.kind == "destroyed" && c.node == hand)
     });
     assert!(heard.iter().any(|c| c.kind == "destroyed" && c.node == hand));
@@ -3402,7 +3412,7 @@ fn a_controller_is_destroyed_by_its_observer_when_the_hand_is_lost_and_with_the_
 #[test]
 fn a_second_observer_cannot_write_or_destroy_the_first_observers_controller_values() {
     let session = Session::start();
-    let (_shell, _first, hand, _) = hand_session(&session);
+    let (_plugin, _first, hand, _) = hand_session(&session);
     let mut second = Wire::connect(session.socket());
     attach_observer(&mut second, 1);
     transact(&mut second, 2, 0, 0, vec![set_double(hand, "trigger", 1.0)]);
@@ -3420,11 +3430,11 @@ fn a_second_observer_cannot_write_or_destroy_the_first_observers_controller_valu
 #[test]
 fn a_burst_of_controller_writes_is_rate_limited_and_the_head_pose_keeps_its_own_allowance() {
     let session = Session::start();
-    let mut shell = Wire::connect(session.socket());
-    let (held, _) = attach_and_snapshot(&mut shell, 1);
+    let mut plugin = Wire::connect(session.socket());
+    let (held, _) = attach_and_snapshot(&mut plugin, 1);
     let head = 1000;
-    transact(&mut shell, 2, 0, 1, create_camera(head, held.root, "head"));
-    let applied: ReplyPayload = reply_skipping_changes(&mut shell, "transact");
+    transact(&mut plugin, 2, 0, 1, create_camera(head, held.root, "head"));
+    let applied: ReplyPayload = reply_skipping_changes(&mut plugin, "transact");
     assert!(applied.applied, "{applied:?}");
     let mut observer = Wire::connect(session.socket());
     let (attached, _) = attach_observer(&mut observer, 1);

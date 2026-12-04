@@ -1,7 +1,7 @@
 //! The compiled-shader cache every renderer keeps its user shader programs in.
 //!
 //! The key is the hash of the source ([`ShaderKey`]): two passes with the same text share one program whatever their params are.
-//! The bound is [`SHADER_CACHE_ENTRIES`] entries, least recently used out first, so a shell that writes a new source every frame
+//! The bound is [`SHADER_CACHE_ENTRIES`] entries, least recently used out first, so a plugin that writes a new source every frame
 //! cannot grow the renderer's GPU memory without end. The cache holds whatever a renderer compiles to (a GL program, a Vulkan
 //! pipeline) or a failure (`Result<Program, ShaderError>`, so a broken source is compiled once and not once a frame); it does
 //! not name a GPU API, and it hands back what it evicts so the renderer can free the object.

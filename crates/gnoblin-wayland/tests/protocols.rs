@@ -401,7 +401,7 @@ impl Client {
         }
     }
 
-    /// Connects with the toplevel shell bound.
+    /// Connects with the toplevel plugin bound.
     fn app(socket: &Path) -> Self {
         let mut client = Self::connect(socket);
         client.wm_base = Some(
@@ -2669,14 +2669,14 @@ fn a_sandboxed_client_does_not_see_the_privileged_globals() {
     });
 }
 
-/// The seat node the shell creates for the claim tests.
+/// The seat node the plugin creates for the claim tests.
 const CLAIM_SEAT: NodeId = NodeId::new(0x500);
 
 /// `KEY_LEFTMETA` and `KEY_ENTER` from `linux/input-event-codes.h`.
 const KEY_LEFTMETA: u32 = 125;
 const KEY_ENTER: u32 = 28;
 
-/// A schema with a `seat` class whose claim, grab and `unclaim` methods the shell may call, and a plain `node` class
+/// A schema with a `seat` class whose claim, grab and `unclaim` methods the plugin may call, and a plain `node` class
 /// for the nodes a grab is held by.
 struct ClaimClasses;
 
@@ -2709,9 +2709,9 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
     }
 }
 
-/// Submits `transaction` on the shell's queue against `base` and returns whether it applied. The
+/// Submits `transaction` on the plugin's queue against `base` and returns whether it applied. The
 /// reply's serial becomes the next base, so a sequence of transactions on one queue chains.
-fn apply_on_shell(
+fn apply_on_plugin(
     queue: &gnoblin_wayland::TreeQueue,
     base: &mut u64,
     transaction: gnoblin_render::transaction::TreeTransaction,
@@ -2723,19 +2723,19 @@ fn apply_on_shell(
         || true,
         move |serial, result| {
             if let Err(refusal) = &result {
-                eprintln!("the shell's transaction was refused: {refusal:?}");
+                eprintln!("the plugin's transaction was refused: {refusal:?}");
             }
             let _ = sender.send((serial, result.is_ok()));
         },
     );
     let (serial, applied) = receiver
         .recv_timeout(TIMEOUT)
-        .expect("the shell's transaction is answered");
+        .expect("the plugin's transaction is answered");
     *base = serial;
     applied
 }
 
-/// The chord events the shell's mirror received, in order.
+/// The chord events the plugin's mirror received, in order.
 fn chord_events(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> Vec<(NodeId, gnoblin_wayland::ChordEvent)> {
     batches
         .lock()
@@ -2750,7 +2750,7 @@ fn chord_events(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> Vec<(NodeId
 }
 
 #[test]
-fn a_claimed_chord_reaches_the_shell_and_never_the_client() {
+fn a_claimed_chord_reaches_the_plugin_and_never_the_client() {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
     use gnoblin_wayland::{ChordEvent, ChordState, TreeHooks, TreeQueue};
 
@@ -2775,8 +2775,8 @@ fn a_claimed_chord_reaches_the_shell_and_never_the_client() {
         session.focused_window();
         client.wait_for(|state| state.keyboard_enters == 1);
 
-        // The shell creates the seat and claims Super+Return as id 1.
-        let claimed = apply_on_shell(
+        // The plugin creates the seat and claims Super+Return as id 1.
+        let claimed = apply_on_plugin(
             &queue,
             &mut 0,
             TreeTransaction::new(vec![
@@ -2793,7 +2793,7 @@ fn a_claimed_chord_reaches_the_shell_and_never_the_client() {
                 },
             ]),
         );
-        assert!(claimed, "the shell's claim applies");
+        assert!(claimed, "the plugin's claim applies");
 
         session.key(KEY_LEFTMETA, true);
         session.key(KEY_ENTER, true);
@@ -2812,7 +2812,7 @@ fn a_claimed_chord_reaches_the_shell_and_never_the_client() {
 
         let deadline = Instant::now() + TIMEOUT;
         while chord_events(&batches).len() < 2 {
-            assert!(Instant::now() < deadline, "the shell hears both edges of the claim");
+            assert!(Instant::now() < deadline, "the plugin hears both edges of the claim");
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
@@ -2835,7 +2835,7 @@ fn a_claimed_chord_reaches_the_shell_and_never_the_client() {
                     },
                 ),
             ],
-            "the shell receives the claim's press then release, under its id"
+            "the plugin receives the claim's press then release, under its id"
         );
     });
 }
@@ -2874,8 +2874,8 @@ fn a_chord_claimed_for_one_keyboard_is_never_taken_from_the_other() {
                 device: DeviceInfo::new(id, name, DeviceKind::Keyboard),
             });
         }
-        // The shell claims Super+Return for the macro pad only.
-        let claimed = apply_on_shell(
+        // The plugin claims Super+Return for the macro pad only.
+        let claimed = apply_on_plugin(
             &queue,
             &mut 0,
             TreeTransaction::new(vec![
@@ -2892,7 +2892,7 @@ fn a_chord_claimed_for_one_keyboard_is_never_taken_from_the_other() {
                 },
             ]),
         );
-        assert!(claimed, "the shell's claim applies");
+        assert!(claimed, "the plugin's claim applies");
         let key = |device: DeviceId, keycode: u32, pressed: bool| {
             session.control.inject_input(InputEvent::Key {
                 device,
@@ -2905,7 +2905,7 @@ fn a_chord_claimed_for_one_keyboard_is_never_taken_from_the_other() {
         key(desk, KEY_ENTER, true);
         key(desk, KEY_ENTER, false);
         key(desk, KEY_LEFTMETA, false);
-        // The pad's is the shell's.
+        // The pad's is the plugin's.
         key(pad, KEY_LEFTMETA, true);
         key(pad, KEY_ENTER, true);
         key(pad, KEY_ENTER, false);
@@ -2926,7 +2926,7 @@ fn a_chord_claimed_for_one_keyboard_is_never_taken_from_the_other() {
         );
         let deadline = Instant::now() + TIMEOUT;
         while chord_events(&batches).len() < 2 {
-            assert!(Instant::now() < deadline, "the shell hears the pad's chord");
+            assert!(Instant::now() < deadline, "the plugin hears the pad's chord");
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
@@ -2949,7 +2949,7 @@ fn a_chord_claimed_for_one_keyboard_is_never_taken_from_the_other() {
                     },
                 ),
             ],
-            "only the pad's own Super+Return reaches the shell"
+            "only the pad's own Super+Return reaches the plugin"
         );
     });
 }
@@ -2977,20 +2977,20 @@ fn key_on(session: &Handle, device: DeviceId, keycode: u32, pressed: bool) {
     });
 }
 
-/// Waits until the shell's mirror holds `count` chord events, and answers them.
+/// Waits until the plugin's mirror holds `count` chord events, and answers them.
 fn wait_for_chords(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     count: usize,
 ) -> Vec<(NodeId, gnoblin_wayland::ChordEvent)> {
     let deadline = Instant::now() + TIMEOUT;
     while chord_events(batches).len() < count {
-        assert!(Instant::now() < deadline, "the shell never heard {count} chord events");
+        assert!(Instant::now() < deadline, "the plugin never heard {count} chord events");
         thread::sleep(Duration::from_millis(5));
     }
     chord_events(batches)
 }
 
-/// The chord event the shell hears for claim 1, `<Super>Return`.
+/// The chord event the plugin hears for claim 1, `<Super>Return`.
 fn super_return(state: gnoblin_wayland::ChordState) -> (NodeId, gnoblin_wayland::ChordEvent) {
     (
         CLAIM_SEAT,
@@ -3002,12 +3002,12 @@ fn super_return(state: gnoblin_wayland::ChordState) -> (NodeId, gnoblin_wayland:
     )
 }
 
-/// Makes the shell's seat and has it claim `<Super>Return` with `text`, which names a keyboard or not.
+/// Makes the plugin's seat and has it claim `<Super>Return` with `text`, which names a keyboard or not.
 fn claim_super_return(queue: &gnoblin_wayland::TreeQueue, text: &str) -> u64 {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
 
     let mut base = 0;
-    let claimed = apply_on_shell(
+    let claimed = apply_on_plugin(
         queue,
         &mut base,
         TreeTransaction::new(vec![
@@ -3024,7 +3024,7 @@ fn claim_super_return(queue: &gnoblin_wayland::TreeQueue, text: &str) -> u64 {
             },
         ]),
     );
-    assert!(claimed, "the shell's claim applies");
+    assert!(claimed, "the plugin's claim applies");
     base
 }
 
@@ -3161,7 +3161,7 @@ fn a_chord_claimed_for_one_keyboard_fires_while_the_other_holds_its_key() {
         assert_eq!(
             wait_for_chords(&batches, 1),
             vec![super_return(ChordState::Press)],
-            "the pad's chord reaches the shell although the seat held Return already"
+            "the pad's chord reaches the plugin although the seat held Return already"
         );
 
         // The desk keyboard lets go of Return. The pad holds it still, so the client hears nothing, and the
@@ -3177,7 +3177,7 @@ fn a_chord_claimed_for_one_keyboard_fires_while_the_other_holds_its_key() {
         );
         assert_eq!(chord_events(&batches), vec![super_return(ChordState::Press)]);
 
-        // The pad lets go. The shell hears the chord end, and the client, which was told of the press, is
+        // The pad lets go. The plugin hears the chord end, and the client, which was told of the press, is
         // told of the release too, so its key is not left down.
         key_on(session, pad, KEY_ENTER, false);
         key_on(session, pad, KEY_LEFTMETA, false);
@@ -3257,11 +3257,11 @@ fn a_chord_claimed_for_every_keyboard_is_the_seats_and_fires_once() {
     });
 }
 
-/// The shell makes the devices that report `name` binding-only under claim `id`, on the seat a chord claim made.
-fn claim_device_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id: i64, name: &str) {
+/// The plugin makes the devices that report `name` binding-only under claim `id`, on the seat a chord claim made.
+fn claim_device_on_plugin(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id: i64, name: &str) {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
 
-    let claimed = apply_on_shell(
+    let claimed = apply_on_plugin(
         queue,
         base,
         TreeTransaction::new(vec![TreeOp::TreeCall {
@@ -3272,14 +3272,14 @@ fn claim_device_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id:
             text: SecretText::new(name),
         }]),
     );
-    assert!(claimed, "the shell's device claim applies");
+    assert!(claimed, "the plugin's device claim applies");
 }
 
-/// Lets go of a claim on the shell's seat.
-fn unclaim_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id: i64) {
+/// Lets go of a claim on the plugin's seat.
+fn unclaim_on_plugin(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id: i64) {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
 
-    let unclaimed = apply_on_shell(
+    let unclaimed = apply_on_plugin(
         queue,
         base,
         TreeTransaction::new(vec![TreeOp::TreeCall {
@@ -3290,7 +3290,7 @@ fn unclaim_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, id: i64)
             text: SecretText::default(),
         }]),
     );
-    assert!(unclaimed, "the shell's unclaim applies");
+    assert!(unclaimed, "the plugin's unclaim applies");
 }
 
 /// The pad plays Super+Return: both edges of the chord and of each key.
@@ -3314,7 +3314,7 @@ fn a_binding_only_keyboard_fires_the_chords_claimed_for_it_and_types_into_nothin
         client.wait_for(|state| state.keyboard_enters == 1);
         let (desk, pad) = announce_keyboards(session);
         let mut base = claim_super_return(&queue, "Macro Pad\n<Super>Return");
-        claim_device_on_shell(&queue, &mut base, 2, "Macro Pad");
+        claim_device_on_plugin(&queue, &mut base, 2, "Macro Pad");
 
         // A key the pad has no chord for is dropped, and so are the pad's Super and Return around its chord.
         key_on(session, pad, KEY_B, true);
@@ -3323,7 +3323,7 @@ fn a_binding_only_keyboard_fires_the_chords_claimed_for_it_and_types_into_nothin
         assert_eq!(
             wait_for_chords(&batches, 2),
             vec![super_return(ChordState::Press), super_return(ChordState::Release)],
-            "the pad's chord reaches the shell from the pad's own key state"
+            "the pad's chord reaches the plugin from the pad's own key state"
         );
 
         // The desk keyboard is not the pad: it types, and its Shift does not change what the pad's keys are.
@@ -3356,7 +3356,7 @@ fn a_binding_only_keyboard_fires_a_chord_claimed_for_every_keyboard() {
         client.wait_for(|state| state.keyboard_enters == 1);
         let (_desk, pad) = announce_keyboards(session);
         let mut base = claim_super_return(&queue, "<Super>Return");
-        claim_device_on_shell(&queue, &mut base, 2, "Macro Pad");
+        claim_device_on_plugin(&queue, &mut base, 2, "Macro Pad");
 
         pad_plays_super_return(session, pad);
         assert_eq!(
@@ -3385,7 +3385,7 @@ fn a_key_the_pad_held_before_it_went_binding_only_is_released_to_the_client() {
 
         key_on(session, pad, KEY_B, true);
         client.wait_for(|state| state.key_edges.contains(&(KEY_B, true)));
-        claim_device_on_shell(&queue, &mut base, 2, "Macro Pad");
+        claim_device_on_plugin(&queue, &mut base, 2, "Macro Pad");
         // The claim lets go of the key for the client, and the pad's own release then is not a second one.
         let state = client.wait_for(|state| state.key_edges.contains(&(KEY_B, false)));
         assert_eq!(state.key_edges, vec![(KEY_B, true), (KEY_B, false)]);
@@ -3415,7 +3415,7 @@ fn a_pad_plugged_in_after_the_claim_is_binding_only_from_its_first_key() {
         session.focused_window();
         client.wait_for(|state| state.keyboard_enters == 1);
         let mut base = claim_super_return(&queue, "Macro Pad\n<Super>Return");
-        claim_device_on_shell(&queue, &mut base, 2, "Macro Pad");
+        claim_device_on_plugin(&queue, &mut base, 2, "Macro Pad");
 
         let pad = DeviceId::new(7);
         session.control.inject_input(InputEvent::DeviceAdded {
@@ -3441,11 +3441,11 @@ fn unclaiming_a_binding_only_device_gives_its_keys_back_to_the_seat() {
         client.wait_for(|state| state.keyboard_enters == 1);
         let (_desk, pad) = announce_keyboards(session);
         let mut base = claim_super_return(&queue, "Macro Pad\n<Super>Return");
-        claim_device_on_shell(&queue, &mut base, 2, "Macro Pad");
+        claim_device_on_plugin(&queue, &mut base, 2, "Macro Pad");
         key_on(session, pad, KEY_B, true);
         key_on(session, pad, KEY_B, false);
 
-        unclaim_on_shell(&queue, &mut base, 2);
+        unclaim_on_plugin(&queue, &mut base, 2);
         key_on(session, pad, KEY_A, true);
         key_on(session, pad, KEY_A, false);
         let state = client.wait_for(|state| state.key_edges.contains(&(KEY_A, false)));
@@ -3489,7 +3489,7 @@ fn press_claimed_chord(session: &Handle) {
     session.key(KEY_LEFTMETA, false);
 }
 
-/// A session whose shell tree is wired to a queue and a mirror that records its batches.
+/// A session whose plugin tree is wired to a queue and a mirror that records its batches.
 fn claim_session() -> (
     gnoblin_wayland::TreeQueue,
     Arc<Mutex<Vec<gnoblin_wayland::TreeBatch>>>,
@@ -3529,7 +3529,7 @@ fn an_unclaimed_chord_reaches_the_client_again() {
         client.wait_for(|state| state.keyboard_enters == 1);
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![
@@ -3546,7 +3546,7 @@ fn an_unclaimed_chord_reaches_the_client_again() {
                     },
                 ]),
             ),
-            "the shell's claim applies"
+            "the plugin's claim applies"
         );
         press_claimed_chord(session);
         session.key(KEY_B, true);
@@ -3558,7 +3558,7 @@ fn an_unclaimed_chord_reaches_the_client_again() {
         );
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![TreeOp::TreeCall {
@@ -3569,7 +3569,7 @@ fn an_unclaimed_chord_reaches_the_client_again() {
                     text: SecretText::default(),
                 }]),
             ),
-            "the shell's unclaim applies"
+            "the plugin's unclaim applies"
         );
         press_claimed_chord(session);
         session.key(KEY_B, true);
@@ -3584,14 +3584,14 @@ fn an_unclaimed_chord_reaches_the_client_again() {
 
         let deadline = Instant::now() + TIMEOUT;
         while chord_events(&batches).len() < 2 {
-            assert!(Instant::now() < deadline, "the shell hears the first chord");
+            assert!(Instant::now() < deadline, "the plugin hears the first chord");
             thread::sleep(Duration::from_millis(5));
         }
         thread::sleep(Duration::from_millis(100));
         assert_eq!(
             chord_events(&batches).len(),
             2,
-            "an unclaimed chord sends the shell nothing"
+            "an unclaimed chord sends the plugin nothing"
         );
     });
 }
@@ -3610,7 +3610,7 @@ fn a_destroyed_seat_takes_its_claims_with_it() {
         client.wait_for(|state| state.keyboard_enters == 1);
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![
@@ -3627,15 +3627,15 @@ fn a_destroyed_seat_takes_its_claims_with_it() {
                     },
                 ]),
             ),
-            "the shell's claim applies"
+            "the plugin's claim applies"
         );
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![TreeOp::Destroy { node: CLAIM_SEAT }])
             ),
-            "the shell destroys its seat"
+            "the plugin destroys its seat"
         );
         press_claimed_chord(session);
         session.key(KEY_B, true);
@@ -3666,7 +3666,7 @@ fn a_locked_session_never_fires_a_claimed_chord() {
         client.wait_for(|state| state.keyboard_enters == 1);
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![
@@ -3683,7 +3683,7 @@ fn a_locked_session_never_fires_a_claimed_chord() {
                     },
                 ]),
             ),
-            "the shell's claim applies"
+            "the plugin's claim applies"
         );
         let mut locker = Client::connect(session.socket());
         let manager: ext_session_lock_manager_v1::ExtSessionLockManagerV1 = locker
@@ -3700,12 +3700,12 @@ fn a_locked_session_never_fires_a_claimed_chord() {
         thread::sleep(Duration::from_millis(200));
         assert!(
             chord_events(&batches).is_empty(),
-            "a locked session does not fire a claimed chord at the shell"
+            "a locked session does not fire a claimed chord at the plugin"
         );
     });
 }
 
-/// The gesture events the shell's mirror received, in order, with the seat they were for.
+/// The gesture events the plugin's mirror received, in order, with the seat they were for.
 fn gesture_events(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> Vec<(NodeId, gnoblin_input::GestureDelivery)> {
     batches
         .lock()
@@ -3719,14 +3719,14 @@ fn gesture_events(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> Vec<(Node
         .collect()
 }
 
-/// Waits until the shell has heard `count` gestures, then a moment longer, and returns them.
+/// Waits until the plugin has heard `count` gestures, then a moment longer, and returns them.
 fn settled_gestures(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     count: usize,
 ) -> Vec<(NodeId, gnoblin_input::GestureDelivery)> {
     let deadline = Instant::now() + TIMEOUT;
     while gesture_events(batches).len() < count {
-        assert!(Instant::now() < deadline, "the shell hears {count} gesture events");
+        assert!(Instant::now() < deadline, "the plugin hears {count} gesture events");
         thread::sleep(Duration::from_millis(5));
     }
     thread::sleep(Duration::from_millis(100));
@@ -3755,11 +3755,11 @@ fn swipe_gesture(session: &Handle, fingers: u8) {
     }
 }
 
-/// The shell creates its seat and claims a swipe of `fingers` fingers under `id`.
-fn claim_swipe_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, fingers: i64) {
+/// The plugin creates its seat and claims a swipe of `fingers` fingers under `id`.
+fn claim_swipe_on_plugin(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, fingers: i64) {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
     assert!(
-        apply_on_shell(
+        apply_on_plugin(
             queue,
             base,
             TreeTransaction::new(vec![
@@ -3776,18 +3776,18 @@ fn claim_swipe_on_shell(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, fing
                 },
             ]),
         ),
-        "the shell's gesture claim applies"
+        "the plugin's gesture claim applies"
     );
 }
 
 #[test]
-fn a_claimed_swipe_reaches_the_shell_from_begin_to_end() {
+fn a_claimed_swipe_reaches_the_plugin_from_begin_to_end() {
     use gnoblin_input::GesturePhase::{Begin, End, Update};
 
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
-        claim_swipe_on_shell(&queue, &mut 0, 3);
+        claim_swipe_on_plugin(&queue, &mut 0, 3);
         swipe_gesture(session, 3);
 
         let heard = settled_gestures(&batches, 4);
@@ -3798,7 +3798,7 @@ fn a_claimed_swipe_reaches_the_shell_from_begin_to_end() {
         assert_eq!(
             phases,
             [(Begin, 0.0), (Update, 30.0), (Update, 50.0), (End, 50.0)],
-            "the shell follows the fingers: each event carries the total so far"
+            "the plugin follows the fingers: each event carries the total so far"
         );
         assert!(
             heard
@@ -3810,35 +3810,35 @@ fn a_claimed_swipe_reaches_the_shell_from_begin_to_end() {
 }
 
 #[test]
-fn a_swipe_nobody_claimed_sends_the_shell_nothing() {
+fn a_swipe_nobody_claimed_sends_the_plugin_nothing() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
-        claim_swipe_on_shell(&queue, &mut 0, 3);
+        claim_swipe_on_plugin(&queue, &mut 0, 3);
         swipe_gesture(session, 4);
         // A claimed swipe after it proves every sample before it was routed.
         swipe_gesture(session, 3);
 
         let heard = settled_gestures(&batches, 4);
-        assert_eq!(heard.len(), 4, "only the three-finger swipe is the shell's: {heard:?}");
+        assert_eq!(heard.len(), 4, "only the three-finger swipe is the plugin's: {heard:?}");
         assert!(heard.iter().all(|(_, delivery)| delivery.fingers == 3));
     });
 }
 
 #[test]
-fn an_unclaimed_gesture_is_delivered_again_after_the_shell_unclaims() {
+fn an_unclaimed_gesture_is_delivered_again_after_the_plugin_unclaims() {
     use gnoblin_render::transaction::{TreeOp, TreeTransaction};
 
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut base = 0;
-        claim_swipe_on_shell(&queue, &mut base, 3);
+        claim_swipe_on_plugin(&queue, &mut base, 3);
         swipe_gesture(session, 3);
         settled_gestures(&batches, 4);
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![TreeOp::TreeCall {
@@ -3849,14 +3849,14 @@ fn an_unclaimed_gesture_is_delivered_again_after_the_shell_unclaims() {
                     text: SecretText::default(),
                 }]),
             ),
-            "the shell's unclaim applies"
+            "the plugin's unclaim applies"
         );
         swipe_gesture(session, 3);
         thread::sleep(Duration::from_millis(200));
         assert_eq!(
             gesture_events(&batches).len(),
             4,
-            "after the unclaim the swipe is nobody's and the shell hears nothing"
+            "after the unclaim the swipe is nobody's and the plugin hears nothing"
         );
     });
 }
@@ -3870,18 +3870,18 @@ fn a_destroyed_seat_takes_its_gesture_claims_and_its_gesture_with_it() {
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut base = 0;
-        claim_swipe_on_shell(&queue, &mut base, 3);
+        claim_swipe_on_plugin(&queue, &mut base, 3);
         session.control.inject_input(swipe_sample(3, Begin, 0.0));
         session.control.inject_input(swipe_sample(3, Update, 30.0));
         settled_gestures(&batches, 2);
 
         assert!(
-            apply_on_shell(
+            apply_on_plugin(
                 &queue,
                 &mut base,
                 TreeTransaction::new(vec![TreeOp::Destroy { node: CLAIM_SEAT }])
             ),
-            "the shell destroys its seat mid-gesture"
+            "the plugin destroys its seat mid-gesture"
         );
         session.control.inject_input(swipe_sample(3, Update, 20.0));
         session.control.inject_input(swipe_sample(3, End, 0.0));
@@ -3900,7 +3900,7 @@ fn a_locked_session_never_delivers_a_claimed_gesture() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
-        claim_swipe_on_shell(&queue, &mut 0, 3);
+        claim_swipe_on_plugin(&queue, &mut 0, 3);
         let mut locker = Client::connect(session.socket());
         let manager: ext_session_lock_manager_v1::ExtSessionLockManagerV1 = locker
             .globals
@@ -3914,12 +3914,12 @@ fn a_locked_session_never_delivers_a_claimed_gesture() {
         thread::sleep(Duration::from_millis(200));
         assert!(
             gesture_events(&batches).is_empty(),
-            "a locked session does not deliver a claimed gesture to the shell"
+            "a locked session does not deliver a claimed gesture to the plugin"
         );
     });
 }
 
-/// The compositor's own seat, which the first batch announces: the only seat node the test shell did not make.
+/// The compositor's own seat, which the first batch announces: the only seat node the test plugin did not make.
 fn compositor_seat(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> NodeId {
     use gnoblin_render::transaction::TreeChange;
 
@@ -3942,12 +3942,12 @@ fn compositor_seat(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> NodeId {
     }
 }
 
-/// A call on `node` that carries `args` and `text`, applied by the shell on top of the last batch it was sent.
+/// A call on `node` that carries `args` and `text`, applied by the plugin on top of the last batch it was sent.
 ///
 /// A transaction built on an older batch is refused stale when the node it names changed since (a seat's focus, its
 /// device list), and the compositor publishes those on its own frames, so a refused one is built again on the newer
 /// batch. A call refused for any other reason is not retried: it fails the test.
-fn call_on_shell(
+fn call_on_plugin(
     queue: &gnoblin_wayland::TreeQueue,
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     node: NodeId,
@@ -3980,29 +3980,29 @@ fn call_on_shell(
         );
         match receiver
             .recv_timeout(TIMEOUT)
-            .expect("the shell's transaction is answered")
+            .expect("the plugin's transaction is answered")
         {
             Ok(_) => return,
             Err(gnoblin_render::transaction::Code::StaleBase) => thread::sleep(Duration::from_millis(10)),
-            Err(code) => panic!("the shell's {method} was refused: {code:?}"),
+            Err(code) => panic!("the plugin's {method} was refused: {code:?}"),
         }
     }
-    panic!("the shell's {method} stayed stale");
+    panic!("the plugin's {method} stayed stale");
 }
 
-/// The shell claims a chord, a swipe and a binding-only device on the compositor's seat, under ids 1, 2 and 3.
+/// The plugin claims a chord, a swipe and a binding-only device on the compositor's seat, under ids 1, 2 and 3.
 fn claim_everything_on(
     queue: &gnoblin_wayland::TreeQueue,
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     seat: NodeId,
 ) {
-    call_on_shell(queue, batches, seat, "claim", vec![1], "<Super>Return");
-    call_on_shell(queue, batches, seat, "claim_gesture", vec![2, 3], "swipe");
-    call_on_shell(queue, batches, seat, "claim_device", vec![3], "Macro Pad");
+    call_on_plugin(queue, batches, seat, "claim", vec![1], "<Super>Return");
+    call_on_plugin(queue, batches, seat, "claim_gesture", vec![2, 3], "swipe");
+    call_on_plugin(queue, batches, seat, "claim_device", vec![3], "Macro Pad");
 }
 
 #[test]
-fn a_shell_that_detaches_takes_its_chord_gesture_and_device_claims_with_it() {
+fn a_plugin_that_detaches_takes_its_chord_gesture_and_device_claims_with_it() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
@@ -4014,7 +4014,7 @@ fn a_shell_that_detaches_takes_its_chord_gesture_and_device_claims_with_it() {
         let seat = compositor_seat(&batches);
         claim_everything_on(&queue, &batches, seat);
 
-        // The claims hold: the chord and the swipe reach the shell, and the pad types into nothing.
+        // The claims hold: the chord and the swipe reach the plugin, and the pad types into nothing.
         press_claimed_chord(session);
         swipe_gesture(session, 3);
         key_on(session, pad, KEY_B, true);
@@ -4035,10 +4035,10 @@ fn a_shell_that_detaches_takes_its_chord_gesture_and_device_claims_with_it() {
             "the client saw the chord's Super and then A: the chord's Return and the pad's B reached it never"
         );
 
-        // The shell goes. Its claims were on the compositor's seat, which stays, so they are released by the
+        // The plugin goes. Its claims were on the compositor's seat, which stays, so they are released by the
         // detach and not by the seat's destruction.
-        queue.reap_shell_nodes(std::collections::BTreeSet::new);
-        call_on_shell(&queue, &batches, seat, "unclaim", vec![99], "");
+        queue.reap_plugin_nodes(std::collections::BTreeSet::new);
+        call_on_plugin(&queue, &batches, seat, "unclaim", vec![99], "");
 
         press_claimed_chord(session);
         swipe_gesture(session, 3);
@@ -4048,30 +4048,30 @@ fn a_shell_that_detaches_takes_its_chord_gesture_and_device_claims_with_it() {
         assert_eq!(
             edges_of(state, KEY_ENTER),
             vec![true, false],
-            "the chord the gone shell claimed reaches the client again"
+            "the chord the gone plugin claimed reaches the client again"
         );
         assert_eq!(edges_of(state, KEY_B), vec![true, false], "the pad types again");
         thread::sleep(Duration::from_millis(200));
-        assert_eq!(chord_events(&batches).len(), 2, "the gone shell hears no more chords");
+        assert_eq!(chord_events(&batches).len(), 2, "the gone plugin hears no more chords");
         assert_eq!(
             gesture_events(&batches).len(),
             4,
-            "the gone shell hears no more of a swipe"
+            "the gone plugin hears no more of a swipe"
         );
     });
 }
 
 #[test]
-fn the_claims_of_a_shell_that_replaces_another_survive_the_other_shells_release() {
+fn the_claims_of_a_plugin_that_replaces_another_survive_the_other_plugins_release() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
         let seat = compositor_seat(&batches);
         claim_everything_on(&queue, &batches, seat);
 
-        // The first shell detaches and the second claims in the same frame, so the frame sees the reap first and
-        // the new claims after. The second shell's claims are the ones that stand.
-        queue.reap_shell_nodes(std::collections::BTreeSet::new);
+        // The first plugin detaches and the second claims in the same frame, so the frame sees the reap first and
+        // the new claims after. The second plugin's claims are the ones that stand.
+        queue.reap_plugin_nodes(std::collections::BTreeSet::new);
         claim_everything_on(&queue, &batches, seat);
 
         press_claimed_chord(session);
@@ -4095,10 +4095,10 @@ fn a_detach_leaves_the_claims_on_a_seat_another_connection_owns() {
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut base = 0;
-        claim_swipe_on_shell(&queue, &mut base, 3);
-        // The reap names the seat as an observer's: the observer's own claims are not the detached shell's.
-        queue.reap_shell_nodes(|| std::collections::BTreeSet::from([CLAIM_SEAT]));
-        call_on_shell(&queue, &batches, CLAIM_SEAT, "unclaim", vec![99], "");
+        claim_swipe_on_plugin(&queue, &mut base, 3);
+        // The reap names the seat as an observer's: the observer's own claims are not the detached plugin's.
+        queue.reap_plugin_nodes(|| std::collections::BTreeSet::from([CLAIM_SEAT]));
+        call_on_plugin(&queue, &batches, CLAIM_SEAT, "unclaim", vec![99], "");
         swipe_gesture(session, 3);
         assert_eq!(
             settled_gestures(&batches, 4).len(),
@@ -4156,7 +4156,7 @@ fn button_from(session: &Handle, device: DeviceId, button: u32, pressed: bool) {
     });
 }
 
-/// The pointer chord events the shell's mirror received, in order, with the seat they were for.
+/// The pointer chord events the plugin's mirror received, in order, with the seat they were for.
 fn pointer_chord_events(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
 ) -> Vec<(NodeId, gnoblin_wayland::PointerChordEvent)> {
@@ -4172,7 +4172,7 @@ fn pointer_chord_events(
         .collect()
 }
 
-/// Waits until `ready` holds for the pointer chord events the shell has heard, and answers them.
+/// Waits until `ready` holds for the pointer chord events the plugin has heard, and answers them.
 fn wait_for_pointer_chords(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     what: &str,
@@ -4186,7 +4186,7 @@ fn wait_for_pointer_chords(
         }
         assert!(
             Instant::now() < deadline,
-            "the shell never heard {what}; it heard {heard:?}"
+            "the plugin never heard {what}; it heard {heard:?}"
         );
         thread::sleep(Duration::from_millis(5));
     }
@@ -4236,7 +4236,7 @@ impl PointerRig {
     }
 }
 
-/// The shell claims `chord` as `id` on the compositor's seat. `grab` is the second argument a claim carries.
+/// The plugin claims `chord` as `id` on the compositor's seat. `grab` is the second argument a claim carries.
 fn claim_chord(
     queue: &gnoblin_wayland::TreeQueue,
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
@@ -4244,18 +4244,18 @@ fn claim_chord(
     id: i64,
     chord: &str,
 ) {
-    call_on_shell(queue, batches, seat, "claim", vec![id, 1], chord);
+    call_on_plugin(queue, batches, seat, "claim", vec![id, 1], chord);
 }
 
 #[test]
-fn a_claimed_pointer_chord_is_withheld_from_the_client_and_streamed_to_the_shell() {
+fn a_claimed_pointer_chord_is_withheld_from_the_client_and_streamed_to_the_plugin() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut rig = PointerRig::start(session, &batches);
         claim_chord(&queue, &batches, rig.seat, 1, "<Super>Button1");
 
-        // A click that holds no Super is nobody's claim: it reaches the client and the shell hears nothing.
+        // A click that holds no Super is nobody's claim: it reaches the client and the plugin hears nothing.
         session.click(rig.at);
         let state = rig.client.wait_for(|state| state.pointer_button_edges.len() >= 2);
         assert_eq!(state.pointer_button_edges, vec![(BTN_LEFT, true), (BTN_LEFT, false)]);
@@ -4297,7 +4297,7 @@ fn a_claimed_pointer_chord_is_withheld_from_the_client_and_streamed_to_the_shell
             state.pointer_motions
         );
 
-        // The shell heard `start`, updates and `end`, all for claim 1 on its seat.
+        // The plugin heard `start`, updates and `end`, all for claim 1 on its seat.
         assert!(heard.iter().all(|(node, event)| *node == rig.seat && event.claim == 1));
         let (_, start) = &heard[0];
         assert_eq!(start.phase, gnoblin_wayland::PointerChordPhase::Start);
@@ -4384,7 +4384,7 @@ fn each_claimed_button_is_withheld_and_reported_under_its_own_claim() {
         assert_eq!(
             pointer_chord_events(&batches).len(),
             6,
-            "an unclaimed chord tells the shell nothing"
+            "an unclaimed chord tells the plugin nothing"
         );
     });
 }
@@ -4435,7 +4435,7 @@ fn a_competing_claim_of_the_chord_is_refused_and_the_first_holder_keeps_it() {
         );
 
         // Giving up the refused id takes nothing from the holder.
-        call_on_shell(&queue, &batches, rig.seat, "unclaim", vec![2], "");
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![2], "");
         button_edge(session, BTN_LEFT, true);
         button_edge(session, BTN_LEFT, false);
         let heard = wait_for_pointer_chords(&batches, "a second drag", |events| events.len() >= 4);
@@ -4472,7 +4472,7 @@ fn a_chord_claimed_for_one_pointer_is_never_taken_from_the_other() {
         assert_eq!(
             state.pointer_button_edges,
             vec![(BTN_LEFT, true), (BTN_LEFT, false)],
-            "the desk mouse's click is the client's and the travel mouse's is the shell's"
+            "the desk mouse's click is the client's and the travel mouse's is the plugin's"
         );
         assert_eq!(
             drag_shape(&heard),
@@ -4523,7 +4523,7 @@ fn the_modifier_released_first_does_not_end_the_capture() {
     });
 }
 
-/// Starts a drag with Super+Button1 and waits for the shell to hear its first update, so the capture is known to
+/// Starts a drag with Super+Button1 and waits for the plugin to hear its first update, so the capture is known to
 /// be live and the motion before it is known to be reported. Returns where the pointer is.
 fn begin_drag(session: &Handle, rig: &PointerRig, batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>) -> Point {
     session.key(KEY_LEFTMETA, true);
@@ -4568,7 +4568,7 @@ fn assert_the_client_never_sees_the_dragged_button(
 }
 
 #[test]
-fn a_shell_that_detaches_mid_drag_leaves_no_capture_and_no_stuck_button() {
+fn a_plugin_that_detaches_mid_drag_leaves_no_capture_and_no_stuck_button() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
@@ -4577,10 +4577,10 @@ fn a_shell_that_detaches_mid_drag_leaves_no_capture_and_no_stuck_button() {
         begin_drag(session, &rig, &batches);
         let heard = pointer_chord_events(&batches).len();
 
-        // The shell goes while the button is down. Its claims were on the compositor's seat, which stays, so the
+        // The plugin goes while the button is down. Its claims were on the compositor's seat, which stays, so the
         // detach releases them. A call after it makes the frame that applies the reap finish before the checks.
-        queue.reap_shell_nodes(std::collections::BTreeSet::new);
-        call_on_shell(&queue, &batches, rig.seat, "unclaim", vec![99], "");
+        queue.reap_plugin_nodes(std::collections::BTreeSet::new);
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![99], "");
 
         assert_the_client_never_sees_the_dragged_button(session, &mut rig, &batches, heard);
     });
@@ -4596,7 +4596,7 @@ fn an_unclaim_mid_drag_ends_the_capture_without_telling_its_owner() {
         begin_drag(session, &rig, &batches);
         let heard = pointer_chord_events(&batches).len();
 
-        call_on_shell(&queue, &batches, rig.seat, "unclaim", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![1], "");
 
         assert_the_client_never_sees_the_dragged_button(session, &mut rig, &batches, heard);
     });
@@ -4669,7 +4669,7 @@ fn a_locked_session_never_starts_a_capture_and_the_client_gets_the_press() {
         thread::sleep(Duration::from_millis(200));
         assert!(
             pointer_chord_events(&batches).is_empty(),
-            "a locked session does not start a pointer chord for the shell"
+            "a locked session does not start a pointer chord for the plugin"
         );
     });
 }
@@ -4709,13 +4709,13 @@ fn a_pointer_that_leaves_mid_drag_cancels_the_capture() {
 
 // ---- Seat input grabs and pointer button claims ---------------------------------------------------------------
 
-/// The shell's own node a grab is held by, and where it sits: a pointer grab is told the pointer in this node's space.
+/// The plugin's own node a grab is held by, and where it sits: a pointer grab is told the pointer in this node's space.
 const GRAB_NODE: NodeId = NodeId::new(0x7101);
 const GRAB_AT: (f64, f64) = (10.0, 20.0);
 
-/// Applies `ops` as one transaction of the shell's, built again on the newest batch when the compositor published
+/// Applies `ops` as one transaction of the plugin's, built again on the newest batch when the compositor published
 /// meanwhile. Any other refusal fails the test.
-fn shell_ops(
+fn plugin_ops(
     queue: &gnoblin_wayland::TreeQueue,
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     ops: Vec<gnoblin_render::transaction::TreeOp>,
@@ -4739,14 +4739,14 @@ fn shell_ops(
         );
         match receiver
             .recv_timeout(TIMEOUT)
-            .expect("the shell's transaction is answered")
+            .expect("the plugin's transaction is answered")
         {
             Ok(_) => return,
             Err(Code::StaleBase) => thread::sleep(Duration::from_millis(10)),
-            Err(code) => panic!("the shell's transaction was refused: {code:?}"),
+            Err(code) => panic!("the plugin's transaction was refused: {code:?}"),
         }
     }
-    panic!("the shell's transaction stayed stale");
+    panic!("the plugin's transaction stayed stale");
 }
 
 /// The scope of the grab the compositor last published on `seat`: empty for none.
@@ -4783,7 +4783,7 @@ fn wait_grab(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>, seat: NodeId, sco
     }
 }
 
-/// One edge a shell node was sent, as text: coordinates to two places, so that the arithmetic of a node's space does not
+/// One edge a plugin node was sent, as text: coordinates to two places, so that the arithmetic of a node's space does not
 /// make a test depend on the last bit.
 fn describe(input: &gnoblin_wayland::TreeInput) -> String {
     use gnoblin_wayland::TreeInput;
@@ -4801,7 +4801,7 @@ fn describe(input: &gnoblin_wayland::TreeInput) -> String {
     }
 }
 
-/// The pointer and key edges the shell's `node` was sent, in order, as [`describe`] writes them.
+/// The pointer and key edges the plugin's `node` was sent, in order, as [`describe`] writes them.
 fn node_inputs(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>, node: NodeId) -> Vec<String> {
     batches
         .lock()
@@ -4832,7 +4832,7 @@ fn wait_for_node_inputs(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>, node: 
     }
 }
 
-/// One key edge of the shell node's `key` event as [`describe`] writes it: whether it went down, and the keysym.
+/// One key edge of the plugin node's `key` event as [`describe`] writes it: whether it went down, and the keysym.
 fn key_input(pressed: bool, symbol: u32) -> String {
     describe(&gnoblin_wayland::TreeInput::Key {
         pressed,
@@ -4853,8 +4853,8 @@ fn button_input(pressed: bool, (x, y): (f64, f64), button: u32) -> String {
 const KEYSYM_A: u32 = 0x61;
 const KEYSYM_B: u32 = 0x62;
 
-/// A session whose shell holds the tree, with a mapped, focused window, the pointer resting inside it and a node of the
-/// shell's own to hold grabs.
+/// A session whose plugin holds the tree, with a mapped, focused window, the pointer resting inside it and a node of the
+/// plugin's own to hold grabs.
 struct GrabRig {
     client: Client,
     _window: Window,
@@ -4878,7 +4878,7 @@ impl GrabRig {
         let at = Point::new(geometry.x + 100, geometry.y + 75);
         session.move_pointer(at);
         client.wait_for(|state| state.pointer_enters == 1);
-        // The shell takes the tree after the window is placed, so the window stays where the fallback put it.
+        // The plugin takes the tree after the window is placed, so the window stays where the fallback put it.
         queue.read(|scene, _| scene.set_holder_attached(true));
         let seat = compositor_seat(batches);
         let set = |key: &str, value: f64| TreeOp::Set {
@@ -4887,7 +4887,7 @@ impl GrabRig {
             value: TreeValue::Double(value),
             timing: None,
         };
-        shell_ops(
+        plugin_ops(
             queue,
             batches,
             vec![
@@ -4909,7 +4909,7 @@ impl GrabRig {
         }
     }
 
-    /// The shell takes `scope` as grab `id` for its node.
+    /// The plugin takes `scope` as grab `id` for its node.
     fn grab(
         &self,
         queue: &gnoblin_wayland::TreeQueue,
@@ -4917,7 +4917,7 @@ impl GrabRig {
         id: i64,
         scope: &str,
     ) {
-        call_on_shell(
+        call_on_plugin(
             queue,
             batches,
             self.seat,
@@ -4969,7 +4969,7 @@ fn a_keyboard_grab_sends_every_key_to_its_node_and_none_to_the_client_until_it_e
             "the node hears the key's press and release, as the keysym the layout makes of it"
         );
 
-        call_on_shell(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
         wait_grab(&batches, rig.seat, "");
         session.key(KEY_B, true);
         session.key(KEY_B, false);
@@ -5029,12 +5029,12 @@ fn a_pointer_grab_sends_buttons_motion_and_the_wheel_to_its_node_in_its_own_spac
             "the pointer's motion and the wheel go to the node wherever the pointer is"
         );
 
-        call_on_shell(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
         wait_grab(&batches, rig.seat, "");
         let state = rig.client.wait_for(|state| state.pointer_enters == 2);
         assert!(
             state.pointer_button_edges.is_empty() && state.scrolls.is_empty(),
-            "the client heard no button and no wheel while the shell held the pointer: {state:?}"
+            "the client heard no button and no wheel while the plugin held the pointer: {state:?}"
         );
         assert_eq!(state.pointer_motions, motions, "nor any motion");
         session.click(rig.at);
@@ -5066,7 +5066,7 @@ fn a_grab_of_both_takes_the_keys_and_the_buttons() {
         session.key(KEY_A, false);
         button_edge(session, BTN_RIGHT, false);
         wait_for_node_inputs(&batches, GRAB_NODE, 4);
-        call_on_shell(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
         wait_grab(&batches, rig.seat, "");
         session.key(KEY_B, true);
         session.key(KEY_B, false);
@@ -5101,14 +5101,14 @@ fn a_second_grab_is_refused_and_the_first_stands() {
 }
 
 #[test]
-fn a_grab_for_a_node_that_is_not_the_shells_or_with_no_such_scope_is_refused() {
+fn a_grab_for_a_node_that_is_not_the_plugins_or_with_no_such_scope_is_refused() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut rig = GrabRig::start(session, &queue, &batches);
         // A node that is not there, the compositor's own seat node, and a scope that is nothing.
-        call_on_shell(&queue, &batches, rig.seat, "grab", vec![1, 0xdead], "keyboard");
-        call_on_shell(
+        call_on_plugin(&queue, &batches, rig.seat, "grab", vec![1, 0xdead], "keyboard");
+        call_on_plugin(
             &queue,
             &batches,
             rig.seat,
@@ -5139,7 +5139,7 @@ fn a_grab_on_a_seat_that_is_not_the_main_seat_is_refused() {
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut rig = GrabRig::start(session, &queue, &batches);
-        shell_ops(
+        plugin_ops(
             &queue,
             &batches,
             vec![TreeOp::New {
@@ -5147,7 +5147,7 @@ fn a_grab_on_a_seat_that_is_not_the_main_seat_is_refused() {
                 id: CLAIM_SEAT,
             }],
         );
-        call_on_shell(
+        call_on_plugin(
             &queue,
             &batches,
             CLAIM_SEAT,
@@ -5202,7 +5202,7 @@ fn a_button_the_grab_took_is_released_to_nobody_when_the_grab_has_ended() {
         button_edge(session, BTN_LEFT, true);
         wait_for_node_inputs(&batches, GRAB_NODE, 1);
 
-        call_on_shell(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
         wait_grab(&batches, rig.seat, "");
         button_edge(session, BTN_LEFT, false);
 
@@ -5232,7 +5232,7 @@ fn a_grab_ends_with_its_node() {
         let mut rig = GrabRig::start(session, &queue, &batches);
         rig.grab(&queue, &batches, 1, "both");
         wait_grab(&batches, rig.seat, "both");
-        shell_ops(&queue, &batches, vec![TreeOp::Destroy { node: GRAB_NODE }]);
+        plugin_ops(&queue, &batches, vec![TreeOp::Destroy { node: GRAB_NODE }]);
 
         session.key(KEY_B, true);
         session.key(KEY_B, false);
@@ -5250,7 +5250,7 @@ fn a_grab_ends_with_its_node() {
 }
 
 #[test]
-fn a_shell_that_detaches_gives_the_grab_back() {
+fn a_plugin_that_detaches_gives_the_grab_back() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
@@ -5258,9 +5258,9 @@ fn a_shell_that_detaches_gives_the_grab_back() {
         rig.grab(&queue, &batches, 1, "both");
         wait_grab(&batches, rig.seat, "both");
 
-        // The shell goes. The call after it makes the frame that applies the reap finish before the checks.
-        queue.reap_shell_nodes(std::collections::BTreeSet::new);
-        call_on_shell(&queue, &batches, rig.seat, "unclaim", vec![99], "");
+        // The plugin goes. The call after it makes the frame that applies the reap finish before the checks.
+        queue.reap_plugin_nodes(std::collections::BTreeSet::new);
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![99], "");
         wait_grab(&batches, rig.seat, "");
 
         session.key(KEY_B, true);
@@ -5322,7 +5322,7 @@ fn a_session_that_unlocks_leaves_no_grab_behind() {
     });
 }
 
-/// The pointer button events the shell's mirror received, in order, with the seat they were for.
+/// The pointer button events the plugin's mirror received, in order, with the seat they were for.
 fn pointer_button_events(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
 ) -> Vec<(NodeId, gnoblin_wayland::PointerButtonEvent)> {
@@ -5338,7 +5338,7 @@ fn pointer_button_events(
         .collect()
 }
 
-/// Waits until the shell has heard `count` button events, and answers them.
+/// Waits until the plugin has heard `count` button events, and answers them.
 fn wait_for_pointer_buttons(
     batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
     count: usize,
@@ -5351,7 +5351,7 @@ fn wait_for_pointer_buttons(
         }
         assert!(
             Instant::now() < deadline,
-            "the shell never heard {count} pointer buttons; it heard {heard:?}"
+            "the plugin never heard {count} pointer buttons; it heard {heard:?}"
         );
         thread::sleep(Duration::from_millis(5));
     }
@@ -5371,13 +5371,13 @@ fn announce_mice(session: &Handle) -> (DeviceId, DeviceId) {
 }
 
 #[test]
-fn a_claimed_pointers_every_button_reaches_the_shell_and_no_client() {
+fn a_claimed_pointers_every_button_reaches_the_plugin_and_no_client() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
     session.run(move |session| {
         let mut rig = PointerRig::start(session, &batches);
         let (pad, desk) = announce_mice(session);
-        call_on_shell(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
+        call_on_plugin(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
 
         // The side button, and the ordinary left button that no chord could claim without a modifier.
         button_from(session, pad, BTN_SIDE, true);
@@ -5414,7 +5414,7 @@ fn a_claimed_pointers_every_button_reaches_the_shell_and_no_client() {
         assert_eq!(
             pointer_button_events(&batches).len(),
             4,
-            "and the shell heard nothing of it"
+            "and the plugin heard nothing of it"
         );
     });
 }
@@ -5426,11 +5426,11 @@ fn a_released_pointer_claim_gives_the_buttons_back_and_withholds_a_release_it_to
     session.run(move |session| {
         let mut rig = PointerRig::start(session, &batches);
         let (pad, _desk) = announce_mice(session);
-        call_on_shell(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
+        call_on_plugin(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
         button_from(session, pad, BTN_LEFT, true);
         wait_for_pointer_buttons(&batches, 1);
 
-        call_on_shell(&queue, &batches, rig.seat, "unclaim", vec![1], "");
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![1], "");
         button_from(session, pad, BTN_LEFT, false);
         // The press was the claim's, so its release is withheld from the client, which never saw the press, and the
         // owner, whose claim is gone, is not told of it. A click that is the client's now follows.
@@ -5457,7 +5457,7 @@ fn a_press_while_the_session_is_locked_is_not_a_pointer_claims() {
     session.run(move |session| {
         let rig = PointerRig::start(session, &batches);
         let (pad, _desk) = announce_mice(session);
-        call_on_shell(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
+        call_on_plugin(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
         let _locker = lock_session(session);
 
         button_from(session, pad, BTN_LEFT, true);
@@ -5477,7 +5477,7 @@ fn a_pointer_that_leaves_while_its_button_is_held_tells_the_owner_it_was_release
     session.run(move |session| {
         let rig = PointerRig::start(session, &batches);
         let (pad, _desk) = announce_mice(session);
-        call_on_shell(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
+        call_on_plugin(&queue, &batches, rig.seat, "claim_pointer", vec![1], "Side Pad");
         button_from(session, pad, BTN_SIDE, true);
         wait_for_pointer_buttons(&batches, 1);
         session.control.inject_input(InputEvent::DeviceRemoved { id: pad });

@@ -3,11 +3,11 @@
 //! The removed TypeScript library's displays and display manager were the reference. The model and the reconciling were ported before
 //! the object protocol existed (`displays.rs`, and the std table's `profile_*` and `display_*` functions in `display_api.rs`), so these
 //! classes and those functions see one set of profiles and displays. What this module adds is the objects: a
-//! name for each of them that a shell holds, the checks of what a shell writes (with the words the TypeScript checks used), the state of a
+//! name for each of them that a plugin holds, the checks of what a plugin writes (with the words the TypeScript checks used), the state of a
 //! viewport, and the signals the library tells the manager.
 //!
 //! A profile, a display and a viewport are names for what the library keeps. Asking again for the same one gives the same object. The
-//! library makes a display for every output no display of the shell presents, and makes its object, and its viewport's, when a shell asks.
+//! library makes a display for every output no display of the plugin presents, and makes its object, and its viewport's, when a plugin asks.
 //!
 //! The library starts the desktop when the manager is made or a display or a profile is changed (`events::open`): a display is where its
 //! output is, so the outputs, the desks and the default workspace come with the first call, as they come with `open` of the table.
@@ -28,12 +28,12 @@ use gnoblin_std_abi as abi;
 
 use crate::displays::Hid;
 use crate::error::Res as StdRes;
-use crate::generation::{Kind, held};
+use crate::generation::Kind;
 use crate::object::with_lib;
 use crate::scene::CameraState;
 use crate::state::{NodeId, Notice, State, Std};
 
-// The object of each profile, display and viewport a shell was given, the manager, the root lists `displays` and `output_profiles`, and
+// The object of each profile, display and viewport a plugin was given, the manager, the root lists `displays` and `output_profiles`, and
 // the outputs each display presented when its object was last told are kept in the generation's record (`generation/`).
 
 /// Which of the root lists an object is.
@@ -65,50 +65,58 @@ pub(super) fn look<R>(ctx: GnoblinCtx, work: impl FnOnce(&State) -> StdRes<R>) -
     crate::table::read(ctx, work).map_err(Fail::from)
 }
 
-/// The manager of the generation `ctx`, if a shell has one.
-fn manager_of(ctx: GnoblinCtx) -> Option<Obj> {
-    held(ctx, Kind::DisplayManager, 0)
-}
-
 /// Tells the objects of the library what a notice says happened, from the next turn: the lists changed or a display presents other
-/// outputs, the compositor answered a request, the library has a sentence for the shell's diagnostics. It runs outside any borrow of the
-/// state, as the delivery of the notice to the table's listeners does.
+/// outputs, the compositor answered a request, the library has a sentence for the plugin's diagnostics. Every generation that shares the
+/// library's state hears it in the objects it holds. It runs outside any borrow of the state, as the delivery of the notice to the
+/// table's listeners does.
 pub(crate) fn announce(std: &Std, notice: &Notice) {
-    let ctx = std.st.borrow().ctx;
-    match notice.kind {
-        abi::STD_EVENT_DISPLAYS => {
-            changed_outputs(std, ctx);
-            if let Some(manager) = manager_of(ctx) {
-                let _ = with_lib(|lib| lib.with_cx(ctx, manager, |cx| cx.emit("changed", Vec::new())));
-            }
-            for kind in [ListKind::Displays, ListKind::Profiles] {
-                let list = held(ctx, kind.kind(), 0);
-                if let Some(list) = list {
-                    let _ = with_lib(|lib| lib.with_cx(ctx, list, |cx| cx.emit("changed", Vec::new())));
+    if notice.kind == abi::STD_EVENT_NOTE {
+        // The sentence is a notice for the diagnostics whatever a plugin uses; a plugin that holds the display manager hears it as
+        // `noted` too.
+        std.g().log_at(LogLevel::Notice, &notice.text);
+    }
+    let generations = crate::generation::sharing(std);
+    if notice.kind == abi::STD_EVENT_DISPLAYS {
+        changed_outputs(std, &generations);
+    }
+    for generation in generations {
+        let ctx = generation.ctx();
+        let manager = generation.objects.get(Kind::DisplayManager, 0);
+        let tell = |obj: Obj, signal: &str, fields: Vec<Val>| {
+            let _ = with_lib(|lib| lib.with_cx(ctx, obj, |cx| cx.emit(signal, fields)));
+        };
+        match notice.kind {
+            abi::STD_EVENT_DISPLAYS => {
+                if let Some(manager) = manager {
+                    tell(manager, "changed", Vec::new());
+                }
+                for kind in [ListKind::Displays, ListKind::Profiles] {
+                    if let Some(list) = generation.objects.get(kind.kind(), 0) {
+                        tell(list, "changed", Vec::new());
+                    }
                 }
             }
-        }
-        abi::STD_EVENT_APPLIED => {
-            if let Some(manager) = manager_of(ctx) {
-                let fields = vec![Val::Uint(notice.member), Val::Text(notice.text.clone())];
-                let _ = with_lib(|lib| lib.with_cx(ctx, manager, |cx| cx.emit("applied", fields)));
+            abi::STD_EVENT_APPLIED => {
+                if let Some(manager) = manager {
+                    tell(
+                        manager,
+                        "applied",
+                        vec![Val::Uint(notice.member), Val::Text(notice.text.clone())],
+                    );
+                }
             }
-        }
-        abi::STD_EVENT_NOTE => {
-            // The sentence is a notice for the shell's diagnostics whatever the shell uses; a shell that holds the display manager
-            // hears it as `noted` too.
-            std.g().log_at(LogLevel::Notice, &notice.text);
-            if let Some(manager) = manager_of(ctx) {
-                let fields = vec![Val::Text(notice.text.clone())];
-                let _ = with_lib(|lib| lib.with_cx(ctx, manager, |cx| cx.emit("noted", fields)));
+            abi::STD_EVENT_NOTE => {
+                if let Some(manager) = manager {
+                    tell(manager, "noted", vec![Val::Text(notice.text.clone())]);
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
 }
 
-/// Tells each display object whose outputs changed since it was last told.
-fn changed_outputs(std: &Std, ctx: GnoblinCtx) {
+/// Tells each display object, in each generation, whose outputs changed since that generation's object was last told.
+fn changed_outputs(std: &Std, generations: &[Rc<crate::generation::GenerationRecord>]) {
     let now: Vec<(Hid, Vec<NodeId>)> = {
         let st = std.st.borrow();
         st.disp
@@ -117,24 +125,24 @@ fn changed_outputs(std: &Std, ctx: GnoblinCtx) {
             .map(|hid| (*hid, st.display_outputs(*hid)))
             .collect()
     };
-    let Some(generation) = crate::generation::find(ctx) else {
-        return;
-    };
-    let changed: Vec<Obj> = {
-        let mut told = generation.told.borrow_mut();
-        let mut changed = Vec::new();
-        for (hid, outputs) in now {
-            if told.get(&hid) != Some(&outputs) {
-                told.insert(hid, outputs);
-                if let Some(obj) = generation.objects.get(Kind::Display, hid) {
-                    changed.push(obj);
+    for generation in generations {
+        let changed: Vec<Obj> = {
+            let mut told = generation.told.borrow_mut();
+            let mut changed = Vec::new();
+            for (hid, outputs) in &now {
+                if told.get(hid) != Some(outputs) {
+                    told.insert(*hid, outputs.clone());
+                    if let Some(obj) = generation.objects.get(Kind::Display, *hid) {
+                        changed.push(obj);
+                    }
                 }
             }
+            changed
+        };
+        let ctx = generation.ctx();
+        for obj in changed {
+            let _ = with_lib(|lib| lib.with_cx(ctx, obj, |cx| cx.changed("outputs")));
         }
-        changed
-    };
-    for obj in changed {
-        let _ = with_lib(|lib| lib.with_cx(ctx, obj, |cx| cx.changed("outputs")));
     }
 }
 

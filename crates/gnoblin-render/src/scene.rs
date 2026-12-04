@@ -271,7 +271,7 @@ impl Node {
     }
 
     /// The actor that last gave the node a parent, or `None` while it is unparented.
-    /// The shell may not move a node the compositor parented.
+    /// The plugin may not move a node the compositor parented.
     #[must_use]
     pub const fn parented_by(&self) -> Option<Actor> {
         self.parented_by
@@ -498,7 +498,7 @@ pub struct Scene {
     pending: Vec<Rect>,
     full: BTreeSet<OutputId>,
     damage_rect_limit: usize,
-    /// Whether a holder (a shell) is attached to the tree, so the composer leaves window x and y to it.
+    /// Whether a holder (a plugin) is attached to the tree, so the composer leaves window x and y to it.
     holder_attached: bool,
     /// The name of each seat node, set once when the node is created.
     seat_names: BTreeMap<NodeId, String>,
@@ -566,8 +566,8 @@ impl Scene {
         self.insert_as(Actor::Compositor, id, spec)
     }
 
-    /// [`Scene::insert`] on behalf of `actor`. The shell may insert only ids below
-    /// [`COMPOSITOR_ID_BASE`], and the node it creates is then the shell's to destroy.
+    /// [`Scene::insert`] on behalf of `actor`. The plugin may insert only ids below
+    /// [`COMPOSITOR_ID_BASE`], and the node it creates is then the plugin's to destroy.
     pub fn insert_as(&mut self, actor: Actor, id: NodeId, spec: NodeSpec) -> Result<(), SceneError> {
         self.insert_checked(actor, id, spec, None)
     }
@@ -585,7 +585,7 @@ impl Scene {
         mut spec: NodeSpec,
         index: Option<usize>,
     ) -> Result<(), SceneError> {
-        if actor == Actor::Shell && id.get() >= COMPOSITOR_ID_BASE {
+        if actor == Actor::Plugin && id.get() >= COMPOSITOR_ID_BASE {
             return Err(SceneError::NotOwner(id));
         }
         if self.nodes.contains_key(&id) {
@@ -643,7 +643,7 @@ impl Scene {
         self.remove_as(Actor::Compositor, id)
     }
 
-    /// [`Scene::remove`] on behalf of `actor`. The shell may destroy only nodes it
+    /// [`Scene::remove`] on behalf of `actor`. The plugin may destroy only nodes it
     /// created, and no subtree that holds a compositor-owned node.
     pub fn remove_as(&mut self, actor: Actor, id: NodeId) -> Result<Vec<NodeId>, SceneError> {
         if !self.nodes.contains_key(&id) {
@@ -654,7 +654,7 @@ impl Scene {
             .iter()
             .copied()
             .find(|node| self.nodes.get(node).is_some_and(|n| n.owner == Actor::Compositor));
-        if actor == Actor::Shell
+        if actor == Actor::Plugin
             && let Some(foreign) = foreign
         {
             return Err(SceneError::NotOwner(foreign));
@@ -707,7 +707,7 @@ impl Scene {
         self.attach(Actor::Compositor, id, parent, Some(index))
     }
 
-    /// [`Scene::reparent`] on behalf of `actor`. The shell may move a node it
+    /// [`Scene::reparent`] on behalf of `actor`. The plugin may move a node it
     /// parented or one that is unparented; it may never move a node the compositor
     /// parented.
     pub fn reparent_as(&mut self, actor: Actor, id: NodeId, parent: Option<NodeId>) -> Result<(), SceneError> {
@@ -735,7 +735,7 @@ impl Scene {
         if !self.nodes.contains_key(&id) {
             return Err(SceneError::UnknownNode(id));
         }
-        if actor == Actor::Shell && self.nodes[&id].parented_by == Some(Actor::Compositor) {
+        if actor == Actor::Plugin && self.nodes[&id].parented_by == Some(Actor::Compositor) {
             return Err(SceneError::NotOwner(id));
         }
         let subtree = self.subtree_ids(id);
@@ -1226,7 +1226,7 @@ impl Scene {
         Ok(())
     }
 
-    /// The root node the shell attaches to, if one is set.
+    /// The root node the plugin attaches to, if one is set.
     #[must_use]
     pub const fn root(&self) -> Option<NodeId> {
         self.root
@@ -1586,7 +1586,7 @@ impl Scene {
     ///
     /// What does not count:
     /// - the node's own `visible`, `opacity` and placement transform: the extent is the subtree as it is, not as the
-    ///   shell now shows it, so a hidden, faded or moved window has the extent it would show;
+    ///   plugin now shows it, so a hidden, faded or moved window has the extent it would show;
     /// - a descendant that is not `visible`, or whose own opacity is 0, and everything under it;
     /// - what a `clip` cuts: a node with `clip` set cuts everything under it to its own rectangle, so a child that
     ///   reaches past a clipping ancestor adds only the part inside it, and one wholly outside adds nothing. The node's own
@@ -2715,7 +2715,7 @@ mod tests {
 
     // -- The extent of a subtree --------------------------------------------------------------------------------------
 
-    /// A window at (100, 100) 200 by 200, the way the compositor places one, and the shell's nodes under it.
+    /// A window at (100, 100) 200 by 200, the way the compositor places one, and the plugin's nodes under it.
     fn extent_window() -> (Scene, NodeId) {
         let mut scene = Scene::new();
         let window = NodeId::new(1);
@@ -2774,7 +2774,7 @@ mod tests {
         assert_eq!(
             scene.subtree_extent(window),
             shown,
-            "a capture is the window as it is, not as the shell shows it"
+            "a capture is the window as it is, not as the plugin shows it"
         );
     }
 

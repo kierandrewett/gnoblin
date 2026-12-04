@@ -81,12 +81,12 @@ fn scene() -> Scene {
     scene
 }
 
-/// A shell node under `parent`, of class `Window`.
-fn shell_node(scene: &mut Scene, raw: u64, parent: NodeId) -> NodeId {
+/// A plugin node under `parent`, of class `Window`.
+fn plugin_node(scene: &mut Scene, raw: u64, parent: NodeId) -> NodeId {
     let node = id(raw);
     let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
     spec.parent = Some(parent);
-    scene.insert_as(Actor::Shell, node, spec).unwrap();
+    scene.insert_as(Actor::Plugin, node, spec).unwrap();
     scene.set_class(node, Some("Window".into())).unwrap();
     node
 }
@@ -154,10 +154,10 @@ fn assert_refused(refusal: &TreeRefusal, failed_op: i32, code: Code) {
 fn f8_op_on_destroyed_id_refuses_whole_transaction() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![
             set_number(window, "opacity", 0.5),
             TreeOp::Destroy { node: window },
@@ -171,10 +171,10 @@ fn f8_op_on_destroyed_id_refuses_whole_transaction() {
 fn failed_op_is_the_first_failing_op() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![
             set_number(window, "opacity", 0.5),
             set_number(window, "nope", 1.0),
@@ -191,7 +191,7 @@ fn op_sees_an_earlier_new_in_the_same_transaction() {
     let applied = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![
             new_window(7),
             insert(id(7), root),
@@ -215,14 +215,14 @@ fn f39_second_transaction_sees_the_first_writes() {
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![new_window(7)]),
     )
     .expect("the first transaction creates the node");
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![insert(id(7), root)]),
     )
     .expect("the second transaction sees the node");
@@ -233,11 +233,11 @@ fn f39_second_transaction_sees_the_first_writes() {
 fn a_valid_transaction_applies_every_op() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_number(window, "opacity", 0.5), set_bool(window, "clip", true)]),
     )
     .expect("both ops are valid");
@@ -252,15 +252,15 @@ fn a_valid_transaction_applies_every_op() {
 fn destroy_reports_the_removed_subtree() {
     let mut scene = scene();
     let root = id(ROOT);
-    let parent = shell_node(&mut scene, 1, root);
-    let child = shell_node(&mut scene, 2, parent);
+    let parent = plugin_node(&mut scene, 1, root);
+    let child = plugin_node(&mut scene, 2, parent);
     let applied = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![TreeOp::Destroy { node: parent }]),
     )
-    .expect("the shell destroys its own subtree");
+    .expect("the plugin destroys its own subtree");
     assert!(!scene.contains(child));
     assert!(
         matches!(&applied.changes[0], TreeChange::Destroyed { node, removed } if *node == parent && removed.len() == 2)
@@ -275,11 +275,11 @@ fn destroy_reports_the_removed_subtree() {
 fn f10_reparent_into_own_subtree_is_cycle() {
     let mut scene = scene();
     let root = id(ROOT);
-    let parent = shell_node(&mut scene, 1, root);
-    let child = shell_node(&mut scene, 2, parent);
+    let parent = plugin_node(&mut scene, 1, root);
+    let child = plugin_node(&mut scene, 2, parent);
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![set_number(parent, "opacity", 0.5), insert(parent, child)],
     );
     assert_refused(&refusal, 1, Code::Cycle);
@@ -297,38 +297,38 @@ fn f11_destroying_root_is_root_immutable() {
 fn f11_moving_root_is_root_immutable() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let refusal = refused(&mut scene, Actor::Compositor, vec![insert(root, window)]);
     assert_refused(&refusal, 0, Code::RootImmutable);
 }
 
 #[test]
-fn f12_shell_destroying_a_compositor_node_is_not_owner() {
+fn f12_plugin_destroying_a_compositor_node_is_not_owner() {
     let mut scene = scene();
     let root = id(ROOT);
     let window = id(COMPOSITOR_ID_BASE | 2);
     let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
     spec.parent = Some(root);
     scene.insert_as(Actor::Compositor, window, spec).unwrap();
-    let refusal = refused(&mut scene, Actor::Shell, vec![TreeOp::Destroy { node: window }]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![TreeOp::Destroy { node: window }]);
     assert_refused(&refusal, 0, Code::NotOwner);
 }
 
 #[test]
-fn f12_shell_moving_a_compositor_parented_node_is_not_owner() {
+fn f12_plugin_moving_a_compositor_parented_node_is_not_owner() {
     let mut scene = scene();
     let root = id(ROOT);
-    let other = shell_node(&mut scene, 1, root);
+    let other = plugin_node(&mut scene, 1, root);
     let window = id(COMPOSITOR_ID_BASE | 2);
     let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
     spec.parent = Some(root);
     scene.insert_as(Actor::Compositor, window, spec).unwrap();
-    let refusal = refused(&mut scene, Actor::Shell, vec![insert(window, other)]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![insert(window, other)]);
     assert_refused(&refusal, 0, Code::NotOwner);
 }
 
 #[test]
-fn shell_writes_to_a_compositor_window_apply() {
+fn plugin_writes_to_a_compositor_window_apply() {
     let mut scene = scene();
     let root = id(ROOT);
     let window = id(COMPOSITOR_ID_BASE | 2);
@@ -339,7 +339,7 @@ fn shell_writes_to_a_compositor_window_apply() {
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![
             set_number(window, "opacity", 0.25),
             set_number(window, "width", 300.0),
@@ -357,8 +357,12 @@ fn shell_writes_to_a_compositor_window_apply() {
 fn f13_coordinate_beyond_2_pow_20_is_out_of_bounds() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_number(window, "width", 2_000_000.0)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(
+        &mut scene,
+        Actor::Plugin,
+        vec![set_number(window, "width", 2_000_000.0)],
+    );
     assert_refused(&refusal, 0, Code::OutOfBounds);
 }
 
@@ -366,8 +370,8 @@ fn f13_coordinate_beyond_2_pow_20_is_out_of_bounds() {
 fn width_as_uint_is_wrong_type() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_uint(window, "width", 300)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_uint(window, "width", 300)]);
     assert_refused(&refusal, 0, Code::WrongType);
 }
 
@@ -375,8 +379,8 @@ fn width_as_uint_is_wrong_type() {
 fn f14_nan_value_is_not_finite() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_number(window, "opacity", f64::NAN)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_number(window, "opacity", f64::NAN)]);
     assert_refused(&refusal, 0, Code::NotFinite);
 }
 
@@ -384,8 +388,8 @@ fn f14_nan_value_is_not_finite() {
 fn f15_new_with_a_live_id_is_duplicate_node() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![new_window(window.get())]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![new_window(window.get())]);
     assert_refused(&refusal, 0, Code::DuplicateNode);
 }
 
@@ -394,9 +398,9 @@ fn f16_more_than_4096_ops_is_too_large() {
     assert_eq!(MAX_OPS, 4096);
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let ops = (0..=MAX_OPS).map(|_| set_number(window, "opacity", 0.5)).collect();
-    let refusal = refused(&mut scene, Actor::Shell, ops);
+    let refusal = refused(&mut scene, Actor::Plugin, ops);
     assert_refused(&refusal, -1, Code::TooLarge);
 }
 
@@ -404,9 +408,9 @@ fn f16_more_than_4096_ops_is_too_large() {
 fn f16_exactly_4096_ops_are_accepted() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let ops = (0..MAX_OPS).map(|_| set_number(window, "opacity", 0.5)).collect();
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops)).expect("the limit is inclusive");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops)).expect("the limit is inclusive");
 }
 
 #[test]
@@ -415,10 +419,10 @@ fn f18_new_past_65536_nodes_is_too_many_nodes() {
     let root = id(ROOT);
     let mut raw = 1;
     while raw < MAX_NODES as u64 {
-        shell_node(&mut scene, raw, root);
+        plugin_node(&mut scene, raw, root);
         raw += 1;
     }
-    let refusal = refused(&mut scene, Actor::Shell, vec![new_window(raw)]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![new_window(raw)]);
     assert_refused(&refusal, 0, Code::TooManyNodes);
 }
 
@@ -431,7 +435,7 @@ fn f38_insert_past_depth_256_is_too_deep() {
         let node = id(raw);
         let mut spec = NodeSpec::new(rect(0, 0, 10, 10));
         spec.parent = Some(deepest);
-        match scene.insert_as(Actor::Shell, node, spec) {
+        match scene.insert_as(Actor::Plugin, node, spec) {
             Ok(()) => deepest = node,
             Err(SceneError::TooDeep) => break,
             Err(error) => panic!("unexpected error building the chain: {error}"),
@@ -440,7 +444,7 @@ fn f38_insert_past_depth_256_is_too_deep() {
     }
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![new_window(raw), insert(id(raw), deepest)],
     );
     assert_refused(&refusal, 1, Code::TooDeep);
@@ -451,8 +455,8 @@ fn f38_insert_past_depth_256_is_too_deep() {
 fn f26_wrong_value_kind_is_wrong_type() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_bool(window, "opacity", true)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_bool(window, "opacity", true)]);
     assert_refused(&refusal, 0, Code::WrongType);
 }
 
@@ -461,7 +465,7 @@ fn f27_unknown_class_is_unknown_class() {
     let mut scene = scene();
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![TreeOp::New {
             class: "Nope".into(),
             id: id(7),
@@ -474,8 +478,8 @@ fn f27_unknown_class_is_unknown_class() {
 fn f27_unknown_property_is_unknown_member() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_number(window, "nope", 1.0)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_number(window, "nope", 1.0)]);
     assert_refused(&refusal, 0, Code::UnknownMember);
 }
 
@@ -483,10 +487,10 @@ fn f27_unknown_property_is_unknown_member() {
 fn f27_unknown_method_is_unknown_member() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let refusal = refused(
         &mut scene,
-        Actor::Shell,
+        Actor::Plugin,
         vec![TreeOp::TreeCall {
             node: window,
             method: "explode".into(),
@@ -502,14 +506,14 @@ fn f27_unknown_method_is_unknown_member() {
 fn f31_seconds_on_a_non_animated_property_is_not_animated() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let op = TreeOp::Set {
         node: window,
         key: "width".into(),
         value: TreeValue::Double(300.0),
         timing: Some(Timing::new(0.5, LINEAR.to_vec())),
     };
-    let refusal = refused(&mut scene, Actor::Shell, vec![op]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![op]);
     assert_refused(&refusal, 0, Code::NotAnimated);
 }
 
@@ -517,7 +521,7 @@ fn f31_seconds_on_a_non_animated_property_is_not_animated() {
 fn f32_bad_samples_are_bad_curve() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     for samples in [
         Vec::new(),
         vec![0.0, 1.0, 0.5],
@@ -531,7 +535,7 @@ fn f32_bad_samples_are_bad_curve() {
             value: TreeValue::Double(1.0),
             timing: Some(Timing::new(0.5, samples.clone())),
         };
-        let refusal = refused(&mut scene, Actor::Shell, vec![op]);
+        let refusal = refused(&mut scene, Actor::Plugin, vec![op]);
         assert_eq!(refusal.code, Code::BadCurve, "samples {samples:?}");
     }
 }
@@ -540,7 +544,7 @@ fn f32_bad_samples_are_bad_curve() {
 fn f33_seconds_out_of_range_is_out_of_range() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     for seconds in [-1.0, 3600.5] {
         let op = TreeOp::Set {
             node: window,
@@ -548,7 +552,7 @@ fn f33_seconds_out_of_range_is_out_of_range() {
             value: TreeValue::Double(1.0),
             timing: Some(Timing::new(seconds, LINEAR.to_vec())),
         };
-        let refusal = refused(&mut scene, Actor::Shell, vec![op]);
+        let refusal = refused(&mut scene, Actor::Plugin, vec![op]);
         assert_eq!(refusal.code, Code::OutOfRange, "seconds {seconds}");
     }
 }
@@ -557,8 +561,8 @@ fn f33_seconds_out_of_range_is_out_of_range() {
 fn f41_set_on_a_read_only_property_is_read_only() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_uint(window, "id", 5)]);
+    let window = plugin_node(&mut scene, 1, root);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_uint(window, "id", 5)]);
     assert_refused(&refusal, 0, Code::ReadOnly);
 }
 
@@ -566,14 +570,14 @@ fn f41_set_on_a_read_only_property_is_read_only() {
 fn animated_set_is_validated_and_stored_in_applied() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let op = TreeOp::Set {
         node: window,
         key: "opacity".into(),
         value: TreeValue::Double(0.0),
         timing: Some(Timing::new(0.5, LINEAR.to_vec())),
     };
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(vec![op]))
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(vec![op]))
         .expect("a valid animated set applies");
     assert_eq!(applied.motion.len(), 1);
     let Motion::Play(animation) = &applied.motion[0] else {
@@ -592,7 +596,7 @@ fn animated_set_is_validated_and_stored_in_applied() {
 fn an_untimed_set_of_an_animated_key_settles_after_the_track_it_follows() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let timed = TreeOp::Set {
         node: window,
         key: "x".into(),
@@ -602,7 +606,7 @@ fn an_untimed_set_of_an_animated_key_settles_after_the_track_it_follows() {
     let applied = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![timed, set_number(window, "x", 10.0)]),
     )
     .expect("the batch applies");
@@ -625,7 +629,7 @@ fn an_untimed_set_of_an_animated_key_settles_after_the_track_it_follows() {
 fn a_set_of_a_key_that_is_not_animated_asks_nothing_of_the_compositor() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let op = TreeOp::Set {
         node: window,
         key: "visible".into(),
@@ -633,7 +637,7 @@ fn a_set_of_a_key_that_is_not_animated_asks_nothing_of_the_compositor() {
         timing: None,
     };
     let applied =
-        validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(vec![op])).expect("the set applies");
+        validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(vec![op])).expect("the set applies");
     assert!(applied.motion.is_empty(), "{:?}", applied.motion);
 }
 
@@ -641,14 +645,14 @@ fn a_set_of_a_key_that_is_not_animated_asks_nothing_of_the_compositor() {
 fn landing_a_timed_set_at_once_writes_its_target() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let op = TreeOp::Set {
         node: window,
         key: "opacity".into(),
         value: TreeValue::Double(0.25),
         timing: Some(Timing::new(2.0, LINEAR.to_vec())),
     };
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(vec![op]))
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(vec![op]))
         .expect("a valid animated set applies");
     let Motion::Play(animation) = &applied.motion[0] else {
         panic!("a timed set asks for a track");
@@ -664,11 +668,11 @@ fn landing_a_timed_set_at_once_writes_its_target() {
 fn call_is_validated_and_recorded_in_applied() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     let applied = validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![TreeOp::TreeCall {
             node: window,
             method: "focus".into(),
@@ -686,11 +690,11 @@ fn call_is_validated_and_recorded_in_applied() {
 fn set_width_and_height_apply_through_the_bounds_setter() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![
             set_number(window, "width", 300.0),
             set_number(window, "height", 200.0),
@@ -704,7 +708,7 @@ fn set_width_and_height_apply_through_the_bounds_setter() {
 fn f13_bounds_setter_refuses_beyond_2_pow_20() {
     let mut scene = scene();
     let root = id(ROOT);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     assert!(matches!(
         scene.set_bounds(window, rect(0, 0, 2_000_000, 10)),
         Err(SceneError::OutOfBounds { .. })
@@ -739,7 +743,7 @@ fn every_refusal_code_has_the_table_4_4_spelling() {
         (Code::StaleBase, "stale-base"),
         (Code::InvalidSerial, "invalid-serial"),
         (Code::NotPrivileged, "not-privileged"),
-        (Code::ShellAlreadyAttached, "shell-already-attached"),
+        (Code::PluginAlreadyAttached, "plugin-already-attached"),
         (Code::NotHolder, "not-holder"),
         (Code::BadPaint, "bad-paint"),
         (Code::BadValue, "bad-value"),
@@ -751,17 +755,17 @@ fn every_refusal_code_has_the_table_4_4_spelling() {
 }
 
 // ---------------------------------------------------------------------------
-// Node ids: the shell's range and the compositor's range never meet.
+// Node ids: the plugin's range and the compositor's range never meet.
 
 #[test]
-fn a_shell_new_at_the_compositor_base_is_refused_not_owner() {
+fn a_plugin_new_at_the_compositor_base_is_refused_not_owner() {
     let mut scene = scene();
-    let refusal = refused(&mut scene, Actor::Shell, vec![new_window(COMPOSITOR_ID_BASE)]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![new_window(COMPOSITOR_ID_BASE)]);
     assert_refused(&refusal, 0, Code::NotOwner);
 }
 
 #[test]
-fn shell_ids_below_the_base_coexist_with_every_compositor_window() {
+fn plugin_ids_below_the_base_coexist_with_every_compositor_window() {
     // The compositor's allocator is the only source of compositor ids, the root included.
     let mut allocator = NodeIdAllocator::new();
     let root = allocator.allocate().expect("the root id");
@@ -770,22 +774,22 @@ fn shell_ids_below_the_base_coexist_with_every_compositor_window() {
     scene.set_class(root, Some("Window".into())).unwrap();
     scene.set_root(Some(root)).unwrap();
 
-    let shell_count: u64 = 8;
-    let ops = (1..=shell_count)
+    let plugin_count: u64 = 8;
+    let ops = (1..=plugin_count)
         .map(new_window)
-        .chain((1..=shell_count).map(|raw| insert(id(raw), root)))
+        .chain((1..=plugin_count).map(|raw| insert(id(raw), root)))
         .collect();
-    validate_and_apply(&mut scene, &Table, Actor::Shell, TreeTransaction::new(ops))
-        .expect("the shell's transaction applies");
-    for _ in 0..shell_count {
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, TreeTransaction::new(ops))
+        .expect("the plugin's transaction applies");
+    for _ in 0..plugin_count {
         let node = allocator.allocate().expect("the compositor range is not exhausted");
         let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
         spec.parent = Some(root);
         scene
             .insert(node, spec)
-            .expect("a compositor window must not collide with a shell node");
+            .expect("a compositor window must not collide with a plugin node");
     }
-    assert_eq!(scene.node_ids().count(), 1 + 2 * shell_count as usize);
+    assert_eq!(scene.node_ids().count(), 1 + 2 * plugin_count as usize);
 }
 
 /// A compositor-owned seat under the root, the way the composer adds the main seat.
@@ -808,25 +812,25 @@ fn set_focus(node: NodeId, target: Option<NodeId>) -> TreeOp {
 }
 
 #[test]
-fn shell_seat_focus_accepts_a_window_and_null_and_refuses_the_rest() {
+fn plugin_seat_focus_accepts_a_window_and_null_and_refuses_the_rest() {
     let mut scene = scene();
     let root = id(ROOT);
     let seat = compositor_seat(&mut scene, 9);
-    let window = shell_node(&mut scene, 1, root);
+    let window = plugin_node(&mut scene, 1, root);
     scene.set_class(window, Some("window".into())).unwrap();
-    let other = shell_node(&mut scene, 2, root);
+    let other = plugin_node(&mut scene, 2, root);
     scene.set_class(other, Some("Other".into())).unwrap();
     scene.set_input(other, false).unwrap();
 
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_focus(seat, Some(other))]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_focus(seat, Some(other))]);
     assert_refused(&refusal, 0, Code::BadValue);
-    let refusal = refused(&mut scene, Actor::Shell, vec![set_focus(seat, Some(id(77)))]);
+    let refusal = refused(&mut scene, Actor::Plugin, vec![set_focus(seat, Some(id(77)))]);
     assert_refused(&refusal, 0, Code::BadValue);
 
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_focus(seat, Some(window))]),
     )
     .expect("a window node is accepted");
@@ -834,7 +838,7 @@ fn shell_seat_focus_accepts_a_window_and_null_and_refuses_the_rest() {
     validate_and_apply(
         &mut scene,
         &Table,
-        Actor::Shell,
+        Actor::Plugin,
         TreeTransaction::new(vec![set_focus(seat, None)]),
     )
     .expect("null clears focus");

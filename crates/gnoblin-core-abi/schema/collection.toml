@@ -2,10 +2,10 @@
 #
 # `client_collection` holds windows, `output_collection` outputs. The root of each is `gnoblin.clients` and `gnoblin.outputs`: made by the
 # library, in the order the compositor made the objects. `where` narrows one to a live selection that follows its members, and a
-# standalone `client_collection` (made with `create`) is a list a shell keeps by hand: `add`, `remove`, `clear` and `swap` change it.
+# standalone `client_collection` (made with `create`) is a list a plugin keeps by hand: `add`, `remove`, `clear` and `swap` change it.
 #
 # A listener hears what happens to a member as the member's own listeners do, and after them: the member's listeners first, then the
-# collections that hold it (the root, then its selections in the order they were made, then the lists a shell keeps). Every call a
+# collections that hold it (the root, then its selections in the order they were made, then the lists a plugin keeps). Every call a
 # listener makes comes from a later turn than the change that caused it, in this order. A listener that is added to `added` is told of
 # the members that are already there, from the next turn, as if each had just been added.
 namespace = "gnoblin.model"
@@ -471,7 +471,7 @@ since = "0.2.0"
 name = "client"
 type = "object:client"
 
-# The window completed its initial setup: told for a window that was there at the start of the shell, and for each one that
+# The window completed its initial setup: told for a window that was there at the start of the plugin, and for each one that
 # arrives.
 [[object.method]]
 name = "on_ready"
@@ -483,7 +483,7 @@ name = "client"
 type = "object:client"
 
 # Observes the events of an output: add it to one output, or to `gnoblin.outputs` for all of them. A listener of the collection
-# hears `connected` for an output that is plugged in while the shell runs, not for the ones there when it started. Each method is
+# hears `connected` for an output that is plugged in while the plugin runs, not for the ones there when it started. Each method is
 # optional.
 [[object]]
 name = "output_listener"
@@ -505,7 +505,7 @@ type = "object:output"
 name = "error"
 type = "string"
 
-# The output appeared: it was plugged in while the shell ran, or made by the compositor.
+# The output appeared: it was plugged in while the plugin ran, or made by the compositor.
 [[object.method]]
 name = "on_connected"
 since = "0.2.0"
@@ -767,7 +767,7 @@ since = "0.2.0"
 name = "client"
 type = "object:client"
 
-# The window completed its initial setup: told for a window that was there at the start of the shell, and for each one that
+# The window completed its initial setup: told for a window that was there at the start of the plugin, and for each one that
 # arrives.
 [[object.method]]
 name = "on_ready"
@@ -854,7 +854,7 @@ type = "object:output"
 name = "error"
 type = "string"
 
-# The output appeared: it was plugged in while the shell ran, or made by the compositor.
+# The output appeared: it was plugged in while the plugin ran, or made by the compositor.
 [[object.method]]
 name = "on_connected"
 since = "0.2.0"
@@ -965,7 +965,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Whether a shell may change the membership with `add`, `remove`, `clear` and `swap`. The roots and the selections made by `where`
+# Whether a plugin may change the membership with `add`, `remove`, `clear` and `swap`. The roots and the selections made by `where`
 # are not.
 [[object.property]]
 name = "mutable"
@@ -1102,7 +1102,7 @@ since = "0.2.0"
 name = "listener"
 type = "object:client_collection_listener"
 
-# Adds a member to a collection a shell keeps by hand. Refused on a root and on a selection.
+# Adds a member to a collection a plugin keeps by hand. Refused on a root and on a selection.
 [[object.method]]
 name = "add"
 since = "0.2.0"
@@ -1363,7 +1363,7 @@ since = "0.2.0"
 name = "client"
 type = "object:client"
 
-# The window completed its initial setup: told for a window that was there at the start of the shell, and for each one that
+# The window completed its initial setup: told for a window that was there at the start of the plugin, and for each one that
 # arrives.
 [[object.signal]]
 name = "ready"
@@ -1402,7 +1402,7 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# Whether a shell may change the membership with `add`, `remove`, `clear` and `swap`. The roots and the selections made by `where`
+# Whether a plugin may change the membership with `add`, `remove`, `clear` and `swap`. The roots and the selections made by `where`
 # are not.
 [[object.property]]
 name = "mutable"
@@ -1571,7 +1571,7 @@ type = "object:output"
 name = "error"
 type = "string"
 
-# The output appeared: it was plugged in while the shell ran, or made by the compositor.
+# The output appeared: it was plugged in while the plugin ran, or made by the compositor.
 [[object.signal]]
 name = "connected"
 since = "0.2.0"

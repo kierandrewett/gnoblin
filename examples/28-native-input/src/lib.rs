@@ -1,11 +1,11 @@
 //! Example 28: the input matcher of `libgnoblin-core`.
 //!
-//! A shell binds a trigger on the seat's input context. The library claims the chord on the seat, shares one claim between the bindings of
-//! one trigger, and runs the right binding when the chord is pressed. This shell binds:
+//! A plugin binds a trigger on the seat's input context. The library claims the chord on the seat, shares one claim between the bindings of
+//! one trigger, and runs the right binding when the chord is pressed. This plugin binds:
 //!
 //! - `Super+a` twice: a binding of priority 5 that declines the press (it answers `false`), and a binding of priority 0 that handles it,
 //!   so a press runs the first and then the second;
-//! - `Super+b`: a binding that says which generation of the shell handles it, so a reload that hands the chord to the next generation is
+//! - `Super+b`: a binding that says which generation of the plugin handles it, so a reload that hands the chord to the next generation is
 //!   seen: the compositor never holds the chord for nobody and never for both.
 //!
 //! Every line it logs starts with `input:`. Build it with `cargo build -p gnoblin-example-native-input` and run it with
@@ -13,7 +13,7 @@
 
 use gnoblin::{BindingOptions, Gnoblin};
 
-/// Which generation of the shell this is. A reload test builds the example again with another number.
+/// Which generation of the plugin this is. A reload test builds the example again with another number.
 const GENERATION: u32 = 1;
 
 #[gnoblin::main]
@@ -48,7 +48,7 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         }),
     )?;
 
-    // The chord the next generation of the shell is handed.
+    // The chord the next generation of the plugin is handed.
     context.bind_with(
         "Super+b",
         Some(|g: &Gnoblin, _| {

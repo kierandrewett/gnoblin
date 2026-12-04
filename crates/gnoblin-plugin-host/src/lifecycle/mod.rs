@@ -1,7 +1,8 @@
-//! One owner for a generation's lifetime on the core side: start, stage, commit, abandon and stop, in one order.
+//! One owner for a plugin's chain of generations on the core side: start, stage, commit, abandon and stop, in one order.
 //!
-//! [`Lifecycle`] holds the generation that serves and the ones that retired, and is the only code that moves a generation of a
-//! shell from one phase to the next. Its participants hear each phase through the host's
+//! [`Lifecycle`] holds the generation of one plugin that serves and the ones that retired, and is the only code that moves a
+//! generation of that plugin from one phase to the next. A host keeps one lifecycle per plugin; they share the loader and the
+//! generation host, and nothing one of them does touches another plugin's generations. Its participants hear each phase through the host's
 //! [`LifecycleObserver`](crate::generation::LifecycleObserver) (the core's session, its object library, the callback budget)
 //! and through the module's entry (`init`, `shutdown`).
 //!
@@ -12,7 +13,7 @@
 //!
 //! **Commit.** The order lives in [`Lifecycle::commit`] and nowhere else:
 //!
-//! 1. `vet(new)`: the host may refuse a generation whose `init` held the shell thread past the init budget. A refusal abandons
+//! 1. `vet(new)`: the host may refuse a generation whose `init` held the host thread past the init budget. A refusal abandons
 //!    `new`; the old generation is untouched. This is the last refusal: past it is the **point of no return**.
 //! 2. The old generation ends: observers hear `ending(old, Some(new))`, its shutdown hooks run, then its entry's `shutdown`.
 //! 3. The new generation takes over (`activated`): the old claims are released and the new ones sent behind them in one
@@ -27,7 +28,7 @@
 
 use std::path::Path;
 
-use crate::generation::{GenerationId, GenerationState};
+use crate::generation::{GenerationId, GenerationState, PluginRef};
 use crate::log;
 use crate::native::{Copying, LoadError, NativeLoader, NativeModule};
 use crate::reload::{ReloadError, ReloadFailure, Reloaded};
@@ -73,28 +74,35 @@ impl<E: 'static> Drop for Staged<E> {
     }
 }
 
-/// The generations of one shell on its shell thread: the one that serves, and the ones that retired.
+/// The generations of one plugin on its host thread: the one that serves, and the ones that retired.
 ///
-/// Not `Send`: it lives on the thread that loaded the shell, which is the shell thread, and every method runs there.
+/// Not `Send`: it lives on the thread that loaded the plugin, which is the host thread, and every method runs there.
 pub struct Lifecycle<E: 'static> {
     loader: &'static NativeLoader<E>,
+    plugin: PluginRef,
     current: Option<NativeModule<E>>,
     /// The generations that retired, oldest first. Their libraries are mapped for good, so keeping the handles costs nothing,
-    /// and a test or `gnoblinctl shell status` can read each one's last counters.
+    /// and a test or `gnoblinctl plugin list` can read each one's last counters.
     retired: Vec<NativeModule<E>>,
     /// Reloads that committed: the next staged generation's `reload_count` is this plus one.
     committed: u32,
 }
 
 impl<E: 'static> Lifecycle<E> {
-    /// A lifecycle whose generations `loader` loads. Nothing serves until [`start`](Self::start).
-    pub fn new(loader: &'static NativeLoader<E>) -> Self {
+    /// A lifecycle of `plugin`, whose generations `loader` loads. Nothing serves until [`start`](Self::start).
+    pub fn new(loader: &'static NativeLoader<E>, plugin: PluginRef) -> Self {
         Self {
             loader,
+            plugin,
             current: None,
             retired: Vec::new(),
             committed: 0,
         }
+    }
+
+    /// The plugin whose generations these are.
+    pub fn plugin(&self) -> &PluginRef {
+        &self.plugin
     }
 
     /// The loader the generations come from.
@@ -102,7 +110,7 @@ impl<E: 'static> Lifecycle<E> {
         self.loader
     }
 
-    /// The generation that serves, if the shell has started and not stopped.
+    /// The generation that serves, if the plugin has started and not stopped.
     pub fn current(&self) -> Option<&NativeModule<E>> {
         self.current.as_ref()
     }
@@ -112,9 +120,9 @@ impl<E: 'static> Lifecycle<E> {
         &self.retired
     }
 
-    /// Loads the shell for the first time: stage, `init` (a native `init` timed as every native `init` is), and the takeover
+    /// Loads the plugin for the first time: stage, `init` (a native `init` timed as every native `init` is), and the takeover
     /// of steps 2 and 4. The first generation has no predecessor to keep serving, so it is not vetted: an `init` past the
-    /// budget only counts a strike. A shell that serves already stays as it is.
+    /// budget only counts a strike. A plugin that serves already stays as it is.
     ///
     /// # Errors
     ///
@@ -123,9 +131,16 @@ impl<E: 'static> Lifecycle<E> {
         if let Some(current) = &self.current {
             return Ok(current.generation());
         }
-        let module = self.loader.load(path, Copying::Unique, 0).inspect_err(|error| {
-            log::error!("{}: the shell did not start: {error}", path.display());
-        })?;
+        let module = self
+            .loader
+            .load(&self.plugin, path, Copying::Unique, 0)
+            .inspect_err(|error| {
+                log::error!(
+                    "{}: the plugin {} did not start: {error}",
+                    path.display(),
+                    self.plugin.name
+                );
+            })?;
         if let Err(message) = module.activate() {
             module.abandon();
             let error = LoadError::Init {
@@ -133,14 +148,19 @@ impl<E: 'static> Lifecycle<E> {
                 code: gnoblin_core_abi::E_ERR,
                 message: format!("the staged generation could not take over: {message}"),
             };
-            log::error!("{}: the shell did not start: {error}", path.display());
+            log::error!(
+                "{}: the plugin {} did not start: {error}",
+                path.display(),
+                self.plugin.name
+            );
             return Err(error);
         }
         let generation = module.generation();
         log::info!(
             generation = generation,
-            "{}: generation {generation} ({}) is running",
+            "{}: generation {generation} of the plugin {} ({}) is running",
             path.display(),
+            self.plugin.name,
             module.label()
         );
         self.current = Some(module);
@@ -154,7 +174,9 @@ impl<E: 'static> Lifecycle<E> {
     ///
     /// [`LoadError`]: nothing is left behind, and the generation that serves is untouched.
     pub fn stage(&mut self, path: &Path) -> Result<Staged<E>, LoadError> {
-        let module = self.loader.load(path, Copying::Unique, self.committed + 1)?;
+        let module = self
+            .loader
+            .load(&self.plugin, path, Copying::Unique, self.committed + 1)?;
         Ok(Staged { module: Some(module) })
     }
 
@@ -171,7 +193,7 @@ impl<E: 'static> Lifecycle<E> {
             let state = new.state();
             return Err(self.refuse(new, |id| format!("generation {id} is {state:?}, not staged")));
         }
-        // 1. A generation whose `init` misbehaved (it held the shell thread past its budget) does not replace the last good one.
+        // 1. A generation whose `init` misbehaved (it held the host thread past its budget) does not replace the last good one.
         // Past this check is the point of no return.
         if running.is_some()
             && let Err(reason) = self.loader.host().vet(new.generation())
@@ -226,7 +248,7 @@ impl<E: 'static> Lifecycle<E> {
         staged.into_module().abandon()
     }
 
-    /// Ends the shell: observers hear `ending(id, None)`, the serving generation's shutdown hooks and `shutdown` run, and it
+    /// Ends the plugin: observers hear `ending(id, None)`, the serving generation's shutdown hooks and `shutdown` run, and it
     /// retires. Returns how many registrations it had.
     pub fn stop(&mut self) -> usize {
         self.current.take().map_or(0, |module| {

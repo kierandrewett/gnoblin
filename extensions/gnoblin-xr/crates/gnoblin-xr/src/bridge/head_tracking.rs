@@ -485,7 +485,7 @@ fn the_camera_destroyed_while_views_are_head_locked_stops_the_writes_and_the_fra
 }
 
 #[test]
-fn a_camera_the_shell_makes_again_is_followed_from_the_first_pass() {
+fn a_camera_the_plugin_makes_again_is_followed_from_the_first_pass() {
     let created = |node: u64, class: &str| change::Properties {
         kind: "created".into(),
         node,

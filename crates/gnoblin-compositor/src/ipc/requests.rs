@@ -16,13 +16,13 @@
 //!
 //! The slot decides, and the registry's three providers are three answers:
 //!
-//! - `shell` — the connection that claimed the slot. A shell draws its own prompt.
+//! - `plugin` — the connection that claimed the slot. A plugin draws its own prompt.
 //! - `services` — the connection that offered the request, because the services role is
 //!   the slot's default provider: it owns the prompt and answers with its own means. The
 //!   exception is `secret.derive`: its offers go to the connection that claimed the slot,
 //!   and are refused while none does, so the relay that asked is never the one that answers.
 //!   For `auth.polkit` that means a refusal, which is the plan's fail-closed answer for
-//!   a session with no shell to draw one.
+//!   a session with no plugin to draw one.
 //! - `none` — nobody, and the offer is refused with `no-provider` naming the slot. This
 //!   is the difference the plan draws between a prompt that cannot be drawn and a
 //!   prompt that hangs until its deadline. The one exception is `prompt.secret`: the
@@ -85,7 +85,7 @@ fn builtin_owner() -> OwnerId {
 }
 
 /// How long an observer has to refuse a request the built-in dialog is about to draw, in milliseconds. The
-/// compositor owns the request and its deadline; a shell that does not answer inside this window is skipped.
+/// compositor owns the request and its deadline; a plugin that does not answer inside this window is skipped.
 pub(crate) const OBSERVE_MS: u64 = 250;
 
 /// The answer an observer gives to refuse a request by policy. Anything else, and silence, is no objection.
@@ -114,7 +114,7 @@ fn observed_subject(offer: &Offer) -> Vec<u8> {
     }
 }
 
-/// Whether the compositor's own dialog serves the slot's requests when no shell does: the passphrase prompt when
+/// Whether the compositor's own dialog serves the slot's requests when no plugin does: the passphrase prompt when
 /// nobody claimed it, and polkit authentication always, because the compositor and not a script verifies the
 /// password.
 fn builtin_slot(slot: CapabilitySlot) -> bool {
@@ -184,7 +184,7 @@ struct Offer {
     /// `offered_by` as an answer frame: the relay asked a question of the compositor, not of the
     /// provider.
     portal: bool,
-    /// Whether the compositor's own dialog serves the request: no shell claimed `prompt.secret`, or the
+    /// Whether the compositor's own dialog serves the request: no plugin claimed `prompt.secret`, or the
     /// claimant went away. The request is then held by [`builtin_client`], and the broker still owns
     /// its identity and its deadline.
     builtin: bool,
@@ -234,7 +234,7 @@ pub(crate) struct Requests {
     broker: RequestBroker,
     offers: BTreeMap<RequestId, Offer>,
     slots: Slots,
-    /// The connection that claimed a slot as a shell, which is where its offers go.
+    /// The connection that claimed a slot as a plugin, which is where its offers go.
     claims: BTreeMap<CapabilitySlot, ClientId>,
     published: Fields,
     configuration: Configuration,
@@ -285,7 +285,7 @@ impl Requests {
         })?;
         // The compositor's own dialog serves `auth.polkit`, always, and a `prompt.secret` nobody draws, so the
         // keyring can always be unlocked and a script is never the one that decides a password. Every other slot
-        // with no provider still fails at once. When a shell observes the built-in dialogs it is shown the request
+        // with no provider still fails at once. When a plugin observes the built-in dialogs it is shown the request
         // first, for a short window, before the dialog opens.
         let (provider, builtin, observer) = if slot == CapabilitySlot::AuthPolkit {
             // Only the services role, which claimed the slot, hears polkitd and so offers its requests: any other
@@ -331,7 +331,7 @@ impl Requests {
         Ok((request, self.drain()))
     }
 
-    /// Offer a `portal.ui` request to the shell that claimed the slot, on behalf of the relay
+    /// Offer a `portal.ui` request to the plugin that claimed the slot, on behalf of the relay
     /// connection that asked the compositor for it.
     ///
     /// The offer is the compositor's own, so the answer never travels to `requested_by` as an
@@ -350,7 +350,7 @@ impl Requests {
         self.insert_portal_offer(offer, deadline)
     }
 
-    /// Show a `portal.ui` request to the shell that observes the built-in dialogs, which the compositor draws itself.
+    /// Show a `portal.ui` request to the plugin that observes the built-in dialogs, which the compositor draws itself.
     /// The observer sees it for no longer than `deadline` and can only refuse it: see [`Requests::offer_portal`] for
     /// how the outcome reaches the portal service, which treats an observer's answer by its own rules.
     pub(crate) fn offer_observed_portal(
@@ -373,17 +373,17 @@ impl Requests {
         (request, self.drain())
     }
 
-    /// The connection that claimed `portal.ui`, when a shell holds it.
+    /// The connection that claimed `portal.ui`, when a plugin holds it.
     pub(crate) fn portal_ui_claimant(&self) -> Option<ClientId> {
-        if self.slots.provider(CapabilitySlot::PortalUi) != Provider::Shell {
+        if self.slots.provider(CapabilitySlot::PortalUi) != Provider::Plugin {
             return None;
         }
         self.claims.get(&CapabilitySlot::PortalUi).copied()
     }
 
-    /// The connection that claimed `dialogs.observe`, when a shell holds it.
+    /// The connection that claimed `dialogs.observe`, when a plugin holds it.
     pub(crate) fn dialogs_observer(&self) -> Option<ClientId> {
-        if self.slots.provider(CapabilitySlot::DialogsObserve) != Provider::Shell {
+        if self.slots.provider(CapabilitySlot::DialogsObserve) != Provider::Plugin {
             return None;
         }
         self.claims.get(&CapabilitySlot::DialogsObserve).copied()
@@ -413,7 +413,7 @@ impl Requests {
                 })
             }
             Provider::Services => Ok(offered_by),
-            Provider::Shell => self.claims.get(&slot).copied().ok_or_else(|| RequestRefusal {
+            Provider::Plugin => self.claims.get(&slot).copied().ok_or_else(|| RequestRefusal {
                 code: wire::code::NO_PROVIDER,
                 message: format!("the `{slot}` slot is claimed by a connection that is gone"),
             }),
@@ -424,7 +424,7 @@ impl Requests {
         }
     }
 
-    /// Where a request the built-in dialog serves goes first: the shell that observes the dialogs, when there is one
+    /// Where a request the built-in dialog serves goes first: the plugin that observes the dialogs, when there is one
     /// and it is not the connection that asked, else the dialog itself. Returns the provider, whether the dialog
     /// holds the request, and whether the provider only observes it.
     fn builtin_route(&self, offered_by: ClientId) -> (ClientId, bool, bool) {
@@ -437,7 +437,7 @@ impl Requests {
     /// Claim a slot, so offers for it come to this connection.
     ///
     /// `secret.derive` is internal: only the session owner's connection, providing it, may
-    /// claim it. A shell's claim is refused, so no shell can answer the consent that releases app secrets.
+    /// claim it. A plugin's claim is refused, so no plugin can answer the consent that releases app secrets.
     pub(crate) fn claim_slot(
         &mut self,
         owner: ClientId,
@@ -451,30 +451,30 @@ impl Requests {
                 message: "`secret.derive` is internal: only the session owner's connection may claim it".to_owned(),
             });
         }
-        // `portal.ui` is a shell's to claim: the services role has no UI to draw, and the built-in
+        // `portal.ui` is a plugin's to claim: the services role has no UI to draw, and the built-in
         // dialog is the default, not a claimant.
-        if slot == CapabilitySlot::PortalUi && provider != Provider::Shell {
+        if slot == CapabilitySlot::PortalUi && provider != Provider::Plugin {
             return Err(RequestRefusal {
                 code: wire::code::DENIED,
-                message: "`portal.ui` is claimed by a shell, which draws the dialog itself".to_owned(),
+                message: "`portal.ui` is claimed by a plugin, which draws the dialog itself".to_owned(),
             });
         }
-        // `auth.polkit` is not a shell's to claim at all: the compositor draws the dialog and runs polkit's helper
-        // itself, so no script is in the path that decides whether a password was right. A shell watches it, and may
+        // `auth.polkit` is not a plugin's to claim at all: the compositor draws the dialog and runs polkit's helper
+        // itself, so no script is in the path that decides whether a password was right. A plugin watches it, and may
         // refuse it, through `dialogs.observe`.
         if slot == CapabilitySlot::AuthPolkit && provider != Provider::Services {
             return Err(RequestRefusal {
                 code: wire::code::DENIED,
-                message: "`auth.polkit` is served by the compositor's own dialog; a shell observes it with \
+                message: "`auth.polkit` is served by the compositor's own dialog; a plugin observes it with \
                           `dialogs.observe`"
                     .to_owned(),
             });
         }
-        // `dialogs.observe` is a shell's to claim, like `portal.ui`: the services role has no dialogs to look at.
-        if slot == CapabilitySlot::DialogsObserve && provider != Provider::Shell {
+        // `dialogs.observe` is a plugin's to claim, like `portal.ui`: the services role has no dialogs to look at.
+        if slot == CapabilitySlot::DialogsObserve && provider != Provider::Plugin {
             return Err(RequestRefusal {
                 code: wire::code::DENIED,
-                message: "`dialogs.observe` is claimed by a shell, which watches the built-in dialogs".to_owned(),
+                message: "`dialogs.observe` is claimed by a plugin, which watches the built-in dialogs".to_owned(),
             });
         }
         // A claim names who draws or answers. Claiming `none` would clear another holder's claim
@@ -491,7 +491,7 @@ impl Requests {
                 code: wire::code::DENIED,
                 message: error.to_string(),
             })?;
-        // Both providers that answer on a connection are recorded: the shell slot and the
+        // Both providers that answer on a connection are recorded: the plugin slot and the
         // secret slot each route to the connection that claimed them.
         self.claims.insert(slot, owner);
         Ok(Vec::new())
@@ -602,7 +602,7 @@ impl Requests {
         if self.observed_prompt(request) {
             return self.observer_verdict(owner, request, false);
         }
-        // A decline is the claimant's answer, and it stays one even for `prompt.secret`: the stock shell's
+        // A decline is the claimant's answer, and it stays one even for `prompt.secret`: the stock plugin's
         // Escape is a plain decline, so reading it as "cannot draw this" would open a second dialog over a
         // prompt the user just dismissed. Only a claimant that is gone hands the request over.
         self.broker
@@ -756,7 +756,7 @@ impl Requests {
             .collect();
         // A slot a departed connection held falls back to its default provider, so the next
         // offer for it reaches the services role instead of nowhere. The model owns who holds
-        // what, services claims included, so the release follows it rather than the shell map.
+        // what, services claims included, so the release follows it rather than the plugin map.
         let held: Vec<CapabilitySlot> = self.slots.held_by(OwnerId::new(client.get())).collect();
         for slot in held {
             let _ = self.slots.release(slot, OwnerId::new(client.get()));
@@ -993,15 +993,15 @@ mod tests {
     use super::*;
 
     const SERVICES: ClientId = ClientId::new(2);
-    const SHELL: ClientId = ClientId::new(3);
+    const PLUGIN: ClientId = ClientId::new(3);
     const HOST: ClientId = ClientId::new(4);
 
     #[test]
-    fn a_shell_cannot_claim_the_internal_secret_derive_slot() {
+    fn a_plugin_cannot_claim_the_internal_secret_derive_slot() {
         let mut requests = Requests::new();
         let refusal = requests
-            .claim_slot(SHELL, CapabilitySlot::SecretDerive, Provider::Shell, false)
-            .expect_err("a shell claim is refused");
+            .claim_slot(PLUGIN, CapabilitySlot::SecretDerive, Provider::Plugin, false)
+            .expect_err("a plugin claim is refused");
         assert_eq!(refusal.code, wire::code::DENIED);
         assert!(
             refusal.message.contains("only the session owner's connection"),
@@ -1020,9 +1020,9 @@ mod tests {
         );
         assert!(
             requests
-                .claim_slot(SERVICES, CapabilitySlot::SecretDerive, Provider::Shell, true)
+                .claim_slot(SERVICES, CapabilitySlot::SecretDerive, Provider::Plugin, true)
                 .is_err(),
-            "the services role cannot hand the internal slot to a shell"
+            "the services role cannot hand the internal slot to a plugin"
         );
     }
 
@@ -1065,11 +1065,11 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_cannot_claim_auth_polkit_so_no_script_answers_a_password() {
+    fn a_plugin_cannot_claim_auth_polkit_so_no_script_answers_a_password() {
         let mut requests = Requests::new();
         let refusal = requests
-            .claim_slot(SHELL, CapabilitySlot::AuthPolkit, Provider::Shell, true)
-            .expect_err("a shell claim is refused");
+            .claim_slot(PLUGIN, CapabilitySlot::AuthPolkit, Provider::Plugin, true)
+            .expect_err("a plugin claim is refused");
         assert_eq!(refusal.code, wire::code::DENIED);
         assert!(refusal.message.contains("dialogs.observe"), "{}", refusal.message);
         assert!(
@@ -1083,7 +1083,7 @@ mod tests {
     #[test]
     fn only_the_services_claimant_offers_an_authentication() {
         let mut requests = with_polkit_agent();
-        for stranger in [SHELL, HOST] {
+        for stranger in [PLUGIN, HOST] {
             let refusal = offer_auth(&mut requests, stranger).expect_err("a stranger's offer is refused");
             assert_eq!(refusal.code, wire::code::DENIED);
         }
@@ -1122,8 +1122,8 @@ mod tests {
     fn only_the_built_in_dialog_ends_an_authentication_as_authenticated() {
         let mut requests = with_polkit_agent();
         let (request, _) = offer_auth(&mut requests, SERVICES).expect("the dialog takes it");
-        // Neither the host that offered it, nor a shell, nor anybody else can claim or answer it.
-        for connection in [SERVICES, SHELL, HOST] {
+        // Neither the host that offered it, nor a plugin, nor anybody else can claim or answer it.
+        for connection in [SERVICES, PLUGIN, HOST] {
             assert!(requests.claim_request(connection, request).is_err());
             assert!(
                 requests
@@ -1158,7 +1158,7 @@ mod tests {
             "the dialog and its helper stop"
         );
         assert!(
-            requests.decline(SHELL, request, None).is_err(),
+            requests.decline(PLUGIN, request, None).is_err(),
             "a stranger cannot withdraw it"
         );
     }
@@ -1179,14 +1179,14 @@ mod tests {
             .claim_slot(SERVICES, CapabilitySlot::AuthPolkit, Provider::Services, true)
             .expect("the services role claims auth.polkit");
         let (request, deliveries) = offer_auth(&mut requests, SERVICES).expect("the observer is offered it");
-        assert!(carries(&deliveries, SHELL, b"dialogs.observe"));
-        assert!(carries(&deliveries, SHELL, b"auth"), "the observer is told its kind");
+        assert!(carries(&deliveries, PLUGIN, b"dialogs.observe"));
+        assert!(carries(&deliveries, PLUGIN, b"auth"), "the observer is told its kind");
         assert!(
-            carries(&deliveries, SHELL, b"org.freedesktop.policykit.exec"),
+            carries(&deliveries, PLUGIN, b"org.freedesktop.policykit.exec"),
             "and the action"
         );
         assert!(
-            !carries(&deliveries, SHELL, b"7-secret-cookie"),
+            !carries(&deliveries, PLUGIN, b"7-secret-cookie"),
             "the cookie never reaches a script"
         );
         assert!(
@@ -1194,9 +1194,9 @@ mod tests {
             "the dialog waits for the observer"
         );
 
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         let refused = requests
-            .answer(SHELL, request, b"deny".to_vec())
+            .answer(PLUGIN, request, b"deny".to_vec())
             .expect("the observer's verdict is taken");
         assert!(
             refused.iter().any(|delivery| delivery.client == SERVICES),
@@ -1215,10 +1215,10 @@ mod tests {
             .claim_slot(SERVICES, CapabilitySlot::AuthPolkit, Provider::Services, true)
             .expect("the services role claims auth.polkit");
         let (request, _) = offer_auth(&mut requests, SERVICES).expect("the observer is offered it");
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         // The word an identity answer would use is a verdict like any other, and not `deny`: no objection.
         let deliveries = requests
-            .answer(SHELL, request, b"unix-user:root".to_vec())
+            .answer(PLUGIN, request, b"unix-user:root".to_vec())
             .expect("the verdict is read, and is not `deny`");
         assert!(
             !carries(&deliveries, SERVICES, b"unix-user:root"),
@@ -1226,20 +1226,20 @@ mod tests {
         );
         // The dialog takes the request, and the observer's later answer finds it held by someone else.
         assert_eq!(requests.take_secret_opened(), vec![request]);
-        assert!(requests.answer(SHELL, request, b"unix-user:root".to_vec()).is_err());
+        assert!(requests.answer(PLUGIN, request, b"unix-user:root".to_vec()).is_err());
     }
 
     #[test]
-    fn a_host_offer_to_a_shell_claimed_slot_goes_to_the_shell() {
+    fn a_host_offer_to_a_plugin_claimed_slot_goes_to_the_plugin() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PromptSecret, Provider::Shell, false)
-            .expect("a shell claims the prompt slot");
+            .claim_slot(PLUGIN, CapabilitySlot::PromptSecret, Provider::Plugin, false)
+            .expect("a plugin claims the prompt slot");
         let (request, _) = requests
             .offer(HOST, "prompt.secret", "Unlock", "Passphrase", b"", Tick::new(1_000))
-            .expect("the shell provides the prompt slot");
+            .expect("the plugin provides the prompt slot");
         let offer = requests.offers.get(&request).expect("the offer is recorded");
-        assert_eq!(offer.provider, SHELL);
+        assert_eq!(offer.provider, PLUGIN);
         assert_eq!(offer.offered_by, HOST);
     }
 
@@ -1388,22 +1388,22 @@ mod tests {
 
     const OTHER: ClientId = ClientId::new(5);
 
-    /// A shell claims the prompt slot and a host offers a request to it, so the provider and
+    /// A plugin claims the prompt slot and a host offers a request to it, so the provider and
     /// the offering host are two different connections.
-    fn shell_provided_request(requests: &mut Requests) -> RequestId {
+    fn plugin_provided_request(requests: &mut Requests) -> RequestId {
         requests
-            .claim_slot(SHELL, CapabilitySlot::PromptSecret, Provider::Shell, false)
-            .expect("a shell claims the prompt slot");
+            .claim_slot(PLUGIN, CapabilitySlot::PromptSecret, Provider::Plugin, false)
+            .expect("a plugin claims the prompt slot");
         let (request, _) = requests
             .offer(HOST, "prompt.secret", "Unlock", "Passphrase", b"", Tick::new(1_000))
-            .expect("the shell provides the prompt slot");
+            .expect("the plugin provides the prompt slot");
         request
     }
 
     #[test]
     fn a_connection_that_was_not_offered_a_request_cannot_claim_or_answer_it() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         let refusal = requests
             .claim_request(OTHER, request)
             .expect_err("a connection that was not offered the request cannot claim it");
@@ -1420,7 +1420,7 @@ mod tests {
             "a refused claim leaves the request offered to its provider"
         );
         requests
-            .claim_request(SHELL, request)
+            .claim_request(PLUGIN, request)
             .expect("the provider claims the request");
         let refusal = requests
             .answer(OTHER, request, b"hunter2".to_vec())
@@ -1438,9 +1438,9 @@ mod tests {
     #[test]
     fn an_answer_from_a_connection_that_does_not_hold_it_is_refused() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         requests
-            .claim_request(SHELL, request)
+            .claim_request(PLUGIN, request)
             .expect("the provider claims the request");
         let refusal = requests
             .answer(HOST, request, b"hunter2".to_vec())
@@ -1524,7 +1524,7 @@ mod tests {
         let mut requests = Requests::new();
         let request = builtin_request(&mut requests);
         // The host is the services role, and a prompt it asked about must not be one it can answer itself.
-        for connection in [HOST, SHELL, SERVICES] {
+        for connection in [HOST, PLUGIN, SERVICES] {
             assert!(requests.claim_request(connection, request).is_err());
             assert!(requests.answer(connection, request, b"mine".to_vec()).is_err());
             assert!(requests.decline(connection, request, None).is_err());
@@ -1556,16 +1556,16 @@ mod tests {
     #[test]
     fn a_claimant_that_leaves_before_answering_hands_the_prompt_to_the_built_in_dialog() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         requests
-            .claim_request(SHELL, request)
+            .claim_request(PLUGIN, request)
             .expect("the provider claims the request");
         assert!(
             requests.take_secret_opened().is_empty(),
             "a claimant holds it, not the dialog"
         );
 
-        let deliveries = requests.departed(SHELL);
+        let deliveries = requests.departed(PLUGIN);
         assert!(
             deliveries.iter().all(|delivery| delivery.client != HOST),
             "the host is not told the request ended: it is still being asked"
@@ -1586,7 +1586,7 @@ mod tests {
         let deliveries = requests.answer_builtin(request, b"hunter2".to_vec());
         assert!(carries(&deliveries, HOST, b"hunter2"));
         assert!(
-            requests.answer(SHELL, request, b"late".to_vec()).is_err(),
+            requests.answer(PLUGIN, request, b"late".to_vec()).is_err(),
             "a claimant that is gone cannot answer it"
         );
     }
@@ -1594,8 +1594,8 @@ mod tests {
     #[test]
     fn a_claimant_that_leaves_before_claiming_hands_the_prompt_over_too() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
-        let deliveries = requests.departed(SHELL);
+        let request = plugin_provided_request(&mut requests);
+        let deliveries = requests.departed(PLUGIN);
         assert!(deliveries.iter().all(|delivery| delivery.client != HOST));
         assert_eq!(requests.take_secret_opened(), vec![request]);
     }
@@ -1603,16 +1603,16 @@ mod tests {
     #[test]
     fn a_claimant_that_answers_first_wins() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         requests
-            .claim_request(SHELL, request)
+            .claim_request(PLUGIN, request)
             .expect("the provider claims the request");
         let deliveries = requests
-            .answer(SHELL, request, b"from the shell".to_vec())
+            .answer(PLUGIN, request, b"from the plugin".to_vec())
             .expect("the provider answers");
-        assert!(carries(&deliveries, HOST, b"from the shell"));
+        assert!(carries(&deliveries, HOST, b"from the plugin"));
         // Its departure after the fact finds nothing to hand over, and the dialog never opens.
-        let _ = requests.departed(SHELL);
+        let _ = requests.departed(PLUGIN);
         assert!(requests.take_secret_opened().is_empty());
         assert!(
             requests.answer_builtin(request, b"too late".to_vec()).is_empty(),
@@ -1624,11 +1624,13 @@ mod tests {
     fn a_claimants_decline_is_its_answer_and_ends_the_request() {
         for reason in [None, Some(DeclineReason::Denied)] {
             let mut requests = Requests::new();
-            let request = shell_provided_request(&mut requests);
+            let request = plugin_provided_request(&mut requests);
             requests
-                .claim_request(SHELL, request)
+                .claim_request(PLUGIN, request)
                 .expect("the provider claims the request");
-            let deliveries = requests.decline(SHELL, request, reason).expect("the provider declines");
+            let deliveries = requests
+                .decline(PLUGIN, request, reason)
+                .expect("the provider declines");
             assert!(
                 deliveries.iter().any(|delivery| delivery.client == HOST),
                 "the host learns the user dismissed the prompt"
@@ -1663,7 +1665,7 @@ mod tests {
     #[test]
     fn a_departed_offerer_abandons_its_requests() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         let deliveries = requests.departed(HOST);
         assert_eq!(
             requests.broker.state(request),
@@ -1673,7 +1675,7 @@ mod tests {
             "a request whose host left is abandoned"
         );
         assert!(
-            deliveries.iter().any(|delivery| delivery.client == SHELL),
+            deliveries.iter().any(|delivery| delivery.client == PLUGIN),
             "the provider is told the request it was offered is gone"
         );
         assert!(
@@ -1685,13 +1687,13 @@ mod tests {
     #[test]
     fn only_the_offering_connection_reads_the_answer() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         requests
-            .claim_request(SHELL, request)
+            .claim_request(PLUGIN, request)
             .expect("the provider claims the request");
         let answer = b"hunter2".to_vec();
         let deliveries = requests
-            .answer(SHELL, request, answer.clone())
+            .answer(PLUGIN, request, answer.clone())
             .expect("the provider answers");
         let carries = |delivery: &FrameDelivery| {
             delivery
@@ -1708,7 +1710,7 @@ mod tests {
         assert!(
             deliveries
                 .iter()
-                .all(|delivery| delivery.client != SHELL || !carries(delivery)),
+                .all(|delivery| delivery.client != PLUGIN || !carries(delivery)),
             "the provider never receives the answer back"
         );
         assert!(
@@ -1722,7 +1724,7 @@ mod tests {
     #[test]
     fn a_request_past_its_deadline_ends_as_timed_out() {
         let mut requests = Requests::new();
-        let request = shell_provided_request(&mut requests);
+        let request = plugin_provided_request(&mut requests);
         assert!(
             requests.tick(Tick::new(999)).is_empty(),
             "a request before its deadline is left alone"
@@ -1741,7 +1743,7 @@ mod tests {
     }
 
     #[test]
-    fn portal_ui_has_no_claimant_until_a_shell_claims_it() {
+    fn portal_ui_has_no_claimant_until_a_plugin_claims_it() {
         let mut requests = Requests::new();
         assert_eq!(
             requests.portal_ui_claimant(),
@@ -1749,11 +1751,11 @@ mod tests {
             "the built-in dialog is the default"
         );
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
-            .expect("a shell claims portal.ui");
-        assert_eq!(requests.portal_ui_claimant(), Some(SHELL));
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
+            .expect("a plugin claims portal.ui");
+        assert_eq!(requests.portal_ui_claimant(), Some(PLUGIN));
         requests
-            .release_slot(SHELL, CapabilitySlot::PortalUi)
+            .release_slot(PLUGIN, CapabilitySlot::PortalUi)
             .expect("the holder releases it");
         assert_eq!(
             requests.portal_ui_claimant(),
@@ -1773,21 +1775,21 @@ mod tests {
     }
 
     #[test]
-    fn a_second_shell_cannot_take_portal_ui_from_the_first() {
+    fn a_second_plugin_cannot_take_portal_ui_from_the_first() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
             .expect("the first claim wins");
         let refusal = requests
-            .claim_slot(HOST, CapabilitySlot::PortalUi, Provider::Shell, true)
+            .claim_slot(HOST, CapabilitySlot::PortalUi, Provider::Plugin, true)
             .expect_err("a second claim is refused");
         assert_eq!(refusal.code, wire::code::DENIED);
-        assert_eq!(requests.portal_ui_claimant(), Some(SHELL));
+        assert_eq!(requests.portal_ui_claimant(), Some(PLUGIN));
         assert!(
             requests.release_slot(HOST, CapabilitySlot::PortalUi).is_err(),
             "a connection that does not hold the slot cannot release it"
         );
-        assert_eq!(requests.portal_ui_claimant(), Some(SHELL));
+        assert_eq!(requests.portal_ui_claimant(), Some(PLUGIN));
     }
 
     #[test]
@@ -1796,8 +1798,8 @@ mod tests {
         // connection held, bypassing the holder-only release.
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PromptSecret, Provider::Shell, true)
-            .expect("the shell claims the prompt slot");
+            .claim_slot(PLUGIN, CapabilitySlot::PromptSecret, Provider::Plugin, true)
+            .expect("the plugin claims the prompt slot");
         let refusal = requests
             .claim_slot(HOST, CapabilitySlot::PromptSecret, Provider::None, true)
             .expect_err("a none claim is refused");
@@ -1806,7 +1808,7 @@ mod tests {
             requests
                 .offer(HOST, "prompt.secret", "Unlock", "Passphrase", b"", Tick::new(1_000))
                 .is_ok(),
-            "the shell still provides the slot"
+            "the plugin still provides the slot"
         );
     }
 
@@ -1814,20 +1816,20 @@ mod tests {
     fn a_portal_offer_is_answered_to_the_portal_service_and_never_to_the_relay() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
-            .expect("a shell claims portal.ui");
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
+            .expect("a plugin claims portal.ui");
         let (request, offered) =
-            requests.offer_portal(HOST, SHELL, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
+            requests.offer_portal(HOST, PLUGIN, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
         assert!(
-            offered.iter().all(|delivery| delivery.client == SHELL),
+            offered.iter().all(|delivery| delivery.client == PLUGIN),
             "only the claimant is offered the request"
         );
-        requests.claim_request(SHELL, request).expect("the claimant claims it");
+        requests.claim_request(PLUGIN, request).expect("the claimant claims it");
         let deliveries = requests
-            .answer(SHELL, request, b"allow".to_vec())
+            .answer(PLUGIN, request, b"allow".to_vec())
             .expect("the claimant answers");
         assert!(
-            deliveries.iter().all(|delivery| delivery.client == SHELL),
+            deliveries.iter().all(|delivery| delivery.client == PLUGIN),
             "the relay is told nothing by the request layer: the portal service replies to it"
         );
         let outcomes = requests.take_portal_outcomes();
@@ -1841,11 +1843,12 @@ mod tests {
     fn a_departed_portal_claimant_ends_the_offer_for_the_portal_service() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
-            .expect("a shell claims portal.ui");
-        let (request, _) = requests.offer_portal(HOST, SHELL, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
-        requests.claim_request(SHELL, request).expect("the claimant claims it");
-        let _ = requests.departed(SHELL);
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
+            .expect("a plugin claims portal.ui");
+        let (request, _) =
+            requests.offer_portal(HOST, PLUGIN, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
+        requests.claim_request(PLUGIN, request).expect("the claimant claims it");
+        let _ = requests.departed(PLUGIN);
         let outcomes = requests.take_portal_outcomes();
         assert_eq!(outcomes.len(), 1, "the offer ended once");
         assert!(matches!(outcomes[0].1, RequestOutcome::Ended));
@@ -1856,9 +1859,10 @@ mod tests {
     fn a_portal_offer_past_its_deadline_times_out_for_the_portal_service() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
-            .expect("a shell claims portal.ui");
-        let (request, _) = requests.offer_portal(HOST, SHELL, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
+            .expect("a plugin claims portal.ui");
+        let (request, _) =
+            requests.offer_portal(HOST, PLUGIN, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
         let _ = requests.tick(Tick::new(1_000));
         let outcomes = requests.take_portal_outcomes();
         assert_eq!(outcomes.len(), 1);
@@ -1870,9 +1874,10 @@ mod tests {
     fn only_the_claimant_may_claim_or_answer_a_portal_offer() {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::PortalUi, Provider::Shell, true)
-            .expect("a shell claims portal.ui");
-        let (request, _) = requests.offer_portal(HOST, SHELL, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
+            .claim_slot(PLUGIN, CapabilitySlot::PortalUi, Provider::Plugin, true)
+            .expect("a plugin claims portal.ui");
+        let (request, _) =
+            requests.offer_portal(HOST, PLUGIN, "Screenshot", "Share?", b"org.example", Tick::new(1_000));
         // The relay that asked is neither the provider nor allowed to answer its own question.
         assert!(requests.claim_request(HOST, request).is_err());
         assert!(requests.answer(HOST, request, b"allow".to_vec()).is_err());
@@ -1881,16 +1886,16 @@ mod tests {
 
     // --- dialogs.observe -----------------------------------------------------------------------------------------
 
-    /// A request layer whose `dialogs.observe` is held by `SHELL`.
+    /// A request layer whose `dialogs.observe` is held by `PLUGIN`.
     fn observed() -> Requests {
         let mut requests = Requests::new();
         requests
-            .claim_slot(SHELL, CapabilitySlot::DialogsObserve, Provider::Shell, true)
-            .expect("a shell claims dialogs.observe");
+            .claim_slot(PLUGIN, CapabilitySlot::DialogsObserve, Provider::Plugin, true)
+            .expect("a plugin claims dialogs.observe");
         requests
     }
 
-    /// A `prompt.secret` offer from `HOST` while `SHELL` observes: the observer is offered it, the dialog is not
+    /// A `prompt.secret` offer from `HOST` while `PLUGIN` observes: the observer is offered it, the dialog is not
     /// opened yet.
     fn observed_secret_request(requests: &mut Requests) -> (RequestId, Vec<FrameDelivery>) {
         requests
@@ -1906,7 +1911,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_shell_claims_dialogs_observe() {
+    fn only_a_plugin_claims_dialogs_observe() {
         let mut requests = Requests::new();
         let refusal = requests
             .claim_slot(SERVICES, CapabilitySlot::DialogsObserve, Provider::Services, true)
@@ -1914,14 +1919,14 @@ mod tests {
         assert_eq!(refusal.code, wire::code::DENIED);
         assert_eq!(requests.dialogs_observer(), None);
         requests
-            .claim_slot(SHELL, CapabilitySlot::DialogsObserve, Provider::Shell, true)
-            .expect("a shell claims it");
-        assert_eq!(requests.dialogs_observer(), Some(SHELL));
+            .claim_slot(PLUGIN, CapabilitySlot::DialogsObserve, Provider::Plugin, true)
+            .expect("a plugin claims it");
+        assert_eq!(requests.dialogs_observer(), Some(PLUGIN));
         assert!(
             requests
-                .claim_slot(HOST, CapabilitySlot::DialogsObserve, Provider::Shell, true)
+                .claim_slot(HOST, CapabilitySlot::DialogsObserve, Provider::Plugin, true)
                 .is_err(),
-            "a second shell cannot take it from the first"
+            "a second plugin cannot take it from the first"
         );
     }
 
@@ -1930,11 +1935,11 @@ mod tests {
         let mut requests = observed();
         let (request, deliveries) = observed_secret_request(&mut requests);
         assert!(
-            carries(&deliveries, SHELL, b"dialogs.observe"),
+            carries(&deliveries, PLUGIN, b"dialogs.observe"),
             "the observer is offered it"
         );
-        assert!(carries(&deliveries, SHELL, b"secret"), "and told its kind");
-        assert!(carries(&deliveries, SHELL, b"keyring"), "and who it is about");
+        assert!(carries(&deliveries, PLUGIN, b"secret"), "and told its kind");
+        assert!(carries(&deliveries, PLUGIN, b"keyring"), "and who it is about");
         assert!(
             requests.take_secret_opened().is_empty(),
             "the dialog waits for the observer"
@@ -1946,9 +1951,9 @@ mod tests {
     fn an_observer_that_raises_no_objection_hands_the_same_request_to_the_dialog() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         let deliveries = requests
-            .answer(SHELL, request, b"pass".to_vec())
+            .answer(PLUGIN, request, b"pass".to_vec())
             .expect("a verdict is accepted");
         assert_eq!(
             requests.take_secret_opened(),
@@ -1966,8 +1971,8 @@ mod tests {
     fn an_observer_that_declines_is_no_objection_either() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
-        requests.decline(SHELL, request, None).expect("a decline is accepted");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
+        requests.decline(PLUGIN, request, None).expect("a decline is accepted");
         assert_eq!(requests.take_secret_opened(), vec![request]);
     }
 
@@ -1975,9 +1980,9 @@ mod tests {
     fn an_observer_that_denies_refuses_the_request_and_the_dialog_never_opens() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         let deliveries = requests
-            .answer(SHELL, request, b"deny".to_vec())
+            .answer(PLUGIN, request, b"deny".to_vec())
             .expect("a verdict is accepted");
         assert!(requests.take_secret_opened().is_empty(), "no dialog opens");
         assert!(
@@ -2000,9 +2005,9 @@ mod tests {
     fn an_observer_can_neither_give_nor_read_a_passphrase() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         let deliveries = requests
-            .answer(SHELL, request, b"hunter2".to_vec())
+            .answer(PLUGIN, request, b"hunter2".to_vec())
             .expect("a verdict is accepted");
         assert!(
             !carries(&deliveries, HOST, b"hunter2"),
@@ -2017,7 +2022,7 @@ mod tests {
         let deliveries = requests.answer_builtin(request, b"correct horse".to_vec());
         assert!(carries(&deliveries, HOST, b"correct horse"));
         assert!(
-            requests.answer(SHELL, request, b"deny".to_vec()).is_err(),
+            requests.answer(PLUGIN, request, b"deny".to_vec()).is_err(),
             "the observer is out once the dialog has the request"
         );
     }
@@ -2027,9 +2032,9 @@ mod tests {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
         // Not claimed yet.
-        assert!(requests.answer(SHELL, request, b"deny".to_vec()).is_err());
+        assert!(requests.answer(PLUGIN, request, b"deny".to_vec()).is_err());
         // Claimed by the observer; a stranger cannot give the verdict.
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         assert!(requests.answer(HOST, request, b"deny".to_vec()).is_err());
         assert!(requests.decline(HOST, request, None).is_err());
         assert!(
@@ -2054,11 +2059,11 @@ mod tests {
     fn an_observer_that_claimed_the_request_and_then_stalls_is_skipped_too() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
         let _ = requests.tick(Tick::new(OBSERVE_MS));
         assert_eq!(requests.take_secret_opened(), vec![request]);
         assert!(
-            requests.answer(SHELL, request, b"deny".to_vec()).is_err(),
+            requests.answer(PLUGIN, request, b"deny".to_vec()).is_err(),
             "a late verdict is refused: the request is the dialog's now"
         );
     }
@@ -2067,8 +2072,8 @@ mod tests {
     fn an_observer_that_leaves_hands_the_request_to_the_dialog_without_losing_it() {
         let mut requests = observed();
         let (request, _) = observed_secret_request(&mut requests);
-        requests.claim_request(SHELL, request).expect("the observer claims it");
-        let deliveries = requests.departed(SHELL);
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
+        let deliveries = requests.departed(PLUGIN);
         assert_eq!(
             requests.take_secret_opened(),
             vec![request],
@@ -2086,7 +2091,7 @@ mod tests {
         let mut requests = observed();
         let (request, deliveries) = requests
             .offer(
-                SHELL,
+                PLUGIN,
                 "prompt.secret",
                 "Unlock",
                 "Passphrase",
@@ -2102,8 +2107,8 @@ mod tests {
     fn a_claimed_prompt_slot_is_not_observed() {
         let mut requests = observed();
         requests
-            .claim_slot(HOST, CapabilitySlot::PromptSecret, Provider::Shell, true)
-            .expect("a shell draws its own prompt");
+            .claim_slot(HOST, CapabilitySlot::PromptSecret, Provider::Plugin, true)
+            .expect("a plugin draws its own prompt");
         let (_, deliveries) = requests
             .offer(
                 SERVICES,
@@ -2116,7 +2121,7 @@ mod tests {
             .expect("offered to the claimant");
         assert!(carries(&deliveries, HOST, b"prompt.secret"));
         assert!(
-            !carries(&deliveries, SHELL, b"dialogs.observe"),
+            !carries(&deliveries, PLUGIN, b"dialogs.observe"),
             "the claimant draws it, nobody observes"
         );
     }
@@ -2126,17 +2131,17 @@ mod tests {
         let mut requests = observed();
         let (request, deliveries) = requests.offer_observed_portal(
             HOST,
-            SHELL,
+            PLUGIN,
             "Screenshot",
             "Share the screen?",
             b"org.example",
             Tick::new(250),
         );
-        assert!(carries(&deliveries, SHELL, b"dialogs.observe"));
-        assert!(carries(&deliveries, SHELL, b"consent:Screenshot"));
-        assert!(carries(&deliveries, SHELL, b"org.example"));
-        requests.claim_request(SHELL, request).expect("the observer claims it");
-        requests.answer(SHELL, request, b"deny".to_vec()).expect("a verdict");
+        assert!(carries(&deliveries, PLUGIN, b"dialogs.observe"));
+        assert!(carries(&deliveries, PLUGIN, b"consent:Screenshot"));
+        assert!(carries(&deliveries, PLUGIN, b"org.example"));
+        requests.claim_request(PLUGIN, request).expect("the observer claims it");
+        requests.answer(PLUGIN, request, b"deny".to_vec()).expect("a verdict");
         let outcomes = requests.take_portal_outcomes();
         assert_eq!(outcomes.len(), 1);
         assert!(matches!(&outcomes[0].1, RequestOutcome::Answered(answer) if answer.as_slice() == b"deny"));

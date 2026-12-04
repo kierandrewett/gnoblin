@@ -2,7 +2,7 @@
 //!
 //! The fixtures were recorded from the TypeScript library before it was removed, and are frozen: nothing records them
 //! again, and a test never rewrites them. A test reads a committed file through [`Fixtures::read_json`] or
-//! [`Fixtures::read_bytes`] and compares what the native run did with it. [`Writes`] turns the ops a native shell sent
+//! [`Fixtures::read_bytes`] and compares what the native run did with it. [`Writes`] turns the ops a native plugin sent
 //! into the JSON form the fixtures hold.
 
 use std::fmt::Write as _;
@@ -74,9 +74,9 @@ pub fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Turns the ops a shell sent into JSON, naming each node it made by the order it made them in.
+/// Turns the ops a plugin sent into JSON, naming each node it made by the order it made them in.
 ///
-/// Every shell numbers the nodes it creates by its own counter, so the number of a node is not part of the behaviour. A node the
+/// Every plugin numbers the nodes it creates by its own counter, so the number of a node is not part of the behaviour. A node the
 /// recorder saw created is `n1`, `n2`... in creation order, and a node that was there before (the compositor's) is its number.
 #[derive(Debug)]
 pub struct Writes {
@@ -201,7 +201,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_node_a_shell_made_is_named_by_the_order_it_was_made_in() {
+    fn a_node_a_plugin_made_is_named_by_the_order_it_was_made_in() {
         let mut writes = Writes::new();
         let ops = [
             TxOp::New {

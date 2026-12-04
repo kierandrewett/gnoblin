@@ -109,7 +109,7 @@ impl Workspace {
     }
 
     /// `client` left before the layout heard of its arrival, so it never was there for the layout; otherwise the layout hears that it
-    /// left when `seen` says the layout knew it (it was offered, or was there before the shell).
+    /// left when `seen` says the layout knew it (it was offered, or was there before the plugin).
     pub(super) fn forget_arrival(&mut self, client: NodeId, seen: bool) {
         if let Some(at) = self.pass.arrived.iter().position(|one| *one == client) {
             self.pass.arrived.remove(at);

@@ -23,7 +23,7 @@ use crate::appearance::Accent;
 use crate::engine::Parser;
 use crate::generated::{
     AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Gesture, GesturePoint, Output, PadButton,
-    PadButtonAction, Tablet, TouchpadGestures, Workspace, Workspaces, Xwayland,
+    PadButtonAction, Shortcut, Tablet, TouchpadGestures, Workspace, Workspaces, Xwayland,
 };
 use crate::model::Inherit;
 use crate::path::Path;
@@ -318,7 +318,7 @@ pub(crate) fn gesture(section: &mut Gesture, map: &BTreeMap<String, Value>, path
         out.problem(
             &path.key("command"),
             Fault::Missing {
-                expected: "a command argv; to act in the shell instead, bind the gesture there with a `Swipe3` binding in `keys`",
+                expected: "a command argv; to act in a plugin instead, bind the gesture there with a `Swipe3` binding in `keys`",
             },
         );
         valid = false;
@@ -565,6 +565,36 @@ pub(crate) fn pad_button(
             false
         }
         (false, None) => true,
+    }
+}
+
+/// `shortcuts.<name>`: a shortcut runs a command or calls a plugin's export, exactly one of the two.
+///
+/// A key that is present but malformed (an empty argv) has already been reported by its own field, so it only
+/// makes the shortcut invalid here.
+pub(crate) fn shortcut(section: &mut Shortcut, map: &BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> bool {
+    match (map.contains_key("command"), map.contains_key("call")) {
+        (true, false) => section.command.is_some(),
+        (false, true) => section.call.is_some(),
+        (false, false) => {
+            out.problem(
+                &path.key("command"),
+                Fault::Missing {
+                    expected: "a command argv, or instead a `call` of a function a plugin exports",
+                },
+            );
+            false
+        }
+        (true, true) => {
+            out.problem(
+                &path.key("call"),
+                Fault::Conflict {
+                    other: path.key("command"),
+                },
+            );
+            section.call = None;
+            false
+        }
     }
 }
 

@@ -1,10 +1,10 @@
 //! Input claims: key chords, pointer chords, touchpad gestures, devices and input grabs.
 //!
-//! A shell takes input from the compositor by claiming it on a seat. The compositor then withholds a claimed chord from every
-//! client and tells the shell instead; a claim lasts until its [`Subscription`] is removed or the generation retires, and a
+//! A plugin takes input from the compositor by claiming it on a seat. The compositor then withholds a claimed chord from every
+//! client and tells the plugin instead; a claim lasts until its [`Subscription`] is removed or the generation retires, and a
 //! reload hands a chord from the old generation to the new one without the compositor ever seeing it claimed twice.
 //!
-//! These functions claim a chord and call back for each event: the compositor's claims, one for each call. A shell that wants the input
+//! These functions claim a chord and call back for each event: the compositor's claims, one for each call. A plugin that wants the input
 //! matcher (a context for each seat, tiers, priority and decline, claims shared between bindings) uses `Gnoblin::input` of the object model.
 //!
 //! ```ignore
@@ -39,7 +39,7 @@ pub enum ChordState {
 /// A claimed chord changed state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChordEvent {
-    /// The chord as the compositor spells it after canonicalising what the shell claimed.
+    /// The chord as the compositor spells it after canonicalising what the plugin claimed.
     pub chord: String,
     /// What happened to it.
     pub state: ChordState,
@@ -183,7 +183,7 @@ unsafe extern "C" fn claim_tramp<F: FnMut(&Host, &RawClaim<'_>)>(
     event: *const GnoblinClaimEvent,
 ) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `user` is the `Box<Slot<F>>` leaked at registration, handed back unchanged on the shell thread and not freed before
+    // SAFETY: `user` is the `Box<Slot<F>>` leaked at registration, handed back unchanged on the plugin thread and not freed before
     // `drop_slot` runs.
     let slot = unsafe { &mut *user.cast::<Slot<F>>() };
     // SAFETY: the core passes a pointer valid until this callback returns, or null.
@@ -258,15 +258,15 @@ impl Host {
     }
 
     /// Claims the key chord `chord` and calls `f` each time it is pressed, with this generation's handle. The compositor withholds
-    /// the chord from every client. The chord is claimed on the shell's seat, for every keyboard.
+    /// the chord from every client. The chord is claimed on the plugin's seat, for every keyboard.
     ///
-    /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most shell authors) or the
+    /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most plugin authors) or the
     /// compositor's own `<Super>Return`, `<Control><Alt>Delete`. It is claimed as it is written: the compositor's parser reads both
     /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::host::CallbackResult)), so
     /// `|g| g.spawn("foot")` is a whole callback.
     ///
     /// ```no_run
-    /// # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
     /// g.bind("Super+Return", |g| g.spawn("foot"))?;
     /// # Ok(())
     /// # }
@@ -415,7 +415,7 @@ impl Host {
         self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 
-    /// Takes the seat's pointer, keyboard or both for `node`, a node of the shell's own: while the grab stands, no client, claim or
+    /// Takes the seat's pointer, keyboard or both for `node`, a node of the plugin's own: while the grab stands, no client, claim or
     /// other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
     pub fn grab_input(&self, node: &Node, scope: GrabScope) -> Result<Subscription> {
         let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, scope.text(), "", node.id().0);

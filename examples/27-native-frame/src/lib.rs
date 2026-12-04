@@ -1,9 +1,9 @@
 //! Example 27: the window frame of `libgnoblin-std`.
 //!
-//! The decorations give every window a frame and call this shell's `frame` callback to fill it. A window the compositor negotiated
-//! server-side decorations for gets a server frame, and this shell fills it with the stock titlebar (`Titlebar::install`): the title, the
+//! The decorations give every window a frame and call this plugin's `frame` callback to fill it. A window the compositor negotiated
+//! server-side decorations for gets a server frame, and this plugin fills it with the stock titlebar (`Titlebar::install`): the title, the
 //! three buttons and the drag area, which the library keeps up to date and paints. A window that draws its own frame gets a frame with no
-//! edges, which the shell leaves empty. The window titled `close me` is closed the way its close button closes it: its actions fade the
+//! edges, which the plugin leaves empty. The window titled `close me` is closed the way its close button closes it: its actions fade the
 //! window out and then ask the client to close. Every line it logs starts with `frame:`.
 //!
 //! Build it with `cargo build -p gnoblin-example-native-frame` and run it with `gnoblin ./target/debug/libnative_frame.so`.

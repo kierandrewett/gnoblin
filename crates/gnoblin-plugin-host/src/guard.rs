@@ -1,7 +1,7 @@
 //! Panic containment and the per-thread last-error text.
 //!
 //! Rust aborts the process when a panic leaves an `extern "C"` function, so every function the core exports, and every
-//! call the host makes into shell code, runs inside [`guard`], [`contained`] or `catch_unwind`: a panic becomes an error
+//! call the host makes into plugin code, runs inside [`guard`], [`contained`] or `catch_unwind`: a panic becomes an error
 //! code, a log line and a last-error text, and the process carries on.
 
 use std::any::Any;
@@ -67,7 +67,7 @@ pub fn guard<T>(on_panic: T, what: &str, body: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Calls a function a shell gave the host, containing a panic that unwinds out of it: the panic is counted and logged
+/// Calls a function a plugin gave the host, containing a panic that unwinds out of it: the panic is counted and logged
 /// and `on_panic` is returned instead.
 pub fn contained<T>(on_panic: T, what: &str, call: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(call)) {

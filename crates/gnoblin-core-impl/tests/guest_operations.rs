@@ -1,9 +1,9 @@
 #![allow(unsafe_code)]
 //! The operations a guest library begins and settles through the core's table (`operation_begin`, `operation_finish`): the library of
-//! desktop services hands them to a shell as the core's own `operation`. What is checked is what a shell can rely on: the operation
-//! settles once and tells its `then` from the next turn, a second settle is refused and changes nothing, an operation the shell cancelled
+//! desktop services hands them to a plugin as the core's own `operation`. What is checked is what a plugin can rely on: the operation
+//! settles once and tells its `then` from the next turn, a second settle is refused and changes nothing, an operation the plugin cancelled
 //! cannot be settled again, an operation of the core's own cannot be settled by a guest, and one left pending when the generation ends
-//! fails with `cancelled` and runs its `catch` while the shell's code is still mapped.
+//! fails with `cancelled` and runs its `catch` while the plugin's code is still mapped.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -178,7 +178,7 @@ fn a_guest_operation_settles_once_and_a_second_settle_is_refused() {
 }
 
 #[test]
-fn a_guest_operation_fails_with_its_code_and_one_the_shell_cancelled_cannot_be_settled() {
+fn a_guest_operation_fails_with_its_code_and_one_the_plugin_cancelled_cannot_be_settled() {
     let generation = Generation::open();
     let log = Rc::new(RefCell::new(Vec::new()));
     let failed = generation.begin();
@@ -230,7 +230,7 @@ fn a_guest_operation_left_pending_fails_cancelled_when_the_generation_ends() {
     assert_eq!(
         *log.borrow(),
         ["catch:cancelled"],
-        "the generation's end settles what its guest left pending, while the shell's code can still hear it"
+        "the generation's end settles what its guest left pending, while the plugin's code can still hear it"
     );
     let late = generation.finish(pending, "", "");
     assert!(

@@ -60,7 +60,7 @@ pub const COMMAND: &str = "cargo xtask gen-sdks";
 pub enum Comment {
     /// `// text`: Rust, C.
     Slashes,
-    /// `# text`: TOML, shell.
+    /// `# text`: TOML, plugin.
     Hash,
 }
 

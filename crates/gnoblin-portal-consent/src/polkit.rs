@@ -328,7 +328,7 @@ mod tests {
     use super::*;
     use gnoblin_portal_core::model::ScreenKey;
     use gnoblin_portal_ui::style::DialogStyle;
-    use gnoblin_portal_ui::ui::{DialogScheme, DialogShell, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup, key_events};
 
     fn setup() -> Setup {
         Setup {
@@ -472,12 +472,12 @@ mod tests {
 
     #[test]
     fn the_frame_never_draws_a_masked_answer_and_draws_pams_words() {
-        let mut shell = DialogShell::new(setup());
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut ui = dialog();
         ui.info("Place your finger on the reader");
         ui.ask("Password: ", false);
         typed(&mut ui, "swordfish");
-        let shown = shell.shown(&mut ui, Tick::new(0));
+        let shown = dialog_frame.shown(&mut ui, Tick::new(0));
         assert!(
             shown.texts.iter().all(|text| !text.contains("swordfish")),
             "{:?}",
@@ -503,11 +503,11 @@ mod tests {
 
     #[test]
     fn an_echoed_answer_is_shown_as_typed() {
-        let mut shell = DialogShell::new(setup());
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut ui = dialog();
         ui.ask("Code: ", true);
         typed(&mut ui, "123456");
-        let shown = shell.shown(&mut ui, Tick::new(0));
+        let shown = dialog_frame.shown(&mut ui, Tick::new(0));
         assert!(
             shown.texts.iter().any(|text| text.contains("123456")),
             "{:?}",
@@ -517,9 +517,9 @@ mod tests {
 
     #[test]
     fn a_dialog_with_several_identities_offers_each_and_one_with_a_single_names_it() {
-        let mut shell = DialogShell::new(setup());
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut many = dialog();
-        let shown = shell.shown(&mut many, Tick::new(0));
+        let shown = dialog_frame.shown(&mut many, Tick::new(0));
         for wanted in ["Authenticate as:", "alice", "root"] {
             assert!(
                 shown.texts.iter().any(|text| text == wanted),
@@ -528,7 +528,7 @@ mod tests {
             );
         }
         let mut one = PolkitUi::new("Message", "", "action", vec!["alice".to_owned()], 0);
-        let shown = shell.shown(&mut one, Tick::new(0));
+        let shown = dialog_frame.shown(&mut one, Tick::new(0));
         assert!(
             shown.texts.iter().any(|text| text == "Authenticating as alice"),
             "{:?}",
@@ -539,24 +539,24 @@ mod tests {
 
     #[test]
     fn authenticate_is_reached_by_keyboard() {
-        let mut shell = DialogShell::new(setup());
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut ui = PolkitUi::new("Message", "", "action", vec!["alice".to_owned()], 0);
         ui.ask("Password: ", false);
         typed(&mut ui, "pw");
-        shell.layout(&mut ui, Tick::new(0));
+        dialog_frame.layout(&mut ui, Tick::new(0));
         // Tab walks Cancel then Authenticate, and Enter presses the focused button.
         for key in [ScreenKey::Tab, ScreenKey::Tab, ScreenKey::Enter] {
-            shell.run(&mut ui, key_events(key, false), Tick::new(0));
+            dialog_frame.run(&mut ui, key_events(key, false), Tick::new(0));
         }
         assert!(matches!(ui.take_events().as_slice(), [PolkitEvent::Reply(_)]));
     }
 
     #[test]
     fn a_failed_dialog_says_why_and_offers_close() {
-        let mut shell = DialogShell::new(setup());
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut ui = dialog();
         ui.fail("polkit-agent-helper-1 was not found");
-        let shown = shell.shown(&mut ui, Tick::new(0));
+        let shown = dialog_frame.shown(&mut ui, Tick::new(0));
         for wanted in ["polkit-agent-helper-1 was not found", "Close"] {
             assert!(
                 shown.texts.iter().any(|text| text == wanted),

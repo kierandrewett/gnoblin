@@ -280,7 +280,7 @@ pub enum NodeChange {
     },
     /// The window's own client asked for a state change: `_NET_WM_STATE` or `WM_CHANGE_STATE` on the root window,
     /// or `_NET_CLOSE_WINDOW`. The same facts an `xdg_toplevel` request carries, and answered the same way: the
-    /// shell decides while it holds the tree, the compositor's record otherwise.
+    /// plugin decides while it holds the tree, the compositor's record otherwise.
     Asked {
         /// The managed window.
         window: WindowId,
@@ -342,7 +342,7 @@ pub trait Windows: Send {
 
     /// Asks the client to close a window.
     ///
-    /// This is the shell's close request, not a protocol event: the compositor calls
+    /// This is the plugin's close request, not a protocol event: the compositor calls
     /// it when a person closes the window and the answer is the
     /// [`X11Request::Close`] to send.
     fn close(&mut self, window: WindowId) -> EventOutcome;

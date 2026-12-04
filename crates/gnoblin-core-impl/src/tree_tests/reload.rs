@@ -2,7 +2,7 @@
 //! name, ephemeral nodes that die with their generation, the versioned state, and the writes,
 //! names and state a failed stage must not leave behind.
 //!
-//! A "reload" here is what `NativeShell::reload` does, done by hand on the registry so that each step can be looked at: a staged
+//! A "reload" here is what `NativePlugin::reload` does, done by hand on the registry so that each step can be looked at: a staged
 //! generation runs its `init` against the live instance, the old one ends, the new one takes over, the old one retires.
 
 use super::*;
@@ -98,7 +98,7 @@ fn a_node_adopted_by_name_is_the_same_node_in_the_next_generation_and_nothing_is
 }
 
 #[test]
-fn a_node_the_shell_destroyed_is_made_again_under_its_name() {
+fn a_node_the_plugin_destroyed_is_made_again_under_its_name() {
     let _serial = serial();
     let rig = rig();
     let (rc, badge) = adopt(rig.ctx(), "canvas", "badge", 0);
@@ -108,7 +108,7 @@ fn a_node_the_shell_destroyed_is_made_again_under_its_name() {
     assert_eq!(unsafe { (api().write_destroy)(rig.ctx(), badge) }, abi::E_OK);
     rig.dispatch();
     assert!(!rig.comp.exists(badge));
-    // The compositor's batch reaches the shell's mirror on a later turn.
+    // The compositor's batch reaches the plugin's mirror on a later turn.
     // SAFETY: `node_exists` is a function of the core's table.
     rig.dispatch_until(|| unsafe { (api().node_exists)(rig.ctx(), badge) } == 0);
 
@@ -349,7 +349,7 @@ fn a_live_generations_request_for_a_reload_reaches_the_controller_once() {
     }
     assert_eq!(
         host::take_reload_request(),
-        Some(host::ReloadTrigger::Shell),
+        Some(host::ReloadTrigger::Plugin),
         "two asks are one reload"
     );
     assert_eq!(host::take_reload_request(), None);
@@ -379,14 +379,14 @@ fn effects_serial(ctx: GnoblinCtx, node: u64) -> (i32, u64) {
 }
 
 #[test]
-fn the_serial_of_a_nodes_effects_numbers_the_shells_writes_and_a_failed_stage_gives_its_own_back() {
+fn the_serial_of_a_nodes_effects_numbers_the_plugins_writes_and_a_failed_stage_gives_its_own_back() {
     let _serial = serial();
     let rig = rig();
     let first = rig.ctx();
     assert_eq!(
         effects_serial(first, WINDOW),
         (abi::E_OK, 0),
-        "nothing of the shell's wrote the effects yet"
+        "nothing of the plugin's wrote the effects yet"
     );
     assert_eq!(write_effects(first, WINDOW, 4.0), abi::E_OK, "{}", last_error());
     let (_, one) = effects_serial(first, WINDOW);

@@ -1,4 +1,4 @@
-# The catalog of `gnoblin.model`: the object model every shell needs, served by `libgnoblin-core` through the object protocol
+# The catalog of `gnoblin.model`: the object model every plugin needs, served by `libgnoblin-core` through the object protocol
 # (`GnoblinObjectApi`).
 #
 # `local = true` marks a namespace a library serves and the compositor does not: the wire never carries it and the `gnoblin`

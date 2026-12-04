@@ -1,8 +1,8 @@
 //! A locked session and the peers that drive it: a tree connection that holds the tree or observes it, the keyboard a
 //! test types a password on, and the lock taken the way the screensaver service takes it.
 //!
-//! `lock_card.rs` proves the built-in card against a shell that holds the tree over the socket; `inproc_shell.rs` proves it
-//! against a shell that runs in the compositor process. Both read the lock the same way, so the code is one.
+//! `lock_card.rs` proves the built-in card against the plugin host over the socket; `inproc_plugin.rs` proves it
+//! against a plugin that runs in the compositor process. Both read the lock the same way, so the code is one.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -213,8 +213,8 @@ impl Peer {
         )
     }
 
-    /// The shell renews its lease on the lock screen, as the stock lock screen does twice a second. A write the
-    /// compositor made since the shell's last read (the lock's own `state`) makes the call stale, and the stock shell
+    /// The plugin renews its lease on the lock screen, as the stock lock screen does twice a second. A write the
+    /// compositor made since the plugin's last read (the lock's own `state`) makes the call stale, and the stock plugin
     /// sends it again on the new base, so this does too.
     pub fn heartbeat(&mut self) {
         for _ in 0..5 {
@@ -224,10 +224,10 @@ impl Peer {
             }
             assert_eq!(reply.code, "stale-base", "{reply:?}");
         }
-        panic!("the compositor kept calling the shell's base stale");
+        panic!("the compositor kept calling the plugin's base stale");
     }
 
-    /// The shell records that its lock screen is up (or down).
+    /// The plugin records that its lock screen is up (or down).
     pub fn engage(&mut self, engaged: bool) {
         let lock = self.lock;
         let reply = self.transact(
@@ -245,7 +245,7 @@ impl Peer {
     }
 
     /// Applies `ops`, again on the new base while the compositor calls the base stale (it writes the lock's `state`
-    /// itself, and the stock shell sends a refused transaction again).
+    /// itself, and the stock plugin sends a refused transaction again).
     pub fn apply(&mut self, ops: &[op::Properties]) {
         for _ in 0..5 {
             self.request += 1;
@@ -256,7 +256,7 @@ impl Peer {
             }
             assert_eq!(reply.code, "stale-base", "{reply:?}");
         }
-        panic!("the compositor kept calling the shell's base stale");
+        panic!("the compositor kept calling the plugin's base stale");
     }
 
     /// A canvas node of this connection, under `parent`, that takes input. Returns its id.
@@ -289,7 +289,7 @@ impl Peer {
         id
     }
 
-    /// The shell gives the seat's keyboard focus to `node`, as the stock shell does with a canvas of its own.
+    /// The plugin gives the seat's keyboard focus to `node`, as the stock plugin does with a canvas of its own.
     pub fn focus(&mut self, node: u64) {
         let seat = self.seat;
         self.apply(&[op::Properties {
@@ -302,8 +302,8 @@ impl Peer {
         }]);
     }
 
-    /// The shell's lock screen as the stock one makes it: a canvas under the `lock` node that takes input, with the
-    /// keyboard on it. Returns the entry's id. The screen is up (`engage`) separately, as it is in the stock shell.
+    /// The plugin's lock screen as the stock one makes it: a canvas under the `lock` node that takes input, with the
+    /// keyboard on it. Returns the entry's id. The screen is up (`engage`) separately, as it is in the stock plugin.
     pub fn hold_the_keyboard_on_a_screen(&mut self) -> u64 {
         let lock = self.lock;
         let entry = self.canvas_under(lock);

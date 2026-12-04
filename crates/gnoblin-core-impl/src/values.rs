@@ -7,9 +7,9 @@
 //!   the pointers stay valid until the callback returns.
 //! - **Out of a read** (`node_get`): text and bytes are copied into core memory and lent as owned values (`value_free`); lists
 //!   are lent from a per-thread arena that the next call which returns transient data replaces.
-//! - **Into a write** (`write_set`, a call's arguments): the shell's value is read for the call and copied. A value of the wrong
+//! - **Into a write** (`write_set`, a call's arguments): the plugin's value is read for the call and copied. A value of the wrong
 //!   kind for the property is `E_TYPE`; integers widen to doubles and a node id may be written as an unsigned integer, because a
-//!   schema type is the shell's to satisfy and not its spelling's.
+//!   schema type is the plugin's to satisfy and not its spelling's.
 #![allow(unsafe_code)]
 
 use std::cell::RefCell;
@@ -222,7 +222,7 @@ pub(crate) fn lend_name(text: &str) -> GnoblinStr {
     })
 }
 
-/// Lends `value` to the shell as the result of a read: text and bytes are owned by the shell (freed with `value_free`), a list is
+/// Lends `value` to the plugin as the result of a read: text and bytes are owned by the plugin (freed with `value_free`), a list is
 /// transient.
 pub(crate) fn lend_value(value: OwnedValue) -> GnoblinValue {
     match value {
@@ -274,9 +274,9 @@ pub(crate) fn lend_value(value: OwnedValue) -> GnoblinValue {
     }
 }
 
-// ---- values the shell writes ------------------------------------------------------------------------------------------
+// ---- values the plugin writes ------------------------------------------------------------------------------------------
 
-/// Why a value the shell passed could not be used.
+/// Why a value the plugin passed could not be used.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ValueError {
     /// The value's kind is not the property's.
@@ -353,16 +353,16 @@ unsafe fn text_of(raw: &GnoblinValue) -> Result<String, ValueError> {
         .map_err(|error| ValueError::Malformed(format!("text that is not UTF-8 ({error})")))
 }
 
-/// The first size of a `GnoblinEffect`: every field before `source`. A shell built against that layout passes records of this
+/// The first size of a `GnoblinEffect`: every field before `source`. A plugin built against that layout passes records of this
 /// size, and the core still reads them.
 const EFFECT_FIRST_SIZE: usize = core::mem::offset_of!(abi::GnoblinEffect, source);
 
-/// The `len` effect records at `base` as `GnoblinEffect`s, with every field the shell's records end before read as zero.
+/// The `len` effect records at `base` as `GnoblinEffect`s, with every field the plugin's records end before read as zero.
 ///
-/// The array's stride is the `size` of its first record, which the shell sets from the struct it was built with. A struct that
-/// starts with `size` may grow by appending fields, so a shell built before a field existed
-/// passes shorter records than this core's `GnoblinEffect`, and a shell built after passes longer ones. Indexing the array with
-/// the core's own size would read the second record from the middle of the first, which is why the stride is the shell's. Every
+/// The array's stride is the `size` of its first record, which the plugin sets from the struct it was built with. A struct that
+/// starts with `size` may grow by appending fields, so a plugin built before a field existed
+/// passes shorter records than this core's `GnoblinEffect`, and a plugin built after passes longer ones. Indexing the array with
+/// the core's own size would read the second record from the middle of the first, which is why the stride is the plugin's. Every
 /// record must carry that same `size`; a field the record does not reach is zero, which is each field's empty value.
 ///
 /// # Safety
@@ -400,12 +400,12 @@ unsafe fn effect_records(base: *const u8, len: usize) -> Result<Vec<abi::Gnoblin
         .collect()
 }
 
-/// Reads the shell's value as a tree value of kind `want` (a `VALUE_*` kind of the catalog), widening a number and accepting a
+/// Reads the plugin's value as a tree value of kind `want` (a `VALUE_*` kind of the catalog), widening a number and accepting a
 /// node id as an unsigned integer.
 ///
 /// # Safety
 ///
-/// `raw` must point at a `GnoblinValue` whose `size` is what the shell built, and whose pointers are valid for the call.
+/// `raw` must point at a `GnoblinValue` whose `size` is what the plugin built, and whose pointers are valid for the call.
 pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<MirrorValue, ValueError> {
     // SAFETY: the caller guarantees `raw` is null or a readable value.
     let Some(raw) = (unsafe { raw.as_ref() }) else {
@@ -604,7 +604,7 @@ pub(crate) struct WireArgs {
 ///
 /// # Safety
 ///
-/// `values` must be null or point at `n` values the shell built, valid for the call.
+/// `values` must be null or point at `n` values the plugin built, valid for the call.
 pub(crate) unsafe fn read_args(
     values: *const GnoblinValue,
     n: usize,
@@ -723,7 +723,7 @@ mod tests {
         raw
     }
 
-    /// The `GnoblinEffect` of a shell built before the shader fields: 152 bytes, every field up to `colour`.
+    /// The `GnoblinEffect` of a plugin built before the shader fields: 152 bytes, every field up to `colour`.
     #[repr(C)]
     struct FirstEffect {
         size: u32,
@@ -867,7 +867,7 @@ mod tests {
 
     #[test]
     fn records_of_a_later_layout_are_read_for_the_fields_this_core_knows() {
-        // A shell built after this core appended a field: the record is longer, and the stride is its own.
+        // A plugin built after this core appended a field: the record is longer, and the stride is its own.
         #[repr(C)]
         struct Later {
             known: abi::GnoblinEffect,
@@ -952,7 +952,7 @@ mod tests {
     }
 
     #[test]
-    fn text_and_lists_are_copied_out_of_the_shells_memory() {
+    fn text_and_lists_are_copied_out_of_the_plugins_memory() {
         let words = [GnoblinStr::borrowed("a"), GnoblinStr::borrowed("bc")];
         let mut list = blank();
         list.kind = abi::VALUE_TEXTS;

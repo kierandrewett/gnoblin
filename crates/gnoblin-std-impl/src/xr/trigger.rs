@@ -6,7 +6,7 @@ use gnoblin_object::{Fail, Res, Val};
 /// The buttons in the order a trigger is spelt and a controller node lists its inputs.
 pub(crate) const BUTTONS: [&str; 5] = ["Trigger", "Grip", "Thumbstick", "Primary", "Secondary"];
 
-/// The inputs a shell may claim, in the order the node lists them: the buttons in lower case.
+/// The inputs a plugin may claim, in the order the node lists them: the buttons in lower case.
 pub(crate) const INPUTS: [&str; 5] = ["trigger", "grip", "thumbstick", "primary", "secondary"];
 
 /// The reading of an XR trigger.

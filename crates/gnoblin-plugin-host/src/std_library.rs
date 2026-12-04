@@ -1,15 +1,15 @@
-//! Where `libgnoblin-std.so.1` and `libgnoblin-services.so.1` are, for the places that open them: a native shell that links one,
-//! and (std only) the compositor of a session with no shell.
+//! Where `libgnoblin-std.so.1` and `libgnoblin-services.so.1` are, for the places that open them: a native plugin that links one,
+//! and (std only) the compositor of a session with no plugin.
 //!
 //! Each library is looked for beside the core (`<libdir>/<soname>`, where an install and a build tree put it), then in its directory
 //! variable (`$GNOBLIN_STD_DIR`, `$GNOBLIN_SERVICES_DIR`), then by its name through the dynamic loader's own search ([`candidates`],
 //! [`services_candidates`]).
 //!
-//! A shell that uses std records `NEEDED libgnoblin-std.so.1` and, being a shell, no run path; one that reads services records
+//! A plugin that uses std records `NEEDED libgnoblin-std.so.1` and, being a plugin, no run path; one that reads services records
 //! `NEEDED libgnoblin-services.so.1` the same way. The launcher finds the core through its own run path, but the loader does not use
 //! an executable's run path for the dependencies of a library that is `dlopen`ed, so under a prefix its default search does not reach
-//! (`/usr/local`, `/opt`) the shell would fail to load for want of the library. [`needs_std`] and [`needs_services`] read the shell's
-//! `NEEDED` list from the file, so the host can open the library where the install put it before it opens the shell, and a shell that
+//! (`/usr/local`, `/opt`) the plugin would fail to load for want of the library. [`needs_std`] and [`needs_services`] read the plugin's
+//! `NEEDED` list from the file, so the host can open the library where the install put it before it opens the plugin, and a plugin that
 //! does not link it never causes it to be opened.
 
 use std::fs::File;
@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 
 use crate::native::library_containing;
 
-/// The file name of the std library, which a std shell records as `NEEDED`.
+/// The file name of the std library, which a std plugin records as `NEEDED`.
 pub const SONAME: &str = "libgnoblin-std.so.1";
 
 /// The environment variable that names the directory std is looked for in first.
 pub const DIR_VARIABLE: &str = "GNOBLIN_STD_DIR";
 
-/// The file name of the services library, which a shell that reads services records as `NEEDED` (`gnoblin_services_abi::SONAME`).
+/// The file name of the services library, which a plugin that reads services records as `NEEDED` (`gnoblin_services_abi::SONAME`).
 pub const SERVICES_SONAME: &str = "libgnoblin-services.so.1";
 
 /// The environment variable that names the directory the services library is looked for in first.
@@ -96,7 +96,7 @@ struct ProgramHeader {
 }
 
 fn read_at(file: &File, offset: u64, len: u64) -> Option<Vec<u8>> {
-    // A header that claims a table larger than any shell is corrupt; refuse it rather than allocate for it.
+    // A header that claims a table larger than any plugin is corrupt; refuse it rather than allocate for it.
     const LIMIT: u64 = 16 << 20;
     if len > LIMIT {
         return None;
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn a_file_that_is_not_elf_or_is_cut_short_needs_nothing() {
         let dir = tempfile::tempdir().expect("a directory");
-        let text = dir.path().join("shell.so");
+        let text = dir.path().join("plugin.so");
         std::fs::write(
             &text,
             "not an elf file at all, but longer than an ELF header is: ".repeat(4),

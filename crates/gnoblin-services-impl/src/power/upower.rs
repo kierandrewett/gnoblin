@@ -1,7 +1,7 @@
 //! The client of UPower on the system bus.
 //!
-//! It runs on the library's D-Bus thread, started once for the process, and never on a shell's thread: a generation reads what it last
-//! published. It follows whether `org.freedesktop.UPower` has an owner (`NameOwnerChanged`), so a UPower that starts after the shell, or
+//! It runs on the library's D-Bus thread, started once for the process, and never on a plugin's thread: a generation reads what it last
+//! published. It follows whether `org.freedesktop.UPower` has an owner (`NameOwnerChanged`), so a UPower that starts after the plugin, or
 //! restarts, is read from the moment it appears. While UPower is there, the client reads every property of the manager
 //! (`/org/freedesktop/UPower`) and of the display device, and reads them again each time one of the two says a property changed
 //! (`PropertiesChanged`): the signals are subscribed before the first read, so no change between the two is missed.

@@ -1,7 +1,7 @@
 namespace = "tree"
 version = "0.2.0"
 
-# The `canvas` class: a visual that paints a paint list built by the shell.
+# The `canvas` class: a visual that paints a paint list built by the plugin.
 [[object]]
 name = "canvas"
 since = "0.2.0"

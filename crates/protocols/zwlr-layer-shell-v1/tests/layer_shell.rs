@@ -17,20 +17,20 @@ use std::time::{Duration, Instant};
 
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{Insets, Rect};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, LayerWindow, PopupPlace, Session, TIMEOUT};
 use wayland_protocols::xdg::shell::client::xdg_positioner;
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 /// Binds the layer shell, which only the privileged socket advertises.
-fn shell(client: &mut Client) -> zwlr_layer_shell_v1::ZwlrLayerShellV1 {
+fn plugin(client: &mut Client) -> zwlr_layer_shell_v1::ZwlrLayerShellV1 {
     client
         .globals
         .bind(&client.qh, 1..=5, ())
         .expect("the privileged connection sees zwlr_layer_shell_v1")
 }
 
-/// Commits a bar the way a shell does: attributes first, then the first commit.
+/// Commits a bar the way a plugin does: attributes first, then the first commit.
 fn commit_bar(
     client: &mut Client,
     bar: &LayerWindow,
@@ -71,7 +71,7 @@ fn across_the_top() -> zwlr_layer_surface_v1::Anchor {
     zwlr_layer_surface_v1::Anchor::Top | zwlr_layer_surface_v1::Anchor::Left | zwlr_layer_surface_v1::Anchor::Right
 }
 
-/// Maps a bar across the top of the 1024 wide output the way a shell does: its attributes and first commit, the
+/// Maps a bar across the top of the 1024 wide output the way a plugin does: its attributes and first commit, the
 /// configure the compositor answers with, the acknowledgement, and a buffer of the configured size.
 fn map_bar(
     client: &mut Client,
@@ -80,8 +80,8 @@ fn map_bar(
     height: u32,
     zone: i32,
 ) -> LayerWindow {
-    let shell = shell(client);
-    let mut bar = client.layer_surface(&shell, namespace, layer);
+    let plugin = plugin(client);
+    let mut bar = client.layer_surface(&plugin, namespace, layer);
     commit_bar(client, &bar, (0, height), across_the_top(), zone);
     wait_configure(client, (1024, height));
     bar.ack(client);
@@ -91,8 +91,8 @@ fn map_bar(
 
 /// Maps a 40 high prompt across the top of the output that asks for the keyboard exclusively.
 fn map_prompt(client: &mut Client, namespace: &str, layer: zwlr_layer_shell_v1::Layer) -> LayerWindow {
-    let shell = shell(client);
-    let mut prompt = client.layer_surface(&shell, namespace, layer);
+    let plugin = plugin(client);
+    let mut prompt = client.layer_surface(&plugin, namespace, layer);
     prompt.layer_surface.set_size(0, 40);
     prompt.layer_surface.set_anchor(across_the_top());
     prompt
@@ -111,8 +111,8 @@ fn a_bar_is_configured_at_its_anchor_and_size() {
     let session = Session::start();
     session.run(|session| {
         let mut client = Client::connect(session.privileged_socket());
-        let shell = shell(&mut client);
-        let mut bar = client.layer_surface(&shell, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
+        let plugin = plugin(&mut client);
+        let mut bar = client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
             &mut client,
             &bar,
@@ -145,7 +145,7 @@ fn a_bar_is_configured_at_its_anchor_and_size() {
 fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
     let session = Session::start();
     session.run(|session| {
-        let mut shell_client = Client::connect(session.privileged_socket());
+        let mut plugin_client = Client::connect(session.privileged_socket());
         let mut app = Client::connect(session.socket());
 
         let window = app.map_window("org.gnoblin.Window", "Window");
@@ -163,10 +163,10 @@ fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
         }
         assert_eq!(app.state.width, 1024, "a maximised window is the work area's width");
 
-        let shell = shell(&mut shell_client);
-        let mut bar = shell_client.layer_surface(&shell, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
+        let plugin = plugin(&mut plugin_client);
+        let mut bar = plugin_client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
-            &mut shell_client,
+            &mut plugin_client,
             &bar,
             (0, 30),
             zwlr_layer_surface_v1::Anchor::Top
@@ -174,9 +174,9 @@ fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
                 | zwlr_layer_surface_v1::Anchor::Right,
             30,
         );
-        wait_configure(&mut shell_client, (1024, 30));
-        bar.ack(&mut shell_client);
-        shell_client.attach_buffer(&bar.surface, 1024, 30);
+        wait_configure(&mut plugin_client, (1024, 30));
+        bar.ack(&mut plugin_client);
+        plugin_client.attach_buffer(&bar.surface, 1024, 30);
 
         // The reservation reaches the window manager, which re-applies the maximised
         // geometry: the window's height loses the bar's strip.
@@ -204,17 +204,17 @@ fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
 fn a_bar_that_disappears_gives_its_strip_back() {
     let session = Session::start();
     session.run(|session| {
-        let mut shell_client = Client::connect(session.privileged_socket());
+        let mut plugin_client = Client::connect(session.privileged_socket());
         let mut app = Client::connect(session.socket());
         let window = app.map_window("org.gnoblin.Window", "Window");
         window.toplevel.set_maximized();
         app.roundtrip();
         session.wait_for(|observation| observation.only().is_some_and(|window| window.geometry.height == 768));
 
-        let shell = shell(&mut shell_client);
-        let mut bar = shell_client.layer_surface(&shell, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
+        let plugin = plugin(&mut plugin_client);
+        let mut bar = plugin_client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
-            &mut shell_client,
+            &mut plugin_client,
             &bar,
             (0, 30),
             zwlr_layer_surface_v1::Anchor::Top
@@ -222,15 +222,15 @@ fn a_bar_that_disappears_gives_its_strip_back() {
                 | zwlr_layer_surface_v1::Anchor::Right,
             30,
         );
-        wait_configure(&mut shell_client, (1024, 30));
-        bar.ack(&mut shell_client);
-        shell_client.attach_buffer(&bar.surface, 1024, 30);
+        wait_configure(&mut plugin_client, (1024, 30));
+        bar.ack(&mut plugin_client);
+        plugin_client.attach_buffer(&bar.surface, 1024, 30);
         session.wait_for(|observation| observation.only().is_some_and(|window| window.geometry.height == 738));
 
         // The bar exits without saying anything about its zone.
         bar.layer_surface.destroy();
         bar.surface.destroy();
-        shell_client.roundtrip();
+        plugin_client.roundtrip();
 
         let observation = session.wait_for(|observation| {
             observation.only().is_some_and(|window| window.geometry.height == 768) && observation.layers().is_empty()
@@ -247,8 +247,8 @@ fn a_zero_size_surface_with_no_anchors_is_a_client_error() {
     let session = Session::start();
     session.run(|session| {
         let mut offender = Client::connect(session.privileged_socket());
-        let shell = shell(&mut offender);
-        let bar = offender.layer_surface(&shell, "org.gnoblin.NoAnchors", zwlr_layer_shell_v1::Layer::Top);
+        let plugin = plugin(&mut offender);
+        let bar = offender.layer_surface(&plugin, "org.gnoblin.NoAnchors", zwlr_layer_shell_v1::Layer::Top);
         bar.layer_surface.set_size(0, 0);
         bar.layer_surface.set_anchor(zwlr_layer_surface_v1::Anchor::empty());
         bar.surface.commit();
@@ -283,8 +283,8 @@ fn an_exclusive_surface_keeps_the_keyboard() {
     let session = Session::start();
     session.run(|session| {
         let mut bar_client = Client::connect(session.privileged_socket());
-        let shell = shell(&mut bar_client);
-        let mut bar = bar_client.layer_surface(&shell, "org.gnoblin.Prompt", zwlr_layer_shell_v1::Layer::Overlay);
+        let plugin = plugin(&mut bar_client);
+        let mut bar = bar_client.layer_surface(&plugin, "org.gnoblin.Prompt", zwlr_layer_shell_v1::Layer::Overlay);
         bar.layer_surface.set_size(0, 40);
         bar.layer_surface.set_anchor(
             zwlr_layer_surface_v1::Anchor::Top
@@ -317,11 +317,11 @@ fn an_exclusive_surface_keeps_the_keyboard() {
 fn a_disconnected_output_reserves_nothing() {
     let (session, outputs) = Session::start_detached();
     session.run(move |session| {
-        let mut shell_client = Client::connect(session.privileged_socket());
-        let shell = shell(&mut shell_client);
-        let mut bar = shell_client.layer_surface(&shell, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
+        let mut plugin_client = Client::connect(session.privileged_socket());
+        let plugin = plugin(&mut plugin_client);
+        let mut bar = plugin_client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
-            &mut shell_client,
+            &mut plugin_client,
             &bar,
             (0, 30),
             zwlr_layer_surface_v1::Anchor::Top
@@ -329,9 +329,9 @@ fn a_disconnected_output_reserves_nothing() {
                 | zwlr_layer_surface_v1::Anchor::Right,
             30,
         );
-        wait_configure(&mut shell_client, (1024, 30));
-        bar.ack(&mut shell_client);
-        shell_client.attach_buffer(&bar.surface, 1024, 30);
+        wait_configure(&mut plugin_client, (1024, 30));
+        bar.ack(&mut plugin_client);
+        plugin_client.attach_buffer(&bar.surface, 1024, 30);
         session.wait_for(|observation| !observation.layers().is_empty());
 
         let output = session.windows().outputs().first().copied().expect("an output");
@@ -386,7 +386,7 @@ fn a_surface_that_changes_layer_is_published_in_the_one_it_moved_to() {
         let layer = observation.layer("org.gnoblin.TestBar").expect("the bar is published");
         assert_eq!(layer.layer, "bottom", "the layer it asked for");
 
-        // The shell raises its bar: the next commit carries the new layer and nothing else about the surface moves.
+        // The plugin raises its bar: the next commit carries the new layer and nothing else about the surface moves.
         bar.layer_surface.set_layer(zwlr_layer_shell_v1::Layer::Overlay);
         bar.surface.commit();
         client.roundtrip();
@@ -501,7 +501,7 @@ fn a_top_layer_surface_holds_the_keyboard_from_a_window_that_may_take_focus() {
 
 #[test]
 fn a_bottom_layer_surface_does_not_hold_the_keyboard_from_a_window() {
-    // The protocol grants exclusive focus only above the shell layer, so a bottom surface's request is not one.
+    // The protocol grants exclusive focus only above the plugin layer, so a bottom surface's request is not one.
     let session = Session::start_allowing_focus();
     session.run(|session| {
         let mut wallpaper_client = Client::connect(session.privileged_socket());
@@ -593,9 +593,9 @@ fn a_popup_of_a_bar_that_is_repositioned_stays_inside_the_bar() {
     });
 }
 
-// A shell that holds the tree places a layer surface itself (`placement_override` on its node). The client is configured at
-// the shell's size as the protocol says, the work area follows the strip the shell chose, and the compositor places the
-// surface again the moment the shell lets go.
+// The plugin host places a layer surface itself (`placement_override` on its node). The client is configured at
+// the plugin's size as the protocol says, the work area follows the strip the plugin chose, and the compositor places the
+// surface again the moment the plugin lets go.
 
 fn text(value: &str) -> TreeValue {
     TreeValue::Text(value.to_owned())
@@ -607,10 +607,10 @@ fn number(value: f64) -> TreeValue {
 
 #[test]
 fn a_layer_surfaces_node_says_what_the_client_asked_for_and_where_the_protocol_put_it() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _bar = map_bar(
             &mut client,
@@ -624,30 +624,30 @@ fn a_layer_surfaces_node_says_what_the_client_asked_for_and_where_the_protocol_p
                 .layer("org.gnoblin.TestBar")
                 .is_some_and(|layer| layer.mapped)
         });
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
 
-        shell.wait_published(node, "namespace", &text("org.gnoblin.TestBar"));
-        shell.wait_published(node, "layer", &text("top"));
-        shell.wait_published(
+        plugin.wait_published(node, "namespace", &text("org.gnoblin.TestBar"));
+        plugin.wait_published(node, "layer", &text("top"));
+        plugin.wait_published(
             node,
             "anchor",
             &TreeValue::ListText(vec!["top".to_owned(), "left".to_owned(), "right".to_owned()]),
         );
-        shell.wait_published(node, "requested_size", &TreeValue::ListDouble(vec![0.0, 30.0]));
-        shell.wait_published(node, "exclusive_zone", &number(30.0));
-        shell.wait_published(node, "mapped", &TreeValue::Bool(true));
+        plugin.wait_published(node, "requested_size", &TreeValue::ListDouble(vec![0.0, 30.0]));
+        plugin.wait_published(node, "exclusive_zone", &number(30.0));
+        plugin.wait_published(node, "mapped", &TreeValue::Bool(true));
         for (key, value) in [("x", 0.0), ("y", 0.0), ("width", 1024.0), ("height", 30.0)] {
-            shell.wait_published(node, key, &number(value));
+            plugin.wait_published(node, key, &number(value));
         }
     });
 }
 
 #[test]
 fn a_write_to_a_layer_surfaces_rectangle_without_the_override_is_not_honoured_and_is_written_back() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _bar = map_bar(
             &mut client,
@@ -661,12 +661,12 @@ fn a_write_to_a_layer_surfaces_rectangle_without_the_override_is_not_honoured_an
                 .layer("org.gnoblin.TestBar")
                 .is_some_and(|layer| layer.mapped)
         });
-        let node = shell.wait_surface_node("layer");
-        shell.wait_published(node, "width", &number(1024.0));
+        let node = plugin.wait_surface_node("layer");
+        plugin.wait_published(node, "width", &number(1024.0));
 
-        shell.write(node, &[("x", number(300.0)), ("width", number(400.0))]);
-        shell.wait_published(node, "x", &number(0.0));
-        shell.wait_published(node, "width", &number(1024.0));
+        plugin.write(node, &[("x", number(300.0)), ("width", number(400.0))]);
+        plugin.wait_published(node, "x", &number(0.0));
+        plugin.wait_published(node, "width", &number(1024.0));
         assert_eq!(
             session.windows().layer("org.gnoblin.TestBar").map(|layer| layer.rect),
             Some(Rect::new(0, 0, 1024, 30)),
@@ -681,11 +681,11 @@ fn a_write_to_a_layer_surfaces_rectangle_without_the_override_is_not_honoured_an
 }
 
 #[test]
-fn a_shell_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_strip() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_plugin_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_strip() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _bar = map_bar(
             &mut client,
@@ -704,9 +704,9 @@ fn a_shell_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_
             Some(Insets::new(30, 0, 0, 0)),
             "the control: the bar's own zone is the strip it takes"
         );
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -725,25 +725,25 @@ fn a_shell_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_
         assert_eq!(
             observation.layer("org.gnoblin.TestBar").map(|layer| layer.exclusive),
             Some(30),
-            "the client's own exclusive zone is what it asked, whatever the shell does with the strip"
+            "the client's own exclusive zone is what it asked, whatever the plugin does with the strip"
         );
 
-        // The strip the surface takes out of the work area is the shell's to choose, and it may take none.
-        shell.write(node, &[("reserve", TreeValue::ListDouble(vec![0.0, 0.0, 0.0, 12.0]))]);
+        // The strip the surface takes out of the work area is the plugin's to choose, and it may take none.
+        plugin.write(node, &[("reserve", TreeValue::ListDouble(vec![0.0, 0.0, 0.0, 12.0]))]);
         session.wait_for(|observation| {
             observation.layer("org.gnoblin.TestBar").map(|layer| layer.reserved) == Some(Insets::new(0, 0, 0, 12))
         });
-        shell.write(node, &[("reserve", TreeValue::ListDouble(vec![0.0, 0.0, 0.0, 0.0]))]);
+        plugin.write(node, &[("reserve", TreeValue::ListDouble(vec![0.0, 0.0, 0.0, 0.0]))]);
         session.wait_for(|observation| {
             observation.layer("org.gnoblin.TestBar").map(|layer| layer.reserved) == Some(Insets::ZERO)
         });
-        shell.write(node, &[("reserve", TreeValue::ListDouble(Vec::new()))]);
+        plugin.write(node, &[("reserve", TreeValue::ListDouble(Vec::new()))]);
         session.wait_for(|observation| {
             observation.layer("org.gnoblin.TestBar").map(|layer| layer.reserved) == Some(Insets::new(30, 0, 0, 0))
         });
 
-        // An axis the shell leaves at 0 keeps the protocol's: the bar spans the output again, 40 high.
-        shell.write(
+        // An axis the plugin leaves at 0 keeps the protocol's: the bar spans the output again, 40 high.
+        plugin.write(
             node,
             &[
                 ("width", number(0.0)),
@@ -757,11 +757,11 @@ fn a_shell_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its_
 }
 
 #[test]
-fn a_layer_surface_goes_back_to_the_protocol_when_the_shell_lets_go_or_stops_placing_it() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_layer_surface_goes_back_to_the_protocol_when_the_plugin_lets_go_or_stops_placing_it() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _bar = map_bar(
             &mut client,
@@ -775,7 +775,7 @@ fn a_layer_surface_goes_back_to_the_protocol_when_the_shell_lets_go_or_stops_pla
                 .layer("org.gnoblin.TestBar")
                 .is_some_and(|layer| layer.mapped)
         });
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
         let place = [
             ("placement_override", TreeValue::Bool(true)),
             ("x", number(10.0)),
@@ -785,39 +785,39 @@ fn a_layer_surface_goes_back_to_the_protocol_when_the_shell_lets_go_or_stops_pla
             ("reserve", TreeValue::ListDouble(vec![0.0, 0.0, 0.0, 5.0])),
         ];
 
-        // The shell writes false again: the compositor places it, and the node says so.
-        shell.write(node, &place);
+        // The plugin writes false again: the compositor places it, and the node says so.
+        plugin.write(node, &place);
         wait_configure(&mut client, (300, 60));
-        shell.write(node, &[("placement_override", TreeValue::Bool(false))]);
+        plugin.write(node, &[("placement_override", TreeValue::Bool(false))]);
         wait_configure(&mut client, (1024, 30));
         session.wait_for(|observation| {
             observation.layer("org.gnoblin.TestBar").is_some_and(|layer| {
                 layer.rect == Rect::new(0, 0, 1024, 30) && layer.reserved == Insets::new(30, 0, 0, 0)
             })
         });
-        shell.wait_published(node, "width", &number(1024.0));
+        plugin.wait_published(node, "width", &number(1024.0));
 
-        // The shell detaches: what it wrote goes with it, so the next shell starts from the protocol's own.
-        shell.write(node, &place);
+        // The plugin detaches: what it wrote goes with it, so the next plugin starts from the protocol's own.
+        plugin.write(node, &place);
         wait_configure(&mut client, (300, 60));
-        shell.detach();
+        plugin.detach();
         wait_configure(&mut client, (1024, 30));
         session.wait_for(|observation| {
             observation.layer("org.gnoblin.TestBar").is_some_and(|layer| {
                 layer.rect == Rect::new(0, 0, 1024, 30) && layer.reserved == Insets::new(30, 0, 0, 0)
             })
         });
-        shell.wait_published(node, "placement_override", &TreeValue::Bool(false));
-        shell.wait_published(node, "reserve", &TreeValue::ListDouble(Vec::new()));
+        plugin.wait_published(node, "placement_override", &TreeValue::Bool(false));
+        plugin.wait_published(node, "reserve", &TreeValue::ListDouble(Vec::new()));
     });
 }
 
 #[test]
 fn a_layer_surface_that_goes_takes_its_node_with_it() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let bar = map_bar(
             &mut client,
@@ -826,10 +826,10 @@ fn a_layer_surface_that_goes_takes_its_node_with_it() {
             30,
             30,
         );
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
         bar.layer_surface.destroy();
         bar.surface.destroy();
         client.roundtrip();
-        shell.wait_destroyed(node);
+        plugin.wait_destroyed(node);
     });
 }

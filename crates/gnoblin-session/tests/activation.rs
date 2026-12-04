@@ -70,7 +70,7 @@ fn as_the_guardian() {
     while !dump.exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
-    // The shell creates the file before it writes the environment into it.
+    // The plugin creates the file before it writes the environment into it.
     std::thread::sleep(Duration::from_millis(300));
     let text = std::fs::read_to_string(&dump).unwrap_or_default();
     for line in text.lines() {

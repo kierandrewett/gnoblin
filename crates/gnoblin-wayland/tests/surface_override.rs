@@ -1,16 +1,16 @@
-//! A shell that holds the tree places, restacks and hides the popups and subsurfaces of a window (`placement_override`,
-//! `stack` and `visible` on a `surface` node). Every test runs a real client over a real socket and a stand-in shell
+//! The plugin host places, restacks and hides the popups and subsurfaces of a window (`placement_override`,
+//! `stack` and `visible` on a `surface` node). Every test runs a real client over a real socket and a stand-in plugin
 //! that writes the nodes the compositor announced, and reads what the client was told (an `xdg_popup.configure`) and
 //! which of its surfaces the pointer reached.
 //!
 //! The failure modes, each a test below:
 //!
-//! 1. A popup the shell placed is configured at the place the shell chose, after its positioner's own adjustment, and the
+//! 1. A popup the plugin placed is configured at the place the plugin chose, after its positioner's own adjustment, and the
 //!    place it settled on is written back to the node.
-//! 2. A popup goes back where the protocol put it when the shell stops placing it, and when the shell lets go.
-//! 3. A popup or subsurface the shell moved, restacked or hid takes the pointer where it is drawn.
+//! 2. A popup goes back where the protocol put it when the plugin stops placing it, and when the plugin lets go.
+//! 3. A popup or subsurface the plugin moved, restacked or hid takes the pointer where it is drawn.
 //! 4. A hidden popup that holds a grab is dismissed.
-//! 5. A locked session ignores the shell's placement, and gives it back at the unlock.
+//! 5. A locked session ignores the plugin's placement, and gives it back at the unlock.
 
 use gnoblin_wayland_testkit::session;
 
@@ -23,7 +23,7 @@ use gnoblin_backend::InputEvent;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{DeviceId, NodeId, Point};
 use gnoblin_wayland_testkit::session::noops::Locked;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Handle, Popup, PopupPlace, Session, TIMEOUT, Window};
 use wayland_client::protocol::{wl_subcompositor, wl_subsurface, wl_surface};
 use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_manager_v1;
@@ -36,11 +36,11 @@ fn number(value: f64) -> TreeValue {
 /// Where the window of every test is: its node is written there, and its buffer is 200 by 150.
 const WINDOW_AT: (i32, i32) = (100, 100);
 
-/// Maps a window and puts its node at [`WINDOW_AT`], as a shell places a window it was told of.
-fn place_window(client: &mut Client, shell: &Shell) -> (Window, NodeId) {
+/// Maps a window and puts its node at [`WINDOW_AT`], as a plugin places a window it was told of.
+fn place_window(client: &mut Client, plugin: &Plugin) -> (Window, NodeId) {
     let window = client.map_window("org.example.Menu", "Menu");
-    let node = shell.wait_window_node();
-    shell.write(
+    let node = plugin.wait_window_node();
+    plugin.write(
         node,
         &[
             ("x", number(f64::from(WINDOW_AT.0))),
@@ -175,13 +175,13 @@ fn reactive(place: PopupPlace) -> PopupPlace {
 }
 
 #[test]
-fn a_reactive_popup_the_shell_placed_is_configured_there_and_takes_the_pointer_there() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_reactive_popup_the_plugin_placed_is_configured_there_and_takes_the_pointer_there() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let popup = window_popup(&mut client, &window, &reactive(PopupPlace::at(10, 10, (60, 40))), None);
         assert_eq!(
@@ -189,10 +189,10 @@ fn a_reactive_popup_the_shell_placed_is_configured_there_and_takes_the_pointer_t
             Some((10, 10, 60, 40)),
             "the protocol's place"
         );
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
-        shell.wait_published(node, "y", &number(10.0));
-        shell.wait_published(node, "width", &number(60.0));
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
+        plugin.wait_published(node, "y", &number(10.0));
+        plugin.wait_published(node, "width", &number(60.0));
         point_at(
             session,
             &mut client,
@@ -202,7 +202,7 @@ fn a_reactive_popup_the_shell_placed_is_configured_there_and_takes_the_pointer_t
             "the control: over the popup",
         );
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -233,19 +233,19 @@ fn a_reactive_popup_the_shell_placed_is_configured_there_and_takes_the_pointer_t
 
 #[test]
 fn a_popup_that_is_not_reactive_is_moved_without_being_told_because_the_protocol_forbids_a_configure() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let popup = window_popup(&mut client, &window, &PopupPlace::at(10, 10, (60, 40)), None);
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
         let configures = client.state.configures;
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -277,11 +277,11 @@ fn a_popup_that_is_not_reactive_is_moved_without_being_told_because_the_protocol
             "the client's configure is the protocol's"
         );
         assert_eq!(client.state.configures, configures, "no configure reached the client");
-        shell.wait_published(node, "x", &number(50.0));
+        plugin.wait_published(node, "x", &number(50.0));
 
-        // The shell stops placing it: it is where the protocol put it again.
-        shell.write(node, &[("placement_override", TreeValue::Bool(false))]);
-        shell.wait_published(node, "x", &number(10.0));
+        // The plugin stops placing it: it is where the protocol put it again.
+        plugin.write(node, &[("placement_override", TreeValue::Bool(false))]);
+        plugin.wait_published(node, "x", &number(10.0));
         point_at(
             session,
             &mut client,
@@ -291,8 +291,8 @@ fn a_popup_that_is_not_reactive_is_moved_without_being_told_because_the_protocol
             "back at the protocol's place",
         );
 
-        // The shell lets go of the tree: the same.
-        shell.write(
+        // The plugin lets go of the tree: the same.
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -308,8 +308,8 @@ fn a_popup_that_is_not_reactive_is_moved_without_being_told_because_the_protocol
             (10.0, 10.0),
             "placed again",
         );
-        shell.detach();
-        shell.wait_published(node, "placement_override", &TreeValue::Bool(false));
+        plugin.detach();
+        plugin.wait_published(node, "placement_override", &TreeValue::Bool(false));
         // The window manager has the window again, and puts it where it likes: the popup is 10 pixels in from its corner.
         let corner = session
             .wait_for(|observation| observation.only().is_some_and(|window| window.mapped))
@@ -328,25 +328,25 @@ fn a_popup_that_is_not_reactive_is_moved_without_being_told_because_the_protocol
 }
 
 #[test]
-fn a_popup_the_shell_placed_is_adjusted_by_its_positioner_and_the_node_says_where_it_settled() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_popup_the_plugin_placed_is_adjusted_by_its_positioner_and_the_node_says_where_it_settled() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let slide = PopupPlace {
             constraint_adjustment: xdg_positioner::ConstraintAdjustment::SlideX,
             ..PopupPlace::at(10, 10, (60, 40))
         };
         let popup = window_popup(&mut client, &window, &reactive(slide), None);
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
 
         // 1000 puts the popup at 1100 on the 1024 wide output: the client asked to be slid, so it ends against the edge,
         // 1024 - 100 - 60 = 864 from the window's origin, which is where it is configured and where the node says it is.
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -355,7 +355,7 @@ fn a_popup_the_shell_placed_is_adjusted_by_its_positioner_and_the_node_says_wher
             ],
         );
         wait_placed(&mut client, (864, 20, 60, 40));
-        shell.wait_published(node, "x", &number(864.0));
+        plugin.wait_published(node, "x", &number(864.0));
         point_at(
             session,
             &mut client,
@@ -365,11 +365,11 @@ fn a_popup_the_shell_placed_is_adjusted_by_its_positioner_and_the_node_says_wher
             "the pointer finds it where it settled",
         );
 
-        // A popup that asked for no adjustment is put where the shell said, off the output or not.
+        // A popup that asked for no adjustment is put where the plugin said, off the output or not.
         let plain = window_popup(&mut client, &window, &reactive(PopupPlace::at(10, 10, (60, 40))), None);
-        let second = shell.wait_surface_nodes("popup", 2)[1];
-        shell.wait_published(second, "x", &number(10.0));
-        shell.write(
+        let second = plugin.wait_surface_nodes("popup", 2)[1];
+        plugin.wait_published(second, "x", &number(10.0));
+        plugin.write(
             second,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -383,16 +383,16 @@ fn a_popup_the_shell_placed_is_adjusted_by_its_positioner_and_the_node_says_wher
 }
 
 #[test]
-fn a_reactive_popup_goes_back_where_the_protocol_put_it_when_the_shell_stops_placing_it_and_when_it_lets_go() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_reactive_popup_goes_back_where_the_protocol_put_it_when_the_plugin_stops_placing_it_and_when_it_lets_go() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         let _popup = window_popup(&mut client, &window, &reactive(PopupPlace::at(10, 10, (60, 40))), None);
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
         let place = [
             ("placement_override", TreeValue::Bool(true)),
             ("x", number(50.0)),
@@ -400,34 +400,34 @@ fn a_reactive_popup_goes_back_where_the_protocol_put_it_when_the_shell_stops_pla
             ("stack", TreeValue::Int(3)),
         ];
 
-        shell.write(node, &place);
+        plugin.write(node, &place);
         wait_placed(&mut client, (50, 20, 60, 40));
-        shell.write(node, &[("placement_override", TreeValue::Bool(false))]);
+        plugin.write(node, &[("placement_override", TreeValue::Bool(false))]);
         wait_placed(&mut client, (10, 10, 60, 40));
-        shell.wait_published(node, "x", &number(10.0));
+        plugin.wait_published(node, "x", &number(10.0));
 
-        shell.write(node, &place);
+        plugin.write(node, &place);
         wait_placed(&mut client, (50, 20, 60, 40));
-        shell.detach();
+        plugin.detach();
         wait_placed(&mut client, (10, 10, 60, 40));
-        shell.wait_published(node, "placement_override", &TreeValue::Bool(false));
-        shell.wait_published(node, "stack", &TreeValue::Int(0));
-        shell.wait_published(node, "x", &number(10.0));
+        plugin.wait_published(node, "placement_override", &TreeValue::Bool(false));
+        plugin.wait_published(node, "stack", &TreeValue::Int(0));
+        plugin.wait_published(node, "x", &number(10.0));
     });
 }
 
 #[test]
-fn a_popup_the_shell_hid_takes_no_pointer_and_a_hidden_popup_that_holds_a_grab_is_dismissed() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_popup_the_plugin_hid_takes_no_pointer_and_a_hidden_popup_that_holds_a_grab_is_dismissed() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let popup = window_popup(&mut client, &window, &PopupPlace::at(10, 10, (60, 40)), None);
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
         point_at(
             session,
             &mut client,
@@ -437,7 +437,7 @@ fn a_popup_the_shell_hid_takes_no_pointer_and_a_hidden_popup_that_holds_a_grab_i
             "the control: over the popup",
         );
 
-        shell.write(node, &[("visible", TreeValue::Bool(false))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(false))]);
         point_at(
             session,
             &mut client,
@@ -450,7 +450,7 @@ fn a_popup_the_shell_hid_takes_no_pointer_and_a_hidden_popup_that_holds_a_grab_i
             !client.state.popup_done,
             "a popup without a grab is only hidden: its client still owns it"
         );
-        shell.write(node, &[("visible", TreeValue::Bool(true))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(true))]);
         point_at(
             session,
             &mut client,
@@ -476,28 +476,28 @@ fn a_popup_the_shell_hid_takes_no_pointer_and_a_hidden_popup_that_holds_a_grab_i
             }
         };
         let grabbed = window_popup(&mut client, &window, &PopupPlace::at(10, 10, (60, 40)), Some(serial));
-        let node = shell.wait_surface_nodes("popup", 2)[1];
-        shell.wait_published(node, "x", &number(10.0));
+        let node = plugin.wait_surface_nodes("popup", 2)[1];
+        plugin.wait_published(node, "x", &number(10.0));
         assert!(!client.state.popup_done);
-        shell.write(node, &[("visible", TreeValue::Bool(false))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(false))]);
         client.wait_until("the hidden popup's dismissal", |state| state.popup_done);
         drop(grabbed);
     });
 }
 
 #[test]
-fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_its_client_is_not_told() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_subsurface_the_plugin_placed_takes_the_pointer_where_the_plugin_put_it_and_its_client_is_not_told() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let (child, _subsurface) = subsurface_of(&mut client, &window, (10, 10), (20, 20));
-        let node = shell.wait_surface_node("subsurface");
-        shell.wait_published(node, "x", &number(10.0));
-        shell.wait_published(node, "width", &number(20.0));
+        let node = plugin.wait_surface_node("subsurface");
+        plugin.wait_published(node, "x", &number(10.0));
+        plugin.wait_published(node, "width", &number(20.0));
         point_at(
             session,
             &mut client,
@@ -507,7 +507,7 @@ fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_it
             "the control: over the subsurface",
         );
 
-        shell.write(
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -533,7 +533,7 @@ fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_it
             "where it was is the window's",
         );
 
-        // The client moves it itself: the shell's place stands while it holds the override.
+        // The client moves it itself: the plugin's place stands while it holds the override.
         _subsurface.set_position(30, 30);
         client.attach_buffer(&window.surface, 200, 150);
         point_at(
@@ -542,7 +542,7 @@ fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_it
             (205, 166),
             &child,
             (5.0, 6.0),
-            "the shell's place wins",
+            "the plugin's place wins",
         );
         point_at(
             session,
@@ -554,7 +554,7 @@ fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_it
         );
 
         // Writing false shows it where the client put it, which is where it last asked.
-        shell.write(node, &[("placement_override", TreeValue::Bool(false))]);
+        plugin.write(node, &[("placement_override", TreeValue::Bool(false))]);
         point_at(
             session,
             &mut client,
@@ -567,17 +567,17 @@ fn a_subsurface_the_shell_placed_takes_the_pointer_where_the_shell_put_it_and_it
 }
 
 #[test]
-fn a_subsurface_the_shell_restacked_takes_the_pointer_over_its_sibling_and_a_hidden_one_takes_none() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_subsurface_the_plugin_restacked_takes_the_pointer_over_its_sibling_and_a_hidden_one_takes_none() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let (lower, _first) = subsurface_of(&mut client, &window, (10, 10), (30, 30));
         let (upper, _second) = subsurface_of(&mut client, &window, (10, 10), (30, 30));
-        let nodes = shell.wait_surface_nodes("subsurface", 2);
+        let nodes = plugin.wait_surface_nodes("subsurface", 2);
         point_at(
             session,
             &mut client,
@@ -587,7 +587,7 @@ fn a_subsurface_the_shell_restacked_takes_the_pointer_over_its_sibling_and_a_hid
             "the control: the later subsurface is on top",
         );
 
-        shell.write(
+        plugin.write(
             nodes[0],
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -603,7 +603,7 @@ fn a_subsurface_the_shell_restacked_takes_the_pointer_over_its_sibling_and_a_hid
             "stack 1 puts the first over the second",
         );
 
-        shell.write(nodes[0], &[("visible", TreeValue::Bool(false))]);
+        plugin.write(nodes[0], &[("visible", TreeValue::Bool(false))]);
         point_at(
             session,
             &mut client,
@@ -612,7 +612,7 @@ fn a_subsurface_the_shell_restacked_takes_the_pointer_over_its_sibling_and_a_hid
             (7.0, 7.0),
             "hidden, it takes nothing",
         );
-        shell.write(nodes[1], &[("visible", TreeValue::Bool(false))]);
+        plugin.write(nodes[1], &[("visible", TreeValue::Bool(false))]);
         point_at(
             session,
             &mut client,
@@ -625,18 +625,18 @@ fn a_subsurface_the_shell_restacked_takes_the_pointer_over_its_sibling_and_a_hid
 }
 
 #[test]
-fn a_subsurface_the_shell_moved_outside_its_window_takes_the_pointer_there() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_subsurface_the_plugin_moved_outside_its_window_takes_the_pointer_there() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         client.seat_devices();
         let (child, _subsurface) = subsurface_of(&mut client, &window, (10, 10), (20, 20));
-        let node = shell.wait_surface_node("subsurface");
-        shell.wait_published(node, "x", &number(10.0));
-        shell.write(
+        let node = plugin.wait_surface_node("subsurface");
+        plugin.wait_published(node, "x", &number(10.0));
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -658,17 +658,17 @@ fn a_subsurface_the_shell_moved_outside_its_window_takes_the_pointer_there() {
 }
 
 #[test]
-fn a_locked_session_ignores_the_shells_placement_and_gives_it_back_at_the_unlock() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_locked_session_ignores_the_plugins_placement_and_gives_it_back_at_the_unlock() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (window, _) = place_window(&mut client, &shell);
+        let (window, _) = place_window(&mut client, &plugin);
         let _popup = window_popup(&mut client, &window, &reactive(PopupPlace::at(10, 10, (60, 40))), None);
-        let node = shell.wait_surface_node("popup");
-        shell.wait_published(node, "x", &number(10.0));
-        shell.write(
+        let node = plugin.wait_surface_node("popup");
+        plugin.wait_published(node, "x", &number(10.0));
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -689,9 +689,9 @@ fn a_locked_session_ignores_the_shells_placement_and_gives_it_back_at_the_unlock
         let lock = manager.lock(&locker.qh, Arc::clone(&locked));
         locker.roundtrip();
         wait_placed(&mut client, (10, 10, 60, 40));
-        shell.wait_published(node, "x", &number(10.0));
+        plugin.wait_published(node, "x", &number(10.0));
 
-        // The lock covers the output, and the owner unlocks. The shell's override is still on, and counts again: it writes
+        // The lock covers the output, and the owner unlocks. The plugin's override is still on, and counts again: it writes
         // the place it wants once more, since the node held the protocol's while the session was locked.
         let surface = locker.compositor.create_surface(&locker.qh, ());
         let lock_surface = lock.get_lock_surface(&surface, &locker.output, &locker.qh, ());
@@ -706,7 +706,7 @@ fn a_locked_session_ignores_the_shells_placement_and_gives_it_back_at_the_unlock
         lock.unlock_and_destroy();
         locker.roundtrip();
         drop(lock_surface);
-        shell.write(node, &[("x", number(50.0)), ("y", number(20.0))]);
+        plugin.write(node, &[("x", number(50.0)), ("y", number(20.0))]);
         wait_placed(&mut client, (50, 20, 60, 40));
     });
 }

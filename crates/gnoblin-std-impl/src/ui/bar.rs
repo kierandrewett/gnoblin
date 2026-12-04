@@ -2,7 +2,7 @@
 //!
 //! The layouts place windows in what the bars leave (`insets`, which `sync_bars` hands the library as each output's room). A bar is a
 //! row of boxes as wide as its output; bars on one edge of one output stack in the order they were made. A bar hides, and takes no
-//! room, while a fullscreen window covers its output (the library's own answer, or the shell's `give_way_to`) or its own `hide_when`
+//! room, while a fullscreen window covers its output (the library's own answer, or the plugin's `give_way_to`) or its own `hide_when`
 //! says so.
 
 use std::rc::Rc;
@@ -32,7 +32,7 @@ fn place_of(ui: &Ui, output: u64) -> Rect {
     }
 }
 
-/// Asks the shell a question of a bar and reads a boolean answer.
+/// Asks the plugin a question of a bar and reads a boolean answer.
 fn ask(closure: &gnoblin_object::Closure, args: &[gnoblin_object::Val]) -> Result<bool, String> {
     closure
         .call(0, args)
@@ -60,7 +60,7 @@ impl Ui {
         self.primary_output()
     }
 
-    /// The primary output: the one the shell's `on_outputs` says, else the library's (the one flagged primary, or the first). `None`
+    /// The primary output: the one the plugin's `on_outputs` says, else the library's (the one flagged primary, or the first). `None`
     /// when there is none.
     fn primary_output(&self) -> Result<Option<u64>, String> {
         let source = self.w.borrow().bars_primary.clone();
@@ -113,7 +113,7 @@ impl Ui {
     ///
     /// # Errors
     ///
-    /// A question the shell was asked failed.
+    /// A question the plugin was asked failed.
     pub(crate) fn bar_insets(&self, output: u64) -> Result<(f64, f64), String> {
         let on = if output != 0 {
             Some(output)
@@ -167,7 +167,7 @@ impl Ui {
                     continue;
                 }
             };
-            // An output no bar takes room from, and none did, is the shell's own: its insets stay.
+            // An output no bar takes room from, and none did, is the plugin's own: its insets stay.
             if (top, bottom) == (0.0, 0.0) && !handed.contains_key(&output) {
                 continue;
             }

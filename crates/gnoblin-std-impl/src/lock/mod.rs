@@ -6,11 +6,11 @@
 //!
 //! - `screen`: the screen itself, which follows the lock's state, takes the compositor's answer to a password check and renews the lease;
 //! - `entry`: the password entry, which keeps the typed characters as code points and overwrites them when it hands the password on;
-//! - `style`: the `lock_style` record, its stock values and reading one a shell gave;
+//! - `style`: the `lock_style` record, its stock values and reading one a plugin gave;
 //! - `classes`: the catalog's classes (`lock.toml`) implemented over the above.
 //!
-//! The password goes to the compositor through the core's `session_lock` (`gnoblin.model`), which wipes it once it is sent. A shell that makes
-//! no `lock_screen` leaves the compositor's own lock card in charge, so a core-only shell is safe by default (`docs/guides/lock-screen.md`).
+//! The password goes to the compositor through the core's `session_lock` (`gnoblin.model`), which wipes it once it is sent. A plugin that makes
+//! no `lock_screen` leaves the compositor's own lock card in charge, so a core-only plugin is safe by default (`docs/guides/lock-screen.md`).
 
 mod classes;
 mod entry;

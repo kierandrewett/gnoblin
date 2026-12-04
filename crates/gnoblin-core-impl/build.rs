@@ -2,7 +2,7 @@
 //!
 //! The library's identity is set here: the SONAME `libgnoblin-core.so.1` (Cargo derives the file name `libgnoblin_core_impl.so`
 //! from the crate; the SONAME is a link argument and dist installs the file under the SONAME), `-z nodelete` (a core that is
-//! never unloaded is what makes retired shell generations safe), and `-z defs` (an unresolved symbol fails the link, not
+//! never unloaded is what makes retired plugin generations safe), and `-z defs` (an unresolved symbol fails the link, not
 //! the first call). The export list is not a version script: rustc already restricts a cdylib to its `#[no_mangle]`
 //! symbols, and a second script is rejected by the linker.
 //!

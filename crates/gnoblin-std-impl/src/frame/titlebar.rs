@@ -1,4 +1,4 @@
-//! The stock titlebar: its style, how it is built from the same parts a shell can use (a drag area, a title and the window buttons), how it
+//! The stock titlebar: its style, how it is built from the same parts a plugin can use (a drag area, a title and the window buttons), how it
 //! follows its window, and `fill`, which puts one in a server frame's top outlet.
 
 use std::borrow::Borrow;

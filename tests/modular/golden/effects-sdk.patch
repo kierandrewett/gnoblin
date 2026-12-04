@@ -1,0 +1,31 @@
+--- a/crates/gnoblin-core/src/timed.rs
++++ b/crates/gnoblin-core/src/timed.rs
+@@ -179,13 +179,6 @@
+             algorithm: text(&self.algorithm),
+             tint: text(&self.tint),
+             colour: text(&self.colour),
+-            source: text(&self.source),
+-            params: if self.params.is_empty() {
+-                core::ptr::null()
+-            } else {
+-                self.params.as_ptr()
+-            },
+-            n_params: self.params.len(),
+         }
+     }
+ }
+--- a/crates/gnoblin-core-abi/src/types.rs
++++ b/crates/gnoblin-core-abi/src/types.rs
+@@ -466,12 +466,6 @@
+         pub tint: GnoblinStr,
+         /// Shadow, border and background: the colour as `#rrggbb` or `#rrggbbaa`.
+         pub colour: GnoblinStr,
+-        /// Shader: the WGSL source, at most 16 KiB; empty for any other kind.
+-        pub source: GnoblinStr,
+-        /// Shader: the numbers the source reads as `p[0]` to `p[7]`, `n_params` of them; null when `n_params` is zero.
+-        pub params: *const f64,
+-        /// Shader: how many numbers `params` points at, at most 8.
+-        pub n_params: usize,
+     }
+ 
+     /// How a timed write plays: the argument of `write_set_timed`. A struct that starts with `size` may grow.

@@ -90,10 +90,10 @@ pub struct Divergence {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandStep {
-    /// Program to run. Resolved through `PATH`, never through a shell, so a
+    /// Program to run. Resolved through `PATH`, never through a plugin, so a
     /// scenario cannot smuggle in quoting or a pipeline.
     pub program: String,
-    /// Arguments passed verbatim, without shell expansion.
+    /// Arguments passed verbatim, without plugin expansion.
     #[serde(default)]
     pub args: Vec<String>,
     /// How the standard output is turned into an observation.

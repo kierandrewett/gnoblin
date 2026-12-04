@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn debug_of_a_key_event_never_shows_what_was_typed() {
-        // `Z9` is a key name and a typed character at once: the shell reads the same letter as `key` and `text`.
+        // `Z9` is a key name and a typed character at once: the plugin reads the same letter as `key` and `text`.
         let event = tree::tree::EventPayload {
             frame: 3,
             seq: 4,

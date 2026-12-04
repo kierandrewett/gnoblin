@@ -1,6 +1,6 @@
 //! The built-in layouts of `libgnoblin-std`, declared once: each kind, each option it takes and each action it answers to.
 //!
-//! A shell that wants a tiling layout does not write one. It names a kind ([`STD_BUILTIN_DWINDLE`]) and a typed property set
+//! A plugin that wants a tiling layout does not write one. It names a kind ([`STD_BUILTIN_DWINDLE`]) and a typed property set
 //! (`workspace_set_layout_kind`), and the library runs the algorithm. This table is the single definition of that surface:
 //!
 //! - the library validates every option and argument against it and takes its defaults from it, so the list below is what
@@ -89,14 +89,14 @@ pub struct OptionDesc {
     pub name: &'static str,
     /// Its type.
     pub value: ValueDesc,
-    /// What it is when the shell gives none. An action's argument has [`Initial::None`]: an optional argument that is not
+    /// What it is when the plugin gives none. An action's argument has [`Initial::None`]: an optional argument that is not
     /// given is absent, and a required one is an error.
     pub default: Initial,
     /// What it means.
     pub doc: &'static str,
 }
 
-/// An action of a kind: something a shell asks of the layout of a workspace. An action works on the window that has the
+/// An action of a kind: something a plugin asks of the layout of a workspace. An action works on the window that has the
 /// keyboard when it needs one.
 #[derive(Clone, Copy, Debug)]
 pub struct ActionDesc {
@@ -251,7 +251,7 @@ pub const POINTER_SOURCE: &[EnumMember] = &[
     member(
         "fixed",
         2,
-        "The point `pointer_x`, `pointer_y`, which a shell may move with `workspace_layout_set`.",
+        "The point `pointer_x`, `pointer_y`, which a plugin may move with `workspace_layout_set`.",
     ),
 ];
 
@@ -684,7 +684,7 @@ pub const RESIZE_GRIP: &[EnumMember] = &[
     member("bottom_right", 5, "Always the bottom right corner."),
 ];
 
-/// A pointer binding the library runs itself, so a shell of any language gets the same drags.
+/// A pointer binding the library runs itself, so a plugin of any language gets the same drags.
 #[derive(Clone, Copy, Debug)]
 pub struct BindingKindDesc {
     /// The `STD_BINDING_*` number.

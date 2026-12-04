@@ -1,4 +1,4 @@
-//! The tree transaction layer on the wire: a shell's `op` records as a [`TreeTransaction`], and the changes a committed
+//! The tree transaction layer on the wire: a plugin's `op` records as a [`TreeTransaction`], and the changes a committed
 //! transaction made as `change` records.
 //!
 //! The compositor's tree host reads every transaction through [`transaction_from_wire`] and writes every change batch

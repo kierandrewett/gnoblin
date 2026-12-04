@@ -991,12 +991,12 @@ dependencies = [
  "gnoblin-config",
  "gnoblin-core-abi",
  "gnoblin-core-impl",
+ "gnoblin-kdl",
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-paint",
  "gnoblin-plugin-host",
- "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-service-testkit",
  "gnoblin-services-role",
@@ -1286,10 +1286,12 @@ dependencies = [
  "gnoblin-compositor",
  "gnoblin-config",
  "gnoblin-core-abi",
+ "gnoblin-kdl",
  "gnoblin-log",
  "gnoblin-model",
  "gnoblin-object",
  "gnoblin-plugin-host",
+ "gnoblin-plugin-lookup",
  "gnoblin-proto",
  "gnoblin-provider-wire",
  "gnoblin-schema",
@@ -1315,13 +1317,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-desktop"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-example-hot-reload"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1329,7 +1324,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-example-minimal-core-shell"
+name = "gnoblin-example-minimal-core-plugin"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1413,6 +1408,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-example-native-plugin-ui"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-native-pointer"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1442,13 +1444,6 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-native-services"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-example-native-shell-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1555,84 +1550,84 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-anim"
+name = "gnoblin-fixture-plugin-anim"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-bindings"
+name = "gnoblin-fixture-plugin-bindings"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-fault"
+name = "gnoblin-fixture-plugin-fault"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-hot"
+name = "gnoblin-fixture-plugin-hot"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-layouts"
+name = "gnoblin-fixture-plugin-layouts"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-min"
+name = "gnoblin-fixture-plugin-min"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-objects"
+name = "gnoblin-fixture-plugin-objects"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-plus"
+name = "gnoblin-fixture-plugin-plus"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-policy"
+name = "gnoblin-fixture-plugin-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-settings"
+name = "gnoblin-fixture-plugin-settings"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-verbs"
+name = "gnoblin-fixture-plugin-verbs"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
 ]
 
 [[package]]
-name = "gnoblin-fixture-shell-wake"
+name = "gnoblin-fixture-plugin-wake"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1786,6 +1781,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-alerts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1802,11 +1804,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-launcher"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-lookup"
 version = "0.2.0-alpha.0"
 dependencies = [
  "tempfile",
- "toml",
+]
+
+[[package]]
+name = "gnoblin-plugin-media-keys"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-notification-toasts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-pointer-drags"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-frames"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-menu"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-state"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-workspace-slide"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-workspace-switcher"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
 ]
 
 [[package]]
@@ -5358,6 +5422,7 @@ name = "xtask"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
+ "gnoblin-kdl",
  "gnoblin-plugin-host",
  "gnoblin-schema",
  "gnoblin-sdkgen",

@@ -4,12 +4,13 @@
 //! The session is the shipped binary on a headless backend. Windows are mapped by a real `wayland-client` connection and what
 //! each test asserts is where the compositor says it placed them (`gnoblinctl window get`), so it is what a user would see:
 //!
-//! - **Example 17.** A core-only native shell that holds no tree, in a session where no std is loaded: window management is the
-//!   core's `NullWm`, which places every window at the origin and has no cascade.
-//! - **The stock session.** The compositor role with no shell opens `libgnoblin-std.so.1` itself and std registers its window
-//!   manager: the second window cascades off the first, as the default desktop always did.
+//! - **Example 17.** A core-only native plugin that holds no tree, in a session where no std is loaded (the binary and the core
+//!   copied beside no std library): window management is the core's `NullWm`, which places every window at the origin and has no
+//!   cascade.
+//! - **The stock session.** The plugin host opens `libgnoblin-std.so.1` itself for the model every plugin shares, and std registers
+//!   its window manager: the second window cascades off the first, as the default desktop always did.
 //! - **A stock session on a prefix with no std.** The same binary and core copied beside no std library: the session starts,
-//!   says std is not loaded, and runs `NullWm`.
+//!   says std is not loaded and what runs instead, and runs `NullWm`.
 //!
 //! The stock session needs the std library staged beside the core (`cargo xtask stage`, which `cargo test --workspace` does not
 //! replace); a test that needs it says so when it is missing.
@@ -20,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use support::Mapper;
-use support::native_shell::*;
+use support::native_plugin::*;
 
 /// The directory of the binary under test, where `cargo xtask stage` puts the core and std libraries.
 fn stage_dir() -> PathBuf {
@@ -105,13 +106,27 @@ fn is_std(path: &str) -> bool {
     path.contains("gnoblin-std") || path.contains("gnoblin_std")
 }
 
+/// The binary and the core copied beside no std library, with the copy of the binary; the loader's search path is empty, so
+/// nothing else has one. Keep the directory for the session's life.
+fn prefix_with_no_std() -> (tempfile::TempDir, PathBuf) {
+    let prefix = tempfile::tempdir().expect("a prefix");
+    let bin = prefix.path().join("gnoblin");
+    fs::copy(BIN, &bin).expect("the binary copies");
+    fs::copy(
+        stage_dir().join("libgnoblin-core.so.1"),
+        prefix.path().join("libgnoblin-core.so.1"),
+    )
+    .expect("the core copies (run `cargo xtask stage` first)");
+    assert!(!prefix.path().join("libgnoblin-std.so.1").exists());
+    (prefix, bin)
+}
+
 #[test]
-fn example_17_a_core_only_shell_with_no_std_loaded_runs_nullwm() {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().idle, &[], &[]);
-    session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
-        line.contains("serves in process")
-    });
+fn example_17_a_core_only_plugin_with_no_std_loaded_runs_nullwm() {
+    let (_prefix, bin) = prefix_with_no_std();
+    let launch = Launch::compositor(&[]).with_plugin(&plugins().idle).with_binary(bin);
+    let mut session = Gnoblin::launch(Home::new(), launch);
+    session.wait_plugin_runs();
 
     let (first, second) = two_windows(&mut session);
     assert_eq!(first, (0, 0), "NullWm places a window at the origin");
@@ -134,7 +149,7 @@ fn the_stock_session_opens_std_and_its_window_manager_cascades_windows() {
     let mut session = Gnoblin::launch(Home::new(), Launch::compositor(&[]));
     session.wait_serving();
     session.wait_log("std registered its providers", |line| {
-        line.contains("the stock desktop's policy is std's")
+        line.contains("std's object model is shared by every plugin")
     });
 
     let (first, second) = two_windows(&mut session);
@@ -159,18 +174,8 @@ fn the_stock_session_opens_std_and_its_window_manager_cascades_windows() {
 
 #[test]
 fn a_stock_session_on_a_prefix_with_no_std_says_so_and_runs_nullwm() {
-    // The binary and the core, copied beside no std library; the loader's search path is empty, so nothing else has one.
-    let prefix = tempfile::tempdir().expect("a prefix");
-    let bin = prefix.path().join("gnoblin");
-    fs::copy(BIN, &bin).expect("the binary copies");
-    fs::copy(
-        stage_dir().join("libgnoblin-core.so.1"),
-        prefix.path().join("libgnoblin-core.so.1"),
-    )
-    .expect("the core copies (run `cargo xtask stage` first)");
-    assert!(!prefix.path().join("libgnoblin-std.so.1").exists());
-
-    let mut session = Gnoblin::launch(Home::new(), Launch::compositor(&[]).with_binary(bin.clone()));
+    let (_prefix, bin) = prefix_with_no_std();
+    let mut session = Gnoblin::launch(Home::new(), Launch::compositor(&[]).with_binary(bin));
     session.wait_serving();
     let said = session.wait_log("the session says std is not loaded", |line| {
         line.contains("libgnoblin-std is not loaded")

@@ -51,10 +51,10 @@ impl XdgShellHandler for State {
     /// The request is honoured only with a serial the session handed to this client on
     /// an input event, which is the protocol's rule against a client opening menus on its
     /// own. A serial the session never issued, or one that has aged out, is ignored with
-    /// a debug log, and nothing is shown, whether a shell holds the tree or not: a menu takes
+    /// a debug log, and nothing is shown, whether the plugin host holds the tree or not: a menu takes
     /// the keyboard, so an unchecked request would let a client steal it. The point is
     /// surface-local, so it is shifted by the window's own origin, less where its geometry starts
-    /// in the surface, to give the output position the menu is anchored at. A shell that holds the
+    /// in the surface, to give the output position the menu is anchored at. A plugin that holds the
     /// tree hears it as a `menu` request on the window's node, with that anchor.
     fn show_window_menu(
         &mut self,
@@ -136,8 +136,8 @@ impl XdgShellHandler for State {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
-        // With a shell the drag is the shell's; without one the compositor runs it.
-        if !self.request_to_shell(surface.wl_surface(), TreeRequest::Move) {
+        // With a plugin the drag is the plugin's; without one the compositor runs it.
+        if !self.request_to_plugin(surface.wl_surface(), TreeRequest::Move) {
             self.begin_interactive(&surface, &seat, serial, DragKind::Move);
         }
     }
@@ -149,7 +149,7 @@ impl XdgShellHandler for State {
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge,
     ) {
-        if self.request_to_shell(surface.wl_surface(), TreeRequest::Resize) {
+        if self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize) {
             return;
         }
         if let Some(edges) = Edges::of(edges) {
@@ -203,7 +203,7 @@ impl State {
         }
     }
 
-    /// Hands a toplevel's request to whoever decides it: the shell, or the window manager when none is attached.
+    /// Hands a toplevel's request to whoever decides it: the plugin, or the window manager when none is attached.
     fn toplevel_request(&mut self, surface: &ToplevelSurface, request: WindowRequest) {
         if let Some(window) = self.window_of(surface.wl_surface()) {
             self.window_request(window, request);
@@ -223,7 +223,7 @@ impl State {
         }
     }
 
-    /// Where [`State::unconstrain_popup`] puts a popup: its positioner's place, or the place a shell that placed it asked
+    /// Where [`State::unconstrain_popup`] puts a popup: its positioner's place, or the place a plugin that placed it asked
     /// for, either way adjusted as the positioner's `constraint_adjustment` says so it stays on the monitor. `None` while
     /// the popup has no root or its window is gone.
     pub(crate) fn popup_geometry(&self, popup: &PopupSurface) -> Option<Rectangle<i32, Logical>> {
@@ -254,7 +254,7 @@ impl State {
         let mut target = rectangle;
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
         target.loc -= origin;
-        // A shell that placed the popup asked for a place of its own: the positioner is moved so that place is where it
+        // A plugin that placed the popup asked for a place of its own: the positioner is moved so that place is where it
         // starts, and its constraint adjustment then keeps the popup on the monitor as the client asked.
         let wanted = self.popup_override_place(popup);
         Some(popup.with_pending_state(|state| {

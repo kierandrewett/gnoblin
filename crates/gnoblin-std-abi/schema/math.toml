@@ -1,11 +1,11 @@
 # The `math` module of `gnoblin.std`: the arithmetic of points, directions, rays, planes and poses that a scene is placed with.
 #
-# The values are records, so a shell holds plain data and the library does the arithmetic: `geometry` is a set of functions that take
+# The values are records, so a plugin holds plain data and the library does the arithmetic: `geometry` is a set of functions that take
 # and answer them and need no desktop. A pose is a position, a rotation and one scale. Rotations are Euler angles in radians about
 # X, then Y, then Z, which is the matrix `Rz * Ry * Rx`, the order of the compositor's tree. A quaternion is turned into those angles
 # where a rotation is written (`rotation_from_quaternion`).
 #
-# The `_from` functions check what a shell gives before it is written to a node, as the scene does: they name the place that was
+# The `_from` functions check what a plugin gives before it is written to a node, as the scene does: they name the place that was
 # given (`target`, such as `Node#7.rotation`) in the error, and answer the three numbers the tree stores.
 namespace = "gnoblin.std"
 version = "0.2.0"

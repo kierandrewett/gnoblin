@@ -2,7 +2,7 @@
 //!
 //! An interrupted callback skipped its cleanup and a panic unwound through the host's frames, so the generation it ran in
 //! is suspect. The recovery is to stage a fresh generation from the
-//! files on disk. A shell that always trips the budget would then trip it again, so the supervisor counts strikes:
+//! files on disk. A plugin that always trips the budget would then trip it again, so the supervisor counts strikes:
 //! `max_strikes` faults within `window` latch [`Health::Degraded`] and the caller stops restaging until the `cool_down`
 //! has passed or the user reloads on purpose.
 //!
@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-/// A monotonic clock, injectable so the policy, and the shell's timers, can be tested without sleeping.
+/// A monotonic clock, injectable so the policy, and the plugin's timers, can be tested without sleeping.
 ///
 /// `Send + Sync` so a config that holds one can cross threads; `Debug` so the config stays printable.
 pub trait Clock: Debug + Send + Sync {
@@ -88,7 +88,7 @@ pub enum GenerationFault {
     Panic,
 }
 
-/// Whether the host may keep restaging the shell.
+/// Whether the host may keep restaging the plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     /// Faults, if any, are within the policy.

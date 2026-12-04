@@ -1,6 +1,6 @@
 //! The tree functions of the ABI: attach, read, write, call and flush.
 //!
-//! Each function here is the shell-thread operation behind one table entry. It checks the context, reaches the thread's
+//! Each function here is the plugin-thread operation behind one table entry. It checks the context, reaches the thread's
 //! [`session`](crate::session) for the tree, and turns what the tree client says into an ABI code and a last-error text. Reads see the
 //! tick's own writes; writes are queued in the tick and leave as one transaction at the end of the dispatch turn (or at `flush`),
 //! under the refusal and resend rules of `gnoblin_tree_client::gate`.
@@ -18,7 +18,7 @@ use gnoblin_plugin_host::handle::{KIND_PENDING, decode, encode};
 use gnoblin_tree_client::tree_mirror::{MirrorValue, TxAnimation};
 
 use crate::catalog;
-use crate::events::ShellEvent;
+use crate::events::PluginEvent;
 use crate::guard::set_code_error;
 use crate::registry::{self, Subscription, check_ctx};
 use crate::session::{self, AttachMode};
@@ -179,7 +179,7 @@ pub(crate) fn node_get(ctx: GnoblinCtx, node: u64, prop: u32) -> Result<GnoblinV
     Ok(lend_value(value))
 }
 
-/// `node_effects_serial`: the serial of the last write of `node`'s `effects`, zero when the shell made none.
+/// `node_effects_serial`: the serial of the last write of `node`'s `effects`, zero when the plugin made none.
 pub(crate) fn effects_serial(ctx: GnoblinCtx, node: u64) -> Result<u64, i32> {
     check_ctx(ctx, "node_effects_serial", true)?;
     session::with(|session| {
@@ -449,7 +449,7 @@ pub(crate) unsafe fn set_timed(
     }
 }
 
-/// Calls the shell's answer callback and, being one-shot, removes its own registration afterwards.
+/// Calls the plugin's answer callback and, being one-shot, removes its own registration afterwards.
 pub(crate) fn answer_subscription(
     token: u64,
     cb: GnoblinAnswerFn,
@@ -460,10 +460,10 @@ pub(crate) fn answer_subscription(
     let reg = Arc::clone(reg);
     Subscription {
         matches: Box::new(
-            move |event: &ShellEvent| matches!(event, ShellEvent::Answer(answer) if answer.token == token),
+            move |event: &PluginEvent| matches!(event, PluginEvent::Answer(answer) if answer.token == token),
         ),
-        call: Arc::new(move |event: &ShellEvent| {
-            let ShellEvent::Answer(answer) = event else {
+        call: Arc::new(move |event: &PluginEvent| {
+            let PluginEvent::Answer(answer) = event else {
                 return CallbackOutcome::Handled;
             };
             let raw = GnoblinAnswer {
@@ -485,7 +485,7 @@ pub(crate) fn answer_subscription(
             };
             // SAFETY: `cb` and `user` came from one `write_call` or `flush`; `raw` and what it points at are live for the call.
             let rc = unsafe { cb(user as *mut c_void, &raw const raw) };
-            // The answer comes once: the registration goes, and the shell's `drop_user` with it, after this callback returns.
+            // The answer comes once: the registration goes, and the plugin's `drop_user` with it, after this callback returns.
             registry::remove_id(reg.load(Ordering::Acquire));
             registry::outcome_of(rc)
         }),
@@ -580,7 +580,7 @@ pub(crate) unsafe fn flush(
     if !session::with(|session| session.attached()) {
         set_code_error(
             abi::E_ERR,
-            "flush: the shell has not attached to the tree: call tree_attach first",
+            "flush: the plugin has not attached to the tree: call tree_attach first",
         );
         return abi::E_ERR;
     }

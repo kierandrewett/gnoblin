@@ -2,7 +2,7 @@
 //! the window's actions and drag, and the decorations that give every window a frame.
 //!
 //! Its behaviour is held to the recorded fixtures `reference/frame_*.json` (`tests/ORACLE.md`). The frame is built over the UI toolkit (`crate::ui`): an outlet and every part is a canvas of the
-//! toolkit that carries a [`FramePart`], so it is updated, painted and written to the compositor by the toolkit's turn, and a shell adds its own
+//! toolkit that carries a [`FramePart`], so it is updated, painted and written to the compositor by the toolkit's turn, and a plugin adds its own
 //! canvases to an outlet as it adds them to any box. The pieces:
 //!
 //! - `window_frame`: one frame, its outlets (made when first read, stacked in the window's children), its inset and its geometry;
@@ -15,7 +15,7 @@
 //! - `client`: what a frame reads of its window, and the `frame_client` a closure is given;
 //! - `classes`: the catalog's classes (`frame.toml`) implemented over the above.
 //!
-//! A window is named by its node number. Nothing here runs a shell's closure inside a call of the object protocol: the fill of a frame, a
+//! A window is named by its node number. Nothing here runs a plugin's closure inside a call of the object protocol: the fill of a frame, a
 //! rule's test, a hook and a part's questions run from the toolkit's turn.
 
 mod actions;
@@ -76,7 +76,7 @@ pub(crate) mod en {
 /// Who draws what a frame holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FrameKind {
-    /// A window the shell frames: it has edges and an inset.
+    /// A window the plugin frames: it has edges and an inset.
     Server,
     /// A window that draws its own frame or has none: an underlay and an overlay, no edge and no inset.
     Layers,
@@ -156,7 +156,7 @@ pub(crate) enum Shape {
 #[derive(Clone, Debug)]
 pub(crate) struct EdgeShape {
     pub(crate) side: u32,
-    /// The thickness the shell gave; `None` measures what was added.
+    /// The thickness the plugin gave; `None` measures what was added.
     pub(crate) size: Option<f64>,
     /// How thick the thickest canvas added was when it was added.
     pub(crate) measured: f64,
@@ -306,13 +306,13 @@ pub(crate) struct FrameRec {
     pub(crate) alive: bool,
     pub(crate) outlets: HashMap<FrameSlot, Cid>,
     pub(crate) closing: Option<CloseFade>,
-    /// The clock of this frame's actions, when the shell gave one.
+    /// The clock of this frame's actions, when the plugin gave one.
     pub(crate) now: Option<Closure>,
     /// The inset last told to `room_changed`.
     pub(crate) told: Inset,
 }
 
-/// The shell operations a click on a frame asks for.
+/// The plugin operations a click on a frame asks for.
 #[derive(Default, Clone)]
 pub(crate) struct FrameHooks {
     pub(crate) menu: Option<Closure>,

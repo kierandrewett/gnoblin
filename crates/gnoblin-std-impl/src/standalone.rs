@@ -1,13 +1,13 @@
 //! Built-in layouts that belong to no workspace: `builtin_new` and the functions that act on its handle.
 //!
-//! A workspace's layout is computed by the library when the workspace is dirty, from the clients the library knows. A shell that
+//! A workspace's layout is computed by the library when the workspace is dirty, from the clients the library knows. A plugin that
 //! keeps its own workspaces has no use for that pass and
 //! needs the algorithms: it makes the layout, hands it the clients it has and the area, and gets the placements back. The layout is
 //! the same object the workspace's is (`builtin/`), so the rectangles, the options and their checks, the actions and the state a
 //! kind keeps (a dwindle's tree) are the library's once, for every language.
 //!
 //! These functions need no `open`: the library's desktop (its default workspace, its adoption of windows, its layout pass) starts
-//! with `open`, and a shell that only asks for layouts must not get a second window manager beside its own. The layouts are held
+//! with `open`, and a plugin that only asks for layouts must not get a second window manager beside its own. The layouts are held
 //! per generation in its record, apart from the library's state, and a generation's go with it (`generation/`), an abandoned one's too.
 //!
 //! The clients of a query are ids the caller chooses. The library reads nothing of them from the tree: a layout is pure over ids and
@@ -180,7 +180,7 @@ pub(crate) unsafe extern "C" fn builtin_get(
     })
 }
 
-/// A placement as the shell reads it.
+/// A placement as the plugin reads it.
 fn placement_out(placement: &Placement) -> GnoblinStdPlacement {
     let mut flags = 0;
     let bounds = placement.bounds.as_ref().map_or_else(

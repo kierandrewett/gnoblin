@@ -1,4 +1,4 @@
-//! The built-in icon set: the symbolic icons the stock shell asks for, drawn as vector strokes.
+//! The built-in icon set: the symbolic icons the stock plugin asks for, drawn as vector strokes.
 //!
 //! An icon op names an icon (`window-close-symbolic`). The painter does not search an icon theme: the stock
 //! titlebar must not depend on one being installed, so the icons the stock UI uses are built in, each a few strokes

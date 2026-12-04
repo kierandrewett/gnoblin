@@ -1,4 +1,4 @@
-//! One portal dialog on screen: the shell that runs egui for it, and the dialog
+//! One portal dialog on screen: the frame that runs egui for it, and the dialog
 //! kind's UI behind the [`DialogUi`] trait.
 
 use egui::Event;
@@ -7,7 +7,7 @@ use gnoblin_portal_consent::ConsentUi;
 use gnoblin_portal_core::model::{Dialog, DirectoryListing, ScreenKey, Settled};
 use gnoblin_portal_filechooser::FileChooserUi;
 use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::ui::{DialogShell, DialogUi, Setup, key_events, motion_events, press_events, release_events};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogUi, Setup, key_events, motion_events, press_events, release_events};
 use gnoblin_types::Tick;
 
 /// The one place that maps a dialog kind to its UI crate. A new dialog kind adds
@@ -21,9 +21,9 @@ pub fn ui_for(dialog: Dialog) -> Box<dyn DialogUi> {
     }
 }
 
-/// One dialog on screen. The shell runs the frames; the UI crate draws the model.
+/// One dialog on screen. The frame runs egui; the UI crate draws the model.
 pub struct PortalScreen {
-    shell: DialogShell,
+    frame: DialogFrame,
     ui: Box<dyn DialogUi>,
     now: Tick,
     settled: Option<Settled>,
@@ -33,11 +33,11 @@ impl PortalScreen {
     /// A screen for `dialog`, laid out once at `now`.
     #[must_use]
     pub fn new(dialog: Dialog, setup: Setup, now: Tick) -> Self {
-        let mut shell = DialogShell::new(setup);
+        let mut frame = DialogFrame::new(setup);
         let mut ui = ui_for(dialog);
-        shell.layout(&mut *ui, now);
+        frame.layout(&mut *ui, now);
         Self {
-            shell,
+            frame,
             ui,
             now,
             settled: None,
@@ -58,14 +58,14 @@ impl PortalScreen {
     /// Sets the largest frame the dialog may take, in pixels. The next render fits the
     /// dialog to its content within these bounds.
     pub fn set_bounds(&mut self, width: usize, height: usize) {
-        self.shell.set_bounds(width, height);
+        self.frame.set_bounds(width, height);
     }
 
     /// The size the dialog is drawn at: its content, within the bounds. This is the
     /// size of the frame `render` returns.
     #[must_use]
     pub const fn size(&self) -> (usize, usize) {
-        self.shell.size()
+        self.frame.size()
     }
 
     /// Feeds a key. Returns the result when this key settles the dialog.
@@ -112,14 +112,14 @@ impl PortalScreen {
     /// Draws the dialog for this frame and rasterises it.
     /// The frame is returned for the caller to paint or ignore; calling this also runs the frame.
     pub fn render(&mut self) -> Frame {
-        self.shell.render(&mut *self.ui, self.now)
+        self.frame.render(&mut *self.ui, self.now)
     }
 
     fn run(&mut self, events: Vec<Event>) -> Option<Settled> {
         if self.settled.is_some() {
             return None;
         }
-        let settled = self.shell.run(&mut *self.ui, events, self.now);
+        let settled = self.frame.run(&mut *self.ui, events, self.now);
         self.settled = settled.clone();
         settled
     }

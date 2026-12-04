@@ -1,14 +1,14 @@
 //! Window requests: what a client, a taskbar or the control surface asks of a toplevel, and how the answer reaches
 //! the client.
 //!
-//! While a shell holds the tree and the session is not locked, the shell is the policy authority. Every request
-//! becomes a `request` event on the window's node ([`TreeRequest`]) and nothing else happens: the shell decides, and
+//! While the plugin host holds the tree and the session is not locked, the plugin is the policy authority. Every request
+//! becomes a `request` event on the window's node ([`TreeRequest`]) and nothing else happens: the plugin decides, and
 //! answers by writing the node's `maximised`, `fullscreen`, `minimised`, `width` and `height`, or by calling its
 //! `close`. The compositor turns those writes into the window's configure ([`State::answer_window_writes`]) and runs
-//! the call ([`State::run_window_calls`]). A request the shell leaves alone changes nothing. A Wayland toplevel is
+//! the call ([`State::run_window_calls`]). A request the plugin leaves alone changes nothing. A Wayland toplevel is
 //! told through its `xdg_toplevel` states and size, an X11 window through its `_NET_WM_STATE` and a configure.
 //!
-//! With no shell attached the provider decides ([`gnoblin_wm_api::WindowManager`]): the request is applied directly.
+//! With no plugin attached the provider decides ([`gnoblin_wm_api::WindowManager`]): the request is applied directly.
 //! The protocol files name a [`WindowRequest`] and never reach the record themselves.
 
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -37,7 +37,7 @@ pub(crate) const fn request_of_ask(ask: WindowAsk) -> WindowRequest {
     }
 }
 
-/// The request event the shell reads.
+/// The request event the plugin reads.
 const fn tree_request(request: WindowRequest) -> TreeRequest {
     match request {
         WindowRequest::Maximise(true) => TreeRequest::Maximize,
@@ -59,22 +59,22 @@ impl State {
         self.wm.window(window).is_some()
     }
 
-    /// Whether a window holds the seat's keyboard focus, which is the shell's to give while it holds the tree.
+    /// Whether a window holds the seat's keyboard focus, which is the plugin's to give while it holds the tree.
     pub(crate) fn is_focused_window(&self, window: WindowId) -> bool {
         self.keyboard_focus_window() == Some(window)
     }
 
-    /// A window's state, as it stands now: the shell's node values while a shell holds the tree, the record's
+    /// A window's state, as it stands now: the plugin's node values while the plugin host holds the tree, the record's
     /// otherwise. `None` for a window that is gone.
     pub(crate) fn window_flags(&self, window: WindowId) -> Option<WindowState> {
         let state = self.wm.window(window)?.state;
         Some(self.effective_state(window, state))
     }
 
-    /// `state` with `fullscreen`, `maximised` and `minimised` read from the window's node when a shell holds the
-    /// tree: the node is where the shell writes them, so the record's copy must not be published over it.
+    /// `state` with `fullscreen`, `maximised` and `minimised` read from the window's node when a plugin holds the
+    /// tree: the node is where the plugin writes them, so the record's copy must not be published over it.
     pub(crate) fn effective_state(&self, window: WindowId, mut state: WindowState) -> WindowState {
-        if let Some([fullscreen, maximised, minimised]) = self.composer.shell_window_flags(window) {
+        if let Some([fullscreen, maximised, minimised]) = self.composer.plugin_window_flags(window) {
             state.fullscreen = fullscreen;
             state.maximised = maximised;
             state.minimised = minimised;
@@ -82,13 +82,13 @@ impl State {
         state
     }
 
-    /// Whether the window is drawn: it is on an output and not minimised, as the shell says while it holds the tree.
+    /// Whether the window is drawn: it is on an output and not minimised, as the plugin says while it holds the tree.
     pub(crate) fn window_shown(&self, window: WindowId) -> bool {
         self.wm.window(window).is_some_and(|managed| managed.output.is_some())
             && self.window_flags(window).is_some_and(|state| !state.minimised)
     }
 
-    /// Who decides this window's requests, placement and focus: the shell while the session is unlocked, a holder is
+    /// Who decides this window's requests, placement and focus: the plugin while the session is unlocked, a holder is
     /// attached to the tree and the window has a node, the window-manager provider otherwise. It is the one place
     /// that asks the question for a window; a question about the holder alone (the lock card's lease, a control
     /// request) reads the scene's `holder_attached`.
@@ -100,10 +100,10 @@ impl State {
         )
     }
 
-    /// Hands a request to whoever decides it: the shell as an event on the window's node, or the provider directly
+    /// Hands a request to whoever decides it: the plugin as an event on the window's node, or the provider directly
     /// when no holder decides.
     pub(crate) fn window_request(&mut self, window: WindowId, request: WindowRequest) {
-        if self.decider(window) == Decider::Shell
+        if self.decider(window) == Decider::Plugin
             && let Some(node) = self.composer.window_node(window)
         {
             self.tree.event(node, tree_request(request));
@@ -112,7 +112,7 @@ impl State {
         self.window_request_directly(window, request);
     }
 
-    /// Applies a request through the record, for a session with no shell. A request that changes nothing
+    /// Applies a request through the record, for a session with no plugin. A request that changes nothing
     /// (maximising a maximised window) is dropped, and a window that is gone is a no-op.
     fn window_request_directly(&mut self, window: WindowId, request: WindowRequest) {
         if self.wm.window(window).is_none() {
@@ -140,7 +140,7 @@ impl State {
         self.publish();
     }
 
-    /// Moves and resizes a window for a control request. Refused while a shell holds the tree: it places its own
+    /// Moves and resizes a window for a control request. Refused while the plugin host holds the tree: it places its own
     /// windows. Otherwise the record keeps the rectangle inside the work area, as a drag would.
     pub(crate) fn place_by_command(&mut self, window: WindowId, geometry: Rect) -> Result<(), WindowChangeRefusal> {
         if self.composer.holder_attached() {
@@ -179,7 +179,7 @@ impl State {
         }
     }
 
-    /// Sends SIGKILL to the process behind a window's client, as the shell's `kill` call asks. The signal goes through
+    /// Sends SIGKILL to the process behind a window's client, as the plugin's `kill` call asks. The signal goes through
     /// a pidfd opened for the process the client connected as, so a pid that was reused since is never signalled; the
     /// compositor's own process and init are refused, as are a window whose process is unknown or has disconnected.
     /// `false` when nothing was signalled.
@@ -200,7 +200,7 @@ impl State {
         }
     }
 
-    /// Runs the method calls the shell made on window nodes. `close` asks the client to close, and the client
+    /// Runs the method calls the plugin made on window nodes. `close` asks the client to close, and the client
     /// decides whether it exits. `kill` ends its process.
     pub(crate) fn run_window_calls(&mut self, calls: Vec<TreeCall>) {
         for call in calls {
@@ -219,7 +219,7 @@ impl State {
         }
     }
 
-    /// Answers the shell's writes to window nodes with configures: the node's `maximised`, `fullscreen`, `minimised`
+    /// Answers the plugin's writes to window nodes with configures: the node's `maximised`, `fullscreen`, `minimised`
     /// and size become the toplevel's pending state, and one configure goes out when any of it changed.
     pub(crate) fn answer_window_writes(&mut self, nodes: Vec<NodeId>) {
         if nodes.is_empty() {
@@ -230,7 +230,7 @@ impl State {
                 self.configure_from_node(window);
             }
         }
-        // The taskbars' lists and the snapshot follow the flags the shell wrote.
+        // The taskbars' lists and the snapshot follow the flags the plugin wrote.
         self.publish();
     }
 
@@ -262,7 +262,7 @@ impl State {
         }
         // A tiled window is told all four edges and is sent the work area as its bounds, so its client drops the
         // border and rounding it draws for itself and fits the area.
-        let tiled = self.composer.shell_window_tiled(window);
+        let tiled = self.composer.plugin_window_tiled(window);
         let bounds = if tiled { self.work_area_of(window) } else { None };
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
             toplevel.send_configure();
@@ -275,12 +275,12 @@ impl State {
             minimised = state.minimised,
             ?size,
             tiled,
-            "configured from the shell's node"
+            "configured from the plugin's node"
         );
     }
 
     /// Brings an X11 window in line with its node: the three flags become its `_NET_WM_STATE`, and the frame
-    /// the shell placed it in becomes its configure, so the client hears where it is and how big.
+    /// the plugin placed it in becomes its configure, so the client hears where it is and how big.
     fn configure_x11_from_node(&mut self, window: WindowId, state: WindowState, size: Option<(u32, u32)>) {
         let answer = x11_answer(state, self.composer.window_frame(window), size);
         // `_NET_WM_STATE_HIDDEN` follows the window's visibility, which `set_visible` owns below.
@@ -305,7 +305,7 @@ impl State {
             fullscreen = answer.fullscreen,
             minimised = answer.hidden,
             rect = ?answer.frame,
-            "configured an X11 window from the shell's node"
+            "configured an X11 window from the plugin's node"
         );
     }
 
@@ -338,16 +338,16 @@ impl State {
 /// Who decides a window's requests, placement and focus ([`State::decider`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decider {
-    /// The shell, through an event on the window's node.
-    Shell,
+    /// The plugin, through an event on the window's node.
+    Plugin,
     /// The window-manager provider, applied directly. `NullWm` when the session has none.
     Provider,
 }
 
-/// Whether the shell decides: the session is unlocked, a holder is attached to the tree and the window has a node.
+/// Whether the plugin decides: the session is unlocked, a holder is attached to the tree and the window has a node.
 const fn decide(unlocked: bool, holder_attached: bool, has_node: bool) -> Decider {
     if unlocked && holder_attached && has_node {
-        Decider::Shell
+        Decider::Plugin
     } else {
         Decider::Provider
     }
@@ -362,25 +362,25 @@ struct X11Answer {
     fullscreen: bool,
     /// `_NET_WM_STATE_HIDDEN`.
     hidden: bool,
-    /// The configure to send: the node's frame with the size the shell wrote, or `None` when the node has no frame.
+    /// The configure to send: the node's frame with the size the plugin wrote, or `None` when the node has no frame.
     frame: Option<Rect>,
 }
 
-/// The rectangle an X11 client is granted when it asks for a size while a shell decides its placement.
+/// The rectangle an X11 client is granted when it asks for a size while a plugin decides its placement.
 ///
-/// The shell owns where a window is and what state it is in, and an X11 client owns how big it draws, as a Wayland
-/// client's committed size is its own: a floating window is granted the size it asked for at the frame the shell
-/// placed it in. A maximised or fullscreen window, or one the shell tiled, has a size the shell wrote, so it is
+/// The plugin owns where a window is and what state it is in, and an X11 client owns how big it draws, as a Wayland
+/// client's committed size is its own: a floating window is granted the size it asked for at the frame the plugin
+/// placed it in. A maximised or fullscreen window, or one the plugin tiled, has a size the plugin wrote, so it is
 /// granted nothing and the client is told the geometry it has. `None` also for a request that did not ask for a size
 /// and for a window with no frame.
 pub(crate) fn x11_grant(
     frame: Option<Rect>,
-    shell_flags: Option<[bool; 3]>,
+    plugin_flags: Option<[bool; 3]>,
     tiled: bool,
     asked: Rect,
     size_asked: bool,
 ) -> Option<Rect> {
-    let [fullscreen, maximised, _minimised] = shell_flags.unwrap_or_default();
+    let [fullscreen, maximised, _minimised] = plugin_flags.unwrap_or_default();
     if !size_asked || tiled || fullscreen || maximised {
         return None;
     }
@@ -388,7 +388,7 @@ pub(crate) fn x11_grant(
     Some(Rect::new(frame.x, frame.y, asked.width.max(1), asked.height.max(1)))
 }
 
-/// The X11 answer for the shell's flags, the node's frame and the size the shell wrote.
+/// The X11 answer for the plugin's flags, the node's frame and the size the plugin wrote.
 fn x11_answer(state: WindowState, frame: Option<Rect>, size: Option<(u32, u32)>) -> X11Answer {
     let frame = match (frame, size) {
         (Some(frame), Some((width, height))) => Some(Rect::new(frame.x, frame.y, width, height)),
@@ -457,7 +457,7 @@ impl X11Flags {
     }
 }
 
-/// Writes the shell's answer into a toplevel's pending state. Returns whether it changed, so a write that says what
+/// Writes the plugin's answer into a toplevel's pending state. Returns whether it changed, so a write that says what
 /// the client already has sends nothing.
 fn write_pending(
     toplevel: &ToplevelSurface,
@@ -517,9 +517,9 @@ mod tests {
     const FRAME: Rect = Rect::new(40, 50, 300, 200);
 
     // An X11 window's maximise, fullscreen and minimise requests, from a client, a taskbar or the control surface,
-    // are the same node requests a Wayland toplevel's are: the shell reads them by name.
+    // are the same node requests a Wayland toplevel's are: the plugin reads them by name.
     #[test]
-    fn an_x11_window_state_request_becomes_the_node_request_the_shell_reads() {
+    fn an_x11_window_state_request_becomes_the_node_request_the_plugin_reads() {
         let named = |request: WindowRequest| tree_request(request).name();
         assert_eq!(named(WindowRequest::Maximise(true)), "maximize");
         assert_eq!(named(WindowRequest::Maximise(false)), "unmaximize");
@@ -533,11 +533,11 @@ mod tests {
         assert_eq!(tree_request(WindowRequest::Lower), TreeRequest::Lower);
     }
 
-    // With a holder attached the request is the shell's; with none, a locked session or a window with no node it is
+    // With a holder attached the request is the plugin's; with none, a locked session or a window with no node it is
     // the provider's, which applies it (`gnoblin-wm-api` holds the contract, `gnoblin-std-wm` the stock provider).
     #[test]
-    fn a_request_goes_to_the_shell_only_while_it_holds_the_tree_unlocked_and_the_window_has_a_node() {
-        assert_eq!(decide(true, true, true), Decider::Shell);
+    fn a_request_goes_to_the_plugin_only_while_it_holds_the_tree_unlocked_and_the_window_has_a_node() {
+        assert_eq!(decide(true, true, true), Decider::Plugin);
         assert_eq!(decide(true, false, true), Decider::Provider, "no holder is attached");
         assert_eq!(decide(false, true, true), Decider::Provider, "the session is covered");
         assert_eq!(
@@ -547,10 +547,10 @@ mod tests {
         );
     }
 
-    // The shell writes the three flags and a size; an X11 window hears them as its `_NET_WM_STATE` and a configure
-    // at the frame the shell placed it in.
+    // The plugin writes the three flags and a size; an X11 window hears them as its `_NET_WM_STATE` and a configure
+    // at the frame the plugin placed it in.
     #[test]
-    fn the_shells_flags_and_size_become_the_x11_windows_state_and_frame() {
+    fn the_plugins_flags_and_size_become_the_x11_windows_state_and_frame() {
         let state = WindowState {
             maximised: true,
             fullscreen: false,
@@ -564,7 +564,7 @@ mod tests {
                 hidden: false,
                 frame: Some(Rect::new(40, 50, 640, 480)),
             },
-            "the size the shell wrote replaces the frame's, and the position stays"
+            "the size the plugin wrote replaces the frame's, and the position stays"
         );
         let fullscreen = WindowState {
             maximised: false,
@@ -598,7 +598,7 @@ mod tests {
         assert_eq!(answer.frame, None);
     }
 
-    // An X11 client's own ask is the request an `xdg_toplevel` makes for the same thing, so a shell reads one name
+    // An X11 client's own ask is the request an `xdg_toplevel` makes for the same thing, so a plugin reads one name
     // for both and the record applies one rule to both.
     #[test]
     fn an_x11_clients_own_ask_is_the_request_an_xdg_toplevel_makes() {

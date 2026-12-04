@@ -1,8 +1,8 @@
 //! Where a pointer goes when it is over a View: the tri-state `input` of a node over a client's picture.
 //!
-//! A shell makes a `view` of a client's window node and the pointer over it is the View's. With the default
+//! A plugin makes a `view` of a client's window node and the pointer over it is the View's. With the default
 //! `input_mode` of `forward` the client gets it, in its own surface coordinates, wherever the View is placed, scaled
-//! and turned, and the shell is sent nothing for the View. With `capture` the shell is sent the View's edges and the
+//! and turned, and the plugin is sent nothing for the View. With `capture` the plugin is sent the View's edges and the
 //! client nothing. With `input` unset (`none`) the View is a miss and the pointer reaches what lies under it.
 
 use gnoblin_wayland_testkit::session;
@@ -11,13 +11,13 @@ use gnoblin_backend::InputEvent;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{DeviceId, NodeId, Point};
 use gnoblin_wayland::TreeInput;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{BTN_LEFT, Client, Handle, Session};
 
-/// The shell's View of the window.
+/// The plugin's View of the window.
 const VIEW: NodeId = NodeId::new(0x7001);
 
-/// Where the shell puts the window the View shows, and a place nowhere near the View.
+/// Where the plugin puts the window the View shows, and a place nowhere near the View.
 const PLACED: (f64, f64) = (100.0, 100.0);
 /// The size every test window draws at (`Client::map_window`'s buffer).
 const WINDOW: (f64, f64) = (200.0, 150.0);
@@ -39,8 +39,8 @@ fn button(session: &Handle, pressed: bool) {
     });
 }
 
-fn place(shell: &Shell, node: NodeId, at: (f64, f64)) {
-    shell.write(
+fn place(plugin: &Plugin, node: NodeId, at: (f64, f64)) {
+    plugin.write(
         node,
         &[
             ("x", TreeValue::Double(at.0)),
@@ -52,14 +52,14 @@ fn place(shell: &Shell, node: NodeId, at: (f64, f64)) {
 }
 
 /// A View of `source`, `width` by `height`, with `values` written after it is made.
-fn view_of(shell: &Shell, source: NodeId, size: (f64, f64), values: &[(&str, TreeValue)]) {
+fn view_of(plugin: &Plugin, source: NodeId, size: (f64, f64), values: &[(&str, TreeValue)]) {
     let mut all = vec![
         ("source", TreeValue::Node(Some(source))),
         ("width", TreeValue::Double(size.0)),
         ("height", TreeValue::Double(size.1)),
     ];
     all.extend(values.iter().cloned());
-    shell.create("view", VIEW, None, &all);
+    plugin.create("view", VIEW, None, &all);
 }
 
 fn near(actual: (f64, f64), expected: (f64, f64), what: &str) {
@@ -70,19 +70,19 @@ fn near(actual: (f64, f64), expected: (f64, f64), what: &str) {
 }
 
 #[test]
-fn a_forwarding_view_gives_its_client_the_press_in_surface_coordinates_and_the_shell_nothing() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_forwarding_view_gives_its_client_the_press_in_surface_coordinates_and_the_plugin_nothing() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
         let _window = client.map_window("org.gnoblin.Forward", "Forward");
-        let node = shell.wait_window_node();
-        place(&shell, node, PLACED);
+        let node = plugin.wait_window_node();
+        place(&plugin, node, PLACED);
         view_of(
-            &shell,
+            &plugin,
             node,
             WINDOW,
             &[("x", TreeValue::Double(500.0)), ("y", TreeValue::Double(300.0))],
@@ -101,27 +101,27 @@ fn a_forwarding_view_gives_its_client_the_press_in_surface_coordinates_and_the_s
         });
         assert_eq!(client.state.pointer_buttons, [(BTN_LEFT, true), (BTN_LEFT, false)]);
         assert!(
-            shell.inputs(VIEW).is_empty(),
-            "the shell is sent nothing for a forwarding View: {:?}",
-            shell.inputs(VIEW)
+            plugin.inputs(VIEW).is_empty(),
+            "the plugin is sent nothing for a forwarding View: {:?}",
+            plugin.inputs(VIEW)
         );
     });
 }
 
 #[test]
-fn a_capturing_view_sends_the_shell_its_edges_and_its_client_nothing_until_it_forwards_again() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_capturing_view_sends_the_plugin_its_edges_and_its_client_nothing_until_it_forwards_again() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some());
         let _window = client.map_window("org.gnoblin.Capture", "Capture");
-        let node = shell.wait_window_node();
-        place(&shell, node, PLACED);
+        let node = plugin.wait_window_node();
+        place(&plugin, node, PLACED);
         view_of(
-            &shell,
+            &plugin,
             node,
             WINDOW,
             &[
@@ -132,14 +132,14 @@ fn a_capturing_view_sends_the_shell_its_edges_and_its_client_nothing_until_it_fo
         );
 
         motion(session, Point { x: 550, y: 340 });
-        shell.wait_input(VIEW, "enter", 1);
+        plugin.wait_input(VIEW, "enter", 1);
         button(session, true);
-        shell.wait_input(VIEW, "press", 1);
+        plugin.wait_input(VIEW, "press", 1);
         button(session, false);
-        shell.wait_input(VIEW, "release", 1);
+        plugin.wait_input(VIEW, "release", 1);
         client.roundtrip();
         assert_eq!(
-            shell.inputs(VIEW)[1],
+            plugin.inputs(VIEW)[1],
             TreeInput::Press {
                 x: 50.0,
                 y: 40.0,
@@ -151,28 +151,28 @@ fn a_capturing_view_sends_the_shell_its_edges_and_its_client_nothing_until_it_fo
         assert!(client.state.pointer_buttons.is_empty(), "the client got no button");
 
         // Back to `forward`: the next press at the same place is the client's, and the View's edges stop.
-        shell.write(VIEW, &[("input_mode", TreeValue::Text("forward".to_owned()))]);
+        plugin.write(VIEW, &[("input_mode", TreeValue::Text("forward".to_owned()))]);
         motion(session, Point { x: 551, y: 341 });
         client.wait_until("the pointer to enter the client", |state| state.pointer_enters >= 1);
         button(session, true);
         button(session, false);
         client.wait_until("the client's press", |state| state.pointer_buttons.len() >= 2);
         client.roundtrip();
-        let presses = shell
+        let presses = plugin
             .inputs(VIEW)
             .iter()
             .filter(|input| input.name() == "press")
             .count();
-        assert_eq!(presses, 1, "the shell hears no press of the View once it forwards");
+        assert_eq!(presses, 1, "the plugin hears no press of the View once it forwards");
     });
 }
 
 #[test]
 fn a_view_without_input_lets_the_pointer_reach_the_window_under_it() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut shown = Client::connect(session.socket());
         let (_keyboard, pointer) = shown.seat_devices();
         assert!(pointer.is_some());
@@ -181,12 +181,12 @@ fn a_view_without_input_lets_the_pointer_reach_the_window_under_it() {
         let (_keyboard, pointer) = below.seat_devices();
         assert!(pointer.is_some());
         let _below_window = below.map_window("org.gnoblin.Below", "Below");
-        let nodes = shell.wait_window_nodes(2);
-        place(&shell, nodes[0], PLACED);
-        place(&shell, nodes[1], (500.0, 300.0));
+        let nodes = plugin.wait_window_nodes(2);
+        place(&plugin, nodes[0], PLACED);
+        place(&plugin, nodes[1], (500.0, 300.0));
         // The View covers the second window and shows the first.
         view_of(
-            &shell,
+            &plugin,
             nodes[0],
             WINDOW,
             &[("x", TreeValue::Double(500.0)), ("y", TreeValue::Double(300.0))],
@@ -198,7 +198,7 @@ fn a_view_without_input_lets_the_pointer_reach_the_window_under_it() {
         });
         assert_eq!(below.state.pointer_enters, 0);
 
-        shell.write(VIEW, &[("input", TreeValue::Bool(false))]);
+        plugin.write(VIEW, &[("input", TreeValue::Bool(false))]);
         motion(session, Point { x: 551, y: 341 });
         below.wait_until("the window under the View to get the pointer", |state| {
             state.pointer_enters >= 1
@@ -221,18 +221,18 @@ fn a_view_without_input_lets_the_pointer_reach_the_window_under_it() {
 /// of its surface the picture shows there.
 #[test]
 fn a_transformed_view_forwards_the_inverse_transform_of_the_ray_and_its_margins_reach_no_client() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some());
         let _window = client.map_window("org.gnoblin.Transformed", "Transformed");
-        let node = shell.wait_window_node();
-        place(&shell, node, PLACED);
+        let node = plugin.wait_window_node();
+        place(&plugin, node, PLACED);
         view_of(
-            &shell,
+            &plugin,
             node,
             (400.0, 300.0),
             &[
@@ -312,8 +312,8 @@ fn a_transformed_view_forwards_the_inverse_transform_of_the_ray_and_its_margins_
             "no press reached the client from a margin of the View"
         );
         assert!(
-            shell.inputs(VIEW).is_empty(),
-            "the shell is sent nothing for a forwarding View"
+            plugin.inputs(VIEW).is_empty(),
+            "the plugin is sent nothing for a forwarding View"
         );
     });
 }

@@ -1,5 +1,5 @@
 //! `input_context`: the bindings of a group of devices and the claims they make on the seat. The compositor reports one for each seat; a
-//! shell makes more with a name and adds them to the manager, and they hold the devices of the first seat. Context bindings apply to all the
+//! plugin makes more with a name and adds them to the manager, and they hold the devices of the first seat. Context bindings apply to all the
 //! devices held; device bindings only to their device; a layout's to the windows its scope accepts. Pointer and keyboard focus stay the
 //! seat's.
 
@@ -38,7 +38,7 @@ pub(super) fn register_context(cx: &Cx<'_>, obj: Obj, name: &str) -> Res<()> {
     Ok(())
 }
 
-/// Puts the context on `seat`: the seat's own context (`scripted` false) makes claims for its bindings at once; one a shell made holds
+/// Puts the context on `seat`: the seat's own context (`scripted` false) makes claims for its bindings at once; one a plugin made holds
 /// devices and registers its bindings per device.
 pub(super) fn attach(cx: &Cx<'_>, context: Obj, seat: u64, scripted: bool) -> Res<()> {
     let own = with(cx.ctx(), |table| {
@@ -444,7 +444,7 @@ pub(super) fn register(builder: &mut Builder) {
             if with(cx.ctx(), |table| table.collections.get(&layout).map(|held| held.tier)) != Some(BindingTier::Layout)
             {
                 return Err(Fail::type_error(
-                    "attach_layout: the layout must be a binding collection a shell made",
+                    "attach_layout: the layout must be a binding collection a plugin made",
                 ));
             }
             follow(cx, me, layout, BindingTier::Layout, owns, "")?;

@@ -1,7 +1,7 @@
 //! The two interfaces on the bus, and the commands they hand the agent's loop.
 //!
 //! `org.freedesktop.Notifications` is the Desktop Notifications Specification 1.2 (plus `NotificationReplied`, which the inline reply
-//! of the later drafts tells). `org.gnoblin.Notifications1` is the shell's: it serves the library of `gnoblin.services.notifications`.
+//! of the later drafts tells). `org.gnoblin.Notifications1` is the plugin's: it serves the library of `gnoblin.services.notifications`.
 //! Neither holds state. A method turns its arguments into a [`Command`], hands it to the loop and waits for the answer, so everything that
 //! changes is changed in one place, in order.
 
@@ -22,7 +22,7 @@ use crate::model::{Notification, Refusal, Request};
 pub const FREEDESKTOP_NAME: &str = "org.freedesktop.Notifications";
 /// Where the specification's interface is served.
 pub const FREEDESKTOP_PATH: &str = "/org/freedesktop/Notifications";
-/// The name the shell's library reaches the agent by, held from the start.
+/// The name the plugin's library reaches the agent by, held from the start.
 pub const PRIVATE_NAME: &str = "org.gnoblin.Notifications1";
 /// Where the private interface is served.
 pub const PRIVATE_PATH: &str = "/org/gnoblin/Notifications1";
@@ -146,7 +146,7 @@ impl From<Failure> for fdo::Error {
 }
 
 fn not_serving() -> String {
-    format!("Gnoblin does not hold {FREEDESKTOP_NAME}: a shell has not served notifications")
+    format!("Gnoblin does not hold {FREEDESKTOP_NAME}: a plugin has not served notifications")
 }
 
 /// The answer to one command.
@@ -216,7 +216,7 @@ pub struct Server {
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
-    /// What the server can show: `body`, and what a shell that serves asked for.
+    /// What the server can show: `body`, and what a plugin that serves asked for.
     async fn get_capabilities(&self) -> fdo::Result<Vec<String>> {
         Ok(self.handle.ask(Command::Capabilities).await?)
     }
@@ -282,7 +282,7 @@ impl Server {
     pub async fn notification_replied(emitter: &SignalEmitter<'_>, id: u32, text: &str) -> zbus::Result<()>;
 }
 
-/// `org.gnoblin.Notifications1`: the shell's side. Every method refuses a caller in a sandbox.
+/// `org.gnoblin.Notifications1`: the plugin's side. Every method refuses a caller in a sandbox.
 pub struct Private {
     pub handle: Handle,
 }
@@ -302,7 +302,7 @@ impl Private {
         };
         match crate::sandbox::refusal(std::path::Path::new("/proc"), pid) {
             None => Ok(()),
-            Some(words) => Err(Error::AccessDenied(format!("{PRIVATE_NAME} is the shell's: {words}"))),
+            Some(words) => Err(Error::AccessDenied(format!("{PRIVATE_NAME} is the plugin's: {words}"))),
         }
     }
 

@@ -1,6 +1,6 @@
-//! XR: what a shell sees of a headset, and the room of panels the library builds for it (`xr.toml`).
+//! XR: what a plugin sees of a headset, and the room of panels the library builds for it (`xr.toml`).
 //!
-//! The XR program (`gnoblin-xr`) is a separate process; what the shell sees of it is nodes. Its session is the seat named `xr`, its head
+//! The XR program (`gnoblin-xr`) is a separate process; what the plugin sees of it is nodes. Its session is the seat named `xr`, its head
 //! the camera named `head` it writes, its hands `controller` nodes. The library follows them on a turn of its own:
 //!
 //! - while the seat exists there is a session (`gnoblin.extensions.xr`). The listeners hear it begin, and the stock room is built: a
@@ -10,9 +10,9 @@
 //! - when the seat goes the session ends: the drags are cancelled and give their claims back, the stock room goes, and the listeners
 //!   hear it. The windows were never moved.
 //!
-//! The library watches the seats from the moment a shell opens its object protocol (`object::object_api`), as the TypeScript library
-//! started its XR runtime when the package was loaded, so the stock shell builds the room without a line of its own. Until the
-//! program's seat comes (or a shell asks for `gnoblin.extensions`) that watch is all there is (`watch`); then the library follows XR for
+//! The library watches the seats from the moment a plugin opens its object protocol (`object::object_api`), as the TypeScript library
+//! started its XR runtime when the package was loaded, so the stock plugin builds the room without a line of its own. Until the
+//! program's seat comes (or a plugin asks for `gnoblin.extensions`) that watch is all there is (`watch`); then the library follows XR for
 //! the generation (`start`). The turn is posted when a seat, a controller, a window or the focus changes, every frame (`FRAME_MS`) while
 //! a session runs, and when a chord's settle time is up.
 //!
@@ -38,7 +38,7 @@ use std::rc::Rc;
 use gnoblin_core::Timers;
 use gnoblin_core::host::{Host, LogLevel, NodeId, Subscription};
 use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinNodes};
-use gnoblin_object::server::{Cx, ShellImpl};
+use gnoblin_object::server::{Cx, PluginImpl};
 use gnoblin_object::{Closure, Fail, Obj, Res, Val};
 
 use self::controller::ControllerData;
@@ -55,11 +55,11 @@ use crate::scene::registry::{NodeHandle, SceneWorld};
 const FRAME_MS: f64 = 16.0;
 
 /// The longest settle time a chord may have, in milliseconds. The program holds a press back from the window for 150 ms
-/// (`xr_input::CLAIM_HOLD`) to wait for a claim; the claim is made after the settle time and needs about as long again to travel shell,
+/// (`xr_input::CLAIM_HOLD`) to wait for a claim; the claim is made after the settle time and needs about as long again to travel plugin,
 /// compositor and program, so a settle time past 60 would claim after the hold.
 pub(crate) const MAX_CHORD_SETTLE_MS: f64 = 60.0;
 
-/// The properties of a controller the program writes. `claimed` is the shell's own, so a write of it asks for no turn.
+/// The properties of a controller the program writes. `claimed` is the plugin's own, so a write of it asks for no turn.
 const CONTROLLER_KEYS: [&str; 13] = [
     "hand",
     "tracked",
@@ -94,7 +94,7 @@ const WINDOW_KEYS: [&str; 10] = [
 #[derive(Clone)]
 pub(crate) struct HeldListener {
     pub(crate) obj: Obj,
-    pub(crate) shell: Rc<ShellImpl>,
+    pub(crate) plugin: Rc<PluginImpl>,
 }
 
 /// One session: the seat the program made.
@@ -107,16 +107,16 @@ pub(crate) struct SessionData {
     pub(crate) settle: Cell<f64>,
     /// The head's object.
     pub(crate) head: Cell<Obj>,
-    /// The viewport a shell assigned, held.
+    /// The viewport a plugin assigned, held.
     pub(crate) viewport: Cell<Obj>,
-    /// The room the headset shows: the stock one, or the room of the viewport a shell assigned.
+    /// The room the headset shows: the stock one, or the room of the viewport a plugin assigned.
     pub(crate) room: Cell<Obj>,
     pub(crate) controllers: RefCell<Vec<Rc<ControllerData>>>,
     /// The core's input context of the seat, held by one reference, once looked up.
     pub(crate) input: Cell<Obj>,
 }
 
-/// What the stock shell builds for a session.
+/// What the stock plugin builds for a session.
 #[derive(Default)]
 pub(crate) struct Options {
     /// No room of the library's.
@@ -177,7 +177,7 @@ fn core_fail(error: gnoblin_core::host::CoreError) -> Fail {
 }
 
 /// Watches the seats of the generation `ctx` for the program's, once, and starts following XR when it is there. Until it comes the
-/// library holds three subscriptions and no state of the room's, so a shell with no XR program pays next to nothing for it.
+/// library holds three subscriptions and no state of the room's, so a plugin with no XR program pays next to nothing for it.
 ///
 /// # Errors
 ///
@@ -229,7 +229,7 @@ fn seat_changed(ctx: GnoblinCtx) {
     }
 }
 
-/// Starts following XR for the generation `ctx`, once: the program's seat is there, or a shell asked for `gnoblin.extensions`.
+/// Starts following XR for the generation `ctx`, once: the program's seat is there, or a plugin asked for `gnoblin.extensions`.
 ///
 /// # Errors
 ///
@@ -270,7 +270,7 @@ pub(crate) fn world_of(cx: &Cx<'_>) -> Res<Rc<XrWorld>> {
     start(cx.ctx())
 }
 
-/// The nodes of the tree class `class`, published or the shell's, in the order they came: unparented ones (the program's seat and
+/// The nodes of the tree class `class`, published or the plugin's, in the order they came: unparented ones (the program's seat and
 /// controllers) too.
 pub(crate) fn nodes_of(g: &Host, class: &str) -> Vec<u64> {
     let Ok(class) = g.class(class) else {
@@ -367,7 +367,7 @@ pub(crate) fn end(world: &XrWorld, served: bool) {
 }
 
 impl XrWorld {
-    /// Says a sentence the shell's author must read: a notice, once per site (see `LogLevel::Notice`).
+    /// Says a sentence the plugin's author must read: a notice, once per site (see `LogLevel::Notice`).
     pub(crate) fn warn(&self, message: &str) {
         #[cfg(any(test, feature = "testing"))]
         crate::ui::testing::note(message);
@@ -520,7 +520,7 @@ impl XrWorld {
 
     // ---- the runtime ----------------------------------------------------------------------------------------------------------
 
-    /// Whether the session declared XR (`GNOBLIN_XR=1`), so a shell may use it before the headset's session has started.
+    /// Whether the session declared XR (`GNOBLIN_XR=1`), so a plugin may use it before the headset's session has started.
     fn declared() -> bool {
         std::env::var("GNOBLIN_XR").is_ok_and(|value| value == "1")
     }
@@ -610,7 +610,7 @@ impl XrWorld {
         self.build_stock(cx, &session);
     }
 
-    /// The stock room, unless the shell said not to or a room is in the tree already (the shell's).
+    /// The stock room, unless the plugin said not to or a room is in the tree already (the plugin's).
     fn build_stock(&self, cx: &mut Cx<'_>, session: &Rc<SessionData>) {
         let (no_room, layout, accept, built) = {
             let rt = self.rt.borrow();
@@ -712,13 +712,13 @@ impl XrWorld {
             return;
         };
         for listener in listeners {
-            if !listener.shell.has(member) {
+            if !listener.plugin.has(member) {
                 continue;
             }
             let Ok(value) = cx.handout(session.obj.get()) else {
                 return;
             };
-            if let Err(fail) = listener.shell.call(member, &[value]) {
+            if let Err(fail) = listener.plugin.call(member, &[value]) {
                 self.warn(&format!("XRListener.{} threw: {}", camel(method), fail.message));
             }
         }
@@ -853,7 +853,7 @@ fn turn(ctx: GnoblinCtx) {
     world.plan();
 }
 
-/// The value that hands an object to the shell, or none for none.
+/// The value that hands an object to the plugin, or none for none.
 pub(crate) fn handout_or_none(cx: &Cx<'_>, obj: Obj) -> Res<Val> {
     if obj == 0 { Ok(Val::None) } else { cx.handout(obj) }
 }

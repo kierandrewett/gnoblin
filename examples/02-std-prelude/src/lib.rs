@@ -1,18 +1,18 @@
-//! Example 2: a desktop shell on `gnoblin-std`.
+//! Example 2: a desktop plugin on `gnoblin-std`.
 //!
 //! What it does, in twenty lines:
 //!
 //! - one floating workspace for every output (the desk's `per_output` workspace policy), made now for the outputs there are and again for each output
 //!   that appears; the library places each window the moment it joins a workspace, so no two windows open on the same spot;
-//! - a window that opens joins the workspace of the output that has the pointer (the library's own rule, which this shell does not
+//! - a window that opens joins the workspace of the output that has the pointer (the library's own rule, which this plugin does not
 //!   repeat: it only says so in the log);
 //! - a window takes the keyboard when it opens and when it is clicked, and a click raises it, with no line here: the library starts its focus
-//!   policy when a shell makes its workspaces (`FocusPolicy::stop` ends it for a shell with a policy of its own);
+//!   policy when a plugin makes its workspaces (`FocusPolicy::stop` ends it for a plugin with a policy of its own);
 //! - `<Super>Return` starts a terminal (`foot`);
 //! - `<Super>Right` and `<Super>Left` walk the workspaces on the output that shows the focused window.
 //!
-//! What it is not: it draws nothing. `readelf -d` shows `libgnoblin-std.so.1` as the only library of ours the shell names, and
-//! `libgnoblin-std.so.1` records `libgnoblin-core.so.1` in its turn, so the process maps the chain shell, std, core, one of each.
+//! What it is not: it draws nothing. `readelf -d` shows `libgnoblin-std.so.1` as the only library of ours the plugin names, and
+//! `libgnoblin-std.so.1` records `libgnoblin-core.so.1` in its turn, so the process maps the chain plugin, std, core, one of each.
 //!
 //! Build it with `cargo build -p gnoblin-example-std-prelude` and run it with `gnoblin ./target/debug/libstd_prelude.so`.
 
@@ -56,6 +56,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?;
     }
 
-    g.log("std prelude shell is running");
+    g.log("std prelude plugin is running");
     Ok(())
 }

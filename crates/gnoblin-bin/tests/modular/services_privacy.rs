@@ -1,7 +1,7 @@
-//! Example 41's privacy indicator run for real: the shipped binary serving a shell that reads the services library's `privacy`, with a
+//! Example 41's privacy indicator run for real: the shipped binary serving a plugin that reads the services library's `privacy`, with a
 //! fake `org.gnoblin.Privacy` on a private session bus (`DBUS_SESSION_BUS_ADDRESS`) in place of the services role's agent.
 //!
-//! What is asserted is what the shell logs: the activity the fake serves, a microphone that starts recording told as `changed`, and
+//! What is asserted is what the plugin logs: the activity the fake serves, a microphone that starts recording told as `changed`, and
 //! `available` going false with `not-running` when the fake leaves the bus.
 
 use futures_lite::future::block_on;
@@ -10,7 +10,7 @@ use zbus::Connection;
 use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, services_shells, staged_library_path};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, services_plugins, staged_library_path};
 
 const PATH: &str = "/org/gnoblin/Privacy";
 
@@ -60,34 +60,34 @@ fn start_recording(agent: &Connection) {
     });
 }
 
-/// The line a shell logs for the activity the fake serves.
+/// The line a plugin logs for the activity the fake serves.
 fn reading(microphone: bool) -> String {
     format!("available=true reason= microphone={microphone} camera=false")
 }
 
-/// The shell read the fake and was told the microphone started; then the fake left and the shell was told.
+/// The plugin read the fake and was told the microphone started; then the fake left and the plugin was told.
 #[track_caller]
 fn assert_the_indicator_follows_the_agent(session: &mut Gnoblin, agent: Connection) {
-    session.wait_log("the shell read the fake's activity", |line| {
+    session.wait_log("the plugin read the fake's activity", |line| {
         line.contains("privacy ") && line.contains(&reading(false))
     });
     start_recording(&agent);
-    session.wait_log("the shell was told the microphone records", |line| {
+    session.wait_log("the plugin was told the microphone records", |line| {
         line.contains("privacy changed:") && line.contains(&reading(true))
     });
     drop(agent);
-    session.wait_log("the shell was told the agent left", |line| {
+    session.wait_log("the plugin was told the agent left", |line| {
         line.contains("privacy changed:") && line.contains("available=false reason=not-running")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]
-fn example_41_a_rust_shell_shows_the_microphone_and_hears_the_agent_leave() {
+fn example_41_a_rust_plugin_shows_the_microphone_and_hears_the_agent_leave() {
     let bus = Bus::start();
     let agent = fake_agent(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_shells().audio.clone())
+        .with_plugin(services_plugins().audio.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

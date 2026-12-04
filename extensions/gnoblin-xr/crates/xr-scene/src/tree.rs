@@ -91,7 +91,7 @@ pub struct TreeNode {
     pub layer_budget: Option<u64>,
     /// A seat's keyboard `focus`: the window node it names, or `None` for no focus.
     pub focus: Option<NodeId>,
-    /// A controller's `claimed` inputs by name, which a shell binding owns: the program withholds them from windows.
+    /// A controller's `claimed` inputs by name, which a plugin binding owns: the program withholds them from windows.
     /// Empty until a write is seen.
     pub claimed: Vec<String>,
     /// Metres per node unit, set on the room or on the head camera.

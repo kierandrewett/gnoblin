@@ -3,7 +3,7 @@
 //!
 //! An observer connection (`tree.attach` mode `observer`) is the owner's, but it does not hold the tree. It may set
 //! `x`, `y`, `z` and `rotation` on the camera named `head`, and the camera's read-only `layer_budget`. It may make
-//! `controller` nodes and write their pose and read-only values, but not their shell-written `claimed` list. Nothing
+//! `controller` nodes and write their pose and read-only values, but not their plugin-written `claimed` list. Nothing
 //! else. Every refusal leaves the scene exactly as it was.
 
 mod common;
@@ -64,7 +64,7 @@ fn id(raw: u64) -> NodeId {
 fn named(scene: &mut Scene, raw: u64, class: &str, name: &str) {
     let mut spec = NodeSpec::new(Rect::new(0, 0, 10, 10));
     spec.parent = Some(id(ROOT));
-    scene.insert_as(Actor::Shell, id(raw), spec).unwrap();
+    scene.insert_as(Actor::Plugin, id(raw), spec).unwrap();
     scene.set_class(id(raw), Some(class.into())).unwrap();
     scene
         .set_value(id(raw), "name", TreeValue::Text(name.to_owned()))
@@ -111,7 +111,7 @@ fn as_observer(ops: Vec<TreeOp>) -> TreeTransaction {
 fn refusal(scene: &mut Scene, transaction: TreeTransaction) -> (i32, Code) {
     let before = tree_hash(scene);
     let values_before: Vec<_> = scene.values(id(HEAD)).map(|(k, v)| (k.to_owned(), v.clone())).collect();
-    let refused = validate_and_apply(scene, &Table, Actor::Shell, transaction).expect_err("refused");
+    let refused = validate_and_apply(scene, &Table, Actor::Plugin, transaction).expect_err("refused");
     assert_eq!(tree_hash(scene), before, "a refused transaction changes nothing");
     let values_after: Vec<_> = scene.values(id(HEAD)).map(|(k, v)| (k.to_owned(), v.clone())).collect();
     assert_eq!(values_before, values_after, "no value of the head camera moved");
@@ -121,7 +121,7 @@ fn refusal(scene: &mut Scene, transaction: TreeTransaction) -> (i32, Code) {
 #[test]
 fn an_observer_writes_the_pose_of_the_camera_named_head() {
     let mut scene = scene();
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, as_observer(pose())).expect("applied");
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, as_observer(pose())).expect("applied");
     let keys: Vec<&str> = applied
         .changes
         .iter()
@@ -138,7 +138,7 @@ fn an_observer_writes_the_pose_of_the_camera_named_head() {
 fn an_observer_writes_the_read_only_layer_budget_of_the_head_camera() {
     let mut scene = scene();
     let write = as_observer(vec![set(HEAD, "layer_budget", TreeValue::Uint(16))]);
-    validate_and_apply(&mut scene, &Table, Actor::Shell, write).expect("applied");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, write).expect("applied");
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn an_observer_write_to_a_node_that_is_gone_is_refused() {
 
 #[test]
 fn an_observer_may_not_animate_the_pose() {
-    // A timed set is the shell's: the observer states a measurement, and the compositor does not tween it.
+    // A timed set is the plugin's: the observer states a measurement, and the compositor does not tween it.
     let mut scene = scene();
     let timed = TreeOp::Set {
         node: id(HEAD),
@@ -268,7 +268,7 @@ fn an_observer_makes_a_controller_and_writes_every_value_of_it_in_one_transactio
     let mut scene = scene();
     let mut ops = vec![make_hand(NEW_HAND)];
     ops.extend(hand_values(NEW_HAND));
-    let applied = validate_and_apply(&mut scene, &Table, Actor::Shell, as_observer(ops)).expect("applied");
+    let applied = validate_and_apply(&mut scene, &Table, Actor::Plugin, as_observer(ops)).expect("applied");
     assert!(matches!(applied.changes.first(), Some(TreeChange::Created { class, .. }) if class == "controller"));
     assert_eq!(
         scene.value(id(NEW_HAND), "grip"),
@@ -280,7 +280,7 @@ fn an_observer_makes_a_controller_and_writes_every_value_of_it_in_one_transactio
 #[test]
 fn an_observer_writes_the_values_of_a_controller_it_made_in_a_later_transaction() {
     let mut scene = scene();
-    validate_and_apply(&mut scene, &Table, Actor::Shell, as_observer(hand_values(HAND))).expect("applied");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, as_observer(hand_values(HAND))).expect("applied");
     assert_eq!(scene.value(id(HAND), "trigger"), Some(&TreeValue::Double(0.5)));
 }
 
@@ -301,7 +301,7 @@ fn an_observer_may_not_write_the_claimed_list_of_a_controller() {
 fn the_holder_writes_the_claimed_list_and_nothing_else_of_a_controller() {
     let mut scene = scene();
     let claim = TreeTransaction::new(vec![set(HAND, "claimed", TreeValue::ListText(vec!["grip".into()]))]);
-    validate_and_apply(&mut scene, &Table, Actor::Shell, claim).expect("the shell claims");
+    validate_and_apply(&mut scene, &Table, Actor::Plugin, claim).expect("the plugin claims");
     assert_eq!(
         scene.value(id(HAND), "claimed"),
         Some(&TreeValue::ListText(vec!["grip".into()]))

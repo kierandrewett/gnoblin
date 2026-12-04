@@ -1,15 +1,15 @@
 //! The scenarios that proved the linking, panic, reload and upgrade rules, as tests against the real core.
 //!
-//! The core is a `cdylib` that a launcher links, so each scenario runs a launcher process that loads fixture shells into it
+//! The core is a `cdylib` that a launcher links, so each scenario runs a launcher process that loads fixture plugins into it
 //! (`gnoblin-core-impl`'s `test-driver` feature) and prints `key=value` lines these tests assert on. The fixtures are real
-//! shells built with the SDK; the tests build them with nested `cargo build` invocations into their own target
+//! plugins built with the SDK; the tests build them with nested `cargo build` invocations into their own target
 //! directories, because a test of one package cannot make Cargo build another package's `cdylib`.
 //!
-//! What is covered: the core's SONAME, `NODELETE` and exported symbols; the launcher's single NEEDED; a shell with the core
-//! as its only NEEDED and one `gnoshell_entry_v1` export; exactly one core mapping with a shell loaded, and the
-//! negative control that a shell linking the implementation as a Rust library is caught; a panic in a callback and in a
+//! What is covered: the core's SONAME, `NODELETE` and exported symbols; the launcher's single NEEDED; a plugin with the core
+//! as its only NEEDED and one `gnoplugin_entry_v1` export; exactly one core mapping with a plugin loaded, and the
+//! negative control that a plugin linking the implementation as a Rust library is caught; a panic in a callback and in a
 //! core export contained; a reload by unique copy with a staged generation, a retire without `dlclose` and no stale call;
-//! an abandoned reload; a shell built for ABI 1.0 on a core of 1.1 and the reverse; thread affinity; and loader errors.
+//! an abandoned reload; a plugin built for ABI 1.0 on a core of 1.1 and the reverse; thread affinity; and loader errors.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -21,21 +21,21 @@ use gnoblin_core_abi as abi;
 mod support;
 use support::*;
 
-/// A directory holding a staged core, the launcher next to it, and the fixture shells.
+/// A directory holding a staged core, the launcher next to it, and the fixture plugins.
 struct Stage {
     dir: PathBuf,
-    shell_min: PathBuf,
-    /// The shell with a poll loop of its own on `wake_fd`.
-    shell_wake: PathBuf,
+    plugin_min: PathBuf,
+    /// The plugin with a poll loop of its own on `wake_fd`.
+    plugin_wake: PathBuf,
     hot_v1: PathBuf,
     hot_v2: PathBuf,
     hot_bad: PathBuf,
-    /// The reload shell built so that it reports it is safe to unload (`gnoshell_unload_safe` answers yes).
+    /// The reload plugin built so that it reports it is safe to unload (`gnoplugin_unload_safe` answers yes).
     hot_safe: PathBuf,
     rlib_control: PathBuf,
-    /// A core built as ABI 1.1 and the shell built against it, next to the same launcher binary.
+    /// A core built as ABI 1.1 and the plugin built against it, next to the same launcher binary.
     next_dir: PathBuf,
-    next_shell_min: PathBuf,
+    next_plugin_min: PathBuf,
 }
 
 fn build_stage() -> Result<Stage, String> {
@@ -48,7 +48,7 @@ fn build_stage() -> Result<Stage, String> {
     let core_dir = base.join("core10");
     let next_dir = base.join("core11");
 
-    // The negative control first: a shell that links the implementation as a Rust library. Built without the driver, so it
+    // The negative control first: a plugin that links the implementation as a Rust library. Built without the driver, so it
     // does not export the test driver's symbol; the main build below overwrites the uplifted library.
     cargo_build(
         &main_target,
@@ -60,7 +60,7 @@ fn build_stage() -> Result<Stage, String> {
         &base.join("control/librlib_control.so"),
     );
 
-    // The core with the driver, the launcher, and the minimal shell, all as ABI 1.0.
+    // The core with the driver, the launcher, and the minimal plugin, all as ABI 1.0.
     cargo_build(
         &main_target,
         &[
@@ -69,9 +69,9 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-fixture-launcher",
             "-p",
-            "gnoblin-fixture-shell-min",
+            "gnoblin-fixture-plugin-min",
             "-p",
-            "gnoblin-fixture-shell-wake",
+            "gnoblin-fixture-plugin-wake",
             "--features",
             "gnoblin-core-impl/test-driver",
         ],
@@ -80,10 +80,13 @@ fn build_stage() -> Result<Stage, String> {
     let debug = main_target.join("debug");
     copy_to(&debug.join("libgnoblin_core_impl.so"), &core_dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &core_dir.join(LAUNCHER));
-    let shell_min = copy_to(&debug.join("libshell_min.so"), &core_dir.join("shells/libshell_min.so"));
-    let shell_wake = copy_to(
-        &debug.join("libshell_wake.so"),
-        &core_dir.join("shells/libshell_wake.so"),
+    let plugin_min = copy_to(
+        &debug.join("libplugin_min.so"),
+        &core_dir.join("plugins/libplugin_min.so"),
+    );
+    let plugin_wake = copy_to(
+        &debug.join("libplugin_wake.so"),
+        &core_dir.join("plugins/libplugin_wake.so"),
     );
 
     // The reload generations: one source, three labels.
@@ -91,16 +94,16 @@ fn build_stage() -> Result<Stage, String> {
     for label in ["v1", "v2", "bad", "safe"] {
         cargo_build(
             &main_target,
-            &["-p", "gnoblin-fixture-shell-hot"],
+            &["-p", "gnoblin-fixture-plugin-hot"],
             &[("FIXTURE_LABEL", label)],
         )?;
         hot.push(copy_to(
-            &debug.join("libshell_hot.so"),
-            &core_dir.join(format!("shells/{label}/libshell_hot.so")),
+            &debug.join("libplugin_hot.so"),
+            &core_dir.join(format!("plugins/{label}/libplugin_hot.so")),
         ));
     }
 
-    // A core of ABI 1.1 (one function appended to the table) and a shell built against it. The launcher is the very same
+    // A core of ABI 1.1 (one function appended to the table) and a plugin built against it. The launcher is the very same
     // file as in `core10`: the upgrade claim is that nothing but the library changed.
     cargo_build(
         &next_target,
@@ -108,33 +111,33 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-core-impl",
             "-p",
-            "gnoblin-fixture-shell-min",
+            "gnoblin-fixture-plugin-min",
             "--features",
-            "gnoblin-core-impl/test-driver,gnoblin-core-impl/next-minor,gnoblin-fixture-shell-min/next-minor",
+            "gnoblin-core-impl/test-driver,gnoblin-core-impl/next-minor,gnoblin-fixture-plugin-min/next-minor",
         ],
         &[],
     )?;
     let next_debug = next_target.join("debug");
     copy_to(&next_debug.join("libgnoblin_core_impl.so"), &next_dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &next_dir.join(LAUNCHER));
-    let next_shell_min = copy_to(
-        &next_debug.join("libshell_min.so"),
-        &next_dir.join("shells/libshell_min_next.so"),
+    let next_plugin_min = copy_to(
+        &next_debug.join("libplugin_min.so"),
+        &next_dir.join("plugins/libplugin_min_next.so"),
     );
-    // The shell built against 1.0, unchanged, also sits next to the 1.1 core.
-    copy_to(&shell_min, &next_dir.join("shells/libshell_min.so"));
+    // The plugin built against 1.0, unchanged, also sits next to the 1.1 core.
+    copy_to(&plugin_min, &next_dir.join("plugins/libplugin_min.so"));
 
     Ok(Stage {
         dir: core_dir,
-        shell_min,
-        shell_wake,
+        plugin_min,
+        plugin_wake,
         hot_v1: hot[0].clone(),
         hot_v2: hot[1].clone(),
         hot_bad: hot[2].clone(),
         hot_safe: hot[3].clone(),
         rlib_control,
         next_dir,
-        next_shell_min,
+        next_plugin_min,
     })
 }
 
@@ -202,36 +205,36 @@ fn the_launcher_needs_the_core_exactly_once_and_finds_it_beside_itself() {
 }
 
 #[test]
-fn a_shell_needs_the_core_only_and_exports_one_entry_symbol() {
+fn a_plugin_needs_the_core_only_and_exports_one_entry_symbol() {
     let stage = stage();
-    let dynamic = dynamic(&stage.shell_min);
+    let dynamic = dynamic(&stage.plugin_min);
     assert!(dynamic.needed.iter().any(|needed| needed == CORE_FILE), "{dynamic:?}");
     assert!(
         !dynamic
             .needed
             .iter()
             .any(|needed| needed.contains("gnoblin") && needed != CORE_FILE),
-        "a core-only shell must not load anything else of ours: {:?}",
+        "a core-only plugin must not load anything else of ours: {:?}",
         dynamic.needed
     );
     assert_eq!(
-        defined_symbols(&stage.shell_min),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()])
+        defined_symbols(&stage.plugin_min),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()])
     );
-    let undefined = undefined_symbols(&stage.shell_min);
+    let undefined = undefined_symbols(&stage.plugin_min);
     let wanted: BTreeSet<String> = undefined
         .into_iter()
         .filter(|symbol| symbol.starts_with("gnoblin_"))
         .collect();
-    assert!(!wanted.is_empty(), "the shell calls into the core");
+    assert!(!wanted.is_empty(), "the plugin calls into the core");
     assert!(
         wanted.is_subset(&exports()),
-        "the shell references a gnoblin_ symbol the core does not export: {wanted:?}"
+        "the plugin references a gnoblin_ symbol the core does not export: {wanted:?}"
     );
 }
 
 #[test]
-fn a_shell_that_links_the_implementation_as_a_rust_library_is_caught() {
+fn a_plugin_that_links_the_implementation_as_a_rust_library_is_caught() {
     let stage = stage();
     let defined: BTreeSet<String> = defined_symbols(&stage.rlib_control)
         .into_iter()
@@ -251,26 +254,26 @@ fn a_shell_that_links_the_implementation_as_a_rust_library_is_caught() {
 }
 
 #[test]
-fn one_core_mapping_with_a_shell_loaded() {
+fn one_core_mapping_with_a_plugin_loaded() {
     let stage = stage();
-    let (stdout, stderr, code) = run(&stage.dir, &["run"], &[&stage.shell_min]);
+    let (stdout, stderr, code) = run(&stage.dir, &["run"], &[&stage.plugin_min]);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(
-        stdout.contains("loaded label=gnoblin-fixture-shell-min generation=1"),
+        stdout.contains("loaded label=gnoblin-fixture-plugin-min generation=1"),
         "{stdout}"
     );
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
-    assert_eq!(num(&stdout, "maps", "shell_mappings"), 1, "{stdout}");
+    assert_eq!(num(&stdout, "maps", "plugin_mappings"), 1, "{stdout}");
     assert!(
-        stdout.contains("[shell-min] lock.requested"),
-        "the shell's callback ran: {stdout}"
+        stdout.contains("[plugin-min] lock.requested"),
+        "the plugin's callback ran: {stdout}"
     );
-    assert_eq!(num(&stdout, "shell_stats", "registered"), 2);
-    assert_eq!(num(&stdout, "shell_stats", "calls"), 1);
-    assert_eq!(num(&stdout, "shell_stats", "drops"), 0);
+    assert_eq!(num(&stdout, "plugin_stats", "registered"), 2);
+    assert_eq!(num(&stdout, "plugin_stats", "calls"), 1);
+    assert_eq!(num(&stdout, "plugin_stats", "drops"), 0);
     assert!(
-        stderr.contains("shell-min init (core only)"),
-        "the shell's log line went through the core: {stderr}"
+        stderr.contains("plugin-min init (core only)"),
+        "the plugin's log line went through the core: {stderr}"
     );
 }
 
@@ -279,16 +282,16 @@ fn one_core_mapping_with_a_shell_loaded() {
 #[test]
 fn a_panic_in_a_callback_and_in_a_core_export_is_contained_and_logged() {
     let stage = stage();
-    let (stdout, stderr, code) = run(&stage.dir, &["panic"], &[&stage.shell_min]);
+    let (stdout, stderr, code) = run(&stage.dir, &["panic"], &[&stage.plugin_min]);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(stdout.contains("selftest_panic rc=-2"), "{stdout}");
     assert!(
         stdout.contains("last_error=\"panic in core export selftest_panic: selftest panic inside the core export\""),
         "{stdout}"
     );
-    // The panic hook the SDK installed routed the shell's panic to the core's log, with the generation.
+    // The panic hook the SDK installed routed the plugin's panic to the core's log, with the generation.
     assert!(
-        stderr.contains("PANIC in shell generation 1: boom from the shell callback"),
+        stderr.contains("PANIC in plugin generation 1: boom from the plugin callback"),
         "{stderr}"
     );
     assert!(
@@ -296,7 +299,7 @@ fn a_panic_in_a_callback_and_in_a_core_export_is_contained_and_logged() {
         "{stderr}"
     );
     // The event published after the panic was still delivered.
-    assert!(stdout.contains("[shell-min] lock.requested"), "{stdout}");
+    assert!(stdout.contains("[plugin-min] lock.requested"), "{stdout}");
     assert!(num(&stdout, "core_stats", "panics") >= 2, "{stdout}");
     assert!(stdout.contains("still_alive=true"));
 }
@@ -311,7 +314,7 @@ fn a_reload_by_unique_copy_swaps_generations_with_no_stale_call_and_no_dlclose()
 
     assert_eq!(num(&stdout, "old_before_swap", "registered"), 1);
     assert_eq!(num(&stdout, "old_before_swap", "calls"), 1);
-    // The core holds two registrations for a generation of this shell: the callback it registered and the root object's, which the
+    // The core holds two registrations for a generation of this plugin: the callback it registered and the root object's, which the
     // entry function receives. The root's is made for the generation and owned by it, which the counts below prove: they move with the
     // generations (two while one runs, four while a second is staged, two again once one is retired) and never past that.
     assert_eq!(
@@ -362,15 +365,15 @@ fn a_reload_by_unique_copy_swaps_generations_with_no_stale_call_and_no_dlclose()
          outlived its generation would make this three): {stdout}"
     );
 
-    // Two shell copies and one core mapped; the retired library is kept, never unloaded.
+    // Two plugin copies and one core mapped; the retired library is kept, never unloaded.
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
-    assert_eq!(num(&stdout, "maps", "shell_mappings"), 2, "{stdout}");
+    assert_eq!(num(&stdout, "maps", "plugin_mappings"), 2, "{stdout}");
     assert!(stdout.lines().any(|line| line == "retired_libraries=1"), "{stdout}");
 
     // The failed reload keeps the running generation and names the reason; its half-made registration is gone.
     assert!(stdout.contains("reload_failed kept_generation=2"), "{stdout}");
     assert!(
-        stdout.contains("init failed (E_LOAD): simulated init failure (bad shell)"),
+        stdout.contains("init failed (E_LOAD): simulated init failure (bad plugin)"),
         "{stdout}"
     );
     assert_eq!(num(&stdout, "after_failed_reload", "calls"), 6, "{stdout}");
@@ -433,7 +436,7 @@ fn retired_generations_stay_mapped_but_the_count_is_bounded_visible_and_a_reload
         previous_bytes = bytes;
     }
     assert!(
-        stdout.contains("status=3 of 3 retired shell libraries retained ("),
+        stdout.contains("status=3 of 3 retired plugin libraries retained ("),
         "the status line names the count and the limit: {stdout}"
     );
 
@@ -443,7 +446,7 @@ fn retired_generations_stay_mapped_but_the_count_is_bounded_visible_and_a_reload
         .find(|line| line.starts_with("round=4 refused"))
         .unwrap_or_else(|| panic!("round 4 was not refused:\n{stdout}"));
     assert!(
-        refused.contains("3 retired shell libraries are still mapped"),
+        refused.contains("3 retired plugin libraries are still mapped"),
         "{refused}"
     );
     assert!(refused.contains("the limit is 3"), "{refused}");
@@ -455,7 +458,7 @@ fn retired_generations_stay_mapped_but_the_count_is_bounded_visible_and_a_reload
     );
     assert!(stdout.contains("retained_after_refusal=3"), "{stdout}");
     assert_eq!(
-        num(&stdout, "shell_mappings", "shell_mappings"),
+        num(&stdout, "plugin_mappings", "plugin_mappings"),
         4,
         "the three retired copies and the running one are all still mapped: {stdout}"
     );
@@ -466,7 +469,7 @@ fn unloading_a_retired_generation_is_opt_in_and_only_when_the_module_proves_it_i
     let stage = stage();
     let output = scenario(
         &stage.dir,
-        &[Path::new("unload"), &stage.hot_safe, &stage.hot_v1, &stage.shell_min],
+        &[Path::new("unload"), &stage.hot_safe, &stage.hot_v1, &stage.plugin_min],
     );
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -511,33 +514,33 @@ fn the_same_path_shares_a_mapping_and_unique_copies_do_not() {
 // ---- upgrade ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_shell_built_for_abi_1_0_runs_on_a_core_of_1_1_and_a_shell_of_1_1_degrades_on_a_core_of_1_0() {
+fn a_plugin_built_for_abi_1_0_runs_on_a_core_of_1_1_and_a_plugin_of_1_1_degrades_on_a_core_of_1_0() {
     let stage = stage();
     let table_10 = std::mem::size_of::<abi::GnoblinApi>() as i64;
     // This test binary links the ABI crate without `next-minor`, so its table is the 1.0 table.
     assert_eq!(abi::ABI_MINOR, 0);
-    let shell_10 = stage.dir.join("shells/libshell_min.so");
+    let plugin_10 = stage.dir.join("plugins/libplugin_min.so");
 
-    let (on_10, stderr_10, code) = run(&stage.dir, &["upgrade"], &[&shell_10]);
+    let (on_10, stderr_10, code) = run(&stage.dir, &["upgrade"], &[&plugin_10]);
     assert_eq!(code, 0, "{on_10}\n{stderr_10}");
     assert!(on_10.contains("core_abi=1.0"), "{on_10}");
     assert_eq!(num(&on_10, "core_abi", "table_size"), table_10);
     assert_eq!(num(&on_10, "loaded", "built_minor"), 0);
-    assert_eq!(num(&on_10, "shell_stats", "calls"), 1);
+    assert_eq!(num(&on_10, "plugin_stats", "calls"), 1);
 
-    // The same shell file, untouched, on the core that has one more function.
-    let shell_on_11 = stage.next_dir.join("shells/libshell_min.so");
+    // The same plugin file, untouched, on the core that has one more function.
+    let plugin_on_11 = stage.next_dir.join("plugins/libplugin_min.so");
     assert_eq!(
-        fs::read(&shell_10).unwrap(),
-        fs::read(&shell_on_11).unwrap(),
-        "the shell must not be rebuilt for the upgrade"
+        fs::read(&plugin_10).unwrap(),
+        fs::read(&plugin_on_11).unwrap(),
+        "the plugin must not be rebuilt for the upgrade"
     );
     assert_eq!(
         fs::read(stage.dir.join(LAUNCHER)).unwrap(),
         fs::read(stage.next_dir.join(LAUNCHER)).unwrap(),
         "nor the launcher"
     );
-    let (on_11, stderr_11, code) = run(&stage.next_dir, &["upgrade"], &[&shell_on_11]);
+    let (on_11, stderr_11, code) = run(&stage.next_dir, &["upgrade"], &[&plugin_on_11]);
     assert_eq!(code, 0, "{on_11}\n{stderr_11}");
     assert!(on_11.contains("core_abi=1.1"), "{on_11}");
     assert_eq!(
@@ -547,37 +550,37 @@ fn a_shell_built_for_abi_1_0_runs_on_a_core_of_1_1_and_a_shell_of_1_1_degrades_o
     );
     assert_eq!(num(&on_11, "loaded", "built_minor"), 0);
     assert_eq!(
-        num(&on_11, "shell_stats", "calls"),
+        num(&on_11, "plugin_stats", "calls"),
         1,
-        "the old shell still works: {on_11}"
+        "the old plugin still works: {on_11}"
     );
 
-    // A shell built against 1.1 on a core of 1.1 sees the new function; on a core of 1.0 it degrades to `None`.
-    let (built_11_on_11, _, code) = run(&stage.next_dir, &["upgrade"], &[&stage.next_shell_min]);
+    // A plugin built against 1.1 on a core of 1.1 sees the new function; on a core of 1.0 it degrades to `None`.
+    let (built_11_on_11, _, code) = run(&stage.next_dir, &["upgrade"], &[&stage.next_plugin_min]);
     assert_eq!(code, 0);
     assert_eq!(num(&built_11_on_11, "loaded", "built_minor"), 1);
     assert!(
-        built_11_on_11.contains("[shell-min] uptime_ms=Some("),
+        built_11_on_11.contains("[plugin-min] uptime_ms=Some("),
         "{built_11_on_11}"
     );
-    let shell_11_on_10 = stage.dir.join("shells/libshell_min_next.so");
-    copy_to(&stage.next_shell_min, &shell_11_on_10);
-    let (built_11_on_10, stderr, code) = run(&stage.dir, &["upgrade"], &[&shell_11_on_10]);
+    let plugin_11_on_10 = stage.dir.join("plugins/libplugin_min_next.so");
+    copy_to(&stage.next_plugin_min, &plugin_11_on_10);
+    let (built_11_on_10, stderr, code) = run(&stage.dir, &["upgrade"], &[&plugin_11_on_10]);
     assert_eq!(code, 0, "{built_11_on_10}\n{stderr}");
     assert_eq!(num(&built_11_on_10, "loaded", "built_minor"), 1);
     assert!(
-        built_11_on_10.contains("[shell-min] uptime_ms=None"),
+        built_11_on_10.contains("[plugin-min] uptime_ms=None"),
         "degrades without crashing: {built_11_on_10}"
     );
-    assert_eq!(num(&built_11_on_10, "shell_stats", "calls"), 1);
+    assert_eq!(num(&built_11_on_10, "plugin_stats", "calls"), 1);
 }
 
 // ---- threads ----------------------------------------------------------------------------------------------------------
 
 #[test]
-fn shell_thread_functions_refuse_another_thread_and_posted_work_runs_on_the_shell_thread() {
+fn plugin_thread_functions_refuse_another_thread_and_posted_work_runs_on_the_plugin_thread() {
     let stage = stage();
-    let (stdout, stderr, code) = run(&stage.dir, &["thread"], &[&stage.shell_min]);
+    let (stdout, stderr, code) = run(&stage.dir, &["thread"], &[&stage.plugin_min]);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert_eq!(
         num(&stdout, "other_thread", "dispatch"),
@@ -601,21 +604,21 @@ fn shell_thread_functions_refuse_another_thread_and_posted_work_runs_on_the_shel
 }
 
 #[test]
-fn a_shell_with_a_poll_loop_of_its_own_serves_posts_from_threads_on_the_wake_descriptor_and_a_retired_poster_is_refused()
+fn a_plugin_with_a_poll_loop_of_its_own_serves_posts_from_threads_on_the_wake_descriptor_and_a_retired_poster_is_refused()
  {
     let stage = stage();
-    let (stdout, stderr, code) = run(&stage.dir, &["wake"], &[&stage.shell_wake]);
+    let (stdout, stderr, code) = run(&stage.dir, &["wake"], &[&stage.plugin_wake]);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     // Two threads posted 40 closures; the loop slept in `poll(2)` on the descriptor, called `dispatch(0)` only when it was
     // readable, ran every one of them, and found the descriptor quiet once they had run.
-    assert_eq!(num(&stdout, "[shell-wake]", "ran"), 40, "{stdout}");
-    assert_eq!(num(&stdout, "[shell-wake]", "callbacks"), 40, "{stdout}");
+    assert_eq!(num(&stdout, "[plugin-wake]", "ran"), 40, "{stdout}");
+    assert_eq!(num(&stdout, "[plugin-wake]", "callbacks"), 40, "{stdout}");
     assert_eq!(
-        field(&stdout, "[shell-wake]", "quiet").as_deref(),
+        field(&stdout, "[plugin-wake]", "quiet").as_deref(),
         Some("true"),
         "{stdout}"
     );
-    let wakes = num(&stdout, "[shell-wake]", "wakes");
+    let wakes = num(&stdout, "[plugin-wake]", "wakes");
     assert!(
         (1..=41).contains(&wakes),
         "a wake does not repeat once it is drained: {wakes} wakes for 40 posts\n{stdout}"
@@ -623,7 +626,7 @@ fn a_shell_with_a_poll_loop_of_its_own_serves_posts_from_threads_on_the_wake_des
     // The poster outlived the generation that made it: while the generation lived any thread could ask for a descriptor, and
     // after it retired the core refused, with the kind the SDK names.
     assert!(
-        stdout.contains("[shell-wake] stale poster refused kind=Retired"),
+        stdout.contains("[plugin-wake] stale poster refused kind=Retired"),
         "{stdout}\n{stderr}"
     );
     assert!(stdout.contains("wake_done"), "{stdout}");
@@ -632,13 +635,13 @@ fn a_shell_with_a_poll_loop_of_its_own_serves_posts_from_threads_on_the_wake_des
 // ---- the entry function's root object ----------------------------------------------------------------------------------
 
 #[test]
-fn a_core_with_no_link_to_a_compositor_starts_the_shell_and_its_root_object() {
+fn a_core_with_no_link_to_a_compositor_starts_the_plugin_and_its_root_object() {
     let stage = stage();
-    // The launcher gives the core no tree link: a bare core. The entry function cannot attach, and the shell starts all the same.
+    // The launcher gives the core no tree link: a bare core. The entry function cannot attach, and the plugin starts all the same.
     let (stdout, stderr, code) = run(&stage.dir, &["hot"], &[&stage.hot_v1, &stage.hot_v2]);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(
-        stdout.contains("loaded label=gnoblin-fixture-shell-hot generation=1"),
+        stdout.contains("loaded label=gnoblin-fixture-plugin-hot generation=1"),
         "{stdout}"
     );
     assert_eq!(
@@ -649,9 +652,9 @@ fn a_core_with_no_link_to_a_compositor_starts_the_shell_and_its_root_object() {
 }
 
 #[test]
-fn a_link_that_fails_to_open_is_the_shells_start_error_and_not_a_bare_core() {
+fn a_link_that_fails_to_open_is_the_plugins_start_error_and_not_a_bare_core() {
     let stage = stage();
-    let (stdout, stderr, code) = run(&stage.dir, &["refused_link"], &[&stage.shell_min]);
+    let (stdout, stderr, code) = run(&stage.dir, &["refused_link"], &[&stage.plugin_min]);
     assert_eq!(code, 1, "{stdout}\n{stderr}");
     assert!(!stdout.contains("UNEXPECTED"), "{stdout}");
     assert!(
@@ -668,29 +671,29 @@ fn a_failed_init_names_the_reason() {
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&stage.hot_bad]);
     assert_eq!(code, 1);
     assert!(
-        stdout.contains("init failed (E_LOAD): simulated init failure (bad shell)"),
+        stdout.contains("init failed (E_LOAD): simulated init failure (bad plugin)"),
         "{stdout}"
     );
 }
 
 #[test]
-fn a_library_that_is_not_a_shell_and_a_missing_file_and_a_non_library_are_refused_with_a_reason() {
+fn a_library_that_is_not_a_plugin_and_a_missing_file_and_a_non_library_are_refused_with_a_reason() {
     let stage = stage();
     let core = stage.dir.join(CORE_FILE);
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&core]);
     assert_eq!(code, 1);
-    assert!(stdout.contains("not a gnoblin shell"), "{stdout}");
-    assert!(stdout.contains("gnoshell_entry_v1"), "{stdout}");
+    assert!(stdout.contains("not a gnoblin plugin"), "{stdout}");
+    assert!(stdout.contains("gnoplugin_entry_v1"), "{stdout}");
 
-    let missing = stage.dir.join("shells/does-not-exist.so");
+    let missing = stage.dir.join("plugins/does-not-exist.so");
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&missing]);
     assert_eq!(code, 1);
     assert!(
-        stdout.contains("the shell library does not exist") && stdout.contains("does-not-exist.so"),
+        stdout.contains("the plugin library does not exist") && stdout.contains("does-not-exist.so"),
         "{stdout}"
     );
 
-    let text = stage.dir.join("shells/notes.txt");
+    let text = stage.dir.join("plugins/notes.txt");
     fs::write(&text, "this is not a library\n").unwrap();
     let (stdout, _, code) = run(&stage.dir, &["load"], &[&text]);
     assert_eq!(code, 1);
@@ -707,10 +710,10 @@ fn the_sdk_refuses_a_build_with_panic_abort() {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("abi-abort-target");
     let error = cargo_build(
         &target,
-        &["-p", "gnoblin-fixture-shell-min"],
+        &["-p", "gnoblin-fixture-plugin-min"],
         &[("CARGO_PROFILE_DEV_PANIC", "abort")],
     )
-    .expect_err("a shell built with panic = abort must not build");
+    .expect_err("a plugin built with panic = abort must not build");
     assert!(
         error.contains("need panic = \"unwind\""),
         "the build script says why: {error}"

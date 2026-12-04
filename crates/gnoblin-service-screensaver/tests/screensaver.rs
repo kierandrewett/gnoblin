@@ -363,7 +363,7 @@ fn gnome_set_active_true_requests_a_lock_and_false_is_refused() {
 #[test]
 fn gnome_active_changed_reaches_a_subscriber_once_per_change() {
     // The failure mode: ActiveChanged is emitted only on the freedesktop name, so a GNOME
-    // subscriber (gsd, the shell) never learns the session locked. Each real change reaches
+    // subscriber (gsd, the plugin) never learns the session locked. Each real change reaches
     // the GNOME subscriber once, in order, like the freedesktop one.
     let bus = Bus::start();
     let (server, service) = serve(bus.address(), Recorder::default());

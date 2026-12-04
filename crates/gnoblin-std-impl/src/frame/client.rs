@@ -1,4 +1,4 @@
-//! What a frame reads of the window it frames, the `frame_client` a closure is given, and the calls a frame makes into the shell.
+//! What a frame reads of the window it frames, the `frame_client` a closure is given, and the calls a frame makes into the plugin.
 
 use gnoblin_object::{Closure, Val};
 
@@ -7,7 +7,7 @@ use crate::nodes;
 use crate::object::record::record;
 use crate::ui::widget::Ui;
 
-/// Which shell operation a click on a frame asks for.
+/// Which plugin operation a click on a frame asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Hook {
     Menu,
@@ -19,7 +19,7 @@ pub(crate) enum Hook {
 }
 
 impl FrameHooks {
-    /// The closure that does `hook`, if the shell gave one.
+    /// The closure that does `hook`, if the plugin gave one.
     pub(crate) fn get(&self, hook: Hook) -> Option<Closure> {
         match hook {
             Hook::Menu => &self.menu,
@@ -129,17 +129,17 @@ impl Ui {
             .map(|rec| rec.node)
     }
 
-    /// Whether the frame is of a window the shell frames.
+    /// Whether the frame is of a window the plugin frames.
     pub(crate) fn frame_kind(&self, frame: FrameId) -> Option<FrameKind> {
         self.frames.borrow().frames.get(&frame).map(|rec| rec.kind)
     }
 
-    /// The shell's closure for `hook`, if it gave one.
+    /// The plugin's closure for `hook`, if it gave one.
     pub(crate) fn hook(&self, hook: Hook) -> Option<Closure> {
         self.frames.borrow().deco.hooks.get(hook)
     }
 
-    /// Runs the shell's closure `closure` and reads a boolean answer. A closure that threw, or answered something else, is an error.
+    /// Runs the plugin's closure `closure` and reads a boolean answer. A closure that threw, or answered something else, is an error.
     pub(crate) fn ask(&self, closure: &Closure, args: &[Val]) -> Result<bool, String> {
         closure
             .call(0, args)

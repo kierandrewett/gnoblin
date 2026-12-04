@@ -73,7 +73,7 @@ fn a_window_with_content_but_no_buffer_has_no_layer() {
 }
 
 // The composer's nodes are compositor-owned, so they live in the compositor's id range. A
-// shell node may hold any id below the base, and must never block a window's node.
+// plugin node may hold any id below the base, and must never block a window's node.
 #[test]
 fn every_node_the_composer_creates_has_a_compositor_id() {
     let (mut composer, output) = screen();
@@ -103,33 +103,33 @@ fn every_node_the_composer_creates_has_a_compositor_id() {
     for id in ids {
         assert!(
             id.get() >= gnoblin_render::scene_ids::COMPOSITOR_ID_BASE,
-            "composer node {id} is in the shell's id range"
+            "composer node {id} is in the plugin's id range"
         );
     }
 }
 
 #[test]
-fn a_shell_node_on_the_composers_first_id_does_not_block_a_window() {
+fn a_plugin_node_on_the_composers_first_id_does_not_block_a_window() {
     let (mut composer, _output) = screen();
-    let shell = NodeId::new(1);
+    let plugin = NodeId::new(1);
     composer.with_scene(|scene| {
         scene
             .insert_as(
-                gnoblin_render::Actor::Shell,
-                shell,
+                gnoblin_render::Actor::Plugin,
+                plugin,
                 NodeSpec::new(Rect::new(0, 0, 10, 10)),
             )
-            .expect("the shell may insert a node below the base");
+            .expect("the plugin may insert a node below the base");
     });
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
     composer.set_window_content(window, Some(content()));
     composer.with_scene(|scene| {
-        assert!(scene.contains(shell), "the shell's node is untouched");
+        assert!(scene.contains(plugin), "the plugin's node is untouched");
         assert_eq!(
             scene.node_ids().count(),
             5,
-            "the shell, the root, the screen, the window and the window's toplevel surface each have a node"
+            "the plugin, the root, the screen, the window and the window's toplevel surface each have a node"
         );
     });
 }
@@ -179,10 +179,10 @@ fn a_secure_mark_damages_the_window_only_when_it_changes() {
     );
 }
 
-// The shell marks a window secure by writing `secure` on its node. The composer follows the node: the mark
-// takes effect when the shell writes it, and clears when the shell writes false.
+// The plugin marks a window secure by writing `secure` on its node. The composer follows the node: the mark
+// takes effect when the plugin writes it, and clears when the plugin writes false.
 #[test]
-fn a_secure_value_the_shell_wrote_on_the_node_marks_the_window() {
+fn a_secure_value_the_plugin_wrote_on_the_node_marks_the_window() {
     let (mut composer, output) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -190,7 +190,7 @@ fn a_secure_value_the_shell_wrote_on_the_node_marks_the_window() {
     let node = node_of(&composer, window);
     assert!(damage_of(&mut composer, output).is_some(), "the new node is drawn once");
 
-    composer.follow_shell_secure();
+    composer.follow_plugin_secure();
     assert_eq!(
         damage_of(&mut composer, output),
         None,
@@ -202,12 +202,12 @@ fn a_secure_value_the_shell_wrote_on_the_node_marks_the_window() {
             .set_value(node, "secure", TreeValue::Bool(true))
             .expect("the node takes it")
     });
-    composer.follow_shell_secure();
+    composer.follow_plugin_secure();
     assert!(
         damage_of(&mut composer, output).is_some(),
-        "the shell's mark redraws the window for capture"
+        "the plugin's mark redraws the window for capture"
     );
-    composer.follow_shell_secure();
+    composer.follow_plugin_secure();
     assert_eq!(damage_of(&mut composer, output), None, "the same mark damages nothing");
 
     composer.with_scene(|scene| {
@@ -215,10 +215,10 @@ fn a_secure_value_the_shell_wrote_on_the_node_marks_the_window() {
             .set_value(node, "secure", TreeValue::Bool(false))
             .expect("the node takes it")
     });
-    composer.follow_shell_secure();
+    composer.follow_plugin_secure();
     assert!(
         damage_of(&mut composer, output).is_some(),
-        "the shell clearing the mark redraws the window"
+        "the plugin clearing the mark redraws the window"
     );
 }
 
@@ -394,11 +394,11 @@ fn surfaces_drawn(composer: &mut Composer, output: OutputId) -> usize {
         .count()
 }
 
-/// A window whose node the shell hid (a window of a workspace that is not shown) is drawn nowhere and takes no pointer. The failure this
+/// A window whose node the plugin hid (a window of a workspace that is not shown) is drawn nowhere and takes no pointer. The failure this
 /// prevents (gnoblin-5cx3, the 2026-12-03 human-input run, D4): switching workspace took away the titlebars, which are canvases under the
 /// window's node, and left every window's content on the output.
 #[test]
-fn a_window_whose_node_the_shell_hid_draws_no_content() {
+fn a_window_whose_node_the_plugin_hid_draws_no_content() {
     let (mut composer, output) = screen();
     composer.set_reduced_motion(true);
     let window = WindowId::new(1);
@@ -606,7 +606,7 @@ fn a_surface_factor_set_during_a_close_fade_does_not_change_the_fade() {
     assert_eq!(
         closing_snapshot_opacity(Some(0.5)),
         closing_snapshot_opacity(None),
-        "a closing window keeps the opacity its fade drew, as its placement and shell already do"
+        "a closing window keeps the opacity its fade drew, as its placement and plugin already do"
     );
 }
 
@@ -1096,50 +1096,50 @@ fn opacity_is_clamped_rather_than_poisoned() {
 }
 
 #[test]
-fn shell_opacity_multiplies_the_placement_opacity_and_survives_placement() {
+fn plugin_opacity_multiplies_the_placement_opacity_and_survives_placement() {
     let (mut composer, _output) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(100, 100, 40, 50));
     composer.set_window_content(window, Some(content()));
     composer.set_reduced_motion(true);
     composer.set_window_opacity(window, 0.5);
-    composer.set_shell_opacity(window, 0.5).expect("0.5 is in range");
+    composer.set_plugin_opacity(window, 0.5).expect("0.5 is in range");
     assert_eq!(
         drawn_pose(&composer, window).1,
         0.25,
-        "the shell opacity multiplies the placement's"
+        "the plugin opacity multiplies the placement's"
     );
     composer.set_window_opacity(window, 0.8);
     assert_eq!(
         drawn_pose(&composer, window).1,
         0.4,
-        "a placement write does not clobber the shell opacity"
+        "a placement write does not clobber the plugin opacity"
     );
 }
 
 #[test]
-fn shell_offset_and_scale_survive_placement_and_reset_restores_the_window() {
+fn plugin_offset_and_scale_survive_placement_and_reset_restores_the_window() {
     let (mut composer, _output) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(100, 100, 40, 50));
     composer.set_window_content(window, Some(content()));
     composer.set_reduced_motion(true);
-    composer.set_shell_offset(window, 10.0, -20.0).expect("in range");
+    composer.set_plugin_offset(window, 10.0, -20.0).expect("in range");
     assert_eq!(drawn_pose(&composer, window).0, Rect::new(110, 80, 40, 50));
     composer.place_window_animated(window, Rect::new(200, 200, 40, 50), gnoblin_types::Transform::IDENTITY);
     assert_eq!(
         drawn_pose(&composer, window).0,
         Rect::new(210, 180, 40, 50),
-        "a placement moves the window and the shell offset rides on top"
+        "a placement moves the window and the plugin offset rides on top"
     );
-    composer.set_shell_scale(window, 2.0).expect("in range");
+    composer.set_plugin_scale(window, 2.0).expect("in range");
     assert_eq!(
         drawn_pose(&composer, window).0,
         Rect::new(190, 155, 80, 100),
-        "a shell scale of two is about the window's centre"
+        "a plugin scale of two is about the window's centre"
     );
-    composer.set_shell_opacity(window, 0.5).expect("in range");
-    composer.reset_shell_visuals(window);
+    composer.set_plugin_opacity(window, 0.5).expect("in range");
+    composer.reset_plugin_visuals(window);
     assert_eq!(
         drawn_pose(&composer, window),
         (Rect::new(200, 200, 40, 50), 1.0),
@@ -1148,45 +1148,45 @@ fn shell_offset_and_scale_survive_placement_and_reset_restores_the_window() {
 }
 
 #[test]
-fn shell_visual_values_out_of_range_are_refused_and_leave_the_window_unchanged() {
+fn plugin_visual_values_out_of_range_are_refused_and_leave_the_window_unchanged() {
     let (mut composer, _output) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(0, 0, 10, 10));
     assert_eq!(
-        composer.set_shell_opacity(window, 1.5),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_opacity(window, 1.5),
+        Err(PluginVisualError::OutOfRange)
     );
     assert_eq!(
-        composer.set_shell_opacity(window, f32::NAN),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_opacity(window, f32::NAN),
+        Err(PluginVisualError::OutOfRange)
     );
     assert_eq!(
-        composer.set_shell_scale(window, 0.001),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_scale(window, 0.001),
+        Err(PluginVisualError::OutOfRange)
     );
     assert_eq!(
-        composer.set_shell_scale(window, 10.5),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_scale(window, 10.5),
+        Err(PluginVisualError::OutOfRange)
     );
     assert_eq!(
-        composer.set_shell_offset(window, 100_001.0, 0.0),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_offset(window, 100_001.0, 0.0),
+        Err(PluginVisualError::OutOfRange)
     );
     assert_eq!(
-        composer.set_shell_offset(window, 0.0, f64::NAN),
-        Err(ShellVisualError::OutOfRange)
+        composer.set_plugin_offset(window, 0.0, f64::NAN),
+        Err(PluginVisualError::OutOfRange)
     );
     let node = &composer.windows[&window];
     assert_eq!(
-        (node.shell_opacity, node.shell_scale, node.shell_offset),
+        (node.plugin_opacity, node.plugin_scale, node.plugin_offset),
         (1.0, 1.0, (0.0, 0.0))
     );
     assert!(
-        composer.set_shell_opacity(window, 0.0).is_ok(),
+        composer.set_plugin_opacity(window, 0.0).is_ok(),
         "the documented bounds are accepted"
     );
-    assert!(composer.set_shell_scale(window, 10.0).is_ok());
-    assert!(composer.set_shell_offset(window, -100_000.0, 100_000.0).is_ok());
+    assert!(composer.set_plugin_scale(window, 10.0).is_ok());
+    assert!(composer.set_plugin_offset(window, -100_000.0, 100_000.0).is_ok());
 }
 
 /// The rectangle and opacity `window` is drawn at: its node's placed rectangle and the opacity of its
@@ -1401,13 +1401,13 @@ fn the_four_opacity_factors_multiply_into_the_drawn_opacity() {
     composer.set_window_content(window, Some(content()));
     composer.set_reduced_motion(true);
     composer.set_window_opacity(window, 0.5);
-    composer.set_shell_opacity(window, 0.5).expect("0.5 is in range");
+    composer.set_plugin_opacity(window, 0.5).expect("0.5 is in range");
     composer.set_window_surface_alpha(window, 0.5);
     composer.set_window_rule_opacity(window, 0.5);
     assert_eq!(
         drawn_opacity(&composer, window),
         0.0625,
-        "the placement, shell, surface and rule opacities multiply"
+        "the placement, plugin, surface and rule opacities multiply"
     );
 }
 
@@ -1874,17 +1874,17 @@ fn the_lock_node_is_a_compositor_node_that_publishes_only_a_state_change() {
     );
     assert!(
         composer
-            .with_scene(|scene| scene.remove_as(Actor::Shell, lock))
+            .with_scene(|scene| scene.remove_as(Actor::Plugin, lock))
             .is_err(),
-        "the shell may not destroy the compositor's lock node"
+        "the plugin may not destroy the compositor's lock node"
     );
 }
 
-/// The lock asks for the lock screen once when it leaves `not-locked`: the shell is told to
+/// The lock asks for the lock screen once when it leaves `not-locked`: the plugin is told to
 /// engage, whether the lock passes through `pending` or goes straight to `locked`, and a
 /// repeated publish does not ask again.
 #[test]
-fn the_lock_node_asks_the_shell_for_its_lock_screen_once_when_the_lock_leaves_not_locked() {
+fn the_lock_node_asks_the_plugin_for_its_lock_screen_once_when_the_lock_leaves_not_locked() {
     let mut composer = stock_composer();
     let lock = composer.add_lock_node().expect("a lock node");
     assert!(composer.take_lock_requested().is_empty(), "no lock yet, nothing asked");
@@ -1915,11 +1915,11 @@ fn the_lock_node_asks_once_when_the_lock_goes_straight_to_locked() {
     assert!(composer.take_lock_requested().is_empty(), "unlocking asks nothing");
 }
 
-/// F22: the lock unlocks while the shell is gone. The lock node follows the session-lock
-/// state with no shell attached and no frame draining the changes, so the state the
-/// shell reads on attach is the session's, not one the shell has to answer for.
+/// F22: the lock unlocks while the plugin is gone. The lock node follows the session-lock
+/// state with no plugin attached and no frame draining the changes, so the state the
+/// plugin reads on attach is the session's, not one the plugin has to answer for.
 #[test]
-fn the_lock_node_returns_to_not_locked_when_the_session_unlocks_with_no_shell() {
+fn the_lock_node_returns_to_not_locked_when_the_session_unlocks_with_no_plugin() {
     let mut composer = stock_composer();
     let lock = composer.add_lock_node().expect("a lock node");
     composer.set_lock_state("pending");
@@ -1954,11 +1954,11 @@ fn the_main_seat_is_a_compositor_node_under_the_root() {
             scene.text(seat, "name").map(str::to_owned),
         )
     });
-    let shell_remove = composer.with_scene(|scene| scene.remove_as(Actor::Shell, seat).is_err());
+    let plugin_remove = composer.with_scene(|scene| scene.remove_as(Actor::Plugin, seat).is_err());
     assert_eq!(parent, Some(root));
     assert_eq!(class.as_deref(), Some("seat"));
     assert_eq!(name.as_deref(), Some("seat0"));
-    assert!(shell_remove, "the shell may not destroy the compositor's seat");
+    assert!(plugin_remove, "the plugin may not destroy the compositor's seat");
     assert_eq!(composer.add_main_seat("seat0"), Some(seat), "one main seat");
     assert!(composer.take_tree_changes().iter().any(|change| matches!(
         change,
@@ -2040,7 +2040,7 @@ fn the_main_seat_publishes_its_window_management_policy() {
     ));
 }
 
-/// The main seat carries the reduced-motion setting the composer honours, so the stock shell
+/// The main seat carries the reduced-motion setting the composer honours, so the stock plugin
 /// reads the same answer the compositor applies. Only a change is published.
 #[test]
 fn the_main_seat_publishes_reduced_motion_and_republishes_it_when_it_changes() {
@@ -2261,7 +2261,7 @@ fn offset_of(composer: &Composer, node: NodeId) -> (f64, f64) {
 }
 
 #[test]
-fn without_a_shell_the_window_manager_places_the_window() {
+fn without_a_plugin_the_window_manager_places_the_window() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -2272,7 +2272,7 @@ fn without_a_shell_the_window_manager_places_the_window() {
 }
 
 #[test]
-fn while_the_shell_holds_the_tree_the_composer_publishes_no_x_or_y() {
+fn while_the_plugin_holds_the_tree_the_composer_publishes_no_x_or_y() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -2281,13 +2281,13 @@ fn while_the_shell_holds_the_tree_the_composer_publishes_no_x_or_y() {
     composer.with_scene(|scene| scene.set_holder_attached(true));
     composer.follow_placement();
     composer.take_tree_changes();
-    // The window manager moves the window while the shell holds the tree: the shell's x and y
+    // The window manager moves the window while the plugin host holds the tree: the plugin's x and y
     // in the mirror must not be overwritten with the window manager's.
     composer.place_window(window, Rect::new(200, 120, 100, 100));
     let held = composer.take_tree_changes();
     assert_eq!(set_number(&held, node, "x"), None, "no x is published during the hold");
     assert_eq!(set_number(&held, node, "y"), None, "no y is published during the hold");
-    // Once the shell lets go, the placed position is published, because the tree no longer
+    // Once the plugin lets go, the placed position is published, because the tree no longer
     // holds the value it last saw.
     composer.with_scene(|scene| scene.set_holder_attached(false));
     composer.set_reduced_motion(true);
@@ -2298,7 +2298,7 @@ fn while_the_shell_holds_the_tree_the_composer_publishes_no_x_or_y() {
 }
 
 #[test]
-fn a_shell_holding_the_tree_keeps_the_position_it_set() {
+fn a_plugin_holding_the_tree_keeps_the_position_it_set() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -2306,21 +2306,21 @@ fn a_shell_holding_the_tree_keeps_the_position_it_set() {
     let node = node_of(&composer, window);
     composer.with_scene(|scene| scene.set_holder_attached(true));
     composer.follow_placement();
-    // The shell moves the node; the window manager's placement must not move it back.
+    // The plugin moves the node; the window manager's placement must not move it back.
     composer.with_scene(|scene| {
         let mut transform = *scene.transform(node).expect("the node has a transform");
         transform.base.offset.x = 333.0;
         transform.base.offset.y = 77.0;
         scene
             .set_transform(node, transform)
-            .expect("the shell may set its node's transform");
+            .expect("the plugin may set its node's transform");
     });
     composer.place_window(window, Rect::new(200, 120, 100, 100));
     assert_eq!(offset_of(&composer, node), (333.0, 77.0));
 }
 
 #[test]
-fn the_window_manager_places_the_window_again_when_the_shell_lets_go() {
+fn the_window_manager_places_the_window_again_when_the_plugin_lets_go() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -2572,7 +2572,7 @@ fn a_window_state_is_published_only_when_it_changes() {
 }
 
 #[test]
-fn while_a_shell_holds_the_tree_only_focus_is_published_and_the_flags_are_read_from_the_node() {
+fn while_a_plugin_holds_the_tree_only_focus_is_published_and_the_flags_are_read_from_the_node() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(10, 10, 100, 100));
@@ -2581,12 +2581,12 @@ fn while_a_shell_holds_the_tree_only_focus_is_published_and_the_flags_are_read_f
     let node = composer.window_node(window).expect("the window has a node");
     composer.with_scene(|scene| scene.set_holder_attached(true));
     assert_eq!(
-        composer.shell_window_flags(window),
+        composer.plugin_window_flags(window),
         Some([false; 3]),
         "nothing is set yet"
     );
 
-    // The shell writes the three flags on the node itself.
+    // The plugin writes the three flags on the node itself.
     composer.with_scene(|scene| {
         for key in ["fullscreen", "maximised"] {
             scene
@@ -2595,7 +2595,7 @@ fn while_a_shell_holds_the_tree_only_focus_is_published_and_the_flags_are_read_f
         }
     });
     assert_eq!(
-        composer.shell_window_flags(window),
+        composer.plugin_window_flags(window),
         Some([true, true, false]),
         "the flags are read from the node"
     );
@@ -2610,9 +2610,9 @@ fn while_a_shell_holds_the_tree_only_focus_is_published_and_the_flags_are_read_f
 
     composer.with_scene(|scene| scene.set_holder_attached(false));
     assert_eq!(
-        composer.shell_window_flags(window),
+        composer.plugin_window_flags(window),
         None,
-        "with no shell the node holds nothing"
+        "with no plugin the node holds nothing"
     );
 }
 
@@ -2702,54 +2702,54 @@ fn removing_a_window_publishes_its_node_as_destroyed() {
     );
 }
 
-/// A shell node inserted after a window sits above it in the scene, so the ray picks the shell
+/// A plugin node inserted after a window sits above it in the scene, so the ray picks the plugin
 /// node, in its local space.
 #[test]
-fn a_shell_node_above_a_window_is_the_pick_in_its_local_space() {
+fn a_plugin_node_above_a_window_is_the_pick_in_its_local_space() {
     let (mut composer, _) = screen();
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(0, 0, 100, 100));
     composer.set_window_content(window, Some(content()));
-    let shell = NodeId::new(1);
+    let plugin = NodeId::new(1);
     composer.with_scene(|scene| {
         scene
             .insert_as(
-                gnoblin_render::Actor::Shell,
-                shell,
+                gnoblin_render::Actor::Plugin,
+                plugin,
                 NodeSpec::new(Rect::new(0, 0, 50, 50)),
             )
-            .expect("the shell may insert a node below the base");
+            .expect("the plugin may insert a node below the base");
     });
     let (node, local) = composer
-        .shell_node_at(PointF::new(10.0, 20.0))
-        .expect("the shell node is topmost at the point");
-    assert_eq!(node, shell);
+        .plugin_node_at(PointF::new(10.0, 20.0))
+        .expect("the plugin node is topmost at the point");
+    assert_eq!(node, plugin);
     assert_eq!(local, PointF::new(10.0, 20.0));
 }
 
-/// A window inserted after a shell node sits above it, so the ray picks no shell node and the
+/// A window inserted after a plugin node sits above it, so the ray picks no plugin node and the
 /// pointer stays with the window.
 #[test]
-fn a_window_above_a_shell_node_leaves_no_pick() {
+fn a_window_above_a_plugin_node_leaves_no_pick() {
     let (mut composer, _) = screen();
-    let shell = NodeId::new(1);
+    let plugin = NodeId::new(1);
     composer.with_scene(|scene| {
         scene
             .insert_as(
-                gnoblin_render::Actor::Shell,
-                shell,
+                gnoblin_render::Actor::Plugin,
+                plugin,
                 NodeSpec::new(Rect::new(0, 0, 50, 50)),
             )
-            .expect("the shell may insert a node below the base");
+            .expect("the plugin may insert a node below the base");
     });
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(0, 0, 100, 100));
     composer.set_window_content(window, Some(content()));
-    assert!(composer.shell_node_at(PointF::new(10.0, 20.0)).is_none());
+    assert!(composer.plugin_node_at(PointF::new(10.0, 20.0)).is_none());
 }
 
 /// A node the compositor created that no batch has published yet is not picked (F29): the
-/// pick falls through to the shell node under it, and once the batch has taken the creation
+/// pick falls through to the plugin node under it, and once the batch has taken the creation
 /// the node is picked.
 #[test]
 fn a_node_not_yet_in_a_batch_is_not_picked() {
@@ -2760,36 +2760,36 @@ fn a_node_not_yet_in_a_batch_is_not_picked() {
         for node in [below, above] {
             scene
                 .insert_as(
-                    gnoblin_render::Actor::Shell,
+                    gnoblin_render::Actor::Plugin,
                     node,
                     NodeSpec::new(Rect::new(0, 0, 50, 50)),
                 )
-                .expect("the shell may insert a node below the base");
+                .expect("the plugin may insert a node below the base");
         }
     });
     composer.tree_changes.push(TreeChange::Created {
         node: above,
-        class: "shell".to_owned(),
+        class: "plugin".to_owned(),
         index: 0,
     });
     let (node, _) = composer
-        .shell_node_at(PointF::new(10.0, 20.0))
+        .plugin_node_at(PointF::new(10.0, 20.0))
         .expect("the published node under the unpublished one is picked");
     assert_eq!(node, below);
     composer.take_tree_changes();
     let (node, _) = composer
-        .shell_node_at(PointF::new(10.0, 20.0))
+        .plugin_node_at(PointF::new(10.0, 20.0))
         .expect("the node is picked once its batch has taken it");
     assert_eq!(node, above);
 }
 
-/// A View a shell makes: a node of class `view` at `bounds` above everything inserted so far, showing `source`.
+/// A View a plugin makes: a node of class `view` at `bounds` above everything inserted so far, showing `source`.
 fn view_showing(composer: &mut Composer, id: u64, bounds: Rect, source: Option<NodeId>) -> NodeId {
     let view = NodeId::new(id);
     composer.with_scene(|scene| {
         scene
-            .insert_as(gnoblin_render::Actor::Shell, view, NodeSpec::new(bounds))
-            .expect("the shell may insert a node below the base");
+            .insert_as(gnoblin_render::Actor::Plugin, view, NodeSpec::new(bounds))
+            .expect("the plugin may insert a node below the base");
         scene.set_class(view, Some("view".to_owned())).expect("a class");
         scene.set_source(view, source).expect("a source");
     });
@@ -2809,7 +2809,7 @@ fn window_to_show(composer: &mut Composer, id: u64) -> (WindowId, NodeId) {
 }
 
 /// A ray over a forwarding View lands on the window the View shows, at the point of the picture under it, and not
-/// on the View: the shell has no pick, and the window pick is the source's window.
+/// on the View: the plugin has no pick, and the window pick is the source's window.
 #[test]
 fn a_ray_over_a_forwarding_view_lands_on_its_source_window_at_the_point_of_the_picture() {
     let (mut composer, _) = screen();
@@ -2819,8 +2819,8 @@ fn a_ray_over_a_forwarding_view_lands_on_its_source_window_at_the_point_of_the_p
     view_showing(&mut composer, 10, Rect::new(200, 0, 100, 100), Some(node));
     let over = PointF::new(230.0, 40.0);
     assert!(
-        composer.shell_node_at(over).is_none(),
-        "the shell is sent nothing for a forwarding View"
+        composer.plugin_node_at(over).is_none(),
+        "the plugin is sent nothing for a forwarding View"
     );
     let (landed, local) = composer
         .window_at(over, &|_| true)
@@ -2833,7 +2833,7 @@ fn a_ray_over_a_forwarding_view_lands_on_its_source_window_at_the_point_of_the_p
     );
 }
 
-/// `capture` lands on the View: the shell's pick, in the View's plane, and no window is under the ray. Setting the
+/// `capture` lands on the View: the plugin's pick, in the View's plane, and no window is under the ray. Setting the
 /// mode back to `forward` (or to anything that is not `capture`) forwards again.
 #[test]
 fn a_ray_over_a_capturing_view_lands_on_the_view_and_no_window() {
@@ -2846,7 +2846,7 @@ fn a_ray_over_a_capturing_view_lands_on_the_view_and_no_window() {
             .expect("the mode is stored");
     });
     let over = PointF::new(230.0, 40.0);
-    let (picked, local) = composer.shell_node_at(over).expect("the View is the shell's");
+    let (picked, local) = composer.plugin_node_at(over).expect("the View is the plugin's");
     assert_eq!(picked, view);
     assert_eq!(local, over);
     assert!(
@@ -2858,11 +2858,11 @@ fn a_ray_over_a_capturing_view_lands_on_the_view_and_no_window() {
             .set_value(view, "input_mode", TreeValue::Text("forward".to_owned()))
             .expect("the mode is stored");
     });
-    assert!(composer.shell_node_at(over).is_none());
+    assert!(composer.plugin_node_at(over).is_none());
     assert!(composer.window_at(over, &|_| true).is_some());
 }
 
-/// `none` is a miss: a View without input passes the ray to what lies under it, a window or a shell node.
+/// `none` is a miss: a View without input passes the ray to what lies under it, a window or a plugin node.
 #[test]
 fn a_ray_over_a_view_without_input_goes_to_what_lies_under_it() {
     let (mut composer, _) = screen();
@@ -2882,25 +2882,25 @@ fn a_ray_over_a_view_without_input_goes_to_what_lies_under_it() {
         Some(below),
         "the window under the View takes the ray"
     );
-    assert!(composer.shell_node_at(over).is_none());
+    assert!(composer.plugin_node_at(over).is_none());
 }
 
-/// A View with no source has nothing to forward to, so it is the shell's like any other node; a View whose source
+/// A View with no source has nothing to forward to, so it is the plugin's like any other node; a View whose source
 /// does not show anything that takes input at the point swallows the ray.
 #[test]
-fn a_view_with_no_source_is_the_shells_and_a_pixel_of_nothing_lands_nowhere() {
+fn a_view_with_no_source_is_the_plugins_and_a_pixel_of_nothing_lands_nowhere() {
     let (mut composer, _) = screen();
     let (_, node) = window_to_show(&mut composer, 1);
     let empty = view_showing(&mut composer, 10, Rect::new(200, 0, 100, 100), None);
     let (picked, _) = composer
-        .shell_node_at(PointF::new(230.0, 40.0))
+        .plugin_node_at(PointF::new(230.0, 40.0))
         .expect("a View with no source is a node");
     assert_eq!(picked, empty);
 
     // The second View is 200 wide and its picture shows the 40 wide window at its left edge only.
     view_showing(&mut composer, 11, Rect::new(400, 0, 200, 100), Some(node));
     let blank = PointF::new(550.0, 40.0);
-    assert!(composer.shell_node_at(blank).is_none());
+    assert!(composer.plugin_node_at(blank).is_none());
     assert!(
         composer.window_at(blank, &|_| true).is_none(),
         "nothing in the picture takes the ray"
@@ -2908,36 +2908,36 @@ fn a_view_with_no_source_is_the_shells_and_a_pixel_of_nothing_lands_nowhere() {
     assert!(composer.window_at(PointF::new(420.0, 40.0), &|_| true).is_some());
 }
 
-/// A ray into a View whose source holds a shell node is that node's: the shell hears of the node, in the node's
+/// A ray into a View whose source holds a plugin node is that node's: the plugin hears of the node, in the node's
 /// own plane, and a View that shows itself through another ends the ray.
 #[test]
-fn a_ray_through_a_view_to_a_shell_node_is_the_nodes_and_a_ring_of_views_ends() {
+fn a_ray_through_a_view_to_a_plugin_node_is_the_nodes_and_a_ring_of_views_ends() {
     let (mut composer, _) = screen();
     let inner = NodeId::new(5);
     composer.with_scene(|scene| {
         scene
             .insert_as(
-                gnoblin_render::Actor::Shell,
+                gnoblin_render::Actor::Plugin,
                 inner,
                 NodeSpec::new(Rect::new(0, 0, 60, 60)),
             )
-            .expect("the shell may insert a node below the base");
+            .expect("the plugin may insert a node below the base");
     });
     let view = view_showing(&mut composer, 10, Rect::new(300, 100, 100, 100), Some(inner));
     let (picked, local) = composer
-        .shell_node_at(PointF::new(320.0, 130.0))
-        .expect("the node in the picture is the shell's");
+        .plugin_node_at(PointF::new(320.0, 130.0))
+        .expect("the node in the picture is the plugin's");
     assert_eq!(picked, inner);
     assert_eq!(local, PointF::new(20.0, 30.0));
     assert!(
-        composer.shell_node_at(PointF::new(390.0, 190.0)).is_none(),
+        composer.plugin_node_at(PointF::new(390.0, 190.0)).is_none(),
         "the part of the picture the node does not cover is nothing"
     );
 
     // Two Views that show each other: the ray passes into each in turn and ends.
     let other = view_showing(&mut composer, 11, Rect::new(300, 100, 100, 100), Some(view));
     composer.with_scene(|scene| scene.set_source(view, Some(other)).expect("a source"));
-    assert!(composer.shell_node_at(PointF::new(320.0, 130.0)).is_none());
+    assert!(composer.plugin_node_at(PointF::new(320.0, 130.0)).is_none());
 }
 
 /// The camera a View is drawn with decides where the picture's pixel is in the source: an orthographic camera
@@ -2951,11 +2951,11 @@ fn the_point_a_ray_lands_on_follows_the_views_camera() {
     composer.with_scene(|scene| {
         scene
             .insert_as(
-                gnoblin_render::Actor::Shell,
+                gnoblin_render::Actor::Plugin,
                 camera,
                 NodeSpec::new(Rect::new(0, 0, 0, 0)),
             )
-            .expect("the shell may insert a node below the base");
+            .expect("the plugin may insert a node below the base");
         scene.set_class(camera, Some("camera".to_owned())).expect("a class");
         scene.set_camera(view, Some(camera)).expect("a camera");
         let mut transform = *scene.transform(camera).expect("the camera has a transform");
@@ -3454,7 +3454,7 @@ fn view_of_a_canvas(secure: bool) -> (Composer, OutputId) {
     (composer, output)
 }
 
-/// Writes the `secure` value a shell writes on a node.
+/// Writes the `secure` value a plugin writes on a node.
 fn mark_secure(composer: &mut Composer, node: NodeId, secure: bool) {
     composer.with_scene(|scene| {
         scene
@@ -4854,11 +4854,11 @@ mod shader_watchdog {
     }
 }
 
-// ---- the shell turns the compositor's own window animations off (the seat's `builtin_motion`) ------------------------
+// ---- the plugin turns the compositor's own window animations off (the seat's `builtin_motion`) ------------------------
 
-/// Makes the main seat, lets a shell hold the tree and has it write the seat's `builtin_motion`: what a shell does to
+/// Makes the main seat, lets the plugin host hold the tree and has it write the seat's `builtin_motion`: what a plugin does to
 /// stop the compositor animating windows, or to leave it doing so (`on`).
-fn shell_writes_builtin_motion(composer: &mut Composer, on: bool) -> NodeId {
+fn plugin_writes_builtin_motion(composer: &mut Composer, on: bool) -> NodeId {
     let seat = composer.add_main_seat("seat0").expect("a seat node");
     composer.with_scene(|scene| {
         scene.set_holder_attached(true);
@@ -4880,24 +4880,24 @@ fn window_with_picture(composer: &mut Composer) -> WindowId {
 }
 
 #[test]
-fn a_window_maps_opaque_at_once_while_the_shell_has_turned_the_builtin_motion_off() {
+fn a_window_maps_opaque_at_once_while_the_plugin_has_turned_the_builtin_motion_off() {
     let (mut composer, _output) = screen();
-    shell_writes_builtin_motion(&mut composer, false);
+    plugin_writes_builtin_motion(&mut composer, false);
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
     assert_eq!(
         drawn_pose(&composer, window).1,
         1.0,
-        "no fade in: the shell plays its own animation or none"
+        "no fade in: the plugin plays its own animation or none"
     );
     assert!(composer.tracks.is_empty(), "the compositor started no track");
 }
 
 #[test]
-fn a_shell_that_leaves_the_builtin_motion_on_still_gets_the_fade_in() {
+fn a_plugin_that_leaves_the_builtin_motion_on_still_gets_the_fade_in() {
     let (mut composer, _output) = screen();
-    shell_writes_builtin_motion(&mut composer, true);
+    plugin_writes_builtin_motion(&mut composer, true);
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
@@ -4910,10 +4910,10 @@ fn a_shell_that_leaves_the_builtin_motion_on_still_gets_the_fade_in() {
 }
 
 #[test]
-fn the_builtin_motion_switch_is_ignored_while_no_shell_holds_the_tree() {
+fn the_builtin_motion_switch_is_ignored_while_no_plugin_holds_the_tree() {
     let (mut composer, _output) = screen();
-    let seat = shell_writes_builtin_motion(&mut composer, false);
-    // The shell is gone, but a value it wrote is still on the seat: the compositor's own desktop animates as ever.
+    let seat = plugin_writes_builtin_motion(&mut composer, false);
+    // The plugin is gone, but a value it wrote is still on the seat: the compositor's own desktop animates as ever.
     composer.with_scene(|scene| scene.set_holder_attached(false));
     assert!(!composer.builtin_motion_off());
     composer.with_scene(|scene| {
@@ -4934,7 +4934,7 @@ fn the_builtin_motion_switch_is_ignored_while_no_shell_holds_the_tree() {
 #[test]
 fn a_closed_window_goes_at_once_with_the_builtin_motion_off_and_fades_out_with_it_on() {
     let (mut off, _output) = screen();
-    shell_writes_builtin_motion(&mut off, false);
+    plugin_writes_builtin_motion(&mut off, false);
     let window = window_with_picture(&mut off);
     off.close_window(window);
     assert!(!off.windows.contains_key(&window), "the window is gone with no fade");
@@ -4951,7 +4951,7 @@ fn a_closed_window_goes_at_once_with_the_builtin_motion_off_and_fades_out_with_i
 #[test]
 fn an_unmapped_or_hidden_window_loses_its_node_at_once_with_the_builtin_motion_off() {
     let (mut off, _output) = screen();
-    shell_writes_builtin_motion(&mut off, false);
+    plugin_writes_builtin_motion(&mut off, false);
     let window = window_with_picture(&mut off);
     off.set_window_visible(window, false);
     assert!(off.windows[&window].closing.is_none(), "no fade runs");
@@ -4962,7 +4962,7 @@ fn an_unmapped_or_hidden_window_loses_its_node_at_once_with_the_builtin_motion_o
     );
 
     let (mut unmapped, _output) = screen();
-    shell_writes_builtin_motion(&mut unmapped, false);
+    plugin_writes_builtin_motion(&mut unmapped, false);
     let window = window_with_picture(&mut unmapped);
     unmapped.unmap_window(window);
     assert!(unmapped.windows[&window].closing.is_none());
@@ -4990,23 +4990,23 @@ fn a_placement_change_lands_at_once_with_the_builtin_motion_off_and_tweens_with_
         drawn_pose(composer, window).0.width
     };
     let (mut off, _output) = screen();
-    shell_writes_builtin_motion(&mut off, false);
+    plugin_writes_builtin_motion(&mut off, false);
     assert_eq!(scaled(&mut off), 80, "the scale is already at its target");
 
     let (mut on, _output) = screen();
-    shell_writes_builtin_motion(&mut on, true);
+    plugin_writes_builtin_motion(&mut on, true);
     assert_eq!(scaled(&mut on), 40, "the tween has not moved yet");
 }
 
 #[test]
-fn the_shells_own_timed_writes_still_play_with_the_builtin_motion_off() {
+fn the_plugins_own_timed_writes_still_play_with_the_builtin_motion_off() {
     let (mut composer, _output) = screen();
-    shell_writes_builtin_motion(&mut composer, false);
+    plugin_writes_builtin_motion(&mut composer, false);
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
     let node = node_of(&composer, window);
-    composer.apply_shell_motion(vec![Motion::Play(Animation {
+    composer.apply_plugin_motion(vec![Motion::Play(Animation {
         node,
         key: "opacity".to_owned(),
         value: TreeValue::Double(0.2),
@@ -5015,21 +5015,21 @@ fn the_shells_own_timed_writes_still_play_with_the_builtin_motion_off() {
         group: None,
         samples: vec![0.0, 0.5, 1.0],
     })]);
-    assert_eq!(composer.shell_tracks_running(), 1, "the shell's animation is a track");
+    assert_eq!(composer.plugin_tracks_running(), 1, "the plugin's animation is a track");
     composer.advance_motion(100);
     let (_, halfway) = drawn_pose(&composer, window);
     assert!(
         halfway < 1.0 && halfway > 0.2,
-        "the shell's animation is part way: {halfway}"
+        "the plugin's animation is part way: {halfway}"
     );
     composer.advance_motion(100);
     assert_eq!(drawn_pose(&composer, window).1, 0.2, "and lands on its target");
 }
 
 #[test]
-fn a_shell_that_lets_go_of_the_tree_leaves_the_compositor_animating_and_every_window_unpaced() {
+fn a_plugin_that_lets_go_of_the_tree_leaves_the_compositor_animating_and_every_window_unpaced() {
     let (mut composer, _output) = screen();
-    let seat = shell_writes_builtin_motion(&mut composer, false);
+    let seat = plugin_writes_builtin_motion(&mut composer, false);
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
@@ -5069,10 +5069,10 @@ fn a_shell_that_lets_go_of_the_tree_leaves_the_compositor_animating_and_every_wi
     });
 }
 
-// ---- the shell paces a window's frame callbacks (`frame_policy`) and reads its presentation ----------------------------
+// ---- the plugin paces a window's frame callbacks (`frame_policy`) and reads its presentation ----------------------------
 
-/// A window with a node, the shell holding the tree, and `values` written on the node.
-fn shell_paced_window(composer: &mut Composer, values: &[(&str, TreeValue)]) -> (WindowId, NodeId) {
+/// A window with a node, the plugin holding the tree, and `values` written on the node.
+fn plugin_paced_window(composer: &mut Composer, values: &[(&str, TreeValue)]) -> (WindowId, NodeId) {
     let window = WindowId::new(1);
     composer.insert_window(window, Rect::new(20, 30, 40, 50));
     composer.set_window_content(window, Some(content()));
@@ -5089,9 +5089,9 @@ fn shell_paced_window(composer: &mut Composer, values: &[(&str, TreeValue)]) -> 
 }
 
 #[test]
-fn a_window_is_paced_as_the_shell_wrote_it_and_auto_when_it_wrote_nothing() {
+fn a_window_is_paced_as_the_plugin_wrote_it_and_auto_when_it_wrote_nothing() {
     let (mut composer, _output) = screen();
-    let (window, node) = shell_paced_window(&mut composer, &[]);
+    let (window, node) = plugin_paced_window(&mut composer, &[]);
     assert_eq!(composer.window_frame_policy(window), FramePolicy::Auto, "the default");
     let text = |policy: &str| TreeValue::Text(policy.to_owned());
     composer.with_scene(|scene| scene.set_value(node, "frame_policy", text("hold")).expect("held"));
@@ -5104,7 +5104,7 @@ fn a_window_is_paced_as_the_shell_wrote_it_and_auto_when_it_wrote_nothing() {
     assert_eq!(
         composer.window_frame_policy(window),
         FramePolicy::Throttle { interval_ms: 33 },
-        "a throttled window the shell gave no rate runs at the default 30 Hz"
+        "a throttled window the plugin gave no rate runs at the default 30 Hz"
     );
     composer.with_scene(|scene| {
         scene
@@ -5130,15 +5130,15 @@ fn a_window_is_paced_as_the_shell_wrote_it_and_auto_when_it_wrote_nothing() {
 }
 
 #[test]
-fn a_policy_the_shell_wrote_means_nothing_while_no_shell_holds_the_tree() {
+fn a_policy_the_plugin_wrote_means_nothing_while_no_plugin_holds_the_tree() {
     let (mut composer, _output) = screen();
-    let (window, _node) = shell_paced_window(&mut composer, &[("frame_policy", TreeValue::Text("hold".to_owned()))]);
+    let (window, _node) = plugin_paced_window(&mut composer, &[("frame_policy", TreeValue::Text("hold".to_owned()))]);
     assert_eq!(composer.window_frame_policy(window), FramePolicy::Hold);
     composer.with_scene(|scene| scene.set_holder_attached(false));
     assert_eq!(
         composer.window_frame_policy(window),
         FramePolicy::Auto,
-        "with no shell every window is answered as it always was"
+        "with no plugin every window is answered as it always was"
     );
     assert_eq!(
         composer.window_frame_policy(WindowId::new(99)),
@@ -5148,14 +5148,14 @@ fn a_policy_the_shell_wrote_means_nothing_while_no_shell_holds_the_tree() {
 }
 
 #[test]
-fn presentation_is_stamped_only_on_a_window_the_shell_asked_about_and_only_when_it_changes() {
+fn presentation_is_stamped_only_on_a_window_the_plugin_asked_about_and_only_when_it_changes() {
     let (mut composer, _output) = screen();
-    let (window, node) = shell_paced_window(&mut composer, &[]);
+    let (window, node) = plugin_paced_window(&mut composer, &[]);
     composer.take_tree_changes();
     composer.stamp_presented(window, 1_234);
     assert!(
         composer.take_tree_changes().is_empty(),
-        "a window the shell did not ask about is never stamped"
+        "a window the plugin did not ask about is never stamped"
     );
 
     composer.with_scene(|scene| {
@@ -5486,7 +5486,7 @@ fn checked_window() -> (Composer, WindowId, NodeId) {
     (composer, window, node)
 }
 
-/// Every value `changes` sets on `node` is the value the scene holds for it: the shell's mirror, applying them, holds
+/// Every value `changes` sets on `node` is the value the scene holds for it: the plugin's mirror, applying them, holds
 /// what the scene holds.
 fn assert_changes_match_the_scene(composer: &mut Composer, changes: &[TreeChange], node: NodeId) {
     for change in changes {

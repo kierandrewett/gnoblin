@@ -81,7 +81,7 @@ pub enum OperationClass {
     Read,
     /// Changes state: a setter, an apply, a logout, a session start.
     Write,
-    /// Produces frames or pixels: ScreenCast, Shell Screenshot, Clipboard read.
+    /// Produces frames or pixels: ScreenCast, Plugin Screenshot, Clipboard read.
     Capture,
     /// Injects input: RemoteDesktop, InputCapture.
     InputInjection,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Whole-stack XR smoke: the real compositor, the stock TypeScript shell, two Wayland clients, the gnoblin-xr extension and
+# Whole-stack XR smoke: the real compositor, the stock TypeScript desktop, two Wayland clients, the gnoblin-xr extension and
 # Monado (simulated headset, null compositor, lavapipe) together, with nothing faked. Prints PASS or FAIL for each
 # assertion and exits non-zero when any fails. See docs/guides/xr.md, "Try it without a headset".
 #
@@ -169,7 +169,7 @@ setsid bash -c "sleep 3000 | SIMULATED_ENABLE=1 $HANDS XRT_COMPOSITOR_NULL=1 \
 wait_for 20 test -S "$RUN/monado_comp_ipc"
 check "Monado service is listening" test -S "$RUN/monado_comp_ipc"
 
-# ---- Gnoblin: guardian, compositor (headless, software renderer), runtime (stock TypeScript shell), xr extension ----------
+# ---- Gnoblin: guardian, compositor (headless, software renderer), runtime (stock TypeScript desktop), xr extension ----------
 
 export GNOBLIN_XR=1
 export GNOBLIN_XR_PROGRAM="$TARGET_DIR/gnoblin-xr"
@@ -189,7 +189,7 @@ fi
 wait_for 60 in_file "session ready" "$SESSION"
 check "the guardian reports the session ready (compositor, services, runtime)" in_file "session ready" "$SESSION"
 check "the compositor serves a headless output" in_file 'backend="headless"' "$SESSION"
-check "the stock shell attached to the tree (the runtime committed its configuration)" \
+check "the stock desktop attached to the tree (the runtime committed its configuration)" \
     in_file "configuration revision 1 accepted" "$SESSION"
 check "the guardian started the xr extension" in_file "started xr (generation 1" "$SESSION"
 
@@ -218,7 +218,7 @@ wait_for 20 in_file "^mapped " "$LOG_DIR/client-blue.log"
 check "two Wayland clients mapped on the compositor" bash -c \
     "grep -q '^mapped ' '$LOG_DIR/client-red.log' && grep -q '^mapped ' '$LOG_DIR/client-blue.log'"
 
-# ---- (b) the shell built the room ---------------------------------------------------------------------------------
+# ---- (b) the plugin built the room ---------------------------------------------------------------------------------
 
 views_are() { tree 300 | grep -q "^views: $1\$"; }
 wait_for 30 views_are 2
@@ -339,7 +339,7 @@ wait_for 15 no_xr_seat
 check "the xr seat is destroyed when the extension's connection closes" no_xr_seat
 no_room() { tree 300 | grep -q '^room: absent'; }
 wait_for 15 no_room
-check "the stock shell removes the room when the seat goes" no_room
+check "the stock desktop removes the room when the seat goes" no_room
 
 echo
 if [ "$failures" -eq 0 ]; then

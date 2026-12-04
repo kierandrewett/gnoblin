@@ -1,10 +1,10 @@
-//! The example shells of `examples/README.md`, run for real in a headless session with a Wayland client that stays connected (one
+//! The example plugins of `examples/README.md`, run for real in a headless session with a Wayland client that stays connected (one
 //! cargo test target, `modular`).
 //!
 //! Nothing here is linked into the test. The session is the shipped binary, which links `libgnoblin-core.so.1` and serves the
-//! compositor role from it, and loads the example's native shell in its process. What each test asserts is what the compositor's tree
+//! compositor role from it, and loads the example's native plugin in its process. What each test asserts is what the compositor's tree
 //! holds (read through observer connections), what the process maps, and what it logs, so it is what a user of the session would see and
-//! not what the shell believes.
+//! not what the plugin believes.
 //!
 //! The binary finds the core through its run path (`$ORIGIN`), so the core must be staged beside it: `cargo xtask stage`, or a
 //! workspace build.
@@ -12,6 +12,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod bundled_plugins;
 mod default_desktop;
 mod desktop_windows;
 mod native_clients;
@@ -25,13 +26,13 @@ mod native_model;
 mod native_object;
 mod native_objects;
 mod native_options;
+mod native_plugin_ui;
 mod native_pointer;
 mod native_policy;
 mod native_root;
 mod native_scene;
 mod native_services;
 mod native_settings;
-mod native_shell_ui;
 mod native_std;
 mod native_std_root;
 mod native_style;
@@ -48,7 +49,7 @@ mod shader_filter;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use support::native_shell::{Gnoblin, screen_size};
+use support::native_plugin::{Gnoblin, screen_size};
 
 /// The repository's root.
 pub fn repo_root() -> PathBuf {
@@ -58,11 +59,11 @@ pub fn repo_root() -> PathBuf {
         .expect("the repository root")
 }
 
-/// A copy of the example `name` (a directory of `examples/`) in a directory of its own, so that a test that edits the shell, or a
+/// A copy of the example `name` (a directory of `examples/`) in a directory of its own, so that a test that edits the plugin, or a
 /// session that watches its directory, never touches the repository.
 pub fn copy_example(name: &str) -> tempfile::TempDir {
     let source = repo_root().join("examples").join(name);
-    let dir = tempfile::tempdir().expect("a directory for the shell");
+    let dir = tempfile::tempdir().expect("a directory for the plugin");
     for entry in fs::read_dir(&source).expect("the example's directory") {
         let path = entry.expect("an entry").path();
         if path.is_file() {
@@ -72,11 +73,10 @@ pub fn copy_example(name: &str) -> tempfile::TempDir {
     dir
 }
 
-/// Waits until the compositor serves and the core's loader has the shell running (the line it logs when a shell serves in its process).
+/// Waits until the compositor serves and the plugin host has the plugin running (the line it logs when a plugin starts).
 #[track_caller]
 pub fn serving(session: &mut Gnoblin) {
-    session.wait_serving();
-    session.wait_log("the shell serves in process", |line| line.contains("serves in process"));
+    session.wait_plugin_runs();
 }
 
 /// Whether two numbers of a layout are the same to half a pixel.

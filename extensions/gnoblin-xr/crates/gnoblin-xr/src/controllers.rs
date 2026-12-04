@@ -1,6 +1,6 @@
 //! The controllers in the tree: one `controller` node for each hand the runtime reports.
 //!
-//! The program is an observer on the owner socket, and a binding in the shell reads these nodes (the `controller`
+//! The program is an observer on the owner socket, and a binding in the plugin reads these nodes (the `controller`
 //! class of `gnoblin-schema`):
 //!
 //! - A node is made when the runtime reports a hand's controller, with every value in one transaction, so a reader never
@@ -11,7 +11,7 @@
 //! - A frame writes both hands in one transaction, and only the values that changed. A write is at most once for each
 //!   hand in a frame, and the frames of a fast display are thinned to [`MIN_INTERVAL`] apart, under the rate the
 //!   compositor allows an observer. The last values always arrive: a skipped frame is only a later write.
-//! - The shell writes `claimed` on the node. The program reads it back from its mirror ([`Controllers::claims`]) and
+//! - The plugin writes `claimed` on the node. The program reads it back from its mirror ([`Controllers::claims`]) and
 //!   withholds the inputs it names from the window under the ray (`xr_input::Arbiter`).
 //!
 //! The owner refusing a write is logged once and is not fatal: the values are written again on the next frame.
@@ -154,8 +154,8 @@ struct Write {
 }
 
 impl Controllers {
-    /// The inputs the shell has claimed on `hand`'s controller, as its node says. Nothing is claimed while there is no
-    /// node, or the owner has not yet told the program about the shell's write.
+    /// The inputs the plugin has claimed on `hand`'s controller, as its node says. Nothing is claimed while there is no
+    /// node, or the owner has not yet told the program about the plugin's write.
     #[must_use]
     pub fn claims(&self, tree: &TreeClient, hand: Hand) -> Claims {
         self.slots[index(hand)]
@@ -242,7 +242,7 @@ impl Controllers {
         Ok(())
     }
 
-    /// Ends the controllers' part in the session: destroys the nodes this program made, so the shell sees its hands go.
+    /// Ends the controllers' part in the session: destroys the nodes this program made, so the plugin sees its hands go.
     /// The controllers are ready to start again afterwards.
     ///
     /// # Errors

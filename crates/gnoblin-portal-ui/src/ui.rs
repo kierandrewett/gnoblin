@@ -1,8 +1,8 @@
-//! The dialog shell: one egui context per dialog, the trait every dialog kind implements,
+//! The dialog frame: one egui context per dialog, the trait every dialog kind implements,
 //! and the translation from compositor keys and pointers into egui input.
 //!
 //! A dialog kind is one UI crate that implements [`DialogUi`] around its model. The
-//! shell owns everything else: the context, the textures, the input events and the
+//! frame owns everything else: the context, the textures, the input events and the
 //! rasterised frame. egui owns focus, Tab, arrows and button activation.
 
 use egui::epaint::{ClippedShape, Shape};
@@ -59,7 +59,7 @@ pub struct Setup {
     pub style: DialogStyle,
 }
 
-/// One dialog kind. A UI crate implements this around its model; the shell calls it.
+/// One dialog kind. A UI crate implements this around its model; the dialog frame calls it.
 /// `Send` because the compositor moves a live screen onto its IPC dispatch thread.
 pub trait DialogUi: Send {
     /// Draws the dialog for this frame and returns the result once it settles.
@@ -79,7 +79,7 @@ pub trait DialogUi: Send {
 }
 
 /// Draws one dialog at a time: runs egui frames for input and rasterises the output.
-pub struct DialogShell {
+pub struct DialogFrame {
     ctx: Context,
     /// The egui theme of `scheme`, which every style lookup uses.
     theme: Theme,
@@ -94,8 +94,8 @@ pub struct DialogShell {
     size: (usize, usize),
 }
 
-impl DialogShell {
-    /// A shell for frames of `setup`. The look is egui's stock visuals for the
+impl DialogFrame {
+    /// A dialog frame for frames of `setup`. The look is egui's stock visuals for the
     /// setup's scheme. The surface starts at the bounds; the first render fits it to
     /// the content.
     #[must_use]
@@ -431,30 +431,30 @@ mod tests {
     }
 
     #[test]
-    fn shell_drives_any_dialog_kind_through_the_trait() {
-        let mut shell = DialogShell::new(setup());
+    fn plugin_drives_any_dialog_kind_through_the_trait() {
+        let mut dialog_frame = DialogFrame::new(setup());
         let mut escapable = Escapable;
         let mut clickable = Clickable;
         {
             let dialogs: [&mut dyn DialogUi; 2] = [&mut escapable, &mut clickable];
             for dialog in dialogs {
-                shell.layout(dialog, Tick::new(0));
+                dialog_frame.layout(dialog, Tick::new(0));
             }
         }
         assert_eq!(
-            shell.run(&mut escapable, key_events(ScreenKey::Escape, false), Tick::new(0)),
+            dialog_frame.run(&mut escapable, key_events(ScreenKey::Escape, false), Tick::new(0)),
             Some(Settled::Cancelled)
         );
         // The surface is the measured content, clamped to the bounds: the 360 px
         // minimum width is clamped to the 320 px output, and the height is the
         // button's content, shorter than the output.
-        let (width, height) = shell.size();
+        let (width, height) = dialog_frame.size();
         assert_eq!(width, 320, "the minimum width is clamped to the bounds");
         assert!(
             height > 0 && height < 160,
             "the surface fits the content, not the output"
         );
-        let frame = shell.render(&mut clickable, Tick::new(0));
+        let frame = dialog_frame.render(&mut clickable, Tick::new(0));
         assert_eq!((frame.width(), frame.height()), (width, height));
         assert_eq!(frame.bytes().len(), width * height * 4);
     }

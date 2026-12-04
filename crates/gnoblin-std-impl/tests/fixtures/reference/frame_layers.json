@@ -70,7 +70,7 @@
       "log": [
         {
           "label": "refused",
-          "value": "the top outlet belongs to a window the shell frames: this window draws its own frame, so it has the underlay and the overlay only"
+          "value": "the top outlet belongs to a window the plugin frames: this window draws its own frame, so it has the underlay and the overlay only"
         },
         {
           "label": "kind",

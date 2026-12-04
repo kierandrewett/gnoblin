@@ -45,8 +45,8 @@ How it works:
    SQLCipher 4 defaults; confirm on Agent37 before relying on it.
 2. **No password (fingerprint login, autologin).** The PAM module gets no
    password, so it cannot unlock. The keyring then offers a `prompt.secret`
-   request when a client asks to unlock. A shell claims that slot and draws the
-   prompt; the keyring never draws UI itself. If no shell claims the slot, the
+   request when a client asks to unlock. A plugin claims that slot and draws the
+   prompt; the keyring never draws UI itself. If no plugin claims the slot, the
    request is refused at once and the store stays locked. While a request is
    pending, further asks join it, so the user sees one prompt. A wrong password
    or a dismissed prompt ends the request, and the next ask offers a new one, so
@@ -197,7 +197,7 @@ The service implements these methods on the session bus at
   store still return `IsLocked` and do not open the prompt. Attributes are stored
   in an indexed table, so `SearchItems` does not decrypt every item.
 - `Prompt` objects: `Prompt(window-id)` and `Dismiss`. The `Completed` signal
-  carries the result. The shell answers `prompt.secret` requests; see
+  carries the result. The plugin answers `prompt.secret` requests; see
   the reference of `dialogs.toml`.
 
 The store holds no plain-text secret. Every value is inside the SQLCipher file.

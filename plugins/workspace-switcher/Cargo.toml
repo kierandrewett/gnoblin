@@ -1,0 +1,20 @@
+[package]
+name = "gnoblin-plugin-workspace-switcher"
+description = "Bundled plugin `workspace-switcher`: the workspaces config.kdl declares (else 1 to 4), Super+1 to 9, Super+Left and Right."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libworkspace_switcher.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`, where
+# the plugin host finds the bundled plugin `workspace-switcher`.
+[lib]
+name = "workspace_switcher"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[lints]
+workspace = true

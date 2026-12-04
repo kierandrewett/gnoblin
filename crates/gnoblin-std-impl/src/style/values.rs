@@ -114,7 +114,7 @@ pub(crate) enum Entry {
     Saturate(f64),
     Brightness(f64),
     Contrast(f64),
-    /// A shader the shell wrote: `source` defines `fn effect(c, uv, p, t)` and `params` is what it reads as `p`.
+    /// A shader the plugin wrote: `source` defines `fn effect(c, uv, p, t)` and `params` is what it reads as `p`.
     Shader {
         source: String,
         params: Vec<f64>,

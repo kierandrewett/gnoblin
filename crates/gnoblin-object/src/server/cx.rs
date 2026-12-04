@@ -8,7 +8,7 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx};
 
 use super::Library;
 use super::object::{CtxState, Entry};
-use super::shell::ShellImpl;
+use super::plugin::PluginImpl;
 use crate::catalog::ClassDef;
 use crate::error::{Fail, Res};
 use crate::value::{ClassId, MemberId, Obj, Timing, Val};
@@ -142,7 +142,7 @@ impl<'a> Cx<'a> {
     }
 
     /// An object as a value that holds no reference: for the fields of a signal, where the library takes one reference for each
-    /// listener. A value for the shell to keep is [`Cx::handout`].
+    /// listener. A value for the plugin to keep is [`Cx::handout`].
     pub fn object_value(&self, obj: Obj) -> Val {
         Val::Object {
             class: self.class_of(obj).unwrap_or(0),
@@ -183,7 +183,7 @@ impl<'a> Cx<'a> {
         self.lib.queue_changed(self.st, obj, member);
     }
 
-    /// Runs `work` from the next turn, as a call about this object: the place to call a closure or an implemented method the shell
+    /// Runs `work` from the next turn, as a call about this object: the place to call a closure or an implemented method the plugin
     /// gave, which the library never does inside a call.
     pub fn later(&self, work: impl FnOnce(&mut Cx<'_>) + 'static) {
         self.lib.queue_task(self.st, self.me, Box::new(work));
@@ -194,8 +194,8 @@ impl<'a> Cx<'a> {
         self.lib.queue_task(self.st, obj, Box::new(work));
     }
 
-    /// Adds a listener of the signal `signal` of `obj` that the library itself runs (what an interface's methods become when a shell
-    /// gives one to `add_listener`). It is told from the turn, in the order listeners were added, with the shell's.
+    /// Adds a listener of the signal `signal` of `obj` that the library itself runs (what an interface's methods become when a plugin
+    /// gives one to `add_listener`). It is told from the turn, in the order listeners were added, with the plugin's.
     ///
     /// # Errors
     ///
@@ -231,7 +231,7 @@ impl<'a> Cx<'a> {
         drop(removed);
     }
 
-    /// Makes an object of `class` that holds `state`, with no reference held by anyone yet: hand it to the shell with
+    /// Makes an object of `class` that holds `state`, with no reference held by anyone yet: hand it to the plugin with
     /// [`Cx::handout`], or give it a parent with [`Cx::set_parent`], or it is freed with the generation.
     ///
     /// # Errors
@@ -243,7 +243,7 @@ impl<'a> Cx<'a> {
         let entry = Entry {
             class,
             state: Rc::new(RefCell::new(Box::new(state))),
-            shell: None,
+            plugin: None,
             refs: 0,
             parent: None,
             children: Vec::new(),
@@ -253,7 +253,7 @@ impl<'a> Cx<'a> {
         Ok(self.st.objects.borrow_mut().insert(entry))
     }
 
-    /// The value that hands `obj` to the shell: one more reference it must `release`. Return it from a getter or a method, or put
+    /// The value that hands `obj` to the plugin: one more reference it must `release`. Return it from a getter or a method, or put
     /// it in a signal's fields.
     ///
     /// # Errors
@@ -264,8 +264,8 @@ impl<'a> Cx<'a> {
     }
 
     /// The object of the service `class` of this library, made the first time the generation asks for it, as the value that hands it to the
-    /// shell. A member of one class that is the service of another (the root's `workspaces`, which the std library adds to the core's
-    /// `gnoblin`) answers with it, so the shell reads the one object the service's own `get` gives.
+    /// plugin. A member of one class that is the service of another (the root's `workspaces`, which the std library adds to the core's
+    /// `gnoblin`) answers with it, so the plugin reads the one object the service's own `get` gives.
     ///
     /// # Errors
     ///
@@ -276,7 +276,7 @@ impl<'a> Cx<'a> {
             return Err(Fail::type_error(format!("`{class}` is not a service")));
         }
         let obj = self.lib.create(self.st.ctx, id, Vec::new())?;
-        // `create` gave one reference and `handout` makes the one the shell holds: the first is let go.
+        // `create` gave one reference and `handout` makes the one the plugin holds: the first is let go.
         let handed = self.handout(obj);
         let released = self.lib.release(self.st.ctx, obj);
         let value = handed?;
@@ -284,7 +284,7 @@ impl<'a> Cx<'a> {
         Ok(value)
     }
 
-    /// Makes `parent` own `child`: the child lives until `destroy` of it or of the parent, whatever the shell releases.
+    /// Makes `parent` own `child`: the child lives until `destroy` of it or of the parent, whatever the plugin releases.
     ///
     /// # Errors
     ///
@@ -327,8 +327,8 @@ impl<'a> Cx<'a> {
         self.st.objects.borrow().get(obj).and_then(|entry| entry.parent)
     }
 
-    /// Lets an object of a retained class end like any other: when the shell holds no reference and no parent holds it. An object
-    /// nobody holds ends now. For a canvas the compositor ended: nothing keeps it on screen any more, and a shell may still read what
+    /// Lets an object of a retained class end like any other: when the plugin holds no reference and no parent holds it. An object
+    /// nobody holds ends now. For a canvas the compositor ended: nothing keeps it on screen any more, and a plugin may still read what
     /// it was until it lets go.
     pub fn unpin(&self, obj: Obj) {
         let ends = {
@@ -361,20 +361,20 @@ impl<'a> Cx<'a> {
         self.lib.release_ref(self.st, obj);
     }
 
-    /// The shell's methods of an object made by `implement`.
+    /// The plugin's methods of an object made by `implement`.
     ///
     /// # Errors
     ///
-    /// The object is gone, or the shell did not implement it.
-    pub fn shell(&self, obj: Obj) -> Res<Rc<ShellImpl>> {
+    /// The object is gone, or the plugin did not implement it.
+    pub fn plugin(&self, obj: Obj) -> Res<Rc<PluginImpl>> {
         self.st
             .objects
             .borrow()
             .get(obj)
             .ok_or_else(|| Fail::stale("the object is gone"))?
-            .shell
+            .plugin
             .clone()
-            .ok_or_else(|| Fail::type_error("the object is not one the shell implements"))
+            .ok_or_else(|| Fail::type_error("the object is not one the plugin implements"))
     }
 
     /// The native state of another object, for an implementation that works on two (a workspace and its client). Gives `work` the

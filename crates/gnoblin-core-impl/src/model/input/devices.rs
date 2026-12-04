@@ -77,7 +77,7 @@ impl InputDeviceKind {
     }
 }
 
-/// The devices a context holds. A seat context holds the devices of the seat that no other context took; one a shell made holds the
+/// The devices a context holds. A seat context holds the devices of the seat that no other context took; one a plugin made holds the
 /// devices it was given.
 pub(super) fn held_by(cx: &Cx<'_>, context: Obj) -> Res<Val> {
     sync_devices(cx, context);
@@ -104,7 +104,7 @@ pub(super) fn held_by(cx: &Cx<'_>, context: Obj) -> Res<Val> {
         .map(Val::List)
 }
 
-/// Makes the context match the events of `device`: its bindings, and the context's own when the context is one a shell made.
+/// Makes the context match the events of `device`: its bindings, and the context's own when the context is one a plugin made.
 pub(super) fn own(cx: &Cx<'_>, context: Obj, device: Obj) -> Res<()> {
     let (name, bindings, own_bindings, scripted) = with(cx.ctx(), |table| -> Res<(String, Obj, Obj, bool)> {
         let (name, bindings) = table

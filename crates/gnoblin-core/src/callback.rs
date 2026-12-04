@@ -5,14 +5,14 @@
 //! layer), so it never captures a clone of it:
 //!
 //! ```no_run
-//! # fn shell(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+//! # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
 //! g.bind("Super+Return", |g| g.spawn("foot"))?;
 //! g.on_client_created(|g, window| g.log(&format!("window {} opened", window.id().0)))?;
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! An `Err` is not a panic and does not stop the shell: the SDK writes it to the core's log as a warning that names the
+//! An `Err` is not a panic and does not stop the plugin: the SDK writes it to the core's log as a warning that names the
 //! subscription, and the next event is delivered as usual.
 
 use std::fmt::Display;

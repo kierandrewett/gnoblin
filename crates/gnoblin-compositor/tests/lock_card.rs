@@ -1,29 +1,29 @@
-//! The built-in lock card against the real compositor: a locked session whose shell does not hold the lock screen
+//! The built-in lock card against the real compositor: a locked session whose plugin does not hold the lock screen
 //! still takes a password and unlocks.
 //!
 //! Nothing here is a fake but the password check, which is the scripted `FakeAuthenticator` the other lock tests use in
 //! place of PAM (`accept("kieran", "hi")`). The session is [`Compositor::run`] on a headless backend; the lock is taken
 //! through the tree (an observer's `lock` call, as the screensaver service does); the keys are injected on the seat path
-//! of a real keyboard (`InputTap`); the lock's state is read back over a tree observer connection. The shell is a raw
+//! of a real keyboard (`InputTap`); the lock's state is read back over a tree observer connection. The plugin is a raw
 //! tree connection that holds the tree, makes a canvas under the lock node with the seat's keyboard focus on it and
 //! writes the lock node's `engaged`, as the stock lock screen does, because this crate does not link the JavaScript
-//! shell (`crates/gnoblin-bin/tests/js_lock.rs` runs that one).
+//! plugin (`crates/gnoblin-bin/tests/js_lock.rs` runs that one).
 //!
 //! The card's pixels are not read here, and nothing in the tree says it is up: what these tests prove is its effect.
-//! Keys typed at a locked session with no shell go nowhere unless the card takes them, so a password that unlocks the
+//! Keys typed at a locked session with no plugin go nowhere unless the card takes them, so a password that unlocks the
 //! session was typed into the card; and a card that is gone takes nothing. Typing is repeated until the state changes,
 //! because the card appears a turn or two after the lock is proven and a key typed before that is dropped.
 //!
-//! 1. No shell: the right password unlocks.
+//! 1. No plugin: the right password unlocks.
 //! 2. A wrong password keeps the session locked, and the card still takes the right one after it.
-//! 3. A shell that holds the lock screen keeps the card away, and one that dies while locked brings it up.
-//! 4. A shell that attaches while the card is up takes over: the card is gone, and the shell's own `authenticate` unlocks.
-//! 5. A shell that engaged the lock and then stops renewing its lease (hung, or its screen failing) loses the lock UI:
-//!    the card takes the password although the shell is still attached and still `engaged`.
-//! 6. A shell that renews its lease on time but whose keyboard is on a node outside its lock screen (a window that
+//! 3. A plugin that holds the lock screen keeps the card away, and one that dies while locked brings it up.
+//! 4. A plugin that attaches while the card is up takes over: the card is gone, and the plugin's own `authenticate` unlocks.
+//! 5. A plugin that engaged the lock and then stops renewing its lease (hung, or its screen failing) loses the lock UI:
+//!    the card takes the password although the plugin is still attached and still `engaged`.
+//! 6. A plugin that renews its lease on time but whose keyboard is on a node outside its lock screen (a window that
 //!    arrived under the lock took the focus, or a script moved it) loses the lock UI too, within the grace: nobody
 //!    could type a password into a screen no key reaches.
-//! 7. The card gives the keys back when the shell takes the keyboard to its screen again.
+//! 7. The card gives the keys back when the plugin takes the keyboard to its screen again.
 //! 8. A client that stops reading stalls neither the session nor the card: the dispatcher never waits for a socket. It
 //!    drops a client that took nothing for five seconds, or that has more than 32 MiB waiting, and a client that reads
 //!    late but inside the limit hears every change, in order (`ipc/outbox.rs` holds the unit tests of the outbox).
@@ -39,12 +39,12 @@ use support::lock::{
 };
 
 #[test]
-fn with_no_shell_the_card_takes_the_right_password_and_unlocks_the_session() {
+fn with_no_plugin_the_card_takes_the_right_password_and_unlocks_the_session() {
     let session = start();
     let mut observer = lock(&session);
     assert!(
         type_right_until_unlocked(&session, &mut observer, Duration::from_secs(15)),
-        "a locked session with no shell never unlocked: the lock cover has nothing to type into"
+        "a locked session with no plugin never unlocked: the lock cover has nothing to type into"
     );
     session.stop().expect("the session stops cleanly");
 }
@@ -69,13 +69,13 @@ fn a_wrong_password_keeps_the_session_locked_and_the_card_still_takes_the_right_
 }
 
 #[test]
-fn a_shell_that_holds_the_lock_screen_keeps_the_card_away_and_one_that_dies_brings_it_up() {
+fn a_plugin_that_holds_the_lock_screen_keeps_the_card_away_and_one_that_dies_brings_it_up() {
     let session = start();
     let mut holder = attach(&session, "holder");
     holder.hold_the_keyboard_on_a_screen();
     holder.engage(true);
     let mut observer = lock(&session);
-    // The shell's screen is up: the card is not, so a typed password goes to the shell's (absent) entry and nowhere else.
+    // The plugin's screen is up: the card is not, so a typed password goes to the plugin's (absent) entry and nowhere else.
     let until = Instant::now() + Duration::from_secs(3);
     while Instant::now() < until {
         holder.heartbeat();
@@ -83,20 +83,20 @@ fn a_shell_that_holds_the_lock_screen_keeps_the_card_away_and_one_that_dies_brin
         observer.watch(Duration::from_millis(300));
         assert_eq!(
             observer.state, "locked",
-            "the card must not draw over a shell that holds the lock screen"
+            "the card must not draw over a plugin that holds the lock screen"
         );
     }
-    // The shell dies while the session is locked: the card is up at once and takes the password.
+    // The plugin dies while the session is locked: the card is up at once and takes the password.
     drop(holder);
     assert!(
         type_right_until_unlocked(&session, &mut observer, Duration::from_secs(15)),
-        "the shell died and nothing took its place: the locked session has nothing to type into"
+        "the plugin died and nothing took its place: the locked session has nothing to type into"
     );
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn a_shell_that_attaches_while_the_card_is_up_takes_over_and_unlocks_through_its_own_call() {
+fn a_plugin_that_attaches_while_the_card_is_up_takes_over_and_unlocks_through_its_own_call() {
     let session = start();
     let mut observer = lock(&session);
     // The card has been up since the cover was proven; give the session a few turns to show it.
@@ -105,7 +105,7 @@ fn a_shell_that_attaches_while_the_card_is_up_takes_over_and_unlocks_through_its
     holder.hold_the_keyboard_on_a_screen();
     holder.engage(true);
     observer.watch(Duration::from_millis(500));
-    // The card is gone: the right password typed at the keyboard now goes to the shell's (absent) entry, not the card.
+    // The card is gone: the right password typed at the keyboard now goes to the plugin's (absent) entry, not the card.
     let until = Instant::now() + Duration::from_secs(3);
     while Instant::now() < until {
         holder.heartbeat();
@@ -113,10 +113,10 @@ fn a_shell_that_attaches_while_the_card_is_up_takes_over_and_unlocks_through_its
         observer.watch(Duration::from_millis(300));
         assert_eq!(
             observer.state, "locked",
-            "the card must not outlive the shell's takeover"
+            "the card must not outlive the plugin's takeover"
         );
     }
-    // The shell unlocks through the call the stock lock screen makes.
+    // The plugin unlocks through the call the stock lock screen makes.
     let reply = holder.call("authenticate", PASSWORD);
     assert!(reply.applied, "the holder asks for the check: {reply:?}");
     observer.wait_for_state("not-locked");
@@ -124,13 +124,13 @@ fn a_shell_that_attaches_while_the_card_is_up_takes_over_and_unlocks_through_its
 }
 
 #[test]
-fn a_shell_that_engaged_the_lock_and_stopped_renewing_its_lease_loses_it_to_the_card() {
+fn a_plugin_that_engaged_the_lock_and_stopped_renewing_its_lease_loses_it_to_the_card() {
     let session = start();
     let mut holder = attach(&session, "holder");
     holder.hold_the_keyboard_on_a_screen();
     holder.engage(true);
     let mut observer = lock(&session);
-    // While it renews, the shell's screen is the lock UI and the card stays away.
+    // While it renews, the plugin's screen is the lock UI and the card stays away.
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
         holder.heartbeat();
@@ -138,31 +138,31 @@ fn a_shell_that_engaged_the_lock_and_stopped_renewing_its_lease_loses_it_to_the_
         observer.watch(Duration::from_millis(300));
         assert_eq!(
             observer.state, "locked",
-            "the card must not draw over a shell with a live lease"
+            "the card must not draw over a plugin with a live lease"
         );
     }
-    // The shell stays attached and `engaged` and sends nothing more: its lease lapses, and a second later the card
-    // takes the password. A shell that only claims the lock UI holds nothing.
+    // The plugin stays attached and `engaged` and sends nothing more: its lease lapses, and a second later the card
+    // takes the password. A plugin that only claims the lock UI holds nothing.
     assert!(
         type_right_until_unlocked(&session, &mut observer, Duration::from_secs(20)),
-        "the shell stopped renewing and the card never took the lock UI over: the session has nothing to type into"
+        "the plugin stopped renewing and the card never took the lock UI over: the session has nothing to type into"
     );
     drop(holder);
     session.stop().expect("the session stops cleanly");
 }
 
-/// How long the card may take to take the keys from a shell whose lease is fresh but whose screen has no keyboard: the
+/// How long the card may take to take the keys from a plugin whose lease is fresh but whose screen has no keyboard: the
 /// compositor's grace, and the turns of the session loop and of the card's pump on either side of it.
 const KEYS_LOST_WITHIN: Duration = Duration::from_millis(gnoblin_wayland::LOCK_UI_GRACE_MS + 1_500);
 
 #[test]
-fn a_shell_that_renews_its_lease_but_has_lost_the_keyboard_loses_the_lock_ui_to_the_card() {
+fn a_plugin_that_renews_its_lease_but_has_lost_the_keyboard_loses_the_lock_ui_to_the_card() {
     let session = start();
     let mut holder = attach(&session, "holder");
     holder.hold_the_keyboard_on_a_screen();
     holder.engage(true);
     let mut observer = lock(&session);
-    // With the keyboard on its screen the shell holds the lock UI and the card stays away.
+    // With the keyboard on its screen the plugin holds the lock UI and the card stays away.
     let until = Instant::now() + Duration::from_secs(2);
     while Instant::now() < until {
         holder.heartbeat();
@@ -170,12 +170,12 @@ fn a_shell_that_renews_its_lease_but_has_lost_the_keyboard_loses_the_lock_ui_to_
         observer.watch(Duration::from_millis(300));
         assert_eq!(
             observer.state, "locked",
-            "the card must not draw over a shell that holds the keyboard"
+            "the card must not draw over a plugin that holds the keyboard"
         );
     }
-    // A window arrives under the lock and the stock policy gives it the focus, or a script moves the focus: the shell
+    // A window arrives under the lock and the stock policy gives it the focus, or a script moves the focus: the plugin
     // gives the keyboard to a node that is no part of its lock screen, and goes on renewing its lease on time. A healthy
-    // shell is no guarantee that anybody can type a password, so the card takes the keys within the grace.
+    // plugin is no guarantee that anybody can type a password, so the card takes the keys within the grace.
     let root = holder.root;
     let elsewhere = holder.canvas_under(root);
     holder.focus(elsewhere);
@@ -189,18 +189,18 @@ fn a_shell_that_renews_its_lease_but_has_lost_the_keyboard_loses_the_lock_ui_to_
     }
     assert!(
         unlocked,
-        "the shell renewed its lease and held no keyboard, and the card never took the keys: nobody can unlock"
+        "the plugin renewed its lease and held no keyboard, and the card never took the keys: nobody can unlock"
     );
     assert!(
         lost.elapsed() <= KEYS_LOST_WITHIN + Duration::from_secs(1),
-        "the card took the keys {:?} after the shell lost the keyboard",
+        "the card took the keys {:?} after the plugin lost the keyboard",
         lost.elapsed()
     );
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn a_card_that_took_the_keys_gives_them_back_when_the_shell_takes_the_keyboard_again() {
+fn a_card_that_took_the_keys_gives_them_back_when_the_plugin_takes_the_keyboard_again() {
     let session = start();
     let mut holder = attach(&session, "holder");
     let entry = holder.hold_the_keyboard_on_a_screen();
@@ -216,7 +216,7 @@ fn a_card_that_took_the_keys_gives_them_back_when_the_shell_takes_the_keyboard_a
         observer.watch(Duration::from_millis(300));
     }
     assert_eq!(observer.state, "locked");
-    // The shell's screen has the keyboard again: the card is gone, so the right password goes to the shell's (absent)
+    // The plugin's screen has the keyboard again: the card is gone, so the right password goes to the plugin's (absent)
     // entry and unlocks nothing.
     holder.focus(entry);
     observer.watch(Duration::from_millis(500));
@@ -227,7 +227,7 @@ fn a_card_that_took_the_keys_gives_them_back_when_the_shell_takes_the_keyboard_a
         observer.watch(Duration::from_millis(300));
         assert_eq!(
             observer.state, "locked",
-            "the card must give the keys back to a shell that holds the keyboard again"
+            "the card must give the keys back to a plugin that holds the keyboard again"
         );
     }
     session.stop().expect("the session stops cleanly");
@@ -269,7 +269,7 @@ struct Fed {
     serials: Vec<u64>,
 }
 
-/// Changes the canvas `fed` `changes` times (960 KB each) through the holder, each answered before the next, as a shell
+/// Changes the canvas `fed` `changes` times (960 KB each) through the holder, each answered before the next, as a plugin
 /// that draws does, while the locker's own observer keeps reading: only a client that does not read may fill. `slow`,
 /// when there is one, takes 64 KB of what is held for it after each change, so that it is never without progress.
 fn feed(holder: &mut Peer, fed: u64, reading: &mut Peer, changes: u16, mut slow: Option<&mut Peer>) -> Fed {

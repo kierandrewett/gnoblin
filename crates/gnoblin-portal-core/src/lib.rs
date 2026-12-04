@@ -9,7 +9,7 @@
 //!   own queue (std's dialogs) uses the same rules, so both name them here and neither carries a copy.
 //!
 //! The crate names no engine crate: no egui and no renderer. It names the primitive
-//! and schema crates only. The egui shell and the `DialogUi` trait live in
+//! and schema crates only. The egui plugin and the `DialogUi` trait live in
 //! `gnoblin-portal-ui`, which depends on this crate; the dialog screens depend on that.
 
 /// The dialog models and their state, independent of any renderer.

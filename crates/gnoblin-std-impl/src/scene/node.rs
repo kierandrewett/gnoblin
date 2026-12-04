@@ -125,7 +125,7 @@ impl NodeHandle {
         Ok(pose)
     }
 
-    /// The object of the node, as a value for the shell to keep.
+    /// The object of the node, as a value for the plugin to keep.
     fn handout(&self, cx: &Cx<'_>, node: u64) -> Res<Val> {
         match self.world.entry(node) {
             Some(entry) => cx.handout(entry.obj),
@@ -276,7 +276,7 @@ fn node_members(class: Class<'_>) -> Class<'_> {
             };
             h.world.insert(child_node, h.node, index).map_err(|fail| {
                 let message = format!(
-                    "{}.add: the shell refused to add {} ({})",
+                    "{}.add: the plugin refused to add {} ({})",
                     h.label(),
                     h.world.label(child_node),
                     fail.message

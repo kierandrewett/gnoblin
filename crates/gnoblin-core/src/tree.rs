@@ -1,12 +1,12 @@
 //! The compositor's tree: nodes, windows, and the writes that place them.
 //!
-//! The compositor keeps a tree of nodes. A window is a node of class `window`; a shell that places windows writes their `x`,
+//! The compositor keeps a tree of nodes. A window is a node of class `window`; a plugin that places windows writes their `x`,
 //! `y`, `width` and `height`. [`Node`] is a handle on one node of any class, [`Window`] a handle on a window with the
 //! accessors a window manager needs. Both carry the [`Host`] of the generation that made them, so after a reload a handle
 //! the old generation kept fails with `Retired` instead of acting, and both name a node by its id, which the compositor never
 //! reuses, so a handle to a window that closed fails with `NoSuchNode` instead of touching another window.
 //!
-//! Reads see the shell's own writes at once. Writes are queued and leave as one transaction when the callback that made them
+//! Reads see the plugin's own writes at once. Writes are queued and leave as one transaction when the callback that made them
 //! returns (the end of the dispatch turn), so placing ten windows in a callback is one round trip, and a window never
 //! flickers through an in-between state.
 #![allow(unsafe_code)]
@@ -138,7 +138,7 @@ impl Node {
         &self.g
     }
 
-    /// Whether the node is in the tree now. A node that closed, or one the shell destroyed in this tick, is not.
+    /// Whether the node is in the tree now. A node that closed, or one the plugin destroyed in this tick, is not.
     pub fn is_alive(&self) -> bool {
         // SAFETY: `node_exists` takes the context handle and a node id.
         unsafe { (self.g.api().node_exists)(self.g.ctx(), self.id.0) == 1 }
@@ -278,7 +278,7 @@ impl Node {
         self.call_inner(method, args, None).map(|_| ())
     }
 
-    /// Calls a method and runs `on_answer` once, on the shell thread, when the compositor answers. A call the compositor gives up
+    /// Calls a method and runs `on_answer` once, on the plugin thread, when the compositor answers. A call the compositor gives up
     /// on is answered with an error. Cancel the wait with [`PendingCall::cancel`].
     pub fn call_with<F>(&self, method: &str, args: &[Value], on_answer: F) -> Result<PendingCall>
     where
@@ -376,7 +376,7 @@ pub(crate) fn with_raws<R>(
 pub(crate) unsafe extern "C" fn answer_tramp(user: *mut c_void, answer: *const GnoblinAnswer) -> i32 {
     CALLS.fetch_add(1, Ordering::Relaxed);
     // SAFETY: `user` is the `Box<CallbackSlot<Option<Box<dyn FnOnce(Answer)>>>>` leaked by the call; the core hands it back on
-    // the shell thread and does not free it before `drop_slot` runs.
+    // the plugin thread and does not free it before `drop_slot` runs.
     let slot = unsafe { &mut *user.cast::<CallbackSlot<Option<Box<dyn FnOnce(Answer)>>>>() };
     // SAFETY: the core passes a pointer valid until this callback returns, or null.
     let Some(answer) = (unsafe { answer.as_ref() }) else {
@@ -475,9 +475,9 @@ impl Host {
     /// Every window the compositor has published, in the order they came into the tree. Attaches to the tree if this generation
     /// has not.
     ///
-    /// Windows arrive unparented: they are not children of the root until a shell inserts them, so this lists them by class and
+    /// Windows arrive unparented: they are not children of the root until a plugin inserts them, so this lists them by class and
     /// not by walking the root's children. The order is the order the windows opened in; the
-    /// compositor's stacking is not in the tree, and a shell that wants an order of its own keeps it.
+    /// compositor's stacking is not in the tree, and a plugin that wants an order of its own keeps it.
     pub fn windows(&self) -> Result<Vec<Window>> {
         Ok(self
             .class_node_ids("window")?
@@ -528,7 +528,7 @@ impl Host {
         Window::new(self.clone(), id)
     }
 
-    /// Makes a node of class `class` (a tree class such as `canvas`) and returns it. It exists in this shell's reads at once and
+    /// Makes a node of class `class` (a tree class such as `canvas`) and returns it. It exists in this plugin's reads at once and
     /// in the compositor when the tick's transaction is applied; insert it into the tree to show it.
     pub fn create_node(&self, class: &str) -> Result<Node> {
         self.attach()?;
@@ -539,7 +539,7 @@ impl Host {
         Ok(Node::new(self.clone(), NodeId(node)))
     }
 
-    /// The node of class `class` that this shell calls `name`: the one an earlier generation made (a reload runs the shell's
+    /// The node of class `class` that this plugin calls `name`: the one an earlier generation made (a reload runs the plugin's
     /// entry again, and it must find its nodes where the last one left them), or a new one when there is none. Its `name`
     /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a canvas keeps
     /// what it drew and the compositor sees no node come or go.
@@ -571,8 +571,8 @@ impl Host {
         })
     }
 
-    /// Sends the tick's writes now, and runs `on_done` once, on the shell thread, when everything sent so far has been answered:
-    /// with the serial the compositor applied it at, or the refusal. A shell rarely needs this: writes leave by themselves when the
+    /// Sends the tick's writes now, and runs `on_done` once, on the plugin thread, when everything sent so far has been answered:
+    /// with the serial the compositor applied it at, or the refusal. A plugin rarely needs this: writes leave by themselves when the
     /// callback that made them returns.
     pub fn flush<F>(&self, on_done: F) -> Result<PendingCall>
     where

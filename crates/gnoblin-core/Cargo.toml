@@ -1,19 +1,19 @@
 [package]
 name = "gnoblin-core"
-description = "The core half of the Rust SDK for Gnoblin shells: safe wrappers over the installed libgnoblin-core, which the `gnoblin` crate re-exports. It links the library and never contains a copy of it."
+description = "The core half of the Rust SDK for Gnoblin plugins: safe wrappers over the installed libgnoblin-core, which the `gnoblin` crate re-exports. It links the library and never contains a copy of it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 build = "build.rs"
 
 [features]
 # Test only: the SDK of a hypothetical ABI 1.1 (one more function in the table). See `gnoblin-core-abi`.
 next-minor = ["gnoblin-core-abi/next-minor"]
-# Test only: the SDK of a hypothetical ABI 2.0, to build a shell the 1.x core must refuse. See `gnoblin-core-abi`.
+# Test only: the SDK of a hypothetical ABI 2.0, to build a plugin the 1.x core must refuse. See `gnoblin-core-abi`.
 next-major = ["gnoblin-core-abi/next-major"]
 
 [dependencies]

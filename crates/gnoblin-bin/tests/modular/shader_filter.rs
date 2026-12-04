@@ -1,11 +1,11 @@
-//! The custom shader pass through the std library, in a real session: a `ShaderFilter` of a Rust shell reaches the window's node in the
+//! The custom shader pass through the std library, in a real session: a `ShaderFilter` of a Rust plugin reaches the window's node in the
 //! compositor's tree as a `shader` effect, and the way it is refused when the user switched shaders off is what the user sees.
 //!
-//! The shell is the shipped binary on a headless backend with a Wayland client that stays connected, and what is asserted is what the compositor's
-//! tree holds (read over the socket) and what the session logs, not what the shell believes. `compositor.user-shaders` is on by default and is a
-//! setting of the accepted configuration document, read when the compositor starts. The test of a shell with shaders switched off starts over a
+//! The plugin is the shipped binary on a headless backend with a Wayland client that stays connected, and what is asserted is what the compositor's
+//! tree holds (read over the socket) and what the session logs, not what the plugin believes. `compositor.user-shaders` is on by default and is a
+//! setting of the accepted configuration document, read when the compositor starts. The test of a plugin with shaders switched off starts over a
 //! last-accepted document that an earlier login committed, written to the place the binary reads it (`XDG_STATE_HOME`); `native_settings.rs`
-//! shows a shell writing the setting itself.
+//! shows a plugin writing the setting itself.
 //!
 //! What this cannot prove is a pixel: a headless session draws with the software renderer, which has no shader compiler and lists the pass as
 //! skipped. The renderer lanes prove the drawing; the tests here assert the tree, the listing and the refusals. If the headless renderer comes to
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_config::{Config, Store, Value};
 
-use crate::support::native_shell::{Gnoblin, Home, Launch, Typist, staged_library_path, std_shells};
+use crate::support::native_plugin::{Gnoblin, Home, Launch, Typist, staged_library_path, std_plugins};
 use crate::support::{Mapper, snapshot};
 
 /// The evdev code of `w`.
@@ -33,7 +33,7 @@ fn home_with(user_shaders: bool) -> (Home, PathBuf) {
 }
 
 /// A home whose last accepted configuration document is `document`, kept for the `config.kdl` of the configuration directory, which
-/// does not exist (the path the binary locates when no shell is discovered). Returns the home and that file's path.
+/// does not exist (the path the binary locates when no plugin is discovered). Returns the home and that file's path.
 pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf) {
     let home = Home::new();
     let source = home.root().join("config/gnoblin/config.kdl");
@@ -47,16 +47,13 @@ pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf)
     (home, source)
 }
 
-/// A session that runs the native shell at `shell`, in `home`.
-pub(crate) fn start_native(home: Home, shell: &Path) -> Gnoblin {
+/// A session that runs the native plugin at `plugin`, in `home`.
+pub(crate) fn start_native(home: Home, plugin: &Path) -> Gnoblin {
     let launch = Launch::compositor(&[])
-        .with_arg(shell)
+        .with_plugin(plugin)
         .with_env("LD_LIBRARY_PATH", &staged_library_path());
     let mut session = Gnoblin::launch(home, launch);
-    session.wait_serving();
-    session.wait_log("the native shell serves in process", |line| {
-        line.contains("serves in process")
-    });
+    session.wait_plugin_runs();
     session
 }
 
@@ -133,7 +130,7 @@ fn assert_tinted(session: &mut Gnoblin, mapper: &mut Mapper, app: &str) {
     let (_, source, params) = shaders(&on_node)[0].clone();
     assert!(
         source.contains("fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32)"),
-        "the node holds the shell's source: {source}"
+        "the node holds the plugin's source: {source}"
     );
     assert!(
         params.len() == TINT_PARAMS.len()
@@ -141,7 +138,7 @@ fn assert_tinted(session: &mut Gnoblin, mapper: &mut Mapper, app: &str) {
                 .iter()
                 .zip(TINT_PARAMS)
                 .all(|(got, wanted)| (got - wanted).abs() < 1e-6),
-        "the node holds the shell's numbers: {params:?}"
+        "the node holds the plugin's numbers: {params:?}"
     );
     // A renderer that draws shaders lists nothing; one that does not (the software renderer of a headless session) says so on the node.
     if renderer_draws_shaders(&ipc) {
@@ -159,17 +156,17 @@ fn assert_tinted(session: &mut Gnoblin, mapper: &mut Mapper, app: &str) {
 }
 
 #[test]
-fn a_rust_shell_tints_a_window_with_a_shader_filter_by_default() {
-    let mut session = start_native(Home::new(), &std_shells().shader_tint);
+fn a_rust_plugin_tints_a_window_with_a_shader_filter_by_default() {
+    let mut session = start_native(Home::new(), &std_plugins().shader_tint);
     let mut mapper = Mapper::connect(&session.wayland());
     assert_tinted(&mut session, &mut mapper, "tint.rs");
 }
 
 #[test]
-fn with_the_setting_switched_off_a_rust_shell_reads_why_from_the_style_warnings() {
+fn with_the_setting_switched_off_a_rust_plugin_reads_why_from_the_style_warnings() {
     // What an earlier login committed: `compositor.user-shaders = false`.
     let (home, _) = home_with(false);
-    let mut session = start_native(home, &std_shells().shader_tint);
+    let mut session = start_native(home, &std_plugins().shader_tint);
     let ipc = session.ipc();
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("off.rs", "Off");

@@ -1,6 +1,6 @@
 //! The programs a process of the session starts for the user, and what each of them inherits.
 //!
-//! A program the desktop starts (the launcher's command, a shell's `spawn` or `shell`, a configured shortcut's command)
+//! A program the desktop starts (the launcher's command, a plugin's `spawn` or `plugin`, a configured shortcut's command)
 //! belongs to the session, not to the process that started it. The compositor is started with its host's environment (a
 //! nested session's `WAYLAND_DISPLAY` names the parent compositor, and `DISPLAY` may name the host's X server) and with
 //! descriptors only it may hold (the guardian's control socket and the report pipe). A program it starts gets neither:
@@ -15,7 +15,7 @@
 //!   removed, and the descriptors themselves are close-on-exec from the moment this process adopts them (`inherit`), so a
 //!   program holds its standard streams and nothing else.
 //!
-//! [`command`] is the one way a program is started for the user: the shell host's process table and the compositor's
+//! [`command`] is the one way a program is started for the user: the plugin host's process table and the compositor's
 //! shortcut commands both build theirs here.
 
 use std::collections::BTreeMap;

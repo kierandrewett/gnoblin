@@ -10,13 +10,13 @@
 //! The pointer finds what is drawn, so a lookup follows the frame's order, topmost first:
 //!
 //! 1. the popups of every layer surface, which are above everything,
-//! 2. the surfaces of the `overlay` and `top` layers, above the windows and the shell's own nodes,
-//! 3. the shell's nodes and the windows (`State::surface_under`),
+//! 2. the surfaces of the `overlay` and `top` layers, above the windows and the plugin's own nodes,
+//! 3. the plugin's nodes and the windows (`State::surface_under`),
 //! 4. the surfaces of the `bottom` and `background` layers.
 //!
 //! A surface answers only where its input region says so, so a bar's transparent corner lets the pointer through to the
 //! window beneath it. While a layer surface is under the pointer nothing under it hears the pointer: not a window and not a
-//! node of the shell's.
+//! node of the plugin's.
 //!
 //! # Who has the keyboard
 //!
@@ -31,7 +31,7 @@
 //!    `the_pointer_reaches_a_layer_surface_where_it_is_drawn_and_not_the_window_beneath`.
 //! 2. **A click on a window leaves the keyboard on a bar.** A press anywhere but on the surface that holds the keyboard on
 //!    demand gives the keyboard back to the window: `a_click_gives_the_keyboard_to_a_surface_that_asked_for_it_on_demand`.
-//! 3. **A hidden surface answers a frame.** A surface the shell hid is not shown, so its client is left waiting for the
+//! 3. **A hidden surface answers a frame.** A surface the plugin hid is not shown, so its client is left waiting for the
 //!    callback: `a_layer_surface_is_answered_its_frame_callbacks`.
 
 use smithay::desktop::utils::under_from_surface_tree;
@@ -92,8 +92,8 @@ impl State {
             let root = entry.surface.wl_surface();
             let popups = pick == LayerPick::Popups;
             let found = if self.owner_has_surface_overrides(owner) {
-                // A tree with a surface the shell placed, restacked or hid is picked from the order the scene draws it in.
-                self.shell_surface_under(owner, position, popups)
+                // A tree with a surface the plugin placed, restacked or hid is picked from the order the scene draws it in.
+                self.plugin_surface_under(owner, position, popups)
             } else {
                 Self::layer_tree_under(root, local, position, popups)
             };
@@ -132,7 +132,7 @@ impl State {
     }
 
     /// Whether a layer surface that is above the windows, or the popup of one, is under a position: nothing beneath it, no
-    /// shell node and no window, is under the pointer there.
+    /// plugin node and no window, is under the pointer there.
     pub(crate) fn layer_above_at(&self, position: Point<f64, Logical>) -> bool {
         self.layer_surface_under(position, LayerPick::Popups).is_some()
             || self.layer_surface_under(position, LayerPick::Above).is_some()
@@ -147,7 +147,7 @@ impl State {
         }
     }
 
-    /// Notes a press at `position`, before the windows and the shell hear it.
+    /// Notes a press at `position`, before the windows and the plugin hear it.
     ///
     /// A press that lands on a layer surface focuses it when it asked for focus on demand, unless an exclusive surface holds
     /// the keyboard: that one keeps it, as the protocol says. A press anywhere else gives the keyboard back, when a layer
@@ -180,7 +180,7 @@ impl State {
     }
 
     /// Answers the frame callbacks of every layer surface the user can see. A client that paces its drawing by them gets one
-    /// answer per frame, as a window does; a surface the shell hid is left waiting, because a client that cannot be seen
+    /// answer per frame, as a window does; a surface the plugin hid is left waiting, because a client that cannot be seen
     /// must not draw a frame nobody will look at.
     pub(crate) fn answer_layer_frame_callbacks(&self, time: u32) {
         for entry in &self.layers.entries {

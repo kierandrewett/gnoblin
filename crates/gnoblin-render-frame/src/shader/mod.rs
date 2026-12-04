@@ -9,7 +9,7 @@
 //! | `sources`    | the WGSL of the passes (`wgsl/*.wgsl`)                                 |
 //! | `uniforms`   | the uniform values of a pass and the byte layout of the blocks         |
 //! | `error`      | [`ShaderError`], the line-numbered refusal a broken pass answers       |
-//! | `user`       | the validator of a shell's own shader and the module it compiles to    |
+//! | `user`       | the validator of a plugin's own shader and the module it compiles to    |
 //! | `cache`      | [`ShaderCache`], the 64-entry least-recently-used compiled-shader cache |
 //! | `timings`    | [`ShaderTimings`], where a renderer records what each shader pass cost  |
 //! | `watchdog`   | the strikes and refusals the recorded costs lead to                    |
@@ -17,9 +17,9 @@
 //! The *compilers* are not here, because each one ends in an API: the GLES program module
 //! turns the WGSL into GLSL ES 3.10 for a driver, and the Vulkan shader module turns it
 //! into SPIR-V. Both enter a module through [`ENTRY`]. Besides the shipped passes there is
-//! one pass a shell writes: `user::validate` checks its source and returns the module
+//! one pass a plugin writes: `user::validate` checks its source and returns the module
 //! (`Validated::wgsl`) that the same compilers take, with `sources::USER_PREFIX` and
-//! `sources::USER_SUFFIX` around the shell's text and `uniforms::UserBlock` as its second
+//! `sources::USER_SUFFIX` around the plugin's text and `uniforms::UserBlock` as its second
 //! uniform block.
 
 pub mod cache;

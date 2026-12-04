@@ -1,43 +1,38 @@
-//! The configuration document of a shell: what a shell wrote to the settings of the devices and of the compositor reaches the compositor,
+//! The configuration document of a plugin: what a plugin wrote to the settings of the devices and of the compositor reaches the compositor,
 //! and applies from the next login.
 //!
 //! A write to `Keyboard.repeat_delay`, `Mouse.sensitivity` or `gnoblin.compositor.user_shaders` is checked where it is written and kept in
-//! the generation's ledger (`gnoblin.input.document`, `document_revision`); this module is the host that commits it. A shell calls nothing:
-//! the shell host looks after each turn of the dispatch loop ([`commit_changes`]).
+//! the generation's ledger (`gnoblin.input.document`, `document_revision`); this module is the host that commits it. A plugin calls nothing:
+//! the plugin host looks after each turn of the dispatch loop ([`commit_changes`]).
 //!
 //! # What a commit is
 //!
 //! The ledger lays over the document in force, and nothing else changes: the document is what the compositor last accepted, else the one the
 //! session started with (the last accepted document of the previous login, which the compositor reads from its store), so a section no
-//! setting of the ledger names (`appearance`, `cursor`, the autostart entries) is carried over untouched. The keys an earlier commit of this shell
+//! setting of the ledger names (`appearance`, `cursor`, the autostart entries) is carried over untouched. The keys an earlier commit of this plugin
 //! set are taken out first ([`gnoblin_config::patch`]), so a reload whose new generation no longer writes a setting takes it back, as
-//! it does for a TypeScript shell. A shell that wrote nothing commits nothing and changes nothing: the document of a session whose shell has no
+//! it does for a TypeScript plugin. A plugin that wrote nothing commits nothing and changes nothing: the document of a session whose plugin has no
 //! settings is the previous login's. Nothing is sent when the result is the document already in force.
 //!
 //! # When it commits
 //!
-//! After the generation that serves has written: once it started (before the shell is reported ready, so a commit its `init` made is in
+//! After the generation that serves has written: once it started (before the plugin is reported ready, so a commit its `init` made is in
 //! force by then), and after each turn when the revision of the ledger or the generation changed. A turn that made several writes is one
 //! commit. A generation that is only staged, and a reload that fails, commit nothing: the host asks about the generation that serves.
 //!
-//! A write made after the turn that asked the shell to exit, or by a shutdown hook once the shell is stopped, is not committed: the host
+//! A write made after the turn that asked the plugin to exit, or by a shutdown hook once the plugin is stopped, is not committed: the host
 //! looks at the turn that asked to exit before it returns, and the generation is retired by the time its hooks run.
 //!
 //! A commit that fails (the connection, a refusal, a reply that did not come) is retried on a later turn after a wait that doubles from one
 //! second to half a minute, at most eight times for one revision of the ledger; the next write starts again. An unconfirmed commit may have
 //! been applied, so the keys it carried are taken back by the next one like the keys of a confirmed one.
 //!
-//! The commit is fenced to the shell the stored configuration belongs to. The compositor keeps the accepted document under the file
-//! `locate` resolves (the shell discovery selects), so a shell run by another path (`gnoblin --shell ./dev.so`) while a configuration shell
-//! exists would write over that shell's document: the host then commits nothing and says so once. With no shell at all (a first login) the
-//! file is nobody's and the commit goes ahead.
-//!
 //! This module reports nothing to the guardian. The compositor reports each document it accepts, a commit from here included, with the
 //! `autostart` entries the guardian starts. A commit carries the entries of the document in force over untouched: in a `config.kdl` session
 //! they are the file's and already run; in a session with none they are the previous login's document's, which start with the first commit.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gnoblin_client::{Client, Committed, UnixTransport};
@@ -62,7 +57,7 @@ const RETRY_MAX_MS: f64 = 30_000.0;
 /// How many times one revision of the ledger is tried before the host waits for the next write.
 const ATTEMPTS: u32 = 8;
 
-/// The shell host's connection for the configuration document: `config.current` and `config.commit` of the owner socket.
+/// The plugin host's connection for the configuration document: `config.current` and `config.commit` of the owner socket.
 pub trait DocumentLink {
     /// The document in force as JSON: the last one the compositor accepted, else the one the session started with. None when there is none.
     ///
@@ -79,7 +74,7 @@ pub trait DocumentLink {
     fn commit(&mut self, document: &[u8]) -> Result<Committed, String>;
 }
 
-/// What the host gives the core to reach the compositor's document: a way to open a link, when a shell has settings to commit.
+/// What the host gives the core to reach the compositor's document: a way to open a link, when a plugin has settings to commit.
 pub trait DocumentLinkProvider {
     /// Opens the link.
     ///
@@ -123,7 +118,7 @@ impl DocumentLink for OwnerDocument {
 }
 
 /// The document the session started with, as JSON: the last accepted document of the configuration the session reads. None when nothing is
-/// stored for it (a first login, or a document of another shell, which is what the session itself then starts without); a store that is there
+/// stored for it (a first login, or a document of another plugin, which is what the session itself then starts without); a store that is there
 /// and cannot be read is said, and the session starts from the defaults as the compositor does.
 fn started_with() -> Option<Vec<u8>> {
     let store = Store::from_env()?;
@@ -135,7 +130,7 @@ fn started_with() -> Option<Vec<u8>> {
             None
         }
         Err(error) => {
-            log::warn!(area = "document", %error, "the last accepted document cannot be read, so the shell's settings are laid over none");
+            log::warn!(area = "document", %error, "the last accepted document cannot be read, so the plugin's settings are laid over none");
             None
         }
     }
@@ -150,94 +145,77 @@ struct FailedCommit {
     retry_at: f64,
 }
 
-/// What the committer keeps for the shell instance of its thread.
+/// What the committer keeps for the plugin instance of its thread.
 #[derive(Default)]
 struct Committer {
     /// How to reach the compositor's document. It outlives [`reset`].
     provider: Option<Box<dyn DocumentLinkProvider>>,
-    /// The shell file the host runs, which the fence compares with the configuration's.
-    shell: Option<PathBuf>,
-    /// Whether the shell that runs is the one the stored configuration belongs to, once it was asked.
-    fence_open: Option<bool>,
     /// The generation and ledger revision whose settings are in the compositor's document, or were found there already.
     seen: Option<(GnoblinCtx, u64)>,
     /// The commit that failed last, until it succeeds or the ledger changes.
     failed: Option<FailedCommit>,
     /// The key paths the commits so far set, which the next commit takes back before it lays its own.
     owned: Vec<KeyPath>,
+    /// The plugin whose commits `seen`, `failed` and `owned` are: each plugin commits its own settings and takes back only its own keys.
+    current: u64,
+    /// The `seen`, `failed` and `owned` of every other plugin, while another plugin's are current.
+    parked: HashMap<u64, Parked>,
+}
+
+/// What [`Committer`] keeps for one plugin while another plugin's commits are current.
+#[derive(Default)]
+struct Parked {
+    seen: Option<(GnoblinCtx, u64)>,
+    failed: Option<FailedCommit>,
+    owned: Vec<KeyPath>,
+}
+
+/// Makes the commits of `plugin` the current ones.
+fn select(plugin: u64) {
+    COMMITTER.with(|committer| {
+        let mut committer = committer.borrow_mut();
+        if committer.current == plugin {
+            return;
+        }
+        let next = committer.parked.remove(&plugin).unwrap_or_default();
+        let parked = Parked {
+            seen: std::mem::replace(&mut committer.seen, next.seen),
+            failed: std::mem::replace(&mut committer.failed, next.failed),
+            owned: std::mem::replace(&mut committer.owned, next.owned),
+        };
+        let current = std::mem::replace(&mut committer.current, plugin);
+        committer.parked.insert(current, parked);
+    });
 }
 
 thread_local! {
     static COMMITTER: RefCell<Committer> = RefCell::new(Committer::default());
 }
 
-/// Installs how the shell thread reaches the compositor's document, replacing any earlier one.
+/// Installs how the plugin thread reaches the compositor's document, replacing any earlier one.
 pub(crate) fn set_provider(provider: Box<dyn DocumentLinkProvider>) {
     COMMITTER.with(|committer| committer.borrow_mut().provider = Some(provider));
 }
 
-/// Names the shell file the host runs, for the fence.
-pub(crate) fn set_shell(path: &Path) {
-    COMMITTER.with(|committer| {
-        let mut committer = committer.borrow_mut();
-        committer.shell = Some(path.to_path_buf());
-        committer.fence_open = None;
-    });
-}
-
-/// The shell instance ended: what it committed is forgotten. The way to reach the document stays.
+/// The plugin instance ended: what it committed is forgotten. The way to reach the document stays.
 pub(crate) fn reset() {
     COMMITTER.with(|committer| {
         let mut committer = committer.borrow_mut();
         committer.seen = None;
         committer.failed = None;
         committer.owned.clear();
-        committer.fence_open = None;
+        committer.parked.clear();
     });
 }
 
-/// The same file, by canonical path where both can be resolved.
-fn same_file(left: &Path, right: &Path) -> bool {
-    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => left == right,
-    }
-}
-
-/// Whether the shell that runs may write the stored document: it is the shell the configuration belongs to, or none is (a first login),
-/// or the configuration is `config.kdl`, which belongs to no shell: every shell's settings are layered under it by the compositor.
-/// Said once, at info, when it is not.
-fn fence_open() -> bool {
-    if let Some(known) = COMMITTER.with(|committer| committer.borrow().fence_open) {
-        return known;
-    }
-    let shell = COMMITTER.with(|committer| committer.borrow().shell.clone());
-    let open = match (shell, gnoblin_config::locate(&Environment::from_env())) {
-        (Some(shell), Ok(located))
-            if located.exists()
-                && located.path().file_name() != Some(std::ffi::OsStr::new(gnoblin_config::kdl::FILE_NAME))
-                && !same_file(&shell, located.path()) =>
-        {
-            log::info!(
-                area = "document",
-                "the shell {} runs, and the stored configuration belongs to {}: the settings it writes will not be kept for this run",
-                shell.display(),
-                located.path().display()
-            );
-            false
-        }
-        _ => true,
-    };
-    COMMITTER.with(|committer| committer.borrow_mut().fence_open = Some(open));
-    open
-}
-
-/// Commits what the shell of the generation `ctx` wrote to its settings, if it wrote something since the last look. `ctx` is the generation
+/// Commits what the plugin of the generation `ctx` wrote to its settings, if it wrote something since the last look. `ctx` is the generation
 /// that serves; a staged generation and one that ended are left alone.
 pub(crate) fn commit_changes(ctx: GnoblinCtx) {
     if registry::state_of(ctx) != Some(GenerationState::Active) {
         return;
     }
+    let plugin = registry::generation_of(ctx).and_then(registry::plugin_of).unwrap_or(0);
+    select(plugin);
     // The revision alone is read each turn; the text of the ledger is built only for a change.
     let revision = model::written_revision(ctx);
     let now = session::with(|session| session.now_ms());
@@ -263,10 +241,6 @@ pub(crate) fn commit_changes(ctx: GnoblinCtx) {
     if !wanted {
         return;
     }
-    if !fence_open() {
-        COMMITTER.with(|committer| committer.borrow_mut().seen = Some((ctx, revision)));
-        return;
-    }
     let (revision, ledger) = model::written_settings(ctx).unwrap_or_else(|| (0, "{}".to_owned()));
     match commit(&ledger) {
         Ok(committed) => {
@@ -283,13 +257,13 @@ pub(crate) fn commit_changes(ctx: GnoblinCtx) {
                     log::info!(
                         area = "document",
                         revision = committed.revision,
-                        "the shell committed the settings it wrote as configuration revision {}",
+                        "the plugin committed the settings it wrote as configuration revision {}",
                         committed.revision
                     );
                 }
                 None => log::debug!(
                     area = "document",
-                    "the document in force already says what the shell wrote"
+                    "the document in force already says what the plugin wrote"
                 ),
             }
         }
@@ -312,7 +286,7 @@ pub(crate) fn commit_changes(ctx: GnoblinCtx) {
             });
             log::warn!(
                 area = "document",
-                "the settings the shell wrote were not committed (try {attempts} of {ATTEMPTS}): {reason}"
+                "the settings the plugin wrote were not committed (try {attempts} of {ATTEMPTS}): {reason}"
             );
         }
     }
@@ -332,7 +306,7 @@ fn candidate(current: &Value, owned: &[KeyPath], ledger: &Value) -> Value {
 /// says what the result would.
 fn commit(ledger: &str) -> Result<Option<Committed>, String> {
     let ledger = Config::from_json_bytes(ledger.as_bytes())
-        .map_err(|problems| format!("what the shell wrote is not a configuration: {problems}"))?;
+        .map_err(|problems| format!("what the plugin wrote is not a configuration: {problems}"))?;
     let opened = COMMITTER.with(|committer| committer.borrow().provider.as_ref().map(|provider| provider.open()));
     let mut link = opened.ok_or_else(|| {
         "this core has no owner connection to the compositor for the document (the host gave it none)".to_owned()
@@ -412,7 +386,7 @@ mod tests {
         assert_eq!(
             candidate(&current, &owned, &ledger),
             json(r#"{"input":{"mouse":{"speed":0.5},"keyboard":{"delay":300}}}"#),
-            "the compositor section went with its last key, and the mouse was never this shell's"
+            "the compositor section went with its last key, and the mouse was never this plugin's"
         );
     }
 

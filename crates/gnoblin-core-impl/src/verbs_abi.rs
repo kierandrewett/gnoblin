@@ -41,7 +41,7 @@ fn verb_class(class: u32, what: &str) -> Result<&'static ClassDef, i32> {
     Ok(def)
 }
 
-/// A value the shell passed as the compositor's model carries it.
+/// A value the plugin passed as the compositor's model carries it.
 fn model(value: MirrorValue) -> Result<Value, ValueError> {
     Ok(match value {
         MirrorValue::Bool(value) => Value::Bool(value),
@@ -189,7 +189,7 @@ pub(crate) fn subscribe(
         set_code_error(abi::E_NO_SUCH_MEMBER, format!("subscribe: {message}"));
         return 0;
     }
-    // The connection is opened now, so a shell learns at registration that nothing will ever arrive, not by waiting.
+    // The connection is opened now, so a plugin learns at registration that nothing will ever arrive, not by waiting.
     if let Err((code, text)) = session::with(|session| session.verbs().map(|_| ())) {
         set_code_error(code, format!("subscribe: {text}"));
         return 0;

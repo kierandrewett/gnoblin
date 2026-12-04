@@ -10,6 +10,6 @@ pub use screen::{PortalScreen, ui_for};
 /// others, so the compositor reaches it through here and not by naming the crate.
 pub use gnoblin_portal_consent::{PolkitEvent, PolkitUi, SecretResult, SecretUi};
 
-/// The lock card the compositor draws over its lock cover when no shell holds the lock screen. Like the passphrase
+/// The lock card the compositor draws over its lock cover when no plugin holds the lock screen. Like the passphrase
 /// dialog it is no portal screen, and the compositor reaches it through here.
 pub use gnoblin_portal_consent::{LockNotice, LockUi};

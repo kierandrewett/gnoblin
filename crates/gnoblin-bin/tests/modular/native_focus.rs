@@ -1,14 +1,16 @@
-//! Keyboard focus of the example shells, run for real: the shipped binary on a headless backend serving an example, a real Wayland
+//! Keyboard focus of the example plugins, run for real: the shipped binary on a headless backend serving an example, a real Wayland
 //! client that maps a window, a virtual pointer that clicks it and a virtual keyboard that types.
 //!
-//! A shell that uses `libgnoblin-std` gets the desktop's stock focus with no line of its own: a new window takes the keyboard, a click
+//! A plugin that uses `libgnoblin-std` gets the desktop's stock focus with no line of its own: a new window takes the keyboard, a click
 //! gives it to the window that was pressed, and a key then reaches that window's client. What the client hears is what is asserted, not what
-//! the shell believes: `wl_keyboard.enter`, the `activated` state of its `xdg_toplevel` configure, and the key.
+//! the plugin believes: `wl_keyboard.enter`, the `activated` state of its `xdg_toplevel` configure, and the key.
 //!
-//! A core-only shell (example 1) holds no tree, so the window manager the std library registers for the stock session decides focus, and the
+//! A core-only plugin (example 1) holds no tree, so the window manager the std library registers for the stock session decides focus, and the
 //! same assertions hold for it.
 
-use crate::support::native_shell::{Gnoblin, KEY_ENTER, Pointer, Start, Typist, shells, std_shells, wait_for_window};
+use crate::support::native_plugin::{
+    Gnoblin, KEY_ENTER, Pointer, Start, Typist, plugins, std_plugins, wait_for_window,
+};
 use crate::support::{KeyLog, Mapper, STATE_ACTIVATED, Window, scene};
 use std::time::Duration;
 
@@ -40,7 +42,7 @@ impl Client {
     }
 }
 
-/// The window of `app` once the shell has placed it for good: a layout that a shell writes lands a turn after the window opens, so the
+/// The window of `app` once the plugin has placed it for good: a layout that a plugin writes lands a turn after the window opens, so the
 /// rectangle is read until it stops changing.
 #[track_caller]
 fn placed(session: &mut Gnoblin, app: &str) -> Window {
@@ -140,17 +142,17 @@ fn a_click_moves_the_keyboard_to_the_window(session: &mut Gnoblin) {
 
 #[test]
 fn example_02_a_new_window_takes_the_keyboard() {
-    a_new_window_takes_the_keyboard(&mut start_std(&std_shells().prelude));
+    a_new_window_takes_the_keyboard(&mut start_std(&std_plugins().prelude));
 }
 
 #[test]
 fn example_02_a_click_moves_the_keyboard_to_the_window() {
-    a_click_moves_the_keyboard_to_the_window(&mut start_std(&std_shells().prelude));
+    a_click_moves_the_keyboard_to_the_window(&mut start_std(&std_plugins().prelude));
 }
 
 #[test]
 fn example_01_a_new_window_takes_the_keyboard() {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().minimal, &[], &[]);
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().minimal, &[], &[]);
     session.wait_serving();
     a_new_window_takes_the_keyboard(&mut session);
 }

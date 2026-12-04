@@ -1,13 +1,13 @@
-//! The shell's hold on the seat's input: a grab of the pointer, the keyboard or both, and claims on every button of a
+//! The plugin's hold on the seat's input: a grab of the pointer, the keyboard or both, and claims on every button of a
 //! named pointer.
 //!
-//! A **grab** (`Seat.grab`) takes the seat's input for one node of the shell's own. The keyboard grab is a grab in the
+//! A **grab** (`Seat.grab`) takes the seat's input for one node of the plugin's own. The keyboard grab is a grab in the
 //! router (`gnoblin-input`'s `begin_grab`): it comes before every binding and claim and before the client, so every
 //! key edge is the grab's and goes to the node as its `key` event. The router sees keys and the five buttons a chord
 //! can name; motion, the wheel and the other buttons never reach it, so the pointer grab is this module's: while it
 //! holds, every button edge, every motion and every wheel step goes to the node, in the node's own space, and the
 //! client that had the pointer is told it left. The compositor's own dialogs (the lock card, a consent dialog) take the
-//! keys and buttons before `State::input` gets to a grab, so no shell can sit between the user and one of them.
+//! keys and buttons before `State::input` gets to a grab, so no plugin can sit between the user and one of them.
 //!
 //! A **button claim** (`Seat.claim_pointer`) takes every button of the pointers a device name selects, the way
 //! `claim_device` takes a keyboard's keys: the press is withheld from clients and nodes and the owner hears it as
@@ -16,21 +16,21 @@
 //!
 //! # Who may grab
 //!
-//! Only the shell that holds the tree, on the main seat: an observer's call is refused by the tree's own rules, and a
-//! grab on any other seat or for a node that is not the shell's own (a window, a compositor node) is refused here.
+//! Only the plugin host, on the main seat: an observer's call is refused by the tree's own rules, and a
+//! grab on any other seat or for a node that is not the plugin's own (a window, a compositor node) is refused here.
 //! Nothing else may start one: the tree is the owner's socket (`SO_PEERCRED`), so no client of the session can.
 //!
 //! # Failure modes
 //!
-//! 1. **The shell goes while holding a grab.** A grab outlives no connection: detaching releases it with the shell's
-//!    claims, the keys and the pointer go back to the clients, and `Seat.grabbed` reads empty for the next shell:
-//!    `a_shell_that_detaches_gives_the_grab_back` in `tests/protocols.rs`.
+//! 1. **The plugin goes while holding a grab.** A grab outlives no connection: detaching releases it with the plugin's
+//!    claims, the keys and the pointer go back to the clients, and `Seat.grabbed` reads empty for the next plugin:
+//!    `a_plugin_that_detaches_gives_the_grab_back` in `tests/protocols.rs`.
 //! 2. **The grab's node is destroyed.** The grab ends at the next input or frame, not later: a node that is gone
 //!    cannot hear anything, and a seat whose input vanished into it would be dead:
 //!    `a_grab_ends_with_its_node`.
 //! 3. **The session locks.** A grab ends at once, and a grab is refused, unless the compositor's own lock covers the
-//!    session and the shell has its lock screen up and the grab's node is part of it: the password must reach the screen
-//!    that checks it, and nothing else of the shell may listen to the lock screen:
+//!    session and the plugin has its lock screen up and the grab's node is part of it: the password must reach the screen
+//!    that checks it, and nothing else of the plugin may listen to the lock screen:
 //!    `a_grab_is_refused_while_locked_and_ends_when_the_session_locks`.
 //! 4. **A press that came before the grab.** Its release goes where its press went (the router's rule for keys, the
 //!    button's own record for buttons), so the client is never left with a key or button down:
@@ -56,12 +56,12 @@ use crate::tree_frame::{PointerButtonEvent, TreeInput};
 
 use crate::log;
 
-/// The seat's input, held by one node of the shell.
+/// The seat's input, held by one node of the plugin.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SeatGrab {
     /// The seat node the call was made on.
     pub(crate) seat: NodeId,
-    /// The id the shell allocated for the grab, in the number space of its claims.
+    /// The id the plugin allocated for the grab, in the number space of its claims.
     pub(crate) id: i64,
     /// The node that hears the input.
     pub(crate) node: NodeId,
@@ -76,16 +76,16 @@ pub(crate) struct SeatGrab {
 pub(crate) struct ButtonClaim {
     /// The seat node the claim was made on, and its owner's.
     pub(crate) node: NodeId,
-    /// The id the shell allocated.
+    /// The id the plugin allocated.
     pub(crate) id: i64,
     /// The pointers it takes.
     pub(crate) device: DeviceSelector,
 }
 
-/// The grab and the button claims the shell holds, and the presses each took.
+/// The grab and the button claims the plugin holds, and the presses each took.
 #[derive(Debug, Default)]
 pub(crate) struct SeatInputTables {
-    /// The grab, when the shell holds one.
+    /// The grab, when the plugin holds one.
     pub(crate) grab: Option<SeatGrab>,
     /// The buttons a grab took the press of, by pointer and `evdev` code, so their release is the grab's too.
     pub(crate) grab_buttons: BTreeSet<(DeviceId, u32)>,
@@ -139,15 +139,15 @@ impl State {
         let refusal = if self.composer.main_seat_node() != Some(call.node) {
             Some("not the main seat")
         } else if !self.composer.holder_attached() {
-            Some("no shell holds the tree")
+            Some("no plugin host holds the tree")
         } else if self
             .input_tables
             .grab
             .is_some_and(|held| held.seat != call.node || held.id != id)
         {
             Some("a grab is already held")
-        } else if !self.composer.is_shell_node(node) {
-            Some("the node is not one of the shell's own")
+        } else if !self.composer.is_plugin_node(node) {
+            Some("the node is not one of the plugin's own")
         } else if !self.grab_allowed_by_lock(node) {
             Some("the session is locked")
         } else {
@@ -167,34 +167,34 @@ impl State {
             router,
         });
         if scope.covers(Scope::Pointer) {
-            // The client that had the pointer is told it left, and the shell's own hover ends: the node has it now.
-            self.shell_pointer(None);
+            // The client that had the pointer is told it left, and the plugin's own hover ends: the node has it now.
+            self.plugin_pointer(None);
             self.clear_pointer_focus();
         }
         self.composer.publish_main_seat_grab(scope_name(scope));
-        // The client's cursor is not the pointer's while the shell holds the pointer, and is again when it lets go.
+        // The client's cursor is not the pointer's while the plugin holds the pointer, and is again when it lets go.
         self.update_cursor(true);
         log::debug!(
             area = "grab",
             grab = id,
             scope = scope_name(scope),
-            "the shell took the seat's input"
+            "the plugin took the seat's input"
         );
     }
 
-    /// Ends the grab the shell holds, if any, and gives the pointer back to the surface under it.
+    /// Ends the grab the plugin holds, if any, and gives the pointer back to the surface under it.
     pub(crate) fn end_seat_grab(&mut self) {
         let Some(grab) = self.input_tables.grab.take() else {
             return;
         };
         self.keyboard_tables.router.end_grab(grab.router);
         self.composer.publish_main_seat_grab("");
-        // The client's cursor is not the pointer's while the shell holds the pointer, and is again when it lets go.
+        // The client's cursor is not the pointer's while the plugin holds the pointer, and is again when it lets go.
         self.update_cursor(true);
         if grab.scope.covers(Scope::Pointer) {
             self.move_pointer(self.pointer_position, InputTime::now());
         }
-        log::debug!(area = "grab", grab = grab.id, "the shell's grab ended");
+        log::debug!(area = "grab", grab = grab.id, "the plugin's grab ended");
     }
 
     /// Ends the grab `id` made on `seat`, when that is the grab held.
@@ -209,7 +209,7 @@ impl State {
     }
 
     /// Whether the session's lock lets a grab for `node` stand: an unlocked session does, and so does one the
-    /// compositor's own lock covers while the shell has its lock screen up and `node` is part of it. Every other lock
+    /// compositor's own lock covers while the plugin has its lock screen up and `node` is part of it. Every other lock
     /// (an `ext-session-lock-v1` client's, a lock with no lock screen up) owns the input outright.
     fn grab_allowed_by_lock(&self, node: NodeId) -> bool {
         match self.lock.state() {
@@ -219,14 +219,14 @@ impl State {
         }
     }
 
-    /// Ends the grab when it can no longer stand: the shell no longer holds the tree, its node is gone, or the session
+    /// Ends the grab when it can no longer stand: the plugin host no longer holds the tree, its node is gone, or the session
     /// is locked in a way that takes the input. Called before input is routed and as a frame begins.
     pub(crate) fn refresh_seat_grab(&mut self) {
         let Some(grab) = self.input_tables.grab else {
             return;
         };
         if !self.composer.holder_attached()
-            || !self.composer.is_shell_node(grab.node)
+            || !self.composer.is_plugin_node(grab.node)
             || !self.grab_allowed_by_lock(grab.node)
         {
             self.end_seat_grab();
@@ -243,7 +243,7 @@ impl State {
         let position = self.pointer_position;
         let local = self
             .composer
-            .shell_node_local(grab.node, PointF::new(position.x, position.y))?;
+            .plugin_node_local(grab.node, PointF::new(position.x, position.y))?;
         Some((grab.node, local))
     }
 
@@ -385,7 +385,7 @@ impl State {
         self.input_tables.claims.retain(|_, claim| !released(claim.node));
     }
 
-    /// Lets the shell know of the buttons a pointer that left still held: its node and its claim's owner are sent the
+    /// Lets the plugin know of the buttons a pointer that left still held: its node and its claim's owner are sent the
     /// release the pointer can no longer make, so neither is left holding a button.
     pub(crate) fn release_seat_buttons_of(&mut self, device: DeviceId, time: InputTime) {
         let grabbed: Vec<u32> = self

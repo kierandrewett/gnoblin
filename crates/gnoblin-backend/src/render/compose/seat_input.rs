@@ -1,33 +1,33 @@
-//! The main seat's input state the shell reads and writes: the grab it holds and the cursor it shows.
+//! The main seat's input state the plugin reads and writes: the grab it holds and the cursor it shows.
 //!
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields. The compositor owns the grab
 //! (`gnoblin-wayland`'s `seat_grab`); what lives here is the part that is the tree's: the read-only `grabbed` value the
-//! compositor publishes, and the `cursor_*` values a shell writes and the compositor reads each frame.
+//! compositor publishes, and the `cursor_*` values a plugin writes and the compositor reads each frame.
 
 use super::*;
 
-/// The cursor a shell asks for on the main seat: what it wrote in the seat's `cursor_*` values.
+/// The cursor a plugin asks for on the main seat: what it wrote in the seat's `cursor_*` values.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ShellCursor {
+pub struct PluginCursor {
     /// The named theme cursor, or empty for none.
     pub shape: String,
     /// The encoded image, or empty for none.
     pub image: Vec<u8>,
     /// The image's hotspot, in image pixels.
     pub hotspot: (i64, i64),
-    /// Whether the shell hides the cursor.
+    /// Whether the plugin hides the cursor.
     pub hidden: bool,
 }
 
-impl ShellCursor {
-    /// Whether the shell has no say in the cursor: the client's cursor shows.
+impl PluginCursor {
+    /// Whether the plugin has no say in the cursor: the client's cursor shows.
     #[must_use]
     pub fn is_unset(&self) -> bool {
         !self.hidden && self.image.is_empty() && self.shape.is_empty()
     }
 }
 
-/// The seat values that make up a [`ShellCursor`], with the value each has when the shell has no say.
+/// The seat values that make up a [`PluginCursor`], with the value each has when the plugin has no say.
 const CURSOR_KEYS: [(&str, TreeValue); 5] = [
     (member::seat::CURSOR_SHAPE, TreeValue::Text(String::new())),
     (member::seat::CURSOR_IMAGE, TreeValue::Bytes(Vec::new())),
@@ -43,24 +43,24 @@ impl Composer {
         self.main_seat
     }
 
-    /// Whether `node` is a node of the shell's own that can hold an input grab: one the shell made and still has, that
+    /// Whether `node` is a node of the plugin's own that can hold an input grab: one the plugin made and still has, that
     /// is not a window.
     #[must_use]
-    pub fn is_shell_node(&self, node: NodeId) -> bool {
+    pub fn is_plugin_node(&self, node: NodeId) -> bool {
         self.scene
             .node(node)
-            .is_some_and(|entry| entry.owner() == gnoblin_render::Actor::Shell)
+            .is_some_and(|entry| entry.owner() == gnoblin_render::Actor::Plugin)
             && self.window_of_node(node).is_none()
     }
 
-    /// Whether `node` is part of the shell's lock screen while the shell has it up: the `lock` node is `engaged` and
-    /// `node` is one of its descendants. The one place a node of the shell may take input while the session is locked.
+    /// Whether `node` is part of the plugin's lock screen while the plugin has it up: the `lock` node is `engaged` and
+    /// `node` is one of its descendants. The one place a node of the plugin may take input while the session is locked.
     #[must_use]
     pub fn lock_screen_holds(&self, node: NodeId) -> bool {
         self.lock_ui_engaged() && self.under_lock_node(node)
     }
 
-    /// Publishes the scope of the input grab the shell holds, or empty for none. Only a change is published.
+    /// Publishes the scope of the input grab the plugin holds, or empty for none. Only a change is published.
     pub fn publish_main_seat_grab(&mut self, scope: &str) {
         let Some(seat) = self.main_seat else {
             return;
@@ -72,18 +72,18 @@ impl Composer {
         self.write(seat, member::seat::GRABBED, TreeValue::Text(scope.to_owned()));
     }
 
-    /// What the shell asked the cursor to be, read from the main seat's `cursor_*` values. Nothing set reads as
-    /// [`ShellCursor::is_unset`], and so does a seat that does not exist.
+    /// What the plugin asked the cursor to be, read from the main seat's `cursor_*` values. Nothing set reads as
+    /// [`PluginCursor::is_unset`], and so does a seat that does not exist.
     #[must_use]
-    pub fn main_seat_cursor(&self) -> ShellCursor {
+    pub fn main_seat_cursor(&self) -> PluginCursor {
         let Some(seat) = self.main_seat else {
-            return ShellCursor::default();
+            return PluginCursor::default();
         };
         let number = |key: &str| match self.scene.value(seat, key) {
             Some(TreeValue::Int(value)) => *value,
             _ => 0,
         };
-        ShellCursor {
+        PluginCursor {
             shape: self
                 .scene
                 .text(seat, member::seat::CURSOR_SHAPE)
@@ -107,7 +107,7 @@ impl Composer {
     /// Whether the main seat's `cursor_*` values still say what `cursor` records, compared where they stand so a frame
     /// with nothing new copies no image.
     #[must_use]
-    pub fn main_seat_cursor_is(&self, cursor: &ShellCursor) -> bool {
+    pub fn main_seat_cursor_is(&self, cursor: &PluginCursor) -> bool {
         let Some(seat) = self.main_seat else {
             return cursor.is_unset();
         };
@@ -131,15 +131,15 @@ impl Composer {
             ) == cursor.hidden
     }
 
-    /// Gives the cursor back to the client under the pointer: clears every `cursor_*` value the shell wrote on the main
-    /// seat. Published like any other change, so the next shell starts from a seat nobody set a cursor on. The shell
-    /// that wrote them no longer holds the tree, and no shell is left to take the cursor back from an invisible one.
-    pub fn release_shell_cursor(&mut self) {
+    /// Gives the cursor back to the client under the pointer: clears every `cursor_*` value the plugin wrote on the main
+    /// seat. Published like any other change, so the next plugin starts from a seat nobody set a cursor on. The plugin
+    /// that wrote them no longer holds the tree, and no plugin is left to take the cursor back from an invisible one.
+    pub fn release_plugin_cursor(&mut self) {
         let Some(seat) = self.main_seat else {
             return;
         };
         for (key, default) in CURSOR_KEYS {
-            // Only what the shell wrote goes back: a value nobody wrote reads as its default already.
+            // Only what the plugin wrote goes back: a value nobody wrote reads as its default already.
             if self.scene.value(seat, key).is_some() {
                 self.write(seat, key, default);
             }

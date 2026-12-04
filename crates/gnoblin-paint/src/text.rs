@@ -1,7 +1,7 @@
 //! Text layout: where each glyph of a string goes, and how big the string is.
 //!
 //! The painter draws exactly what [`FontSet::layout`] returns and [`FontSet::measure`] reports the size of exactly
-//! that layout, so the extent the shell is told is the extent the painter draws in.
+//! that layout, so the extent the plugin is told is the extent the painter draws in.
 //!
 //! # Rules
 //!
@@ -10,7 +10,7 @@
 //! - A glyph's advance is the font's unhinted advance at the size, in fractional pixels, summed along the line
 //!   from the line's left edge. There is no kerning, shaping or bidirectional reordering: this is a stock-widget
 //!   text path, and text that needs them is not what a titlebar or a panel shows.
-//! - A line box is [`line_height`] tall: one and a half times the size, rounded down, the figure the shell UI backend uses for
+//! - A line box is [`line_height`] tall: one and a half times the size, rounded down, the figure the plugin UI backend uses for
 //!   `Text.height`. The baseline sits where the font's ascent-to-descent span is centred in that box, rounded to a
 //!   whole pixel so horizontal stems land on pixel rows.
 //! - The extent of a string, a [`gnoblin_types::Size`], is its widest line's advance rounded up to a whole pixel by
@@ -71,7 +71,7 @@ impl TextLayout {
     }
 }
 
-/// What the shell is told about a string: the extent the painter lays it out in, and where its first baseline is.
+/// What the plugin is told about a string: the extent the painter lays it out in, and where its first baseline is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextMetrics {
     /// The widest line's advance, rounded up, in pixels.
@@ -79,7 +79,7 @@ pub struct TextMetrics {
     /// The lines' total height in pixels.
     pub height: u32,
     /// The distance from the top of the first line box to its baseline, in whole pixels: where a glyph's bottom edge
-    /// sits, so a shell aligns two texts of different sizes or a text and an icon by this and not by their tops.
+    /// sits, so a plugin aligns two texts of different sizes or a text and an icon by this and not by their tops.
     pub ascent: u32,
 }
 

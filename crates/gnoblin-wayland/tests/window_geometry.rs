@@ -2,7 +2,7 @@
 //!
 //! A client that draws a shadow around its window (every GTK and libadwaita client), or a title bar above its main
 //! surface (foot), commits a buffer that is larger than the window and says which part of it is the window with
-//! `xdg_surface.set_window_geometry`. The window the shell reads from the tree is that rectangle: the size it publishes
+//! `xdg_surface.set_window_geometry`. The window the plugin reads from the tree is that rectangle: the size it publishes
 //! is the size an `xdg_toplevel.configure` asks for, so asking for it again gives the same window back, and the point
 //! the pointer is over is found in the surface's own coordinates, so the client's input region still decides what it
 //! reaches. The composer's own cases (position, drawing, popups, Views) are `src/render/surface_tree_tests.rs`, and the
@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 use gnoblin_backend::InputEvent;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{DeviceId, NodeId, Point};
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Handle, Session, Window};
 
-/// Where the shell puts the window: its node's rectangle is what the pointer is found in.
+/// Where the plugin puts the window: its node's rectangle is what the pointer is found in.
 const PLACED: (f64, f64, f64, f64) = (100.0, 100.0, 200.0, 150.0);
 
 /// How long a test waits for the compositor.
@@ -34,10 +34,10 @@ fn motion(session: &Handle, at: Point) {
     });
 }
 
-/// Puts the window's node at [`PLACED`], as the shell's placement does.
-fn place(shell: &Shell, node: NodeId) {
+/// Puts the window's node at [`PLACED`], as the plugin's placement does.
+fn place(plugin: &Plugin, node: NodeId) {
     let (x, y, width, height) = PLACED;
-    shell.write(
+    plugin.write(
         node,
         &[
             ("x", TreeValue::Double(x)),
@@ -52,8 +52,8 @@ fn place(shell: &Shell, node: NodeId) {
 type Geometry = (i32, i32, i32, i32);
 
 /// A number the compositor last published for `key` on `node`.
-fn number(shell: &Shell, node: NodeId, key: &str) -> f64 {
-    match shell.published(node, key) {
+fn number(plugin: &Plugin, node: NodeId, key: &str) -> f64 {
+    match plugin.published(node, key) {
         Some(TreeValue::Double(value)) => value,
         other => panic!("{key} is published as {other:?}, not as a number"),
     }
@@ -87,7 +87,7 @@ fn map_csd(
 }
 
 /// Moves the pointer to `at` until the client says it entered a surface, which happens once the compositor has put the
-/// window where the shell wrote it.
+/// window where the plugin wrote it.
 #[track_caller]
 fn enter_at(session: &Handle, client: &mut Client, at: Point, entered: u32) {
     let deadline = Instant::now() + PATIENCE;
@@ -103,7 +103,7 @@ fn enter_at(session: &Handle, client: &mut Client, at: Point, entered: u32) {
 }
 
 #[test]
-fn the_node_a_shell_reads_is_the_window_geometry_for_every_origin_and_buffer() {
+fn the_node_a_plugin_reads_is_the_window_geometry_for_every_origin_and_buffer() {
     // The geometry the client set and the buffer it committed: at the origin, with a bar above the surface (a negative
     // origin, as foot sets it), with a shadow margin on every side, and a geometry smaller than its buffer.
     let cases: [(Geometry, (i32, i32)); 4] = [
@@ -113,44 +113,44 @@ fn the_node_a_shell_reads_is_the_window_geometry_for_every_origin_and_buffer() {
         ((0, 0, 120, 90), (200, 150)),
     ];
     for (geometry, buffer) in cases {
-        let (shell, hooks) = Shell::new();
-        let session = Session::start_shelled(hooks);
+        let (plugin, hooks) = Plugin::new();
+        let session = Session::start_with_plugin(hooks);
         session.run(move |session| {
-            shell.attach();
+            plugin.attach();
             let mut client = Client::connect(session.socket());
             let _window = map_csd(&mut client, "Geometry", geometry, buffer, None);
-            let node = shell.wait_window_node();
-            shell.wait_published(node, "width", &TreeValue::Double(f64::from(geometry.2)));
-            shell.wait_published(node, "height", &TreeValue::Double(f64::from(geometry.3)));
+            let node = plugin.wait_window_node();
+            plugin.wait_published(node, "width", &TreeValue::Double(f64::from(geometry.2)));
+            plugin.wait_published(node, "height", &TreeValue::Double(f64::from(geometry.3)));
         });
     }
 }
 
 #[test]
 fn a_client_that_never_sets_a_geometry_is_its_buffer() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = client.create_window("org.gnoblin.Geometry", "Unset");
         client.attach_buffer(&window.surface, 220, 130);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "width", &TreeValue::Double(220.0));
-        shell.wait_published(node, "height", &TreeValue::Double(130.0));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "width", &TreeValue::Double(220.0));
+        plugin.wait_published(node, "height", &TreeValue::Double(130.0));
     });
 }
 
 #[test]
 fn a_geometry_committed_later_is_published_again() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let window = map_csd(&mut client, "Later", (12, 12, 200, 150), (224, 174), None);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "width", &TreeValue::Double(200.0));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "width", &TreeValue::Double(200.0));
 
         let pixels = client.buffer(244, 184);
         window.xdg_surface.set_window_geometry(12, 12, 220, 160);
@@ -158,31 +158,31 @@ fn a_geometry_committed_later_is_published_again() {
         window.surface.damage(0, 0, 244, 184);
         window.surface.commit();
         client.roundtrip();
-        shell.wait_published(node, "width", &TreeValue::Double(220.0));
-        shell.wait_published(node, "height", &TreeValue::Double(160.0));
+        plugin.wait_published(node, "width", &TreeValue::Double(220.0));
+        plugin.wait_published(node, "height", &TreeValue::Double(160.0));
     });
 }
 
 #[test]
 fn asking_for_the_published_size_five_times_loses_no_bar() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         // Foot: a 26 pixel bar above the 174 pixel main surface, inside the window geometry of 200.
         let window = map_csd(&mut client, "Bar", (0, -26, 300, 200), (300, 174), None);
-        let node = shell.wait_window_node();
-        shell.wait_published(node, "height", &TreeValue::Double(200.0));
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "height", &TreeValue::Double(200.0));
         for trip in 1..=5 {
-            let (width, height) = (number(&shell, node, "width"), number(&shell, node, "height"));
+            let (width, height) = (number(&plugin, node, "width"), number(&plugin, node, "height"));
             assert_eq!(
                 (width, height),
                 (300.0, 200.0),
                 "trip {trip}: the tree publishes the window geometry"
             );
-            // The shell asks for the size the tree holds, and the compositor sends it as the toplevel's size.
-            shell.write(
+            // The plugin asks for the size the tree holds, and the compositor sends it as the toplevel's size.
+            plugin.write(
                 node,
                 &[
                     ("width", TreeValue::Double(width)),
@@ -213,7 +213,7 @@ fn asking_for_the_published_size_five_times_loses_no_bar() {
             let until = Instant::now() + Duration::from_millis(300);
             while Instant::now() < until {
                 assert_eq!(
-                    (number(&shell, node, "width"), number(&shell, node, "height")),
+                    (number(&plugin, node, "width"), number(&plugin, node, "height")),
                     (300.0, 200.0),
                     "trip {trip}: the commit did not shrink the window"
                 );
@@ -238,10 +238,10 @@ fn asking_for_the_published_size_five_times_loses_no_bar() {
 
 #[test]
 fn the_input_region_decides_what_the_pointer_reaches_in_the_surfaces_own_coordinates() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
@@ -253,8 +253,8 @@ fn the_input_region_decides_what_the_pointer_reaches_in_the_surfaces_own_coordin
             (224, 174),
             Some((12, 12, 200, 150)),
         );
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
 
         // 5 pixels inside the placed geometry is 17 inside the surface, which the region holds.
         enter_at(session, &mut client, Point { x: 105, y: 105 }, 1);
@@ -284,17 +284,17 @@ fn the_input_region_decides_what_the_pointer_reaches_in_the_surfaces_own_coordin
 
 #[test]
 fn a_surface_that_takes_input_over_its_shadow_is_reached_there() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
         // The default input region is the whole surface, as a client that gives its shadow a resize border has it.
         let _window = map_csd(&mut client, "Border", (12, 12, 200, 150), (224, 174), None);
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
 
         enter_at(session, &mut client, Point { x: 94, y: 94 }, 1);
         assert_eq!(

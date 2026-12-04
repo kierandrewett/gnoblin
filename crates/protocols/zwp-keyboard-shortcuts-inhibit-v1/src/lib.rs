@@ -4,7 +4,7 @@
 //! compositor would otherwise take.
 //!
 //! A virtual machine viewer and a remote-desktop client both need it: while their window
-//! has focus, `Super` combinations must reach the guest instead of the shell. The
+//! has focus, `Super` combinations must reach the guest instead of the plugin. The
 //! protocol leaves the decision to the compositor (`new_inhibitor` exists for exactly
 //! that), and this module makes two of them:
 //!

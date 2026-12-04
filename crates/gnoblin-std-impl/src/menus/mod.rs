@@ -62,7 +62,7 @@ pub(crate) fn polls(ui: &Ui) -> bool {
     windows::polls(ui)
 }
 
-/// The pointer on a canvas of a card, before a shell's handler: whether the card used the event up.
+/// The pointer on a canvas of a card, before a plugin's handler: whether the card used the event up.
 pub(crate) fn on_pointer(ui: &Rc<Ui>, cid: Cid, kind: u32, raw: &CanvasEvent) -> bool {
     card::on_pointer(ui, cid, kind, raw)
 }

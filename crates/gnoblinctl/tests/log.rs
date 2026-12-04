@@ -25,22 +25,29 @@ fn scratch(name: &str) -> PathBuf {
 /// Writes `messages` at info into a fresh log directory, and returns its path. The records are
 /// written through the file sink with the time now, so the time bounds see them as recent.
 fn log_dir_with(messages: &[&str]) -> PathBuf {
+    let records: Vec<(&str, &str)> = messages.iter().map(|message| (*message, "")).collect();
+    log_dir_with_fields(&records)
+}
+
+/// [`log_dir_with`] for records that carry fields: each `(message, fields)`, the fields as the
+/// sink stores them (`name=value` pairs, each value as `Debug` renders it).
+fn log_dir_with_fields(records: &[(&str, &str)]) -> PathBuf {
     let dir = scratch("log");
     let sink = FileSink::open(&dir, None).expect("the log file opens");
     let time_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the clock is after the epoch")
         .as_millis() as i64;
-    let records: Vec<LogRecord> = messages
+    let records: Vec<LogRecord> = records
         .iter()
-        .map(|message| LogRecord {
+        .map(|(message, fields)| LogRecord {
             time_ms,
             level: "INFO",
             component: "compositor".to_owned(),
             role: "compositor",
             target: "gnoblin::test".to_owned(),
             message: (*message).to_owned(),
-            fields: String::new(),
+            fields: (*fields).to_owned(),
         })
         .collect();
     sink.write_batch(&records);
@@ -77,6 +84,28 @@ fn printing_once_shows_every_record_oldest_first() {
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 2, "{out}");
     assert!(lines[0].contains("first") && lines[1].contains("second"), "{out}");
+}
+
+#[test]
+fn the_plugin_filter_keeps_only_the_records_about_that_plugin() {
+    let dir = log_dir_with_fields(&[
+        ("the plugin fault runs", "plugin=\"fault\""),
+        ("the plugin fault-two runs", "plugin=\"fault-two\""),
+        ("from the plugin fault", "generation=12 plugin=\"fault\""),
+        ("about no plugin", "area=\"claim\""),
+    ]);
+    let dir = dir.display().to_string();
+    let (code, out, err) = run(&["log", "--dir", &dir, "--plugin", "fault"]);
+    assert_eq!(code, 0, "stderr: {err}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(
+        lines[0].contains("the plugin fault runs") && lines[1].contains("from the plugin fault"),
+        "{out}"
+    );
+    let (code, out, err) = run(&["log", "--dir", &dir, "--plugin", "nobody"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(out.is_empty(), "no record is about the plugin nobody: {out}");
 }
 
 #[test]

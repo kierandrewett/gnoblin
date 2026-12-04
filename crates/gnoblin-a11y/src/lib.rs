@@ -106,8 +106,8 @@
 //!
 //! # What this crate does not own
 //!
-//! The on-screen keyboard, the shell's own accessibility and the apps' own
-//! accessibility trees belong to the shell and the apps. Key grabs stay in the
+//! The on-screen keyboard, the plugin's own accessibility and the apps' own
+//! accessibility trees belong to the plugin and the apps. Key grabs stay in the
 //! compositor because a grab decides before the focused client sees the key, so
 //! a process hop would add latency to every press; that is why this crate is
 //! linked into `gnoblin-compositor` rather than into a D-Bus service.

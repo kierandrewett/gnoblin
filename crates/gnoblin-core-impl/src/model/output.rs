@@ -129,7 +129,7 @@ fn send(cx: &Cx<'_>, state: &OutputNode, text: String, notice: Option<String>, t
     })?;
     let me = cx.me();
     let operation = cx.spawn("output_operation", OperationState::for_output(me))?;
-    // The library holds the operation until the answer settles it, whatever the shell does with the value it got.
+    // The library holds the operation until the answer settles it, whatever the plugin does with the value it got.
     cx.hold(operation)?;
     with_world(cx, |world| world.applications.insert(token, (me, Some(operation))))?;
     handout(cx, operation)
@@ -164,7 +164,7 @@ pub(super) fn register(builder: &mut Builder) {
         .ctor(|_, _| {
             Err(Fail::refused(
                 ErrorCode::Unsupported,
-                "an output is made by the compositor, not by a shell",
+                "an output is made by the compositor, not by a plugin",
             ))
         })
         .get("id", |state, _| Ok(Val::Text(state.node.to_string())))

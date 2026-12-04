@@ -1,4 +1,4 @@
-//! What a reload carries from one generation of the shell to the next, whichever language the shell is written in.
+//! What a reload carries from one generation of the plugin to the next, whichever language the plugin is written in.
 //!
 //! The workspaces are the library's and a reload makes new ones, so the library hands over what the old generation knew that the compositor
 //! does not: which window is on which workspace, which workspace each output shows, the rectangles a window goes back to, where the user
@@ -8,8 +8,8 @@
 //!
 //! - what belongs to a window (its floating bounds, its snap, its fitted frame, the rectangles `window_state` keeps) is given at once;
 //! - where the windows are and what the outputs show are given by workspace id once the successor's desktop has begun (`begin_desktop`),
-//!   because the workspaces they name are the ones the new shell declares. A window on the workspace of the same id stays there and is
-//!   not an arrival, so a floating window keeps its place; a workspace the new shell does not declare sends its windows to the first one,
+//!   because the workspaces they name are the ones the new plugin declares. A window on the workspace of the same id stays there and is
+//!   not an arrival, so a floating window keeps its place; a workspace the new plugin does not declare sends its windows to the first one,
 //!   where a layout places them as arrivals; each output shows what it showed, and the primary output the workspace it showed.
 //!
 //! A generation hands over only when it began its desktop (or holds what an earlier one handed it): a generation that was staged for a
@@ -18,8 +18,8 @@
 use std::rc::Rc;
 
 use crate::nodes;
+use crate::plugin_state::ClientProps;
 use crate::policy::RestRect;
-use crate::shell_state::ClientProps;
 use crate::state::{Id, NodeId, State, Std};
 use crate::ui::Ui;
 

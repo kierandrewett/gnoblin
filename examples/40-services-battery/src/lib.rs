@@ -1,12 +1,12 @@
 //! Example 40: the battery, from the services library (`libgnoblin-services`).
 //!
-//! The shell gets the `Power` service, logs what the battery reads, and logs it again each time it changes. It uses the core and the
+//! The plugin gets the `Power` service, logs what the battery reads, and logs it again each time it changes. It uses the core and the
 //! services library and no std. Every line it logs starts with `battery`.
 
 use gnoblin::services::power::Power;
 use gnoblin::services::prelude::*;
 
-/// One line of what the battery reads, as the three shells of the example write it.
+/// One line of what the battery reads, as the three plugins of the example write it.
 fn show(g: &Gnoblin, why: &str) -> gnoblin::Result<()> {
     let power = Power::get(&g.objects()?.services()?)?;
     g.log(&format!(

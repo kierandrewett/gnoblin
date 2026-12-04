@@ -1,6 +1,6 @@
-# The `process` module of `gnoblin.model`: the programs a shell starts, and how each one ended.
+# The `process` module of `gnoblin.model`: the programs a plugin starts, and how each one ended.
 #
-# The core owns the children (one waiter thread per child, a process group of its own, a timeout and bounded capture). A shell asks for a
+# The core owns the children (one waiter thread per child, a process group of its own, a timeout and bounded capture). A plugin asks for a
 # program with `processes.spawn` (an argument vector) or `processes.shell` (a command line for `/bin/sh -c`) and holds a `process`. The end of
 # a program is told from the turn after it was seen: to the process's own `exited` signal and to the `exited` signal of `processes`.
 #
@@ -274,7 +274,7 @@ since = "0.2.0"
 name = "process"
 type = "object:process"
 
-# Observes the processes a shell started. Every method is optional.
+# Observes the processes a plugin started. Every method is optional.
 [[object]]
 name = "process_listener"
 since = "0.2.0"

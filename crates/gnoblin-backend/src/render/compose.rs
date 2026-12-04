@@ -28,7 +28,7 @@
 //!   client's and the rule's opacity factors fold into the opacity, so a frame draws each
 //!   window's node alone.
 //! - **The scene's damage**, taken once per iteration.
-//! - **Its own writes into the shell's tree.** Every node the composer makes for the tree and every value it reports
+//! - **Its own writes into the plugin's tree.** Every node the composer makes for the tree and every value it reports
 //!   there (a window's title and state, a screen's mode, the seat's pointer) goes through `tree_write`: the value is
 //!   checked against the tree schema the compositor serves, skipped when the node already holds it, and the change is
 //!   recorded from what the scene took. A refused write is logged and publishes nothing. The names it writes are
@@ -79,7 +79,7 @@
 //!     secure one, a View or a window below one, and a window's fade are all secure, and a View's capture never reads
 //!     the picture drawn before a mark: `a_source_below_a_secure_ancestor_is_redacted_in_the_views_capture_and_the_view_is_a_secure_layer`
 //!     and the cases beside it in `view_secure_tests.rs`.
-//! 13. **The shell's mirror holds a value the scene does not.** A change is only ever recorded from a value the scene
+//! 13. **The plugin's mirror holds a value the scene does not.** A change is only ever recorded from a value the scene
 //!     took, and a refused write records nothing: `a_refused_tree_write_changes_nothing_and_publishes_nothing`,
 //!     `a_window_state_change_is_in_the_scene_and_in_the_changes`.
 
@@ -96,7 +96,8 @@ use gnoblin_animation::{Easing, PropertyValue, SampledCurve, VisualProperty, Vis
 use gnoblin_paint::{SharedPainter, decode};
 use gnoblin_render::scene_ids::NodeIdAllocator;
 use gnoblin_render::transaction::{
-    Animation, ClassInfo, Motion, ShellTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties, land_at_once,
+    Animation, ClassInfo, Motion, PluginTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties,
+    land_at_once,
 };
 use gnoblin_render::{
     Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
@@ -137,14 +138,14 @@ mod layers;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
 use layers::LayerNode;
 
-mod surface_shell;
-pub use surface_shell::{PickSurface, SurfaceShell};
+mod surface_plugin;
+pub use surface_plugin::{PickSurface, SurfacePlugin};
 
 mod window_node;
 use window_node::ToplevelNode;
 
 mod seat_input;
-pub use seat_input::ShellCursor;
+pub use seat_input::PluginCursor;
 
 mod views;
 use views::{Landing, VIEW_DEPTH, ViewPicture};
@@ -154,18 +155,18 @@ mod shader_watch;
 mod motion;
 #[cfg(test)]
 use motion::MOTION_MS;
-use motion::{Flash, ShellPlay};
+use motion::{Flash, PluginPlay};
 
 /// Reads a client's GPU buffer into a picture, or answers `None` when the backend cannot. A View of a window that
 /// shows a GPU buffer draws what this returns: see [`Composer::begin_frame_reading`].
 pub type ReadDmabuf<'a> = dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> Option<Image> + 'a;
 
-/// The smallest and largest uniform scale the shell may set on a window, as `set_scale` documents.
-const SHELL_SCALE_MIN: f32 = 0.01;
-const SHELL_SCALE_MAX: f32 = 10.0;
+/// The smallest and largest uniform scale the plugin may set on a window, as `set_scale` documents.
+const PLUGIN_SCALE_MIN: f32 = 0.01;
+const PLUGIN_SCALE_MAX: f32 = 10.0;
 
-/// The largest magnitude, in logical pixels, of each component the shell may offset a window by.
-const SHELL_OFFSET_LIMIT: f64 = 100_000.0;
+/// The largest magnitude, in logical pixels, of each component the plugin may offset a window by.
+const PLUGIN_OFFSET_LIMIT: f64 = 100_000.0;
 
 /// Why a blur or shadow on a node placed in 3D is not drawn: the text after the kind in an entry of the node's
 /// read-only `skipped` list, and the code the GLES renderer logs when it meets such a layer.
@@ -176,16 +177,16 @@ const SKIPPED_BY_RENDERER: &str = "unsupported-by-renderer";
 /// entry of the node's `skipped` list.
 const SKIPPED_FILTER_BLUR: &str = "unsupported-filter-blur";
 
-/// Why the composer refused a shell visual value.
+/// Why the composer refused a plugin visual value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShellVisualError {
+pub enum PluginVisualError {
     /// The value is not finite or lies outside the range the window methods document.
     OutOfRange,
 }
 
 /// How the compositor paces a window's client, as the window node's `frame_policy` and `frame_rate` say.
 ///
-/// The shell writes both while it holds the tree; with no shell every window is [`FramePolicy::Auto`].
+/// The plugin writes both while it holds the tree; with no plugin every window is [`FramePolicy::Auto`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FramePolicy {
     /// The client is answered after every frame that shows its window.
@@ -200,14 +201,14 @@ pub enum FramePolicy {
     },
 }
 
-/// The rate a `throttle` window runs at while the shell wrote none: the schema's default `frame_rate`.
+/// The rate a `throttle` window runs at while the plugin wrote none: the schema's default `frame_rate`.
 const DEFAULT_FRAME_RATE: f64 = 30.0;
 
 /// How long the compositor's own window motion takes, in milliseconds. Zero is instant.
 ///
 /// This is the length of the three animations the compositor plays by itself: a window fading in when it maps, fading
 /// out when it unmaps or closes, and a placement or other visual change travelling to its target. Whether they play at
-/// all is a separate gate: [`Composer::builtin_motion_off`] (the shell's `builtin_motion` switch) and reduced motion
+/// all is a separate gate: [`Composer::builtin_motion_off`] (the plugin's `builtin_motion` switch) and reduced motion
 /// still stop every one of them, whatever the lengths are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MotionPolicy {
@@ -229,7 +230,7 @@ impl MotionPolicy {
 }
 
 impl Default for MotionPolicy {
-    /// Instant: a session with no std library to say how windows should move has windows that land at once, and a shell
+    /// Instant: a session with no std library to say how windows should move has windows that land at once, and a plugin
     /// that wants motion drives it itself. The desktop's 200 ms look is the std
     /// library's to set, through [`Setting::Motion`] (`libgnoblin-std`, `providers.rs`).
     fn default() -> Self {
@@ -344,8 +345,8 @@ struct TreeNode {
     role: TreeSurfaceRole,
     /// The position and size last published to the tree, as `[x, y, width, height]`; NaN before the first.
     published: [f64; 4],
-    /// What the shell last asked of the node (`placement_override`, `stack`, `visible`).
-    seen: surface_shell::ShellSeen,
+    /// What the plugin last asked of the node (`placement_override`, `stack`, `visible`).
+    seen: surface_plugin::PluginSeen,
     /// What the surface's pixels are, and what the last commit changed in them.
     track: ContentTrack,
 }
@@ -416,16 +417,16 @@ struct WindowNode {
     /// The opacity a matched window rule sets, one when none does. `target` folds it into the
     /// node's opacity beside the placement's, which the layout rewrites on every placement.
     rule_opacity: f32,
-    /// The shell's opacity for the window, one when it set none. It multiplies the group
+    /// The plugin's opacity for the window, one when it set none. It multiplies the group
     /// opacity in the target, beside the placement's, so a placement write never clobbers it.
-    shell_opacity: f32,
-    /// The shell's uniform scale about the window's centre, one when it set none.
-    shell_scale: f32,
-    /// The shell's offset in logical pixels, zero when it set none. It rides on the placement.
-    shell_offset: (f64, f64),
+    plugin_opacity: f32,
+    /// The plugin's uniform scale about the window's centre, one when it set none.
+    plugin_scale: f32,
+    /// The plugin's offset in logical pixels, zero when it set none. It rides on the placement.
+    plugin_offset: (f64, f64),
     /// Whether the window is on screen at all (mapped, on the active workspace).
     visible: bool,
-    /// Whether the window's surface is secure, so a capture masks it. The shell sets it by writing `secure` on the
+    /// Whether the window's surface is secure, so a capture masks it. The plugin sets it by writing `secure` on the
     /// window's node.
     secure: bool,
     /// The client's content, when it has committed one.
@@ -439,7 +440,7 @@ struct WindowNode {
     title: String,
     app_id: String,
     /// The content size the node's bounds were last set from. The bounds follow the content only
-    /// when it changes, so a width the shell wrote survives the client's commits.
+    /// when it changes, so a width the plugin wrote survives the client's commits.
     applied_size: Option<Size>,
     /// The position and size last published to the node, as `[x, y, width, height]`.
     published_geometry: Option<[f64; 4]>,
@@ -452,7 +453,7 @@ struct WindowNode {
     parent: Option<WindowId>,
     /// The parent's node last published to this node's `parent_window`. `None` is a window with no parent.
     published_parent: Option<NodeId>,
-    /// Whether the window opened on a token a launcher minted, as the shell reads it in `from_launcher`.
+    /// Whether the window opened on a token a launcher minted, as the plugin reads it in `from_launcher`.
     from_launcher: bool,
     /// Whether `from_launcher` was last published to the node as true. A node starts false.
     published_from_launcher: bool,
@@ -483,7 +484,7 @@ struct WindowNode {
     snapshot_key: Option<Arc<ContentKey>>,
 }
 
-/// The window management policy the main seat publishes for the stock shell to read.
+/// The window management policy the main seat publishes for the stock plugin to read.
 pub struct MainSeatPolicy {
     pub edge_tiling: bool,
     pub drag_constraint: &'static str,
@@ -562,19 +563,19 @@ pub struct Composer {
     motion: TweenPlayer,
     /// The live track for each window property, so a retarget can supersede it.
     tracks: BTreeMap<(WindowId, VisualProperty), TrackId>,
-    /// The live track of each property the shell animated with a timed `set`, so a later write to
+    /// The live track of each property the plugin animated with a timed `set`, so a later write to
     /// the same property ends or supersedes it.
-    shell_tracks: BTreeMap<(NodeId, VisualProperty), TrackId>,
-    /// The timed `set`s of the shell whose tracks are still running, by an id of their own.
-    shell_plays: BTreeMap<u64, ShellPlay>,
+    plugin_tracks: BTreeMap<(NodeId, VisualProperty), TrackId>,
+    /// The timed `set`s of the plugin whose tracks are still running, by an id of their own.
+    plugin_plays: BTreeMap<u64, PluginPlay>,
     /// The id the next play takes.
     next_play: u64,
-    /// The play each running shell track belongs to.
+    /// The play each running plugin track belongs to.
     track_plays: BTreeMap<TrackId, u64>,
     /// The running tracks of each `tween` node's group, which its `progress`, `paused` and `reverse` drive.
     groups: BTreeMap<NodeId, BTreeSet<TrackId>>,
     /// The timed `set`s that have ended since the tree last took them, for the `track_ended` signal.
-    shell_ends: Vec<ShellTrackEnd>,
+    plugin_ends: Vec<PluginTrackEnd>,
     /// When set, a change lands at once instead of being animated.
     reduced_motion: bool,
     /// How long the compositor's own window motion takes, as the last [`Setting::Motion`] set it; instant until one does.
@@ -596,30 +597,30 @@ pub struct Composer {
     schema: TreeSchema,
     /// The `skipped` list last published for each node that had one, so only a change is sent.
     skipped_published: BTreeMap<NodeId, Vec<String>>,
-    /// Window nodes created since the last take, announced to the shell as ready.
+    /// Window nodes created since the last take, announced to the plugin as ready.
     tree_ready: Vec<NodeId>,
-    /// Lock nodes whose session lock went `pending` since the last take, announced to the shell
+    /// Lock nodes whose session lock went `pending` since the last take, announced to the plugin
     /// as `requested`.
     lock_requested: Vec<NodeId>,
     /// The compositor's seat node for the main wl_seat, once added. It holds the pointer and focus.
     main_seat: Option<NodeId>,
     /// The compositor's lock node, once added. Its `state` is the session lock's state, so a
-    /// shell that attaches while the session is locked reads it in the snapshot.
+    /// plugin that attaches while the session is locked reads it in the snapshot.
     lock_node: Option<NodeId>,
     /// The node of each layer-shell surface the protocol engine made one for. See [`Composer::add_layer_node`].
     layer_nodes: BTreeMap<NodeId, LayerNode>,
     /// Whether the canvases under the lock node changed since [`Composer::take_lock_ui_changed`].
     lock_ui_changed: bool,
     /// The focus node the compositor last wrote to the main seat. A `focus` the scene holds
-    /// that differs from this was written by the shell.
+    /// that differs from this was written by the plugin.
     published_focus: Option<NodeId>,
-    /// The node the shell holds the main seat's focus on, when that node is not a window. The
-    /// compositor's "no window has focus" does not take it back, so the shell's keys still reach it.
-    shell_focus: Option<NodeId>,
+    /// The node the plugin holds the main seat's focus on, when that node is not a window. The
+    /// compositor's "no window has focus" does not take it back, so the plugin's keys still reach it.
+    plugin_focus: Option<NodeId>,
     /// The screen node of each output, created with the output and removed with it.
     screens: BTreeMap<OutputId, NodeId>,
-    /// Whether the shell held the tree at the last placement check. While it does, the composer
-    /// leaves the node's x and y to the shell.
+    /// Whether the plugin host held the tree at the last placement check. While it does, the composer
+    /// leaves the node's x and y to the plugin.
     placing: bool,
     /// The pictures of the View nodes, each rendered from its source subtree and kept until
     /// that subtree, its camera or the view itself changes.
@@ -681,7 +682,7 @@ impl Composer {
     }
 
     /// An empty scene that paints `Canvas` nodes with `painter` and checks its own tree writes against `classes`, the
-    /// schema the shell's transactions are checked against.
+    /// schema the plugin's transactions are checked against.
     #[must_use]
     pub fn with_tree(painter: SharedPainter, classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
         Self::build(painter, TreeSchema::new(classes))
@@ -690,13 +691,13 @@ impl Composer {
     fn build(painter: SharedPainter, schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
-        // The shell's root takes the allocator's first id, so it is the same for the session.
+        // The plugin's root takes the allocator's first id, so it is the same for the session.
         let root = node_ids.allocate().expect("a fresh allocator has an id for the root");
         scene
             .insert(root, NodeSpec::new(Rect::new(0, 0, 100, 100)))
             .expect("the root is a fresh node");
         scene.set_root(Some(root)).expect("the root was just inserted");
-        // The root is the generic `node` of the tree schema: the shell's stock classes resolve it by name.
+        // The root is the generic `node` of the tree schema: the plugin's stock classes resolve it by name.
         scene
             .set_class(root, Some(class::NODE.to_owned()))
             .expect("the root was just inserted");
@@ -711,12 +712,12 @@ impl Composer {
             asked: RefCell::new(BTreeSet::new()),
             motion: TweenPlayer::new(),
             tracks: BTreeMap::new(),
-            shell_tracks: BTreeMap::new(),
-            shell_plays: BTreeMap::new(),
+            plugin_tracks: BTreeMap::new(),
+            plugin_plays: BTreeMap::new(),
             next_play: 0,
             track_plays: BTreeMap::new(),
             groups: BTreeMap::new(),
-            shell_ends: Vec::new(),
+            plugin_ends: Vec::new(),
             reduced_motion: false,
             motion_policy: MotionPolicy::default(),
             zoom: None,
@@ -734,7 +735,7 @@ impl Composer {
             layer_nodes: BTreeMap::new(),
             lock_ui_changed: false,
             published_focus: None,
-            shell_focus: None,
+            plugin_focus: None,
             screens: BTreeMap::new(),
             placing: false,
             views: BTreeMap::new(),
@@ -988,7 +989,7 @@ impl Composer {
             .collect()
     }
 
-    /// Every node that is secure: a window the shell or a rule marked, a node whose own `secure` value is true, and
+    /// Every node that is secure: a window the plugin or a rule marked, a node whose own `secure` value is true, and
     /// everything below either. A secure subtree is secure as a whole, wherever a reader stands in it: a View of a
     /// node that lies below a secure one reads secure content though the View's own source holds no mark, and a View
     /// that is itself below a secure node is a secure layer.
@@ -1134,9 +1135,9 @@ impl Composer {
                 content: None,
                 surface_alpha: 1.0,
                 rule_opacity: 1.0,
-                shell_opacity: 1.0,
-                shell_scale: 1.0,
-                shell_offset: (0.0, 0.0),
+                plugin_opacity: 1.0,
+                plugin_scale: 1.0,
+                plugin_offset: (0.0, 0.0),
                 buffer: None,
                 closing: None,
                 title: String::new(),
@@ -1198,7 +1199,7 @@ impl Composer {
     /// starts at the negated offset and runs as far as the buffer does, and the surface tree is hit over the tree's
     /// bounds moved into the same plane.
     fn apply_extents(&mut self, window: WindowId) {
-        // The pointer reaches a subsurface the shell moved too, wherever it put it.
+        // The pointer reaches a subsurface the plugin moved too, wherever it put it.
         let placed = self.placed_tree_extent(window);
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
@@ -1236,7 +1237,7 @@ impl Composer {
             self.drop_node(node);
         }
         self.order.retain(|candidate| *candidate != window);
-        // A dialog whose parent is gone has no parent: the shell is told, as it is of any other change.
+        // A dialog whose parent is gone has no parent: the plugin is told, as it is of any other change.
         self.publish_dialogs_of(window);
     }
 
@@ -1244,7 +1245,7 @@ impl Composer {
     /// publish. The rectangle is the window geometry: its origin and its size, whatever the buffer the client draws
     /// around it.
     ///
-    /// While the shell holds the tree its placement stands, so the position is not published and
+    /// While the plugin host holds the tree its placement stands, so the position is not published and
     /// the tree is treated as not knowing it: the next publish after the hold writes it.
     fn publish_geometry(&mut self, window: WindowId) {
         let holds = self.scene.holder_attached();
@@ -1273,8 +1274,8 @@ impl Composer {
     }
 
     /// Writes a window's focus and window-manager state (`focused`, `fullscreen`, `maximised`,
-    /// `minimised`) to its node, publishing each that changed, when any of them changes. While a shell holds the
-    /// tree only `focused` is written: the other three are the shell's to write, and writing its own
+    /// `minimised`) to its node, publishing each that changed, when any of them changes. While a plugin holds the
+    /// tree only `focused` is written: the other three are the plugin's to write, and writing its own
     /// values back would only make its next transaction stale.
     pub fn set_window_state(&mut self, window: WindowId, state: [bool; 4]) {
         let holds = self.scene.holder_attached();
@@ -1468,12 +1469,12 @@ impl Composer {
         }
     }
 
-    /// The `[fullscreen, maximised, minimised]` flags the shell holds on a window's node, or
-    /// `None` while no shell holds the tree or the window has no node. While the shell holds the
-    /// tree these three are the shell's to write, so they are read from the node and never
+    /// The `[fullscreen, maximised, minimised]` flags the plugin holds on a window's node, or
+    /// `None` while no plugin host holds the tree or the window has no node. While the plugin holds the
+    /// tree these three are the plugin's to write, so they are read from the node and never
     /// published over it.
     #[must_use]
-    pub fn shell_window_flags(&self, window: WindowId) -> Option<[bool; 3]> {
+    pub fn plugin_window_flags(&self, window: WindowId) -> Option<[bool; 3]> {
         if !self.scene.holder_attached() {
             return None;
         }
@@ -1486,10 +1487,10 @@ impl Composer {
         ])
     }
 
-    /// Whether the shell marked the window's node `tiled`. Only the shell writes it, so a session with no shell
+    /// Whether the plugin marked the window's node `tiled`. Only the plugin writes it, so a session with no plugin
     /// holds every window untiled.
     #[must_use]
-    pub fn shell_window_tiled(&self, window: WindowId) -> bool {
+    pub fn plugin_window_tiled(&self, window: WindowId) -> bool {
         if !self.scene.holder_attached() {
             return false;
         }
@@ -1503,7 +1504,7 @@ impl Composer {
     }
 
     /// The size of a window's node: the window geometry the client last committed (the whole surface while it set
-    /// none), or the size the shell wrote since. This is the size an `xdg_toplevel.configure` asks for. `None` when
+    /// none), or the size the plugin wrote since. This is the size an `xdg_toplevel.configure` asks for. `None` when
     /// the window has no node.
     #[must_use]
     pub fn window_node_size(&self, window: WindowId) -> Option<(u32, u32)> {
@@ -1540,14 +1541,14 @@ impl Composer {
         std::mem::take(&mut self.tree_changes)
     }
 
-    /// Takes the window nodes created since the last take. Each is announced to the shell once,
+    /// Takes the window nodes created since the last take. Each is announced to the plugin once,
     /// when its node first exists with content.
     pub fn take_tree_ready(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.tree_ready)
     }
 
-    /// Follows the shell's hold on the tree. When the hold changed since the last check, every
-    /// window is resynced: placed by the composer again, or left to the shell. Returns whether
+    /// Follows the plugin's hold on the tree. When the hold changed since the last check, every
+    /// window is resynced: placed by the composer again, or left to the plugin. Returns whether
     /// the hold changed, which is when the windows' published places may be stale.
     pub fn follow_placement(&mut self) -> bool {
         let holds = self.scene.holder_attached();
@@ -1556,7 +1557,7 @@ impl Composer {
         }
         self.placing = holds;
         if !holds {
-            self.release_shell_controls();
+            self.release_plugin_controls();
             self.release_surface_controls();
         }
         let order = self.order.clone();
@@ -1566,8 +1567,8 @@ impl Composer {
         true
     }
 
-    /// The transform a window's node should reach. While the shell holds the tree, the node's
-    /// x and y and its corner radius are the shell's, so the target keeps them where they are:
+    /// The transform a window's node should reach. While the plugin host holds the tree, the node's
+    /// x and y and its corner radius are the plugin's, so the target keeps them where they are:
     /// a style writes the radius to the node, and a retarget that put the window's own (zero) back
     /// would square the corners again at the next sync.
     fn placed_target(&self, entry: &WindowNode) -> VisualTransform {
@@ -1613,7 +1614,7 @@ impl Composer {
     }
 
     /// Reads the picture a window keeps when it leaves: its buffer's pixels as it was drawn.
-    /// `None` when there is no picture to read, or when motion is reduced or the shell turned the compositor's own
+    /// `None` when there is no picture to read, or when motion is reduced or the plugin turned the compositor's own
     /// animations off, so the window is hidden or removed at once.
     fn snapshot(&self, window: WindowId, on_end: CloseEnd) -> Option<Closing> {
         if !self.builtin_motion_plays() || self.motion_policy.unmap_fade_ms == 0 {
@@ -1805,10 +1806,10 @@ impl Composer {
         }
     }
 
-    /// Applies the `secure` value the shell wrote on each window's node to the window's mark, so a window the shell
+    /// Applies the `secure` value the plugin wrote on each window's node to the window's mark, so a window the plugin
     /// marks is masked in a capture and one it clears is not. A window whose node holds no `secure` value keeps
     /// its mark. Called each frame after the tree's transactions apply.
-    pub fn follow_shell_secure(&mut self) {
+    pub fn follow_plugin_secure(&mut self) {
         let written: Vec<(WindowId, bool)> = self
             .windows
             .iter()
@@ -1903,66 +1904,66 @@ impl Composer {
         self.sync(window, true);
     }
 
-    /// Sets the shell's opacity for a window, which multiplies its group opacity. A value
+    /// Sets the plugin's opacity for a window, which multiplies its group opacity. A value
     /// outside 0 to 1, or not finite, is refused and the window keeps its current opacity.
-    pub fn set_shell_opacity(&mut self, window: WindowId, opacity: f32) -> Result<(), ShellVisualError> {
+    pub fn set_plugin_opacity(&mut self, window: WindowId, opacity: f32) -> Result<(), PluginVisualError> {
         if !(0.0..=1.0).contains(&opacity) {
-            return Err(ShellVisualError::OutOfRange);
+            return Err(PluginVisualError::OutOfRange);
         }
         let Some(entry) = self.windows.get_mut(&window) else {
             return Ok(());
         };
-        if entry.shell_opacity != opacity {
-            entry.shell_opacity = opacity;
+        if entry.plugin_opacity != opacity {
+            entry.plugin_opacity = opacity;
             self.sync(window, true);
         }
         Ok(())
     }
 
-    /// Sets the shell's uniform scale for a window, about its centre. A value outside 0.01 to
+    /// Sets the plugin's uniform scale for a window, about its centre. A value outside 0.01 to
     /// 10, or not finite, is refused and the window keeps its current scale.
-    pub fn set_shell_scale(&mut self, window: WindowId, scale: f32) -> Result<(), ShellVisualError> {
-        if !(SHELL_SCALE_MIN..=SHELL_SCALE_MAX).contains(&scale) {
-            return Err(ShellVisualError::OutOfRange);
+    pub fn set_plugin_scale(&mut self, window: WindowId, scale: f32) -> Result<(), PluginVisualError> {
+        if !(PLUGIN_SCALE_MIN..=PLUGIN_SCALE_MAX).contains(&scale) {
+            return Err(PluginVisualError::OutOfRange);
         }
         let Some(entry) = self.windows.get_mut(&window) else {
             return Ok(());
         };
-        if entry.shell_scale != scale {
-            entry.shell_scale = scale;
+        if entry.plugin_scale != scale {
+            entry.plugin_scale = scale;
             self.sync(window, true);
         }
         Ok(())
     }
 
-    /// Sets the shell's offset for a window, in logical pixels. A component outside plus or
+    /// Sets the plugin's offset for a window, in logical pixels. A component outside plus or
     /// minus 100000, or not finite, refuses the whole offset and the window keeps its current one.
-    pub fn set_shell_offset(&mut self, window: WindowId, x: f64, y: f64) -> Result<(), ShellVisualError> {
-        if !(x.abs() <= SHELL_OFFSET_LIMIT && y.abs() <= SHELL_OFFSET_LIMIT) {
-            return Err(ShellVisualError::OutOfRange);
+    pub fn set_plugin_offset(&mut self, window: WindowId, x: f64, y: f64) -> Result<(), PluginVisualError> {
+        if !(x.abs() <= PLUGIN_OFFSET_LIMIT && y.abs() <= PLUGIN_OFFSET_LIMIT) {
+            return Err(PluginVisualError::OutOfRange);
         }
         let Some(entry) = self.windows.get_mut(&window) else {
             return Ok(());
         };
-        if entry.shell_offset != (x, y) {
-            entry.shell_offset = (x, y);
+        if entry.plugin_offset != (x, y) {
+            entry.plugin_offset = (x, y);
             self.sync(window, true);
         }
         Ok(())
     }
 
-    /// Puts a window's shell visuals back to their defaults: fully opaque, unscaled, unoffset.
-    pub fn reset_shell_visuals(&mut self, window: WindowId) {
+    /// Puts a window's plugin visuals back to their defaults: fully opaque, unscaled, unoffset.
+    pub fn reset_plugin_visuals(&mut self, window: WindowId) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
         let defaults = (1.0, 1.0, (0.0, 0.0));
-        if (entry.shell_opacity, entry.shell_scale, entry.shell_offset) == defaults {
+        if (entry.plugin_opacity, entry.plugin_scale, entry.plugin_offset) == defaults {
             return;
         }
-        entry.shell_opacity = 1.0;
-        entry.shell_scale = 1.0;
-        entry.shell_offset = (0.0, 0.0);
+        entry.plugin_opacity = 1.0;
+        entry.plugin_scale = 1.0;
+        entry.plugin_offset = (0.0, 0.0);
         self.sync(window, true);
     }
 
@@ -2050,7 +2051,7 @@ impl Composer {
     }
 
     /// The window geometry on the output plane, rounded to whole pixels: the rectangle of the window's node, where a
-    /// shell that holds the tree put the window. `None` when the window has no node yet or it is not drawn.
+    /// plugin that holds the tree put the window. `None` when the window has no node yet or it is not drawn.
     #[must_use]
     pub fn window_frame(&self, window: WindowId) -> Option<Rect> {
         let node = self.windows.get(&window)?.node?;
@@ -2062,7 +2063,7 @@ impl Composer {
     /// surface). The topmost window wins, and a window `accept` refuses passes the point through to what lies under it.
     ///
     /// A View above the windows that forwards its input takes the ray into its source first (see
-    /// [`Composer::shell_node_at`]): the window is then the one the View's picture shows under the ray, wherever that
+    /// [`Composer::plugin_node_at`]): the window is then the one the View's picture shows under the ray, wherever that
     /// window is drawn on the output, and a ray that lands on nothing in the picture lands on no window.
     #[must_use]
     pub fn window_at(&self, point: PointF, accept: &dyn Fn(WindowId) -> bool) -> Option<(WindowId, PointF)> {
@@ -2099,7 +2100,7 @@ impl Composer {
         self.windows.get(&window).and_then(|entry| entry.node)
     }
 
-    /// Whether `node` and every node above it are visible: false for a window node the shell hid, or one under a hidden node (the
+    /// Whether `node` and every node above it are visible: false for a window node the plugin hid, or one under a hidden node (the
     /// windows of a workspace that is not shown). Opacity is not asked, so a window fading in from transparent is still drawn.
     fn shown_in_tree(&self, node: NodeId) -> bool {
         let mut current = Some(node);
@@ -2112,7 +2113,7 @@ impl Composer {
         true
     }
 
-    /// Adds the compositor's seat node for the main wl_seat, a child of the root. The shell
+    /// Adds the compositor's seat node for the main wl_seat, a child of the root. The plugin
     /// cannot destroy or move it. Its name is text only, so it is not a second wl_seat global.
     pub fn add_main_seat(&mut self, name: &str) -> Option<NodeId> {
         if let Some(seat) = self.main_seat {
@@ -2174,7 +2175,7 @@ impl Composer {
         self.publish_seat_screen();
     }
 
-    /// Publishes the main seat's window management policy, the values the stock shell reads
+    /// Publishes the main seat's window management policy, the values the stock plugin reads
     /// from the seat. Each key is published only when its value changes.
     pub fn publish_main_seat_policy(&mut self, policy: &MainSeatPolicy) {
         let Some(seat) = self.main_seat else {
@@ -2220,7 +2221,7 @@ impl Composer {
 
     /// Publishes the input devices the main seat has, one `id:name:caps` item each in the order they
     /// arrived, on its read-only `device` property. Only a change is published, so a repeated call with the
-    /// same list sends the shell nothing.
+    /// same list sends the plugin nothing.
     pub fn publish_main_seat_devices(&mut self, devices: Vec<String>) {
         let Some(seat) = self.main_seat else {
             return;
@@ -2229,44 +2230,44 @@ impl Composer {
     }
 
     /// Publishes the window that holds keyboard focus on the main seat, or none. Only a change
-    /// is published. What is published is remembered, so a shell write can be told apart.
+    /// is published. What is published is remembered, so a plugin write can be told apart.
     pub fn set_main_seat_focus(&mut self, window: Option<WindowId>) {
         let Some(seat) = self.main_seat else {
             return;
         };
         let target = window.and_then(|window| self.window_node(window));
-        if target.is_none() && self.shell_focus.is_some() && self.main_seat_focus() == self.shell_focus {
-            // The shell holds the seat focus on one of its nodes; "no window" does not take it back.
+        if target.is_none() && self.plugin_focus.is_some() && self.main_seat_focus() == self.plugin_focus {
+            // The plugin holds the seat focus on one of its nodes; "no window" does not take it back.
             return;
         }
-        self.shell_focus = None;
+        self.plugin_focus = None;
         self.published_focus = target;
         self.write(seat, member::seat::FOCUS, TreeValue::Node(target));
     }
 
-    /// Records that the shell wrote the main seat's `focus` onto one of its own nodes, so the
+    /// Records that the plugin wrote the main seat's `focus` onto one of its own nodes, so the
     /// compositor's "no window" publishes do not take the focus back. The write is not republished.
-    pub fn hold_seat_focus_for_shell(&mut self) {
-        self.shell_focus = self.main_seat_focus();
+    pub fn hold_seat_focus_for_plugin(&mut self) {
+        self.plugin_focus = self.main_seat_focus();
         self.published_focus = None;
     }
 
     /// Gives the main seat's focus back to the compositor: a window or no window replaces the
-    /// shell's node on the next publish.
-    pub fn release_shell_focus(&mut self) {
-        self.shell_focus = None;
+    /// plugin's node on the next publish.
+    pub fn release_plugin_focus(&mut self) {
+        self.plugin_focus = None;
     }
 
-    /// The shell's node that holds the main seat's focus and takes input, the target of the keys
+    /// The plugin's node that holds the main seat's focus and takes input, the target of the keys
     /// the router does not consume. A node that was destroyed or stopped taking input is not one.
     #[must_use]
-    pub fn shell_key_target(&self) -> Option<NodeId> {
-        let node = self.shell_focus?;
+    pub fn plugin_key_target(&self) -> Option<NodeId> {
+        let node = self.plugin_focus?;
         (self.main_seat_focus() == Some(node) && self.scene.input(node) == Some(true)).then_some(node)
     }
 
-    /// Whether the shell that holds the tree has declared that it draws decorations: the main seat's
-    /// `decorations_available` is true and a shell holds the tree. With no shell, or one that has not declared it, a
+    /// Whether the plugin host has declared that it draws decorations: the main seat's
+    /// `decorations_available` is true and the plugin host holds the tree. With no plugin, or one that has not declared it, a
     /// client is never told the compositor draws its frame.
     #[must_use]
     pub fn decorations_available(&self) -> bool {
@@ -2284,8 +2285,8 @@ impl Composer {
         })
     }
 
-    /// The id of the workspace the shell that holds the tree declared active, from the main seat's `active_workspace`.
-    /// `None` while no shell holds the tree or it has written none, so a stale answer never outlives its writer.
+    /// The id of the workspace the plugin host declared active, from the main seat's `active_workspace`.
+    /// `None` while no plugin host holds the tree or it has written none, so a stale answer never outlives its writer.
     #[must_use]
     pub fn active_workspace(&self) -> Option<String> {
         if !self.scene.holder_attached() {
@@ -2314,8 +2315,8 @@ impl Composer {
         }
     }
 
-    /// Clears the main seat's `decorations_available`: the shell that wrote it no longer holds the tree, so nothing
-    /// draws decorations. Published like any other change, so the next shell starts from a seat nobody declared on.
+    /// Clears the main seat's `decorations_available`: the plugin host that wrote it no longer holds the tree, so nothing
+    /// draws decorations. Published like any other change, so the next plugin starts from a seat nobody declared on.
     pub fn release_decorations_declared(&mut self) {
         let Some(seat) = self.main_seat else {
             return;
@@ -2323,8 +2324,8 @@ impl Composer {
         self.write(seat, member::seat::DECORATIONS_AVAILABLE, TreeValue::Bool(false));
     }
 
-    /// Whether the shell that holds the tree turned the compositor's own window animations off: the main seat's
-    /// `builtin_motion` is false and a shell holds the tree. With no shell the seat's value is ignored, so the
+    /// Whether the plugin host turned the compositor's own window animations off: the main seat's
+    /// `builtin_motion` is false and the plugin host holds the tree. With no plugin the seat's value is ignored, so the
     /// compositor's own desktop animates as it always has.
     #[must_use]
     pub fn builtin_motion_off(&self) -> bool {
@@ -2337,8 +2338,8 @@ impl Composer {
             })
     }
 
-    /// Whether a window's fade in, fade out and placement tween play: motion is not reduced and the shell did not
-    /// turn the compositor's own animations off. The shell's own timed writes do not ask this; they play unless
+    /// Whether a window's fade in, fade out and placement tween play: motion is not reduced and the plugin did not
+    /// turn the compositor's own animations off. The plugin's own timed writes do not ask this; they play unless
     /// motion is reduced.
     fn builtin_motion_plays(&self) -> bool {
         !self.reduced_motion && !self.builtin_motion_off()
@@ -2379,8 +2380,8 @@ impl Composer {
         self.motion_policy
     }
 
-    /// How the shell asked a window's client to be paced: its node's `frame_policy` and `frame_rate`. A window with no
-    /// node, a policy nobody wrote, or any policy while no shell holds the tree is [`FramePolicy::Auto`]. A refused
+    /// How the plugin asked a window's client to be paced: its node's `frame_policy` and `frame_rate`. A window with no
+    /// node, a policy nobody wrote, or any policy while no plugin host holds the tree is [`FramePolicy::Auto`]. A refused
     /// value never reaches the node, so the text is one of the three the schema names.
     #[must_use]
     pub fn window_frame_policy(&self, window: WindowId) -> FramePolicy {
@@ -2406,7 +2407,7 @@ impl Composer {
     }
 
     /// Writes `presented` on a window's node, the time (milliseconds on `CLOCK_MONOTONIC`) the frame that showed the
-    /// window reached the screen, when the shell set the node's `report_presented`. A window that is not reported, or
+    /// window reached the screen, when the plugin set the node's `report_presented`. A window that is not reported, or
     /// whose last stamp is the same millisecond, changes nothing.
     pub fn stamp_presented(&mut self, window: WindowId, millis: u64) {
         let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
@@ -2421,11 +2422,11 @@ impl Composer {
         self.write(node, member::window::PRESENTED, TreeValue::Uint(millis));
     }
 
-    /// Sets what a shell wrote to control the compositor back to its default, once the shell no longer holds the tree:
+    /// Sets what a plugin wrote to control the compositor back to its default, once the plugin host no longer holds the tree:
     /// the seat's `builtin_motion` is true again and every window's `frame_policy` is `auto`, its `frame_rate` 30 and
-    /// its `report_presented` false. A window cannot stay held with nobody to release it, and the next shell starts
+    /// its `report_presented` false. A window cannot stay held with nobody to release it, and the next plugin starts
     /// from the built-in behaviour. Each change is published like any other.
-    fn release_shell_controls(&mut self) {
+    fn release_plugin_controls(&mut self) {
         let mut writes: Vec<(NodeId, &'static str, TreeValue)> = Vec::new();
         if let Some(seat) = self.main_seat
             && self.scene.value(seat, member::seat::BUILTIN_MOTION) == Some(&TreeValue::Bool(false))
@@ -2448,18 +2449,18 @@ impl Composer {
         }
     }
 
-    /// The node the main seat's `focus` names, which the shell may have written.
+    /// The node the main seat's `focus` names, which the plugin may have written.
     #[must_use]
     pub fn main_seat_focus(&self) -> Option<NodeId> {
         self.main_seat
             .and_then(|seat| self.scene.reference(seat, member::seat::FOCUS))
     }
 
-    /// Whether the shell wrote the main seat's `focus` since the compositor last published it.
+    /// Whether the plugin wrote the main seat's `focus` since the compositor last published it.
     #[must_use]
-    pub fn main_seat_focus_written_by_shell(&self) -> bool {
+    pub fn main_seat_focus_written_by_plugin(&self) -> bool {
         let focus = self.main_seat_focus();
-        focus != self.published_focus && (self.shell_focus.is_none() || focus != self.shell_focus)
+        focus != self.published_focus && (self.plugin_focus.is_none() || focus != self.plugin_focus)
     }
 
     /// The window whose node the main seat's `focus` names.
@@ -2477,19 +2478,19 @@ impl Composer {
             .map(|(window, _)| *window)
     }
 
-    /// The shell's node a ray at a point on the output plane lands on, with the point in that node's local space. A
-    /// window above it wins: only a topmost node that is not a window is the shell's, so a shell node under a window is
+    /// The plugin's node a ray at a point on the output plane lands on, with the point in that node's local space. A
+    /// window above it wins: only a topmost node that is not a window is the plugin's, so a plugin node under a window is
     /// not reported. A node the compositor created since the last frame and has not yet published in a batch is
-    /// skipped (F29): the shell has not heard of it, so it cannot be sent input, and the pick falls through to what
+    /// skipped (F29): the plugin has not heard of it, so it cannot be sent input, and the pick falls through to what
     /// lies under it.
     ///
-    /// A View is where `input_mode` decides. `capture` lands on the View itself, so it is the shell's. `forward` (the
+    /// A View is where `input_mode` decides. `capture` lands on the View itself, so it is the plugin's. `forward` (the
     /// default) takes the ray into the View's source, through the camera the picture was drawn with, and lands on what
-    /// the picture shows there: a window is the client's and the shell is sent nothing for the View, another node of
-    /// the source is the shell's, and a point where the picture shows nothing that takes input lands on nothing. A
-    /// View that has no source has nothing to forward to and is the shell's like any other node.
+    /// the picture shows there: a window is the client's and the plugin is sent nothing for the View, another node of
+    /// the source is the plugin's, and a point where the picture shows nothing that takes input lands on nothing. A
+    /// View that has no source has nothing to forward to and is the plugin's like any other node.
     #[must_use]
-    pub fn shell_node_at(&self, point: PointF) -> Option<(NodeId, PointF)> {
+    pub fn plugin_node_at(&self, point: PointF) -> Option<(NodeId, PointF)> {
         let hit = self
             .scene
             .hit_test_where(point, &|node| self.window_of(node).is_some() || !self.unpublished(node))?;
@@ -2499,10 +2500,10 @@ impl Composer {
         }
     }
 
-    /// `point` of the output plane in the local space of the shell node `node`, wherever it lies: what a press that
+    /// `point` of the output plane in the local space of the plugin node `node`, wherever it lies: what a press that
     /// holds the node is told of the pointer while the button stays down. `None` for a node that has gone.
     #[must_use]
-    pub fn shell_node_local(&self, node: NodeId, point: PointF) -> Option<PointF> {
+    pub fn plugin_node_local(&self, node: NodeId, point: PointF) -> Option<PointF> {
         self.scene.local_point(node, point)
     }
 
@@ -2513,7 +2514,7 @@ impl Composer {
             .any(|change| matches!(change, TreeChange::Created { node: created, .. } if *created == node))
     }
 
-    /// Whether a holder is attached to the tree's placement, so window requests are the shell's to decide.
+    /// Whether a holder is attached to the tree's placement, so window requests are the plugin's to decide.
     #[must_use]
     pub fn holder_attached(&self) -> bool {
         self.scene.holder_attached()
@@ -2686,7 +2687,7 @@ impl Composer {
         let mut seen = BTreeSet::new();
         list.retain(|surface| surface.parent.is_none_or(|parent| seen.contains(&parent)) && seen.insert(surface.key));
         self.remove_stale_tree_nodes(&list, &mut nodes);
-        // Where each surface is drawn: the protocol's place, or the shell's for a subsurface it placed.
+        // Where each surface is drawn: the protocol's place, or the plugin's for a subsurface it placed.
         let mut placed: BTreeMap<u64, (i32, i32)> = BTreeMap::new();
         for surface in &list {
             let parent = match surface.parent {
@@ -2719,7 +2720,7 @@ impl Composer {
                             parent: surface.parent,
                             role: surface.role,
                             published: [f64::NAN; 4],
-                            seen: surface_shell::ShellSeen::default(),
+                            seen: surface_plugin::PluginSeen::default(),
                             track,
                         },
                     );
@@ -2842,11 +2843,11 @@ impl Composer {
         Some(id)
     }
 
-    /// Where a surface's node is drawn in its parent's plane. A subsurface the shell placed (`placement_override`) is where
-    /// the shell wrote, in whole pixels: its client is not told, so the protocol's place stays the client's. Any other surface
-    /// is at the protocol's place, and a place the shell wrote on it that the compositor does not honour (a popup is placed
-    /// through its configure, and a surface the shell did not place is not the shell's to move) is published back, so the
-    /// shell reads where the surface is and not where it asked for it.
+    /// Where a surface's node is drawn in its parent's plane. A subsurface the plugin placed (`placement_override`) is where
+    /// the plugin wrote, in whole pixels: its client is not told, so the protocol's place stays the client's. Any other surface
+    /// is at the protocol's place, and a place the plugin wrote on it that the compositor does not honour (a popup is placed
+    /// through its configure, and a surface the plugin did not place is not the plugin's to move) is published back, so the
+    /// plugin reads where the surface is and not where it asked for it.
     fn settled_position(&self, node: &mut TreeNode, surface: &TreeSurface, protocol_at: (i32, i32)) -> (i32, i32) {
         let current = self
             .scene
@@ -2882,13 +2883,13 @@ impl Composer {
     }
 
     /// Puts the children of the window's node, and of each surface's node, in paint order: the surfaces behind their
-    /// parent first, then whatever else is there (the shell's own nodes keep their order among themselves), then
+    /// parent first, then whatever else is there (the plugin's own nodes keep their order among themselves), then
     /// the surfaces above, each group in the order the tree gave.
     fn order_tree_nodes(&mut self, window_node: NodeId, tree: &[TreeSurface], nodes: &BTreeMap<u64, TreeNode>) {
         let parents =
             std::iter::once((window_node, None)).chain(nodes.iter().map(|(key, node)| (node.node, Some(*key))));
         for (parent, key) in parents.collect::<Vec<_>>() {
-            // Each surface with the side it paints on and the `stack` the shell gave it: the shell's order wins over the
+            // Each surface with the side it paints on and the `stack` the plugin gave it: the plugin's order wins over the
             // protocol's, and surfaces with the same number keep the order the tree gave.
             let mut mine: Vec<(NodeId, bool, i64)> = tree
                 .iter()
@@ -2970,7 +2971,7 @@ impl Composer {
         self.order = kept;
         // The scene's sibling order is the paint order. Only windows with a node are
         // siblings in the scene, so the order is applied to those, bottom first.
-        // The compositor's own roots (the shell's root) keep the bottom, below every window.
+        // The compositor's own roots (the plugin's root) keep the bottom, below every window.
         let window_nodes: Vec<NodeId> = self
             .order
             .iter()
@@ -3004,7 +3005,7 @@ impl Composer {
     /// Every window, bottom first: the one order the frame draws the windows in, their canvases (a frame's titlebar and
     /// edges) take their turns between, and the scene's hit test reads.
     ///
-    /// With no shell the order is the one [`Composer::set_stacking`] keeps. While a shell holds the tree its windows
+    /// With no plugin the order is the one [`Composer::set_stacking`] keeps. While the plugin host holds the tree its windows
     /// sit under its own nodes, so the order is the scene's: a depth-first walk, children after their parent, each
     /// sibling after the one below it. A window that has no node yet is not drawn, and counts as the topmost.
     fn paint_order(&self) -> Cow<'_, [WindowId]> {
@@ -3093,10 +3094,10 @@ impl Composer {
         }
         queue.sort_unstable_by_key(|(key, _)| *key);
         let mut waiting = queue.into_iter().peekable();
-        // The background and bottom layers are under every window, and under the shell's own nodes with them: a surface of
+        // The background and bottom layers are under every window, and under the plugin's own nodes with them: a surface of
         // the protocol's lowest layers is what everything else is drawn on.
         self.push_layer_surfaces(|band| !band.above_windows(), rect, frame, &mut spatial);
-        // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the shell raised in the
+        // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the plugin raised in the
         // tree is drawn over the others with its frame, and is the one the pointer reaches.
         for window in self.paint_order().iter() {
             let Some(entry) = self.windows.get(window) else {
@@ -3110,7 +3111,7 @@ impl Composer {
                     self.push_waiting(item, rect, frame, &mut spatial);
                 }
             }
-            // A window whose node the shell hid, or that hangs under a hidden node (the windows of a workspace that is not shown),
+            // A window whose node the plugin hid, or that hangs under a hidden node (the windows of a workspace that is not shown),
             // is not drawn: its content goes with the titlebar and the other canvases under it, which `drawn` already leaves out.
             if !self.shown_in_tree(window_node) {
                 continue;
@@ -3180,7 +3181,7 @@ impl Composer {
                 content: picture.image.as_ref().map(|_| picture.track.key()),
             }));
         }
-        // The top and overlay layers are above the windows, the shell's own nodes and the Views, and the popups of every
+        // The top and overlay layers are above the windows, the plugin's own nodes and the Views, and the popups of every
         // layer surface are above those: a menu that opens from a bar belongs over what it opens over.
         self.push_layer_surfaces(LayerBand::above_windows, rect, frame, &mut spatial);
         self.push_layer_popups(rect, frame, &mut spatial);
@@ -3236,7 +3237,7 @@ impl Composer {
 
     /// The frame of a window node on `output`, in the output's own logical space: the rectangle its content covers,
     /// together with the decoration children that lie outside it (a titlebar above the content, an edge of the
-    /// shell's frame) and are part of the frame (`placement` `frame`), and the corner radius the node carries.
+    /// plugin's frame) and are part of the frame (`placement` `frame`), and the corner radius the node carries.
     /// Everything a window draws, its content, its decoration, its borders and, when it asks for the frame, its shadow,
     /// is rounded and outlined by this one shape.
     fn window_shape(&self, node: NodeId, output: Rect) -> Option<WindowShape> {
@@ -3361,7 +3362,7 @@ impl Composer {
     }
 
     /// Tells the composer which effect kinds the active renderer draws, and publishes them on the main seat's
-    /// read-only `effect_kinds` so a shell can adapt before it sets an effect. The compositor calls it once, from the
+    /// read-only `effect_kinds` so a plugin can adapt before it sets an effect. The compositor calls it once, from the
     /// backend, before any frame; the next [`Self::publish_skipped_effects`] names what is not drawn.
     pub fn set_effect_kinds(&mut self, kinds: &'static [&'static str]) {
         self.effect_kinds = kinds;
@@ -3439,20 +3440,20 @@ impl Composer {
 
     /// The transform a window's node should reach: its base transform placed at its geometry.
     fn target(entry: &WindowNode) -> VisualTransform {
-        // The shell's visuals and the client's and rule's factors live in their own fields and
+        // The plugin's visuals and the client's and rule's factors live in their own fields and
         // are folded in here, so a placement that rewrites the placement's own transform never
         // clobbers them.
         let mut transform = entry.transform;
-        let (shell_x, shell_y) = entry.shell_offset;
+        let (plugin_x, plugin_y) = entry.plugin_offset;
         transform.base.offset = Vec3::new(
-            f64::from(entry.geometry.x) + shell_x,
-            f64::from(entry.geometry.y) + shell_y,
+            f64::from(entry.geometry.x) + plugin_x,
+            f64::from(entry.geometry.y) + plugin_y,
             transform.base.offset.z,
         );
-        let scale = f64::from(entry.shell_scale);
+        let scale = f64::from(entry.plugin_scale);
         transform.base.scale.x *= scale;
         transform.base.scale.y *= scale;
-        transform.opacity *= entry.shell_opacity * entry.surface_alpha * entry.rule_opacity;
+        transform.opacity *= entry.plugin_opacity * entry.surface_alpha * entry.rule_opacity;
         transform
     }
 
@@ -3506,7 +3507,7 @@ impl Composer {
         match node {
             Some(node) => {
                 // The window keeps its node: a size change moves the node's bounds, so its id and
-                // the tree's view of it stay the same. The size is the window geometry the client set, so a shell's
+                // the tree's view of it stay the same. The size is the window geometry the client set, so a plugin's
                 // write of it survives a commit that leaves the geometry as it was.
                 let resized = self.windows.get(&window).and_then(|entry| entry.applied_size) != Some(size);
                 if resized {
@@ -3673,7 +3674,7 @@ impl Composer {
         spatial: &mut bool,
     ) {
         for child in self.scene.children(parent).unwrap_or(&[]) {
-            // A surface the shell hid is not drawn, and neither is anything that hangs from it.
+            // A surface the plugin hid is not drawn, and neither is anything that hangs from it.
             if self.scene.behind(*child) != Some(behind) || self.scene.visible(*child) == Some(false) {
                 continue;
             }
@@ -3693,7 +3694,7 @@ impl Composer {
     }
 
     /// Adds the layers of the popups that hang straight from `parent`, each with the surfaces under it, whichever side of
-    /// `parent` the shell put them on.
+    /// `parent` the plugin put them on.
     fn push_popups(&self, paint: &Paint, parent: NodeId, frame: &mut OutputFrame, spatial: &mut bool) {
         for child in self.scene.children(parent).unwrap_or(&[]) {
             if self.scene.visible(*child) == Some(false) {

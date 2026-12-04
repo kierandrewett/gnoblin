@@ -340,7 +340,7 @@ fn a_refusal_belongs_to_the_camera_it_was_given_for() {
     world.tracker.refused(now);
     world.advance(MIN_INTERVAL * 2);
     assert_eq!(world.step(head_at(0.1, 1.6, 0.0)).status, Status::Refused);
-    // The refused camera is destroyed and the shell makes another: the new one is written at once.
+    // The refused camera is destroyed and the plugin makes another: the new one is written at once.
     world.camera = CameraState {
         id: HEAD + 1,
         ..camera_holding(None)
@@ -365,7 +365,7 @@ fn a_camera_destroyed_while_a_write_is_in_flight_is_forgotten_and_a_new_one_is_f
         driven: &[],
     });
     assert_eq!((gone.write, gone.status), (None, Status::NoCamera));
-    // The shell builds a room again, with a new camera at the origin.
+    // The plugin builds a room again, with a new camera at the origin.
     world.advance(MIN_INTERVAL * 2);
     world.camera = CameraState {
         id: HEAD + 100,

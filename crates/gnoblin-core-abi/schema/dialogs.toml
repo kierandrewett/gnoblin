@@ -1,10 +1,10 @@
 # The `dialogs` module of `gnoblin.model`: policy over the compositor's own consent, passphrase and authentication dialogs.
 #
-# The compositor draws these dialogs itself; a shell never does. A shell that observes them is shown each request for a short window before
+# The compositor draws these dialogs itself; a plugin never does. A plugin that observes them is shown each request for a short window before
 # the dialog opens and may decline it. The library holds the compositor's `dialogs.observe` slot while any listener could use it, and gives
 # every request back as one of two fixed verdicts: `deny` when a listener declined it and `pass` for everything else, so a request waits on
-# no shell. There is no way to allow a request and none to read or give a secret: a listener that did nothing, one that failed, one that
-# ran out its budget and a shell that is not there all leave the request to the built-in dialog.
+# no plugin. There is no way to allow a request and none to read or give a secret: a listener that did nothing, one that failed, one that
+# ran out its budget and a plugin that is not there all leave the request to the built-in dialog.
 #
 # `authentication` is the same slot seen from polkit: its requests are the ones the compositor offers for an authentication.
 namespace = "gnoblin.model"

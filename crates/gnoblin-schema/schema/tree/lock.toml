@@ -2,7 +2,7 @@ namespace = "tree"
 version = "0.2.0"
 
 # The `lock` class: the session lock. The compositor enforces the session lock from `state`; the
-# shell's stock lock screen records its own lock screen as `engaged`.
+# plugin's stock lock screen records its own lock screen as `engaged`.
 [[object]]
 name = "lock"
 since = "0.2.0"
@@ -16,21 +16,21 @@ since = "0.2.0"
 default = "not-locked"
 readonly = true
 
-# True while the shell's lock screen is up. The shell sets it on `requested` and clears it once a password is accepted.
+# True while the plugin's lock screen is up. The plugin sets it on `requested` and clears it once a password is accepted.
 [[object.property]]
 name = "engaged"
 type = "bool"
 since = "0.2.0"
 default = false
 
-# The session asked to lock while `state` moved to `pending`: the shell engages its lock screen.
+# The session asked to lock while `state` moved to `pending`: the plugin engages its lock screen.
 [[object.signal]]
 name = "requested"
 since = "0.2.0"
 
 # Take the session lock. The compositor covers every output and moves `state` to `pending`, then `locked`: the call has no
 # answer, the state is it. A caller that needs the confirmation watches `state` for `locked`; one that sees it return to
-# `not-locked` was refused. Idempotent while `pending` or `locked`. Owner connections only: the shell holds the tree, and
+# `not-locked` was refused. Idempotent while `pending` or `locked`. Owner connections only: the plugin host holds the tree, and
 # an observer (the screensaver service and the compat adapters) may send this one call and no other.
 [[object.method]]
 name = "lock"
@@ -49,7 +49,7 @@ type = "string"
 since = "0.2.0"
 secret = true
 
-# Renew the shell's lease on its lock screen. The shell that set `engaged` sends this while its screen is alive: it paints,
+# Renew the plugin's lease on its lock screen. The plugin that set `engaged` sends this while its screen is alive: it paints,
 # and no password check it sent is left unanswered. A lease that is not renewed for two seconds lapses, and after one more
 # second the compositor's own lock card takes the password instead ([the lock screen guide](/docs/guides/lock-screen)), so a lock screen that stopped
 # answering never leaves the session with nothing to type into. The call has no answer and changes no node. Owner

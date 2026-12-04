@@ -35,7 +35,7 @@
 //!    is a change to its node, and one on an unmanaged window is nothing:
 //!    `a_title_and_a_class_change_reach_the_node`.
 //! 8. **A client's own state request does nothing.** A maximise, fullscreen, minimise or
-//!    close the client asks for is a change to its node a shell or the record decides,
+//!    close the client asks for is a change to its node a plugin or the record decides,
 //!    exactly as an `xdg_toplevel` request is, and one from a window the table does not
 //!    manage (a menu) is nothing: `a_state_ask_reaches_the_node_of_a_managed_window`,
 //!    `a_state_ask_from_an_unmanaged_window_changes_nothing`.

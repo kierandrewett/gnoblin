@@ -37,7 +37,7 @@ impl ErrorKind {
 }
 
 /// A failed call: what kind of failure, and the core's text for it. A failure of the object protocol keeps the whole [`Fail`] it came
-/// from ([`CoreError::failure`]): its script code (`read_only`), its kind and its site (`Client#7.x`), so a shell that uses `?` on a
+/// from ([`CoreError::failure`]): its script code (`read_only`), its kind and its site (`Client#7.x`), so a plugin that uses `?` on a
 /// typed call and turns the error back into a `Fail` loses none of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreError {

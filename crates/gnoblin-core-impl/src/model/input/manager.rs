@@ -1,4 +1,4 @@
-//! `input_manager`: the contexts of the desktop (one for each seat, then the shell's own), their devices, and how the seats and devices
+//! `input_manager`: the contexts of the desktop (one for each seat, then the plugin's own), their devices, and how the seats and devices
 //! the compositor reports become contexts and devices.
 
 use gnoblin_object::server::{Builder, Cx};
@@ -47,7 +47,7 @@ pub(super) fn sync(cx: &Cx<'_>) {
         gone
     });
     for (node, context) in gone {
-        // The compositor released the seat's claims with it; there is nothing to unclaim on. A context a shell made on that seat has
+        // The compositor released the seat's claims with it; there is nothing to unclaim on. A context a plugin made on that seat has
         // nothing left to hold either.
         let scripted: Vec<Obj> = with(cx.ctx(), |table| {
             let mut ended = Vec::new();
@@ -96,7 +96,7 @@ fn primary(cx: &Cx<'_>) -> Res<Obj> {
     })
 }
 
-/// Puts a context a shell made into the contexts, over the first seat's devices.
+/// Puts a context a plugin made into the contexts, over the first seat's devices.
 fn add_context(cx: &Cx<'_>, context: Obj) -> Res<()> {
     let present = all(cx);
     if present.contains(&context) {
@@ -142,7 +142,7 @@ fn add_context(cx: &Cx<'_>, context: Obj) -> Res<()> {
     Ok(())
 }
 
-/// Takes a context a shell added out of the contexts: its devices go back to their seat's context and its bindings stop.
+/// Takes a context a plugin added out of the contexts: its devices go back to their seat's context and its bindings stop.
 fn remove_context(cx: &Cx<'_>, context: Obj) -> Res<bool> {
     sync(cx);
     let (is_seat, is_scripted, name) = with(cx.ctx(), |table| {

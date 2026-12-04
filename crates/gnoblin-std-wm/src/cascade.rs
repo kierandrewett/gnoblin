@@ -1,6 +1,6 @@
-//! The placement of a floating window when no shell publishes one.
+//! The placement of a floating window when no plugin publishes one.
 //!
-//! Until a shell publishes a position, a new window cascades from `(32, 32)` of its work area, moving
+//! Until a plugin publishes a position, a new window cascades from `(32, 32)` of its work area, moving
 //! 32 px further for each window already visible on that output and workspace. The positions wrap after
 //! 32 steps, and every position is clamped so the window sits inside the work area. The function is pure
 //! so the stock window manager and a test can both call it.
@@ -36,14 +36,14 @@ mod tests {
     const AREA: Rect = Rect::new(0, 0, 1920, 1080);
     const WINDOW: Size = Size::new(600, 400);
 
-    // The three positions the window manager's failure-mode tests expect without a shell.
+    // The three positions the window manager's failure-mode tests expect without a plugin.
     #[test]
-    fn a_first_window_without_a_shell_cascades_from_32_32() {
+    fn a_first_window_without_a_plugin_cascades_from_32_32() {
         assert_eq!(cascade_position(0, AREA, WINDOW), (32, 32));
     }
 
     #[test]
-    fn three_windows_without_a_shell_get_distinct_cascading_positions() {
+    fn three_windows_without_a_plugin_get_distinct_cascading_positions() {
         let positions: Vec<(i32, i32)> = (0..3).map(|index| cascade_position(index, AREA, WINDOW)).collect();
         assert_eq!(positions, vec![(32, 32), (64, 64), (96, 96)]);
     }

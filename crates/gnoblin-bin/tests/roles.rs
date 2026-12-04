@@ -46,13 +46,15 @@ fn an_unknown_role_is_a_command_line_error() {
     let output = gnoblin(&["--role", "daemon"]);
     assert_eq!(code(&output), 2, "a bad command line is exit 2");
     let message = stderr(&output);
-    for role in ["guardian", "compositor", "shell", "services", "check"] {
+    for role in ["guardian", "compositor", "services", "check"] {
         assert!(message.contains(role), "the refusal lists `{role}`: {message}");
     }
-    assert!(
-        !message.contains("runtime"),
-        "the script runtime role is the shell role now: {message}"
-    );
+    for gone in ["runtime", "shell", "plugin"] {
+        assert!(
+            !message.contains(&format!("[possible values: {gone}")) && !message.contains(&format!(", {gone}")),
+            "no plugin runs in a role of its own: {message}"
+        );
+    }
 }
 
 #[test]
@@ -73,57 +75,59 @@ fn the_help_documents_only_the_flags_this_build_has() {
     flags.dedup();
     assert_eq!(
         flags,
-        [
-            "--help",
-            "--isolate",
-            "--list-shells",
-            "--role",
-            "--shell",
-            "--version",
-            "--watch"
-        ],
+        ["--help", "--plugin", "--role", "--version", "--watch"],
         "{help}"
     );
-    // The help says where the shell comes from: the tiers, in order, the built-in desktop, and what to do about an ambiguity.
+    // The help says where the plugins come from: the bundled set config.kdl can switch off, the blocks, then each --plugin.
     for text in [
         "PATH",
-        "GNOBLIN_SHELL",
-        "3. $XDG_CONFIG_HOME/gnoblin/shell.so",
-        "$XDG_DATA_HOME/gnoblin/shells/",
-        "$XDG_DATA_DIRS",
-        "built-in desktop",
-        "equally preferred",
-        "exits 1 before any compositor starts",
+        "bundled plugin",
+        "config.kdl",
+        "`window-menu false`",
+        "$XDG_CONFIG_HOME/gnoblin/plugins/",
+        "gnoblinctl plugin list",
     ] {
         assert!(help.contains(text), "the help documents `{text}`:\n{help}");
     }
-}
-
-#[test]
-fn a_path_and_a_name_together_are_a_usage_error() {
-    let output = gnoblin(&["--shell", "tiler", "./x.so"]);
-    assert_eq!(code(&output), 2, "{}", stderr(&output));
-    assert!(stderr(&output).contains("cannot be used with"), "{}", stderr(&output));
-}
-
-#[test]
-fn listing_shells_takes_no_flag_that_runs_one() {
-    for flag in ["--watch", "--isolate"] {
-        let output = gnoblin(&["--list-shells", flag]);
-        assert_eq!(code(&output), 2, "{flag}: {}", stderr(&output));
+    for gone in [
+        "shell",
+        "built-in desktop",
+        "GNOBLIN_PLUGIN",
+        "--isolate",
+        "--list-plugins",
+    ] {
+        assert!(!help.contains(gone), "the help no longer mentions `{gone}`:\n{help}");
     }
 }
 
 #[test]
-fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
+fn a_positional_path_and_the_removed_flags_are_usage_errors() {
     for arguments in [
-        &["--role", "compositor", "--isolate"][..],
-        &["--role", "compositor", "--list-shells"][..],
-        &["--role", "compositor", "--shell", "tiler"][..],
-        &["--role", "services", "./x.so"][..],
-        &["--role", "services", "--watch"][..],
-        &["--role", "services", "--isolate"][..],
+        &["./x.so"][..],
+        &["--plugin", "./x.so", "./y.so"][..],
+        &["--isolate"][..],
+        &["--list-plugins"][..],
+        &["--watch"][..],
         &["--role", "shell"][..],
+        &["--role", "plugin"][..],
+    ] {
+        let output = gnoblin(arguments);
+        assert_eq!(code(&output), 2, "{arguments:?}: {}", stderr(&output));
+        assert!(
+            stderr(&output).starts_with("error: "),
+            "{arguments:?}: {}",
+            stderr(&output)
+        );
+    }
+}
+
+#[test]
+fn the_plugin_flags_are_refused_by_the_roles_that_load_no_plugin() {
+    for arguments in [
+        &["--role", "services", "--plugin", "./x.so"][..],
+        &["--role", "services", "--watch", "--plugin", "./x.so"][..],
+        &["--role", "check"][..],
+        &["--role", "check", "--plugin", "./a.so", "--plugin", "./b.so"][..],
     ] {
         let output = gnoblin(arguments);
         assert_eq!(code(&output), 2, "{arguments:?}: {}", stderr(&output));
@@ -136,11 +140,11 @@ fn the_flags_of_the_guardian_are_refused_by_the_roles_it_starts() {
 }
 
 #[test]
-fn a_shell_path_that_is_not_a_file_is_refused_before_the_compositor_starts() {
-    let output = gnoblin(&["--role", "compositor", "/nonexistent/libshell.so"]);
+fn a_plugin_path_that_is_not_a_file_is_refused_before_the_compositor_starts() {
+    let output = gnoblin(&["--role", "compositor", "--plugin", "/nonexistent/libplugin.so"]);
     assert_eq!(code(&output), 1, "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("cannot find the shell module"),
+        stderr(&output).contains("cannot find the plugin module"),
         "{}",
         stderr(&output)
     );

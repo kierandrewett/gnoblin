@@ -1,9 +1,9 @@
-//! In-process tests of the two table functions that serve a shell with a loop of its own: `wake_fd`, and the verbs (`call`,
-//! `subscribe`). They call the table as a shell would, from Rust test code, with `extern "C"` callbacks.
+//! In-process tests of the two table functions that serve a plugin with a loop of its own: `wake_fd`, and the verbs (`call`,
+//! `subscribe`). They call the table as a plugin would, from Rust test code, with `extern "C"` callbacks.
 //!
 //! The descriptor is tested the way it is used: a loop that sleeps in `poll` on it and calls `dispatch(ctx, 0)` when it is readable,
 //! with other threads posting to it. The verbs are tested over a scripted link, which is what the compositor edge's owner-socket
-//! link is to the core: the real one is proved against a real session (`crates/gnoblin-bin/tests/native_shell_verbs.rs`).
+//! link is to the core: the real one is proved against a real session (`crates/gnoblin-bin/tests/native_plugin_verbs.rs`).
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -366,7 +366,7 @@ fn wait_dispatch(generation: &Gen) -> i32 {
 }
 
 #[test]
-fn a_call_goes_out_by_the_schemas_names_and_its_answer_arrives_on_the_shell_thread() {
+fn a_call_goes_out_by_the_schemas_names_and_its_answer_arrives_on_the_plugin_thread() {
     let _serial = serial();
     let script = Script::new(|_| Some(Ok(None)));
     script.install();
@@ -567,7 +567,7 @@ fn cancelling_a_pending_call_drops_its_callback_and_a_retired_generation_hears_n
 }
 
 #[test]
-fn a_subscribed_signal_reaches_the_shell_with_its_payload_in_the_schemas_field_order() {
+fn a_subscribed_signal_reaches_the_plugin_with_its_payload_in_the_schemas_field_order() {
     let _serial = serial();
     let script = Script::new(|_| None);
     script.install();
@@ -606,7 +606,7 @@ fn a_subscribed_signal_reaches_the_shell_with_its_payload_in_the_schemas_field_o
     ]
     .into_iter()
     .collect();
-    // From a thread that is not the shell's, as the owner connection's is.
+    // From a thread that is not the plugin's, as the owner connection's is.
     std::thread::spawn(move || verbs::signalled("session", "lock_state_changed", 4, &fields))
         .join()
         .unwrap();

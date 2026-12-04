@@ -1,10 +1,10 @@
 //! Examples 1 and 8 (`examples/README.md`), as tests.
 //!
-//! The examples are real shells: cargo `cdylib` crates under `examples/` that depend on `gnoblin-core` and nothing else. These tests
-//! build them, load each `.so` through the shell host's loader into a process that links the installed core (the launcher fixture),
-//! put the fake compositor behind the tree link, and drive windows, a closing window and key chords through it. The shell's
+//! The examples are real plugins: cargo `cdylib` crates under `examples/` that depend on `gnoblin-core` and nothing else. These tests
+//! build them, load each `.so` through the plugin host's loader into a process that links the installed core (the launcher fixture),
+//! put the fake compositor behind the tree link, and drive windows, a closing window and key chords through it. The plugin's
 //! behaviour is asserted from what the compositor holds afterwards, and the ELF checks the design names are made on the files:
-//! `NEEDED` is the core library only (no `gnoblin-std`), the shell defines no `gnoblin_*` symbol, and the process maps one core and
+//! `NEEDED` is the core library only (no `gnoblin-std`), the plugin defines no `gnoblin_*` symbol, and the process maps one core and
 //! no std. The ABI-upgrade test runs the very same compiled example against a core rebuilt with a function added to the table.
 
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 mod support;
 use support::*;
 
-/// A staged core, the launcher beside it, the two example shells, and a core of ABI 1.1 that the same shells run against.
+/// A staged core, the launcher beside it, the two example plugins, and a core of ABI 1.1 that the same plugins run against.
 struct Stage {
     dir: PathBuf,
     minimal: PathBuf,
@@ -44,7 +44,7 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-fixture-launcher",
             "-p",
-            "gnoblin-example-minimal-core-shell",
+            "gnoblin-example-minimal-core-plugin",
             "-p",
             "gnoblin-example-no-workspaces",
             "--features",
@@ -56,15 +56,15 @@ fn build_stage() -> Result<Stage, String> {
     copy_to(&debug.join("libgnoblin_core_impl.so"), &core_dir.join(CORE_FILE));
     copy_to(&debug.join(LAUNCHER), &core_dir.join(LAUNCHER));
     let minimal = copy_to(
-        &debug.join("libminimal_core_shell.so"),
-        &core_dir.join("shells/libminimal_core_shell.so"),
+        &debug.join("libminimal_core_plugin.so"),
+        &core_dir.join("plugins/libminimal_core_plugin.so"),
     );
     let tiler = copy_to(
         &debug.join("libno_workspaces.so"),
-        &core_dir.join("shells/libno_workspaces.so"),
+        &core_dir.join("plugins/libno_workspaces.so"),
     );
 
-    // A core of ABI 1.1 (one function appended to the table), next to the same launcher binary and the same compiled shells: the
+    // A core of ABI 1.1 (one function appended to the table), next to the same launcher binary and the same compiled plugins: the
     // examples were built above, against the 1.0 table, and are not rebuilt.
     cargo_build(
         &next_target,
@@ -81,8 +81,8 @@ fn build_stage() -> Result<Stage, String> {
         &next_dir.join(CORE_FILE),
     );
     copy_to(&debug.join(LAUNCHER), &next_dir.join(LAUNCHER));
-    copy_to(&minimal, &next_dir.join("shells/libminimal_core_shell.so"));
-    copy_to(&tiler, &next_dir.join("shells/libno_workspaces.so"));
+    copy_to(&minimal, &next_dir.join("plugins/libminimal_core_plugin.so"));
+    copy_to(&tiler, &next_dir.join("plugins/libno_workspaces.so"));
 
     let bin = base.join("bin");
     fs::create_dir_all(&bin).map_err(|error| error.to_string())?;
@@ -106,11 +106,11 @@ fn stage() -> &'static Stage {
     }
 }
 
-/// Runs scenario `name` over `shell` in `dir`, with the stand-in terminal on the `PATH`, and returns stdout, stderr and the exit code.
-fn scenario_of(stage: &Stage, dir: &Path, name: &str, shell: &Path) -> (String, String, i32) {
+/// Runs scenario `name` over `plugin` in `dir`, with the stand-in terminal on the `PATH`, and returns stdout, stderr and the exit code.
+fn scenario_of(stage: &Stage, dir: &Path, name: &str, plugin: &Path) -> (String, String, i32) {
     let marker = dir.join(format!(
         "marker-{name}-{}",
-        shell.file_name().unwrap().to_string_lossy()
+        plugin.file_name().unwrap().to_string_lossy()
     ));
     let _ = fs::remove_file(&marker);
     let path = format!(
@@ -121,7 +121,7 @@ fn scenario_of(stage: &Stage, dir: &Path, name: &str, shell: &Path) -> (String, 
     run_with_env(
         dir,
         &[name],
-        &[shell],
+        &[plugin],
         &[("PATH", Path::new(&path)), ("GNOBLIN_TEST_MARKER", marker.as_path())],
     )
 }
@@ -160,32 +160,32 @@ fn step(stdout: &str, name: &str) -> Vec<(u64, Option<[f64; 4]>)> {
 
 // ---- the files --------------------------------------------------------------------------------------------------------
 
-/// What example 1 and example 8 share on disk: the core library is the only library of ours a shell needs, and the shell defines the
+/// What example 1 and example 8 share on disk: the core library is the only library of ours a plugin needs, and the plugin defines the
 /// one entry symbol and nothing in the core's namespace.
-fn assert_core_only(shell: &Path) {
-    let dynamic = dynamic(shell);
+fn assert_core_only(plugin: &Path) {
+    let dynamic = dynamic(plugin);
     assert!(dynamic.needed.iter().any(|needed| needed == CORE_FILE), "{dynamic:?}");
     assert!(
         !dynamic
             .needed
             .iter()
             .any(|needed| needed.contains("gnoblin") && needed != CORE_FILE),
-        "a core-only shell loads nothing else of ours (no gnoblin-std): {:?}",
+        "a core-only plugin loads nothing else of ours (no gnoblin-std): {:?}",
         dynamic.needed
     );
     assert_eq!(
-        defined_symbols(shell),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
-        "the shell defines no gnoblin_* symbol: the core's are the only ones in the process"
+        defined_symbols(plugin),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
+        "the plugin defines no gnoblin_* symbol: the core's are the only ones in the process"
     );
-    let wanted: BTreeSet<String> = undefined_symbols(shell)
+    let wanted: BTreeSet<String> = undefined_symbols(plugin)
         .into_iter()
         .filter(|symbol| symbol.starts_with("gnoblin_"))
         .collect();
-    assert!(!wanted.is_empty(), "the shell calls into the core");
+    assert!(!wanted.is_empty(), "the plugin calls into the core");
     assert!(
         wanted.is_subset(&exports()),
-        "the shell references a gnoblin_ symbol the core does not export: {wanted:?}"
+        "the plugin references a gnoblin_ symbol the core does not export: {wanted:?}"
     );
 }
 
@@ -207,12 +207,12 @@ fn example_1_places_every_window_claims_two_chords_and_closes_the_focused_window
     let (stdout, stderr, code) = scenario_of(stage, &stage.dir, "example01", &stage.minimal);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(
-        stdout.contains("loaded label=gnoblin-example-minimal-core-shell"),
+        stdout.contains("loaded label=gnoblin-example-minimal-core-plugin"),
         "{stdout}"
     );
 
-    // The window that was open before the shell started is placed in the first slot at once; the two that open later take the next
-    // slots of the cascade. The shell wrote them as the compositor's own windows: the first is where it was put at the end too.
+    // The window that was open before the plugin started is placed in the first slot at once; the two that open later take the next
+    // slots of the cascade. The plugin wrote them as the compositor's own windows: the first is where it was put at the end too.
     let placed = windows(&stdout);
     assert_eq!(
         placed,
@@ -238,14 +238,14 @@ fn example_1_places_every_window_claims_two_chords_and_closes_the_focused_window
     assert_eq!(
         num(&stdout, "new_nodes", "new_nodes"),
         0,
-        "the shell made no node of its own: {stdout}"
+        "the plugin made no node of its own: {stdout}"
     );
 
-    // One core, one shell, no std in the process, and the shell's log line went through the core.
+    // One core, one plugin, no std in the process, and the plugin's log line went through the core.
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
-    assert_eq!(num(&stdout, "maps", "shell_mappings"), 1, "{stdout}");
+    assert_eq!(num(&stdout, "maps", "plugin_mappings"), 1, "{stdout}");
     assert_eq!(num(&stdout, "maps", "std_mappings"), 0, "{stdout}");
-    assert!(stderr.contains("minimal core shell is running"), "{stderr}");
+    assert!(stderr.contains("minimal core plugin is running"), "{stderr}");
     assert_eq!(num(&stdout, "core_stats", "panics"), 0, "{stdout}");
 }
 
@@ -290,8 +290,8 @@ fn example_8_tiles_raw_window_nodes_and_makes_no_node_of_its_own() {
         ],
         "{stdout}"
     );
-    // `<Super>m` makes the focused window the master: it takes the left half and the rest follow. The shell does not reorder the
-    // tree: the order of the windows is the shell's own.
+    // `<Super>m` makes the focused window the master: it takes the left half and the rest follow. The plugin does not reorder the
+    // tree: the order of the windows is the plugin's own.
     assert_eq!(
         step(&stdout, "promoted"),
         [
@@ -302,7 +302,7 @@ fn example_8_tiles_raw_window_nodes_and_makes_no_node_of_its_own() {
     );
     assert!(stdout.contains("terminal_started=true"), "{stdout}");
 
-    // No scene graph: the shell created no node at all (asserted from the ops the compositor received), and no std is mapped.
+    // No scene graph: the plugin created no node at all (asserted from the ops the compositor received), and no std is mapped.
     assert_eq!(num(&stdout, "new_nodes", "new_nodes"), 0, "{stdout}");
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
     assert_eq!(num(&stdout, "maps", "std_mappings"), 0, "{stdout}");
@@ -314,11 +314,11 @@ fn example_8_tiles_raw_window_nodes_and_makes_no_node_of_its_own() {
 #[test]
 fn the_examples_compiled_against_abi_1_0_run_unchanged_on_a_core_with_a_function_added() {
     let stage = stage();
-    for (scenario, shell) in [("example01", &stage.minimal), ("example08", &stage.tiler)] {
-        let name = shell.file_name().unwrap();
-        let (base_out, base_err, base_code) = scenario_of(stage, &stage.dir, scenario, shell);
-        let next_shell = stage.next_dir.join("shells").join(name);
-        let (next_out, next_err, next_code) = scenario_of(stage, &stage.next_dir, scenario, &next_shell);
+    for (scenario, plugin) in [("example01", &stage.minimal), ("example08", &stage.tiler)] {
+        let name = plugin.file_name().unwrap();
+        let (base_out, base_err, base_code) = scenario_of(stage, &stage.dir, scenario, plugin);
+        let next_plugin = stage.next_dir.join("plugins").join(name);
+        let (next_out, next_err, next_code) = scenario_of(stage, &stage.next_dir, scenario, &next_plugin);
         assert_eq!(
             (base_code, next_code),
             (0, 0),
@@ -334,8 +334,8 @@ fn the_examples_compiled_against_abi_1_0_run_unchanged_on_a_core_with_a_function
             Some("1.1"),
             "{next_out}"
         );
-        // The binary of the shell is byte for byte the one built against 1.0, and behaves the same on the newer core.
-        assert_eq!(fs::read(shell).unwrap(), fs::read(&next_shell).unwrap());
+        // The binary of the plugin is byte for byte the one built against 1.0, and behaves the same on the newer core.
+        assert_eq!(fs::read(plugin).unwrap(), fs::read(&next_plugin).unwrap());
         let behaviour = |stdout: &str| {
             stdout
                 .lines()

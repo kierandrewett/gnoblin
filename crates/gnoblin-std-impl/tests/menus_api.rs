@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 //! What the native window menu offers beyond the recorded scenarios: a provider that adds to the stock entries, a submenu that is a list or
-//! a function, the `closed` signal, the refusals, and the rows a shell makes for itself. Each test runs over a desktop with no fixture.
+//! a function, the `closed` signal, the refusals, and the rows a plugin makes for itself. Each test runs over a desktop with no fixture.
 
 #[path = "ui/rig.rs"]
 mod rig;
@@ -40,7 +40,7 @@ fn labels(rows: &[W]) -> Vec<String> {
     rows.iter().map(|row| row.text("label")).collect()
 }
 
-/// A `menu_provider` the shell implements.
+/// A `menu_provider` the plugin implements.
 fn provide(rig: &Rig, members: &[&str], run: impl FnMut(&str, &[Val]) -> Result<Val, Fail> + 'static) -> Val {
     rig.implement("menu_provider", members, run)
 }
@@ -211,7 +211,7 @@ fn the_menu_says_when_it_closes() {
 }
 
 #[test]
-fn the_menu_says_when_it_closes_to_a_shell_that_has_let_go_of_it() {
+fn the_menu_says_when_it_closes_to_a_plugin_that_has_let_go_of_it() {
     let (mut rig, menus) = started();
     let menu = open(&mut rig, &menus);
     let told = Rc::new(Cell::new(0));
@@ -276,7 +276,7 @@ fn a_menu_is_not_opened_for_a_window_that_is_not_one() {
 }
 
 #[test]
-fn the_rows_a_shell_makes_follow_the_navigator() {
+fn the_rows_a_plugin_makes_follow_the_navigator() {
     let (mut rig, _menus) = started();
     let entry = |label: &str, enabled: bool| {
         let entry = rig.make("menu_entry", &[("label", t(label))]);
@@ -332,16 +332,16 @@ fn the_pointer_on_a_row_outside_the_submenu_closes_its_card() {
     assert!(!sub.flag("alive"), "and its canvas with it");
 }
 
-// ---- a shell closure that a call of the menu runs, and that calls the menu back ----------------------------------------------------------
+// ---- a plugin closure that a call of the menu runs, and that calls the menu back ----------------------------------------------------------
 //
-// Written before the fix (lane x92p). `window_menu.activate` and `window_menu.open_submenu` run a closure of the shell inside the call (an
+// Written before the fix (lane x92p). `window_menu.activate` and `window_menu.open_submenu` run a closure of the plugin inside the call (an
 // entry's `run`, a submenu's function), and the call held a unique borrow of the menu's state, so the closure's read of `menu.client`
 // found the borrow taken and was refused with `E_BUSY`.
 
-/// The menu object a closure of the shell reads from, set when the menu opens.
+/// The menu object a closure of the plugin reads from, set when the menu opens.
 type Seen = Rc<RefCell<Vec<Result<Val, Fail>>>>;
 
-/// What `menu.client` answers to a closure of the shell, noted in `seen`.
+/// What `menu.client` answers to a closure of the plugin, noted in `seen`.
 fn read_client(menu: &Rc<Cell<Option<W>>>, seen: &Seen) {
     let menu = menu.get().expect("the menu is open");
     let client = menu

@@ -1,8 +1,8 @@
-//! The animation scenario: the std shell of `crates/gnoblin-std-impl/fixtures/shell-anim`, driven over the fake compositor.
+//! The animation scenario: the std plugin of `crates/gnoblin-std-impl/fixtures/plugin-anim`, driven over the fake compositor.
 //!
 //! The fixture's chords each run one step of a script (a transition, a style change, a scene write). This scenario opens two more
 //! windows, presses the chords in order, plays the compositor's part where a step needs it (the word that a timed write's track ended,
-//! as `track_ended` carries it), and prints every write the shell sent in each step as one `op` line. The test holds those lines to the
+//! as `track_ended` carries it), and prints every write the plugin sent in each step as one `op` line. The test holds those lines to the
 //! TypeScript library's for the same steps, over the same fake compositor.
 //!
 //! The fake compositor does not play animations: it records the timed writes. What an animated property would be at a time is worked out
@@ -128,8 +128,8 @@ fn end_tracks(comp: &FakeCompositor, module: &Module, from: usize, completed: bo
 }
 
 /// Opens two windows, presses every chord of the fixture and prints the writes of each step.
-pub(crate) fn std_anim(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+pub(crate) fn std_anim(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };

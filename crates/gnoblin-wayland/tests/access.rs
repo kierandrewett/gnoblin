@@ -53,7 +53,7 @@ fn sandbox_manager(client: &mut Client) -> wp_security_context_manager_v1::WpSec
 /// the connections that arrive on it, so the socket path is the test's own endpoint for
 /// the sandboxed client.
 fn create_sandbox(
-    shell: &mut Client,
+    plugin: &mut Client,
     directory: &tempfile::TempDir,
 ) -> (
     PathBuf,
@@ -63,14 +63,14 @@ fn create_sandbox(
     let path = directory.path().join("wayland-0-sandbox.sock");
     let listener = UnixListener::bind(&path).expect("a sandbox listener");
     let (close_reader, close_writer) = std::io::pipe().expect("a pipe");
-    let manager = sandbox_manager(shell);
-    let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &shell.qh, ());
+    let manager = sandbox_manager(plugin);
+    let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &plugin.qh, ());
     context.set_sandbox_engine("org.gnoblin.Test".to_owned());
     context.set_app_id("org.gnoblin.Sandboxed".to_owned());
     // The listener only exists once the context is committed: the protocol makes the
     // registration atomic so a half-built sandbox cannot be connected to.
     context.commit();
-    shell.roundtrip();
+    plugin.roundtrip();
     // The close end is held for as long as the sandbox exists: closing it is how the
     // engine tells the compositor the sandbox is gone, and the compositor stops
     // accepting connections on that listener when it does.
@@ -95,13 +95,13 @@ fn a_sandboxed_client_sees_no_privileged_global() {
     let session = Session::start();
     session.run(|session| {
         let directory = tempfile::tempdir().expect("a temporary directory");
-        let mut shell = Client::connect(session.privileged_socket());
-        let (sandbox_path, _context, _close) = create_sandbox(&mut shell, &directory);
+        let mut plugin = Client::connect(session.privileged_socket());
+        let (sandbox_path, _context, _close) = create_sandbox(&mut plugin, &directory);
 
         // The sandbox engine itself is privileged; what it creates is not.
         for interface in PRIVILEGED {
             assert!(
-                shell.has_global(interface),
+                plugin.has_global(interface),
                 "the privileged connection sees {interface}"
             );
         }
@@ -205,8 +205,8 @@ fn a_sandboxed_client_still_uses_the_ordinary_clipboard() {
     let session = Session::start();
     session.run(|session| {
         let directory = tempfile::tempdir().expect("a temporary directory");
-        let mut shell = Client::connect(session.privileged_socket());
-        let (sandbox_path, _context, _close) = create_sandbox(&mut shell, &directory);
+        let mut plugin = Client::connect(session.privileged_socket());
+        let (sandbox_path, _context, _close) = create_sandbox(&mut plugin, &directory);
         let mut sandboxed = Client::connect(Path::new(&sandbox_path));
 
         // The sandbox flag denies the *managers*, not the clipboard an application
@@ -276,12 +276,12 @@ fn a_filtered_registry_round_trip_does_not_deadlock() {
         // The allowed side of the filter: a connection that may see the privileged globals
         // binds one, which is a request the filter answers for.
         let mut privileged = Client::connect(session.privileged_socket());
-        let shell: wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1 = privileged
+        let plugin: wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1 = privileged
             .globals
             .bind(&privileged.qh, 1..=4, ())
             .expect("the privileged socket sees zwlr_layer_shell_v1");
         privileged.roundtrip();
-        drop(shell);
+        drop(plugin);
 
         // The denying side: every privileged global is refused to an ordinary application,
         // and refusing each one is a filter call under the connection's own lock.

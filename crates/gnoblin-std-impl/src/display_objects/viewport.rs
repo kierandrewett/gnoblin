@@ -35,7 +35,7 @@ pub(super) fn new_rec(st: &mut State, display: Option<Hid>) -> Vid {
     vid
 }
 
-/// The object of the viewport `vid`: the one a shell has, or a new one (the viewport of a display the library made has none until a shell
+/// The object of the viewport `vid`: the one a plugin has, or a new one (the viewport of a display the library made has none until a plugin
 /// asks).
 pub(super) fn viewport_obj(cx: &mut Cx<'_>, vid: Vid) -> Res<Obj> {
     let ctx = cx.ctx();

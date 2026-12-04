@@ -48,7 +48,7 @@
 //! - **`draw` does not wait for the GPU.** It records into one of the output's two slots, submits, and returns; the next
 //!   frame is recorded while the last runs. A device-wide timeline semaphore says which frames have finished, and an object a
 //!   frame in flight uses is destroyed when the timeline passes that frame (`sync.rs`). A capture waits for its own
-//!   submission. A frame that draws a shell's shader is waited for, because the watchdog needs its cost.
+//!   submission. A frame that draws a plugin's shader is waited for, because the watchdog needs its cost.
 //! - **Client textures persist.** A layer that carries a [`ContentKey`](gnoblin_render_frame::frame::ContentKey) keeps its
 //!   texture between frames, and a new commit uploads only the damaged rectangles (`textures.rs`). A frame that changed
 //!   nothing uploads nothing.
@@ -59,7 +59,7 @@
 //!
 //! # The shader pass
 //!
-//! A shell's own shader is a pipeline of its own for
+//! A plugin's own shader is a pipeline of its own for
 //! each source, made when a frame first draws it from the WGSL
 //! [`user::validate`](gnoblin_render_frame::shader::user::validate) returns, and kept in the shared
 //! 64-entry [`ShaderCache`](gnoblin_render_frame::shader::ShaderCache). It replaces the layer's own
@@ -111,7 +111,7 @@
 //!    Smithay's guarded mapping. A destroyed buffer is still read, so a closing window fades out
 //!    with its last picture (`tests::a_destroyed_buffer_still_draws_its_last_picture`); a buffer
 //!    that cannot be read skips its layer.
-//! 9. **A shell's shader does not compile, or the driver refuses its pipeline.** The layer is
+//! 9. **A plugin's shader does not compile, or the driver refuses its pipeline.** The layer is
 //!    drawn without the pass and the source is reported on the frame's shader timings with a short
 //!    code (`compile-failed`, `pipeline-failed`, `backdrop-unavailable` or `image-failed`; the node's
 //!    `skipped` list names it and the log has the detail). A source the validator or compiler refuses is
@@ -220,7 +220,7 @@ pub struct Stats {
     pub uploads: u64,
     /// Times the allocator took memory from the driver. A steady session adds none.
     pub device_allocations: u64,
-    /// Pipelines built: the shipped ones, then each of a shell's.
+    /// Pipelines built: the shipped ones, then each of a plugin's.
     pub pipelines_built: u64,
     /// Client textures in the cache.
     pub textures: u64,
@@ -252,7 +252,7 @@ pub struct FrameProgress {
 
 /// One physical GPU, shared by every output on it.
 ///
-/// It owns what is the GPU's and not an output's: the Vulkan device, the allocator, the compiled pipelines and the shell's
+/// It owns what is the GPU's and not an output's: the Vulkan device, the allocator, the compiled pipelines and the plugin's
 /// shader worker, the cache of client textures, and the timeline every submission signals. Outputs hold it by `Rc`, so it
 /// outlives them all.
 pub struct VulkanDevice {
@@ -263,7 +263,7 @@ pub struct VulkanDevice {
     textures: RefCell<TextureCache>,
     /// The pictures of Views, drawn from the scenes frames carry.
     views: RefCell<ViewStore>,
-    /// The pipelines of the shell's shader passes, made when a frame first draws a source.
+    /// The pipelines of the plugin's shader passes, made when a frame first draws a source.
     shaders: RefCell<ShaderPipelines>,
     pipelines: Pipelines,
     /// The depth-stencil pass and the pipelines of 3D layers, Views and the whole-target passes; `None` on a device with no
@@ -501,7 +501,7 @@ pub struct Vulkan {
     scratch: Option<VkImage>,
     /// The target [`Vulkan::downsampled`] averages into.
     shown: Option<RenderTarget>,
-    /// The signal the shell's shader worker asks this output for another frame on.
+    /// The signal the plugin's shader worker asks this output for another frame on.
     redraw: RedrawSignal,
     device: Rc<VulkanDevice>,
 }
@@ -510,7 +510,7 @@ pub struct Vulkan {
 pub type VulkanOutput = Vulkan;
 
 /// What the Vulkan renderer draws: a blur, a shadow, a border, a background, an inset shadow and a filter (its grade and
-/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a shell's shader, and a View's
+/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a plugin's shader, and a View's
 /// subtree into an image when the device has a depth-stencil format to draw it with.
 impl Vulkan {
     /// What this renderer's code draws on a device that has a depth-stencil format.
@@ -615,7 +615,7 @@ impl Vulkan {
         Ok(output)
     }
 
-    /// The signal this renderer asks for another frame on: a shell's shader pipeline finished building on the worker thread,
+    /// The signal this renderer asks for another frame on: a plugin's shader pipeline finished building on the worker thread,
     /// so a node drawn without its pass can be drawn with it. The backend asks the target (`Target::take_redraw`) and
     /// damages the output; it may install a waker to wake its loop.
     #[must_use]

@@ -1,8 +1,8 @@
-//! The shell's second connection to the compositor: the slots it claims and the requests it is offered.
+//! The plugin's second connection to the compositor: the slots it claims and the requests it is offered.
 //!
 //! The tree socket carries the `tree` namespace only. A slot is claimed, and a request offered to it is
 //! claimed, answered or declined, on the `gnoblin` namespace of the owner socket.
-//! The shell VM therefore holds a second owner
+//! The plugin VM therefore holds a second owner
 //! connection, a [`SlotLink`], beside its tree link. A script runtime drives it through five calls
 //! (`claim_slot`, `release_slot`, `claim_request`, `answer`, `decline`) and receives what the compositor
 //! sends as [`SlotEvent`]s. Each runtime wraps those in its own vocabulary.
@@ -55,9 +55,9 @@ pub enum SlotEvent {
     Lost,
 }
 
-/// The shell's connection for slots and requests.
+/// The plugin's connection for slots and requests.
 pub trait SlotLink {
-    /// Claim `slot` as the shell. A refusal names why (another holder, not the owner's connection).
+    /// Claim `slot` as the plugin. A refusal names why (another holder, not the owner's connection).
     fn claim_slot(&mut self, slot: &str) -> Result<(), LinkError>;
     /// Give a claimed slot back.
     fn release_slot(&mut self, slot: &str) -> Result<(), LinkError>;
@@ -66,7 +66,7 @@ pub trait SlotLink {
     /// Answer a claimed request. `answer` is the slot's own encoding: `allow` or `deny` for `portal.ui`, the
     /// passphrase for `prompt.secret`.
     fn answer(&mut self, request: u64, answer: &[u8]) -> Result<(), LinkError>;
-    /// Decline a claimed request: this shell will not answer it, so the compositor serves it another way. `reason`
+    /// Decline a claimed request: this plugin will not answer it, so the compositor serves it another way. `reason`
     /// says why, as the requester sees it; `None` is a plain decline.
     fn decline(&mut self, request: u64, reason: Option<DeclineReason>) -> Result<(), LinkError>;
     /// Everything that has arrived, oldest first. An error is the loss of the connection. It never waits for bytes that
@@ -141,7 +141,7 @@ fn refusal(error: ClientError) -> LinkError {
 
 impl<T: Transport> SlotLink for ClientSlotLink<T> {
     fn claim_slot(&mut self, slot: &str) -> Result<(), LinkError> {
-        self.replying(|client| client.claim_slot(slot, Provider::Shell))
+        self.replying(|client| client.claim_slot(slot, Provider::Plugin))
     }
 
     fn release_slot(&mut self, slot: &str) -> Result<(), LinkError> {
@@ -188,7 +188,7 @@ impl<T: Transport> SlotLink for ClientSlotLink<T> {
                     request: request.get(),
                     completion: completion_name(&completion),
                 }),
-                // The shell is neither a host that offers requests nor a subscriber to the graph.
+                // The plugin is neither a host that offers requests nor a subscriber to the graph.
                 Ok(Event::RequestAnswered { .. } | Event::Model(_) | Event::Lock(_)) => {}
                 Err(ClientError::Idle) => break,
                 Err(error) => return Err(refusal(error)),

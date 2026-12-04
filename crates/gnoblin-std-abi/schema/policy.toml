@@ -1,12 +1,12 @@
-# The `policy` module of `gnoblin.std`: what the desktop does with focus, with the requests a window makes of the shell, with a window the
+# The `policy` module of `gnoblin.std`: what the desktop does with focus, with the requests a window makes of the plugin, with a window the
 # keyboard moves, with the edges a dragged window snaps to, with the touchpad gestures that run actions and slide workspaces, and the pointer
 # drags the library runs itself.
 #
-# Each piece that watches the desktop is a service with a `start`, and does nothing before it: a shell that has its own policy never starts the
+# Each piece that watches the desktop is a service with a `start`, and does nothing before it: a plugin that has its own policy never starts the
 # library's, so two policies never answer one request. The focus policy is the exception: the library starts it when it becomes the generation's
-# desktop, because a shell that holds the tree decides every window's focus, and a shell with a focus policy of its own calls `stop`. The focus decisions are pure functions of the settings and one event, so they are static
-# functions of `focus_policy` that need no desktop; `focus_decision` is what the TypeScript library's `focusDecision` answers. A shell passes a
-# window to a member as the core's `Client`; the window a request or a grab tells the shell of is its node number as text. A binding is made, then installed on an input context of `gnoblin.model` (the
+# desktop, because the plugin host decides every window's focus, and a plugin with a focus policy of its own calls `stop`. The focus decisions are pure functions of the settings and one event, so they are static
+# functions of `focus_policy` that need no desktop; `focus_decision` is what the TypeScript library's `focusDecision` answers. A plugin passes a
+# window to a member as the core's `Client`; the window a request or a grab tells the plugin of is its node number as text. A binding is made, then installed on an input context of `gnoblin.model` (the
 # first seat's, when none is named), and it stays installed until it is uninstalled.
 namespace = "gnoblin.std"
 version = "0.2.0"
@@ -222,14 +222,14 @@ type = "callback:time_source"
 since = "0.2.0"
 
 # Starts the policy: a window that opens takes focus as the settings say, the pointer entering, moving over, leaving and pressing a window
-# focuses, raises and clears as the settings say, and the two timers run. A window the shell found already open is left alone. The library
-# has already started it when the shell uses the library as its desktop (it makes a workspace, a display or a window frame), and a second
+# focuses, raises and clears as the settings say, and the two timers run. A window the plugin found already open is left alone. The library
+# has already started it when the plugin uses the library as its desktop (it makes a workspace, a display or a window frame), and a second
 # `start` does nothing.
 [[object.method]]
 name = "start"
 since = "0.2.0"
 
-# Stops the policy and forgets what it waited for: for a shell that has a focus policy of its own.
+# Stops the policy and forgets what it waited for: for a plugin that has a focus policy of its own.
 [[object.method]]
 name = "stop"
 since = "0.2.0"
@@ -350,8 +350,8 @@ values = [
     "menu",
 ]
 
-# A request a window made of the shell. A listener answers it by calling `handle`; the first that does gets it, and the stock answer does not
-# run. The library makes it for each request and gives it to the listeners; one a shell keeps is a request that is over.
+# A request a window made of the plugin. A listener answers it by calling `handle`; the first that does gets it, and the stock answer does not
+# run. The library makes it for each request and gives it to the listeners; one a plugin keeps is a request that is over.
 [[object]]
 name = "client_request"
 since = "0.2.0"
@@ -400,7 +400,7 @@ name = "handle"
 since = "0.2.0"
 export = { rust = "take" }
 
-# What a shell implements to hear the requests of windows before the stock answer.
+# What a plugin implements to hear the requests of windows before the stock answer.
 [[object]]
 name = "request_listener"
 since = "0.2.0"
@@ -664,7 +664,7 @@ returns = "bool"
 name = "client"
 type = "object:gnoblin.model.client"
 
-# The rectangles `client` returns to when it leaves maximised or fullscreen. They live here, so a shell that reloads reads them before it goes
+# The rectangles `client` returns to when it leaves maximised or fullscreen. They live here, so a plugin that reloads reads them before it goes
 # and keeps them in the next generation.
 [[object.method]]
 name = "kept"
@@ -759,7 +759,7 @@ name = "dy"
 type = "double"
 unit = "px"
 
-# The keyboard move and resize mode of the shell: at most one window is repositioned at a time. It holds the keyboard until it ends, and ends
+# The keyboard move and resize mode of the plugin: at most one window is repositioned at a time. It holds the keyboard until it ends, and ends
 # when the window closes (the window goes back where it was) or the session locks (the window keeps its place). Only a floating window on the
 # shown workspace can be repositioned; a snapped one is unsnapped first.
 [[object]]
@@ -961,7 +961,7 @@ type = "object:layout_rect"
 # ---- pointer drags and touchpad gestures -------------------------------------------------------------------------------------------------
 
 # What the bindings of this module share. A binding is installed on an input context of the core, and stays installed (its object lives) until
-# `uninstall` or the end of the shell's generation.
+# `uninstall` or the end of the plugin's generation.
 [[object]]
 name = "policy_binding"
 since = "0.2.0"
@@ -1203,7 +1203,7 @@ type = "double"
 since = "0.2.0"
 unit = "px"
 
-# What a gesture runs when it ends: a function the shell gives, in place of a named action.
+# What a gesture runs when it ends: a function the plugin gives, in place of a named action.
 [[callback]]
 name = "gesture_run"
 since = "0.2.0"

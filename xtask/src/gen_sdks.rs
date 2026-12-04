@@ -7,7 +7,7 @@
 //! - with no flag, it writes a readable copy of every generated file (Rust formatted by the pinned `rustfmt`) to `target/sdk`,
 //!   or to `--out DIR`;
 //! - `--check` proves the generator is sound: every target renders, a second render is byte-identical, the public surface of
-//!   the catalog matches `crates/gnoblin-schema/schema/lock/*.lock` and the C ABI matches `abi.lock` and the golden shells
+//!   the catalog matches `crates/gnoblin-schema/schema/lock/*.lock` and the C ABI matches `abi.lock` and the golden plugins
 //!   (what `abi-check` proves). It writes nothing;
 //! - `--update` records an additive change of the catalog's surface in the lock files, as `abi-check --update` does for the ABI.
 
@@ -148,7 +148,7 @@ fn check(root: &Path, target: Option<&str>) -> Result<ExitCode, String> {
                 eprintln!("[gen-sdks] a released member changed or went: that needs a new major, not an update");
             }
         }
-        // The C ABI the generated bindings call, and the golden shells that were built against it.
+        // The C ABI the generated bindings call, and the golden plugins that were built against it.
         ok &= crate::abi_check::check(root, false)?;
     }
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })

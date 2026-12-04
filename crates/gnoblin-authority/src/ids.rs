@@ -37,7 +37,7 @@ impl SurfaceId {
 /// This is the kernel's answer to "which session started this connection", and
 /// it is the strongest identity a compositor has for a wayland client. It is
 /// never sufficient on its own: [`crate::Claimant::token`] must accompany it,
-/// because every process of one desktop shell shares a leader and a leader is a
+/// because every process of one desktop plugin shares a leader and a leader is a
 /// recycled process id.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SessionLeader(u32);

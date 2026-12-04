@@ -1,6 +1,6 @@
 //! `menu_entry`: what a person sees in the menu and what runs.
 //!
-//! A shell makes entries as objects and hands them to the menu through a `menu_provider`; the card reads each one into an [`Entry`] when
+//! A plugin makes entries as objects and hands them to the menu through a `menu_provider`; the card reads each one into an [`Entry`] when
 //! it opens (its fields as they are then), and a submenu is read when it opens. The stock entries are made natively and shown the same
 //! way: their `run` is an [`MenuAction`] the library does itself, not a closure.
 
@@ -36,7 +36,7 @@ pub(crate) enum Sub {
     None,
     /// The entries, read when the parent card opened.
     List(Vec<Entry>),
-    /// Entries a shell's function answers when the submenu opens.
+    /// Entries a plugin's function answers when the submenu opens.
     Source(Closure),
     /// The stock "Move to workspace" list: one entry for each workspace.
     Workspaces,
@@ -87,7 +87,7 @@ impl Entry {
 /// The state of a `menu_entry` object.
 pub(crate) struct EntryObj {
     pub(crate) entry: Entry,
-    /// The entries of `submenu`, as the shell gave them.
+    /// The entries of `submenu`, as the plugin gave them.
     submenu: Option<Vec<Obj>>,
 }
 
@@ -136,8 +136,8 @@ pub(crate) fn read_all(cx: &Cx<'_>, list: &Val) -> Res<Vec<Entry>> {
     list.list()?.iter().map(|value| read(cx, value.object()?)).collect()
 }
 
-/// Lets the entries a shell answered with end like any object once the library has read them: the class is retained so that an answer
-/// survives the shell letting go of its handles as it answers, and an entry nobody holds then ends here.
+/// Lets the entries a plugin answered with end like any object once the library has read them: the class is retained so that an answer
+/// survives the plugin letting go of its handles as it answers, and an entry nobody holds then ends here.
 pub(crate) fn settle(cx: &Cx<'_>, list: &Val) {
     for value in list.list().into_iter().flatten() {
         if let Ok(obj) = value.object() {
@@ -146,7 +146,7 @@ pub(crate) fn settle(cx: &Cx<'_>, list: &Val) {
     }
 }
 
-/// Makes an object of each entry, for the shell to hold: the library's stock entries as a provider adds to them.
+/// Makes an object of each entry, for the plugin to hold: the library's stock entries as a provider adds to them.
 ///
 /// # Errors
 ///
@@ -156,7 +156,7 @@ pub(crate) fn hand_out(cx: &Cx<'_>, entries: Vec<Entry>) -> Res<Val> {
     for entry in entries {
         let obj = cx.spawn("menu_entry", EntryObj::from(entry))?;
         out.push(cx.handout(obj)?);
-        // The shell holds it now; it ends when the shell lets go.
+        // The plugin holds it now; it ends when the plugin lets go.
         cx.unpin(obj);
     }
     Ok(Val::List(out))

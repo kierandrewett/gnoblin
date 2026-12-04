@@ -1,6 +1,6 @@
 //! Example 36: a window as the core's `Client`, passed to the classes of `libgnoblin-std` that take one.
 //!
-//! When a window appears this shell asks `Decorations` for the room of the window's frame (`inset_of`), opens the window menu on it
+//! When a window appears this plugin asks `Decorations` for the room of the window's frame (`inset_of`), opens the window menu on it
 //! (`WindowMenus::show`), closes the menu, and adds the window to a workspace (`clients.add`). Every one of those takes the window's
 //! `Client`, which the core made, and not its node number as text: the library asks the core what the handle is before it uses it. A window
 //! that has closed is still a `Client` whose last values can be read, and the library says it is gone.
@@ -12,7 +12,7 @@
 //! `style_warnings`, `move_with_keys`, `output`, `move_to_output` and `frame_inset`, the output's `workspace`, `area` and `show`, and the
 //! root's `show`.
 //!
-//! Every line it logs starts with `clients:`, and the other shells log the same lines. Build it with
+//! Every line it logs starts with `clients:`, and the other plugins log the same lines. Build it with
 //! `cargo build -p gnoblin-example-native-clients` and run it with `gnoblin ./target/debug/libnative_clients.so`.
 
 use std::cell::Cell;
@@ -21,7 +21,7 @@ use gnoblin::std::prelude::*;
 use gnoblin::std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
 use gnoblin::{Client, ClientQuery, Gnoblin};
 
-/// What the shell does with a window that appeared: each member takes the `Client` as it is.
+/// What the plugin does with a window that appeared: each member takes the `Client` as it is.
 fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
     let inset = decorations.inset_of(client)?;
@@ -182,7 +182,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     let model = Gnoblin::get(&g.objects()?)?;
 
-    // The library puts a window on the workspace as it appears and tells the shell of it with the core's `Client`, which `add` and
+    // The library puts a window on the workspace as it appears and tells the plugin of it with the core's `Client`, which `add` and
     // `contains` take as they are.
     let (Some(members), Some(counted)) = (main.clients()?, main.clients()?) else {
         g.log("clients: the workspace has no clients");

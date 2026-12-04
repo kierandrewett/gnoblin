@@ -1,18 +1,18 @@
 //! The notification daemon of the services role: `org.freedesktop.Notifications` and the private `org.gnoblin.Notifications1`.
 //!
-//! Gnoblin draws nothing here. The agent stores, expires and routes notifications; a shell draws them through the library of
+//! Gnoblin draws nothing here. The agent stores, expires and routes notifications; a plugin draws them through the library of
 //! `gnoblin.services.notifications`, which reaches the agent over the private interface.
 //!
 //! # When the name is claimed
 //!
-//! [`Mode::Auto`] (the configuration's default) claims `org.freedesktop.Notifications` when a shell calls `Serve`, and never before:
-//! with no shell serving the name stays free for Mako, dunst or whatever the user runs. [`Mode::On`] claims it when the agent starts,
-//! and keeps what arrives for the first shell that lists it. [`Mode::Off`] never claims it. The agent requests the name without
-//! queueing and never takes it from another program; the private name is held from the start in every mode, so a shell can ask who
+//! [`Mode::Auto`] (the configuration's default) claims `org.freedesktop.Notifications` when a plugin calls `Serve`, and never before:
+//! with no plugin serving the name stays free for Mako, dunst or whatever the user runs. [`Mode::On`] claims it when the agent starts,
+//! and keeps what arrives for the first plugin that lists it. [`Mode::Off`] never claims it. The agent requests the name without
+//! queueing and never takes it from another program; the private name is held from the start in every mode, so a plugin can ask who
 //! holds the notification name and why `Serve` was refused.
 //!
-//! The name is held until the session ends or a shell calls `Stop`. A reload or a crash of the shell never releases it, and the open
-//! notifications survive both: they are listed to the next shell, and they expire on time in the meantime.
+//! The name is held until the session ends or a plugin calls `Stop`. A reload or a crash of the plugin never releases it, and the open
+//! notifications survive both: they are listed to the next plugin, and they expire on time in the meantime.
 //!
 //! # Failure modes
 //!
@@ -83,7 +83,7 @@ pub fn start(mode: Mode) -> Option<Notifications> {
 pub fn start_on(connection: Connection, mode: Mode) -> Option<Notifications> {
     let (commands, receiver) = unbounded();
     let handle = bus::Handle::new(commands);
-    // The objects exist before the private name does, so the first call a shell makes finds them.
+    // The objects exist before the private name does, so the first call a plugin makes finds them.
     let served = block_on(async {
         let objects = connection.object_server();
         objects

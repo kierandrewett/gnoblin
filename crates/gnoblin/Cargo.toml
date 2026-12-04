@@ -1,30 +1,30 @@
 [package]
 name = "gnoblin"
-description = "The Rust SDK for Gnoblin shells: the core API at the root and the desktop library as `gnoblin::std`. A shell depends on this crate alone."
+description = "The Rust SDK for Gnoblin plugins: the core API at the root and the desktop library as `gnoblin::std`. A plugin depends on this crate alone."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Part of the Rust shell SDK on crates.io (the workspace's `publish = false` is for the rest).
+# Part of the Rust plugin SDK on crates.io (the workspace's `publish = false` is for the rest).
 publish = true
 
 [features]
 default = ["std"]
-# The desktop library as `gnoblin::std`: workspaces, layouts, styles, the scene and the policies. A shell built with
+# The desktop library as `gnoblin::std`: workspaces, layouts, styles, the scene and the policies. A plugin built with
 # `default-features = false` links `libgnoblin-core` alone and never loads `libgnoblin-std`.
 std = ["dep:gnoblin-std"]
 # The desktop services library as `gnoblin::services`: the battery, one module per service (`gnoblin::services::power`). Off by
-# default: a shell that turns it on records `NEEDED libgnoblin-services.so.1`, and one that does not never loads the library.
+# default: a plugin that turns it on records `NEEDED libgnoblin-services.so.1`, and one that does not never loads the library.
 services = ["dep:gnoblin-services"]
-# Test only: the SDK of a hypothetical ABI 1.1 or 2.0 (see `gnoblin-core-abi`), for the shell fixtures of the upgrade tests.
+# Test only: the SDK of a hypothetical ABI 1.1 or 2.0 (see `gnoblin-core-abi`), for the plugin fixtures of the upgrade tests.
 next-minor = ["gnoblin-core/next-minor"]
 next-major = ["gnoblin-core/next-major"]
 
 [dependencies]
 # The core SDK: the root of the object model and its classes, re-exported at this crate's root.
 gnoblin-core.workspace = true
-# `#[gnoblin::main]`. Its expansion names `::gnoblin::__private`, so a shell needs this crate and no other.
+# `#[gnoblin::main]`. Its expansion names `::gnoblin::__private`, so a plugin needs this crate and no other.
 gnoblin-macros.workspace = true
 # The std SDK, re-exported as `gnoblin::std`.
 gnoblin-std = { workspace = true, optional = true }

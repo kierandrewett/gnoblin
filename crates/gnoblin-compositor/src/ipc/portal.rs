@@ -80,7 +80,7 @@ const ANSWER_ALLOW: &[u8] = b"allow";
 /// The wire answer a `portal.ui` claimant gives to refuse the request.
 const ANSWER_DENY: &[u8] = b"deny";
 
-/// A request offered to the shell that claimed `portal.ui`, kept until the claimant settles it or
+/// A request offered to the plugin that claimed `portal.ui`, kept until the claimant settles it or
 /// the compositor falls back to the built-in dialog.
 struct ClaimantOffer {
     /// The broker request the claimant was offered.

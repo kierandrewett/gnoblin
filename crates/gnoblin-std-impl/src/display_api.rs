@@ -1,4 +1,4 @@
-//! The table functions of output profiles and displays: what a shell that keeps its own objects calls to make them, list them and
+//! The table functions of output profiles and displays: what a plugin that keeps its own objects calls to make them, list them and
 //! reconcile them with the outputs. The model and the reconciling are `displays.rs`.
 #![allow(unsafe_code)]
 

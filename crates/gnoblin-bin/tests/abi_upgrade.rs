@@ -1,7 +1,7 @@
-//! Example 12: a library upgrade without recompiling an ABI-compatible shell.
+//! Example 12: a library upgrade without recompiling an ABI-compatible plugin.
 //!
-//! The subject is two shell binaries that were built once, against ABI 1.0, and are stored in `tests/modular/golden/bin/` (a core-only
-//! shell and a std shell; `golden.lock` records their hashes and `cargo xtask abi-check` guards them). Nothing here rebuilds them.
+//! The subject is two plugin binaries that were built once, against ABI 1.0, and are stored in `tests/modular/golden/bin/` (a core-only
+//! plugin and a std plugin; `golden.lock` records their hashes and `cargo xtask abi-check` guards them). Nothing here rebuilds them.
 //! What the tests build is the other side: a copy of the installed prefix whose `libgnoblin-core.so.1` and `libgnoblin-std.so.1` are a
 //! later version of themselves, made with the test-only knobs of the ABI crates:
 //!
@@ -10,8 +10,8 @@
 //!
 //! Each test starts the shipped `gnoblin` binary on a headless backend from a private prefix (`bin/gnoblin`, `lib/libgnoblin-*.so.*`),
 //! so the libraries the process maps are the ones that prefix holds and no others, and reads what the session does: the log of the
-//! shell (which says the ABI it was built for and the ABI of the core it finds), the windows the real Wayland client sees placed, and
-//! `/proc/PID/maps`. The static half of the dependency validation (`readelf -d`, `nm -D`, `ldd`) is run on the golden shells and on
+//! plugin (which says the ABI it was built for and the ABI of the core it finds), the windows the real Wayland client sees placed, and
+//! `/proc/PID/maps`. The static half of the dependency validation (`readelf -d`, `nm -D`, `ldd`) is run on the golden plugins and on
 //! freshly built ones, so the two cannot drift apart.
 //!
 //! The new libraries are built into a target directory of their own (`CARGO_TARGET_TMPDIR/abi-upgrade-libs`): a build with a test
@@ -30,14 +30,14 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use support::elf::*;
-use support::native_shell::*;
+use support::native_plugin::*;
 use support::{Mapper, scene};
 
 /// The library versions the tree builds, as `(major, minor, patch)`: the baseline, and the `next-minor` build.
 const BASE: (u32, u32, u32) = (1, 0, 0);
 const NEXT: (u32, u32, u32) = (1, 1, 1);
 
-// ---- the golden shells ------------------------------------------------------------------------------------------------------
+// ---- the golden plugins ------------------------------------------------------------------------------------------------------
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -50,24 +50,24 @@ fn golden_dir() -> PathBuf {
     root().join("tests/modular/golden")
 }
 
-/// The stored golden shells.
+/// The stored golden plugins.
 struct Golden {
     core: PathBuf,
     std: PathBuf,
-    /// The core-only shell that writes an effect list, built against the `GnoblinEffect` of before the shader fields.
+    /// The core-only plugin that writes an effect list, built against the `GnoblinEffect` of before the shader fields.
     effects: PathBuf,
 }
 
-/// The golden shells, after checking they are the files `golden.lock` records (`sha256sum`, so the check does not share the
+/// The golden plugins, after checking they are the files `golden.lock` records (`sha256sum`, so the check does not share the
 /// code that wrote the file).
 fn golden() -> &'static Golden {
     static GOLDEN: LazyLock<Golden> = LazyLock::new(|| {
         let dir = golden_dir();
         let lock = fs::read_to_string(dir.join("golden.lock")).expect("tests/modular/golden/golden.lock");
         let mut recorded = Vec::new();
-        for line in lock.lines().filter(|line| line.starts_with("shell ")) {
+        for line in lock.lines().filter(|line| line.starts_with("plugin ")) {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(fields.len(), 5, "a shell line of golden.lock: {line}");
+            assert_eq!(fields.len(), 5, "a plugin line of golden.lock: {line}");
             recorded.push((
                 fields[1].to_owned(),
                 fields[2].to_owned(),
@@ -78,7 +78,7 @@ fn golden() -> &'static Golden {
         assert_eq!(
             recorded.len(),
             3,
-            "golden.lock records the core-only, std and effects shells: {lock}"
+            "golden.lock records the core-only, std and effects plugins: {lock}"
         );
         for (_, path, sha256, bytes) in &recorded {
             let file = dir.join(path);
@@ -86,11 +86,11 @@ fn golden() -> &'static Golden {
             assert_eq!(
                 sum.split_whitespace().next(),
                 Some(sha256.as_str()),
-                "{} is not the binary golden.lock records: the golden shells are replaced by an owner with regenerate.sh, never edited",
+                "{} is not the binary golden.lock records: the golden plugins are replaced by an owner with regenerate.sh, never edited",
                 file.display()
             );
             assert_eq!(
-                fs::metadata(&file).expect("the golden shell").len().to_string(),
+                fs::metadata(&file).expect("the golden plugin").len().to_string(),
                 *bytes,
                 "{}",
                 file.display()
@@ -100,13 +100,13 @@ fn golden() -> &'static Golden {
             let (_, path, _, _) = recorded
                 .iter()
                 .find(|row| row.1 == path)
-                .expect("the shell is recorded");
+                .expect("the plugin is recorded");
             dir.join(path)
         };
         Golden {
-            core: of("bin/libgolden_core_shell.so"),
-            std: of("bin/libgolden_std_shell.so"),
-            effects: of("bin/libgolden_effects_shell.so"),
+            core: of("bin/libgolden_core_plugin.so"),
+            std: of("bin/libgolden_std_plugin.so"),
+            effects: of("bin/libgolden_effects_plugin.so"),
         }
     });
     &GOLDEN
@@ -122,11 +122,11 @@ struct NextLibs {
     /// A core that reports major 2, and a std library that does.
     major_core: PathBuf,
     major_std: PathBuf,
-    /// The core-only fixture shell of the old tests, built against ABI 1.1: it calls the function the 1.1 table appended.
-    shell_next: PathBuf,
-    /// The same shell built against ABI 1.0.
-    shell_base: PathBuf,
-    /// A freshly built core-only shell and std shell (the examples), for the dependency checks.
+    /// The core-only fixture plugin of the old tests, built against ABI 1.1: it calls the function the 1.1 table appended.
+    plugin_next: PathBuf,
+    /// The same plugin built against ABI 1.0.
+    plugin_base: PathBuf,
+    /// A freshly built core-only plugin and std plugin (the examples), for the dependency checks.
     fresh_core: PathBuf,
     fresh_std: PathBuf,
 }
@@ -173,7 +173,7 @@ fn build_libs() -> Result<NextLibs, String> {
     let _ = fs::remove_dir_all(&out);
     let debug = target.join("debug");
 
-    // ABI 1.1, patch 1: both libraries, and the fixture shell that uses the added function. The ABI crates' knobs are features of
+    // ABI 1.1, patch 1: both libraries, and the fixture plugin that uses the added function. The ABI crates' knobs are features of
     // the libraries and the SDK, never defaults.
     cargo_build(
         &target,
@@ -181,9 +181,9 @@ fn build_libs() -> Result<NextLibs, String> {
             "-p",
             "gnoblin-core-impl",
             "-p",
-            "gnoblin-fixture-shell-min",
+            "gnoblin-fixture-plugin-min",
             "--features",
-            "gnoblin-core-impl/next-minor,gnoblin-fixture-shell-min/next-minor",
+            "gnoblin-core-impl/next-minor,gnoblin-fixture-plugin-min/next-minor",
         ],
     )?;
     let minor_core = keep(
@@ -199,7 +199,10 @@ fn build_libs() -> Result<NextLibs, String> {
         &debug.join("libgnoblin_std_impl.so"),
         &out.join("minor/libgnoblin_std_impl.so"),
     );
-    let shell_next = keep(&debug.join("libshell_min.so"), &out.join("minor/libshell_min_next.so"));
+    let plugin_next = keep(
+        &debug.join("libplugin_min.so"),
+        &out.join("minor/libplugin_min_next.so"),
+    );
 
     // A core that says it is major 2. Built alone: the std library must keep asking its core for major 1.
     cargo_build(
@@ -217,30 +220,30 @@ fn build_libs() -> Result<NextLibs, String> {
         &out.join("major/libgnoblin_std_impl.so"),
     );
 
-    // Shells built against 1.0: the fixture again (the SDK of this tree, no knob) and the two examples for the dependency checks.
-    let shells = tmp.join("native-shells");
+    // Plugins built against 1.0: the fixture again (the SDK of this tree, no knob) and the two examples for the dependency checks.
+    let plugins = tmp.join("native-plugins");
     cargo_build(
-        &shells,
+        &plugins,
         &[
             "-p",
-            "gnoblin-fixture-shell-min",
+            "gnoblin-fixture-plugin-min",
             "-p",
-            "gnoblin-example-minimal-core-shell",
+            "gnoblin-example-minimal-core-plugin",
             "-p",
             "gnoblin-example-std-prelude",
         ],
     )?;
-    let built = shells.join("debug");
+    let built = plugins.join("debug");
     Ok(NextLibs {
         minor_core,
         minor_std,
         major_core,
         major_std,
-        shell_next,
-        shell_base: keep(&built.join("libshell_min.so"), &out.join("base/libshell_min_base.so")),
+        plugin_next,
+        plugin_base: keep(&built.join("libplugin_min.so"), &out.join("base/libplugin_min_base.so")),
         fresh_core: keep(
-            &built.join("libminimal_core_shell.so"),
-            &out.join("base/libminimal_core_shell.so"),
+            &built.join("libminimal_core_plugin.so"),
+            &out.join("base/libminimal_core_plugin.so"),
         ),
         fresh_std: keep(&built.join("libstd_prelude.so"), &out.join("base/libstd_prelude.so")),
     })
@@ -278,7 +281,7 @@ impl Install {
         let install = |library: &str, from: &Path, version: (u32, u32, u32)| {
             let real = format!("lib{library}.so.{}.{}.{}", version.0, version.1, version.2);
             fs::copy(from, root.join("lib").join(&real)).expect("the library");
-            // The SONAME link is `.so.1` whatever the file's own version says: that is the name shells record.
+            // The SONAME link is `.so.1` whatever the file's own version says: that is the name plugins record.
             symlink(&real, root.join(format!("lib/lib{library}.so.1"))).expect("the SONAME link");
             symlink(format!("lib{library}.so.1"), root.join(format!("lib/lib{library}.so"))).expect("the linker name");
         };
@@ -301,11 +304,11 @@ impl Install {
         self.root().join("lib")
     }
 
-    /// Starts the compositor role with `shell`. The std shells carry no run path (a shell is found by its package, and an install
+    /// Starts the compositor role with `plugin`. The std plugins carry no run path (a plugin is found by its package, and an install
     /// under `/usr` has the libraries on the loader's own path), so a private prefix is put on `LD_LIBRARY_PATH` for them.
-    fn start(&self, shell: &Path) -> Gnoblin {
+    fn start(&self, plugin: &Path) -> Gnoblin {
         let launch = Launch::compositor(&[])
-            .with_arg(shell)
+            .with_plugin(plugin)
             .with_binary(self.binary())
             .with_env("LD_LIBRARY_PATH", &self.lib().display().to_string());
         Gnoblin::launch(Home::new(), launch)
@@ -363,7 +366,7 @@ fn assert_libraries_come_from(session: &Gnoblin, install: &Install) {
     }
 }
 
-/// Starts nothing; waits for the golden shell to say it runs.
+/// Starts nothing; waits for the golden plugin to say it runs.
 #[track_caller]
 fn wait_running(session: &mut Gnoblin, label: &str) -> String {
     session.wait_serving();
@@ -380,21 +383,21 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.5
 }
 
-/// Runs the core-only golden shell in `install` and returns the line it logged about versions. It places the windows of a
+/// Runs the core-only golden plugin in `install` and returns the line it logged about versions. It places the windows of a
 /// cascade, which is what shows it runs and not only that it loaded.
 #[track_caller]
 fn run_core_golden(install: &Install) -> String {
     let mut session = install.start(&golden().core);
-    let line = wait_running(&mut session, "golden-core-shell");
+    let line = wait_running(&mut session, "golden-core-plugin");
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("first", "First");
-    wait_for_window(&mut session, "the shell places the first window", "first", |window| {
+    wait_for_window(&mut session, "the plugin places the first window", "first", |window| {
         near(window.x, 60.0) && near(window.y, 60.0) && near(window.width, 800.0) && near(window.height, 600.0)
     });
     mapper.map_window("second", "Second");
     wait_for_window(
         &mut session,
-        "the shell places the second window a step down the cascade",
+        "the plugin places the second window a step down the cascade",
         "second",
         |window| near(window.x, 100.0) && near(window.y, 100.0),
     );
@@ -406,9 +409,12 @@ fn run_core_golden(install: &Install) -> String {
         "one core mapping: {:#?}",
         session.mapped_files()
     );
-    assert!(
-        mapped(&session, "std").is_empty(),
-        "a core-only shell maps no std: {:#?}",
+    // The plugin host opens std on its own context for every plugin (one shared model), so the session maps one std, the host's
+    // from the prefix (assert_libraries_come_from below), whatever the plugin links; the core-only plugin adds no copy.
+    assert_eq!(
+        mapped(&session, "std").len(),
+        1,
+        "one std mapping, the plugin host's: {:#?}",
         session.mapped_files()
     );
     assert_libraries_come_from(&session, install);
@@ -416,50 +422,50 @@ fn run_core_golden(install: &Install) -> String {
     line
 }
 
-/// Runs the effects golden shell in `install` and returns the line it logged about versions. The shell was built before `GnoblinEffect`
+/// Runs the effects golden plugin in `install` and returns the line it logged about versions. The plugin was built before `GnoblinEffect`
 /// grew the shader fields, so each record it passes is 152 bytes; it writes four in one array to every window and logs what the
 /// compositor made of the list. A core that read the array at its own, larger, struct size would refuse the list (the second record
-/// would start inside the first), and the shell would log the refusal instead.
+/// would start inside the first), and the plugin would log the refusal instead.
 #[track_caller]
 fn run_effects_golden(install: &Install) -> String {
     let mut session = install.start(&golden().effects);
-    let line = wait_running(&mut session, "golden-effects-shell");
+    let line = wait_running(&mut session, "golden-effects-plugin");
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("dressed", "Dressed");
     // The software renderer draws a blur, a shadow and a border, so nothing is skipped and the node's `skipped` list stays
     // empty: the proof that the compositor read all four records, in order, is that it took the list. A core that read the
-    // array at the wrong stride would find a garbage kind in the second record and refuse the list, and the shell would log
+    // array at the wrong stride would find a garbage kind in the second record and refuse the list, and the plugin would log
     // the refusal instead of the write.
-    let written = session.wait_log("the shell writes its effect list", |line| {
-        line.contains("golden-effects-shell: wrote 4 effects on window")
-            || line.contains("golden-effects-shell: cannot write effects")
+    let written = session.wait_log("the plugin writes its effect list", |line| {
+        line.contains("golden-effects-plugin: wrote 4 effects on window")
+            || line.contains("golden-effects-plugin: cannot write effects")
     });
     assert!(
         written.text.contains("wrote 4 effects on window"),
-        "the compositor did not take the four records the shell wrote: {}\n{}",
+        "the compositor did not take the four records the plugin wrote: {}\n{}",
         written.text,
         session.log_text()
     );
     assert!(
         !session.log_text().contains("cannot write effects"),
-        "the compositor refused the effect list of a shell built before the shader fields: {}",
+        "the compositor refused the effect list of a plugin built before the shader fields: {}",
         session.log_text()
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
     line
 }
 
-/// Runs the std golden shell in `install`; returns the versions line. The windows are placed by std's library, so two windows opening
+/// Runs the std golden plugin in `install`; returns the versions line. The windows are placed by std's library, so two windows opening
 /// do not land on one spot.
 #[track_caller]
 fn run_std_golden(install: &Install) -> String {
     let mut session = install.start(&golden().std);
-    let line = wait_running(&mut session, "golden-std-shell");
+    let line = wait_running(&mut session, "golden-std-plugin");
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("one", "One");
     mapper.map_window("two", "Two");
     session.wait_log("std reports both clients", |line| {
-        line.contains("golden-std-shell: client") && line.contains("is on workspace")
+        line.contains("golden-std-plugin: client") && line.contains("is on workspace")
     });
     let ipc = session.ipc();
     let deadline = Instant::now() + PATIENCE;
@@ -480,7 +486,7 @@ fn run_std_golden(install: &Install) -> String {
         std::thread::sleep(POLL);
     }
 
-    // The chain shell, std, core: one of each. The shell is one more mapping.
+    // The chain plugin, std, core: one of each. The plugin is one more mapping.
     assert_eq!(
         mapped(&session, "core").len(),
         1,
@@ -501,14 +507,14 @@ fn run_std_golden(install: &Install) -> String {
 // ---- the tests -------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_golden_shells_and_fresh_shells_depend_on_the_installed_libraries_and_nothing_else() {
+fn the_golden_plugins_and_fresh_plugins_depend_on_the_installed_libraries_and_nothing_else() {
     let golden = golden();
     let libs = libs();
-    assert_shell_dependencies(&golden.core, false);
-    assert_shell_dependencies(&golden.std, true);
-    assert_shell_dependencies(&golden.effects, false);
-    assert_shell_dependencies(&libs.fresh_core, false);
-    assert_shell_dependencies(&libs.fresh_std, true);
+    assert_plugin_dependencies(&golden.core, false);
+    assert_plugin_dependencies(&golden.std, true);
+    assert_plugin_dependencies(&golden.effects, false);
+    assert_plugin_dependencies(&libs.fresh_core, false);
+    assert_plugin_dependencies(&libs.fresh_std, true);
 
     // The libraries themselves: the core needs nothing of ours, std needs the core and finds it beside itself, and both are
     // `.so.1` however their files are named, in the build that ships and in the one with a test knob.
@@ -575,7 +581,7 @@ fn the_installed_prefix_resolves_its_libraries_through_its_own_run_path_and_no_o
     assert!(!ldd.contains("not found"), "{ldd}");
     assert!(!ldd.contains("libgnoblin-std"), "the launcher does not link std: {ldd}");
 
-    // Std finds the core beside itself; the std shell finds std on the prefix's library path and so the core in the prefix too.
+    // Std finds the core beside itself; the std plugin finds std on the prefix's library path and so the core in the prefix too.
     let ldd = tool("ldd", &[], &lib.join("libgnoblin-std.so.1"));
     assert_eq!(
         resolved(&ldd, "libgnoblin-core.so.1"),
@@ -604,7 +610,7 @@ fn the_installed_prefix_resolves_its_libraries_through_its_own_run_path_and_no_o
 }
 
 #[test]
-fn the_golden_shells_run_on_the_libraries_of_the_tree_they_were_built_with() {
+fn the_golden_plugins_run_on_the_libraries_of_the_tree_they_were_built_with() {
     let base = base_install();
     let line = run_core_golden(&base);
     assert!(
@@ -618,13 +624,13 @@ fn the_golden_shells_run_on_the_libraries_of_the_tree_they_were_built_with() {
     );
     let line = run_effects_golden(&base);
     assert!(
-        line.contains("golden-effects-shell: built for ABI 1.0; installed core ABI 1.0.0"),
-        "the effects shell, built before the shader fields, runs on the core that has them: {line}"
+        line.contains("golden-effects-plugin: built for ABI 1.0; installed core ABI 1.0.0"),
+        "the effects plugin, built before the shader fields, runs on the core that has them: {line}"
     );
 }
 
 #[test]
-fn example_twelve_golden_shells_built_for_abi_1_0_run_unchanged_on_libraries_of_abi_1_1() {
+fn example_twelve_golden_plugins_built_for_abi_1_0_run_unchanged_on_libraries_of_abi_1_1() {
     let next = next_install();
     let base = base_install();
 
@@ -642,30 +648,30 @@ fn example_twelve_golden_shells_built_for_abi_1_0_run_unchanged_on_libraries_of_
     assert!(next.lib().join("libgnoblin-std.so.1.1.1").exists());
     assert!(base.lib().join("libgnoblin-core.so.1.0.0").exists());
 
-    // The golden core-only shell: it loads, places windows, and says the core it found is 1.1.1.
+    // The golden core-only plugin: it loads, places windows, and says the core it found is 1.1.1.
     let line = run_core_golden(&next);
     assert!(
-        line.contains("golden-core-shell: built for ABI 1.0; installed core ABI 1.1.1"),
-        "the shell shows the marker of the new core: {line}"
+        line.contains("golden-core-plugin: built for ABI 1.0; installed core ABI 1.1.1"),
+        "the plugin shows the marker of the new core: {line}"
     );
-    // The golden std shell: the same against the new core and the new std library.
+    // The golden std plugin: the same against the new core and the new std library.
     let line = run_std_golden(&next);
     assert!(
         line.contains("built for core ABI 1.0 and std ABI 1.0; installed core ABI 1.1.1, installed std ABI 1.1.1"),
-        "the shell shows the marker of the new core and the new std: {line}"
+        "the plugin shows the marker of the new core and the new std: {line}"
     );
 
-    // The golden effects shell, built before `GnoblinEffect` grew: its array of 152-byte records reads on the new core as well.
+    // The golden effects plugin, built before `GnoblinEffect` grew: its array of 152-byte records reads on the new core as well.
     let line = run_effects_golden(&next);
     assert!(
-        line.contains("golden-effects-shell: built for ABI 1.0; installed core ABI 1.1.1"),
-        "the effects shell shows the marker of the new core: {line}"
+        line.contains("golden-effects-plugin: built for ABI 1.0; installed core ABI 1.1.1"),
+        "the effects plugin shows the marker of the new core: {line}"
     );
 
     // The maps name the new files: the process runs the libraries of the new prefix, and no file of the old version is in it.
     let mut session = next.start(&golden().std);
     session.wait_serving();
-    session.wait_log("the shell runs", |line| line.contains("golden-std-shell: running"));
+    session.wait_log("the plugin runs", |line| line.contains("golden-std-plugin: running"));
     let cores = mapped(&session, "core");
     let stds = mapped(&session, "std");
     assert_eq!(cores.len(), 1, "{cores:?}");
@@ -676,47 +682,47 @@ fn example_twelve_golden_shells_built_for_abi_1_0_run_unchanged_on_libraries_of_
 }
 
 #[test]
-fn a_shell_built_for_the_next_minor_degrades_on_the_old_core_and_uses_the_added_function_on_the_new_one() {
+fn a_plugin_built_for_the_next_minor_degrades_on_the_old_core_and_uses_the_added_function_on_the_new_one() {
     let libs = libs();
-    // The reverse of the upgrade: a shell built against ABI 1.1 on a core of 1.0 loads, and the function the core lacks says so.
+    // The reverse of the upgrade: a plugin built against ABI 1.1 on a core of 1.0 loads, and the function the core lacks says so.
     let base = base_install();
-    let mut session = base.start(&libs.shell_next);
+    let mut session = base.start(&libs.plugin_next);
     session.wait_serving();
-    session.wait_log("the 1.1 shell degrades on the 1.0 core", |line| {
-        line.contains("[shell-min] uptime_ms=None")
+    session.wait_log("the 1.1 plugin degrades on the 1.0 core", |line| {
+        line.contains("[plugin-min] uptime_ms=None")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
     drop(session);
 
     // On the core that has it, the same file calls it.
     let next = next_install();
-    let mut session = next.start(&libs.shell_next);
+    let mut session = next.start(&libs.plugin_next);
     session.wait_serving();
-    session.wait_log("the 1.1 shell calls the added function on the 1.1 core", |line| {
-        line.contains("[shell-min] uptime_ms=Some(")
+    session.wait_log("the 1.1 plugin calls the added function on the 1.1 core", |line| {
+        line.contains("[plugin-min] uptime_ms=Some(")
     });
 
-    // And the 1.0 build of that shell, which knows nothing of the function, runs on the 1.1 core as it did on the 1.0 one.
+    // And the 1.0 build of that plugin, which knows nothing of the function, runs on the 1.1 core as it did on the 1.0 one.
     drop(session);
-    let mut session = next.start(&libs.shell_base);
+    let mut session = next.start(&libs.plugin_base);
     session.wait_serving();
-    session.wait_log("the 1.0 shell loads on the 1.1 core", |line| {
-        line.contains("shell-min init (core only)")
+    session.wait_log("the 1.0 plugin loads on the 1.1 core", |line| {
+        line.contains("plugin-min init (core only)")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// What a refused shell leaves: the compositor runs on without it (the core's own window management places windows at the origin),
+/// What a refused plugin leaves: the compositor runs on without it (the core's own window management places windows at the origin),
 /// and a signal ends it with an exit code, not a crash.
 #[track_caller]
 fn assert_refused_and_alive(session: &mut Gnoblin, refusal: &str) {
     session.wait_serving();
-    let line = session.wait_log("the loader refuses the shell", |line| line.contains(refusal));
+    let line = session.wait_log("the loader refuses the plugin", |line| line.contains(refusal));
     assert!(line.text.contains("incompatible ABI"), "{}", line.text);
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("alive", "Still served");
     let ipc = session.ipc();
-    session.wait_for("the compositor serves a client the shell did not place", |_| {
+    session.wait_for("the compositor serves a client the plugin did not place", |_| {
         scene(&ipc).iter().any(|window| window.app_id == "alive")
     });
     assert!(
@@ -747,19 +753,19 @@ fn assert_refused_and_alive(session: &mut Gnoblin, refusal: &str) {
 }
 
 #[test]
-fn a_core_of_another_major_refuses_the_golden_shells_naming_both_versions_and_does_not_crash() {
+fn a_core_of_another_major_refuses_the_golden_plugins_naming_both_versions_and_does_not_crash() {
     let libs = libs();
-    // A core that answers major 2, under the name the shells record. The std library of the baseline stays beside it.
+    // A core that answers major 2, under the name the plugins record. The std library of the baseline stays beside it.
     let install = Install::new((&libs.major_core, (2, 0, 0)), None);
 
     let mut session = install.start(&golden().core);
     assert_refused_and_alive(
         &mut session,
-        "this shell was built for gnoblin ABI 1.0; the installed core is 2.0",
+        "this plugin was built for gnoblin ABI 1.0; the installed core is 2.0",
     );
     drop(session);
 
-    // The std golden shell is refused by the same core before it can reach std.
+    // The std golden plugin is refused by the same core before it can reach std.
     let install = Install::new(
         (&libs.major_core, (2, 0, 0)),
         Some((&staged("libgnoblin-std.so.1"), BASE)),
@@ -767,12 +773,12 @@ fn a_core_of_another_major_refuses_the_golden_shells_naming_both_versions_and_do
     let mut session = install.start(&golden().std);
     assert_refused_and_alive(
         &mut session,
-        "this shell was built for gnoblin ABI 1.0; the installed core is 2.0",
+        "this plugin was built for gnoblin ABI 1.0; the installed core is 2.0",
     );
 }
 
 #[test]
-fn a_std_library_of_another_major_refuses_the_std_golden_shell_naming_both_versions_and_does_not_crash() {
+fn a_std_library_of_another_major_refuses_the_std_golden_plugin_naming_both_versions_and_does_not_crash() {
     let libs = libs();
     let install = Install::new(
         (&staged("libgnoblin-core.so.1"), BASE),
@@ -781,6 +787,6 @@ fn a_std_library_of_another_major_refuses_the_std_golden_shell_naming_both_versi
     let mut session = install.start(&golden().std);
     assert_refused_and_alive(
         &mut session,
-        "this shell was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0",
+        "this plugin was built for gnoblin std ABI 1.0; the installed libgnoblin-std is 2.0",
     );
 }

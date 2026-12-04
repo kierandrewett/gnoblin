@@ -243,14 +243,14 @@ fn build() -> Library {
             let colour = cx.member_of(paint, abi::MEMBER_METHOD, "colour")?;
             let size = cx.member_of(paint, abi::MEMBER_METHOD, "size")?;
             cx.later(move |cx| {
-                let Ok(shell) = cx.shell(painter) else { return };
+                let Ok(plugin) = cx.plugin(painter) else { return };
                 let mut seen = String::new();
-                if let Ok(Val::Text(answer)) = shell.call(colour, &[]) {
+                if let Ok(Val::Text(answer)) = plugin.call(colour, &[]) {
                     seen = answer;
                 }
-                // A method the shell did not implement is not called: the library keeps its own default.
-                if shell.has(size)
-                    && let Ok(answer) = shell.call(size, &[]).and_then(|value| value.double())
+                // A method the plugin did not implement is not called: the library keeps its own default.
+                if plugin.has(size)
+                    && let Ok(answer) = plugin.call(size, &[]).and_then(|value| value.double())
                 {
                     seen = format!("{seen} {answer}");
                 }

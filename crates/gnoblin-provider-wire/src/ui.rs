@@ -5,7 +5,7 @@
 //! portal's own crate defines (`gnoblin_portal_core::wire` for a dialog, a verdict, an interface and a key;
 //! `DialogStyle::to_bytes` for the look), and what the provider hands back (a frame, the verdicts that settled) goes through a
 //! sink the core passes, so neither side frees the other's memory. A node-tree description was the alternative; it would
-//! have made the dialogs tree nodes the shell could restyle, which is the shell's own concern and not the provider's.
+//! have made the dialogs tree nodes the plugin could restyle, which is the plugin's own concern and not the provider's.
 //!
 //! A provider that fails (a panic, an error, bytes that do not decode) is dropped for the rest of the session. [`ForeignUi`]
 //! then refuses every new request `no-ui`, and settles the requests it had admitted `error(provider-failed)`, so a consent that

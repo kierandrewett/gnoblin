@@ -1,5 +1,5 @@
 //! A layer surface is on the screen: its pixels reach the frame in its layer's place, at the rectangle the protocol or the
-//! shell chose, and the pointer reaches it where it is drawn.
+//! plugin chose, and the pointer reaches it where it is drawn.
 //!
 //! Everything here is end to end, as `render.rs` is for windows. A real `wayland-client` binds `zwlr_layer_shell_v1` on the
 //! privileged socket, answers the compositor's configure with a buffer of the size it was told and one solid colour, and
@@ -23,7 +23,7 @@ use gnoblin_backend::headless::{Headless, HeadlessConfig};
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{Point, Rect};
 use gnoblin_wayland::TreeHooks;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{App, BTN_LEFT, Client, Handle, LayerWindow, PopupPlace, Session};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
@@ -55,19 +55,19 @@ fn for_each_renderer(body: impl Fn(Headless)) {
     }
 }
 
-/// A session with no shell, whose motion is off so a window that maps is drawn at once and not faded in.
+/// A session with no plugin, whose motion is off so a window that maps is drawn at once and not faded in.
 fn still(backend: Headless) -> Session {
     let session = Session::start_on(backend, TreeHooks::default());
     session.control().set_reduced_motion(true);
     session
 }
 
-/// A session a shell holds the tree of, with its motion off.
-fn shelled(backend: Headless) -> (Shell, Session) {
-    let (shell, hooks) = Shell::new();
+/// A session the plugin host holds the tree of, with its motion off.
+fn plugined(backend: Headless) -> (Plugin, Session) {
+    let (plugin, hooks) = Plugin::new();
     let session = Session::start_on(backend, hooks);
     session.control().set_reduced_motion(true);
-    (shell, session)
+    (plugin, session)
 }
 
 /// What a layer surface asks for: the attributes a client sets before its first commit, and the colour it then draws.
@@ -142,8 +142,8 @@ fn layer_shell(client: &mut Client) -> zwlr_layer_shell_v1::ZwlrLayerShellV1 {
 fn map_layer(client: &mut Client, spec: &Spec) -> LayerWindow {
     client.state.layer_size = None;
     client.state.layer_serial = None;
-    let shell = layer_shell(client);
-    let mut layer = client.layer_surface(&shell, spec.namespace, spec.layer);
+    let plugin = layer_shell(client);
+    let mut layer = client.layer_surface(&plugin, spec.namespace, spec.layer);
     layer.layer_surface.set_size(spec.size.0, spec.size.1);
     layer.layer_surface.set_anchor(spec.anchor);
     layer.layer_surface.set_exclusive_zone(spec.zone);
@@ -303,19 +303,19 @@ fn layer_surfaces_are_drawn_in_the_order_the_protocol_names_around_the_windows()
 }
 
 #[test]
-fn a_layer_surface_the_shell_places_is_drawn_at_the_shells_rectangle_and_nowhere_else() {
+fn a_layer_surface_the_plugin_places_is_drawn_at_the_plugins_rectangle_and_nowhere_else() {
     for_each_renderer(|backend| {
-        let (shell, session) = shelled(backend);
+        let (plugin, session) = plugined(backend);
         session.run(move |session| {
-            shell.attach();
+            plugin.attach();
             let mut client = Client::connect(session.privileged_socket());
             let mut layer = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
-            let node = shell.wait_surface_node("layer");
+            let node = plugin.wait_surface_node("layer");
             session.wait_for_pixel(500, 20, RED);
 
-            // The shell puts the bar in the middle of the output at a size of its own. The client is configured at that
+            // The plugin puts the bar in the middle of the output at a size of its own. The client is configured at that
             // size and draws it; until it has, the surface keeps the pixels it last committed.
-            shell.write(
+            plugin.write(
                 node,
                 &[
                     ("placement_override", TreeValue::Bool(true)),
@@ -333,7 +333,7 @@ fn a_layer_surface_the_shell_places_is_drawn_at_the_shells_rectangle_and_nowhere
             assert_eq!(
                 session.probe(200, 300),
                 RED,
-                "the shell's rectangle starts where the shell put it"
+                "the plugin's rectangle starts where the plugin put it"
             );
             assert_eq!(session.probe(599, 359), RED, "and ends where its size ends");
             assert_eq!(session.probe(600, 330), BACKGROUND, "nothing is drawn right of it");
@@ -345,7 +345,7 @@ fn a_layer_surface_the_shell_places_is_drawn_at_the_shells_rectangle_and_nowhere
             );
 
             // Moving it again leaves nothing at the place it left.
-            shell.write(node, &[("x", TreeValue::Double(0.0)), ("y", TreeValue::Double(700.0))]);
+            plugin.write(node, &[("x", TreeValue::Double(0.0)), ("y", TreeValue::Double(700.0))]);
             session.wait_for_pixel(100, 720, RED);
             assert_eq!(session.probe(400, 330), BACKGROUND, "the old rectangle is repainted");
         });
@@ -435,21 +435,21 @@ fn a_popup_of_a_bottom_layer_surface_is_drawn_above_the_windows() {
 }
 
 #[test]
-fn a_popup_of_a_layer_surface_follows_the_surface_the_shell_moves() {
-    let (shell, session) = shelled(Headless::new());
+fn a_popup_of_a_layer_surface_follows_the_surface_the_plugin_moves() {
+    let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let bar = map_layer(
             &mut client,
             &Spec::corner("org.gnoblin.Bar", Layer::Top, (100, 100), (300, 40), YELLOW),
         );
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
         let _menu = solid_popup(&mut client, &bar, &PopupPlace::at(50, 50, (80, 80)), GREEN);
         session.wait_for_pixel(190, 190, GREEN);
 
-        // The shell puts the bar somewhere else at the size it has: the menu is drawn the same distance from its corner.
-        shell.write(
+        // The plugin puts the bar somewhere else at the size it has: the menu is drawn the same distance from its corner.
+        plugin.write(
             node,
             &[
                 ("placement_override", TreeValue::Bool(true)),
@@ -460,20 +460,20 @@ fn a_popup_of_a_layer_surface_follows_the_surface_the_shell_moves() {
             ],
         );
         session.wait_for_pixel(490, 390, GREEN);
-        assert_eq!(session.probe(410, 310), YELLOW, "the bar is at the shell's rectangle");
+        assert_eq!(session.probe(410, 310), YELLOW, "the bar is at the plugin's rectangle");
         assert_eq!(session.probe(190, 190), BACKGROUND, "the menu left where it was");
         assert_eq!(session.probe(110, 110), BACKGROUND, "and so did the bar");
     });
 }
 
 #[test]
-fn a_layer_surface_is_answered_its_frame_callbacks_until_the_shell_hides_it() {
-    let (shell, session) = shelled(Headless::new());
+fn a_layer_surface_is_answered_its_frame_callbacks_until_the_plugin_hides_it() {
+    let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.Bar", Layer::Top, 40, RED));
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
         let answers: Answers = Arc::default();
 
         // A toolkit asks for a callback and draws; the compositor answers it with the frame that shows the surface.
@@ -481,8 +481,8 @@ fn a_layer_surface_is_answered_its_frame_callbacks_until_the_shell_hides_it() {
         draw(&mut client, &bar, (1024, 40), RED);
         client.wait_until("the first frame callback", |_| answered(&answers) == 1);
 
-        // A surface the shell hid is not shown, so its client is left waiting.
-        shell.write(node, &[("visible", TreeValue::Bool(false))]);
+        // A surface the plugin hid is not shown, so its client is left waiting.
+        plugin.write(node, &[("visible", TreeValue::Bool(false))]);
         session.wait_for_pixel(500, 20, BACKGROUND);
         bar.surface.frame(&client.qh, Arc::clone(&answers));
         draw(&mut client, &bar, (1024, 40), RED);
@@ -491,29 +491,29 @@ fn a_layer_surface_is_answered_its_frame_callbacks_until_the_shell_hides_it() {
         });
 
         // Shown again, it is answered the callback it was owed.
-        shell.write(node, &[("visible", TreeValue::Bool(true))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(true))]);
         client.wait_until("the owed frame callback", |_| answered(&answers) == 2);
     });
 }
 
 #[test]
-fn a_layer_surface_the_shell_hides_is_not_drawn_and_takes_no_pointer() {
-    let (shell, session) = shelled(Headless::new());
+fn a_layer_surface_the_plugin_hides_is_not_drawn_and_takes_no_pointer() {
+    let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.privileged_socket());
         let _bar = map_layer(&mut client, &Spec::bar("org.gnoblin.Bar", Layer::Top, 40, RED));
-        let node = shell.wait_surface_node("layer");
+        let node = plugin.wait_surface_node("layer");
         session.wait_for_pixel(500, 20, RED);
 
-        shell.write(node, &[("visible", TreeValue::Bool(false))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(false))]);
         session.wait_for_pixel(500, 20, BACKGROUND);
         session.click(Point::new(500, 20));
         assert_quiet(&mut client, "a hidden surface heard the pointer", |state| {
             state.pointer_enters == 0
         });
 
-        shell.write(node, &[("visible", TreeValue::Bool(true))]);
+        plugin.write(node, &[("visible", TreeValue::Bool(true))]);
         session.wait_for_pixel(500, 20, RED);
     });
 }

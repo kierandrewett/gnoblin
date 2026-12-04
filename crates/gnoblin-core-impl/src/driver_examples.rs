@@ -1,9 +1,9 @@
-//! The example shells of `examples/`, loaded into the core and driven over the fake compositor (examples 1 and 8).
+//! The example plugins of `examples/`, loaded into the core and driven over the fake compositor (examples 1 and 8).
 //!
 //! Each scenario is one process, started by the launcher fixture: the core is the library the launcher links, the example is the
 //! `.so` it loads, and the compositor is the fake of `gnoblin-testkit` behind the tree link, so the process maps exactly what a
-//! real session does (the core and one shell) and nothing else. The scenario drives windows, keys and a closing window through the
-//! fake, and prints what the shell did to the tree as `key=value` lines the tests assert on.
+//! real session does (the core and one plugin) and nothing else. The scenario drives windows, keys and a closing window through the
+//! fake, and prints what the plugin did to the tree as `key=value` lines the tests assert on.
 #![allow(unsafe_code)]
 
 use std::io::Write as _;
@@ -39,8 +39,8 @@ impl TreeLinkProvider for Provider {
     }
 }
 
-/// A compositor with a 1000 by 800 screen, a seat and one window already open, behind the tree link the core's shell reaches. The
-/// shell instance is reset first, so a scenario starts from nothing.
+/// A compositor with a 1000 by 800 screen, a seat and one window already open, behind the tree link the core's plugin reaches. The
+/// plugin instance is reset first, so a scenario starts from nothing.
 pub(crate) fn world() -> FakeCompositor {
     host::reset_session();
     let comp = FakeCompositor::new();
@@ -68,11 +68,11 @@ pub(crate) fn world() -> FakeCompositor {
     comp
 }
 
-/// [`world`], with the shell loaded into the core over it.
-pub(crate) fn start(shell: &Path) -> Result<(FakeCompositor, Module), i32> {
+/// [`world`], with the plugin loaded into the core over it.
+pub(crate) fn start(plugin: &Path) -> Result<(FakeCompositor, Module), i32> {
     out!("core_abi={}.{}", abi::ABI_MAJOR, abi::ABI_MINOR);
     let comp = world();
-    let module = match host::load(shell, Copying::Unique, 0) {
+    let module = match host::load(plugin, Copying::Unique, 0) {
         Ok(module) => module,
         Err(error) => {
             out!("load_failed {error}");
@@ -87,7 +87,7 @@ pub(crate) fn start(shell: &Path) -> Result<(FakeCompositor, Module), i32> {
     Ok((comp, module))
 }
 
-/// Runs the shell's turns until the tree has settled: callbacks, the transaction they write, and the compositor's answer.
+/// Runs the plugin's turns until the tree has settled: callbacks, the transaction they write, and the compositor's answer.
 pub(crate) fn pump(module: &Module) {
     for _ in 0..4 {
         module.dispatch(0);
@@ -130,9 +130,9 @@ fn other_spelling(chord: &str) -> String {
     }
 }
 
-/// The chord claim for `chord`, pressed. The SDK claims a chord as the shell wrote it, and the examples write theirs both ways
+/// The chord claim for `chord`, pressed. The SDK claims a chord as the plugin wrote it, and the examples write theirs both ways
 /// (`<Super>Tab`, which the Rust SDK's own examples use, and the spec text `Super+Tab`), so the claim is looked for in either
-/// spelling and the press carries the spelling the shell used.
+/// spelling and the press carries the spelling the plugin used.
 pub(crate) fn press(comp: &FakeCompositor, module: &Module, chord: &str) {
     let (claim, text) = match comp.find_claim(chord) {
         Some(claim) => (claim, chord.to_owned()),
@@ -169,14 +169,14 @@ pub(crate) fn finish(comp: &FakeCompositor, module: &Module) {
     out!("new_nodes={}", new_nodes(comp));
     out!("claims={:?}", comp.claimed());
     crate::driver::maps_line();
-    crate::driver::shell_stats_line("shell_stats", module);
+    crate::driver::plugin_stats_line("plugin_stats", module);
     crate::driver::core_stats_line("core_stats", module.ctx());
 }
 
-/// Example 1: the minimal core-only shell. A window that was open is placed at once, one that opens is placed in the next slot of
+/// Example 1: the minimal core-only plugin. A window that was open is placed at once, one that opens is placed in the next slot of
 /// the cascade, a chord starts a terminal, and another closes the window that has the keyboard.
-pub(crate) fn minimal(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+pub(crate) fn minimal(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -188,14 +188,14 @@ pub(crate) fn minimal(shell: &Path) -> i32 {
     comp.create_window(THIRD, "Editor", "code");
     pump(&module);
     geometry(&comp, THIRD);
-    // The shell's own writes did not move a window the compositor still owns: the first one is where it was put.
+    // The plugin's own writes did not move a window the compositor still owns: the first one is where it was put.
     geometry(&comp, FIRST);
 
     press(&comp, &module, "<Super>Return");
     out!("terminal_started={}", terminal_started());
 
     // The compositor gives the second window the keyboard: the seat's focus and the windows' own `focused` move together, so the
-    // shell reads the same window whichever of the two it asks.
+    // plugin reads the same window whichever of the two it asks.
     comp.focus(SECOND);
     pump(&module);
     press(&comp, &module, "<Super>q");
@@ -207,9 +207,9 @@ pub(crate) fn minimal(shell: &Path) -> i32 {
 }
 
 /// Example 8: the tiler with no workspaces and no scene graph. Windows are tiled master and stack as they open and close, `<Super>m`
-/// promotes the focused window, and the shell makes no node of its own.
-pub(crate) fn tiler(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+/// promotes the focused window, and the plugin makes no node of its own.
+pub(crate) fn tiler(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -246,10 +246,10 @@ pub(crate) fn tiler(shell: &Path) -> i32 {
     0
 }
 
-/// Example 2: a desktop shell on the std library. Windows join the floating workspace of their output and are placed by it, a second
+/// Example 2: a desktop plugin on the std library. Windows join the floating workspace of their output and are placed by it, a second
 /// output gets a workspace of its own, and a chord starts a terminal.
-pub(crate) fn std_prelude(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+pub(crate) fn std_prelude(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -288,10 +288,10 @@ pub(crate) fn std_prelude(shell: &Path) -> i32 {
     0
 }
 
-/// The shell of the specification's section 3.1 (`examples/02-std-prelude/examples/spec_text.rs`): one workspace, `main`, that every
-/// window opened after the shell started joins, and a plus-form chord that starts a terminal.
-pub(crate) fn spec_text(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+/// The plugin of the specification's section 3.1 (`examples/02-std-prelude/examples/spec_text.rs`): one workspace, `main`, that every
+/// window opened after the plugin started joins, and a plus-form chord that starts a terminal.
+pub(crate) fn spec_text(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -315,8 +315,8 @@ pub(crate) fn spec_text(shell: &Path) -> i32 {
 }
 
 /// Example 6: a tiling layout written in Rust. Windows open and close and the layout arranges what is left; a chord swaps two.
-pub(crate) fn rust_layout(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+pub(crate) fn rust_layout(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -354,8 +354,8 @@ pub(crate) fn rust_layout(shell: &Path) -> i32 {
 }
 
 /// The layouts fixture: four windows, then each chord's layout, then a window closing under the last one.
-pub(crate) fn std_layouts(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+pub(crate) fn std_layouts(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -458,9 +458,9 @@ pub(crate) fn place(comp: &FakeCompositor, module: &Module, id: u64, rect: (f64,
 }
 
 /// The bindings fixture: drags that move and resize a window, one that is held inside the work area, one the compositor cancels, one
-/// that lands on nothing, one that stays under the threshold, and a binding of the shell's own.
-pub(crate) fn std_bindings(shell: &Path) -> i32 {
-    let (comp, module) = match start(shell) {
+/// that lands on nothing, one that stays under the threshold, and a binding of the plugin's own.
+pub(crate) fn std_bindings(plugin: &Path) -> i32 {
+    let (comp, module) = match start(plugin) {
         Ok(started) => started,
         Err(code) => return code,
     };
@@ -533,7 +533,7 @@ pub(crate) fn std_bindings(shell: &Path) -> i32 {
     out!("step=resized_min");
     geometry(&comp, SECOND);
 
-    // The shell's own binding: raises the window it landed on, once the pointer is ten pixels away.
+    // The plugin's own binding: raises the window it landed on, once the pointer is ten pixels away.
     out!("order_before={:?}", comp.children(ROOT));
     drag(
         &comp,

@@ -1,4 +1,4 @@
-//! The shell's tree mirror and its transaction builder, with no retired involved.
+//! The plugin's tree mirror and its transaction builder, with no retired involved.
 
 use gnoblin_tree_client::tree_mirror::{
     Attached, MirrorApplied, MirrorChange, MirrorChangeKind, MirrorError, MirrorValue, NIL, NodeId, SnapshotBuilder,
@@ -179,7 +179,7 @@ fn a_missed_batch_is_a_gap_that_needs_a_reattach() {
 
 #[test]
 fn a_refused_transaction_leaves_the_mirror_unchanged() {
-    // The shell builds the ops and the compositor refuses them: the mirror only changes
+    // The plugin builds the ops and the compositor refuses them: the mirror only changes
     // when a change batch arrives, so dropping the builder leaves it as it was.
     let mirror = base_mirror();
     let before = mirror.dump();
@@ -336,7 +336,7 @@ fn a_write_that_was_refused_and_forgotten_reads_as_the_mirror_holds_it() {
     let mut next = TxBuilder::seeded(tx.sent(&mirror));
     assert_eq!(next.get(&mirror, 2, "opacity"), Some(&MirrorValue::Double(0.25)));
 
-    // The compositor refused the transaction and the shell will not send `opacity` again: it reads as the mirror has
+    // The compositor refused the transaction and the plugin will not send `opacity` again: it reads as the mirror has
     // it, and the write that is still to be sent is still read as written.
     next.forget_write(2, "opacity");
     next.refresh(&mirror);
@@ -348,7 +348,7 @@ fn a_write_that_was_refused_and_forgotten_reads_as_the_mirror_holds_it() {
 
 /// A transaction that cannot be sent (the one before it is in flight) leaves its writes pending in the builder, and the
 /// copies of the nodes they touch with them. The compositor writes properties of its own on those nodes in the
-/// meantime, and the next tick's read of one is the compositor's word, not the copy's: a shell that read the copy's
+/// meantime, and the next tick's read of one is the compositor's word, not the copy's: a plugin that read the copy's
 /// `decoration` after the batch that changed it decided from a value that was no longer so.
 #[test]
 fn a_node_with_pending_writes_shows_what_the_compositor_wrote_natively_since_the_copy_was_made() {
@@ -360,7 +360,7 @@ fn a_node_with_pending_writes_shows_what_the_compositor_wrote_natively_since_the
         .apply_changes(6, &[native.clone()])
         .expect("the first batch applies");
 
-    // The shell writes node 2 and destroys its child 4; both stay pending, so the builder holds a copy of node 2 that
+    // The plugin writes node 2 and destroys its child 4; both stay pending, so the builder holds a copy of node 2 that
     // says `client`.
     let mut tx = TxBuilder::new();
     tx.set(&mirror, 2, "y", MirrorValue::Double(5.0), None, None)
@@ -385,7 +385,7 @@ fn a_node_with_pending_writes_shows_what_the_compositor_wrote_natively_since_the
     assert_eq!(
         tx.get(&mirror, 2, "y"),
         Some(&MirrorValue::Double(5.0)),
-        "what the shell wrote and has not sent still reads as written"
+        "what the plugin wrote and has not sent still reads as written"
     );
     assert!(tx.node(&mirror, 4).is_none(), "and the pending destroy still holds");
     assert_eq!(tx.ops().len(), 2, "nothing was added to what is sent");
@@ -483,8 +483,8 @@ fn a_mirror_that_applies_the_same_script_twice_dumps_identically() {
     assert_eq!(run(), run());
 }
 
-/// A parentless window W(5) and a shell node P(6) under the root(1).
-fn window_and_shell_mirror() -> TreeMirror {
+/// A parentless window W(5) and a plugin node P(6) under the root(1).
+fn window_and_plugin_mirror() -> TreeMirror {
     let nodes = [
         snap(1, NIL, 0, "node"),
         snap(5, NIL, 0, "window"),
@@ -502,8 +502,8 @@ fn parented(node: NodeId, parent: NodeId, index: i64) -> MirrorChange {
 }
 
 #[test]
-fn a_parented_batch_places_a_parentless_window_under_its_shell_node() {
-    let mut mirror = window_and_shell_mirror();
+fn a_parented_batch_places_a_parentless_window_under_its_plugin_node() {
+    let mut mirror = window_and_plugin_mirror();
     assert_eq!(mirror.node(5).expect("window").parent, NIL);
     let applied = mirror.apply_changes(6, &[parented(5, 6, 0)]).expect("batch applies");
     assert_eq!(applied, MirrorApplied::MirrorApplied);
@@ -516,7 +516,7 @@ fn a_parented_batch_places_a_parentless_window_under_its_shell_node() {
 fn the_echo_of_the_authors_own_transaction_is_applied_not_ignored() {
     // The author's transaction was sent at serial 6, so its echo carries serial 6 > mirror
     // serial 5: it must be applied, never reported as stale.
-    let mut mirror = window_and_shell_mirror();
+    let mut mirror = window_and_plugin_mirror();
     let applied = mirror.apply_changes(6, &[parented(5, 6, 0)]).expect("echo applies");
     assert_eq!(applied, MirrorApplied::MirrorApplied);
     assert_eq!(mirror.serial(), 6);
@@ -524,7 +524,7 @@ fn the_echo_of_the_authors_own_transaction_is_applied_not_ignored() {
 
 #[test]
 fn a_replayed_parented_batch_leaves_the_window_listed_once() {
-    let mut mirror = window_and_shell_mirror();
+    let mut mirror = window_and_plugin_mirror();
     mirror.apply_changes(6, &[parented(5, 6, 0)]).expect("first applies");
     assert_eq!(
         mirror.apply_changes(6, &[parented(5, 6, 0)]).expect("replay is stale"),
@@ -536,7 +536,7 @@ fn a_replayed_parented_batch_leaves_the_window_listed_once() {
 #[test]
 fn a_pending_insert_and_its_echo_do_not_double_apply_the_window() {
     // The builder holds the insert until the echo arrives; the committed view must list W once.
-    let mut mirror = window_and_shell_mirror();
+    let mut mirror = window_and_plugin_mirror();
     let mut tx = TxBuilder::default();
     tx.insert(&mirror, 5, 6, 0).expect("the insert is accepted locally");
     assert_eq!(tx.children(&mirror, 6), Some(&[5][..]));
@@ -637,7 +637,7 @@ fn a_size_the_builder_rounded_reads_back_rounded_and_an_animated_one_is_rounded_
     assert_eq!(
         tx.get(&mirror, 4, "width"),
         Some(&MirrorValue::Double(333.0)),
-        "the shell reads what the compositor will hold"
+        "the plugin reads what the compositor will hold"
     );
     tx.set(
         &mirror,

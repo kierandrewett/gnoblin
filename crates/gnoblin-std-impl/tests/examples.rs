@@ -1,12 +1,12 @@
 //! Example 2 and example 17 (`examples/README.md`), as tests.
 //!
-//! The examples are real shells: `cdylib` crates under `examples/` that depend on the SDK crates and nothing else. These tests build
+//! The examples are real plugins: `cdylib` crates under `examples/` that depend on the SDK crates and nothing else. These tests build
 //! them with nested `cargo` runs, stage a prefix the way an install does (the core, the std library under its SONAME, the launcher
-//! fixture, the shells), load each shell through the shell host's loader into a process that links the installed core, put the fake
-//! compositor behind the tree link, and drive windows, outputs and a chord through it. What the shell did is asserted from what the
-//! compositor holds afterwards, and the ELF checks the design names are made on the files: a std shell needs the std library and the
+//! fixture, the plugins), load each plugin through the plugin host's loader into a process that links the installed core, put the fake
+//! compositor behind the tree link, and drive windows, outputs and a chord through it. What the plugin did is asserted from what the
+//! compositor holds afterwards, and the ELF checks the design names are made on the files: a std plugin needs the std library and the
 //! core library (std first, then the core it builds on), the std library needs the core and nothing else of ours, the process maps one
-//! of each, and a shell that does not use std never loads it, even from a prefix that has it.
+//! of each, and a plugin that does not use std never loads it, even from a prefix that has it.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,26 +22,26 @@ mod reference;
 
 const STD_FILE: &str = "libgnoblin-std.so.1";
 
-/// Two staged prefixes: one with the std library installed and one without, the same core, launcher and shells in both.
+/// Two staged prefixes: one with the std library installed and one without, the same core, launcher and plugins in both.
 struct Stage {
     /// The prefix with `libgnoblin-std.so.1`.
     with_std: PathBuf,
     /// The prefix without it (example 17).
     without_std: PathBuf,
     std_library: PathBuf,
-    std_shell: PathBuf,
+    std_plugin: PathBuf,
     /// Example 6, in the prefix with std.
     rust_layout: PathBuf,
     /// The fixture that switches between the library's tiling layouts, in the prefix with std.
     layouts: PathBuf,
     /// The fixture with the move and resize bindings and a drag binding of its own.
     bindings: PathBuf,
-    /// The shell of the specification's section 3.1 (`examples/02-std-prelude/examples/spec_text.rs`), in the prefix with std.
+    /// The plugin of the specification's section 3.1 (`examples/02-std-prelude/examples/spec_text.rs`), in the prefix with std.
     spec_text: PathBuf,
-    core_shell: PathBuf,
-    /// The std shell as staged in the prefix without std.
-    std_shell_alone: PathBuf,
-    core_shell_alone: PathBuf,
+    core_plugin: PathBuf,
+    /// The std plugin as staged in the prefix without std.
+    std_plugin_alone: PathBuf,
+    core_plugin_alone: PathBuf,
     /// A directory with a stand-in `foot`, which creates the file `GNOBLIN_TEST_MARKER` names.
     bin: PathBuf,
 }
@@ -62,19 +62,19 @@ fn build_stage() -> Result<Stage, String> {
             "-p",
             "gnoblin-example-std-prelude",
             "-p",
-            "gnoblin-example-minimal-core-shell",
+            "gnoblin-example-minimal-core-plugin",
             "-p",
             "gnoblin-example-rust-layout",
             "-p",
-            "gnoblin-fixture-shell-layouts",
+            "gnoblin-fixture-plugin-layouts",
             "-p",
-            "gnoblin-fixture-shell-bindings",
+            "gnoblin-fixture-plugin-bindings",
             "--features",
             "gnoblin-core-impl/test-driver",
         ],
         &[],
     )?;
-    // The spec's shell is an `example` target of the same package, and selecting one target leaves the rest unbuilt, so it is its own
+    // The spec's plugin is an `example` target of the same package, and selecting one target leaves the rest unbuilt, so it is its own
     // build into the same target directory.
     cargo_build(
         &target,
@@ -84,33 +84,33 @@ fn build_stage() -> Result<Stage, String> {
     let debug = target.join("debug");
     let with_std = base.join("with-std");
     let without_std = base.join("without-std");
-    let mut shells = Vec::new();
+    let mut plugins = Vec::new();
     for dir in [&with_std, &without_std] {
         copy_to(&debug.join("libgnoblin_core_impl.so"), &dir.join(CORE_FILE));
         copy_to(&debug.join(LAUNCHER), &dir.join(LAUNCHER));
-        shells.push((
-            copy_to(&debug.join("libstd_prelude.so"), &dir.join("shells/libstd_prelude.so")),
+        plugins.push((
+            copy_to(&debug.join("libstd_prelude.so"), &dir.join("plugins/libstd_prelude.so")),
             copy_to(
-                &debug.join("libminimal_core_shell.so"),
-                &dir.join("shells/libminimal_core_shell.so"),
+                &debug.join("libminimal_core_plugin.so"),
+                &dir.join("plugins/libminimal_core_plugin.so"),
             ),
         ));
     }
     let rust_layout = copy_to(
         &debug.join("librust_layout.so"),
-        &with_std.join("shells/librust_layout.so"),
+        &with_std.join("plugins/librust_layout.so"),
     );
     let layouts = copy_to(
-        &debug.join("libshell_layouts.so"),
-        &with_std.join("shells/libshell_layouts.so"),
+        &debug.join("libplugin_layouts.so"),
+        &with_std.join("plugins/libplugin_layouts.so"),
     );
     let bindings = copy_to(
-        &debug.join("libshell_bindings.so"),
-        &with_std.join("shells/libshell_bindings.so"),
+        &debug.join("libplugin_bindings.so"),
+        &with_std.join("plugins/libplugin_bindings.so"),
     );
     let spec_text = copy_to(
         &debug.join("examples/libspec_text.so"),
-        &with_std.join("shells/libspec_text.so"),
+        &with_std.join("plugins/libspec_text.so"),
     );
     let std_library = copy_to(&debug.join("libgnoblin_std_impl.so"), &with_std.join(STD_FILE));
     let bin = base.join("bin");
@@ -118,20 +118,20 @@ fn build_stage() -> Result<Stage, String> {
     let foot = bin.join("foot");
     fs::write(&foot, "#!/bin/sh\n: > \"$GNOBLIN_TEST_MARKER\"\n").map_err(|error| error.to_string())?;
     fs::set_permissions(&foot, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
-    let (std_shell, core_shell) = shells.remove(0);
-    let (std_shell_alone, core_shell_alone) = shells.remove(0);
+    let (std_plugin, core_plugin) = plugins.remove(0);
+    let (std_plugin_alone, core_plugin_alone) = plugins.remove(0);
     Ok(Stage {
         with_std,
         without_std,
         std_library,
-        std_shell,
+        std_plugin,
         rust_layout,
         layouts,
         bindings,
         spec_text,
-        core_shell,
-        std_shell_alone,
-        core_shell_alone,
+        core_plugin,
+        std_plugin_alone,
+        core_plugin_alone,
         bin,
     })
 }
@@ -144,12 +144,12 @@ fn stage() -> &'static Stage {
     }
 }
 
-/// Runs scenario `name` over `shell` in `dir`, with the stand-in terminal on the `PATH`. The shell finds `libgnoblin-std.so.1` through
-/// `LD_LIBRARY_PATH` when the prefix has one: a private prefix is not on the loader's search path, and the shell carries no run path.
-fn scenario_of(stage: &Stage, dir: &Path, name: &str, shell: &Path) -> (String, String, i32) {
+/// Runs scenario `name` over `plugin` in `dir`, with the stand-in terminal on the `PATH`. The plugin finds `libgnoblin-std.so.1` through
+/// `LD_LIBRARY_PATH` when the prefix has one: a private prefix is not on the loader's search path, and the plugin carries no run path.
+fn scenario_of(stage: &Stage, dir: &Path, name: &str, plugin: &Path) -> (String, String, i32) {
     let marker = dir.join(format!(
         "marker-{name}-{}",
-        shell.file_name().unwrap().to_string_lossy()
+        plugin.file_name().unwrap().to_string_lossy()
     ));
     let _ = fs::remove_file(&marker);
     let path = format!(
@@ -160,7 +160,7 @@ fn scenario_of(stage: &Stage, dir: &Path, name: &str, shell: &Path) -> (String, 
     run_with_env(
         dir,
         &[name],
-        &[shell],
+        &[plugin],
         &[
             ("PATH", Path::new(&path)),
             ("GNOBLIN_TEST_MARKER", marker.as_path()),
@@ -242,7 +242,7 @@ fn the_std_library_has_its_soname_its_exports_and_needs_the_core_and_nothing_els
 #[test]
 fn example_2_needs_std_then_the_core_and_defines_one_entry_symbol() {
     let stage = stage();
-    let dynamic = dynamic(&stage.std_shell);
+    let dynamic = dynamic(&stage.std_plugin);
     let ours: Vec<&str> = dynamic
         .needed
         .iter()
@@ -252,11 +252,11 @@ fn example_2_needs_std_then_the_core_and_defines_one_entry_symbol() {
     assert_eq!(ours.len(), 2, "{dynamic:?}");
     assert!(ours.contains(&STD_FILE) && ours.contains(&CORE_FILE), "{dynamic:?}");
     assert_eq!(
-        defined_symbols(&stage.std_shell),
-        BTreeSet::from(["gnoshell_entry_v1".to_owned()]),
-        "the shell defines no gnoblin_* symbol: the libraries' are the only ones in the process"
+        defined_symbols(&stage.std_plugin),
+        BTreeSet::from(["gnoplugin_entry_v1".to_owned()]),
+        "the plugin defines no gnoblin_* symbol: the libraries' are the only ones in the process"
     );
-    let wanted: BTreeSet<String> = undefined_symbols(&stage.std_shell)
+    let wanted: BTreeSet<String> = undefined_symbols(&stage.std_plugin)
         .into_iter()
         .filter(|symbol| symbol.starts_with("gnoblin_"))
         .collect();
@@ -264,7 +264,7 @@ fn example_2_needs_std_then_the_core_and_defines_one_entry_symbol() {
     let allowed: BTreeSet<String> = exports().union(&std_exports).cloned().collect();
     assert!(
         wanted.iter().any(|symbol| std_exports.contains(symbol)),
-        "the shell calls the std library: {wanted:?}"
+        "the plugin calls the std library: {wanted:?}"
     );
     assert!(wanted.is_subset(&allowed), "{wanted:?}");
 }
@@ -274,7 +274,7 @@ fn example_2_needs_std_then_the_core_and_defines_one_entry_symbol() {
 #[test]
 fn example_2_gives_every_window_a_place_on_its_outputs_workspace_and_starts_a_terminal() {
     let stage = stage();
-    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02", &stage.std_shell);
+    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02", &stage.std_plugin);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(stdout.contains("loaded label=gnoblin-example-std-prelude"), "{stdout}");
     let screen_one = [0.0, 0.0, 1000.0, 800.0];
@@ -314,14 +314,14 @@ fn example_2_gives_every_window_a_place_on_its_outputs_workspace_and_starts_a_te
     assert_eq!(closed[2], three[2], "{stdout}");
 
     assert!(stdout.contains("terminal_started=true"), "{stdout}");
-    assert!(stderr.contains("std prelude shell is running"), "{stderr}");
+    assert!(stderr.contains("std prelude plugin is running"), "{stderr}");
     assert!(stderr.contains("client 40 is on workspace"), "{stderr}");
     assert!(stderr.contains("client 43 is on workspace"), "{stderr}");
     assert!(!stderr.contains("cannot"), "{stderr}");
 
-    // The chain shell -> std -> core, one of each in the process.
+    // The chain plugin -> std -> core, one of each in the process.
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
-    assert_eq!(num(&stdout, "maps", "shell_mappings"), 1, "{stdout}");
+    assert_eq!(num(&stdout, "maps", "plugin_mappings"), 1, "{stdout}");
     assert_eq!(num(&stdout, "maps", "std_mappings"), 1, "{stdout}");
     assert_eq!(num(&stdout, "core_stats", "panics"), 0, "{stdout}");
 }
@@ -329,14 +329,14 @@ fn example_2_gives_every_window_a_place_on_its_outputs_workspace_and_starts_a_te
 // ---- the specification's section 3.1 -------------------------------------------------------------------------------------------
 
 #[test]
-fn example_2_spec_text_shell_places_windows_on_its_workspace_and_a_plus_form_chord_starts_a_terminal() {
+fn example_2_spec_text_plugin_places_windows_on_its_workspace_and_a_plus_form_chord_starts_a_terminal() {
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02_spec", &stage.spec_text);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(stdout.contains("loaded label=gnoblin-example-std-prelude"), "{stdout}");
     let screen = [0.0, 0.0, 1000.0, 800.0];
 
-    // The window that was open before the shell started is not the workspace's; the two that opened afterwards are, each placed
+    // The window that was open before the plugin started is not the workspace's; the two that opened afterwards are, each placed
     // inside the screen and clear of the other.
     let three = step(&stdout, "three");
     assert_eq!(three.len(), 3, "{stdout}");
@@ -357,7 +357,7 @@ fn example_2_spec_text_shell_places_windows_on_its_workspace_and_a_plus_form_cho
     // `Super+Return` is the spec's spelling, and the SDK claims it as written: the compositor's parser reads the plus form.
     assert!(
         stdout.lines().any(|line| line == "claims=Super+Return"),
-        "the claim is the text the shell wrote: {stdout}"
+        "the claim is the text the plugin wrote: {stdout}"
     );
     assert!(stdout.contains("terminal_started=true"), "{stdout}");
     assert!(!stderr.contains("callback failed"), "{stderr}");
@@ -367,10 +367,10 @@ fn example_2_spec_text_shell_places_windows_on_its_workspace_and_a_plus_form_cho
 // ---- example 17 -------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn example_17_a_core_only_shell_runs_without_the_std_library_installed() {
+fn example_17_a_core_only_plugin_runs_without_the_std_library_installed() {
     let stage = stage();
     assert!(!stage.without_std.join(STD_FILE).exists());
-    let (stdout, stderr, code) = scenario_of(stage, &stage.without_std, "example01", &stage.core_shell_alone);
+    let (stdout, stderr, code) = scenario_of(stage, &stage.without_std, "example01", &stage.core_plugin_alone);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert!(stdout.contains("terminal_started=true"), "{stdout}");
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
@@ -378,13 +378,13 @@ fn example_17_a_core_only_shell_runs_without_the_std_library_installed() {
 }
 
 #[test]
-fn example_17_a_std_shell_without_the_library_fails_naming_it() {
+fn example_17_a_std_plugin_without_the_library_fails_naming_it() {
     let stage = stage();
-    let (stdout, stderr, code) = scenario_of(stage, &stage.without_std, "example02", &stage.std_shell_alone);
+    let (stdout, stderr, code) = scenario_of(stage, &stage.without_std, "example02", &stage.std_plugin_alone);
     assert_ne!(code, 0, "{stdout}\n{stderr}");
     assert!(
         stdout.contains("load_failed") && stdout.contains(STD_FILE),
-        "the failure names the library the shell needs: {stdout}\n{stderr}"
+        "the failure names the library the plugin needs: {stdout}\n{stderr}"
     );
     // The host checks for the library before the dynamic loader does, so the reason is its own: where it looked and what to do.
     let searched = stage.without_std.display().to_string();
@@ -398,24 +398,24 @@ fn example_17_a_std_shell_without_the_library_fails_naming_it() {
 }
 
 #[test]
-fn a_core_only_shell_never_loads_the_std_library_even_from_a_prefix_that_has_it() {
+fn a_core_only_plugin_never_loads_the_std_library_even_from_a_prefix_that_has_it() {
     let stage = stage();
-    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example01", &stage.core_shell);
+    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example01", &stage.core_plugin);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     assert_eq!(num(&stdout, "maps", "core_copies"), 1, "{stdout}");
     assert_eq!(
         num(&stdout, "maps", "std_mappings"),
         0,
-        "the library is on the search path and the shell does not name it: {stdout}"
+        "the library is on the search path and the plugin does not name it: {stdout}"
     );
-    let needed = dynamic(&stage.core_shell).needed;
+    let needed = dynamic(&stage.core_plugin).needed;
     assert!(!needed.iter().any(|needed| needed.contains("std")), "{needed:?}");
 }
 
 // ---- parity with the reference ----------------------------------------------------------------------------------------------
 //
 // The committed fixtures under `fixtures/reference` hold where the former TypeScript std, the specification of this behaviour, left
-// the windows for the same script of the compositor. The native shell in the launcher must leave them there too.
+// the windows for the same script of the compositor. The native plugin in the launcher must leave them there too.
 
 use gnoblin_testkit::oracle::Value;
 
@@ -450,7 +450,7 @@ fn reference_steps(name: &str) -> Vec<(String, Rects)> {
 fn floating_placement_matches_the_reference() {
     let reference = reference_steps("examples_floating_placement");
     let stage = stage();
-    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02", &stage.std_shell);
+    let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example02", &stage.std_plugin);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
     let native = step(&stdout, "three");
     assert_eq!(
@@ -467,7 +467,7 @@ fn example_6_arranges_the_clients_of_a_workspace_in_columns_as_they_open_and_clo
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "example06", &stage.rust_layout);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
-    assert!(stderr.contains("rust layout shell is running"), "{stderr}");
+    assert!(stderr.contains("rust layout plugin is running"), "{stderr}");
 
     // The workspace fills the 1000 by 800 screen less the outer gap of 20 on each side, and the columns are 10 apart. Each edge is
     // floored on its own: three columns of 313.33 start at 20, 343.33 and 666.67.
@@ -527,7 +527,7 @@ fn the_native_tiling_layouts_match_the_reference() {
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "std_layouts", &stage.layouts);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
-    assert!(stderr.contains("layouts shell is running"), "{stderr}");
+    assert!(stderr.contains("layouts plugin is running"), "{stderr}");
     assert!(!stderr.contains("cannot"), "{stderr}");
     for (name, expected) in &reference {
         assert_eq!(
@@ -574,13 +574,13 @@ fn canonical_chords(list: &str) -> Vec<String> {
 // ---- pointer bindings -------------------------------------------------------------------------------------------------------
 
 #[test]
-fn pointer_drags_move_and_resize_windows_and_a_binding_of_the_shells_own_runs() {
+fn pointer_drags_move_and_resize_windows_and_a_binding_of_the_plugins_own_runs() {
     let stage = stage();
     let (stdout, stderr, code) = scenario_of(stage, &stage.with_std, "std_bindings", &stage.bindings);
     assert_eq!(code, 0, "{stdout}\n{stderr}");
-    assert!(stderr.contains("bindings shell is running"), "{stderr}");
+    assert!(stderr.contains("bindings plugin is running"), "{stderr}");
     assert!(!stderr.contains("cannot"), "{stderr}");
-    // The chords are claimed in either spelling (the SDK rewrites the plus form for a shell's own drag, the library's go as written),
+    // The chords are claimed in either spelling (the SDK rewrites the plus form for a plugin's own drag, the library's go as written),
     // so they are compared in the compositor's.
     let claims = stdout
         .lines()
@@ -622,7 +622,7 @@ fn pointer_drags_move_and_resize_windows_and_a_binding_of_the_shells_own_runs() 
     assert_eq!(second("resized_top"), Some([500.0, 378.0, 242.0, 172.0]), "{stdout}");
     assert_eq!(second("resized_min"), Some([642.0, 378.0, 100.0, 172.0]), "{stdout}");
 
-    // The shell's own binding: asked to start only past ten pixels, told where the press was, and the window was raised through the
+    // The plugin's own binding: asked to start only past ten pixels, told where the press was, and the window was raised through the
     // core.
     assert!(
         stderr.contains("raiser start 40 at 800,100 local Some((100.0, 100.0))"),
@@ -639,12 +639,12 @@ fn pointer_drags_move_and_resize_windows_and_a_binding_of_the_shells_own_runs() 
 // ---- example 9 --------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn example_9_a_std_shell_links_the_installed_libraries_and_ldd_is_clean() {
+fn example_9_a_std_plugin_links_the_installed_libraries_and_ldd_is_clean() {
     let stage = stage();
     // The loader's own answer, with the prefix as the only place to look: both libraries of ours resolve to the files of the prefix, and
     // nothing is missing.
     let output = std::process::Command::new("ldd")
-        .arg(&stage.std_shell)
+        .arg(&stage.std_plugin)
         .env("LD_LIBRARY_PATH", &stage.with_std)
         .output()
         .expect("ldd is needed for this test");
@@ -659,12 +659,12 @@ fn example_9_a_std_shell_links_the_installed_libraries_and_ldd_is_clean() {
         let line = text
             .lines()
             .find(|line| line.trim_start().starts_with(library))
-            .unwrap_or_else(|| panic!("`{library}` is not in the shell's dependencies:\n{text}"));
+            .unwrap_or_else(|| panic!("`{library}` is not in the plugin's dependencies:\n{text}"));
         assert!(line.contains(&stage.with_std.display().to_string()), "{line}");
     }
     // Without the prefix on the path the loader says what is missing, and it is the std library.
     let output = std::process::Command::new("ldd")
-        .arg(&stage.std_shell)
+        .arg(&stage.std_plugin)
         .env_remove("LD_LIBRARY_PATH")
         .output()
         .expect("ldd is needed for this test");

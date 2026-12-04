@@ -1,9 +1,9 @@
-//! What a client window under the pointer sends the shell, and where a window the shell holds is on the outputs.
+//! What a client window under the pointer sends the plugin, and where a window the plugin holds is on the outputs.
 //!
-//! While a shell holds the tree the compositor does not focus or raise a window on a press: the press is an edge on
-//! the window's node and the shell's focus and raise policy follows it. The same ray still reaches the window's own
-//! client as `wl_pointer` events. A window the shell places is on an output as a window the compositor places is, so
-//! its client hears `wl_surface.enter` and, when the shell hides it, `wl_surface.leave`.
+//! While the plugin host holds the tree the compositor does not focus or raise a window on a press: the press is an edge on
+//! the window's node and the plugin's focus and raise policy follows it. The same ray still reaches the window's own
+//! client as `wl_pointer` events. A window the plugin places is on an output as a window the compositor places is, so
+//! its client hears `wl_surface.enter` and, when the plugin hides it, `wl_surface.leave`.
 
 use gnoblin_wayland_testkit::session;
 
@@ -11,10 +11,10 @@ use gnoblin_backend::InputEvent;
 use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{DeviceId, NodeId, Point};
 use gnoblin_wayland::TreeInput;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{BTN_LEFT, Client, Handle, Session};
 
-/// Where the shell puts the window: its node's rectangle is what the ray hits.
+/// Where the plugin puts the window: its node's rectangle is what the ray hits.
 const PLACED: (f64, f64, f64, f64) = (100.0, 100.0, 200.0, 150.0);
 
 /// A point inside the placed window and one outside it.
@@ -41,15 +41,15 @@ fn button(session: &Handle, pressed: bool) {
     });
 }
 
-/// Puts the window's node at [`PLACED`], as the shell's placement does.
-fn place(shell: &Shell, node: NodeId) {
-    place_at(shell, node, PLACED);
+/// Puts the window's node at [`PLACED`], as the plugin's placement does.
+fn place(plugin: &Plugin, node: NodeId) {
+    place_at(plugin, node, PLACED);
 }
 
-/// Puts the window's node at `rect`, as the shell's placement does.
-fn place_at(shell: &Shell, node: NodeId, rect: (f64, f64, f64, f64)) {
+/// Puts the window's node at `rect`, as the plugin's placement does.
+fn place_at(plugin: &Plugin, node: NodeId, rect: (f64, f64, f64, f64)) {
     let (x, y, width, height) = rect;
-    shell.write(
+    plugin.write(
         node,
         &[
             ("x", TreeValue::Double(x)),
@@ -61,48 +61,48 @@ fn place_at(shell: &Shell, node: NodeId, rect: (f64, f64, f64, f64)) {
 }
 
 #[test]
-fn a_client_window_under_the_pointer_sends_the_shell_its_pointer_edges() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_client_window_under_the_pointer_sends_the_plugin_its_pointer_edges() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
         let _window = client.map_window("org.gnoblin.Edges", "Edges");
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
 
         // A ray that misses the window sends it nothing.
         motion(session, OUTSIDE);
         client.roundtrip();
         assert!(
-            shell.inputs(node).is_empty(),
+            plugin.inputs(node).is_empty(),
             "no edge for a ray that is off the window: {:?}",
-            shell.inputs(node)
+            plugin.inputs(node)
         );
 
         // Entering the window is one edge, with the point in the node's own space.
         motion(session, INSIDE);
-        shell.wait_input(node, "enter", 1);
+        plugin.wait_input(node, "enter", 1);
         client.wait_until("the pointer to enter the client's surface", |state| {
             state.pointer_enters >= 1
         });
         // Moving within the window is a motion, not a second enter.
         motion(session, FURTHER_INSIDE);
-        shell.wait_input(node, "motion", 1);
+        plugin.wait_input(node, "motion", 1);
         button(session, true);
-        shell.wait_input(node, "press", 1);
+        plugin.wait_input(node, "press", 1);
         button(session, false);
-        shell.wait_input(node, "release", 1);
+        plugin.wait_input(node, "release", 1);
         // Leaving it is a leave.
         motion(session, OUTSIDE);
-        shell.wait_input(node, "leave", 1);
+        plugin.wait_input(node, "leave", 1);
         client.wait_until("the pointer to leave the client's surface", |state| {
             state.pointer_leaves >= 1
         });
 
-        let inputs = shell.inputs(node);
+        let inputs = plugin.inputs(node);
         let names: Vec<&str> = inputs.iter().map(|input| input.name()).collect();
         assert_eq!(names, ["enter", "motion", "press", "release", "leave"], "{inputs:?}");
         let (left, top) = (PLACED.0, PLACED.1);
@@ -121,34 +121,34 @@ fn a_client_window_under_the_pointer_sends_the_shell_its_pointer_edges() {
 }
 
 #[test]
-fn a_press_on_a_client_window_is_the_shells_to_answer_and_focuses_nothing_itself() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_press_on_a_client_window_is_the_plugins_to_answer_and_focuses_nothing_itself() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let _window = client.map_window("org.gnoblin.Press", "Press");
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
 
         motion(session, INSIDE);
         button(session, true);
         button(session, false);
-        shell.wait_input(node, "press", 1);
-        shell.wait_input(node, "release", 1);
+        plugin.wait_input(node, "press", 1);
+        plugin.wait_input(node, "release", 1);
         client.roundtrip();
         assert!(
             session.windows().windows().all(|window| !window.focused),
-            "the compositor leaves focus to the shell: {:#?}",
+            "the compositor leaves focus to the plugin: {:#?}",
             session.windows()
         );
     });
 }
 
 #[test]
-fn with_no_shell_holding_the_tree_a_press_focuses_the_window_and_the_shell_hears_nothing() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn with_no_plugin_holding_the_tree_a_press_focuses_the_window_and_the_plugin_hears_nothing() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         let mut client = Client::connect(session.socket());
         let _window = client.map_window("org.gnoblin.Fallback", "Fallback");
@@ -166,30 +166,30 @@ fn with_no_shell_holding_the_tree_a_press_focuses_the_window_and_the_shell_hears
         button(session, false);
         session.wait_for(|observation| observation.only().is_some_and(|window| window.focused));
         client.roundtrip();
-        assert_eq!(shell.input_count(), 0, "a shell that holds nothing is sent no edge");
+        assert_eq!(plugin.input_count(), 0, "a plugin that holds nothing is sent no edge");
     });
 }
 
 #[test]
-fn a_new_window_is_on_the_output_while_a_shell_holds_the_tree() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_new_window_is_on_the_output_while_a_plugin_holds_the_tree() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let _window = client.map_window("org.gnoblin.Entered", "Entered");
-        let node = shell.wait_window_node();
+        let node = plugin.wait_window_node();
 
         client.wait_until("wl_surface.enter for the new window", |state| state.surface_enters >= 1);
         assert_eq!(client.state.surface_leaves, 0, "a new window has not left an output");
 
-        // A window the shell minimises leaves the outputs, and comes back on them when it is shown.
-        shell.write(node, &[("minimised", TreeValue::Bool(true))]);
+        // A window the plugin minimises leaves the outputs, and comes back on them when it is shown.
+        plugin.write(node, &[("minimised", TreeValue::Bool(true))]);
         client.wait_until("wl_surface.leave for the minimised window", |state| {
             state.surface_leaves >= 1
         });
         let entered = client.state.surface_enters;
-        shell.write(node, &[("minimised", TreeValue::Bool(false))]);
+        plugin.write(node, &[("minimised", TreeValue::Bool(false))]);
         client.wait_until("wl_surface.enter when the window is shown again", |state| {
             state.surface_enters > entered
         });
@@ -197,23 +197,23 @@ fn a_new_window_is_on_the_output_while_a_shell_holds_the_tree() {
     });
 }
 
-/// A canvas the shell puts under the window's node, as a frame's resize handle.
+/// A canvas the plugin puts under the window's node, as a frame's resize handle.
 const HANDLE: NodeId = NodeId::new(0x7101);
 /// A handle that is hidden from the pointer, as a frame's layers are.
 const LAYER: NodeId = NodeId::new(0x7102);
 
 #[test]
-fn a_node_of_the_shell_outside_the_window_geometry_takes_the_pointer_and_the_client_is_not_sent_it() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_node_of_the_plugin_outside_the_window_geometry_takes_the_pointer_and_the_client_is_not_sent_it() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
         let _window = client.map_window("org.gnoblin.Handles", "Handles");
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
 
         // A resize handle 6 pixels wide on the window's left, outside its geometry: a child of the window's node at a
         // negative x (a view with no source is a node like a canvas to the pointer). A layer over the whole window that
@@ -226,65 +226,65 @@ fn a_node_of_the_shell_outside_the_window_geometry_takes_the_pointer_and_the_cli
                 ("height", TreeValue::Double(height)),
             ]
         };
-        shell.create("view", HANDLE, Some(node), &canvas(-6.0, 0.0, 6.0, PLACED.3));
-        shell.create(
+        plugin.create("view", HANDLE, Some(node), &canvas(-6.0, 0.0, 6.0, PLACED.3));
+        plugin.create(
             "view",
             LAYER,
             Some(node),
             &canvas(-6.0, -6.0, PLACED.2 + 12.0, PLACED.3 + 12.0),
         );
-        shell.write(LAYER, &[("input", TreeValue::Bool(false))]);
+        plugin.write(LAYER, &[("input", TreeValue::Bool(false))]);
 
         let on_handle = Point {
             x: PLACED.0 as i32 - 3,
             y: PLACED.1 as i32 + 50,
         };
         motion(session, on_handle);
-        shell.wait_input(HANDLE, "enter", 1);
+        plugin.wait_input(HANDLE, "enter", 1);
         button(session, true);
-        shell.wait_input(HANDLE, "press", 1);
+        plugin.wait_input(HANDLE, "press", 1);
         button(session, false);
-        shell.wait_input(HANDLE, "release", 1);
+        plugin.wait_input(HANDLE, "release", 1);
         client.roundtrip();
         assert!(
-            shell.inputs(node).is_empty(),
+            plugin.inputs(node).is_empty(),
             "the window is not the target: {:?}",
-            shell.inputs(node)
+            plugin.inputs(node)
         );
         assert_eq!(
             client.state.pointer_enters, 0,
             "the client never saw the pointer: the handle is outside its geometry"
         );
         assert!(
-            shell.inputs(LAYER).is_empty(),
+            plugin.inputs(LAYER).is_empty(),
             "a layer with no input lets the pointer through and is not hit"
         );
 
         // Inside the geometry the layer is passed through and the window is the target again.
         motion(session, INSIDE);
-        shell.wait_input(node, "enter", 1);
+        plugin.wait_input(node, "enter", 1);
         client.wait_until("the pointer to enter the client's surface", |state| {
             state.pointer_enters >= 1
         });
-        assert!(shell.inputs(LAYER).is_empty());
+        assert!(plugin.inputs(LAYER).is_empty());
     });
 }
 
 #[test]
-fn a_press_on_a_shell_node_holds_it_until_the_button_is_released_wherever_the_pointer_goes() {
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+fn a_press_on_a_plugin_node_holds_it_until_the_button_is_released_wherever_the_pointer_goes() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         let (_keyboard, pointer) = client.seat_devices();
         assert!(pointer.is_some(), "the seat offers a pointer");
         let _window = client.map_window("org.gnoblin.Grab", "Grab");
-        let node = shell.wait_window_node();
-        place(&shell, node);
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
         // The same handle: 6 pixels wide, on the window's left and outside its geometry.
         let (x, y) = (-6.0, 0.0);
-        shell.create(
+        plugin.create(
             "view",
             HANDLE,
             Some(node),
@@ -302,32 +302,32 @@ fn a_press_on_a_shell_node_holds_it_until_the_button_is_released_wherever_the_po
         let local = |at: Point| (f64::from(at.x) - (PLACED.0 + x), f64::from(at.y) - (PLACED.1 + y));
 
         motion(session, on_handle);
-        shell.wait_input(HANDLE, "enter", 1);
+        plugin.wait_input(HANDLE, "enter", 1);
         button(session, true);
-        shell.wait_input(HANDLE, "press", 1);
+        plugin.wait_input(HANDLE, "press", 1);
         // The pointer leaves the handle, over the desktop and then over the window. The handle hears both moves, in its
         // own space, and neither the window nor its client hears anything while the button is down.
         motion(session, OUTSIDE);
-        shell.wait_input(HANDLE, "motion", 1);
+        plugin.wait_input(HANDLE, "motion", 1);
         motion(session, INSIDE);
-        shell.wait_input(HANDLE, "motion", 2);
+        plugin.wait_input(HANDLE, "motion", 2);
         client.roundtrip();
         assert!(
-            shell.inputs(node).is_empty(),
+            plugin.inputs(node).is_empty(),
             "the window hears nothing while the handle holds the pointer: {:?}",
-            shell.inputs(node)
+            plugin.inputs(node)
         );
         assert_eq!(client.state.pointer_enters, 0, "and neither does its client");
         button(session, false);
-        shell.wait_input(HANDLE, "release", 1);
+        plugin.wait_input(HANDLE, "release", 1);
         // The release lets go, and the ray is given what it is over now: the window.
-        shell.wait_input(HANDLE, "leave", 1);
-        shell.wait_input(node, "enter", 1);
+        plugin.wait_input(HANDLE, "leave", 1);
+        plugin.wait_input(node, "enter", 1);
         client.wait_until("the pointer to enter the client's surface", |state| {
             state.pointer_enters >= 1
         });
 
-        let inputs = shell.inputs(HANDLE);
+        let inputs = plugin.inputs(HANDLE);
         let (px, py) = local(on_handle);
         let (ox, oy) = local(OUTSIDE);
         let (ix, iy) = local(INSIDE);
@@ -362,35 +362,35 @@ const BLUE_BGRA: [u8; 4] = [255, 0, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 
 #[test]
-fn a_window_the_shell_raises_is_drawn_over_the_other_and_takes_the_next_click() {
+fn a_window_the_plugin_raises_is_drawn_over_the_other_and_takes_the_next_click() {
     // The failure this prevents (gnoblin-yk9u, the 2026-12-03 human-input run, C1b): a click raised the window's node
     // in the tree, and the pointer followed the tree, but the window's content was still drawn in the order the windows
     // mapped in. The raised window's frame covered the other's, the other's content covered the raised window's, and
     // the next click went to the window drawn underneath.
-    let (shell, hooks) = Shell::new();
-    let session = Session::start_shelled(hooks);
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
-        shell.attach();
-        let root = shell.root();
+        plugin.attach();
+        let root = plugin.root();
         let mut lower_client = Client::connect(session.socket());
         let _lower = lower_client.map_solid_window("org.gnoblin.Lower", "Lower", (200, 150), RED_BGRA);
-        let lower = shell.wait_window_node();
+        let lower = plugin.wait_window_node();
         let mut upper_client = Client::connect(session.socket());
         let _upper = upper_client.map_solid_window("org.gnoblin.Upper", "Upper", (200, 150), BLUE_BGRA);
-        let upper = shell.wait_window_nodes(2)[1];
-        place_at(&shell, lower, (100.0, 100.0, 200.0, 150.0));
-        place_at(&shell, upper, (200.0, 150.0, 200.0, 150.0));
-        // The shell stacks the windows as they mapped: the upper one is drawn over the lower where they overlap.
-        shell.stack(root, &[lower, upper]);
+        let upper = plugin.wait_window_nodes(2)[1];
+        place_at(&plugin, lower, (100.0, 100.0, 200.0, 150.0));
+        place_at(&plugin, upper, (200.0, 150.0, 200.0, 150.0));
+        // The plugin stacks the windows as they mapped: the upper one is drawn over the lower where they overlap.
+        plugin.stack(root, &[lower, upper]);
         let overlap = Point { x: 250, y: 200 };
         session.wait_for_pixel(overlap.x, overlap.y, BLUE);
 
-        // A click on the part of the lower window nothing covers reaches the shell, whose policy raises the window.
+        // A click on the part of the lower window nothing covers reaches the plugin, whose policy raises the window.
         motion(session, Point { x: 130, y: 130 });
         button(session, true);
         button(session, false);
-        shell.wait_input(lower, "press", 1);
-        shell.stack(root, &[lower]);
+        plugin.wait_input(lower, "press", 1);
+        plugin.stack(root, &[lower]);
         session.wait_for_pixel(overlap.x, overlap.y, RED);
 
         // The window drawn on top is the one the next click reaches, there and nowhere else.
@@ -409,11 +409,11 @@ fn a_window_the_shell_raises_is_drawn_over_the_other_and_takes_the_next_click() 
             Vec::<(u32, bool)>::new(),
             "the window under the raised one is sent no button"
         );
-        shell.wait_input(lower, "press", 2);
+        plugin.wait_input(lower, "press", 2);
         assert!(
-            shell.inputs(upper).iter().all(|input| input.name() != "press"),
+            plugin.inputs(upper).iter().all(|input| input.name() != "press"),
             "{:?}",
-            shell.inputs(upper)
+            plugin.inputs(upper)
         );
     });
 }

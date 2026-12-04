@@ -197,7 +197,7 @@ fn area_of(schema: &Schema) -> String {
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
-/// The Rust path, under the `gnoblin` crate a shell names, that holds the typed classes of a namespace.
+/// The Rust path, under the `gnoblin` crate a plugin names, that holds the typed classes of a namespace.
 fn rust_crate(namespace: &Namespace) -> Result<&'static str, String> {
     Ok(match stem_of(namespace)? {
         "model" => "gnoblin",
@@ -367,7 +367,7 @@ impl<'a> ReferenceContext<'a> {
         let created_by = match (object.ctor.is_some(), object.kind) {
             (true, _) => Json::str("constructor"),
             (false, ObjectKind::Service) => Json::str("service"),
-            (false, ObjectKind::Interface) => Json::str("shell"),
+            (false, ObjectKind::Interface) => Json::str("plugin"),
             (false, ObjectKind::Record) => Json::str("value"),
             (false, ObjectKind::Handle) => Json::Null,
         };

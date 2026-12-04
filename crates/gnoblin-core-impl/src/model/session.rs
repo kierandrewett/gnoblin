@@ -3,7 +3,7 @@
 //! Each verb is one call on the compositor's `session` object, made on the owner connection ([`crate::verbs`]), and returns an
 //! `operation` that settles when the compositor answers: nothing in a turn waits for logind. `lock` and `reload_config` are not methods of
 //! that object, so the connection makes each on a connection of its own. The session's signals (`ready`, `bell`, `reload_requested`,
-//! `lock_state_changed`) and the configuration's (`reloaded`, `reload_failed`, which the shell host raises) arrive as events of the host's
+//! `lock_state_changed`) and the configuration's (`reloaded`, `reload_failed`, which the plugin host raises) arrive as events of the host's
 //! mailbox and are told from the turn after.
 //!
 //! `status` is read from the properties the connection keeps, so it answers at once, as of the last thing the compositor said.
@@ -19,7 +19,7 @@ use super::glue::{self, PerGeneration};
 use super::listener::{self, Registered};
 use super::operation;
 use crate::catalog;
-use crate::events::{ShellEvent, SignalDelivery};
+use crate::events::{PluginEvent, SignalDelivery};
 use crate::session as host_session;
 use crate::stage;
 use crate::values::OwnedValue;
@@ -284,9 +284,9 @@ fn hook(cx: &Cx<'_>) -> Res<()> {
     glue::hear(
         ctx,
         "session signals",
-        move |event| matches!(event, ShellEvent::Signal(delivery) if classes.contains(&Some(delivery.class))),
+        move |event| matches!(event, PluginEvent::Signal(delivery) if classes.contains(&Some(delivery.class))),
         move |event| {
-            if let ShellEvent::Signal(delivery) = event {
+            if let PluginEvent::Signal(delivery) = event {
                 let delivery = delivery.clone();
                 let _ = crate::object::run_in(ctx, service, |cx| tell(cx, &delivery));
             }

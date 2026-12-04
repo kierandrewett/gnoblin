@@ -152,7 +152,7 @@ pub(crate) fn changes_in(format: &str, now: f64) -> u64 {
     u64::try_from(period - now.rem_euclid(period)).unwrap_or(1)
 }
 
-/// The time a clock shows for planning its next turn: its `now`, or the system clock. A clock of the shell's that cannot be read
+/// The time a clock shows for planning its next turn: its `now`, or the system clock. A clock of the plugin's that cannot be read
 /// counts as the system clock here; its refresh reports the failure.
 pub(crate) fn time_of(clock: Option<&gnoblin_object::Closure>) -> f64 {
     reading(clock).unwrap_or_else(|_| epoch_ms())

@@ -76,7 +76,7 @@ mod protocol;
 /// The admission check, the call it gates, the support matrix and the adapter's name.
 pub use compat::{Admission, Call, MATRIX, NAME};
 /// The redirect a session is given, and the `gtk_shell1` version this adapter serves.
-pub use global::{Redirect, SHELL_VERSION};
+pub use global::{PLUGIN_VERSION, Redirect};
 /// The titlebar gestures, the requests they arrive as, and the resolution to a configured action.
 pub use mapping::{Gesture, Requested, action_for, resolve};
 

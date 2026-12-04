@@ -32,7 +32,7 @@ pub(crate) const DEFAULT_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) struct LogRequest {
     /// The log directory to read; `None` for the default one.
     pub(crate) dir: Option<PathBuf>,
-    /// The level, role and target filters. The time bounds are not in it: they are resolved
+    /// The level, role, target and plugin filters. The time bounds are not in it: they are resolved
     /// against the clock when the command runs, from `since` and `until`.
     pub(crate) filter: Filter,
     /// How many of the newest matching records to print.

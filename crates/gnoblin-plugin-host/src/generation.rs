@@ -1,16 +1,22 @@
 //! Generation contexts, the registrations they own, the event queue and the dispatch loop.
 //!
-//! One [`GenerationHost`] holds every generation of a shell and every registration a generation made, plus the queues the
-//! compositor side publishes into. It knows nothing of the C ABI: a registration is a boxed function and a boxed release, so a
-//! native shell's `extern "C"` callbacks and a test's closures are the same thing to it. The invariants this module keeps:
+//! One [`GenerationHost`] holds every generation of every plugin and every registration a generation made, plus the queues the
+//! compositor side publishes into. Each generation belongs to one plugin ([`GenerationInfo::plugin`]), and the generations of a
+//! plugin are its chain: one serves, the next may be staged beside it, the rest retired. It knows nothing of the C ABI: a
+//! registration is a boxed function and a boxed release, so a native plugin's `extern "C"` callbacks and a test's closures are
+//! the same thing to it. The invariants this module keeps:
 //!
-//! - Each registration is owned by the generation that made it, and removed with it. Its release (a native shell's
-//!   `drop_user`) runs exactly once, on the shell thread, before the generation's code can go away.
+//! - Each registration is owned by the generation that made it, and removed with it. Its release (a native plugin's
+//!   `drop_user`) runs exactly once, on the host thread, before the generation's code can go away. Retiring one plugin's
+//!   generation touches no registration of another plugin.
+//! - An event is delivered in load order: the registrations of the plugin first in [`GenerationHost::set_order`] first, and
+//!   within one plugin in the order they were made. A reload keeps the plugin's place, so the new generation's registrations
+//!   come where the old one's did, before every plugin later in the order.
 //! - A retired generation's calls are refused with [`CtxError::Retired`] and do nothing. Its record is kept so the answer
 //!   stays "retired" rather than becoming "no such generation".
 //! - A registration of a generation that is not active (staged for a reload) receives nothing, and abandoning the stage
 //!   discards it without a call.
-//! - Shell code never runs with the lock held. A callback may remove registrations, including its own: removing the running
+//! - Plugin code never runs with the lock held. A callback may remove registrations, including its own: removing the running
 //!   one defers its release until the callback returns.
 //! - An event is delivered to a registration only if the registration still exists, is not marked dead, and its generation
 //!   is active at the moment of the call: removed-before-call is checked, not assumed.
@@ -26,7 +32,7 @@ use gnoblin_core_abi as abi;
 use crate::guard::{PANICS, contained, set_code_error};
 use crate::log;
 
-/// The most events the mailbox holds before the oldest is dropped. A shell that never dispatches must not grow the
+/// The most events the mailbox holds before the oldest is dropped. A host that never dispatches must not grow the
 /// compositor's memory without bound.
 pub const MAILBOX_CAP: usize = 65_536;
 
@@ -34,6 +40,24 @@ pub const MAILBOX_CAP: usize = 65_536;
 pub type GenerationId = u64;
 /// A registration's number: a sequence number the host never reuses.
 pub type RegistrationId = u64;
+/// A plugin's number: given by the host that loads the plugin, the same for every generation of the plugin.
+pub type PluginId = u64;
+
+/// The plugin a generation is loaded for: its number and its name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginRef {
+    /// The plugin's number.
+    pub id: PluginId,
+    /// The plugin's name, as `config.kdl` names it.
+    pub name: String,
+}
+
+impl PluginRef {
+    /// The plugin numbered `id` and called `name`.
+    pub fn new(id: PluginId, name: impl Into<String>) -> Self {
+        Self { id, name: name.into() }
+    }
+}
 
 /// Where a generation is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,13 +73,17 @@ pub enum GenerationState {
 /// What a generation says about itself: the facts `ctx_info` answers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GenerationInfo {
+    /// The plugin the generation belongs to.
+    pub plugin: PluginId,
+    /// The plugin's name, as `config.kdl` names it.
+    pub plugin_name: String,
     /// The file the generation was loaded from.
     pub module_path: String,
-    /// The shell's private state directory, empty when it has none.
+    /// The plugin's private state directory, empty when it has none.
     pub state_dir: String,
     /// How many reloads preceded this load.
     pub reload_count: u32,
-    /// Whether the host runs isolated in a child process.
+    /// Whether the plugin runs isolated in a child process.
     pub isolate: bool,
 }
 
@@ -66,7 +94,7 @@ pub enum CtxError {
     Unknown(GenerationId),
     /// The generation has retired: the call did nothing.
     Retired(GenerationId),
-    /// The call needs the generation's shell thread and was made from another.
+    /// The call needs the generation's host thread and was made from another.
     WrongThread(GenerationId),
 }
 
@@ -85,7 +113,7 @@ impl CtxError {
         match self {
             Self::Unknown(id) => format!("{what}: no generation {id}"),
             Self::Retired(id) => format!("generation {id} has been retired; {what} did nothing"),
-            Self::WrongThread(id) => format!("{what} must be called on the shell thread of generation {id}"),
+            Self::WrongThread(id) => format!("{what} must be called on the host thread of generation {id}"),
         }
     }
 
@@ -101,7 +129,7 @@ impl CtxError {
 pub enum RemoveError {
     /// It was removed already, or never existed.
     Gone,
-    /// The call was made from a thread other than the shell thread of the registration's generation.
+    /// The call was made from a thread other than the host thread of the registration's generation.
     WrongThread,
 }
 
@@ -110,13 +138,13 @@ pub enum RemoveError {
 pub enum CallbackOutcome {
     /// The callback ran (whatever it returned).
     Handled,
-    /// The callback panicked and said so (a native shell's trampoline catches the unwind and reports it).
+    /// The callback panicked and said so (a native plugin's trampoline catches the unwind and reports it).
     Panicked,
 }
 
 /// A function to run once and give up: a posted piece of work, or a shutdown hook.
 pub type Work = Box<dyn FnOnce() + Send>;
-/// What gives up a registration's resources (a native shell's `drop_user`): called exactly once.
+/// What gives up a registration's resources (a native plugin's `drop_user`): called exactly once.
 pub type Release = Box<dyn FnOnce() + Send>;
 
 /// A callback that receives published events.
@@ -144,14 +172,14 @@ struct OwnedRegistration<E> {
 
 struct Generation {
     state: GenerationState,
-    /// The thread that made the generation; every shell-thread call checks the caller against it.
+    /// The thread that made the generation; every host-thread call checks the caller against it.
     thread: ThreadId,
-    /// Held for the life of the host, which is what `ctx_info` promises a shell about the strings it lends: a
+    /// Held for the life of the host, which is what `ctx_info` promises a plugin about the strings it lends: a
     /// generation's record is never removed and never changed.
     info: Arc<GenerationInfo>,
 }
 
-/// Work posted to a shell thread.
+/// Work posted to a host thread.
 struct Post {
     owner: GenerationId,
     work: Work,
@@ -168,6 +196,9 @@ struct HostTables<E> {
     posts: VecDeque<Post>,
     /// The registration whose callback is running now.
     in_flight: Option<RegistrationId>,
+    /// Each plugin's place in the load order ([`GenerationHost::set_order`]). A plugin that has none comes after every one that
+    /// has, in the order its number says.
+    ranks: BTreeMap<PluginId, u64>,
 }
 
 impl<E> HostTables<E> {
@@ -175,6 +206,22 @@ impl<E> HostTables<E> {
         self.generations
             .get(&owner)
             .is_some_and(|generation| generation.state == GenerationState::Active)
+    }
+
+    /// Where the registrations of the generation `owner` come in delivery: its plugin's place in the load order.
+    fn rank_of(&self, owner: GenerationId) -> (u64, PluginId) {
+        let plugin = self
+            .generations
+            .get(&owner)
+            .map_or(PluginId::MAX, |generation| generation.info.plugin);
+        (self.ranks.get(&plugin).copied().unwrap_or(u64::MAX), plugin)
+    }
+
+    /// Whether `owner` is active and was made on the calling thread: a generation whose posts the calling thread's dispatch runs.
+    fn active_here(&self, owner: GenerationId) -> bool {
+        self.generations.get(&owner).is_some_and(|generation| {
+            generation.state == GenerationState::Active && generation.thread == thread::current().id()
+        })
     }
 }
 
@@ -191,7 +238,7 @@ pub struct HostStats {
     pub stale_calls: u64,
 }
 
-/// Every generation, registration and queued event of one shell host.
+/// Every generation, registration and queued event of the plugins of one host.
 ///
 /// `E` is the event the compositor side publishes. A host is meant to live in a `static`: [`GenerationHost::new`] is `const`.
 pub struct GenerationHost<E> {
@@ -203,23 +250,23 @@ pub struct GenerationHost<E> {
     observer: Option<&'static dyn LifecycleObserver>,
 }
 
-/// Told when a generation changes state, so state that belongs to the shell instance and not to a registration (the programs it
-/// started, the input claims it holds) can follow the generation. Called on the thread that changed the state, with no lock of
-/// the host held; a panic in it is contained.
+/// Told when a generation changes state, so state that belongs to the plugin and not to a registration (the programs it started,
+/// the input claims it holds) can follow the generation. Called on the thread that changed the state, with no lock of the host
+/// held; a panic in it is contained.
 pub trait LifecycleObserver: Send + Sync {
     /// A generation was made, staged.
     fn staged(&self, _id: GenerationId) {}
-    /// A staged generation became active. `on_shell_thread` is whether the caller is the generation's own thread.
-    fn activated(&self, _id: GenerationId, _on_shell_thread: bool) {}
+    /// A staged generation became active. `on_host_thread` is whether the caller is the generation's own thread.
+    fn activated(&self, _id: GenerationId, _on_host_thread: bool) {}
     /// A generation that served is ending: its shutdown hooks and then its entry's `shutdown` run next, while everything it
-    /// registered is still in place. `successor` is the generation that replaces it in a reload, which passed every check
-    /// and which takes over (`activated`) once the old one has ended; `None` when the shell stops. A generation that never served
-    /// (an abandoned stage) does not end: it only retires.
+    /// registered is still in place. `successor` is the generation of the same plugin that replaces it in a reload, which passed
+    /// every check and which takes over (`activated`) once the old one has ended; `None` when the plugin stops. A generation that
+    /// never served (an abandoned stage) does not end: it only retires.
     fn ending(&self, _old: GenerationId, _successor: Option<GenerationId>) {}
     /// A generation retired, after every registration it owned was removed. `was` is its state before: a generation that was
     /// still staged was abandoned or failed its `init`.
-    fn retired(&self, _id: GenerationId, _was: GenerationState, _on_shell_thread: bool) {}
-    /// The generation's `init` is about to run, on the shell thread. The loader calls it, and
+    fn retired(&self, _id: GenerationId, _was: GenerationState, _on_host_thread: bool) {}
+    /// The generation's `init` is about to run, on the host thread. The loader calls it, and
     /// [`init_ended`](LifecycleObserver::init_ended) when `init` has returned or failed, so a host can time it.
     fn init_begun(&self, _id: GenerationId) {}
     /// The generation's `init` returned (or failed or panicked).
@@ -254,7 +301,7 @@ impl<E> GenerationHost<E> {
         Self::with_observer_slot(Some(observer))
     }
 
-    /// Tells the observer that `id`'s `init` is about to run. The loader calls it on the shell thread.
+    /// Tells the observer that `id`'s `init` is about to run. The loader calls it on the host thread.
     pub fn init_begun(&self, id: GenerationId) {
         if let Some(observer) = self.observer {
             contained((), "lifecycle observer", || observer.init_begun(id));
@@ -268,7 +315,7 @@ impl<E> GenerationHost<E> {
         }
     }
 
-    /// Tells the observer that `old` is ending, replaced by `successor` (`None`: the shell stops). The loader calls it once, just
+    /// Tells the observer that `old` is ending, replaced by `successor` (`None`: the plugin stops). The loader calls it once, just
     /// before the generation's shutdown hooks run.
     pub fn ending(&self, old: GenerationId, successor: Option<GenerationId>) {
         if let Some(observer) = self.observer {
@@ -299,6 +346,7 @@ impl<E> GenerationHost<E> {
                 events: VecDeque::new(),
                 posts: VecDeque::new(),
                 in_flight: None,
+                ranks: BTreeMap::new(),
             }),
             wake: Condvar::new(),
             callbacks: AtomicU64::new(0),
@@ -313,6 +361,39 @@ impl<E> GenerationHost<E> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Sets the load order: `order[0]` is the plugin whose registrations hear an event first. Within one plugin, registrations
+    /// hear it in the order they were made, whichever generation made them, so a plugin's reload keeps its place. A plugin not in
+    /// `order` comes after every one that is.
+    pub fn set_order(&self, order: &[PluginId]) {
+        let mut state = self.lock();
+        state.ranks = order
+            .iter()
+            .enumerate()
+            .map(|(rank, plugin)| (*plugin, rank as u64))
+            .collect();
+    }
+
+    /// The plugin a generation belongs to, `None` for one the host never issued.
+    pub fn plugin_of(&self, id: GenerationId) -> Option<PluginId> {
+        self.lock()
+            .generations
+            .get(&id)
+            .map(|generation| generation.info.plugin)
+    }
+
+    /// The active generations the calling thread made, in load order: one per running plugin of this thread's host.
+    pub fn active_on_this_thread(&self) -> Vec<GenerationId> {
+        let state = self.lock();
+        let mut active: Vec<GenerationId> = state
+            .generations
+            .keys()
+            .copied()
+            .filter(|id| state.active_here(*id))
+            .collect();
+        active.sort_by_key(|id| (state.rank_of(*id), *id));
+        active
+    }
+
     /// Runs a release function, if there is one, containing a panic in it.
     fn run_release(release: Option<Release>, what: &str) {
         if let Some(release) = release {
@@ -322,7 +403,7 @@ impl<E> GenerationHost<E> {
 
     // ---- generations ---------------------------------------------------------------------------------------------
 
-    /// Makes a generation for a module that is about to run, staged, owned by the calling thread (which becomes the shell
+    /// Makes a generation for a module that is about to run, staged, owned by the calling thread (which becomes the host
     /// thread). The generation's number is its sequence number.
     pub fn new_generation(&self, info: GenerationInfo) -> GenerationId {
         let id = {
@@ -366,7 +447,7 @@ impl<E> GenerationHost<E> {
     ///
     /// The generation is unknown or is not staged.
     pub fn activate(&self, id: GenerationId) -> Result<(), String> {
-        let on_shell_thread = {
+        let on_host_thread = {
             let mut state = self.lock();
             match state.generations.get_mut(&id) {
                 Some(generation) if generation.state == GenerationState::Staged => {
@@ -378,7 +459,7 @@ impl<E> GenerationHost<E> {
             }
         };
         if let Some(observer) = self.observer {
-            contained((), "lifecycle observer", || observer.activated(id, on_shell_thread));
+            contained((), "lifecycle observer", || observer.activated(id, on_host_thread));
         }
         Ok(())
     }
@@ -388,8 +469,8 @@ impl<E> GenerationHost<E> {
     ///
     /// # Errors
     ///
-    /// The generation is unknown, retired, or (when `shell_thread`) the caller is not its shell thread.
-    pub fn check(&self, id: GenerationId, shell_thread: bool) -> Result<(), CtxError> {
+    /// The generation is unknown, retired, or (when `host_thread`) the caller is not its host thread.
+    pub fn check(&self, id: GenerationId, host_thread: bool) -> Result<(), CtxError> {
         let state = self.lock();
         let Some(generation) = state.generations.get(&id) else {
             return Err(CtxError::Unknown(id));
@@ -399,7 +480,7 @@ impl<E> GenerationHost<E> {
             self.stale_calls.fetch_add(1, Ordering::Relaxed);
             return Err(CtxError::Retired(id));
         }
-        if shell_thread && generation.thread != thread::current().id() {
+        if host_thread && generation.thread != thread::current().id() {
             return Err(CtxError::WrongThread(id));
         }
         Ok(())
@@ -463,7 +544,7 @@ impl<E> GenerationHost<E> {
     /// A registration whose callback is running (retire called from inside it) is marked dead and removed when the
     /// callback returns.
     pub fn finish_retire(&self, id: GenerationId) -> usize {
-        let (removed, posts, was, on_shell_thread) = {
+        let (removed, posts, was, on_host_thread) = {
             let mut state = self.lock();
             let Some(generation) = state.generations.get_mut(&id) else {
                 return 0;
@@ -472,7 +553,7 @@ impl<E> GenerationHost<E> {
                 return 0;
             }
             let was = generation.state;
-            let on_shell_thread = generation.thread == thread::current().id();
+            let on_host_thread = generation.thread == thread::current().id();
             generation.state = GenerationState::Retired;
             self.retired.fetch_add(1, Ordering::Relaxed);
             let in_flight = state.in_flight;
@@ -496,7 +577,7 @@ impl<E> GenerationHost<E> {
                 .into_iter()
                 .partition(|post| post.owner == id);
             state.posts = rest;
-            (removed, mine, was, on_shell_thread)
+            (removed, mine, was, on_host_thread)
         };
         let count = removed.len();
         for registration in removed {
@@ -506,7 +587,7 @@ impl<E> GenerationHost<E> {
             Self::run_release(Some(post.discard), "discard of a posted call");
         }
         if let Some(observer) = self.observer {
-            contained((), "lifecycle observer", || observer.retired(id, was, on_shell_thread));
+            contained((), "lifecycle observer", || observer.retired(id, was, on_host_thread));
         }
         count
     }
@@ -517,7 +598,7 @@ impl<E> GenerationHost<E> {
     ///
     /// # Errors
     ///
-    /// The generation is unknown, retired, or the caller is not its shell thread. `release` is not adopted then: it is
+    /// The generation is unknown, retired, or the caller is not its host thread. `release` is not adopted then: it is
     /// returned to the caller unrun inside the error's `Err` pair.
     pub fn register_listener(
         &self,
@@ -571,7 +652,7 @@ impl<E> GenerationHost<E> {
     ///
     /// # Errors
     ///
-    /// The registration is gone, or the caller is not the shell thread of its generation.
+    /// The registration is gone, or the caller is not the host thread of its generation.
     pub fn remove(&self, id: RegistrationId) -> Result<(), RemoveError> {
         let removed = {
             let mut state = self.lock();
@@ -600,7 +681,7 @@ impl<E> GenerationHost<E> {
         Ok(())
     }
 
-    /// Queues `work` for the shell thread of `owner`; `discard` runs instead if the generation retires first.
+    /// Queues `work` for the host thread of `owner`; `discard` runs instead if the generation retires first.
     ///
     /// # Errors
     ///
@@ -616,13 +697,13 @@ impl<E> GenerationHost<E> {
 
     // ---- the event queue and the dispatch loop -------------------------------------------------------------------
 
-    /// Queues an event for the shell, waking its dispatch loop. The compositor side calls this from any thread.
+    /// Queues an event for the plugins, waking the dispatch loop. The compositor side calls this from any thread.
     pub fn publish(&self, event: E) {
         {
             let mut state = self.lock();
             if state.events.len() >= MAILBOX_CAP {
                 state.events.pop_front();
-                log::warn!("the shell mailbox is full: dropped the oldest event");
+                log::warn!("the plugin mailbox is full: dropped the oldest event");
             }
             state.events.push_back(event);
         }
@@ -634,8 +715,8 @@ impl<E> GenerationHost<E> {
         self.lock().events.len()
     }
 
-    /// Drops every event still queued and returns how many there were. Events belong to the shell instance whose connections queued
-    /// them: when that instance ends, nothing of it may reach the next generation to dispatch. Posts stay: they belong to a generation.
+    /// Drops every event still queued and returns how many there were. Events belong to the host whose connections queued them: when
+    /// it ends, nothing of it may reach a later generation to dispatch. Posts stay: they belong to a generation.
     pub fn discard_events(&self) -> usize {
         let mut state = self.lock();
         let dropped = state.events.len();
@@ -643,20 +724,22 @@ impl<E> GenerationHost<E> {
         dropped
     }
 
-    /// Runs the posts of `owner`, then delivers every queued event, waiting up to `timeout_ms` for the first. Returns the
-    /// number of callbacks run.
+    /// Runs the posts of `owner` and of every other active generation of the calling thread (the plugins of one host share their
+    /// thread, so one dispatch serves them all), then delivers every queued event, waiting up to `timeout_ms` for the first.
+    /// Returns the number of callbacks run.
     ///
     /// # Errors
     ///
-    /// The generation is unknown, retired, or the caller is not its shell thread.
+    /// The generation is unknown, retired, or the caller is not its host thread.
     pub fn dispatch(&self, owner: GenerationId, timeout_ms: u32) -> Result<usize, CtxError> {
         self.check(owner, true)?;
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
         let (posts, events) = {
             let mut state = self.lock();
+            let runs = |state: &HostTables<E>, post: &Post| post.owner == owner || state.active_here(post.owner);
             loop {
                 let active = state.owner_is_active(owner);
-                let has_posts = state.posts.iter().any(|post| post.owner == owner);
+                let has_posts = state.posts.iter().any(|post| runs(&state, post));
                 if has_posts || (active && !state.events.is_empty()) {
                     break;
                 }
@@ -673,7 +756,7 @@ impl<E> GenerationHost<E> {
             let active = state.owner_is_active(owner);
             let (mine, rest): (VecDeque<Post>, VecDeque<Post>) = std::mem::take(&mut state.posts)
                 .into_iter()
-                .partition(|post| post.owner == owner);
+                .partition(|post| runs(&state, post));
             state.posts = rest;
             let events: Vec<E> = if active {
                 state.events.drain(..).collect()
@@ -695,11 +778,12 @@ impl<E> GenerationHost<E> {
         Ok(called)
     }
 
-    /// Delivers one event to every matching registration of every active generation, in registration order.
+    /// Delivers one event to every matching registration of every active generation: the plugins in load order, and each plugin's
+    /// registrations in the order they were made.
     fn deliver(&self, event: &E) -> usize {
         let matching: Vec<RegistrationId> = {
             let state = self.lock();
-            state
+            let mut matching: Vec<(u64, PluginId, RegistrationId)> = state
                 .registrations
                 .iter()
                 .filter(|(_, registration)| {
@@ -707,8 +791,13 @@ impl<E> GenerationHost<E> {
                         && state.owner_is_active(registration.owner)
                         && matches!(&registration.target, Recipient::Listener(listener) if (listener.matches)(event))
                 })
-                .map(|(key, _)| *key)
-                .collect()
+                .map(|(key, registration)| {
+                    let (rank, plugin) = state.rank_of(registration.owner);
+                    (rank, plugin, *key)
+                })
+                .collect();
+            matching.sort_unstable();
+            matching.into_iter().map(|(_, _, key)| key).collect()
         };
         let mut called = 0;
         for id in matching {

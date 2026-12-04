@@ -1,12 +1,12 @@
-//! The shell's slot connection: the requests the compositor offers to a slot the shell claimed.
+//! The plugin's slot connection: the requests the compositor offers to a slot the plugin claimed.
 //!
 //! The tree socket carries the `tree` namespace only. A slot is claimed, and a request offered to it is claimed and answered, on the
-//! owner socket, so a shell that wants the compositor's own dialogs (consent, passphrase,
+//! owner socket, so a plugin that wants the compositor's own dialogs (consent, passphrase,
 //! polkit) shown to it holds one more owner connection, a [`SlotLink`] of `gnoblin-tree-client`.
 //!
 //! The link is served by a thread of its own, as the verbs' connection is ([`crate::verbs`]): the calls on it wait for the compositor's reply,
-//! and a turn of the shell must never wait. The thread makes what it is told ([`SlotConnection::claim`], [`SlotConnection::release`],
-//! [`SlotConnection::answer`]) and publishes what the compositor offers as [`SlotNotice`]s, which wake the shell's dispatch. The link is made
+//! and a turn of the plugin must never wait. The thread makes what it is told ([`SlotConnection::claim`], [`SlotConnection::release`],
+//! [`SlotConnection::answer`]) and publishes what the compositor offers as [`SlotNotice`]s, which wake the plugin's dispatch. The link is made
 //! *on the thread* by the provider, so a link need not be `Send`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,25 +22,25 @@ use gnoblin_tree_client::slot_link::{ClientSlotLink, SlotEvent, SlotLink};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use rustix::time::Timespec;
 
-use crate::events::{ShellEvent, SlotNotice};
+use crate::events::{PluginEvent, SlotNotice};
 use crate::{log, registry};
 
 /// How long the thread waits for the compositor before it looks at its commands again, when the link has no descriptor to wait on.
 const IDLE_WAIT: Duration = Duration::from_millis(4);
 
-/// What the slot connection does once no generation has observed the slot for the grace: the owner's decision about a shell that never comes
+/// What the slot connection does once no generation has observed the slot for the grace: the owner's decision about a plugin that never comes
 /// back. The one place it is set is [`AFTER_GRACE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterGrace {
     /// Give the claim back. The compositor's built-in dialog serves the requests from then on, and still needs the user: nothing is
     /// answered for them and nothing is approved.
     BuiltIn,
-    /// Keep the claim and go on refusing every request until a generation observes the slot again. The default: a shell that installed a
+    /// Keep the claim and go on refusing every request until a generation observes the slot again. The default: a plugin that installed a
     /// policy and is gone does not leave its requests to a dialog that has none of its checks.
     Deny,
 }
 
-/// What happens after the grace. Flip this one constant to change it for the whole core. It matters only for a session in which a shell
+/// What happens after the grace. Flip this one constant to change it for the whole core. It matters only for a session in which a plugin
 /// installed a dialog policy and has gone: a session in which none ever did holds no claim, and the built-in dialog serves as it always has.
 pub const AFTER_GRACE: AfterGrace = AfterGrace::Deny;
 
@@ -52,7 +52,7 @@ pub const AFTER_GRACE: AfterGrace = AfterGrace::Deny;
 /// ([`SlotConnection::taken`]) is the generation's: its verdict, `pass` or `deny`, is what is sent, and a generation that gives none
 /// because its listener ran out its budget leaves the request to the compositor, whose own window then ends and whose built-in dialog
 /// asks the user. A generation that ends with the request in hand refuses it. A claim nobody observes for `grace` is given back, because
-/// the shell that held the policy is gone.
+/// the plugin that held the policy is gone.
 #[derive(Clone, Copy, Debug)]
 pub struct SlotTimings {
     /// How long an offered request waits for a generation to take it up. The compositor's own window is 250 ms.
@@ -74,7 +74,7 @@ impl Default for SlotTimings {
 }
 
 /// What the host gives the core to reach the compositor's slots: a way to make the link, called on the connection's own thread the first
-/// time a shell wants the slot.
+/// time a plugin wants the slot.
 pub trait SlotLinkProvider: Send + Sync {
     /// Makes the link.
     ///
@@ -115,7 +115,7 @@ impl SlotLinkProvider for OwnerSlots {
     }
 }
 
-/// What the shell tells the thread.
+/// What the plugin tells the thread.
 enum SlotCommand {
     Claim(String),
     Release(String),
@@ -167,7 +167,7 @@ impl SlotConnection {
         }
     }
 
-    /// Claims `slot` as the shell. A refusal is published as [`SlotNotice::Refused`].
+    /// Claims `slot` as the plugin. A refusal is published as [`SlotNotice::Refused`].
     pub(crate) fn claim(&self, slot: &str) {
         self.send(SlotCommand::Claim(slot.to_owned()));
     }
@@ -210,7 +210,7 @@ impl Drop for SlotConnection {
 }
 
 fn publish(notice: SlotNotice) {
-    registry::publish_event(ShellEvent::Slot(notice));
+    registry::publish_event(PluginEvent::Slot(notice));
 }
 
 /// The thread's loop: make the link, then serve commands and forward what the compositor offers until the link fails or the connection is
@@ -331,7 +331,7 @@ fn serve(
             );
             let _ = link.claim_request(request).and_then(|()| link.answer(request, b"deny"));
         }
-        // A claim that no generation observes for the grace is given back: the shell that held the policy is gone.
+        // A claim that no generation observes for the grace is given back: the plugin that held the policy is gone.
         if timings.after_grace == AfterGrace::BuiltIn && gap_since.is_some_and(|since| since.elapsed() >= timings.grace)
         {
             gap_since = None;

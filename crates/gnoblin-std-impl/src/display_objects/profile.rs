@@ -1,7 +1,7 @@
 //! `output_profile`: a persistent selector for one monitor and the settings it gets when connected.
 //!
 //! The output profile of the removed TypeScript library was the reference. The profile keeps no state of its own: the library's profile
-//! (`displays.rs`) holds what is applied, and this class checks what a shell writes, with the words the TypeScript checks used, and
+//! (`displays.rs`) holds what is applied, and this class checks what a plugin writes, with the words the TypeScript checks used, and
 //! reads it back.
 
 use gnoblin_core_abi::GnoblinCtx;
@@ -21,7 +21,7 @@ pub(super) struct ProfileRef {
     hid: Hid,
 }
 
-/// The object of the profile `hid`: the one a shell has, or a new one (a profile made through the std table has none until a shell asks).
+/// The object of the profile `hid`: the one a plugin has, or a new one (a profile made through the std table has none until a plugin asks).
 pub(super) fn profile_obj(cx: &mut Cx<'_>, hid: Hid) -> Res<Obj> {
     let ctx = cx.ctx();
     let found = held(ctx, Kind::Profile, hid);

@@ -144,7 +144,7 @@ fn starts_without_compositor_ipc_and_serves_settings() {
 }
 
 #[test]
-fn refuses_capture_without_a_shell_and_keeps_serving() {
+fn refuses_capture_without_a_plugin_and_keeps_serving() {
     bounded::within("asking the started backend for a screenshot", LIMIT, || {
         let bus = Bus::start();
         let directory = scratch("activation-refuse");
@@ -162,7 +162,7 @@ fn refuses_capture_without_a_shell_and_keeps_serving() {
             let refusal = screenshot
                 .call_method("Screenshot", &(handle, "", "", options))
                 .await
-                .expect_err("a capture with no shell is refused");
+                .expect_err("a capture with no plugin is refused");
             refusal.to_string()
         });
 

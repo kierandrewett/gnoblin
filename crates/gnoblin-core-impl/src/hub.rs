@@ -1,6 +1,6 @@
 //! The one holder of the compositor's link, and the two things that read it.
 //!
-//! A shell has one connection to the compositor (the compositor admits one holder), and the core holds it: the [`Hub`] owns the
+//! A plugin has one connection to the compositor (the compositor admits one holder), and the core holds it: the [`Hub`] owns the
 //! link, and the core's own tree session reads and writes through [`HubLink`]. A language runtime that keeps a mirror of its own (the
 //! JavaScript engine) is a second reader of the same link, a *view*: its attach is answered from the core's mirror (a snapshot of
 //! it, then every message that arrives afterwards), what it sends goes out through the one link, and the replies are handed to

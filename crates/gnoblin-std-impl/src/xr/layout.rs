@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gnoblin_object::server::ShellImpl;
+use gnoblin_object::server::PluginImpl;
 use gnoblin_object::{ErrorCode, Fail, Obj, Res};
 
 use super::ring::RingParams;
@@ -216,7 +216,7 @@ impl NativeDrag {
 #[derive(Clone)]
 pub(crate) struct BindingHandler {
     pub(crate) obj: Obj,
-    pub(crate) shell: Rc<ShellImpl>,
+    pub(crate) plugin: Rc<PluginImpl>,
 }
 
 /// One binding.

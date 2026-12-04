@@ -361,7 +361,7 @@ impl Rect {
 
 /// Space reserved by panels and bars, counted inwards from each edge.
 ///
-/// The values are signed so an offset can be negative, which a shell uses to
+/// The values are signed so an offset can be negative, which a plugin uses to
 /// reserve less than nothing (a bar that overlaps the screen edge). Insets are
 /// not clamped here: applying them to a rectangle saturates, and rounding a
 /// work area up to one pixel is the caller's policy.

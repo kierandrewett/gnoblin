@@ -23,6 +23,15 @@ pub(crate) fn all() -> Vec<Rc<Ui>> {
     crate::generation::uis().into_iter().map(|(_, ui)| ui).collect()
 }
 
+/// The toolkit of this thread that `serves` says yes to, in the order the generations were made: a service one plugin started, which a
+/// part of another plugin's toolkit asks for (a frame's menu button opens the window menu).
+pub(crate) fn serving(serves: impl Fn(&Ui) -> bool) -> Option<Rc<Ui>> {
+    crate::generation::uis()
+        .into_iter()
+        .map(|(_, ui)| ui)
+        .find(|ui| serves(ui))
+}
+
 /// Whether the decorations of a generation other than `ctx` are started. The toolkit of a generation that ended is gone, so this
 /// asks only the generations that are still there: the one a reload commits before the old one ends, and the one a failed reload
 /// left staged beside the running one.
@@ -67,7 +76,7 @@ pub(crate) fn ui_for(ctx: GnoblinCtx) -> Res<Rc<Ui>> {
         ids: RefCell::new(None),
         frames: RefCell::new(crate::frame::FrameWorld::default()),
         menus: RefCell::new(crate::menus::State::default()),
-        shell: RefCell::new(crate::shell::ShellWorld::default()),
+        plugin: RefCell::new(crate::plugin::PluginWorld::default()),
         lock: RefCell::new(crate::lock::LockWorld::default()),
         policy: RefCell::new(crate::policy::PolicyWorld::default()),
     });
@@ -94,7 +103,7 @@ impl Ui {
         self.w.borrow_mut().get_mut(cid).map(change)
     }
 
-    /// Changes a canvas and asks for a turn, for what a shell did.
+    /// Changes a canvas and asks for a turn, for what a plugin did.
     pub(crate) fn edit<R>(self: &Rc<Self>, cid: Cid, change: impl FnOnce(&mut Widget) -> R) -> Res<R> {
         let done = self
             .tweak(cid, change)
@@ -108,7 +117,7 @@ impl Ui {
         self.g.node(NodeId(id))
     }
 
-    /// Says a sentence the shell's author must read: a notice, once per site (see `LogLevel::Notice`).
+    /// Says a sentence the plugin's author must read: a notice, once per site (see `LogLevel::Notice`).
     pub(crate) fn warn(&self, message: &str) {
         #[cfg(any(test, feature = "testing"))]
         super::testing::note(message);
@@ -273,7 +282,7 @@ impl Ui {
             .map_err(|error| refused("mountTop", &error))
     }
 
-    /// The node that holds the seat's keyboard focus as the shell's writes leave it.
+    /// The node that holds the seat's keyboard focus as the plugin's writes leave it.
     pub(crate) fn seat_focus(&self) -> Option<u64> {
         let seat = crate::nodes::seat(&self.g)?;
         seat.get_node("focus")
@@ -368,8 +377,8 @@ impl Ui {
         }
     }
 
-    /// Destroys the canvas and everything under it the way a shell's `destroy` does: the nodes go and the canvases are no longer alive,
-    /// and what they were stays readable until the shell lets go of their objects.
+    /// Destroys the canvas and everything under it the way a plugin's `destroy` does: the nodes go and the canvases are no longer alive,
+    /// and what they were stays readable until the plugin lets go of their objects.
     pub(crate) fn kill(self: &Rc<Self>, cid: Cid) {
         let Some(node) = self.read(cid, |widget| widget.alive.then_some(widget.node)).flatten() else {
             return;
@@ -404,7 +413,7 @@ impl Ui {
         with_lib(|lib| lib.with_cx(ctx, obj, work)).ok()
     }
 
-    /// Hands the object `obj` to the shell as a value: one more reference, which the shell releases.
+    /// Hands the object `obj` to the plugin as a value: one more reference, which the plugin releases.
     pub(crate) fn handout(&self, obj: Obj) -> Val {
         let ctx = self.ctx;
         with_lib(|lib| lib.with_cx(ctx, obj, |cx| cx.handout(obj)))

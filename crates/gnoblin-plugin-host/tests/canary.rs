@@ -1,5 +1,5 @@
-//! Canary tests of the generation host: the lifetime guarantees a shell relies on, proven with closures standing in for a
-//! shell's callbacks (the dlopen-level proofs are `gnoblin-core-impl`'s `tests/scenarios.rs`).
+//! Canary tests of the generation host: the lifetime guarantees a plugin relies on, proven with closures standing in for a
+//! plugin's callbacks (the dlopen-level proofs are `gnoblin-core-impl`'s `tests/scenarios.rs`).
 //!
 //! Each test is named for the failure it would catch:
 //!
@@ -110,7 +110,7 @@ fn a_callback_of_a_retired_generation_is_never_run_again() {
     let fresh = Probe::default();
     listen(&host, new, &fresh);
     host.publish(7);
-    // The queue is the shell's, not a generation's: what was published while nobody was active goes to the next active
+    // The queue is the plugin's, not a generation's: what was published while nobody was active goes to the next active
     // generation, and only its callback is left to receive it.
     assert_eq!(
         host.dispatch(new, 0),
@@ -151,7 +151,7 @@ fn a_retired_generation_cannot_register_and_its_release_is_handed_back_unrun() {
 #[test]
 fn a_release_runs_exactly_once_on_every_path_that_removes_a_registration() {
     let host = host();
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
 
     // Removed explicitly, then removed again.
     let explicit = Probe::default();
@@ -179,7 +179,7 @@ fn a_release_runs_exactly_once_on_every_path_that_removes_a_registration() {
 #[test]
 fn a_callback_that_removes_itself_has_its_release_deferred_until_it_returns() {
     let host = Arc::new(host());
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
     let releases = Arc::new(AtomicUsize::new(0));
     let inside = Arc::new(AtomicUsize::new(usize::MAX));
     let id = Arc::new(Mutex::new(0_u64));
@@ -316,7 +316,7 @@ fn an_abandoned_stage_leaves_no_registration_and_runs_no_callback() {
 #[test]
 fn a_panic_in_a_callback_is_contained_and_the_next_event_is_still_delivered() {
     let host = host();
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
     let after = Probe::default();
     let panicking = Probe::default();
     let flag = Arc::clone(&panicking.calls);
@@ -326,7 +326,7 @@ fn a_panic_in_a_callback_is_contained_and_the_next_event_is_still_delivered() {
             matches: Box::new(|event: &Event| *event == 1),
             call: Arc::new(move |_| {
                 flag.fetch_add(1, Ordering::SeqCst);
-                panic!("a shell callback panics");
+                panic!("a plugin callback panics");
             }),
         },
         panicking.release(),
@@ -367,7 +367,7 @@ fn a_panic_in_a_callback_is_contained_and_the_next_event_is_still_delivered() {
 #[test]
 fn a_panic_in_a_release_or_a_hook_does_not_stop_the_retirement() {
     let host = host();
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
     let after = Probe::default();
     host.register_listener(
         owner,
@@ -409,10 +409,10 @@ fn a_registration_of_a_staged_generation_receives_nothing_until_it_activates() {
 }
 
 #[test]
-fn shell_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_shell_thread() {
+fn plugin_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_plugin_thread() {
     let host = Arc::new(host());
-    let owner = active(&host, "shell");
-    let shell_thread = thread::current().id();
+    let owner = active(&host, "plugin");
+    let plugin_thread = thread::current().id();
     let ran_on = Arc::new(Mutex::new(None));
 
     let other = {
@@ -452,13 +452,13 @@ fn shell_thread_calls_are_refused_on_another_thread_and_posted_work_runs_on_the_
         )
     );
     assert_eq!(host.dispatch(owner, 100), Ok(1));
-    assert_eq!(*ran_on.lock().unwrap(), Some(shell_thread));
+    assert_eq!(*ran_on.lock().unwrap(), Some(plugin_thread));
 }
 
 #[test]
 fn the_mailbox_drops_the_oldest_event_when_nobody_dispatches() {
     let host = host();
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
     let probe = Probe::default();
     listen(&host, owner, &probe);
     let cap = gnoblin_plugin_host::generation::MAILBOX_CAP;
@@ -494,7 +494,7 @@ fn a_context_that_was_never_issued_is_unknown_and_not_retired() {
 #[test]
 fn what_a_generation_still_holds_counts_its_registrations_and_its_posts_without_deadlock() {
     let host = host();
-    let owner = active(&host, "shell");
+    let owner = active(&host, "plugin");
     assert_eq!(host.held_by(owner), 0);
     listen(&host, owner, &Probe::default());
     host.post(owner, Box::new(|| {}), Box::new(|| {}))

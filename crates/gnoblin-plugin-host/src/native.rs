@@ -1,18 +1,18 @@
-//! Loading a native shell module: unique copy, `dlopen`, entry check, `init`, and the bounded retire list.
+//! Loading a native plugin module: unique copy, `dlopen`, entry check, `init`, and the bounded retire list.
 //!
 //! The protocol:
 //!
 //! 1. Refuse the load when the retire list is full ([`LoadError::TooManyRetained`]): retired native code is never unmapped,
 //!    so the number kept is bounded, and past the bound the user restarts.
 //! 2. Copy the module to a private path and `dlopen` the copy with `RTLD_NOW | RTLD_LOCAL`, then unlink the copy. Opening
-//!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A shell that lists
-//!    `libgnoblin-std.so.1` as `NEEDED` has std opened first, from beside the core ([`crate::std_library`]), because a shell has
-//!    no run path and the loader's own path may not hold std; a shell that does not list it never causes std to be opened.
-//! 3. Look up `gnoshell_entry_v1` and check the descriptor's ABI major.
-//! 4. Make a generation for it (staged) and call `init(api, ctx)` under `catch_unwind`.
+//!    the same path twice returns the same handle and shares statics, so a reload must be a different file. A plugin that lists
+//!    `libgnoblin-std.so.1` as `NEEDED` has std opened first, from beside the core ([`crate::std_library`]), because a plugin has
+//!    no run path and the loader's own path may not hold std; a plugin that does not list it never causes std to be opened.
+//! 3. Look up `gnoplugin_entry_v1` and check the descriptor's ABI major.
+//! 4. Make a generation for it (staged, owned by the plugin it is loaded for) and call `init(api, ctx)` under `catch_unwind`.
 //! 5. A failed module, and a retired one, is never `dlclose`d by default: a callback, a thread or a TLS destructor may still
 //!    reach its code. The one exception is [`NativeModule::try_unload`], which is off unless the policy allows it and the
-//!    module proves (`gnoshell_unload_safe`) that nothing of it is still running.
+//!    module proves (`gnoplugin_unload_safe`) that nothing of it is still running.
 //!
 //! This is the one loader. The core library instantiates it over its own function table; a test instantiates it over a
 //! table of its own.
@@ -30,9 +30,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinShellEntry, GnoblinShellStats};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinPluginEntry, GnoblinPluginStats};
 
-use crate::generation::{GenerationHost, GenerationId, GenerationInfo, GenerationState};
+use crate::generation::{GenerationHost, GenerationId, GenerationInfo, GenerationState, PluginRef};
 use crate::guard::{PANICS, code_name, last_error, payload_text, set_error};
 use crate::handle::{KIND_CTX, encode};
 use crate::log;
@@ -61,7 +61,7 @@ const RTLD_LOCAL: c_int = 0;
 
 /// The optional export of a module that can say it is safe to unload: no thread, callback or TLS destructor of its own is
 /// still running. `extern "C" fn() -> u32`, non-zero for yes.
-const UNLOAD_SAFE_SYMBOL: &CStr = c"gnoshell_unload_safe";
+const UNLOAD_SAFE_SYMBOL: &CStr = c"gnoplugin_unload_safe";
 
 /// Whether a module is opened from a private copy, or from its own path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +72,7 @@ pub enum Copying {
     SamePath,
 }
 
-/// What the host found when a shell that links `libgnoblin-std.so.1` could not have it: the payload of
+/// What the host found when a plugin that links `libgnoblin-std.so.1` could not have it: the payload of
 /// [`LoadError::StdMissing`].
 #[derive(Debug)]
 pub struct StdMissing {
@@ -107,23 +107,23 @@ pub enum LoadError {
         /// What `dlerror` said.
         message: String,
     },
-    /// The shell references a symbol the installed core does not export: it was built against a newer core.
+    /// The plugin references a symbol the installed core does not export: it was built against a newer core.
     UndefinedSymbol {
         /// The module path as asked for.
         path: PathBuf,
         /// The symbol the core lacks.
         symbol: String,
     },
-    /// The shell was linked against another core major (`NEEDED libgnoblin-core.so.2`), which is not installed.
+    /// The plugin was linked against another core major (`NEEDED libgnoblin-core.so.2`), which is not installed.
     OtherCore {
         /// The module path as asked for.
         path: PathBuf,
-        /// The library file name the shell asks for.
+        /// The library file name the plugin asks for.
         needed: String,
         /// The ABI major that file name carries.
         major: u32,
     },
-    /// The shell links `libgnoblin-std.so.1`, which is not installed beside the core or on the loader's path (or is there and
+    /// The plugin links `libgnoblin-std.so.1`, which is not installed beside the core or on the loader's path (or is there and
     /// does not load).
     StdMissing {
         /// The module path as asked for.
@@ -131,8 +131,8 @@ pub enum LoadError {
         /// Where std was looked for and what became of it, boxed so a load error stays small.
         missing: Box<StdMissing>,
     },
-    /// The file loaded but exports no `gnoshell_entry_v1`.
-    NotAShell {
+    /// The file loaded but exports no `gnoplugin_entry_v1`.
+    NotAPlugin {
         /// The module path as asked for.
         path: PathBuf,
     },
@@ -151,7 +151,7 @@ pub enum LoadError {
         path: PathBuf,
         /// The error code `init` returned.
         code: i32,
-        /// The text the shell or the core left in the last-error slot.
+        /// The text the plugin or the core left in the last-error slot.
         message: String,
     },
 }
@@ -170,29 +170,29 @@ impl fmt::Display for LoadError {
         match self {
             LoadError::TooManyRetained { retained, max } => write!(
                 f,
-                "{retained} retired shell libraries are still mapped (the limit is {max}). Retired native code is never \
-                 unloaded, so restart gnoblin to reload the shell again"
+                "{retained} retired plugin libraries are still mapped (the limit is {max}). Retired native code is never \
+                 unloaded, so restart gnoblin to reload a plugin again"
             ),
             LoadError::Missing { path } => write!(
                 f,
-                "{}: the shell library does not exist (a build that failed or has not finished leaves no file)",
+                "{}: the plugin library does not exist (a build that failed or has not finished leaves no file)",
                 path.display()
             ),
-            LoadError::Copy(message) => write!(f, "cannot make a private copy of the shell module: {message}"),
+            LoadError::Copy(message) => write!(f, "cannot make a private copy of the plugin module: {message}"),
             LoadError::Dlopen { path, message } => {
-                write!(f, "{}: cannot load the shell library: {message}", path.display())
+                write!(f, "{}: cannot load the plugin library: {message}", path.display())
             }
             LoadError::UndefinedSymbol { path, symbol } => write!(
                 f,
-                "{}: incompatible ABI: the shell needs the symbol `{symbol}`, which the installed core (ABI {}.{}) does not \
-                 provide; it was built against a newer libgnoblin-core, so install that one or rebuild the shell",
+                "{}: incompatible ABI: the plugin needs the symbol `{symbol}`, which the installed core (ABI {}.{}) does not \
+                 provide; it was built against a newer libgnoblin-core, so install that one or rebuild the plugin",
                 path.display(),
                 abi::ABI_MAJOR,
                 abi::ABI_MINOR
             ),
             LoadError::OtherCore { path, needed, major } => write!(
                 f,
-                "{}: incompatible ABI: this shell was built for gnoblin ABI {major}.x (it needs `{needed}`); the installed \
+                "{}: incompatible ABI: this plugin was built for gnoblin ABI {major}.x (it needs `{needed}`); the installed \
                  core is {}.{} (`{}`)",
                 path.display(),
                 abi::ABI_MAJOR,
@@ -202,7 +202,7 @@ impl fmt::Display for LoadError {
             LoadError::StdMissing { path, missing } => match &missing.broken {
                 Some((file, why)) => write!(
                     f,
-                    "{}: this shell uses gnoblin-std, but {} is installed and does not load: {why}",
+                    "{}: this plugin uses gnoblin-std, but {} is installed and does not load: {why}",
                     path.display(),
                     file.display()
                 ),
@@ -215,9 +215,9 @@ impl fmt::Display for LoadError {
                         .collect();
                     write!(
                         f,
-                        "{}: this shell uses gnoblin-std, and `{}` is not installed: it is not in {} or on the dynamic \
+                        "{}: this plugin uses gnoblin-std, and `{}` is not installed: it is not in {} or on the dynamic \
                          loader's search path. Install gnoblin-std (the package, or `cargo xtask stage` in a build tree), or use a \
-                         shell that links the core only",
+                         plugin that links the core only",
                         path.display(),
                         std_library::SONAME,
                         if places.is_empty() {
@@ -228,9 +228,9 @@ impl fmt::Display for LoadError {
                     )
                 }
             },
-            LoadError::NotAShell { path } => write!(
+            LoadError::NotAPlugin { path } => write!(
                 f,
-                "{}: not a gnoblin shell: the library exports no `gnoshell_entry_v1` (was it built with gnoblin-core and #[gnoblin::main]?)",
+                "{}: not a gnoblin plugin: the library exports no `gnoplugin_entry_v1` (was it built with gnoblin-core and #[gnoblin::main]?)",
                 path.display()
             ),
             LoadError::AbiMajor {
@@ -239,7 +239,7 @@ impl fmt::Display for LoadError {
                 built_minor,
             } => write!(
                 f,
-                "{}: incompatible ABI: this shell was built for gnoblin ABI {built}.{built_minor}; the installed core is {}.{}",
+                "{}: incompatible ABI: this plugin was built for gnoblin ABI {built}.{built_minor}; the installed core is {}.{}",
                 path.display(),
                 abi::ABI_MAJOR,
                 abi::ABI_MINOR
@@ -262,25 +262,25 @@ pub enum UnloadRefused {
     NotRetired,
     /// Registrations or posts of the generation still exist, so a callback may still reach its code.
     StillHeld(usize),
-    /// The module does not export `gnoshell_unload_safe`, or it answered no: a thread or a TLS destructor may remain.
+    /// The module does not export `gnoplugin_unload_safe`, or it answered no: a thread or a TLS destructor may remain.
     NotProven,
 }
 
 impl fmt::Display for UnloadRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotAllowed => write!(f, "unloading retired shell libraries is not enabled"),
+            Self::NotAllowed => write!(f, "unloading retired plugin libraries is not enabled"),
             Self::NotRetired => write!(f, "the generation has not retired"),
             Self::StillHeld(count) => write!(f, "{count} registration(s) of the generation still exist"),
             Self::NotProven => write!(
                 f,
-                "the module does not report (`gnoshell_unload_safe`) that it has no threads, callbacks or TLS destructors"
+                "the module does not report (`gnoplugin_unload_safe`) that it has no threads, callbacks or TLS destructors"
             ),
         }
     }
 }
 
-/// Loads native shell modules into a [`GenerationHost`], keeps the libraries it cannot unmap on a bounded list, and hands each
+/// Loads native plugin modules into a [`GenerationHost`], keeps the libraries it cannot unmap on a bounded list, and hands each
 /// generation back as a [`NativeModule`].
 ///
 /// It lives in a `static` next to the host and the function table it serves; [`NativeLoader::new`] is `const`.
@@ -291,7 +291,7 @@ pub struct NativeLoader<E: 'static> {
     copy_seq: AtomicU64,
     /// The entry every module of this crate's test loaders runs, instead of a library's: set by [`Self::with_fake_entry`].
     #[cfg(test)]
-    fake_entry: OnceLock<&'static GnoblinShellEntry>,
+    fake_entry: OnceLock<&'static GnoblinPluginEntry>,
 }
 
 impl<E: 'static> NativeLoader<E> {
@@ -391,23 +391,29 @@ impl<E: 'static> NativeLoader<E> {
         Ok(target)
     }
 
-    /// Loads a native shell module into a staged generation and runs its `init`.
+    /// Loads a native plugin module for `plugin` into a staged generation and runs its `init`.
     ///
     /// On success the generation is staged: call [`NativeModule::activate`] to start delivering events to it. On failure
     /// whatever `init` registered is removed, and the library stays mapped (and counted).
     ///
     /// # Errors
     ///
-    /// [`LoadError`]: the retire list is full, the copy or `dlopen` failed, the file is not a shell or was built for
+    /// [`LoadError`]: the retire list is full, the copy or `dlopen` failed, the file is not a plugin or was built for
     /// another ABI major, or `init` failed.
-    pub fn load(&'static self, path: &Path, copying: Copying, reload_count: u32) -> Result<NativeModule<E>, LoadError> {
+    pub fn load(
+        &'static self,
+        plugin: &PluginRef,
+        path: &Path,
+        copying: Copying,
+        reload_count: u32,
+    ) -> Result<NativeModule<E>, LoadError> {
         self.retained.check_room()?;
         if matches!(fs::metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound) {
             return Err(LoadError::Missing { path: path.to_owned() });
         }
         #[cfg(test)]
         if let Some(entry) = self.fake_entry.get() {
-            return self.init(path, 0, entry, 0, reload_count);
+            return self.init(plugin, path, 0, entry, 0, reload_count);
         }
         let target = match copying {
             Copying::Unique => self.unique_copy(path)?,
@@ -418,18 +424,18 @@ impl<E: 'static> NativeLoader<E> {
             .map_err(|_| LoadError::Copy(format!("{}: the path contains a NUL byte", target.display())))?;
         let open = || {
             // SAFETY: `c_path` is a valid NUL-terminated string for the call. `dlopen` runs the library's constructors,
-            // which is what loading a shell means.
+            // which is what loading a plugin means.
             let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
             if handle.is_null() { Err(dl_error()) } else { Ok(handle) }
         };
-        // A std shell names `libgnoblin-std.so.1` and records no run path, and the loader does not use the launcher's run path
+        // A std plugin names `libgnoblin-std.so.1` and records no run path, and the loader does not use the launcher's run path
         // for a library that is `dlopen`ed, so it would look for std only on its own default path. Installed under another
         // prefix (/usr/local, /opt), std is beside the core: open that one first, by the rule the stock session uses, and the
-        // loader resolves the shell's `NEEDED` to the library in memory by its SONAME. Only a shell that lists std causes it to
-        // be opened, so a core-only shell never maps it. When std is nowhere beside the core the shell is still opened, since the
+        // loader resolves the plugin's `NEEDED` to the library in memory by its SONAME. Only a plugin that lists std causes it to
+        // be opened, so a core-only plugin never maps it. When std is nowhere beside the core the plugin is still opened, since the
         // loader's own path may hold std; its refusal then names what is missing.
         let std = std_library::needs_std(&target).then(open_std);
-        // The services library is found the same way: a shell that reads services names it and records no run path. A refusal
+        // The services library is found the same way: a plugin that reads services names it and records no run path. A refusal
         // when it is nowhere beside the core keeps the loader's own words, which name the file.
         if std_library::needs_services(&target) {
             let _ = open_services();
@@ -447,23 +453,23 @@ impl<E: 'static> NativeLoader<E> {
             _ => classify_dlopen(path, &target, &message),
         })?;
         // SAFETY: `handle` is a live handle from `dlopen`, and the symbol name is a NUL-terminated literal.
-        let symbol = unsafe { dlsym(handle, c"gnoshell_entry_v1".as_ptr()) };
+        let symbol = unsafe { dlsym(handle, c"gnoplugin_entry_v1".as_ptr()) };
         if symbol.is_null() {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
-            return Err(LoadError::NotAShell { path: path.to_owned() });
+            return Err(LoadError::NotAPlugin { path: path.to_owned() });
         }
-        // SAFETY: a native shell's one export is `extern "C" fn() -> *const GnoblinShellEntry` (`gnoshell_entry_v1`).
+        // SAFETY: a native plugin's one export is `extern "C" fn() -> *const GnoblinPluginEntry` (`gnoplugin_entry_v1`).
         let entry_fn =
-            unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *const GnoblinShellEntry>(symbol) };
-        // SAFETY: calling the shell's entry function; it returns a pointer to a static descriptor in its mapping.
+            unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *const GnoblinPluginEntry>(symbol) };
+        // SAFETY: calling the plugin's entry function; it returns a pointer to a static descriptor in its mapping.
         let entry = catch_unwind(AssertUnwindSafe(|| unsafe { entry_fn() })).unwrap_or(core::ptr::null());
         // SAFETY: the descriptor is a `static` in the module's mapping, which stays mapped for as long as the entry is
         // used (it is unmapped only by `try_unload`, which consumes the module), so a shared reference is valid.
         let Some(entry) = (unsafe { entry.as_ref() }) else {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
-            return Err(LoadError::NotAShell { path: path.to_owned() });
+            return Err(LoadError::NotAPlugin { path: path.to_owned() });
         };
-        let needed = core::mem::offset_of!(GnoblinShellEntry, stats);
+        let needed = core::mem::offset_of!(GnoblinPluginEntry, stats);
         if entry.abi_major != abi::ABI_MAJOR || (entry.size as usize) < needed {
             self.keep_mapped(handle as usize, path, "", RetainedWhy::Failed, mapped_bytes);
             return Err(LoadError::AbiMajor {
@@ -472,15 +478,16 @@ impl<E: 'static> NativeLoader<E> {
                 built_minor: entry.abi_minor_built,
             });
         }
-        self.init(path, handle as usize, entry, mapped_bytes, reload_count)
+        self.init(plugin, path, handle as usize, entry, mapped_bytes, reload_count)
     }
 
-    /// Makes a staged generation for the module whose library is `handle` and runs its entry's `init` in it.
+    /// Makes a staged generation of `plugin` for the module whose library is `handle` and runs its entry's `init` in it.
     fn init(
         &'static self,
+        plugin: &PluginRef,
         path: &Path,
         handle: usize,
-        entry: &'static GnoblinShellEntry,
+        entry: &'static GnoblinPluginEntry,
         mapped_bytes: u64,
         reload_count: u32,
     ) -> Result<NativeModule<E>, LoadError> {
@@ -492,14 +499,16 @@ impl<E: 'static> NativeLoader<E> {
                 .into_owned()
         };
         let generation = self.host.new_generation(GenerationInfo {
+            plugin: plugin.id,
+            plugin_name: plugin.name.clone(),
             module_path: path.display().to_string(),
             state_dir: String::new(),
             reload_count,
             isolate: false,
         });
         let ctx = encode(KIND_CTX, generation);
-        // SAFETY: calling the shell's `init` with the core's table and the context made for it, on this thread, which
-        // becomes the shell thread. Panics cannot unwind out of the shell's `extern "C"` function, but a non-SDK shell may
+        // SAFETY: calling the plugin's `init` with the core's table and the context made for it, on this thread, which
+        // becomes the host thread. Panics cannot unwind out of the plugin's `extern "C"` function, but a non-SDK plugin may
         // declare it otherwise, so the call is contained.
         // The text a failing `init` leaves must be its own, never an earlier failure's.
         set_error(String::new());
@@ -548,13 +557,13 @@ impl<E: 'static> NativeLoader<E> {
     }
 }
 
-/// One loaded generation of a shell: its context, its mapped library and its entry descriptor.
+/// One loaded generation of a plugin: its context, its mapped library and its entry descriptor.
 pub struct NativeModule<E: 'static> {
     loader: &'static NativeLoader<E>,
     generation: GenerationId,
     ctx: GnoblinCtx,
     handle: usize,
-    entry: &'static GnoblinShellEntry,
+    entry: &'static GnoblinPluginEntry,
     mapped_bytes: u64,
     label: String,
     path: PathBuf,
@@ -573,7 +582,7 @@ impl<E: 'static> NativeModule<E> {
         self.generation
     }
 
-    /// The label the shell gave its entry descriptor (its crate name).
+    /// The label the plugin gave its entry descriptor (its crate name).
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -607,26 +616,26 @@ impl<E: 'static> NativeModule<E> {
         self.loader.host.activate(self.generation)
     }
 
-    /// The counters the shell keeps about itself, when it provides them.
-    pub fn shell_stats(&self) -> Option<GnoblinShellStats> {
+    /// The counters the plugin keeps about itself, when it provides them.
+    pub fn plugin_stats(&self) -> Option<GnoblinPluginStats> {
         let entry = self.entry;
-        let end = core::mem::offset_of!(GnoblinShellEntry, stats) + size_of::<usize>();
+        let end = core::mem::offset_of!(GnoblinPluginEntry, stats) + size_of::<usize>();
         if !abi::table_has(entry.size, end) {
             return None;
         }
         let stats = entry.stats?;
-        let mut out = GnoblinShellStats {
+        let mut out = GnoblinPluginStats {
             registered: 0,
             calls: 0,
             drops: 0,
         };
-        // SAFETY: the entry's `stats` function writes one `GnoblinShellStats` through the pointer it is given, a live
+        // SAFETY: the entry's `stats` function writes one `GnoblinPluginStats` through the pointer it is given, a live
         // local; the module's code is mapped.
         unsafe { stats(&raw mut out) };
         Some(out)
     }
 
-    /// Runs queued posts and delivers queued events through the table, as the shell thread does. Returns the number of
+    /// Runs queued posts and delivers queued events through the table, as the host thread does. Returns the number of
     /// callbacks run, or a negative error code.
     pub fn dispatch(&self, timeout_ms: u32) -> i32 {
         // SAFETY: `dispatch` is a function of the table this module was initialised with.
@@ -712,7 +721,7 @@ impl<E: 'static> NativeModule<E> {
 
     /// Unmaps the library of a retired generation, when it is provably unreachable. Off by default: the policy must allow
     /// it ([`RetirePolicy::allow_unload`](crate::retire::RetirePolicy::allow_unload)), and the module must say
-    /// (`gnoshell_unload_safe`) that it runs no thread, and holds no callback or TLS destructor, that could still reach
+    /// (`gnoplugin_unload_safe`) that it runs no thread, and holds no callback or TLS destructor, that could still reach
     /// its code. The generation must have retired and hold no registration or post.
     ///
     /// The module is consumed: its entry descriptor lives in the library being unmapped. On refusal it is handed back,
@@ -755,7 +764,7 @@ impl<E: 'static> NativeModule<E> {
         Ok(stats)
     }
 
-    /// Whether the module exports `gnoshell_unload_safe` and it answers yes.
+    /// Whether the module exports `gnoplugin_unload_safe` and it answers yes.
     fn reports_unload_safe(handle: usize) -> bool {
         // SAFETY: `handle` is a live handle from `dlopen`, and the symbol name is a NUL-terminated literal.
         let symbol = unsafe { dlsym(handle as *mut c_void, UNLOAD_SAFE_SYMBOL.as_ptr()) };
@@ -806,15 +815,15 @@ pub fn library_containing(address: *const ()) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(file.to_bytes())))
 }
 
-/// Opens `libgnoblin-std.so.1` where the install put it and keeps it for the life of the process, as a std shell's own dependency
-/// would be. The places are [`std_library::candidates`] but for the bare name, which the shell's own load searches the loader's
-/// path for. Opening a library that is already open returns the same mapping, so the next shell finds std where it is.
+/// Opens `libgnoblin-std.so.1` where the install put it and keeps it for the life of the process, as a std plugin's own dependency
+/// would be. The places are [`std_library::candidates`] but for the bare name, which the plugin's own load searches the loader's
+/// path for. Opening a library that is already open returns the same mapping, so the next plugin finds std where it is.
 fn open_std() -> Result<PathBuf, StdMissing> {
     static OPENED: OnceLock<PathBuf> = OnceLock::new();
     open_beside_core(&OPENED, std_library::candidates(), "std")
 }
 
-/// Opens `libgnoblin-services.so.1` where the install put it, as [`open_std`] opens std, for a shell that reads services.
+/// Opens `libgnoblin-services.so.1` where the install put it, as [`open_std`] opens std, for a plugin that reads services.
 fn open_services() -> Result<PathBuf, StdMissing> {
     static OPENED: OnceLock<PathBuf> = OnceLock::new();
     open_beside_core(&OPENED, std_library::services_candidates(), "services")
@@ -838,7 +847,7 @@ fn open_beside_core(opened: &OnceLock<PathBuf>, candidates: Vec<PathBuf>, what: 
             continue;
         };
         // SAFETY: `c_path` is a valid NUL-terminated string for the call. The handle is never closed: the library stays loaded for
-        // as long as a shell that links it may run, which is the process.
+        // as long as a plugin that links it may run, which is the process.
         let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
         if handle.is_null() {
             let why = dl_error();
@@ -848,7 +857,7 @@ fn open_beside_core(opened: &OnceLock<PathBuf>, candidates: Vec<PathBuf>, what: 
             continue;
         }
         log::info!(
-            "{}: opened for a shell that links {what}, which the dynamic loader's own path does not reach",
+            "{}: opened for a plugin that links {what}, which the dynamic loader's own path does not reach",
             path.display()
         );
         let _ = opened.set(path.clone());
@@ -899,14 +908,14 @@ fn classify_dlopen(path: &Path, copy: &Path, message: &str) -> LoadError {
 #[cfg(test)]
 impl<E: 'static> NativeLoader<E> {
     /// Makes every module this loader loads run `entry` instead of a library's (no copy, no `dlopen`, handle 0): for this crate's
-    /// tests, whose fake shells have no library. The module file must still exist.
-    pub(crate) fn with_fake_entry(self, entry: &'static GnoblinShellEntry) -> Self {
+    /// tests, whose fake plugins have no library. The module file must still exist.
+    pub(crate) fn with_fake_entry(self, entry: &'static GnoblinPluginEntry) -> Self {
         let _ = self.fake_entry.set(entry);
         self
     }
 }
 
-/// A function table whose every function aborts the process: for a test loader whose fake shells never call the table.
+/// A function table whose every function aborts the process: for a test loader whose fake plugins never call the table.
 #[cfg(test)]
 pub(crate) static ABORTING_TABLE: std::sync::LazyLock<GnoblinApi> = std::sync::LazyLock::new(aborting_table);
 
@@ -938,7 +947,7 @@ mod tests {
 
     fn classify(message: &str) -> String {
         classify_dlopen(
-            Path::new("/home/u/shell/libmine.so"),
+            Path::new("/home/u/plugin/libmine.so"),
             Path::new("/run/user/1000/gnoblin/42/gen-3-libmine.so"),
             message,
         )
@@ -950,18 +959,18 @@ mod tests {
         let text = classify("/run/user/1000/gnoblin/42/gen-3-libmine.so: undefined symbol: gnoblin_future_call");
         assert_eq!(
             text,
-            "/home/u/shell/libmine.so: incompatible ABI: the shell needs the symbol `gnoblin_future_call`, which the \
+            "/home/u/plugin/libmine.so: incompatible ABI: the plugin needs the symbol `gnoblin_future_call`, which the \
              installed core (ABI 1.0) does not provide; it was built against a newer libgnoblin-core, so install that \
-             one or rebuild the shell"
+             one or rebuild the plugin"
         );
     }
 
     #[test]
-    fn a_shell_linked_to_another_core_major_names_both_versions() {
+    fn a_plugin_linked_to_another_core_major_names_both_versions() {
         let text = classify("libgnoblin-core.so.2: cannot open shared object file: No such file or directory");
         assert_eq!(
             text,
-            "/home/u/shell/libmine.so: incompatible ABI: this shell was built for gnoblin ABI 2.x (it needs \
+            "/home/u/plugin/libmine.so: incompatible ABI: this plugin was built for gnoblin ABI 2.x (it needs \
              `libgnoblin-core.so.2`); the installed core is 1.0 (`libgnoblin-core.so.1`)"
         );
     }
@@ -971,20 +980,20 @@ mod tests {
         let text = classify("libother.so.9: cannot open shared object file: No such file or directory");
         assert_eq!(
             text,
-            "/home/u/shell/libmine.so: cannot load the shell library: libother.so.9: cannot open shared object file: \
+            "/home/u/plugin/libmine.so: cannot load the plugin library: libother.so.9: cannot open shared object file: \
              No such file or directory"
         );
         let truncated = classify("/run/user/1000/gnoblin/42/gen-3-libmine.so: file too short");
         assert_eq!(
             truncated,
-            "/home/u/shell/libmine.so: cannot load the shell library: file too short"
+            "/home/u/plugin/libmine.so: cannot load the plugin library: file too short"
         );
     }
 
     #[test]
     fn the_core_of_this_major_not_being_found_is_not_called_an_abi_mismatch() {
         let text = classify("libgnoblin-core.so.1: cannot open shared object file: No such file or directory");
-        assert!(text.contains("cannot load the shell library"), "{text}");
+        assert!(text.contains("cannot load the plugin library"), "{text}");
         assert!(!text.contains("incompatible ABI"), "{text}");
     }
 }

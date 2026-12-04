@@ -3,7 +3,7 @@
 //!
 //! This crate is the only place that knows GeoClue's bus names. It registers with the
 //! manager as `gnoblin`, answers `AuthorizeApp` by offering the request on the
-//! `location.agent` slot, and grants the accuracy the shell answered, capped by policy.
+//! `location.agent` slot, and grants the accuracy the plugin answered, capped by policy.
 //!
 //! # Failure modes first
 //!
@@ -18,7 +18,7 @@
 //!    request.
 //! 5. **The caller is not GeoClue.** `AuthorizeApp` is answered only for the connection that
 //!    owns `org.freedesktop.GeoClue2`. Any other sender gets `AccessDenied` and no offer is
-//!    made, so a bus client cannot put an app id of its choosing in front of the shell. The
+//!    made, so a bus client cannot put an app id of its choosing in front of the plugin. The
 //!    owner is read from the bus on every call, never cached.
 //!
 //! # Agent states
@@ -321,7 +321,7 @@ impl Location {
         }
     }
 
-    /// Offer one `AuthorizeApp` and wait for the shell's answer. Denies when the ceiling is
+    /// Offer one `AuthorizeApp` and wait for the plugin's answer. Denies when the ceiling is
     /// zero, the agent is not registered, or no provider took the offer.
     async fn authorize(&self, desktop_id: &str, requested: u32) -> (bool, u32) {
         let (receiver, ceiling) = {
@@ -488,7 +488,7 @@ impl Location {
     ///
     /// Only the connection that owns [`GEOCLUE_SERVICE`] may ask: any other sender is
     /// refused with `AccessDenied` before an offer is made, so a stray bus client cannot put
-    /// an app id of its choosing in front of the shell.
+    /// an app id of its choosing in front of the plugin.
     async fn authorize_app(
         &self,
         #[zbus(header)] header: Header<'_>,

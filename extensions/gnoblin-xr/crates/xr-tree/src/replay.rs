@@ -6,7 +6,7 @@
 //! and then holds the change batches back until [`Stepper::step`] releases the next one. A test therefore sees the
 //! tree at every point the stream passed through, with the planner or the pointer run between the steps.
 //!
-//! The recording is of what a real compositor and the stock shell sent. Nothing here invents a node.
+//! The recording is of what a real compositor and the stock desktop sent. Nothing here invents a node.
 
 use std::io::{self, Write as _};
 use std::os::unix::net::UnixStream;

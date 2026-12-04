@@ -3,7 +3,7 @@
 //! `ext_foreign_toplevel_list_v1`: the standardised, read-only toplevel list.
 //!
 //! The standardised list is the read-only half of the wlroots protocol with an
-//! identifier a shell can use as a stable key. Its windows come from the same record
+//! identifier a plugin can use as a stable key. Its windows come from the same record
 //! as [`zwlr_foreign_toplevel_management_v1`](super::zwlr_foreign_toplevel_management_v1),
 //! see [`foreign_toplevel_shared`](super::foreign_toplevel_shared).
 

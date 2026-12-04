@@ -202,7 +202,7 @@ fn accept_without_a_stored_document_is_unusable() {
     );
     assert!(
         resolution.status.last_good_error().is_some(),
-        "the shell can say why no stored document was used"
+        "the plugin can say why no stored document was used"
     );
     assert!(matches!(resolution.status, Status::Unusable { .. }));
 }

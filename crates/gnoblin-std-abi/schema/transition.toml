@@ -1,14 +1,14 @@
 # The `transition` module of `gnoblin.std`: changes that play over time instead of happening at once.
 #
-# A transition is made of the writes a callback stages. While one is being staged, a write of the shell's (`Transition.set`) and the
+# A transition is made of the writes a callback stages. While one is being staged, a write of the plugin's (`Transition.set`) and the
 # library's own layout and style passes are held, and a read (`Transition.peek`) sees the held value first. `commit` runs those passes
 # against the staged state, ends staging, writes what was held as timed writes joined to one `tween` node, and answers the transition. The
-# compositor plays the tracks and says when each ends: a transition ends when its tracks do, not by the shell's clock. When two
+# compositor plays the tracks and says when each ends: a transition ends when its tracks do, not by the plugin's clock. When two
 # transitions write one property the newer owns it and the older goes on with what it still owns; a plain write of a property a transition
 # plays takes it from the transition.
 #
 # A transition that fails leaves the tree as it was: what was staged is dropped, and the library puts back its own state that the callback
-# changed (the styles). What only the shell knows (a layout it assigned, a value of its own) it puts back itself in the `rollback` it
+# changed (the styles). What only the plugin knows (a layout it assigned, a value of its own) it puts back itself in the `rollback` it
 # gave, which the library calls when the transition is aborted or its commit is refused, before the call that failed answers.
 namespace = "gnoblin.std"
 version = "0.2.0"
@@ -53,7 +53,7 @@ values = [
 name = "staged_work"
 since = "0.2.0"
 
-# What a shell does to put back the state of its own that a transition's callback changed. It runs when the transition is aborted or its
+# What a plugin does to put back the state of its own that a transition's callback changed. It runs when the transition is aborted or its
 # commit is refused, after the library has put back its own, and before the call that failed answers.
 [[callback]]
 name = "rollback"
@@ -312,7 +312,7 @@ function = true
 name = "options"
 type = "object:transition_options"
 
-# Puts back the state of the shell's own that the callback changed. Left out, nothing of the shell's is put back.
+# Puts back the state of the plugin's own that the callback changed. Left out, nothing of the plugin's is put back.
 [[object.method.param]]
 name = "rollback"
 type = "callback:rollback"
@@ -388,7 +388,7 @@ type = "uint"
 name = "key"
 type = "string"
 
-# Says that the shell wrote `key` of `node` by other means: the transition that played the property lets it go.
+# Says that the plugin wrote `key` of `node` by other means: the transition that played the property lets it go.
 [[object.method]]
 name = "release"
 since = "0.2.0"
@@ -480,13 +480,13 @@ name = "options"
 type = "object:transition_options"
 optional = true
 
-# Puts back the state of the shell's own that the callback changed. Left out, nothing of the shell's is put back.
+# Puts back the state of the plugin's own that the callback changed. Left out, nothing of the plugin's is put back.
 [[object.method.param]]
 name = "rollback"
 type = "callback:rollback"
 optional = true
 
-# One timed write of the shell's own: a transition of one property that plays at once, or, while a transition is being staged, a write
+# One timed write of the plugin's own: a transition of one property that plays at once, or, while a transition is being staged, a write
 # staged with a curve of its own (answers none then). A property the tree cannot animate is refused.
 [[object.method]]
 name = "animate"
@@ -534,7 +534,7 @@ name = "t"
 type = "double"
 range = [0, 1]
 
-# `gnoblin.requestTransition` of the core's root once this library is loaded: the core has no transaction of the shell's own writes.
+# `gnoblin.requestTransition` of the core's root once this library is loaded: the core has no transaction of the plugin's own writes.
 [[augment]]
 target = "core.gnoblin"
 since = "0.2.0"
@@ -558,7 +558,7 @@ name = "options"
 type = "object:transition_options"
 optional = true
 
-# Puts back the state of the shell's own that the callback changed. Left out, nothing of the shell's is put back.
+# Puts back the state of the plugin's own that the callback changed. Left out, nothing of the plugin's is put back.
 [[augment.method.param]]
 name = "rollback"
 type = "callback:rollback"

@@ -1,6 +1,6 @@
-//! `wake_fd`: one descriptor that says "`dispatch` has something to do", for a shell that owns its event loop.
+//! `wake_fd`: one descriptor that says "`dispatch` has something to do", for a plugin that owns its event loop.
 //!
-//! A default shell never sees the loop: the host turns `dispatch` for it. A shell with a loop of its own (tokio, calloop, GLib, an
+//! A default plugin never sees the loop: the host turns `dispatch` for it. A plugin with a loop of its own (tokio, calloop, GLib, an
 //! interpreter's) needs the opposite: something it can poll beside its own sources, and a promise that `dispatch(ctx, 0)` will not
 //! block and will drain what made the descriptor readable. The descriptor is an epoll
 //! set, which is itself pollable and is readable while any member is:
@@ -8,10 +8,10 @@
 //! - an **eventfd**, written by [`signal`] from `post` and `publish` (any thread) and read by [`drain`] at the start of every
 //!   `dispatch`, before the mailbox is taken, so a post that arrives while `dispatch` runs signals again instead of being lost;
 //! - a **timerfd**, armed for the next timer of an active generation ([`sync`]) and read by [`drain`];
-//! - the **link's descriptor**, when the shell attached to the tree: it stays readable until `dispatch`'s pump reads the link.
+//! - the **link's descriptor**, when the plugin attached to the tree: it stays readable until `dispatch`'s pump reads the link.
 //!
 //! All three are level triggered, so a wake that is not served is not lost, and a spurious wake costs one `dispatch(ctx, 0)` that
-//! returns zero. The set is the shell instance's, not a generation's: a reload's generation is handed a duplicate of the same open
+//! returns zero. The set is the plugin instance's, not a generation's: a reload's generation is handed a duplicate of the same open
 //! file description, and the core keeps the set's members in step as the instance's link and timers change.
 //!
 //! The members are plain descriptors of this process; nothing here is per generation, so there is one set per process, as there is
@@ -65,7 +65,7 @@ pub(crate) fn get() -> Result<&'static WakeSet, String> {
         .map_err(Clone::clone)
 }
 
-/// Wakes a shell that sleeps on its descriptor. Any thread. A process that never asked for the descriptor has no set, and this is
+/// Wakes a plugin that sleeps on its descriptor. Any thread. A process that never asked for the descriptor has no set, and this is
 /// free.
 pub(crate) fn signal() {
     if let Some(Ok(wake)) = WAKE.get() {
@@ -73,14 +73,14 @@ pub(crate) fn signal() {
     }
 }
 
-/// Reads what woke the set, so it is quiet until something else does. Shell thread, at the start of `dispatch`.
+/// Reads what woke the set, so it is quiet until something else does. Plugin thread, at the start of `dispatch`.
 pub(crate) fn drain() {
     if let Some(Ok(wake)) = WAKE.get() {
         wake.drain();
     }
 }
 
-/// Brings the set in step with the shell instance: the next timer that falls due, and the link's descriptor. Shell thread.
+/// Brings the set in step with the plugin instance: the next timer that falls due, and the link's descriptor. Plugin thread.
 pub(crate) fn sync(next_timer: Option<Duration>, link: Option<BorrowedFd<'_>>) {
     if let Some(Ok(wake)) = WAKE.get() {
         wake.sync(next_timer, link);
@@ -208,7 +208,7 @@ impl WakeSet {
         }
     }
 
-    /// A duplicate of the set for the shell, who closes it.
+    /// A duplicate of the set for the plugin, who closes it.
     pub(crate) fn duplicate(&self) -> io::Result<OwnedFd> {
         self.epoll.as_fd().try_clone_to_owned()
     }

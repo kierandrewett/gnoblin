@@ -1,7 +1,7 @@
-//! The shell's mirror of the scene tree, the transaction builder that writes to it,
+//! The plugin's mirror of the scene tree, the transaction builder that writes to it,
 //! and the link trait that carries both over the owner socket.
 //!
-//! The compositor owns the tree. The shell holds a mirror rebuilt from a snapshot and
+//! The compositor owns the tree. The plugin holds a mirror rebuilt from a snapshot and
 //! advanced by change batches, each stamped with a serial. Writes made inside one tick
 //! are gathered by a [`TxBuilder`] that reads through its own overlay, so a write is
 //! visible to later reads in the same tick without touching the mirror. Only a
@@ -9,9 +9,9 @@
 //! publishes; a refused transaction therefore leaves the mirror exactly as it was.
 //!
 //! The tree holds a node's `width` and `height` in whole pixels, and the compositor refuses any other number, so
-//! [`TxBuilder::set_animated`], which every write of a size passes through, rounds the size a shell gives.
+//! [`TxBuilder::set_animated`], which every write of a size passes through, rounds the size a plugin gives.
 //!
-//! This module is pure Rust and knows nothing of any script runtime. The `core` table of a shell runtime is built
+//! This module is pure Rust and knows nothing of any script runtime. The `core` table of a plugin runtime is built
 //! on it in `tree_core`.
 
 use std::collections::BTreeMap;
@@ -28,8 +28,8 @@ pub type NodeId = u64;
 /// The nil node id: the parent of the root and of every node not yet inserted.
 pub const NIL: NodeId = 0;
 
-/// The shell's name for a class the wire carries by its schema name: `seat` is `Seat`. The
-/// schema names are lowercase; the shell's classes are their names with the first letter
+/// The plugin's name for a class the wire carries by its schema name: `seat` is `Seat`. The
+/// schema names are lowercase; the plugin's classes are their names with the first letter
 /// capitalised (`tree_core::tree_classes`).
 pub fn class_name(wire: &str) -> String {
     let lower = wire.to_ascii_lowercase();
@@ -40,8 +40,8 @@ pub fn class_name(wire: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The schema name the wire carries for a shell class: `Seat` is `seat`. The compositor
-/// checks classes by exact schema name, so a class the shell creates is sent this way.
+/// The schema name the wire carries for a plugin class: `Seat` is `seat`. The compositor
+/// checks classes by exact schema name, so a class the plugin creates is sent this way.
 pub fn wire_class(name: &str) -> String {
     name.to_ascii_lowercase()
 }
@@ -224,7 +224,7 @@ pub enum TxOp {
     },
 }
 
-/// A transaction: the ops of one tick, stamped with the batch the shell last applied.
+/// A transaction: the ops of one tick, stamped with the batch the plugin last applied.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeTx {
     pub base_serial: u64,
@@ -311,7 +311,7 @@ pub struct TreeGesture {
     pub rotation: f64,
 }
 
-/// A claimed pointer chord's drag the compositor saw advance: `claim` is the id the shell allocated. `phase` is
+/// A claimed pointer chord's drag the compositor saw advance: `claim` is the id the plugin allocated. `phase` is
 /// `start`, `update`, `end` or `cancel`; `x` and `y` are the pointer's global place and `dx` and `dy` its movement
 /// since `start`; `button` is the chord's button number and `modifiers` the chord's modifiers as it spells them;
 /// `time` is the input event's time in milliseconds.
@@ -328,7 +328,7 @@ pub struct TreePointerChord {
     pub time: i64,
 }
 
-/// A button of a pointer a `claim_pointer` claimed went down or up: `claim` is the id the shell allocated, `button` the
+/// A button of a pointer a `claim_pointer` claimed went down or up: `claim` is the id the plugin allocated, `button` the
 /// `evdev` code, `state` `press` or `release`, `x` and `y` the pointer's global place and `time` the input event's time in
 /// milliseconds.
 #[derive(Clone, Debug, PartialEq)]
@@ -341,7 +341,7 @@ pub struct TreePointerButton {
     pub time: i64,
 }
 
-/// The reply to attach: the epoch this shell holds, the root and the snapshot serial.
+/// The reply to attach: the epoch this plugin holds, the root and the snapshot serial.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attached {
     pub epoch: u64,
@@ -412,7 +412,7 @@ pub trait TreeLink {
         None
     }
     /// How long until whoever relays this link has work of its own that no message announces: the next timer of the core that holds
-    /// the compositor's connection for a shell. `Some(ZERO)` when one is due, `None` when none waits or the link has no such party.
+    /// the compositor's connection for a plugin. `Some(ZERO)` when one is due, `None` when none waits or the link has no such party.
     fn next_wake(&self) -> Option<std::time::Duration> {
         None
     }
@@ -431,7 +431,7 @@ pub struct NodeRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MirrorError {
     /// The batch is not the next one after the mirror's serial: a batch was missed.
-    /// The shell must reattach and rebuild the mirror from a fresh snapshot (F23).
+    /// The plugin must reattach and rebuild the mirror from a fresh snapshot (F23).
     Gap { expected: u64, got: u64 },
     /// A change named a node the mirror does not hold, or was otherwise inconsistent.
     /// The mirror is not usable after this error: reattach.
@@ -460,7 +460,7 @@ pub enum MirrorApplied {
     Ignored,
 }
 
-/// The shell's copy of the tree.
+/// The plugin's copy of the tree.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TreeMirror {
     epoch: u64,
@@ -571,7 +571,7 @@ impl TreeMirror {
     }
 
     /// Every node the mirror holds, in id order. A node need not hang under the root: the compositor makes a
-    /// window without a parent, and a shell parents it.
+    /// window without a parent, and a plugin parents it.
     pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.nodes.keys().copied()
     }
@@ -782,7 +782,7 @@ impl SnapshotBuilder {
     }
 }
 
-/// Why a write was refused by the shell's own checks, before it was sent.
+/// Why a write was refused by the plugin's own checks, before it was sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TxError {
     /// The node is not in the tree (or was destroyed earlier in this tick).
@@ -823,7 +823,7 @@ pub struct Destroyed {
 /// reads see this tick's writes first, and that mirror is never changed.
 ///
 /// The writes of a transaction that is sent but not yet answered stay readable to the ticks after it: what the
-/// shell wrote is what it reads until the compositor's batch brings the same into the mirror, so a binding that
+/// plugin wrote is what it reads until the compositor's batch brings the same into the mirror, so a binding that
 /// runs in between finds the nodes it made and the values it set (`SentWrites`, `seeded`, `settle`).
 #[derive(Clone, Debug, Default)]
 pub struct TxBuilder {
@@ -857,7 +857,7 @@ impl TxBuilder {
     }
 
     /// A builder with no writes that still reads what `sent` wrote. The transaction is in flight and nothing but
-    /// the shell writes those nodes and properties, so reading them as the shell left them is exact until the
+    /// the plugin writes those nodes and properties, so reading them as the plugin left them is exact until the
     /// compositor's batch brings them into the mirror.
     pub fn seeded(sent: SentWrites) -> Self {
         Self {
@@ -905,10 +905,10 @@ impl TxBuilder {
     /// A node the builder holds a copy of (one a sent transaction moved, or one this builder has pending writes on) is
     /// a copy as of the tick that made it. The compositor writes properties of its own on such a node (`decoration`,
     /// `focused`, a window's size), and a read of the copy must show them, so each property comes from the mirror. The
-    /// exceptions are a property the shell wrote that the compositor has not taken yet (in a transaction in flight or
-    /// in a pending op), which keeps the shell's value, and a reference to a node this builder destroyed, which stays
+    /// exceptions are a property the plugin wrote that the compositor has not taken yet (in a transaction in flight or
+    /// in a pending op), which keeps the plugin's value, and a reference to a node this builder destroyed, which stays
     /// nil as `destroy` left it. A child the compositor destroyed is gone from the list. A carried node's place and
-    /// children stay as the shell left them until the mirror holds the same.
+    /// children stay as the plugin left them until the mirror holds the same.
     pub fn refresh(&mut self, base: &TreeMirror) {
         // A node the mirror held and no longer does was destroyed by the compositor.
         let gone: Vec<NodeId> = self
@@ -949,7 +949,7 @@ impl TxBuilder {
     }
 
     /// Reads the properties of every copy the overlay holds of a node the mirror holds from the mirror, but for the
-    /// ones the shell wrote and the compositor has not taken (see [`refresh`](Self::refresh)).
+    /// ones the plugin wrote and the compositor has not taken (see [`refresh`](Self::refresh)).
     fn rebase_props(&mut self, base: &TreeMirror) {
         let destroyed: Vec<NodeId> = self
             .overlay
@@ -1277,7 +1277,7 @@ impl TxBuilder {
 }
 
 /// The value a write of `key` goes as. The compositor takes a node's `width` and `height` as whole, non-negative numbers and
-/// refuses a transaction that carries any other (`bad-value`), and a shell works in doubles (`1000 / 3`), so the one place that
+/// refuses a transaction that carries any other (`bad-value`), and a plugin works in doubles (`1000 / 3`), so the one place that
 /// builds the write rounds a size to the nearest whole number (a half goes up, as `Math.round` does) and a negative one to 0. A
 /// position is left as written, because the compositor takes a fraction there, and a number that is not finite is left for the
 /// compositor to refuse as it does.
@@ -1295,14 +1295,14 @@ mod class_name_tests {
     use super::{class_name, wire_class};
 
     #[test]
-    fn a_wire_class_is_the_shells_capitalised_name() {
+    fn a_wire_class_is_the_plugins_capitalised_name() {
         assert_eq!(class_name("seat"), "Seat");
         assert_eq!(class_name("node"), "Node");
         assert_eq!(class_name("View"), "View");
     }
 
     #[test]
-    fn a_shell_class_is_sent_by_its_schema_name() {
+    fn a_plugin_class_is_sent_by_its_schema_name() {
         assert_eq!(wire_class("Screen"), "screen");
         assert_eq!(wire_class("Node"), "node");
         assert_eq!(class_name(&wire_class("Workspace")), "Workspace");

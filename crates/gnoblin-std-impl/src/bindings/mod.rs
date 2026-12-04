@@ -14,7 +14,7 @@
 //! - **A gesture.** A binding with a direction waits until the fingers have gone far enough to have one and is asked only if the
 //!   gesture went its way; `progress` counts the trigger's own way.
 //!
-//! The bindings of a shell (a callback and a `user`) and the bindings the library runs itself (`drags.rs`: move, resize, tile swap,
+//! The bindings of a plugin (a callback and a `user`) and the bindings the library runs itself (`drags.rs`: move, resize, tile swap,
 //! split resize) are the same kind of registration, so they share triggers and priorities. A callback runs from the core's dispatch,
 //! never inside a table call, and outside every borrow of the library's state.
 #![allow(unsafe_code)]
@@ -97,7 +97,7 @@ pub(crate) trait DragHandler {
     fn cancel(&mut self, _std: &Rc<Std>, _event: &DragCtx) {}
 }
 
-/// A drag binding of the shell's: its callback and the closure behind `user`, freed exactly once.
+/// A drag binding of the plugin's: its callback and the closure behind `user`, freed exactly once.
 struct ForeignDrag {
     cb: GnoblinStdDragFn,
     user: *mut c_void,
@@ -138,8 +138,8 @@ impl ForeignDrag {
                 height: area.height,
             },
         };
-        // SAFETY: `cb` and `user` are what the shell passed to `binding_drag`; the library adopted `user` and frees it only in `drop`,
-        // so it is live for the call, which runs on the shell thread. `raw` is a live local.
+        // SAFETY: `cb` and `user` are what the plugin passed to `binding_drag`; the library adopted `user` and frees it only in `drop`,
+        // so it is live for the call, which runs on the plugin host thread. `raw` is a live local.
         catch_unwind(AssertUnwindSafe(|| unsafe { (self.cb)(self.user, &raw) })).unwrap_or(abi::E_PANIC)
     }
 }
@@ -165,13 +165,13 @@ impl DragHandler for ForeignDrag {
 impl Drop for ForeignDrag {
     fn drop(&mut self) {
         if let Some(drop_user) = self.drop_user.take() {
-            // SAFETY: the shell gave `user` and `drop_user` together; this is the one call, made when the binding is gone.
+            // SAFETY: the plugin gave `user` and `drop_user` together; this is the one call, made when the binding is gone.
             let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop_user(self.user) }));
         }
     }
 }
 
-/// A gesture binding of the shell's.
+/// A gesture binding of the plugin's.
 struct ForeignGesture {
     cb: GnoblinStdGestureFn,
     user: *mut c_void,
@@ -190,6 +190,8 @@ impl Drop for ForeignGesture {
 /// One registered drag binding.
 struct DragReg {
     id: Id,
+    /// The generation that registered it: on a model several plugins share, it goes when that generation retires.
+    owner: GnoblinCtx,
     /// The pointer chord, as the claim names it.
     key: String,
     priority: f64,
@@ -201,6 +203,8 @@ struct DragReg {
 /// One registered gesture binding.
 struct GestureReg {
     id: Id,
+    /// The generation that registered it, as for [`DragReg::owner`].
+    owner: GnoblinCtx,
     trigger: GestureTrigger,
     priority: f64,
     order: u64,
@@ -519,8 +523,8 @@ fn gesture_raw(std: &Std, run: &GestureRun, reg: &GestureReg, phase: u32) -> Gno
 fn gesture_call(std: &Std, run: &GestureRun, reg: &GestureReg, phase: u32) -> i32 {
     let raw = gesture_raw(std, run, reg, phase);
     let handler = &reg.handler;
-    // SAFETY: `cb` and `user` are what the shell passed to `binding_gesture`; the library adopted `user` and frees it only in
-    // `drop`, so it is live for the call, which runs on the shell thread. `raw` is a live local.
+    // SAFETY: `cb` and `user` are what the plugin passed to `binding_gesture`; the library adopted `user` and frees it only in
+    // `drop`, so it is live for the call, which runs on the plugin host thread. `raw` is a live local.
     catch_unwind(AssertUnwindSafe(|| unsafe { (handler.cb)(handler.user, &raw) })).unwrap_or(abi::E_PANIC)
 }
 
@@ -730,10 +734,35 @@ pub(crate) fn remove(std: &Rc<Std>, id: Id) -> bool {
     false
 }
 
-/// The generation retired: every binding's `drop_user` runs now, while the shell's code is still mapped.
+/// The generation retired: every binding's `drop_user` runs now, while the plugin's code is still mapped.
 pub(crate) fn retire(std: &Rc<Std>) {
     let router = std::mem::take(&mut *std.router.borrow_mut());
     drop(router);
+}
+
+/// The generation `owner` retired from a model other plugins still use: its bindings go as [`remove`] ends each one (the drag or
+/// gesture it runs is cancelled, a claim no other binding shares is released, its `drop_user` runs), and every other plugin's stay.
+pub(crate) fn retire_owner(std: &Rc<Std>, owner: GnoblinCtx) {
+    let ids: Vec<Id> = {
+        let router = std.router.borrow();
+        router
+            .drags
+            .iter()
+            .filter(|reg| reg.owner == owner)
+            .map(|reg| reg.id)
+            .chain(
+                router
+                    .gestures
+                    .iter()
+                    .filter(|reg| reg.owner == owner)
+                    .map(|reg| reg.id),
+            )
+            .collect()
+    };
+    for id in ids {
+        remove(std, id);
+    }
+    std.drain();
 }
 
 // ---- registering bindings ---------------------------------------------------------------------------------------------------
@@ -746,10 +775,13 @@ fn check_number(value: f64, what: &str) -> Res<f64> {
     }
 }
 
-/// Registers a drag binding of `key` and returns its id. `make` builds the handler, which owns what the caller gave: it runs only
-/// once nothing can fail any more.
+/// Registers a drag binding of `key` for the generation `owner` and returns its id. `make` builds the handler, which owns what the
+/// caller gave: it runs only once nothing can fail any more. Two bindings of one trigger and one priority are refused within one
+/// generation; across generations (two plugins, or a reload's new generation beside the one it replaces) the one registered first is
+/// asked first.
 fn add_drag(
     std: &Rc<Std>,
+    owner: GnoblinCtx,
     key: &str,
     priority: f64,
     threshold: f64,
@@ -760,7 +792,7 @@ fn add_drag(
         .borrow()
         .drags
         .iter()
-        .any(|reg| reg.key == key && reg.priority == priority)
+        .any(|reg| reg.owner == owner && reg.key == key && reg.priority == priority)
     {
         return Err(Fail::busy(format!(
             "a binding of {key} at priority {priority} exists: give one a different priority or trigger"
@@ -787,6 +819,7 @@ fn add_drag(
     let order = router.order;
     router.drags.push(Rc::new(DragReg {
         id,
+        owner,
         key: key.to_owned(),
         priority,
         order,
@@ -818,7 +851,7 @@ pub(crate) unsafe extern "C" fn binding_drag(
         } else {
             check_number(spec.threshold, "threshold")?
         };
-        add_drag(&std, &trigger, priority, threshold, || {
+        add_drag(&std, ctx, &trigger, priority, threshold, || {
             Box::new(ForeignDrag { cb, user, drop_user })
         })
     })
@@ -844,7 +877,7 @@ pub(crate) unsafe extern "C" fn binding_gesture(
             .borrow()
             .gestures
             .iter()
-            .any(|reg| reg.trigger == trigger && reg.priority == priority)
+            .any(|reg| reg.owner == ctx && reg.trigger == trigger && reg.priority == priority)
         {
             return Err(Fail::busy(format!(
                 "a binding of {} at priority {priority} exists: give one a different priority or trigger",
@@ -870,6 +903,7 @@ pub(crate) unsafe extern "C" fn binding_gesture(
         let order = router.order;
         router.gestures.push(Rc::new(GestureReg {
             id,
+            owner: ctx,
             trigger,
             priority,
             order,
@@ -901,7 +935,7 @@ pub(crate) unsafe extern "C" fn binding_builtin(
         let priority = options.num("priority");
         let rule = DragRule::of(kind, &options)
             .ok_or_else(|| Fail::type_error(format!("unknown built-in binding kind {kind}")))?;
-        add_drag(&std, &trigger, priority, DRAG_THRESHOLD, || {
+        add_drag(&std, ctx, &trigger, priority, DRAG_THRESHOLD, || {
             Box::new(RuleDrag::new(rule))
         })
     })

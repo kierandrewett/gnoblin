@@ -11,7 +11,7 @@
 //! # The order, and why
 //!
 //! 1. **The IPC connection first, if there is one.** Every interface can need it, so the
-//!    shell is looked for before the name is taken. Without it the portal still starts:
+//!    plugin is looked for before the name is taken. Without it the portal still starts:
 //!    it serves what needs no prompt and refuses the rest (see the last section).
 //! 2. **The objects, then the name.** A caller that resolves the name must find an object
 //!    behind it; a name without an object is a method call that never answers.
@@ -25,9 +25,9 @@
 //! process; otherwise the socket at `$GNOBLIN_IPC_SOCKET` (or `$XDG_RUNTIME_DIR/gnoblin/ipc.sock`)
 //! is used, which is what a developer session has.
 //!
-//! # A session with no shell
+//! # A session with no plugin
 //!
-//! When neither is reachable, the process logs that once and runs with [`NoShell`]: every
+//! When neither is reachable, the process logs that once and runs with [`NoPlugin`]: every
 //! consent offer is refused naming `portal.ui`, so no capture, input or shortcut can start,
 //! and `Settings` still answers from its (empty) table. The bus is then the only thing this
 //! process waits on: it exits when the session bus goes away.
@@ -93,10 +93,10 @@ fn log_options(logging: &gnoblin_config::Logging) -> gnoblin_log::init::LogOptio
     options
 }
 
-/// Connect if a shell is reachable, then serve until the bus goes.
+/// Connect if a plugin is reachable, then serve until the bus goes.
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let shell = match ipc() {
-        Ok(shell) => Some(shell),
+    let plugin = match ipc() {
+        Ok(plugin) => Some(plugin),
         Err(error) => {
             log::warn!("no compositor IPC ({error}); capture, input and shortcuts will be refused");
             None
@@ -123,7 +123,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let connection = zbus::Connection::session().await?;
         // The guardian starts the front and the autostart applications only after this report.
         let mut reporter = Reporter::new(|name| std::env::var(name).ok());
-        serve(connection, shell, options, &mut || reporter.ready(&[])).await
+        serve(connection, plugin, options, &mut || reporter.ready(&[])).await
     })
 }
 

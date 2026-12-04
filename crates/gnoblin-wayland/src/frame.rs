@@ -408,14 +408,14 @@ pub fn render(
     state.measure_gpu_memory(&*backend);
     state.resume_capture_cache_when_roomy();
     // What each output holds is published to its screen node here, before the turn's tree changes are taken, so a
-    // shell that watches it hears a change on the iteration that made it.
+    // plugin that watches it hears a change on the iteration that made it.
     state.publish_gpu_memory(backend);
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();
     // A popup that hangs wholly off every output is drawn nowhere, so its commit damages nothing and no frame
     // follows it; its client is answered all the same, because there is no frame of it to wait for. A window the
-    // shell throttles is answered when its interval has passed, which a still screen draws no frame for.
+    // plugin throttles is answered when its interval has passed, which a still screen draws no frame for.
     let due = state.take_callbacks_due() || state.frame_callbacks_waiting();
     if drew || due {
         // A client that asked for a frame callback gets one answer per frame it was

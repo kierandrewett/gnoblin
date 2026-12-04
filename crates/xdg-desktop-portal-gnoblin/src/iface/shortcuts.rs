@@ -11,7 +11,7 @@
 //! clipboard transfer are choices a user makes, but they are not "may this app capture"
 //! or "may this app inject", and the authority grants only those two. The plan's rule that
 //! every user choice is a `portal.ui` request therefore has nothing to attach to here: the
-//! shell's own shortcut editor and clipboard UI are the choice, and this backend has no
+//! plugin's own shortcut editor and clipboard UI are the choice, and this backend has no
 //! call to make once it has one. Asking for consent to a call that can never be made would
 //! be a dialogue with no consequence, so the members refuse first and name what is missing.
 //!

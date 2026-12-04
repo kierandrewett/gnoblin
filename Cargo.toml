@@ -30,23 +30,22 @@ members = [
     "crates/gnoblin-compositor",
     "crates/gnoblin-config",
     "crates/gnoblin-config-codegen",
-    "crates/gnoblin-desktop",
     "crates/gnoblin-core",
     "crates/gnoblin-core-abi",
     "crates/gnoblin-core-impl",
     "crates/gnoblin-core-impl/fixtures/launcher",
-    "crates/gnoblin-core-impl/fixtures/shell-fault",
-    "crates/gnoblin-core-impl/fixtures/shell-hot",
-    "crates/gnoblin-core-impl/fixtures/shell-min",
-    "crates/gnoblin-core-impl/fixtures/shell-plus",
-    "crates/gnoblin-core-impl/fixtures/shell-settings",
-    "crates/gnoblin-core-impl/fixtures/shell-verbs",
-    "crates/gnoblin-core-impl/fixtures/shell-wake",
-    "crates/gnoblin-std-impl/fixtures/shell-anim",
-    "crates/gnoblin-std-impl/fixtures/shell-bindings",
-    "crates/gnoblin-std-impl/fixtures/shell-layouts",
-    "crates/gnoblin-std-impl/fixtures/shell-objects",
-    "crates/gnoblin-std-impl/fixtures/shell-policy",
+    "crates/gnoblin-core-impl/fixtures/plugin-fault",
+    "crates/gnoblin-core-impl/fixtures/plugin-hot",
+    "crates/gnoblin-core-impl/fixtures/plugin-min",
+    "crates/gnoblin-core-impl/fixtures/plugin-plus",
+    "crates/gnoblin-core-impl/fixtures/plugin-settings",
+    "crates/gnoblin-core-impl/fixtures/plugin-verbs",
+    "crates/gnoblin-core-impl/fixtures/plugin-wake",
+    "crates/gnoblin-std-impl/fixtures/plugin-anim",
+    "crates/gnoblin-std-impl/fixtures/plugin-bindings",
+    "crates/gnoblin-std-impl/fixtures/plugin-layouts",
+    "crates/gnoblin-std-impl/fixtures/plugin-objects",
+    "crates/gnoblin-std-impl/fixtures/plugin-policy",
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
@@ -115,7 +114,7 @@ members = [
     "crates/gnoblin-xwayland",
     "crates/gnoblinctl",
     "crates/xdg-desktop-portal-gnoblin",
-    "examples/01-minimal-core-shell",
+    "examples/01-minimal-core-plugin",
     "examples/02-std-prelude",
     "examples/06-rust-layout",
     "examples/08-no-workspaces",
@@ -133,7 +132,7 @@ members = [
     "examples/28-native-input",
     "examples/29-native-menus",
     "examples/30-native-pointer",
-    "examples/31-native-shell-ui",
+    "examples/31-native-plugin-ui",
     "examples/33-native-displays",
     "examples/34-native-workspaces",
     "examples/35-native-root",
@@ -146,6 +145,8 @@ members = [
     "examples/41-services-audio",
     "examples/42-services-media",
     "examples/43-services-notifications",
+    # The bundled plugins (`gnoblin_kdl::BUNDLED`), each on by default and switched off with `name false` in config.kdl.
+    "plugins/*",
     "xtask",
 ]
 # `extensions/` packages are separate workspaces with their own lockfiles and target dirs (extensions/README.md).
@@ -162,7 +163,7 @@ rust-version = "1.97.0"
 license = "GPL-2.0-or-later"
 repository = "https://github.com/kierandrewett/gnoblin"
 # Workspace crates are built from the tree and packaged by the distribution
-# packaging, never uploaded to crates.io. The Rust shell SDK is the exception: its
+# packaging, never uploaded to crates.io. The Rust plugin SDK is the exception: its
 # nine crates (listed in `[workspace.dependencies]`) set `publish = true`.
 publish = false
 # `rust-version` is the measured MSRV: the newest `rust-version` among the exact
@@ -181,8 +182,8 @@ publish = false
 # and to the dependency rules in `xtask/src/deps.rs`. The ABI crates are the other
 # kind of opt-out: `gnoblin-core-abi` (one `unsafe impl Sync`), `gnoblin-core` (the
 # SDK's extern declarations and trampolines), `gnoblin-core-impl` (the exported C
-# ABI and the module loader) and the fixture launcher. Shell crates and
-# `gnoblin-macros` and `gnoblin` (the SDK crate a shell names) inherit the forbid: the macro's expansion needs no unsafe.
+# ABI and the module loader) and the fixture launcher. Plugin crates and
+# `gnoblin-macros` and `gnoblin` (the SDK crate a plugin names) inherit the forbid: the macro's expansion needs no unsafe.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
@@ -190,7 +191,7 @@ unsafe_code = "forbid"
 all = { level = "deny", priority = -1 }
 
 # Panics unwind, stated here because the plan depends on it rather than on Cargo's default.
-# The shell host catches a panic at every boundary it calls (a shell callback, a window-manager
+# The plugin host catches a panic at every boundary it calls (a plugin callback, a window-manager
 # provider) and counts it as a strike instead of ending the session. `panic = "abort"` in
 # any profile would turn the first such panic into a process abort, so `cargo xtask deps` fails
 # a workspace that sets it. `test` and `bench` inherit these.
@@ -349,10 +350,10 @@ gnoblin-secret = { path = "crates/gnoblin-secret" }
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
 # The Canvas paint list: its encoding, the deterministic CPU rasteriser with text and icons, and text measurement.
 gnoblin-paint = { path = "crates/gnoblin-paint" }
-# The Rust shell SDK, published to crates.io so a shell builds outside this repository. Each entry carries the
+# The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
-# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the crate a shell depends
+# gnoblin-object, gnoblin-macros, gnoblin-sdkgen, gnoblin-core, gnoblin-std, gnoblin-services, gnoblin (the crate a plugin depends
 # on).
 gnoblin-schema = { path = "crates/gnoblin-schema", version = "0.2.0-alpha.0" }
 gnoblin-core-abi = { path = "crates/gnoblin-core-abi", version = "0.2.0-alpha.0" }
@@ -370,7 +371,7 @@ gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }
 gnoblin-portal-filechooser = { path = "crates/gnoblin-portal-filechooser" }
 gnoblin-portal-appchooser = { path = "crates/gnoblin-portal-appchooser" }
-# The egui layer of the dialogs: the DialogUi trait, the shell and the CPU painter.
+# The egui layer of the dialogs: the DialogUi trait, the DialogFrame that runs its frames, and the CPU painter.
 gnoblin-portal-ui = { path = "crates/gnoblin-portal-ui" }
 # D-Bus, for the services role and the compat adapters that serve an upstream bus
 # name. Only client-side crates may name it: the dependency rules in

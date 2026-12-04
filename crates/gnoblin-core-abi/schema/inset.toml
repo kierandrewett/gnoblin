@@ -1,7 +1,7 @@
 # The `inset` module of `gnoblin.model`: the room a window's frame takes on each side of its content, and the arithmetic on it.
 #
 # Layouts and window operations use these pure functions to place a frame and its content consistently. They need no desktop, so they are
-# functions of the service `insets`: a shell calls them as `Insets.grow(content, inset)`, and the generated JavaScript and Python
+# functions of the service `insets`: a plugin calls them as `Insets.grow(content, inset)`, and the generated JavaScript and Python
 # modules also export them under the names the TypeScript library had (`growRect`, `shrinkRect`, `isNoInset`, `sameInset`, `noInset`).
 namespace = "gnoblin.model"
 version = "0.2.0"

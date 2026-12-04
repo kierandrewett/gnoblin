@@ -1,4 +1,4 @@
-//! The byte form of the shell's link, for a link that crosses the C ABI.
+//! The byte form of the plugin's link, for a link that crosses the C ABI.
 //!
 //! A runtime library that keeps its own mirror of the tree is a separate library from the core. It must not receive a Rust trait object
 //! from the core (no Rust type crosses the boundary: design section 5.2), but a runtime that keeps its own mirror needs the

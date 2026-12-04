@@ -1,27 +1,27 @@
-//! Example 21 (`examples/21-native-model`), run for real: the shipped binary on a headless backend serving a native shell that uses the
+//! Example 21 (`examples/21-native-model`), run for real: the shipped binary on a headless backend serving a native plugin that uses the
 //! typed object model of the core (`gnoblin_core::objects`), with a real Wayland client that maps and closes windows.
 //!
-//! What it asserts is what the shell logs about what the library told it: the windows there at the start, a selection (`where`) that
+//! What it asserts is what the plugin logs about what the library told it: the windows there at the start, a selection (`where`) that
 //! a window joins when its application id matches and not otherwise, the lookups of a window that is absent (none, not an error) and of
 //! one that is there (found by its id), and the close
 //! of a window heard through the `gnoblin` object with its last title still readable.
 
 use crate::support::Mapper;
-use crate::support::native_shell::{Gnoblin, Start, shells};
+use crate::support::native_plugin::{Gnoblin, Start, plugins};
 
 #[test]
-fn example_21_a_core_shell_follows_the_windows_through_the_object_model() {
-    let mut session = Gnoblin::start(Start::Compositor, &shells().model, &[], &[]);
+fn example_21_a_core_plugin_follows_the_windows_through_the_object_model() {
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().model, &[], &[]);
     session.wait_serving();
     follows_the_windows(&mut session);
 }
 
-/// What the shell of the example logs as windows come and go.
+/// What the plugin of the example logs as windows come and go.
 ///
 /// A lookup of a window that is not there answers none (`None`), and one of a window that is there answers it: the terminal is found by
 /// its id.
 fn follows_the_windows(session: &mut Gnoblin) {
-    session.wait_log("the shell is running", |line| line.contains("model: running"));
+    session.wait_log("the plugin is running", |line| line.contains("model: running"));
     let absent = "model: absent lookups: at None, get None";
     assert!(
         session.log_text().contains(absent),

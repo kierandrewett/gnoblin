@@ -1,7 +1,7 @@
 //! `display`: one viewport presented on one output (`single`), copied to several (`mirror`) or stretched over their union (`span`).
 //!
 //! The display class of the removed TypeScript library was the reference. The library's display (`displays.rs`) holds the selectors, the mode and
-//! what the display presents now; this class checks what a shell writes and gives the objects of what the library holds.
+//! what the display presents now; this class checks what a plugin writes and gives the objects of what the library holds.
 
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::{Builder, Cx};
@@ -22,7 +22,7 @@ pub(super) struct DisplayRef {
     hid: Hid,
 }
 
-/// The object of the display `hid`: the one a shell has, or a new one (a display the library made for an output has none until a shell
+/// The object of the display `hid`: the one a plugin has, or a new one (a display the library made for an output has none until a plugin
 /// asks).
 pub(super) fn display_obj(cx: &mut Cx<'_>, hid: Hid) -> Res<Obj> {
     let ctx = cx.ctx();
@@ -60,7 +60,7 @@ fn selector_val(cx: &mut Cx<'_>, selector: Sel) -> Res<Val> {
     })
 }
 
-/// The viewport of a display, made when the library made the display and no shell has asked for one yet.
+/// The viewport of a display, made when the library made the display and no plugin has asked for one yet.
 fn viewport_of_display(st: &mut State, hid: Hid) -> crate::error::Res<u64> {
     if let Some(vid) = st.display(hid)?.viewport {
         return Ok(vid);

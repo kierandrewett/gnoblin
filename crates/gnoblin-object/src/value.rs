@@ -29,8 +29,8 @@ pub struct Timing {
     pub samples: Vec<f64>,
 }
 
-/// A function the other side of the protocol can run: a closure a shell passed in, a closure the Rust side made, or a method of an
-/// interface a shell implements. Calling it from the library happens on the shell thread, from the turn, never inside a call.
+/// A function the other side of the protocol can run: a closure a plugin passed in, a closure the Rust side made, or a method of an
+/// interface a plugin implements. Calling it from the library happens on the plugin thread, from the turn, never inside a call.
 pub trait Callable {
     /// Runs it. `member` is zero for a plain closure, the method or property id for an implemented interface, and the signal or
     /// property id for a listener.
@@ -45,7 +45,7 @@ pub trait Callable {
     fn adopt(&self) {}
 }
 
-/// A closure value. The server holds the shell's; the client holds its own until the library adopts it.
+/// A closure value. The server holds the plugin's; the client holds its own until the library adopts it.
 pub type Closure = Rc<dyn Callable>;
 
 /// A value of the object protocol.

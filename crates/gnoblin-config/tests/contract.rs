@@ -73,7 +73,7 @@ const RETIRED_KEYS: &[(&str, &str)] = &[
     ),
     (
         "window-rules",
-        "window rules are a shell's listeners on its clients and their style, not a configuration key",
+        "window rules are a plugin's listeners on its clients and their style, not a configuration key",
     ),
     (
         "frame-renderers",

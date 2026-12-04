@@ -1,12 +1,12 @@
 //! The write stage hook: how a library built on the core holds the writes of an object's setters.
 //!
-//! The object model (`gnoblin.model`) writes a node property when a shell sets `client.opacity`. A library that wants those writes
+//! The object model (`gnoblin.model`) writes a node property when a plugin sets `client.opacity`. A library that wants those writes
 //! to travel together (the transition engine of `libgnoblin-std` stages the writes of a `requestTransition` callback and sends them as
 //! timed writes of one `tween`) cannot reach into this one, so it installs a hook (`GnoblinApi::set_write_stage`). The classes that write
 //! a property of a node through their setters offer the write to the hook first ([`offer`]) and send it only when the hook did not keep
 //! it; reads of the same properties ask the hook for the value it holds ([`peek`]), so the callback reads back what it wrote.
 //!
-//! One hook per thread, the shell thread's. Nothing here is offered a write the node API makes (`write_set`): the hook's owner sends
+//! One hook per thread, the plugin thread's. Nothing here is offered a write the node API makes (`write_set`): the hook's owner sends
 //! what it staged through that, and a write that goes through the hook again would never leave it.
 //!
 //! A hook installed with a `peek` is a stage: it holds the writes of a callback, and the calls with a side effect (`raise`, `spawn`) are

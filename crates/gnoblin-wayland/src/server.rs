@@ -176,7 +176,7 @@ pub struct Config {
     /// integer scale of `wl_output`, as Mutter does until fractional scaling is enabled, which is what a client of a
     /// session such as a nested one has to cope with. A test knob: the shipped session always offers it.
     pub fractional_scale: bool,
-    /// The declared workspaces, one `id:name` item each, published on the main seat for the shell to build from.
+    /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin to build from.
     pub workspace_names: Vec<String>,
     /// The window management options from the configuration document.
     pub wm: WmOptions,
@@ -227,8 +227,11 @@ pub struct Config {
     /// ([`Backend::set_input_settings`]); a later commit hands it over again through
     /// [`ControlHandle::set_input_settings`]. [`None`] configures no device.
     pub input: Option<gnoblin_config::Input>,
-    /// The document's `shortcuts`: each named binding and the command it runs.
+    /// The document's `shortcuts`: each named binding and the command it runs, or the plugin export it calls.
     pub shortcuts: Option<gnoblin_config::Shortcuts>,
+    /// Where a shortcut whose action is `call` sends the call: the plugin host's table of exports, which the compositor that runs a
+    /// plugin host gives. [`None`] in a session with no plugin host: such a shortcut logs that nothing can run it.
+    pub export_calls: Option<ExportCalls>,
     /// The document's `touchpad-gestures`, in declaration order.
     pub touchpad_gestures: Vec<gnoblin_config::Gesture>,
     /// A test seam: the process every window reports in place of its client's, so a test
@@ -288,6 +291,32 @@ impl std::fmt::Debug for LockCheck {
     }
 }
 
+/// Where a `call` shortcut's call goes: a function the compositor gives, called on the loop with the shortcut's name, the export's
+/// name and its arguments. It must not block: the plugin host runs the export on its own thread.
+#[derive(Clone)]
+pub struct ExportCalls(Arc<ExportCallFn>);
+
+/// The function behind [`ExportCalls`]: `(shortcut, export, args)`.
+type ExportCallFn = dyn Fn(&str, &str, &[String]) + Send + Sync;
+
+impl ExportCalls {
+    /// Calls go to `call(shortcut, export, args)`.
+    pub fn new(call: impl Fn(&str, &str, &[String]) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(call))
+    }
+
+    /// Sends the call of `export` with `args` that the shortcut `shortcut` makes.
+    pub(crate) fn call(&self, shortcut: &str, export: &str, args: &[String]) {
+        (self.0)(shortcut, export, args);
+    }
+}
+
+impl std::fmt::Debug for ExportCalls {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("ExportCalls").finish_non_exhaustive()
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -310,6 +339,7 @@ impl Default for Config {
             keyboard: None,
             input: None,
             shortcuts: None,
+            export_calls: None,
             touchpad_gestures: Vec::new(),
             titlebar_actions: TitlebarActions::default(),
             cursor: CursorSettings::default(),
@@ -442,7 +472,7 @@ impl Server {
         }
         let outputs = backend.outputs().to_vec();
         let (ping, source) = make_ping().map_err(StartupError::Io)?;
-        // A shell's submission wakes the loop, so a frame drains it even when nothing else
+        // A plugin's submission wakes the loop, so a frame drains it even when nothing else
         // would draw. The queue is shared by every clone, so the hook reaches the frame's copy.
         config.tree.queue.on_submit({
             let ping = ping.clone();
@@ -498,10 +528,10 @@ impl Server {
         state.composer.set_secure_treatment(backend.secure_treatment());
         // A node asks for effects the renderer may not draw: the composer names those in its `skipped` list.
         state.composer.set_effect_kinds(capabilities.draws.effect_kinds);
-        // Whether the tree accepts a shader effect: the seat says so, so a shell can adapt before it writes one.
+        // Whether the tree accepts a shader effect: the seat says so, so a plugin can adapt before it writes one.
         state.composer.set_user_shaders(config.user_shaders);
         // A renderer that finishes work after its draw (a shader pipeline built on a worker thread) wakes the loop through the
-        // same ping a shell's submission does, so the frame that shows the result is drawn at once.
+        // same ping a plugin's submission does, so the frame that shows the result is drawn at once.
         state.redraw_waker = Some(Arc::new({
             let ping = ping.clone();
             move || ping.ping()
@@ -514,6 +544,7 @@ impl Server {
         state.gpu_memory = crate::gpu_memory::Publisher::new(config.gpu_memory_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
         state.window_process_override = config.window_process_override;
+        state.keyboard_tables.export_calls = config.export_calls.clone();
         let clock = config.clock.clone();
         // A worker's answer lands here, so the lock settles on the loop that owns the state.
         event_loop
@@ -937,7 +968,7 @@ impl Server {
                     state.settle_outputs(backend.as_mut());
                     state.refresh_output_controls(&crate::output_control::BackendControl(backend.as_mut()));
                 }
-                // A shell's `screen.apply` is run here, where the backend it drives is held. A change it makes is
+                // A plugin's `screen.apply` is run here, where the backend it drives is held. A change it makes is
                 // settled at once rather than waiting for the backend's own report on the next turn.
                 state.run_output_applies(backend.as_mut());
                 sync_output_manager(state, backend.as_mut(), outputs_changed);
@@ -1089,7 +1120,7 @@ impl ControlHandle {
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
     }
 
-    /// Applies one shell visual request, as the IPC's `window.set_opacity`, `set_scale`,
+    /// Applies one plugin visual request, as the IPC's `window.set_opacity`, `set_scale`,
     /// `set_offset` and `reset_visuals` do. `Some(Ok(()))` means the drawing changed,
     /// `Some(Err(reason))` means the window is gone, the session is locked or the value is
     /// out of range, and [`None`] means the loop did not answer within [`FOCUS_TIMEOUT`].
@@ -1100,7 +1131,7 @@ impl ControlHandle {
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
     }
 
-    /// Applies one output configuration, as the IPC's `output.apply` does: `text` is the `key=value` lines a shell's
+    /// Applies one output configuration, as the IPC's `output.apply` does: `text` is the `key=value` lines a plugin's
     /// `screen.apply` takes, and it goes through the same transactional engine. `Some(Ok(()))` means the arrangement
     /// was driven and kept, `Some(Err(reason))` says why it was refused and the last good arrangement stands, and
     /// [`None`] means the loop did not answer within [`OUTPUT_APPLY_TIMEOUT`].
@@ -1254,7 +1285,7 @@ impl ControlHandle {
     }
 
     /// Applies the accepted window management options, titlebar gestures and check-alive
-    /// timeout (zero stops the pings), and republishes the seat policy the stock shell reads.
+    /// timeout (zero stops the pings), and republishes the seat policy the stock plugin reads.
     /// Like the rules, it waits for the change to be applied, so a reload is confirmed before
     /// the reply is sent.
     pub fn set_window_management(&self, options: WmOptions, titlebar: TitlebarActions, check_alive_timeout: Duration) {
@@ -1323,7 +1354,7 @@ impl ControlHandle {
     /// in this one goes back to its defaults, and so does a setting a section no longer sets. An output the documents
     /// never named keeps whatever a person set with `output apply`.
     ///
-    /// Each section is applied to its connector through the engine a shell's `screen.apply` uses, so a section the
+    /// Each section is applied to its connector through the engine a plugin's `screen.apply` uses, so a section the
     /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
     /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
     /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
@@ -1464,7 +1495,7 @@ impl ControlHandle {
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
     }
 
-    /// Checks the password the lock card took, through the PAM check the shell's `authenticate` uses. The answer comes
+    /// Checks the password the lock card took, through the PAM check the plugin's `authenticate` uses. The answer comes
     /// back in [`ControlHandle::lock_card_input`]; the session unlocks on an accepted one.
     pub fn lock_card_submit(&self, password: gnoblin_secret::SecretText) {
         self.control.push(Command::LockCardSubmit(password));
@@ -1595,7 +1626,7 @@ enum Command {
         change: WindowChange,
         reply: std::sync::mpsc::SyncSender<Result<(), WindowChangeRefusal>>,
     },
-    /// A shell visual request from the IPC, and the channel its answer goes back on: `Ok(())`
+    /// A plugin visual request from the IPC, and the channel its answer goes back on: `Ok(())`
     /// when the drawing changed, `Err` with the reason when it did not.
     WindowVisual {
         window: WindowId,

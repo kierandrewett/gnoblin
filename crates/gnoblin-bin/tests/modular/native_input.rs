@@ -1,19 +1,19 @@
-//! Example 28, run for real: the shipped binary on a headless backend serving a shell that binds key chords on the
-//! seat's input context of the core. What is asserted is what the shell logs when the compositor tells it of a pressed chord, and that a
+//! Example 28, run for real: the shipped binary on a headless backend serving a plugin that binds key chords on the
+//! seat's input context of the core. What is asserted is what the plugin logs when the compositor tells it of a pressed chord, and that a
 //! reload hands a chord from one generation to the next:
 //!
 //! - `Super+a` has two bindings. The one of priority 5 declines, so a press runs it and then the one of priority 0, in that order;
 //! - the two share one claim, so three bindings stand on two claims;
-//! - `Super+b` is handled by generation 1. After the shell is rebuilt generation 2 handles it, and generation 1
+//! - `Super+b` is handled by generation 1. After the plugin is rebuilt generation 2 handles it, and generation 1
 //!   does not hear it any more: the claim was handed over, with the compositor never holding the chord for nobody or for both.
 //!
-//! The tiers (device, layout, context), a handler object, scopes, contexts of a shell's own and the devices are tested against a fake
+//! The tiers (device, layout, context), a handler object, scopes, contexts of a plugin's own and the devices are tested against a fake
 //! compositor in `crates/gnoblin-core-impl/tests/input.rs`, which also replays the matcher's recorded fixtures.
 
 use std::fs;
 use std::path::Path;
 
-use crate::support::native_shell::{Gnoblin, Home, KEY_A, KEY_B, Launch, Typist, input_generations, shells};
+use crate::support::native_plugin::{Gnoblin, Home, KEY_A, KEY_B, Launch, Typist, input_generations, plugins};
 
 /// How many log lines satisfy `matches`.
 fn count(session: &Gnoblin, matches: impl Fn(&str) -> bool) -> usize {
@@ -31,18 +31,18 @@ fn position(session: &Gnoblin, needle: &str, nth: usize) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
-/// How many claims the three bindings of the shell stand on: the two of `Super+a` share one.
+/// How many claims the three bindings of the plugin stand on: the two of `Super+a` share one.
 const CLAIMS: usize = 2;
 
-/// The shell of generation `n` (from 1) has bound its chords and the compositor holds them: the shell says how many claims its three bindings
+/// The plugin of generation `n` (from 1) has bound its chords and the compositor holds them: the plugin says how many claims its three bindings
 /// stand on and that it runs, and the compositor says it applied the claims of every generation so far and the releases of the ones before.
 ///
-/// The shell's own lines are not enough. A script runs while its generation is only staged, so it says "running" before the old generation
+/// The plugin's own lines are not enough. A script runs while its generation is only staged, so it says "running" before the old generation
 /// ended, and what the new one claims goes to the compositor when it takes over, in one transaction behind the old one's releases, which
-/// the compositor takes in a frame of its own. A chord pressed on the shell's line is the old generation's, or nobody's.
+/// the compositor takes in a frame of its own. A chord pressed on the plugin's line is the old generation's, or nobody's.
 #[track_caller]
 fn assert_generation_runs(session: &mut Gnoblin, n: usize) {
-    let holds = session.wait_log("the shell counts its claims", |line| {
+    let holds = session.wait_log("the plugin counts its claims", |line| {
         line.contains(&format!("input: generation {n} holds"))
     });
     assert!(
@@ -50,7 +50,7 @@ fn assert_generation_runs(session: &mut Gnoblin, n: usize) {
         "{}",
         holds.text
     );
-    session.wait_log("the shell is running", |line| {
+    session.wait_log("the plugin is running", |line| {
         line.contains(&format!("input: generation {n} is running"))
     });
     session.wait_claims(CLAIMS * n, CLAIMS * (n - 1));
@@ -121,14 +121,13 @@ fn swap_in(from: &Path, live: &Path) {
 }
 
 #[test]
-fn example_28_a_rust_shell_binds_chords_and_a_reload_hands_one_to_the_next_generation() {
+fn example_28_a_rust_plugin_binds_chords_and_a_reload_hands_one_to_the_next_generation() {
     let built = input_generations();
-    // The shell the workspace build made is generation 1 of the same source.
-    assert!(shells().input.exists(), "the example builds with the other shells");
+    // The plugin the workspace build made is generation 1 of the same source.
+    assert!(plugins().input.exists(), "the example builds with the other plugins");
     let home = Home::new();
     let live = home.copy(&built.v1, "live/libnative_input.so");
-    let mut launch = Launch::compositor(&["--watch"]);
-    launch.args.push(live.clone().into_os_string());
+    let launch = Launch::compositor(&["--watch"]).with_plugin(live.clone().into_os_string());
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     assert_the_chords_are_handed_over(&mut session, || swap_in(&built.v2, &live));

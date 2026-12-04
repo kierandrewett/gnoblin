@@ -686,7 +686,7 @@ fn borders(
     Ok(())
 }
 
-/// Says, once, that a shader the shell wrote is not drawn.
+/// Says, once, that a shader the plugin wrote is not drawn.
 ///
 /// A shader is WGSL, and drawing it needs the compiler and the GPU the GLES and Vulkan renderers have. The software
 /// renderer has no WGSL interpreter, so a layer with a shader is drawn without it, and the node's `skipped` list names

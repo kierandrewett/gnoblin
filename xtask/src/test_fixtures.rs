@@ -1,7 +1,7 @@
 //! Compiled fixtures for the tests of `dist` and `dist-check`.
 //!
 //! The checks read real ELF files, so the tests build real ones with the C compiler: a core-like library with the right
-//! SONAME and exports, shells that link it, a launcher, and deliberately wrong variants of each. A machine that links Rust
+//! SONAME and exports, plugins that link it, a launcher, and deliberately wrong variants of each. A machine that links Rust
 //! has a C compiler (rustc drives the link through `cc`), so the fixtures need nothing the build did not already.
 
 use std::fs;
@@ -105,13 +105,13 @@ pub fn good_std(dir: &Path) -> PathBuf {
     dir.join("libgnoblin-std.so")
 }
 
-/// The source of a shell's one export. It references a core symbol, so a linker that drops unused libraries
+/// The source of a plugin's one export. It references a core symbol, so a linker that drops unused libraries
 /// (`--as-needed`, the default on Debian derivatives) still records the core as NEEDED.
 pub const ENTRY: &str = "extern int gnoblin_get_api(unsigned, unsigned, const void **);\n\
-                         const void *gnoshell_entry_v1(void) { const void *table = 0; gnoblin_get_api(1, 0, &table); return table; }\n";
+                         const void *gnoplugin_entry_v1(void) { const void *table = 0; gnoblin_get_api(1, 0, &table); return table; }\n";
 
-/// Links a shell from `source` against the core in `dir`, plus `extra` linker arguments.
-pub fn shell(dir: &Path, name: &str, source: &str, extra: &[&str]) -> PathBuf {
+/// Links a plugin from `source` against the core in `dir`, plus `extra` linker arguments.
+pub fn plugin(dir: &Path, name: &str, source: &str, extra: &[&str]) -> PathBuf {
     let mut args = vec!["-shared", "-fPIC", "-L", ".", "-lgnoblin-core", "-o", name];
     args.extend_from_slice(extra);
     cc(dir, &format!("{name}.c"), source, &args);

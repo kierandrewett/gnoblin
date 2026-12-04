@@ -3,7 +3,7 @@
 //! The runtime's side is scripted `Hands`; the owner's side is [`owner::serve`], which applies the program's `new`, `set`
 //! and `destroy` ops to a tree of its own and publishes the changes. What these tests prove is the program's side of the
 //! controller contract: which nodes exist, what they hold, how often they are written, and how a claim is read
-//! back. Nothing here met a real compositor, a shell or a headset.
+//! back. Nothing here met a real compositor, a plugin or a headset.
 
 use std::os::unix::net::UnixStream;
 
@@ -15,7 +15,7 @@ use xr_tree::TreeClient;
 use super::owner::{self, Owner};
 use super::{Controllers, MIN_INTERVAL};
 
-/// The room's unit, as the stock shell's head camera sets it.
+/// The room's unit, as the stock desktop's head camera sets it.
 const METRES: f64 = 0.001;
 /// One frame of a 60 Hz display, in nanoseconds: over [`MIN_INTERVAL`].
 const FRAME: i64 = 16_666_667;
@@ -247,7 +247,7 @@ fn a_lost_hand_destroys_its_node_and_a_hand_that_returns_is_a_new_one() {
         )
         .expect("the left hand returns");
     let (second_left, node) = owner.controller("left").expect("a controller for the left hand again");
-    assert_ne!(second_left, first_left, "a new node, so the shell sees a hand arrive");
+    assert_ne!(second_left, first_left, "a new node, so the plugin sees a hand arrive");
     near(node.number("x"), -400.0, "the pose of the hand that came back");
 }
 
@@ -420,7 +420,7 @@ fn catch_up(tree: &mut TreeClient) {
 }
 
 #[test]
-fn the_claims_are_what_the_shell_wrote_on_the_node_and_nothing_before_it_did() {
+fn the_claims_are_what_the_plugin_wrote_on_the_node_and_nothing_before_it_did() {
     let (mut tree, owner) = connect();
     let mut controllers = Controllers::default();
     assert_eq!(
@@ -459,7 +459,7 @@ fn the_claims_are_what_the_shell_wrote_on_the_node_and_nothing_before_it_did() {
     assert_eq!(
         controllers.claims(&tree, Hand::Right),
         Claims::default(),
-        "the shell let go"
+        "the plugin let go"
     );
 }
 
@@ -481,7 +481,7 @@ fn a_claim_does_not_stop_the_values_being_written() {
     near(
         owner.controller("right").expect("right").1.number("grip"),
         1.0,
-        "the shell reads the grip it claimed",
+        "the plugin reads the grip it claimed",
     );
 }
 

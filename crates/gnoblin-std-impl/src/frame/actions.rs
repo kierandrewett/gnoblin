@@ -1,4 +1,4 @@
-//! The window's actions: close with its fade, minimise, maximise and what the seat says a click does. The stock parts and a shell's own
+//! The window's actions: close with its fade, minimise, maximise and what the seat says a click does. The stock parts and a plugin's own
 //! canvases use the same ones.
 
 use std::rc::Rc;
@@ -237,7 +237,9 @@ pub(crate) fn menu(ui: &Rc<Ui>, frame: FrameId) -> Result<(), String> {
             .map(drop)
             .map_err(|fail| fail.message),
         None => {
-            crate::menus::show_at_pointer(ui, node);
+            // The window menu may be another plugin's toolkit than the frames': the one that started it shows it.
+            let menus = crate::ui::tree::serving(|other| other.menus.borrow().started).unwrap_or_else(|| Rc::clone(ui));
+            crate::menus::show_at_pointer(&menus, node);
             Ok(())
         }
     }

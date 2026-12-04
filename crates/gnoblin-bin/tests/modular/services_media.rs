@@ -1,16 +1,16 @@
-//! Example 42 run for real: the shipped binary serving a shell that reads the services library's `media`, with two
+//! Example 42 run for real: the shipped binary serving a plugin that reads the services library's `media`, with two
 //! fake `org.mpris.MediaPlayer2.*` players on a private session bus (`DBUS_SESSION_BUS_ADDRESS`).
 //!
-//! What is asserted is what the shell logs and what the fakes record:
+//! What is asserted is what the plugin logs and what the fakes record:
 //!
-//! 1. the shell reads both players: their identity, playback, title and artists, and no active player while neither has played;
-//! 2. the first fake starts playing: the shell is told its playback, and it is the active player;
-//! 3. `Super+p` plays or pauses the active player: the fake records `PlayPause` and the shell's operation succeeds; `Super+Right` seeks
+//! 1. the plugin reads both players: their identity, playback, title and artists, and no active player while neither has played;
+//! 2. the first fake starts playing: the plugin is told its playback, and it is the active player;
+//! 3. `Super+p` plays or pauses the active player: the fake records `PlayPause` and the plugin's operation succeeds; `Super+Right` seeks
 //!    it 10 seconds: the fake records `Seek(10000000)`;
-//! 4. the second fake (paused at 5 s) says it sought to 90 s with `Seeked`: the shell is told its position, 90;
+//! 4. the second fake (paused at 5 s) says it sought to 90 s with `Seeked`: the plugin is told its position, 90;
 //! 5. the second fake starts playing: it is the active player, and `Super+p` now reaches it and not the first;
-//! 6. the first fake's track changes: the shell is told the new track;
-//! 7. the second fake leaves the bus: the shell is told it left and the first player is active again; then the first leaves too, and no
+//! 6. the first fake's track changes: the plugin is told the new track;
+//! 7. the second fake leaves the bus: the plugin is told it left and the first player is active again; then the first leaves too, and no
 //!    player is active.
 
 use std::collections::HashMap;
@@ -23,8 +23,8 @@ use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedVariant, Variant};
 
-use crate::support::native_shell::{
-    Gnoblin, Home, KEY_P, KEY_RIGHT, Launch, Typist, services_shells, staged_library_path,
+use crate::support::native_plugin::{
+    Gnoblin, Home, KEY_P, KEY_RIGHT, Launch, Typist, services_plugins, staged_library_path,
 };
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -335,7 +335,7 @@ fn wait_count(session: &mut Gnoblin, what: &str, marker: &str, count: usize) {
 /// Steps 1 to 7 of the module's list.
 #[track_caller]
 fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: Fake, second: Fake) {
-    session.wait_log("the shell read both players", |line| {
+    session.wait_log("the plugin read both players", |line| {
         line.contains("media ")
             && line.contains("available=true")
             && reads(line, "Fake A:paused:Alpha One:Ann")
@@ -346,7 +346,7 @@ fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: F
     });
 
     first.play();
-    session.wait_log("the shell was told the first player plays", |line| {
+    session.wait_log("the plugin was told the first player plays", |line| {
         line.contains("media playback: Fake A playing")
     });
     session.wait_log("the first player is active", |line| {
@@ -371,12 +371,12 @@ fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: F
     );
 
     second.seek_to(90);
-    session.wait_log("the shell was told the second player sought", |line| {
+    session.wait_log("the plugin was told the second player sought", |line| {
         line.contains("media position: Fake B 90")
     });
 
     second.play();
-    session.wait_log("the shell was told the second player plays", |line| {
+    session.wait_log("the plugin was told the second player plays", |line| {
         line.contains("media playback: Fake B playing")
     });
     session.wait_log("the second player is active", |line| {
@@ -394,12 +394,12 @@ fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: F
     );
 
     first.next_track("Alpha Two");
-    session.wait_log("the shell was told the track changed", |line| {
+    session.wait_log("the plugin was told the track changed", |line| {
         line.contains("media track: Fake A Alpha Two by Ann")
     });
 
     drop(second);
-    session.wait_log("the shell was told the second player left", |line| {
+    session.wait_log("the plugin was told the second player left", |line| {
         line.contains("media left: Fake B")
     });
     session.wait_log("the service told it was removed", |line| {
@@ -408,7 +408,7 @@ fn assert_the_media_keys_drive_the_active_player(session: &mut Gnoblin, first: F
     // The first player became active when it started playing, and is active again now.
     wait_count(session, "the first player is active again", "media active: Fake A", 2);
     drop(first);
-    session.wait_log("the shell was told the first player left", |line| {
+    session.wait_log("the plugin was told the first player left", |line| {
         line.contains("media removed: Fake A")
     });
     session.wait_log("no player is active", |line| line.contains("media active: none"));
@@ -423,11 +423,11 @@ fn fakes(bus: &Bus) -> (Fake, Fake) {
 }
 
 #[test]
-fn example_42_a_rust_shell_reads_players_drives_the_active_one_and_hears_them_leave() {
+fn example_42_a_rust_plugin_reads_players_drives_the_active_one_and_hears_them_leave() {
     let bus = Bus::start();
     let (first, second) = fakes(&bus);
     let launch = Launch::compositor(&[])
-        .with_arg(services_shells().media.clone())
+        .with_plugin(services_plugins().media.clone())
         .with_env("LD_LIBRARY_PATH", &staged_library_path())
         .with_env("DBUS_SESSION_BUS_ADDRESS", bus.address());
     let mut session = Gnoblin::launch(Home::new(), launch);

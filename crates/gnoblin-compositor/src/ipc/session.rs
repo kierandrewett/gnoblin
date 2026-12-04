@@ -11,7 +11,7 @@
 //! it gained is created with all its properties at once, and nothing between two
 //! snapshots can be invented.
 //!
-//! The shell's tree has its own `window` nodes, which the composer (`gnoblin_backend::render::compose`) writes on the
+//! The plugin's tree has its own `window` nodes, which the composer (`gnoblin_backend::render::compose`) writes on the
 //! compositor thread from the engine's window table and publishes as tree changes. That is another schema namespace
 //! (`tree`, not this graph's) with other members (a node, a decoration, a presentation stamp; no pid, icon or tag), so
 //! the graph is not fed from those changes; both take their names from the schema catalog, and both publish only
@@ -754,8 +754,8 @@ fn pid_value(pid: Option<u32>) -> u64 {
 /// Every property a new `window` object is created with.
 fn window_properties(window: WindowId, observed: &gnoblin_wayland::ObservedWindow) -> Fields {
     // `mapped` and `visible` are the session's own vocabulary and the schema declares
-    // neither: a shell decides what to show from focus and geometry, and the plan's
-    // window slice grows a property only when a shell needs it. `visible` is also
+    // neither: a plugin decides what to show from focus and geometry, and the plan's
+    // window slice grows a property only when a plugin needs it. `visible` is also
     // workspace policy rather than a property of the window.
     Fields::from([
         (member::ID.to_owned(), Value::Uint(window.get())),

@@ -9,7 +9,7 @@
 //! `GnoblinStdExt`, for the root's `workspaces`, `displays`, `scene`, `gestures` and `request_transition`, `OutputCollectionStdExt`,
 //! for `profiles`, `InputContextStdExt`, for `active_display`, `ClientCollectionStdExt`, for `style`, `ClientStdExt`, for a window's
 //! `workspace`, `move_to_workspace`, `style`, `computed_style`, `style_warnings`, `move_with_keys` and `resize_with_keys`, and
-//! `OutputStdExt`, for an output's `workspace` and `show`. `gnoblin_std::prelude` brings them in; a shell that does not use it has none
+//! `OutputStdExt`, for an output's `workspace` and `show`. `gnoblin_std::prelude` brings them in; a plugin that does not use it has none
 //! of them, and a call of one does not compile:
 //!
 //! ```compile_fail,E0599
@@ -39,7 +39,7 @@ mod generated_api {
 pub use generated_api::*;
 
 thread_local! {
-    /// The handle `Std::objects` made last on this thread, with the generation it is for: a shell opens the classes once.
+    /// The handle `Std::objects` made last on this thread, with the generation it is for: a plugin opens the classes once.
     static OPENED: RefCell<Option<(GnoblinCtx, Objects)>> = const { RefCell::new(None) };
 }
 
@@ -75,7 +75,7 @@ impl Std {
 }
 
 /// The typed classes of `gnoblin.std` for the generation the core object table `core` belongs to: what the members this library adds to a
-/// core class (`GnoblinStdExt`) use, since a core object holds the core's table and not this library's. A shell of a generation that
+/// core class (`GnoblinStdExt`) use, since a core object holds the core's table and not this library's. A plugin of a generation that
 /// has retired gets the error the retired generation gives, and never the library of a newer one.
 ///
 /// # Errors
@@ -86,7 +86,7 @@ pub(crate) fn std_objects(core: gnoblin_object::client::Api) -> gnoblin_object::
     Ok(Std::open(&g)?.objects()?)
 }
 
-/// The typed classes of `gnoblin.std` from the core's: a shell that has `g.objects()?` and makes classes of both libraries reaches the
+/// The typed classes of `gnoblin.std` from the core's: a plugin that has `g.objects()?` and makes classes of both libraries reaches the
 /// second from the first, and keeps one binding for the two (`let core = g.objects()?; let std = core.std()?;`). `use
 /// gnoblin_std::prelude::*` brings it in.
 pub trait ObjectsStdExt {

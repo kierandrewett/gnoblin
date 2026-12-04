@@ -1,9 +1,9 @@
 #![allow(unsafe_code)]
 //! XR of `libgnoblin-std` (`xr.toml`), held to what the XR extension of the removed TypeScript library did in its tests.
 //!
-//! The XR program is out of process, so what the shell sees of it is nodes: the seat named `xr`, the camera named `head` and
-//! `controller` nodes. These tests make those nodes the way the program does (unparented, while the shell runs) over the fake compositor,
-//! drive the library through the object protocol as a shell of any language does, and check what it builds and writes. The golden
+//! The XR program is out of process, so what the plugin sees of it is nodes: the seat named `xr`, the camera named `head` and
+//! `controller` nodes. These tests make those nodes the way the program does (unparented, while the plugin runs) over the fake compositor,
+//! drive the library through the object protocol as a plugin of any language does, and check what it builds and writes. The golden
 //! numbers are the TypeScript cases'. No headset, OpenXR runtime or `gnoblin-xr` binary is involved: the real program is tested in its own
 //! workspace (`extensions/gnoblin-xr`).
 //!
@@ -61,7 +61,7 @@ fn quiet(rig: &mut Rig) {
     assert!(reported.is_empty(), "{reported:?}");
 }
 
-/// A shell over a screen, a seat, a lock and one window per `(width, height)` (ids 3 on, titled `win<n>`, app id `app<n>`).
+/// A plugin over a screen, a seat, a lock and one window per `(width, height)` (ids 3 on, titled `win<n>`, app id `app<n>`).
 fn world(sizes: &[(f64, f64)]) -> Rig {
     let sizes = sizes.to_vec();
     let mut rig = Rig::scratch_boot(move |comp| {
@@ -340,7 +340,7 @@ fn with_no_xr_program_the_extension_is_null_and_the_desktop_works_untouched() {
         .collect();
     assert!(
         !made.iter().any(|class| class == "view" || class == "camera"),
-        "the shell made nothing for XR: {made:?}"
+        "the plugin made nothing for XR: {made:?}"
     );
     assert!(rig.comp.named("room").is_none(), "no room");
 }
@@ -563,7 +563,7 @@ fn a_room_already_in_the_tree_is_the_users_and_is_left_alone() {
 }
 
 #[test]
-fn configure_room_false_builds_no_room_of_the_shells() {
+fn configure_room_false_builds_no_room_of_the_plugins() {
     let mut rig = world(&[(800.0, 600.0)]);
     configure(&rig, Some(false), None, None);
     xr_arrives(&mut rig);
@@ -790,7 +790,7 @@ fn xr6_a_secure_client_never_gets_a_view_and_one_that_turns_secure_loses_it() {
     );
 }
 
-// ---- The ring, with the retired shell's golden numbers -------------------------------------------------------------------------------
+// ---- The ring, with the retired plugin's golden numbers -------------------------------------------------------------------------------
 
 /// `SpatialLayout.arrangeRing` of `count` views of `width` by 600 with the focus at the index `focus`, flattened as
 /// `x, y, z, yaw, scale, focused, behind` a pose and then the order.
@@ -1176,7 +1176,7 @@ fn an_xr_trigger_is_parsed_in_one_canonical_spelling_and_a_bad_one_names_the_tok
 // ---- Dragging a panel ----------------------------------------------------------------------------------------------------------
 
 /// A session with one 800 by 600 window whose panel is straight ahead, 1600 mm away (nothing is focused), and a right hand at the
-/// origin. `before` runs before the session starts (the shell's configuration). The settle time is 0, so a drag starts on the frame
+/// origin. `before` runs before the session starts (the plugin's configuration). The settle time is 0, so a drag starts on the frame
 /// the buttons go down.
 fn drag_world_with(before: impl FnOnce(&Rig)) -> Rig {
     let mut rig = world(&[(800.0, 600.0)]);
@@ -1563,7 +1563,7 @@ fn the_binding_lifecycle_is_start_update_end_with_one_update_a_frame_and_a_throw
     rig.comp.external_sets(RIGHT_HAND, vec![("x", double(4.0))]);
     rig.settle();
     let reported = rig.reported();
-    // The library names the hook that threw; the shell's own runtime reports what it threw.
+    // The library names the hook that threw; the plugin's own runtime reports what it threw.
     let threw = reported
         .iter()
         .filter(|line| line.contains("spy.onUpdate threw"))
@@ -1750,7 +1750,7 @@ fn the_viewport_snippet_of_the_docs_replaces_the_stock_room_and_names_the_nodes_
 
 // ---- Claims: a drag takes its buttons from the window under the ray -------------------------------------------------------------------
 
-/// What the node says is claimed: the shell's last write of `claimed`, in the order it wrote it.
+/// What the node says is claimed: the plugin's last write of `claimed`, in the order it wrote it.
 fn claimed(rig: &Rig, hand: u64) -> Vec<String> {
     match rig.comp.value(hand, "claimed") {
         Some(MirrorValue::Texts(names)) => names,
@@ -1759,7 +1759,7 @@ fn claimed(rig: &Rig, hand: u64) -> Vec<String> {
     }
 }
 
-/// How many times the shell wrote `claimed` on `hand` since `clear_sent`.
+/// How many times the plugin wrote `claimed` on `hand` since `clear_sent`.
 fn claim_writes(rig: &Rig, hand: u64) -> usize {
     rig.comp.sets_of(hand).iter().filter(|key| *key == "claimed").count()
 }
@@ -2204,7 +2204,7 @@ fn the_spatial_layout_triggers_name_rotate_and_a_new_layout_replaces_the_stock_b
         listed(&rig),
         "move=Grip+Drag,resize=Grip+Trigger+Drag,rotate=Trigger+Thumbstick+Drag"
     );
-    // Snippet 065: a layout of the spec's triggers, over the room the shell built.
+    // Snippet 065: a layout of the spec's triggers, over the room the plugin built.
     let spatial = rig.make(
         "spatial_layout",
         &[

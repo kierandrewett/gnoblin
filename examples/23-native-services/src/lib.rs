@@ -1,7 +1,7 @@
 //! Example 23: the session services of `libgnoblin-core`.
 //!
-//! The things a shell asks of the session are objects of the core, not functions of a table: a program it starts, the time the user has
-//! been away, the application it waits for, the session's lock. This shell uses them the way a desktop would:
+//! The things a plugin asks of the session are objects of the core, not functions of a table: a program it starts, the time the user has
+//! been away, the application it waits for, the session's lock. This plugin uses them the way a desktop would:
 //!
 //! - starts a command line and logs how it ended and what it printed;
 //! - watches the session for 300 milliseconds of idleness and logs when it is idle and when the user is back;

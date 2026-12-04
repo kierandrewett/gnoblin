@@ -1,11 +1,11 @@
 #![allow(unsafe_code)]
 //! The input matcher of `libgnoblin-core` (`gnoblin.model` `input`) against the fixtures the TypeScript library recorded
-//! (`fixtures/model/input_{grammar,chords}.json`): the trigger grammar and its refusals, the claims a shell makes and shares, the tiers,
+//! (`fixtures/model/input_{grammar,chords}.json`): the trigger grammar and its refusals, the claims a plugin makes and shares, the tiers,
 //! priority and decline of a press, a device that is binding-only, and a chord handed from one generation to the next across a reload.
 //!
 //! The scenarios are replayed over the same fake compositor and the same actions, through the object protocol's table and nothing else. What
-//! only a dynamically typed shell can do (a layout class of the standard library, a `KeyBinding` instance) is written as the call of the
-//! object protocol it stands for: a layout is a collection a shell made, and a binding with an id and a priority is a `bind` with options.
+//! only a dynamically typed plugin can do (a layout class of the standard library, a `KeyBinding` instance) is written as the call of the
+//! object protocol it stands for: a layout is a collection a plugin made, and a binding with an id and a priority is a `bind` with options.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -109,7 +109,7 @@ fn world_with(comp: &FakeCompositor, second_seat: bool, devices_of_seat_a: &[&st
 
 type Log = Rc<RefCell<Vec<Value>>>;
 
-/// A shell over the fake compositor: a generation that attached, and the table of `gnoblin.model` to call.
+/// A plugin over the fake compositor: a generation that attached, and the table of `gnoblin.model` to call.
 struct Rig {
     ctx: u64,
     api: Api,
@@ -153,7 +153,7 @@ impl Rig {
         Rig::over(|comp| world(comp, second_seat))
     }
 
-    /// A shell over the world `setup` makes in the fake compositor.
+    /// A plugin over the world `setup` makes in the fake compositor.
     fn over(setup: impl FnOnce(&FakeCompositor)) -> Rig {
         let lock = process_lock();
         host::reset_session();
@@ -295,7 +295,7 @@ impl Rig {
             .and_then(|binding| binding.object())
     }
 
-    /// Runs the turns the shell would: the pump, the queued calls.
+    /// Runs the turns the plugin would: the pump, the queued calls.
     fn settle(&self) {
         for _ in 0..8 {
             // SAFETY: `dispatch` is a function of the core's table.
@@ -319,7 +319,7 @@ impl Rig {
         self.settle();
     }
 
-    /// The claim calls the shell made since the last look, as `(id, method, text)`.
+    /// The claim calls the plugin made since the last look, as `(id, method, text)`.
     fn claim_calls(&mut self) -> Vec<(i64, String, String)> {
         let calls: Vec<(i64, String, String)> = self
             .comp
@@ -853,10 +853,10 @@ fn a_wheel_trigger_is_refused_and_leaves_nothing_behind() {
     assert_eq!(rig.ok(input, "describe_bindings", &[]).list().expect("a list").len(), 0);
 }
 
-// ---- the shell's own objects --------------------------------------------------------------------------------------------------
+// ---- the plugin's own objects --------------------------------------------------------------------------------------------------
 
 #[test]
-fn an_object_the_shell_implements_gets_the_press_and_may_decline() {
+fn an_object_the_plugin_implements_gets_the_press_and_may_decline() {
     let rig = Rig::new(false);
     let input = rig.primary();
     let class = rig.class("key_binding");
@@ -932,7 +932,7 @@ fn a_binding_with_a_scope_matches_only_the_windows_it_accepts() {
 // ---- contexts and devices -------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_context_a_shell_makes_holds_the_devices_of_the_first_seat_and_binds_per_device() {
+fn a_context_a_plugin_makes_holds_the_devices_of_the_first_seat_and_binds_per_device() {
     let mut rig = Rig::new(false);
     let context_class = rig.class("input_context");
     let name = rig
@@ -979,7 +979,7 @@ fn a_context_a_shell_makes_holds_the_devices_of_the_first_seat_and_binds_per_dev
     assert_eq!(
         rig.claim_calls(),
         vec![(1, "claim".to_owned(), "Macro Pad|<Super>q".to_owned())],
-        "a context a shell made registers its bindings for each device it holds"
+        "a context a plugin made registers its bindings for each device it holds"
     );
     rig.chord("Macro Pad|<Super>q", "press");
     assert_eq!(rig.drain_log(), vec![json!({ "label": "pad" })]);
@@ -1280,7 +1280,7 @@ impl Rig {
         self.settle();
     }
 
-    /// An object the shell implements for `interface`: `run` is called with the name of the hook and its event.
+    /// An object the plugin implements for `interface`: `run` is called with the name of the hook and its event.
     fn handler(
         &self,
         interface: &str,
@@ -1343,7 +1343,7 @@ fn phases(seens: &Seens) -> Vec<&'static str> {
 
 const BUTTON1: &str = "<Super>Button1";
 
-/// A shell's own `ClientMoveBinding`: the window under the press follows the pointer by the distance it went from the press.
+/// A plugin's own `ClientMoveBinding`: the window under the press follows the pointer by the distance it went from the press.
 fn move_binding(api: Api) -> Val {
     let moving: Rc<RefCell<Option<(Obj, f64, f64)>>> = Rc::default();
     Val::Closure(closure(move |_, args| {
@@ -1372,7 +1372,7 @@ fn move_binding(api: Api) -> Val {
     }))
 }
 
-/// A shell's own `ClientResizeBinding`, of the bottom right corner: the size follows the pointer, and not below 100 by 100.
+/// A plugin's own `ClientResizeBinding`, of the bottom right corner: the size follows the pointer, and not below 100 by 100.
 fn resize_binding(api: Api) -> Val {
     let sizing: Rc<RefCell<Option<(Obj, f64, f64)>>> = Rc::default();
     Val::Closure(closure(move |_, args| {
@@ -1579,8 +1579,8 @@ fn drags_and_gestures_run_as_the_typescript_matcher_did() {
 
 // ---- the three scenarios of the tiling fixtures that drag or gesture ---------------------------------------------------------
 
-/// The world of `tests/tiling.rs`: one window, `40`, and the seat. What the scenario's shell does with a layout is not the core's; the
-/// core's part is the bindings of the shell's own, which write numbers into window 40.
+/// The world of `tests/tiling.rs`: one window, `40`, and the seat. What the scenario's plugin does with a layout is not the core's; the
+/// core's part is the bindings of the plugin's own, which write numbers into window 40.
 fn tiling_world(comp: &FakeCompositor) {
     comp.add_desktop(1000.0, 800.0);
     comp.add_node(
@@ -1615,7 +1615,7 @@ fn bump(api: Api, window: Obj, name: &str, by: f64) -> Res<()> {
     put(api, window, name, number(api, window, name) + by)
 }
 
-/// The bindings of the policy fixture shell's probes: two drags of `Super+Button2` (`A`, of priority 5, declines a window titled `B`; `B` takes what is
+/// The bindings of the policy fixture plugin's probes: two drags of `Super+Button2` (`A`, of priority 5, declines a window titled `B`; `B` takes what is
 /// left), and gestures that write numbers into window 40. A drag moves the window it pressed: `A` along x, `B` along y.
 fn bind_tiling_probes(rig: &Rig, first: Obj) {
     let api = rig.api;
@@ -1727,7 +1727,7 @@ fn replay_tiling(name: &str) {
         let real = |at: usize| words.get(at).and_then(|word| word.parse::<f64>().ok()).unwrap_or(0.0);
         match words.as_slice() {
             [] => {}
-            // The layout chord belongs to the scenario's shell, not to the matcher.
+            // The layout chord belongs to the scenario's plugin, not to the matcher.
             ["chord", _] => {}
             ["focus", ..] => {
                 for window in &windows {
@@ -2381,7 +2381,7 @@ fn a_bad_device_setting_is_refused_where_it_is_written_and_leaves_the_setting() 
     assert_eq!(rig.prop(rig.input, "document_revision").uint().expect("a number"), 0);
 }
 
-// ---- the document a shell without a runtime of its own commits ------------------------------------------------------------------------
+// ---- the document a plugin without a runtime of its own commits ------------------------------------------------------------------------
 
 #[derive(Default)]
 struct DocumentState {
@@ -2389,13 +2389,13 @@ struct DocumentState {
     current: Option<String>,
     /// Each document the compositor was asked to commit and took.
     commits: Vec<String>,
-    /// How many times the shell host opened its connection to the compositor.
+    /// How many times the plugin host opened its connection to the compositor.
     opens: usize,
     /// Whether the compositor refuses the commits it is sent.
     refuse: bool,
 }
 
-/// The compositor's configuration document as the shell host's connection sees it: `current` answers the last document it was given, and
+/// The compositor's configuration document as the plugin host's connection sees it: `current` answers the last document it was given, and
 /// what it is sent is kept and counted.
 #[derive(Clone, Default)]
 struct Document(Arc<Mutex<DocumentState>>);
@@ -2465,7 +2465,7 @@ impl DocumentLink for Document {
     }
 }
 
-/// A shell over the devices of the seat, whose host commits to `document`.
+/// A plugin over the devices of the seat, whose host commits to `document`.
 fn rig_with_document(document: &Document) -> Rig {
     let rig = Rig::over(|comp| world_with(comp, false, &DEVICES));
     host::set_document_link_provider(Box::new(document.clone()));
@@ -2489,7 +2489,7 @@ fn write_settings(rig: &Rig) {
 }
 
 #[test]
-fn the_settings_a_shell_wrote_are_committed_over_the_document_in_force_with_no_call_of_its_own() {
+fn the_settings_a_plugin_wrote_are_committed_over_the_document_in_force_with_no_call_of_its_own() {
     let document =
         Document::holding(r#"{"appearance":{"reduced-motion":true},"input":{"mouse":{"accel-profile":"flat"}}}"#);
     let rig = rig_with_document(&document);
@@ -2533,7 +2533,7 @@ fn the_writes_of_one_turn_are_one_commit_and_a_later_write_is_the_next() {
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 2);
 
-    // A setting the shell gives back leaves the document as the shell found it.
+    // A setting the plugin gives back leaves the document as the plugin found it.
     rig.ok(device(&rig, "2"), "reset", &[Val::Text("sensitivity".to_owned())]);
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 3);
@@ -2541,7 +2541,7 @@ fn the_writes_of_one_turn_are_one_commit_and_a_later_write_is_the_next() {
 }
 
 #[test]
-fn a_shell_that_wrote_nothing_commits_nothing_and_does_not_reach_the_compositor() {
+fn a_plugin_that_wrote_nothing_commits_nothing_and_does_not_reach_the_compositor() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
     let rig = rig_with_document(&document);
     host::commit_document_changes(rig.ctx);
@@ -2562,7 +2562,7 @@ fn a_write_of_what_the_document_already_says_is_not_committed() {
         .expect("written");
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 0, "the compositor holds it already");
-    assert_eq!(document.opens(), 1, "the shell host had to look");
+    assert_eq!(document.opens(), 1, "the plugin host had to look");
 }
 
 #[test]
@@ -2590,7 +2590,7 @@ fn a_reload_takes_back_what_its_new_generation_does_not_write_and_a_staged_gener
     assert_eq!(document.commits(), 2);
     document.assert_holds(r#"{"cursor":{"size":24},"compositor":{"user-shaders":true}}"#);
 
-    // A generation that writes nothing takes back everything the one before it set, and nothing that was not the shell's.
+    // A generation that writes nothing takes back everything the one before it set, and nothing that was not the plugin's.
     let third = second.staged();
     host::take_over(third.ctx).expect("the staged generation takes over");
     second.settle();
@@ -2600,7 +2600,7 @@ fn a_reload_takes_back_what_its_new_generation_does_not_write_and_a_staged_gener
 }
 
 #[test]
-fn a_commit_the_compositor_refuses_leaves_the_shell_running_and_the_next_write_commits_again() {
+fn a_commit_the_compositor_refuses_leaves_the_plugin_running_and_the_next_write_commits_again() {
     let document = Document::holding(r#"{"cursor":{"size":24}}"#);
     let rig = rig_with_document(&document);
     document.state().refuse = true;
@@ -2608,7 +2608,7 @@ fn a_commit_the_compositor_refuses_leaves_the_shell_running_and_the_next_write_c
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 0);
     document.assert_holds(r#"{"cursor":{"size":24}}"#);
-    // The refusal is not retried every turn: the shell host looks again when the shell writes again.
+    // The refusal is not retried every turn: the plugin host looks again when the plugin writes again.
     host::commit_document_changes(rig.ctx);
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.opens(), 1);
@@ -2624,7 +2624,7 @@ fn a_commit_the_compositor_refuses_leaves_the_shell_running_and_the_next_write_c
 }
 
 #[test]
-fn a_core_with_no_connection_for_the_document_keeps_what_the_shell_wrote_readable() {
+fn a_core_with_no_connection_for_the_document_keeps_what_the_plugin_wrote_readable() {
     let rig = devices_rig();
     write_settings(&rig);
     host::commit_document_changes(rig.ctx);
@@ -2652,7 +2652,7 @@ fn a_commit_that_fails_is_tried_again_after_a_wait_and_not_on_every_turn() {
     }
     assert_eq!(document.opens(), 1, "no retry storm");
 
-    // The compositor takes it now, and the wait is over: the same write is committed, without a new write from the shell.
+    // The compositor takes it now, and the wait is over: the same write is committed, without a new write from the plugin.
     document.state().refuse = false;
     clock.advance(Duration::from_millis(1_100));
     host::commit_document_changes(rig.ctx);
@@ -2661,7 +2661,7 @@ fn a_commit_that_fails_is_tried_again_after_a_wait_and_not_on_every_turn() {
         r#"{"cursor":{"size":24},"input":{"mouse":{"speed":0.5},"keyboard":{"delay":250}},"compositor":{"user-shaders":false}}"#,
     );
 
-    // Confirmed: nothing more is sent, however long the shell runs.
+    // Confirmed: nothing more is sent, however long the plugin runs.
     clock.advance(Duration::from_secs(120));
     host::commit_document_changes(rig.ctx);
     assert_eq!(document.commits(), 1);

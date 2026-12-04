@@ -3,7 +3,7 @@
 //! arrangement back after an unplug.
 //!
 //! Everything here runs the real `State`, the real frame loop and the software renderer on virtual (headless) outputs,
-//! and reads pixels back through the backend. A stand-in shell sends the `apply` calls over the tree and places
+//! and reads pixels back through the backend. A stand-in plugin sends the `apply` calls over the tree and places
 //! windows. What it does not prove: a DRM modeset on hardware, or the GLES renderer's readback of a mirror.
 
 use gnoblin_wayland_testkit::session;
@@ -17,7 +17,7 @@ use gnoblin_render::transaction::TreeValue;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{DeviceId, NodeId, OutputId, Point, Rect, Scale};
 use gnoblin_wayland::TreeInput;
-use session::shell::Shell;
+use session::plugin::Plugin;
 use session::{Client, Handle, Session};
 
 const RED_BGRA: [u8; 4] = [0, 0, 255, 255];
@@ -25,11 +25,11 @@ const RED: [u8; 4] = [255, 0, 0, 255];
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A session with a shell attached and outputs a test can plug.
-fn start() -> (Session, HeadlessHandle, Shell) {
-    let (shell, hooks) = Shell::new();
-    let (session, outputs) = Session::start_shelled_detached(hooks);
-    (session, outputs, shell)
+/// A session with a plugin attached and outputs a test can plug.
+fn start() -> (Session, HeadlessHandle, Plugin) {
+    let (plugin, hooks) = Plugin::new();
+    let (session, outputs) = Session::start_with_plugin_detached(hooks);
+    (session, outputs, plugin)
 }
 
 /// Polls `check` until it holds, or fails with `what`.
@@ -60,12 +60,12 @@ fn id_of(handle: &Handle, connector: &str) -> OutputId {
 
 /// The screen node whose published connector is `connector`.
 #[track_caller]
-fn node_of(shell: &Shell, connector: &str) -> NodeId {
+fn node_of(plugin: &Plugin, connector: &str) -> NodeId {
     until(&format!("a screen node for {connector}"), || {
-        shell
+        plugin
             .screen_nodes()
             .into_iter()
-            .find(|node| shell.published(*node, "connector") == Some(TreeValue::Text(connector.to_owned())))
+            .find(|node| plugin.published(*node, "connector") == Some(TreeValue::Text(connector.to_owned())))
     })
 }
 
@@ -89,9 +89,9 @@ fn pixel(image: &Image, x: i32, y: i32) -> [u8; 4] {
     image.pixel(Point::new(x, y)).expect("a pixel inside the picture")
 }
 
-/// Puts a window node at `(x, y)` with the size its buffer has, as the shell's placement does.
-fn place(shell: &Shell, node: NodeId, at: (f64, f64), size: (f64, f64)) {
-    shell.write(
+/// Puts a window node at `(x, y)` with the size its buffer has, as the plugin's placement does.
+fn place(plugin: &Plugin, node: NodeId, at: (f64, f64), size: (f64, f64)) {
+    plugin.write(
         node,
         &[
             ("x", TreeValue::Double(at.0)),
@@ -110,17 +110,17 @@ fn plug(outputs: &HeadlessHandle, connector: &str, width: u32, height: u32, scal
 
 #[test]
 fn apply_changes_mode_scale_and_position_and_a_refused_modeset_keeps_the_last_good_arrangement() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
+        let node = node_of(&plugin, "Virtual-2");
         let first_width = DEFAULT_MODE.width;
         wait_rect(handle, second, Rect::new(first_width as i32, 0, 640, 480));
 
         // A mode and a position, in one request: the output is driven at the new mode and moved.
-        shell
+        plugin
             .apply(node, "mode=800x600@60\nposition=0,768")
             .expect("the change applies");
         wait_rect(handle, second, Rect::new(0, 768, 800, 600));
@@ -129,7 +129,7 @@ fn apply_changes_mode_scale_and_position_and_a_refused_modeset_keeps_the_last_go
 
         // A modeset the driver refuses: the answer says so under the key, and nothing moved.
         outputs.refuse_configure_after(0);
-        let refused = shell
+        let refused = plugin
             .apply(node, "mode=1280x720@60")
             .expect_err("the backend refuses the mode");
         assert!(refused.starts_with("mode: "), "the refusal names the key: {refused}");
@@ -138,14 +138,14 @@ fn apply_changes_mode_scale_and_position_and_a_refused_modeset_keeps_the_last_go
 
         // The refused mode never became the profile: the next change keeps the last good one, so no modeset is tried
         // for it (a stored 1280x720 would be driven now).
-        shell
+        plugin
             .apply(node, "enabled=true")
             .expect("a request that changes nothing applies");
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(handle.windows().output_rect(second), Some(Rect::new(0, 768, 800, 600)));
 
         // A layout the engine refuses is refused by name, before any hardware is touched.
-        let overlap = shell
+        let overlap = plugin
             .apply(node, "position=0,0")
             .expect_err("the output would overlap the first");
         assert!(
@@ -155,54 +155,54 @@ fn apply_changes_mode_scale_and_position_and_a_refused_modeset_keeps_the_last_go
         assert_eq!(handle.windows().output_rect(second), Some(Rect::new(0, 768, 800, 600)));
 
         // A scale the output is then composed at, and the node says so.
-        shell.apply(node, "scale=1.5").expect("a scale applies");
+        plugin.apply(node, "scale=1.5").expect("a scale applies");
         wait_rect(handle, second, Rect::new(0, 768, 533, 400));
-        shell.wait_published(node, "output_scale", &TreeValue::Double(1.5));
+        plugin.wait_published(node, "output_scale", &TreeValue::Double(1.5));
     });
 }
 
 #[test]
 fn a_request_with_a_bad_value_or_an_unsupported_transform_changes_nothing() {
-    let (session, _outputs, shell) = start();
+    let (session, _outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let first = id_of(handle, DEFAULT_CONNECTOR);
-        let node = node_of(&shell, DEFAULT_CONNECTOR);
+        let node = node_of(&plugin, DEFAULT_CONNECTOR);
         let rect = handle.windows().output_rect(first);
-        let transform = shell
+        let transform = plugin
             .apply(node, "transform=90")
             .expect_err("the compositor draws only normal");
         assert!(transform.starts_with("transform: "), "{transform}");
-        let mode = shell.apply(node, "mode=banana").expect_err("not a mode");
+        let mode = plugin.apply(node, "mode=banana").expect_err("not a mode");
         assert!(mode.starts_with("mode: "), "{mode}");
-        let only = shell
+        let only = plugin
             .apply(node, "enabled=false")
             .expect_err("the last output cannot go off");
         assert!(only.starts_with("enabled: "), "{only}");
-        let itself = shell
+        let itself = plugin
             .apply(node, "mirror_of=HEADLESS-1")
             .expect_err("an output cannot mirror itself");
         assert!(itself.starts_with("mirror_of: "), "{itself}");
-        let missing = shell.apply(node, "mirror_of=DP-9").expect_err("no such output");
+        let missing = plugin.apply(node, "mirror_of=DP-9").expect_err("no such output");
         assert!(missing.starts_with("mirror_of: "), "{missing}");
         assert_eq!(handle.windows().output_rect(first), rect, "nothing changed");
     });
 }
 
 /// Maps a red 200x150 window and places it at `at`.
-fn red_window(handle: &Handle, shell: &Shell, at: (f64, f64)) -> (Client, NodeId) {
+fn red_window(handle: &Handle, plugin: &Plugin, at: (f64, f64)) -> (Client, NodeId) {
     let mut client = Client::connect(handle.socket());
     let _window = client.map_solid_window("org.example.red", "Red", (200, 150), RED_BGRA);
-    let node = shell.wait_window_nodes(1)[0];
-    place(shell, node, at, (200.0, 150.0));
+    let node = plugin.wait_window_nodes(1)[0];
+    place(plugin, node, at, (200.0, 150.0));
     (client, node)
 }
 
 #[test]
 fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_pointer() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         plug(
             &outputs,
             "Virtual-2",
@@ -212,8 +212,8 @@ fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_point
         );
         let first = id_of(handle, DEFAULT_CONNECTOR);
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
-        let (_client, _window) = red_window(handle, &shell, (100.0, 100.0));
+        let node = node_of(&plugin, "Virtual-2");
+        let (_client, _window) = red_window(handle, &plugin, (100.0, 100.0));
         let source = picture(handle, first, |image| pixel(image, 150, 150) == RED);
         assert_eq!(
             pixel(&picture(handle, second, |_| true), 150, 150)[..3],
@@ -222,7 +222,7 @@ fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_point
         );
         assert_eq!(handle.windows().outputs().len(), 2);
 
-        shell.apply(node, "mirror_of=HEADLESS-1").expect("the mirror applies");
+        plugin.apply(node, "mirror_of=HEADLESS-1").expect("the mirror applies");
 
         // The pair is one monitor: one rectangle, and the mirrored output has none of its own.
         until("one logical monitor", || {
@@ -233,7 +233,7 @@ fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_point
             handle.windows().output_rect(first),
             Some(Rect::new(0, 0, DEFAULT_MODE.width, DEFAULT_MODE.height))
         );
-        shell.wait_published(node, "mirror_of", &TreeValue::Text(DEFAULT_CONNECTOR.to_owned()));
+        plugin.wait_published(node, "mirror_of", &TreeValue::Text(DEFAULT_CONNECTOR.to_owned()));
 
         // Exact pixels: every byte of the mirror's picture is the source's.
         let mirrored = picture(handle, second, |image| pixel(image, 150, 150) == RED);
@@ -257,13 +257,13 @@ fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_point
         );
 
         // And it follows: the window moves, the mirror moves with it.
-        place(&shell, shell.wait_window_nodes(1)[0], (300.0, 200.0), (200.0, 150.0));
+        place(&plugin, plugin.wait_window_nodes(1)[0], (300.0, 200.0), (200.0, 150.0));
         picture(handle, second, |image| {
             pixel(image, 350, 250) == RED && pixel(image, 150, 150)[..3] == BLACK[..3]
         });
 
         // Stopping the mirror gives the output its own place again, to the right of the first.
-        shell.apply(node, "mirror_of=").expect("the mirror ends");
+        plugin.apply(node, "mirror_of=").expect("the mirror ends");
         wait_rect(
             handle,
             second,
@@ -275,18 +275,18 @@ fn a_mirror_of_equal_mode_shows_the_same_pixels_and_is_one_monitor_for_the_point
 
 #[test]
 fn a_mirror_on_a_wider_panel_is_scaled_to_fit_and_letterboxed() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         // 800x400 is 2:1; the first output is 1024x768, 4:3. The height is the limit: 400 / 768 of the picture, centred.
         plug(&outputs, "Virtual-2", 800, 400, Scale::integral(1));
         let first = id_of(handle, DEFAULT_CONNECTOR);
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
-        let (_client, _window) = red_window(handle, &shell, (100.0, 100.0));
+        let node = node_of(&plugin, "Virtual-2");
+        let (_client, _window) = red_window(handle, &plugin, (100.0, 100.0));
         picture(handle, first, |image| pixel(image, 150, 150) == RED);
 
-        shell.apply(node, "mirror_of=HEADLESS-1").expect("the mirror applies");
+        plugin.apply(node, "mirror_of=HEADLESS-1").expect("the mirror applies");
 
         // The window (100..300, 100..250 on the source) lands at x = 133 + 100 * 400 / 768 = 185 to 289 and
         // y = 52 to 130. A copy that did not scale would put red at (230, 200) and none at (230, 90).
@@ -311,19 +311,19 @@ fn a_mirror_on_a_wider_panel_is_scaled_to_fit_and_letterboxed() {
 
 #[test]
 fn an_output_that_is_off_shows_black_and_has_no_place_in_the_desktop() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
-        let (_client, window) = red_window(handle, &shell, (1100.0, 100.0));
+        let node = node_of(&plugin, "Virtual-2");
+        let (_client, window) = red_window(handle, &plugin, (1100.0, 100.0));
         picture(handle, second, |image| pixel(image, 100, 150) == RED);
-        place(&shell, window, (100.0, 100.0), (200.0, 150.0));
+        place(&plugin, window, (100.0, 100.0), (200.0, 150.0));
 
-        shell.apply(node, "enabled=false").expect("the output goes off");
+        plugin.apply(node, "enabled=false").expect("the output goes off");
         until("one monitor", || (handle.windows().outputs().len() == 1).then_some(()));
-        shell.wait_published(node, "enabled", &TreeValue::Bool(false));
+        plugin.wait_published(node, "enabled", &TreeValue::Bool(false));
         let shot = picture(handle, second, |image| {
             image.data().chunks(4).all(|pixel| pixel[..3] == BLACK[..3])
         });
@@ -333,9 +333,9 @@ fn an_output_that_is_off_shows_black_and_has_no_place_in_the_desktop() {
 
 #[test]
 fn a_window_across_the_seam_is_continuous_and_the_pointer_crosses_it_at_mixed_scales() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         // The second output is 1536x1152 at 1.5: the same 1024x768 logical, so the desktop is 2048 wide.
         plug(&outputs, "Virtual-2", 1536, 1152, Scale::from_percent(150));
         let first = id_of(handle, DEFAULT_CONNECTOR);
@@ -343,9 +343,9 @@ fn a_window_across_the_seam_is_continuous_and_the_pointer_crosses_it_at_mixed_sc
         wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 1024, 768));
         let mut client = Client::connect(handle.socket());
         let _window = client.map_solid_window("org.example.red", "Red", (200, 150), RED_BGRA);
-        let node = shell.wait_window_nodes(1)[0];
+        let node = plugin.wait_window_nodes(1)[0];
         // 100 pixels on the first output, 100 on the second.
-        place(&shell, node, (924.0, 100.0), (200.0, 150.0));
+        place(&plugin, node, (924.0, 100.0), (200.0, 150.0));
 
         let left = picture(handle, first, |image| pixel(image, 1023, 150) == RED);
         assert_eq!(
@@ -376,7 +376,7 @@ fn a_window_across_the_seam_is_continuous_and_the_pointer_crosses_it_at_mixed_sc
             output: first,
             position: Point::new(1000, 150),
         });
-        shell.wait_input(node, "enter", 1);
+        plugin.wait_input(node, "enter", 1);
         handle.control.inject_input(InputEvent::PointerMotion {
             device: DeviceId::VIRTUAL,
             output: second,
@@ -387,8 +387,8 @@ fn a_window_across_the_seam_is_continuous_and_the_pointer_crosses_it_at_mixed_sc
             dx: 40,
             dy: 0,
         });
-        shell.wait_input(node, "motion", 2);
-        let motions: Vec<(f64, f64)> = shell
+        plugin.wait_input(node, "motion", 2);
+        let motions: Vec<(f64, f64)> = plugin
             .inputs(node)
             .into_iter()
             .filter_map(|input| match input {
@@ -404,17 +404,17 @@ fn a_window_across_the_seam_is_continuous_and_the_pointer_crosses_it_at_mixed_sc
 
 #[test]
 fn a_profile_returns_when_its_monitor_does_and_not_for_another_on_the_same_port() {
-    let (session, outputs, shell) = start();
+    let (session, outputs, plugin) = start();
     session.run(move |handle| {
-        shell.attach();
+        plugin.attach();
         let first_width = DEFAULT_MODE.width as i32;
         let mode = DisplayMode::new(800, 600, 60_000);
         outputs
             .connect_identified_output("Virtual-2", mode, Scale::integral(1), "DEL:a0b1:42")
             .expect("a mode that covers pixels");
         let second = id_of(handle, "Virtual-2");
-        let node = node_of(&shell, "Virtual-2");
-        shell
+        let node = node_of(&plugin, "Virtual-2");
+        plugin
             .apply(node, "mode=640x480@60\nposition=0,768")
             .expect("the profile applies");
         wait_rect(handle, second, Rect::new(0, 768, 640, 480));

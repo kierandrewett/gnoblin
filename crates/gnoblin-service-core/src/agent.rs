@@ -7,7 +7,7 @@
 //! sees a password, and nothing that draws a prompt answers for the helper: polkitd
 //! only accepts an authentication from the helper, which runs as root
 //! (`polkit-agent-helper-1`). The slot registry mirrors the compositor's, which
-//! refuses a shell's claim of `auth.polkit`, and refuses the offer itself when the
+//! refuses a plugin's claim of `auth.polkit`, and refuses the offer itself when the
 //! services role has not claimed the slot.
 //!
 //! Three rules shape the state machine, and each is a failure mode from the plan:
@@ -93,7 +93,7 @@ pub struct PolkitRequest {
 /// What a provider is asked to decide.
 ///
 /// The slot is part of it because a provider's claim and the request are joined by the
-/// slot rather than by a connection: a shell can hold one slot while another holds a
+/// slot rather than by a connection: a plugin can hold one slot while another holds a
 /// different one.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Proposition {
