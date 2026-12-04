@@ -23,7 +23,7 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, Motion, PluginTrackEnd, PropertyInfo, SeatInput, TreeApplied, TreeCall, TreeChange, TreeOp,
     TreeRefusal, TreeTransaction, TreeValue, validate_and_apply,
 };
-use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_revision::{TreeRevisions, schema_readonly};
 use gnoblin_render::{Actor, Scene};
 use gnoblin_types::{Keysym, NodeId};
 use smithay::input::keyboard::xkb;
@@ -1000,13 +1000,16 @@ impl TreeFrame {
                     code: Code::NotPrivileged,
                 })
             } else {
-                match self
-                    .revisions
-                    .check(submission.base, self.serial, &batch.changes, &submission.transaction)
-                {
-                    Ok(()) => validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction),
-                    Err(refusal) => Err(refusal),
-                }
+                let fresh = self.revisions.check(
+                    submission.base,
+                    self.serial,
+                    &batch.changes,
+                    &submission.transaction,
+                    &schema_readonly(scene, self.classes.as_ref()),
+                );
+                fresh.and_then(|()| {
+                    validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
+                })
             };
             match result {
                 Ok(mut done) => {
@@ -1110,7 +1113,11 @@ impl TreeFrame {
         self.destroyed.extend(gone);
         if changed {
             self.serial += 1;
-            self.revisions.record(self.serial, &batch.changes);
+            self.revisions.record(
+                self.serial,
+                &batch.changes,
+                &schema_readonly(scene, self.classes.as_ref()),
+            );
         }
         batch.answers = std::mem::take(&mut self.answers);
         batch.tracks = std::mem::take(&mut self.tracks);

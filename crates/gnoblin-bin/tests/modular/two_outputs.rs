@@ -255,6 +255,77 @@ fn on_two_outputs_super_n_shows_a_workspace_under_the_pointer_or_gives_the_keybo
 }
 
 #[test]
+fn an_idle_session_on_two_outputs_sends_no_stale_transaction() {
+    // gnoblin-fuum: with nobody touching it, the session logged "transaction N stale at op 0: dropped after 3 resends" for the
+    // workspace-switcher many times a minute from start-up. A plugin whose writes keep meeting a node changed under them has a write
+    // that never lands; an idle desktop has nothing to fight over. The session has a window on each output, as the live one had its
+    // autostart terminal.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("the configuration's workspaces are listed", |_| {
+        panel.workspaces() == ["main", "web", "code"]
+    });
+    wait_active(session, &mut panel, "NESTED-1 shows main", "main");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _left = open_on(session, &mut pointer, 0, "left");
+    let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+    let stale: Vec<String> = session
+        .log()
+        .into_iter()
+        .map(|line| line.text)
+        .filter(|text| text.contains(" stale at op ") || text.contains(" stale with no op named"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "{} stale transactions in an idle session:\n{}\n\nthe log:\n{}",
+        stale.len(),
+        stale.join("\n"),
+        session.log_text()
+    );
+}
+
+#[test]
+fn a_pointer_moving_over_a_window_edge_sends_no_stale_transaction() {
+    // gnoblin-fuum: the pointer moving makes the compositor publish the seat's `pointer_x` and `pointer_y` every frame, and the desktop's
+    // writes on the seat (the resize cursor over a frame handle, the focus) were refused stale until dropped after 3 resends.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _left = open_on(session, &mut pointer, 0, "left");
+    let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
+    let window = window_of(session, "left").expect("left");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (edge, middle) = (
+        (window.x + window.width) as u32,
+        (window.y + window.height / 2.0) as u32,
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut step = 0_u32;
+    while std::time::Instant::now() < deadline {
+        step += 1;
+        let x = edge - 30 + (step % 60);
+        pointer.move_to(x, middle);
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let stale: Vec<String> = session
+        .log()
+        .into_iter()
+        .map(|line| line.text)
+        .filter(|text| text.contains(" stale at op ") || text.contains(" stale with no op named"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "{} stale transactions while the pointer moved:\n{}",
+        stale.len(),
+        stale.join("\n")
+    );
+}
+
+#[test]
 fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_hides_it() {
     // gnoblin-48h8: Move to workspace > Web left the window where it was, on NESTED-1, while NESTED-2 showed Web.
     let mut two = start(DECLARED);
