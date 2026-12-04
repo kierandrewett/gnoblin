@@ -257,6 +257,8 @@ calls their exports.
 - `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
   (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
 - `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
+- `gnoblinctl plugin check FILE [--json]` loads a plugin file in a dry run, with no session, and prints `ok`, or the
+  loader's reason and exits 1. Use it before you turn a new plugin on.
 
 ```sh
 gnoblinctl plugin list

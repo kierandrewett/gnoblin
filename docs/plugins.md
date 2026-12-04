@@ -67,21 +67,20 @@ A relative `path` is read from the directory the session started in. Write an ab
 
 ## Add a plugin
 
-A plugin is a native library, a `.so` file. [Write a plugin](/write-a-plugin) shows how to build one. To run it, give it a
-block in `config.kdl` with its `path`:
+A plugin is a native library, a `.so` file. [Write a plugin](/write-a-plugin) shows how to build one. To add one:
+
+1. Copy the file, or a symlink to it, into `~/.config/gnoblin/plugins/`.
+2. Turn it on in `config.kdl` with its name:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
-osd {
-    path "~/dev/osd/target/debug/libosd.so"
-    watch true      // reload it each time it is rebuilt
-}
+osd true
 ```
 
-Saving the file loads the plugin. The block's name is the plugin's name in `gnoblinctl plugin list` and in the log.
+Saving the file loads the plugin. A file in the folder with no line in `config.kdl` does not load. The name is the plugin's
+name in `gnoblinctl plugin list` and in the log.
 
-A block without a `path` finds the plugin by its name. Gnoblin looks in these directories, in order, and the first that has
-the file wins:
+Gnoblin looks for a plugin in these directories, in order, and the first that has the file wins:
 
 1. `~/.config/gnoblin/plugins/`, or `$XDG_CONFIG_HOME/gnoblin/plugins/`.
 2. `~/.local/share/gnoblin/plugins/`, or `$XDG_DATA_HOME/gnoblin/plugins/`.
@@ -94,16 +93,24 @@ Two of those files in one directory are an error that names both.
 
 A file with a bundled plugin's name in your own directory replaces the bundled plugin. The log says which file it replaced.
 
-To try a plugin for one session without writing a block, start Gnoblin with it; see
-[Start Gnoblin](/starting-gnoblin#the-command-line).
+To load a file kept somewhere else, give the block a `path`:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+osd {
+    path "~/dev/osd/target/debug/libosd.so"
+    watch true      // reload it each time it is rebuilt
+}
+```
+
+`gnoblinctl plugin check FILE` loads a plugin file in a dry run, without a session, and prints `ok` or why it cannot load.
 
 ## Load order
 
 Gnoblin loads the plugins in this order:
 
 1. The bundled plugins that have no block in `config.kdl`, in the order of the table above.
-2. Every plugin that has a block, in the order the blocks are written. A bundled plugin with a block loads here.
-3. The plugins named with `gnoblin --plugin`, in the order given.
+2. Every plugin that has a line or a block, in the order they are written. A bundled plugin with a block loads here.
 
 The order decides two things:
 

@@ -19,11 +19,12 @@ plugins run at once.
 Gnoblin starts a compositor and runs plugins. A plugin is a Rust library built with the `gnoblin` crate. The bundled
 plugins make up the default desktop (workspaces, window frames, the window menu, window state, alerts, pointer drags,
 workspace slide, the launcher, notification toasts and media keys), and each is on unless you turn it off with `NAME false`
-in `~/.config/gnoblin/config.kdl`. You add your own plugin with a block in the same file:
+in `~/.config/gnoblin/config.kdl`. You add your own plugin by putting its `.so` file in `~/.config/gnoblin/plugins/` and
+turning it on in the same file (`myplugin true`):
 
 ```sh
 gnoblin                                  # the plugins config.kdl enables
-gnoblin --plugin ./target/debug/libmyplugin.so   # this plugin as well, for one session; add --watch to reload it when it is rebuilt
+gnoblin --config ./dev.kdl               # another configuration file, for one session
 gnoblinctl plugin list                   # every plugin, its state and its exports
 ```
 
