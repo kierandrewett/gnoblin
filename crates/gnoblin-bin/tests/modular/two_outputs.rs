@@ -308,3 +308,63 @@ fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_til
     );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+/// Where on the layout the canvas that paints the text `text` is: each node's place is relative to its parent, so the places up to the
+/// root add up.
+fn painted_at(session: &Gnoblin, text: &str) -> Option<(f64, f64)> {
+    let nodes = snapshot(&session.ipc());
+    let number = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
+        node.props
+            .iter()
+            .find(|prop| prop.key == key)
+            .map_or(0.0, |prop| prop.value_double)
+    };
+    let canvas = nodes.iter().find(|node| {
+        node.class == "canvas"
+            && node.props.iter().any(|prop| {
+                prop.key == "content"
+                    && gnoblin_paint::decode(&prop.value_bytes)
+                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
+            })
+    })?;
+    let (mut x, mut y) = (number(canvas, "x"), number(canvas, "y"));
+    let mut at = canvas.parent;
+    for _ in 0..nodes.len() {
+        let Some(node) = nodes.iter().find(|held| held.id == at) else {
+            break;
+        };
+        x += number(node, "x");
+        y += number(node, "y");
+        if node.parent == at {
+            break;
+        }
+        at = node.parent;
+    }
+    Some((x, y))
+}
+
+#[test]
+fn the_alert_of_a_window_that_stopped_answering_opens_on_the_output_the_window_is_on() {
+    // gnoblin-wtvf: the alert for a stopped window on NESTED-2 opened on NESTED-1.
+    let mut two = start(&format!(
+        "{DECLARED}window-management {{\n    check-alive-timeout 800\n}}\n"
+    ));
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    // The client reads none of its events once its window is up, so it answers no ping. The alert may take the keyboard as soon as
+    // the window is placed, so the window is not waited on to have it.
+    let _stuck = place_on(session, &mut pointer, OUTPUT.0, "Stuck");
+    let window = window_of(session, "Stuck").expect("the window");
+    assert!(window.x >= f64::from(OUTPUT.0), "the window is on NESTED-2: {window:?}");
+    let mut at = None;
+    session.wait_for("the alert opened", |session| {
+        at = painted_at(session, "Stuck is not responding");
+        at.is_some()
+    });
+    let (x, _) = at.expect("the alert");
+    assert!(
+        x >= f64::from(OUTPUT.0) && x < f64::from(LAYOUT.0),
+        "the alert is on NESTED-2, with its window: it is at x {x}"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

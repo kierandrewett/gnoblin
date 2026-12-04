@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use gnoblin_core::host::Rect;
 use gnoblin_object::server::Builder;
 use gnoblin_object::{Closure, ErrorCode, Fail, Res, Val};
 
@@ -35,16 +36,29 @@ impl Ui {
 
     /// The size of the primary screen (the first when none is primary), or `None` while the tree has no sized screen.
     pub(crate) fn primary_screen(&self) -> Option<(f64, f64)> {
+        self.primary_screen_rect().map(|rect| (rect.width, rect.height))
+    }
+
+    /// The rectangle of the primary screen (the first when none is primary), or `None` while the tree has no sized screen.
+    pub(crate) fn primary_screen_rect(&self) -> Option<Rect> {
         let screens = self.root_children_of("screen");
         let primary = screens
             .iter()
             .find(|screen| screen.get_bool("primary").unwrap_or(false))
             .or_else(|| screens.first())?;
-        let (width, height) = (
-            primary.get_f64("width").unwrap_or(0.0),
-            primary.get_f64("height").unwrap_or(0.0),
-        );
-        (width > 0.0 && height > 0.0).then_some((width, height))
+        screen_rect(primary)
+    }
+
+    /// The rectangle of the screen that holds the middle of the window `client`, else the primary screen's; `None` while the tree has
+    /// no sized screen. What a window's alert is placed on.
+    pub(crate) fn screen_of_window(&self, client: u64) -> Option<Rect> {
+        let window = crate::nodes::rect_of(&self.g, client);
+        let (x, y) = (window.x + window.width / 2.0, window.y + window.height / 2.0);
+        self.root_children_of("screen")
+            .iter()
+            .filter_map(screen_rect)
+            .find(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+            .or_else(|| self.primary_screen_rect())
     }
 
     /// Whether the session is locked or about to be: nothing opens over the lock screen.
@@ -193,4 +207,20 @@ pub(super) fn register(builder: &mut Builder) {
             let ui = ui_of(cx)?;
             ui.add_hook(cx, false, Rc::clone(args[0].closure()?))
         });
+}
+
+/// The rectangle of the screen node `screen`, or `None` while it has no size.
+fn screen_rect(screen: &gnoblin_core::host::Node) -> Option<Rect> {
+    let (width, height) = (
+        screen.get_f64("width").unwrap_or(0.0),
+        screen.get_f64("height").unwrap_or(0.0),
+    );
+    (width > 0.0 && height > 0.0).then(|| {
+        Rect::new(
+            screen.get_f64("x").unwrap_or(0.0),
+            screen.get_f64("y").unwrap_or(0.0),
+            width,
+            height,
+        )
+    })
 }

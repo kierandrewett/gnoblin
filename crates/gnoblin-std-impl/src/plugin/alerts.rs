@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gnoblin_core::host::Subscription;
+use gnoblin_core::host::{Rect, Subscription};
 use gnoblin_object::server::Cx;
 use gnoblin_object::{Closure, Fail, Obj, Res, Val};
 
@@ -324,15 +324,14 @@ pub(crate) fn check(ui: &Rc<Ui>) {
         return;
     }
     let tracker = Rc::clone(&ui.plugin.borrow().alerts.tracker);
-    let screen = ui.primary_screen();
     let clients = windows(ui);
     let changes = tracker.borrow_mut().look(ui, &clients, ui.locked());
     for client in changes.close {
         finish(ui, client, answer::RECOVERED);
     }
-    // No screen, no card: the window is looked at again once there is one.
+    // No screen, no card: the window is looked at again once there is one. The card is on the screen the window is on.
     for client in changes.open {
-        match screen {
+        match ui.screen_of_window(client) {
             None => {
                 tracker.borrow_mut().answered(client, answer::RECOVERED);
             }
@@ -345,8 +344,9 @@ pub(crate) fn check(ui: &Rc<Ui>) {
     }
 }
 
-/// Opens the alert for `client`: the menu is closed, the card is made over the windows and takes the keyboard.
-fn show(ui: &Rc<Ui>, client: u64, screen: (f64, f64)) -> Res<()> {
+/// Opens the alert for `client` on `screen` (the screen's rectangle): the menu is closed, the card is made over the windows and takes
+/// the keyboard.
+fn show(ui: &Rc<Ui>, client: u64, screen: Rect) -> Res<()> {
     // The plugin's own way to close its menu when it gave one; without it the library's window menu is closed.
     let close_menu = ui.plugin.borrow().alerts.close_menu.clone();
     match close_menu {
