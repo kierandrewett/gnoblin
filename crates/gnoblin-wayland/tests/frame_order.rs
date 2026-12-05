@@ -410,3 +410,66 @@ fn a_client_that_draws_on_its_frame_callback_is_drawn_at_the_new_size_in_the_nex
         );
     });
 }
+
+#[test]
+fn a_plugin_write_that_follows_the_clients_commit_of_a_size_it_wrote_is_drawn_in_the_same_frame() {
+    // std's toolkit answers a resize with the size first and, in its next transaction 2-6 ms later, the frame laid out
+    // round the window for that size. A frame drawn as soon as the client committed the size showed the client at the
+    // new size with the plugin's layout for the old one. Here the second transaction moves the window: a frame that
+    // waited for it draws the client's new size at the new place. As in the tests above, a debug build on a busy
+    // machine can miss the wait by chance, hence the attempts; without the wait no attempt can pass, because the second
+    // write is only sent once the client has committed.
+    const ATTEMPTS: i32 = 8;
+    const MOVED_X: i32 = 60;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let mut caught_in_time = 0;
+        for attempt in 1..=ATTEMPTS {
+            let (width, height) = (200 + 20 * attempt, 150 + 20 * attempt);
+            let y = 30 + attempt;
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+
+            gate.arm();
+            plugin.write(
+                node,
+                &[
+                    ("x", TreeValue::Double(40.0)),
+                    ("y", TreeValue::Double(f64::from(y))),
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            window.xdg_surface.set_window_geometry(0, 0, width, height);
+            window.surface.attach(Some(&red), 0, 0);
+            window.surface.damage(0, 0, width, height);
+            window.surface.commit();
+            client.queue.flush().expect("the commit is sent");
+            // The plugin's next transaction, sent once the client has committed. `write` waits for the transaction to
+            // apply, and the gate holds the loop after the frame is drawn, so it is written from another thread.
+            let follow = {
+                let plugin = plugin.clone();
+                std::thread::spawn(move || plugin.write(node, &[("x", TreeValue::Double(f64::from(MOVED_X)))]))
+            };
+            gate.signal();
+            assert!(gate.caught(), "the frame that applied the write held the loop");
+            let corner = gnoblin_types::Point::new(MOVED_X + width - 3, y + height - 3);
+            if gate.drawn().pixel(corner) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            follow.join().expect("the second write applied");
+            client.roundtrip();
+        }
+        assert!(
+            caught_in_time > 0,
+            "no frame that drew the client's commit of a size the plugin wrote drew the plugin's next transaction, in \
+             {ATTEMPTS} resizes"
+        );
+    });
+}

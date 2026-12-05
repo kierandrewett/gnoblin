@@ -168,6 +168,17 @@ const COMMIT_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
 /// the next turn) costs at most this many waits per drag.
 const COMMIT_MISSES: u8 = 2;
 
+/// How long, from the start of the commit wait, a frame that sent a window a size the plugin wrote waits for the plugin's
+/// next transaction: the one that lays the window's frame out for that size. std's toolkit lays its frames out in a turn
+/// after its answer, and its transactions go one at a time, so the titlebar for a new size reaches the compositor 2-6 ms
+/// after the size and the client's commit; without the wait the frame draws the client at the new size under a titlebar
+/// for the old one.
+const FRAME_PARTS_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
+
+/// How many frames in a row the plugin may miss [`FRAME_PARTS_WAIT`] before frames stop waiting for it until the
+/// pointer's drag ends: a plugin that lays nothing out for a size costs at most this many waits per drag.
+const FRAME_PARTS_MISSES: u8 = 2;
+
 /// The protocol object behind a managed window.
 ///
 /// A Wayland window is its `xdg_toplevel`; an X11 window is the X11 surface the window
@@ -324,6 +335,8 @@ pub struct State {
     pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; at [`COMMIT_MISSES`] no frame waits for it.
     commit_misses: HashMap<WindowId, u8>,
+    /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; at [`FRAME_PARTS_MISSES`] no frame waits for it.
+    frame_parts_misses: u8,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
@@ -876,6 +889,7 @@ impl State {
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
+            frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
             xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs::default(),
@@ -3112,6 +3126,40 @@ impl State {
         }
     }
 
+    /// Waits for the plugin's next transaction after a size it wrote went out as a configure, and applies it in this
+    /// frame: the frame round the window, laid out for that size, is then drawn with the client's commit of it.
+    ///
+    /// `since` is when the commit wait began; the two waits together last at most [`FRAME_PARTS_WAIT`]. Only when a
+    /// backend draws this frame and a plugin holds the tree; a plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
+    /// in a row is not waited for again while the pointer stays in its drag.
+    fn await_frame_parts(&mut self, resized: bool, since: Instant) {
+        if !self.pointer_dragging() {
+            self.frame_parts_misses = 0;
+        }
+        if !resized
+            || !self.frame_due
+            || !self.composer.holder_attached()
+            || self.frame_parts_misses >= FRAME_PARTS_MISSES
+        {
+            return;
+        }
+        if self
+            .tree
+            .await_submission(FRAME_PARTS_WAIT.saturating_sub(since.elapsed()))
+        {
+            self.frame_parts_misses = 0;
+            self.drain_tree();
+        } else {
+            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1);
+            log::debug!(
+                area = "tree",
+                wait_ms = FRAME_PARTS_WAIT.as_millis(),
+                misses = self.frame_parts_misses,
+                "the plugin sent nothing after a size it wrote in time; the frame is drawn with the frame it had"
+            );
+        }
+    }
+
     /// Whether a client request arrives on the display within `timeout`. A display that is taken, or a poll the kernel
     /// refuses, answers no, so the caller stops waiting.
     fn display_readable(&mut self, timeout: std::time::Duration) -> bool {
@@ -4559,7 +4607,11 @@ impl Host for State {
         // it the remainder, and its commit missed the next frame whenever the draw took longer than that.
         self.flush();
         // A client that answers its configure quickly commits the new size in this frame, before the damage is taken.
+        // So does the frame the plugin lays out round a window for the size it wrote, in its next transaction.
+        let resized = !self.configured.is_empty();
+        let since = Instant::now();
         self.await_configured_commits();
+        self.await_frame_parts(resized, since);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
