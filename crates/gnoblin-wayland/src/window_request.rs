@@ -267,9 +267,15 @@ impl State {
             self.set_visible(window, !state.minimised);
         }
         // A tiled window is told all four edges and is sent the work area as its bounds, so its client drops the
-        // border and rounding it draws for itself and fits the area.
+        // border and rounding it draws for itself and fits the area. A window that has had no configure yet is sent
+        // the work area too, so the size its client picks for itself fits the output
+        // (`a_new_toplevel_is_told_its_outputs_work_area_as_bounds` in `tests/real_client.rs`).
         let tiled = self.composer.plugin_window_tiled(window);
-        let bounds = if tiled { self.work_area_of(window) } else { None };
+        let bounds = if tiled || !toplevel.is_initial_configure_sent() {
+            self.work_area_of(window)
+        } else {
+            None
+        };
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
             let serial = toplevel.send_configure();
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.

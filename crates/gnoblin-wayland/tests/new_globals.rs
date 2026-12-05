@@ -9,7 +9,8 @@
 //!   `a_handle_that_was_never_minted_imports_nothing`,
 //!   `an_exported_surface_that_is_not_a_toplevel_is_refused`
 //! - `xdg_dialog_v1`: `a_dialog_is_set_and_unset_modal`
-//! - `xdg_toplevel_icon_v1`: `an_icon_is_set_by_name_on_a_toplevel`
+//! - `xdg_toplevel_icon_v1`: `an_icon_is_set_by_name_on_a_toplevel`; with `wp_fractional_scale_v1`,
+//!   `a_gone_clients_icon_pool_is_closed`
 //! - `xdg_toplevel_tag_v1`: `a_toplevel_tag_is_set`
 //! - `xdg_system_bell_v1`: `a_ring_is_counted_with_and_without_a_surface`
 //! - `wp_fifo_v1`: `a_fifo_barrier_is_released_on_a_frame`
@@ -45,6 +46,7 @@ use wayland_protocols::wp::color_representation::v1::client::{
     wp_color_representation_manager_v1, wp_color_representation_surface_v1,
 };
 use wayland_protocols::wp::fifo::v1::client::{wp_fifo_manager_v1, wp_fifo_v1};
+use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
 use wayland_protocols::xdg::foreign::zv2::client::{
     zxdg_exported_v2, zxdg_exporter_v2, zxdg_imported_v2, zxdg_importer_v2,
@@ -508,6 +510,30 @@ impl Dispatch<xdg_toplevel_icon_v1::XdgToplevelIconV1, ()> for App {
     }
 }
 
+impl Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> for App {
+    fn event(
+        _: &mut Self,
+        _: &wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        _: wp_fractional_scale_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, ()> for App {
+    fn event(
+        _: &mut Self,
+        _: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        _: wp_fractional_scale_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 impl Dispatch<xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1, ()> for App {
     fn event(
         _: &mut Self,
@@ -733,6 +759,76 @@ fn an_icon_is_set_by_name_on_a_toplevel() {
                 .titled("icon window")
                 .is_some_and(|window| window.icon_name.is_none())
         });
+    });
+}
+
+/// How many of this process's descriptors are open on the file `identity` (its device and inode) names. The session
+/// runs in the test's process, so the descriptors the server holds for a client's pool are counted here.
+fn descriptors_on(identity: (u64, u64)) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::read_dir("/proc/self/fd")
+        .expect("the process's descriptors")
+        .filter_map(Result::ok)
+        .filter_map(|entry| std::fs::metadata(entry.path()).ok())
+        .filter(|meta| (meta.dev(), meta.ino()) == identity)
+        .count()
+}
+
+/// GTK 4 asks every surface's fractional scale and gives its windows an icon by pixels. The session kept a strong
+/// handle on each surface that asked until the next output re-scale, and with the surface the icon in its cached
+/// state, so each GTK 4 window that closed left its icon's pool open in the compositor: one descriptor per window.
+#[test]
+fn a_gone_clients_icon_pool_is_closed() {
+    Session::start().run(|session| {
+        let mut client = Client::connect(session.socket());
+        let (surface, _, toplevel) = client.titled_toplevel("icon pixels window");
+        let fractional: wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1 = client
+            .globals
+            .bind(&client.qh, 1..=1, ())
+            .expect("the session advertises wp_fractional_scale_manager_v1");
+        let _scale = fractional.get_fractional_scale(&surface, &client.qh, ());
+        let manager: xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1 = client
+            .globals
+            .bind(&client.qh, 1..=1, ())
+            .expect("the session advertises xdg_toplevel_icon_manager_v1");
+
+        let (side, stride) = (48, 48 * 4);
+        let file = tempfile::tempfile().expect("a shared memory file");
+        file.set_len((stride * side) as u64).expect("a pool that big");
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            let meta = file.metadata().expect("the pool file's metadata");
+            (meta.dev(), meta.ino())
+        };
+        let pool = client.shm().create_pool(file.as_fd(), stride * side, &client.qh, ());
+        let buffer = pool.create_buffer(0, side, side, stride, wl_shm::Format::Argb8888, &client.qh, ());
+        let icon = manager.create_icon(&client.qh, ());
+        icon.add_buffer(&buffer, 1);
+        manager.set_icon(&toplevel, Some(&icon));
+        surface.commit();
+        client.roundtrip();
+        drop(file);
+        session.wait_for(|snapshot| {
+            snapshot
+                .titled("icon pixels window")
+                .is_some_and(|window| window.icon_buffer_count == 1)
+        });
+        assert_eq!(
+            descriptors_on(identity),
+            1,
+            "while the client is connected the session holds its icon's pool"
+        );
+
+        drop(client);
+        session.wait_for(|snapshot| snapshot.titled("icon pixels window").is_none());
+        let deadline = Instant::now() + TIMEOUT;
+        while descriptors_on(identity) > 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the session still holds a gone client's icon pool {TIMEOUT:?} after the client left"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
     });
 }
 

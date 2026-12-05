@@ -15,13 +15,14 @@ use crate::log;
 use crate::state::Managed;
 
 impl State {
-    /// Records what a toplevel's client asked for and answers it.
+    /// Records what a toplevel's client asked for with `xdg-decoration` and answers it.
     pub(crate) fn decoration_asked(&mut self, toplevel: &ToplevelSurface, wanted: DecorationWanted) {
         let Some(window) = self.window_of(toplevel.wl_surface()) else {
             return;
         };
         if let Some(entry) = self.windows.get_mut(&window) {
             entry.decoration_asked = Some(wanted);
+            entry.xdg_decoration = true;
         }
         self.apply_decoration(window);
     }
@@ -47,7 +48,13 @@ impl State {
                 None => (DecorationWanted::Unset, WindowDecoration::Client),
                 Some(wanted) => {
                     let decoration = negotiated(wanted, available);
-                    send_mode(toplevel, decoration);
+                    // Only an `xdg-decoration` object is answered in the toplevel's configure. A client that asked with
+                    // KDE's protocol alone hears its answer there, below; a mode written into its toplevel's state
+                    // sent it a configure for nothing at each ask, and GTK 3 asks twice while it maps, so Firefox's
+                    // first window took three configures before its first buffer and opened at its minimum size.
+                    if entry.xdg_decoration {
+                        send_mode(toplevel, decoration);
+                    }
                     (wanted, decoration)
                 }
             },
@@ -75,7 +82,9 @@ impl State {
         let Some(entry) = self.windows.get(&window) else {
             return;
         };
-        if let (Managed::Wayland(toplevel), Some(wanted)) = (&entry.surface, entry.decoration_asked) {
+        if let (Managed::Wayland(toplevel), Some(wanted), true) =
+            (&entry.surface, entry.decoration_asked, entry.xdg_decoration)
+        {
             send_mode(toplevel, negotiated(wanted, available));
         }
     }

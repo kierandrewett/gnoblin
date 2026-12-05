@@ -247,9 +247,12 @@ pub(crate) struct WindowEntry {
     pub(crate) icon_buffer_count: usize,
     /// The toplevel tag the client set (`xdg-toplevel-tag-v1`), if any.
     pub(crate) tag: Option<String>,
-    /// What the client asked with `xdg-decoration`, or `None` while it has no decoration object (it never bound the
-    /// protocol, or the window is an X11 one).
+    /// What the client asked with `xdg-decoration` or KDE's `server_decoration`, or `None` while it has no decoration
+    /// object (it never bound either protocol, or the window is an X11 one).
     pub(crate) decoration_asked: Option<DecorationWanted>,
+    /// Whether the ask came through an `xdg-decoration` object, whose answer is part of the toplevel's configure. A
+    /// KDE object's answer is its own `mode` event and changes nothing in the toplevel's state.
+    pub(crate) xdg_decoration: bool,
 }
 
 impl WindowEntry {
@@ -267,6 +270,7 @@ impl WindowEntry {
             icon_buffer_count: 0,
             tag: None,
             decoration_asked: None,
+            xdg_decoration: false,
         }
     }
 }
@@ -368,8 +372,9 @@ pub struct State {
     pub(crate) output_manager_state: OutputManagerState,
     /// The `zxdg_output_v1` objects clients hold.
     pub(crate) xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs,
-    /// The surfaces that have a `wp_fractional_scale_v1` object, so an output's new scale can be sent to them.
-    pub(crate) fractional_surfaces: Vec<WlSurface>,
+    /// The surfaces that have a `wp_fractional_scale_v1` object, so an output's new scale can be sent to them. Weak, so
+    /// a gone client's surfaces (and the icon buffers their state names) are not kept here.
+    pub(crate) fractional_surfaces: Vec<smithay::reexports::wayland_server::Weak<WlSurface>>,
     /// Kept alive so the `zxdg_decoration_manager_v1` global stays registered, while the configuration offers it; the
     /// handler in [`crate::decoration`] answers its requests.
     #[allow(dead_code)]
@@ -1957,7 +1962,8 @@ impl State {
     ///
     /// The state is written to the surface's pending state either way; a toplevel that has not had its initial
     /// configure yet carries this state into that configure, which the client's first commit triggers. A window the
-    /// record places is untiled and has no work area to fit, so its client is sent no bounds.
+    /// record places is untiled: its first configure carries the work area of its output as bounds, so the size its
+    /// client picks for itself fits the output, and its later ones carry none.
     fn configure(&mut self, window: WindowId, geometry: Rect, state: WindowState) {
         let state = self.effective_state(window, state);
         let Some(entry) = self.windows.get(&window) else {
@@ -1971,8 +1977,14 @@ impl State {
                 // own, and the record adopts it at the commit that maps the window. A window that is maximised or
                 // fullscreen, even before that, is sent the size the policy decided.
                 let sized = state.maximised || state.fullscreen || surface.is_initial_configure_sent();
+                // GTK 4 keeps the size it restores inside these: with none, gnome-text-editor opened at a saved
+                // 1714 by 1304 on a 1704 by 941 output.
+                let bounds = (!surface.is_initial_configure_sent())
+                    .then(|| self.work_area_of(window))
+                    .flatten()
+                    .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
                 surface.with_pending_state(|pending| {
-                    pending.bounds = None;
+                    pending.bounds = bounds;
                     pending.size = sized.then(|| SmithaySize::from((geometry.width as i32, geometry.height as i32)));
                     set_flag(&mut pending.states, xdg_toplevel::State::Maximized, state.maximised);
                     set_flag(&mut pending.states, xdg_toplevel::State::Fullscreen, state.fullscreen);
@@ -2496,6 +2508,7 @@ impl State {
                 icon_name: None,
                 icon_buffer_count: 0,
                 decoration_asked: None,
+                xdg_decoration: false,
                 tag: None,
             },
         );
