@@ -492,6 +492,72 @@ fn a_plugin_write_that_follows_the_clients_commit_of_a_size_it_wrote_is_drawn_in
     });
 }
 
+#[test]
+fn a_focus_the_plugin_writes_in_the_transaction_a_frame_waits_for_after_a_resize_moves_the_keyboard() {
+    // The frame that sent a size the plugin wrote waits for the plugin's next transaction and applies it before it draws.
+    // The next frame publishes the compositor's own focus before its drain, so a seat focus that transaction wrote was
+    // overwritten before anything moved the keyboard: a new window std focused in that transaction never got the keys.
+    // Here the plugin's next transaction gives the keyboard to a second window; it must reach that window whether or not
+    // the frame caught the transaction in time.
+    const ATTEMPTS: i32 = 8;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let mut other = Client::connect(session.socket());
+        let _other_window = other.map_window("org.example.other", "Other");
+        let other_node = plugin.wait_window_nodes(2)[1];
+        other.roundtrip();
+        let seat = plugin.wait_seat_node();
+        // Each attempt starts with the other window holding the keyboard, so giving it to the first one is a change.
+        plugin.write(seat, &[("focus", TreeValue::Node(Some(other_node)))]);
+        other.roundtrip();
+        client.roundtrip();
+        for attempt in 1..=ATTEMPTS {
+            let entered = client.state.keyboard_enters;
+            plugin.write(seat, &[("focus", TreeValue::Node(Some(node)))]);
+            receive_until(&mut client, "the keyboard the plugin gave it", |app| {
+                app.keyboard_enters > entered
+            });
+            other.roundtrip();
+            let other_entered = other.state.keyboard_enters;
+
+            let (width, height) = (200 + 20 * attempt, 150 + 20 * attempt);
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+            gate.arm();
+            plugin.write(
+                node,
+                &[
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            window.xdg_surface.set_window_geometry(0, 0, width, height);
+            window.surface.attach(Some(&red), 0, 0);
+            window.surface.damage(0, 0, width, height);
+            window.surface.commit();
+            client.queue.flush().expect("the commit is sent");
+            // As above: `write` waits for the transaction to apply, and the gate holds the loop, so another thread sends it.
+            let follow = {
+                let plugin = plugin.clone();
+                std::thread::spawn(move || plugin.write(seat, &[("focus", TreeValue::Node(Some(other_node)))]))
+            };
+            gate.signal();
+            assert!(gate.caught(), "the frame that applied the write held the loop");
+            follow.join().expect("the focus write applied");
+            receive_until(&mut other, "the keyboard the plugin's transaction gave it", |app| {
+                app.keyboard_enters > other_entered
+            });
+            client.roundtrip();
+        }
+    });
+}
+
 /// Moves the pointer to a global position, as a device would.
 fn motion(session: &session::Handle, at: Point) {
     let output = session.windows().outputs().first().copied().expect("an output");

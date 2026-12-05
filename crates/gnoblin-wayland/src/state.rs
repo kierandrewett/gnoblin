@@ -3201,6 +3201,9 @@ impl State {
             // hears a motion before the seat's pointer has moved there.
             self.record_compositor_changes();
             self.drain_tree();
+            // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
+            // before its drain, which would otherwise overwrite the write before anything read it.
+            self.follow_plugin_seat_focus();
         } else {
             // A miss of the frame that tried again starts the skipped frames over.
             self.frame_parts_misses = self.frame_parts_misses.saturating_add(1).min(FRAME_PARTS_MISSES);
@@ -3210,6 +3213,38 @@ impl State {
                 misses = self.frame_parts_misses,
                 "the plugin sent nothing after a size it wrote in time; the frame is drawn with the frame it had"
             );
+        }
+    }
+
+    /// A seat focus the plugin wrote in a drain moves the keyboard to that window. The compositor's own focus is published
+    /// before the frame's drain, so it never reads back as the plugin's.
+    fn follow_plugin_seat_focus(&mut self) {
+        if !self.composer.main_seat_focus_written_by_plugin() {
+            return;
+        }
+        let written = self.composer.main_seat_focus_window();
+        if self.lock.state() == LockState::Unlocked {
+            self.focus = written;
+            // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
+            if written.is_none() {
+                self.composer.hold_seat_focus_for_plugin();
+            }
+            let target = written.and_then(|window| self.surface_of(window));
+            self.set_keyboard_focus(target);
+        } else {
+            // A locked session's keyboard is the lock's (`refresh_lock_focus`): the plugin's lock screen takes the keys
+            // through its own node, and an external locker's surface keeps the keyboard it was given. What the plugin
+            // writes is the window focus the session comes back to. A window it names (a window that arrived under the
+            // lock and took the focus) is the one that has the keyboard at the unlock; a node of its own (the lock
+            // screen's entry) leaves the window that had the focus before the lock where it was, so an unlock through
+            // the plugin's screen gives the keyboard back as the card's does.
+            match written {
+                Some(window) => {
+                    self.focus = Some(window);
+                    self.composer.set_main_seat_focus(Some(window));
+                }
+                None => self.composer.hold_seat_focus_for_plugin(),
+            }
         }
     }
 
@@ -4574,34 +4609,7 @@ impl Host for State {
         // A plugin that drags a window answers the motion this drain told it of, and its answer is waited for, briefly,
         // so it is drawn in this frame and not the next.
         self.await_drag_answer();
-        // A seat focus the plugin wrote in the drain moves the keyboard to that window. The
-        // compositor's own focus was published above, before the drain, so it never reads back.
-        if self.composer.main_seat_focus_written_by_plugin() {
-            let written = self.composer.main_seat_focus_window();
-            if self.lock.state() == LockState::Unlocked {
-                self.focus = written;
-                // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
-                if written.is_none() {
-                    self.composer.hold_seat_focus_for_plugin();
-                }
-                let target = written.and_then(|window| self.surface_of(window));
-                self.set_keyboard_focus(target);
-            } else {
-                // A locked session's keyboard is the lock's (`refresh_lock_focus`): the plugin's lock screen takes the
-                // keys through its own node, and an external locker's surface keeps the keyboard it was given. What
-                // the plugin writes is the window focus the session comes back to. A window it names (a window that
-                // arrived under the lock and took the focus) is the one that has the keyboard at the unlock; a node
-                // of its own (the lock screen's entry) leaves the window that had the focus before the lock where it
-                // was, so an unlock through the plugin's screen gives the keyboard back as the card's does.
-                match written {
-                    Some(window) => {
-                        self.focus = Some(window);
-                        self.composer.set_main_seat_focus(Some(window));
-                    }
-                    None => self.composer.hold_seat_focus_for_plugin(),
-                }
-            }
-        }
+        self.follow_plugin_seat_focus();
         // The plugin's answers to window requests: its `close` calls, then the state and size it wrote.
         let window_calls = self.tree.take_window_calls();
         self.run_window_calls(window_calls);
