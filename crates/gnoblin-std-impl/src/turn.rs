@@ -346,8 +346,12 @@ fn pass_workspace(std: &Rc<Std>, g: &Host, workspace: Id) {
     for (a, b) in &plan.news.swapped {
         layout.clients_swapped(*a, *b);
     }
+    // A layout that hands the keyboard on (the strip) names the window that takes it; it takes it only while a plugin runs the
+    // focus policy. The layout hears of the departure either way.
     for client in &plan.news.departed {
-        if let Some(next) = layout.client_removed(&plan.cx, *client) {
+        if let Some(next) = layout.client_removed(&plan.cx, *client)
+            && crate::policy::focus_runs(std.st.borrow().ctx)
+        {
             let _ = g.window_handle(gnoblin_core::host::NodeId(next)).focus();
         }
     }

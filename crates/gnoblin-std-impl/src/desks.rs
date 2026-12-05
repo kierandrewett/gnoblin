@@ -471,8 +471,12 @@ impl State {
             let holder = nodes::seat(&self.g).and_then(|_| nodes::focused_window(&self.g, &self.clients));
             let held_here = holder
                 .is_some_and(|holder| shown.is_some() && self.rec.get(&holder).and_then(|rec| rec.workspace) == shown);
-            if held_here && let Some(seat) = nodes::seat(&self.g) {
-                // No output can hold the focus any more.
+            if held_here
+                && crate::policy::focus_runs(self.ctx)
+                && let Some(seat) = nodes::seat(&self.g)
+            {
+                // No output can hold the focus any more. Only while a plugin runs the focus policy: with none, the keyboard stays
+                // where it is.
                 let _ = seat.set("focus", gnoblin_core::host::NodeId::NIL);
             }
         }

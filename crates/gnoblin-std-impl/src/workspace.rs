@@ -674,8 +674,12 @@ impl State {
 
     /// A window closed: hands the keyboard to the neighbour of a focused window, as every layout does. The window after it in the
     /// workspace, else the one before; a dialog hands it back to its parent. Nothing moves while the workspace is not shown, a
-    /// minimised window is skipped, and a window the compositor has already focused is left alone.
+    /// minimised window is skipped, and a window the compositor has already focused is left alone. Only while a plugin runs the
+    /// focus policy: with none, the keyboard stays with nobody.
     pub(crate) fn hand_off_focus(&mut self, workspace: Id, index: usize, parent: Option<NodeId>) {
+        if !crate::policy::focus_runs(self.ctx) {
+            return;
+        }
         let Some(seat) = nodes::seat(&self.g) else {
             return;
         };

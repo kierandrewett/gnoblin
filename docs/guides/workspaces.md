@@ -127,16 +127,18 @@ windows to one. To place windows when they open, see [Window rules](/guides/wind
 
 ### What the library does for you
 
-- A focused window that closes hands the keyboard to its neighbour in the workspace (the next, else the previous; a dialog
-  hands it to its parent), in every layout that has no `on_client_removed` of its own.
 - Removing a workspace moves its windows to the workspace before it (the one after, for the first) and shows that one where
   the removed one was shown. The last workspace is refused, and `remove` answers `false`.
 - `workspace.walk(step)` moves the focus along the workspace's windows.
-- While a plugin runs the focus policy (the bundled `window-state` plugin does), the library also moves the keyboard in
-  three cases. With no plugin running the policy, none of these move the keyboard.
+- While a plugin runs the focus policy (the bundled `window-state` plugin does), the library moves the keyboard in the
+  cases below. With no plugin running the policy, none of them move the keyboard.
+    - A focused window that closes hands the keyboard to its neighbour in the workspace (the next, else the previous; a
+      dialog hands it to its parent), in every layout that has no `on_client_removed` of its own. The strip hands it to
+      the next column, else the previous one.
     - Showing a workspace another monitor already shows gives that monitor's topmost window the keyboard.
     - A focused window moved to a workspace on no monitor, or on another monitor, hands the keyboard to the first window
       left on its old workspace.
+    - When the last monitor goes, the window on it that had the keyboard loses it.
     - A monitor that comes back to a workspace that waited hidden gives its first window the keyboard when no window has
       it.
 - Maximised, snapped and floating windows are refitted when a bar changes the work area.
