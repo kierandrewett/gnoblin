@@ -328,7 +328,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Lets an object of a retained class end like any other: when the plugin holds no reference and no parent holds it. An object
-    /// nobody holds ends now. For a canvas the compositor ended: nothing keeps it on screen any more, and a plugin may still read what
+    /// nobody holds ends now. For a node the compositor ended: nothing keeps it on screen any more, and a plugin may still read what
     /// it was until it lets go.
     pub fn unpin(&self, obj: Obj) {
         let ends = {

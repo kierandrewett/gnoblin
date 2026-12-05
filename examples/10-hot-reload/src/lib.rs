@@ -87,10 +87,10 @@ fn main(root: &Gnoblin) -> gnoblin::Res<()> {
     g.on_client_created(place)?;
 
     // Habit 2: the badge outlives generations; the toast does not.
-    let badge = g.adopt_node("canvas", "reload-badge")?;
+    let badge = g.adopt_node("buffer", "reload-badge")?;
     badge.node.set("x", f64::from(VERSION) * 10.0)?;
     if VERSION == 1 {
-        g.adopt_ephemeral_node("canvas", "reload-toast")?;
+        g.adopt_ephemeral_node("buffer", "reload-toast")?;
     }
 
     // Habit 3: registrations belong to the generation. `<Super>n` counts on the badge's `z`, and the count is kept state too, so

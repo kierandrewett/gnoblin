@@ -14,11 +14,11 @@ gnoblin-secret.workspace = true
 # the output identity and the named `unsupported-3d` refusal are shared with
 # every other crate.
 gnoblin-types.workspace = true
+# The layout of a `buffer` node's `pixels` (`BUFFER_MAGIC` and its limits): the plugin's SDK writes it, `pixels` reads it.
+gnoblin-core-abi.workspace = true
 # The engine's named logger (`gnoblin_log::logger!`).
 gnoblin-animation = { path = "../gnoblin-animation" }
 gnoblin-log = { path = "../gnoblin-log" }
-# A `Canvas`'s `content` is checked against the paint list's decoder when it is written (`bad-paint`).
-gnoblin-paint.workspace = true
 # The tree's wire records (`tree_wire`, `tree_effects`): a plugin's ops become a transaction and a committed transaction's
 # changes become change records here, so the compositor and a test that stands in for it read and write one form.
 gnoblin-proto = { path = "../gnoblin-proto" }

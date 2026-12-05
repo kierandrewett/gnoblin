@@ -90,6 +90,16 @@ pub(crate) trait GpuTarget {
             .filter(|support| support.main_device.is_some() || !gles)
     }
 
+    /// What a capture may be written into on this target's renderer ([`AnyRenderer::capture_support`]), withheld where
+    /// [`GpuTarget::client_dmabuf_support`] is.
+    fn client_capture_support(&mut self) -> Option<DmabufSupport> {
+        let gles = self.parts().renderer.kind() == RendererKind::Gles;
+        self.parts()
+            .renderer
+            .capture_support()
+            .filter(|support| support.main_device.is_some() || !gles)
+    }
+
     /// The device explicit sync may be served on for this target's renderer; see [`AnyRenderer::explicit_sync`].
     fn explicit_sync(&mut self) -> Option<ExplicitSync> {
         self.parts().renderer.explicit_sync()
@@ -275,13 +285,13 @@ impl DmabufHub {
         }
     }
 
-    /// What a capture may be written into: the provider's answer, or the first output's renderer's (see
-    /// [`DmabufHub::query`]). Remembered, so each copy checks a buffer against the
-    /// formats a capture client was told.
+    /// What a capture may be written into: the provider's answer, or the first output's renderer's
+    /// ([`GpuTarget::client_capture_support`]). Remembered, so each copy checks a buffer against the formats a capture
+    /// client was told.
     fn query_capture<T: GpuTarget>(&mut self, first: Option<&mut T>) -> Option<DmabufSupport> {
         let support = match self.provider.as_mut() {
             Some(provider) => provider.capture_support(),
-            None => first.and_then(GpuTarget::client_dmabuf_support),
+            None => first.and_then(GpuTarget::client_capture_support),
         };
         self.capture.clone_from(&support);
         support

@@ -49,10 +49,13 @@
 //!     `a_removed_tablet_lifts_the_tip_and_takes_the_tool_out`.
 //! 12. **A tool position is not on the output.** A tablet reports a fraction of its own range and the mapper places it
 //!     on the first output, continuous and clamped: `a_tool_position_is_placed_on_the_output`.
+//! 13. **A touch on a turned panel lands where the frame would be upright.** A touchscreen reports points of the panel,
+//!     and a turned output shows its frame turned on it, so the mapper turns the point back with the output's
+//!     transform: `a_touch_and_a_tool_on_a_turned_panel_land_where_the_frame_shows_them`.
 
 use std::collections::BTreeSet;
 
-use gnoblin_types::{DeviceId, OutputId, Point, PointF, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, PointF, Size};
 
 use gnoblin_backend::{InputEvent, TabletAxes, TabletEvent, TabletTool, TouchPhase};
 
@@ -70,6 +73,9 @@ pub struct Screen {
     pub id: OutputId,
     /// The output's logical extent, which is the space a position is stated in.
     pub logical: Size,
+    /// How the output is turned. A touchscreen or a tablet mapped to the output reports points of the panel, which shows
+    /// the frame turned, so its points are turned back into the logical space.
+    pub orientation: Orientation,
 }
 
 /// One event, in the terms the device produced it.
@@ -565,33 +571,43 @@ impl Mapper {
     /// A normalised absolute point as an output and a continuous position in it, for a tablet's tool: a pen resolves
     /// far below a pixel, so the position is not rounded to one.
     fn place_f(&self, x: f64, y: f64) -> Option<(OutputId, PointF)> {
-        let screen = match self.absolute {
-            Some(id) => self.screens.iter().find(|screen| screen.id == id).copied(),
-            None => self.screens.first().copied(),
-        }?;
+        let screen = self.absolute_screen()?;
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
+        let [x, y] = screen.on_frame(x, y);
         let position = PointF::new(
-            x.clamp(0.0, 1.0) * f64::from(screen.logical.width),
-            y.clamp(0.0, 1.0) * f64::from(screen.logical.height),
+            x * f64::from(screen.logical.width),
+            y * f64::from(screen.logical.height),
         );
         Some((screen.id, position))
     }
 
     /// A normalised absolute point as an output and a position in it.
     fn place(&self, x: f64, y: f64) -> Option<(OutputId, Point)> {
-        let screen = match self.absolute {
-            Some(id) => self.screens.iter().find(|screen| screen.id == id).copied(),
-            None => self.screens.first().copied(),
-        }?;
+        let screen = self.absolute_screen()?;
+        let [x, y] = screen.on_frame(x, y);
         let width = f64::from(screen.logical.width.max(1));
         let height = f64::from(screen.logical.height.max(1));
-        let position = Point::new(
-            (x.clamp(0.0, 1.0) * width).round() as i32,
-            (y.clamp(0.0, 1.0) * height).round() as i32,
-        );
+        let position = Point::new((x * width).round() as i32, (y * height).round() as i32);
         Some((screen.id, clamp(position, screen.logical)))
+    }
+
+    /// The output absolute devices report on.
+    fn absolute_screen(&self) -> Option<Screen> {
+        match self.absolute {
+            Some(id) => self.screens.iter().find(|screen| screen.id == id).copied(),
+            None => self.screens.first().copied(),
+        }
+    }
+}
+
+impl Screen {
+    /// A point of the panel as a device mapped to it reports it (0 to 1 across the panel, clamped into it), as the same
+    /// fraction of the output's logical space. A turned output composes its frame upright and the panel shows it
+    /// turned, so the point is turned back with the output's transform; a NaN stays NaN.
+    fn on_frame(self, x: f64, y: f64) -> [f64; 2] {
+        gnoblin_render_frame::geometry::panel_to_frame(self.orientation, [x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)])
     }
 }
 
@@ -633,6 +649,15 @@ mod tests {
         Screen {
             id: OutputId::new(id),
             logical: Size::new(width, height),
+            orientation: Orientation::Normal,
+        }
+    }
+
+    /// A 1080x1920 portrait output: a 1920x1080 panel turned a quarter (`wl_output` 90).
+    fn portrait() -> Screen {
+        Screen {
+            orientation: Orientation::Rotate90,
+            ..screen(1, 1080, 1920)
         }
     }
 
@@ -696,6 +721,44 @@ mod tests {
             "a position past the range is clamped to the edge"
         );
         assert_eq!(axes.pressure, Some(0.5));
+    }
+
+    #[test]
+    fn a_touch_and_a_tool_on_a_turned_panel_land_where_the_frame_shows_them() {
+        // The panel's top-left shows the frame's top-right under a quarter turn (wl_output 90), and a third of the way
+        // across the panel's top edge shows a third of the way down the frame's right edge.
+        let mut mapper = Mapper::new();
+        mapper.set_screens(vec![portrait()]);
+        let touched = mapper.event(
+            MOUSE,
+            DeviceEvent::Touch {
+                slot: 0,
+                x: 0.0,
+                y: 0.0,
+                phase: TouchPhase::Down,
+            },
+        );
+        let [InputEvent::Touch { position, .. }] = touched.as_slice() else {
+            panic!("one touch: {touched:?}");
+        };
+        assert_eq!(*position, Point::new(1079, 0), "the far edge is pulled in by a pixel");
+        let hovered = mapper.event(
+            TABLET,
+            DeviceEvent::Tablet(TabletDeviceEvent::ToolProximity {
+                tool: pen(),
+                inside: true,
+                x: 1.0 / 3.0,
+                y: 0.0,
+                axes: TabletAxes::default(),
+            }),
+        );
+        let [InputEvent::Tablet(TabletEvent::ToolIn { position, .. })] = hovered.as_slice() else {
+            panic!("one tool: {hovered:?}");
+        };
+        assert!(
+            (position.x - 1080.0).abs() < 1e-9 && (position.y - 640.0).abs() < 1e-9,
+            "{position:?}"
+        );
     }
 
     #[test]

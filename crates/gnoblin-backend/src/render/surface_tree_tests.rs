@@ -810,7 +810,10 @@ pub(super) fn dmabuf_source(size: Size) -> SurfaceSource {
         DmabufFlags::empty(),
     );
     assert!(builder.add_plane(fd, 0, size.width * 4));
-    SurfaceSource::Dmabuf(builder.build().expect("a one-plane dmabuf"))
+    SurfaceSource::Dmabuf(gnoblin_render_frame::frame::ClientDmabuf::new(
+        builder.build().expect("a one-plane dmabuf"),
+        Default::default(),
+    ))
 }
 
 #[test]

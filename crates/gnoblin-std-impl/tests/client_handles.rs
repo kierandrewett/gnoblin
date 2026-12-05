@@ -27,12 +27,8 @@ use rig::{Rig, W, b, d, en, t};
 /// The receivers of every member that takes a client, with the desktop they run over: two windows (nodes 3 and 4) and one workspace.
 struct World {
     rig: Rig,
-    decorations: W,
-    menus: W,
     state: W,
     reposition: W,
-    tracker: W,
-    alerts: W,
     clients: W,
     workspace: W,
     list: W,
@@ -47,13 +43,8 @@ impl World {
         let list = rig.make("workspaces", &[]);
         let workspace = rig.make("workspace", &[("id", t("main"))]);
         list.call("add", &[workspace.val()]);
-        let decorations = rig.make("decorations", &[]);
-        let menus = rig.make("window_menus", &[]);
-        menus.call("start", &[]);
         let state = rig.make("window_state", &[]);
         let reposition = rig.make("repositioning", &[]);
-        let tracker = rig.make("alert_tracker", &[]);
-        let alerts = rig.make("not_responding_alerts", &[]);
         let desks = rig.make("desks", &[]);
         let view = rig.make("view", &[("id", t("panel"))]);
         let room = rig.make("xr_room", &[]);
@@ -61,12 +52,8 @@ impl World {
         rig.settle();
         World {
             rig,
-            decorations,
-            menus,
             state,
             reposition,
-            tracker,
-            alerts,
             clients,
             workspace,
             list,
@@ -100,56 +87,6 @@ fn members() -> Vec<Member> {
         };
     }
     vec![
-        m!("decorations.frame_of", |w, c| call(
-            &w.decorations,
-            "frame_of",
-            std::slice::from_ref(c)
-        )),
-        m!("decorations.inset_of", |w, c| call(
-            &w.decorations,
-            "inset_of",
-            std::slice::from_ref(c)
-        )),
-        m!("decorations.reserved_of", |w, c| call(
-            &w.decorations,
-            "reserved_of",
-            std::slice::from_ref(c)
-        )),
-        m!("decorations.reframe", |w, c| call(
-            &w.decorations,
-            "reframe",
-            std::slice::from_ref(c)
-        )),
-        m!("window_menus.default_items", |w, c| call(
-            &w.menus,
-            "default_items",
-            std::slice::from_ref(c)
-        )),
-        m!("window_menus.items", |w, c| call(
-            &w.menus,
-            "items",
-            std::slice::from_ref(c)
-        )),
-        m!("window_menus.show", |w, c| call(
-            &w.menus,
-            "show",
-            &[c.clone(), d(10.0), d(10.0)]
-        )),
-        m!("window_menus.open", |w, c| call(
-            &w.menus,
-            "open",
-            &[c.clone(), d(10.0), d(10.0)]
-        )),
-        m!("window_menus.is_above", |w, c| call(
-            &w.menus,
-            "is_above",
-            std::slice::from_ref(c)
-        )),
-        m!("window_menus.set_above", |w, c| call(
-            &w.menus,
-            "set_above",
-            &[c.clone(), b(false)]
-        )),
         m!("window_state.add_listener", |w, c| {
             let listener = w
                 .rig
@@ -216,6 +153,16 @@ fn members() -> Vec<Member> {
             "begin_resize",
             std::slice::from_ref(c)
         )),
+        m!("window_state.begin_frame_move", |w, c| call(
+            &w.state,
+            "begin_frame_move",
+            &[c.clone(), d(10.0), d(10.0)]
+        )),
+        m!("window_state.begin_frame_resize", |w, c| call(
+            &w.state,
+            "begin_frame_resize",
+            &[c.clone(), d(10.0), d(10.0)]
+        )),
         m!("window_state.kept", |w, c| call(
             &w.state,
             "kept",
@@ -240,26 +187,6 @@ fn members() -> Vec<Member> {
         m!("view.show_client", |w, c| call(
             &w.view,
             "show_client",
-            std::slice::from_ref(c)
-        )),
-        m!("alert_tracker.is_open", |w, c| call(
-            &w.tracker,
-            "is_open",
-            std::slice::from_ref(c)
-        )),
-        m!("alert_tracker.is_waiting", |w, c| call(
-            &w.tracker,
-            "is_waiting",
-            std::slice::from_ref(c)
-        )),
-        m!("alert_tracker.answered", |w, c| call(
-            &w.tracker,
-            "answered",
-            &[c.clone(), en(1)]
-        )),
-        m!("not_responding_alerts.card_of", |w, c| call(
-            &w.alerts,
-            "card_of",
             std::slice::from_ref(c)
         )),
         m!("client_collection.contains", |w, c| call(
@@ -372,7 +299,7 @@ fn a_released_client_is_stale_everywhere() {
         .core
         .release(obj)
         .expect("the plugin lets go of its reference");
-    let kept = world.menus.try_call("is_above", std::slice::from_ref(&client));
+    let kept = world.clients.try_call("contains", std::slice::from_ref(&client));
     assert!(
         kept.is_ok(),
         "a live window's handle outlives the plugin's reference: {kept:?}"
@@ -579,13 +506,12 @@ fn a_destroyed_client_names_itself_in_the_message() {
     world.rig.external_destroy(4);
     world.rig.settle();
     let fail = world
-        .decorations
-        .try_call("inset_of", &[client])
+        .state
+        .try_call("kept", &[client])
         .expect_err("a destroyed client is refused");
     // The message says which window is gone and which member was asked, in the shape of the core's own.
     assert!(
-        fail.message
-            .contains(&format!("Client#{id}.inset_of: the client is gone")),
+        fail.message.contains(&format!("Client#{id}.kept: the client is gone")),
         "{}",
         fail.message
     );
@@ -596,20 +522,6 @@ fn a_live_client_is_the_window_it_names() {
     let world = World::new();
     let three = world.rig.client(3);
     let four = world.rig.client(4);
-    // `is_above` and `set_above` are per window: the one that was set is the one that answers.
-    assert!(matches!(
-        world.menus.call("is_above", std::slice::from_ref(&three)),
-        Val::Bool(false)
-    ));
-    world.menus.call("set_above", &[three.clone(), b(true)]);
-    assert!(matches!(
-        world.menus.call("is_above", std::slice::from_ref(&three)),
-        Val::Bool(true)
-    ));
-    assert!(matches!(
-        world.menus.call("is_above", std::slice::from_ref(&four)),
-        Val::Bool(false)
-    ));
     // A workspace holds the window it was given, and not the other: adding one leaves the other as it was.
     let holds = |client: &Val| {
         matches!(
@@ -684,7 +596,7 @@ fn a_refused_client_changes_nothing() {
         calls.set(calls.get() + 1);
     }
     world.rig.settle();
-    assert!(calls.get() > 35, "every member was tried");
+    assert_eq!(calls.get(), members().len(), "every member was tried");
     assert_eq!(
         world.rig.comp.flag(3, "maximised"),
         before,

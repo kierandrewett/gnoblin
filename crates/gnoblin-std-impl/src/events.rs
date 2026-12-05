@@ -419,7 +419,7 @@ pub(crate) fn open(ctx: GnoblinCtx) -> Res<()> {
 /// click focus, a new window taking focus and raise on click, as the seat's focus settings say. A plugin with a policy of its own calls
 /// `focus_policy.stop`. A failure is the log's business: the desktop still runs, without focus.
 fn start_stock_focus(g: &Host, ctx: GnoblinCtx) {
-    let started = crate::ui::tree::ui_for(ctx).and_then(|ui| crate::policy::start_focus(&ui));
+    let started = crate::runtime::runtime_for(ctx).and_then(|rt| crate::policy::start_focus(&rt));
     if let Err(fail) = started {
         g.log_at(
             LogLevel::Warn,

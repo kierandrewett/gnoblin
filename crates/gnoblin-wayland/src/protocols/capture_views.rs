@@ -42,7 +42,7 @@ use gnoblin_capture::{FrameClaim, Session as CaptureSession, SessionId, Target};
 use gnoblin_lock::CaptureStream;
 use gnoblin_types::{NodeId, OutputId, Point, Rect};
 
-use super::Pixels;
+use super::CapturePixels;
 use crate::State;
 use crate::log;
 use gnoblin_wayland_protocols::ext_image_copy_capture_v1::{FailureReason, ImageCopyFrame, ImageCopyFrameRef};
@@ -201,7 +201,7 @@ impl State {
         let target = entry.map_or(Target::Output(OutputId::default()), CaptureSession::target);
         let capture = self.lock_capture(stream);
         let targets = self.capture_targets();
-        let mut source = Pixels {
+        let mut source = CapturePixels {
             targets,
             frames: &self.capture.pixels,
             buffer,

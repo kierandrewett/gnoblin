@@ -46,12 +46,17 @@
 //! 2. **A resize keeps the old pixels.** A mode change replaces the buffer, so the
 //!    next frame is drawn against a buffer that holds nothing and the target counts a
 //!    present with the new extent: `a_resize_replaces_the_pixels`.
+//! 3. **The GPU device is lost and the output never draws again.** A target whose draw returns
+//!    [`RenderError::Lost`] draws nothing more; the backend's `render` rebuilds its renderer on a new device
+//!    (paced by [`crate::render::recovery::RebuildPacing`]) and asks the host to draw the whole output once it
+//!    is back: `a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again`.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
-use gnoblin_types::{DeviceId, OutputId, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::DisplayMode;
@@ -60,11 +65,14 @@ use gnoblin_config::RendererChoice;
 
 use crate::gpu::{DmabufHub, GpuTarget, TargetParts};
 use crate::input_settings::{DeviceBook, Setting, VirtualDevice};
+use crate::log;
+use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider,
     DmabufSource, GammaRamp, Host, InputEvent, InputSource, Output, OutputControls, Present, Retirement, Target,
 };
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
@@ -108,6 +116,13 @@ pub const DEFAULT_MODE: DisplayMode = DisplayMode::new(1024, 768, 60_000);
 /// It is a real connector-shaped name rather than a made-up one so that a
 /// configuration document can address it and a log line reads like a session.
 pub const DEFAULT_CONNECTOR: &str = "HEADLESS-1";
+
+/// The levels a virtual output is driven at in HDR10 (it has no monitor to ask): a 1000 cd/m² display whose black is
+/// 0.05 cd/m², SDR white where the configuration puts it.
+pub const VIRTUAL_HDR: (u32, u32) = (500, 1000);
+
+/// Why a headless output drawn by the software renderer stays SDR.
+const SOFTWARE_HDR: &str = "it is drawn in software, which composes every output in SDR";
 
 /// What a headless session starts with.
 ///
@@ -173,6 +188,10 @@ pub struct HeadlessTarget {
     renderer: AnyRenderer,
     /// The frame last drawn, kept only when it has a secure layer, so a capture can mask it.
     display: Option<OutputFrame>,
+    /// Whether the renderer's device was lost, and when it is rebuilt.
+    recovery: Recovery,
+    /// Whether the output's signal changed since it was last drawn, so the next frame draws all of it.
+    repaint: bool,
 }
 
 impl std::fmt::Debug for HeadlessTarget {
@@ -241,7 +260,22 @@ impl HeadlessTarget {
             damage: Vec::new(),
             renderer: AnyRenderer::new_sharing(kind, physical, gpu)?,
             display: None,
+            recovery: Recovery::default(),
+            repaint: false,
         })
+    }
+
+    /// Puts a renderer of the same kind and size on the GPU `gpu` holds in place of one whose device was lost: a new
+    /// device, since a lost one is dropped from the share. The new target holds no pixels.
+    ///
+    /// # Errors
+    ///
+    /// As [`HeadlessTarget::with_shared_gpu`]; the lost renderer is kept.
+    fn rebuild(&mut self, gpu: &mut GpuShare) -> Result<(), RenderError> {
+        self.renderer = AnyRenderer::new_sharing(self.renderer.kind(), self.physical, gpu)?;
+        self.display = None;
+        self.damage.clear();
+        Ok(())
     }
 
     /// The renderer this target draws with.
@@ -309,12 +343,20 @@ impl HeadlessTarget {
         Rect::new(0, 0, self.size.width, self.size.height)
     }
 
-    /// Replaces the target's extent and buffer after a mode, scale or supersample change.
-    fn resize(&mut self, mode: DisplayMode, scale: Scale, supersample: Scale) -> Result<(), RenderError> {
-        let physical = Output::virtual_extent(mode, supersample);
+    /// Replaces the target's extent and buffer after a mode, scale, supersample or orientation change. A turned
+    /// output is composed upright in its turned space; a headless output has no display to turn it back for, so its
+    /// picture is that composed frame.
+    fn resize(
+        &mut self,
+        mode: DisplayMode,
+        scale: Scale,
+        supersample: Scale,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
+        let physical = Output::composed_extent(mode, orientation, supersample);
         self.renderer.resize(physical)?;
         self.physical = physical;
-        self.size = mode.logical_size(gnoblin_types::Orientation::Normal, scale);
+        self.size = mode.logical_size(orientation, scale);
         self.scale = scale.product(supersample);
         self.damage.clear();
         Ok(())
@@ -342,15 +384,20 @@ impl Target for HeadlessTarget {
     }
 
     fn take_redraw(&mut self) -> bool {
-        self.renderer.take_redraw()
+        let rebuilt = self.recovery.take_redraw();
+        let repaint = std::mem::take(&mut self.repaint);
+        self.renderer.take_redraw() || rebuilt || repaint
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
+        self.recovery.set_waker(Arc::clone(&waker));
         self.renderer.set_redraw_waker(waker);
     }
 
     fn draw(&mut self, frame: &OutputFrame) -> Result<(), RenderError> {
-        self.renderer.draw(frame, self.scale)?;
+        let drawn = self.renderer.draw(frame, self.scale);
+        self.recovery.note(&drawn);
+        drawn?;
         self.display = frame.has_secure().then(|| frame.clone());
         Ok(())
     }
@@ -794,7 +841,30 @@ impl Headless {
         self.resize_supersampled(output, mode, scale, supersample)
     }
 
-    /// Sets the mode, scale and supersample factor of an output, reporting the change on the next dispatch.
+    /// Sets the mode, scale and supersample factor of an output, keeping its orientation, reporting the change on the
+    /// next dispatch.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::reconfigure`].
+    pub fn resize_supersampled(
+        &mut self,
+        output: OutputId,
+        mode: DisplayMode,
+        scale: Scale,
+        supersample: Scale,
+    ) -> Result<(), BackendError> {
+        let orientation = self
+            .outputs
+            .iter()
+            .find(|entry| entry.id == output)
+            .map(|entry| entry.orientation)
+            .ok_or(BackendError::UnknownOutput(output))?;
+        self.reconfigure(output, mode, scale, supersample, orientation)
+    }
+
+    /// Sets the mode, scale, supersample factor and orientation of an output, reporting the change on the next
+    /// dispatch.
     ///
     /// # Errors
     ///
@@ -802,12 +872,13 @@ impl Headless {
     /// [`BackendError::DegenerateMode`] when the mode covers no pixels,
     /// [`BackendError::Supersample`] when the factor does not give a whole virtual size within the renderer's limit,
     /// and [`BackendError::Render`] when the new buffer cannot be created. The output keeps what it had in each case.
-    pub fn resize_supersampled(
+    pub fn reconfigure(
         &mut self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         let Some(index) = self.index(output) else {
             return Err(BackendError::UnknownOutput(output));
@@ -824,13 +895,16 @@ impl Headless {
         let limit = target.max_virtual_edge();
         gnoblin_output::supersample::virtual_size(mode, supersample, limit)
             .map_err(|_| BackendError::Supersample(output))?;
-        target.resize(mode, scale, supersample).map_err(BackendError::Render)?;
+        target
+            .resize(mode, scale, supersample, orientation)
+            .map_err(BackendError::Render)?;
         let Some(entry) = self.outputs.get_mut(index) else {
             return Err(BackendError::UnknownOutput(output));
         };
         entry.mode = mode;
         entry.scale = scale;
         entry.supersample = supersample;
+        entry.orientation = orientation;
         // One pending change per output, so the latest size wins and a storm of
         // resizes cannot deliver a queue of sizes that are already gone.
         self.pending.retain(|event| {
@@ -977,6 +1051,27 @@ impl<S: Host + 'static> Backend<S> for Headless {
             // stays as it was, so nothing reaches it.
             return Ok(Present::Nothing);
         }
+        if let Some(target) = self.targets.get_mut(index)
+            && target.recovery.is_lost()
+        {
+            // The device went away under this output: it draws nothing until a renderer is made on a device again.
+            // The turn of the rebuild draws nothing either, since the new target holds no pixels: the target asks the
+            // host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(&mut self.gpu) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if !host.frame(output, &mut self.frame) {
             // Nothing changed, so nothing is drawn or presented. This is what makes an
             // idle iteration free.
@@ -985,6 +1080,8 @@ impl<S: Host + 'static> Backend<S> for Headless {
         let Some(target) = self.targets.get_mut(index) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        // A GPU renderer composes an HDR10 output in its working space; captures of it are SDR.
+        self.frame.set_hdr(self.outputs.get(index).and_then(|known| known.hdr));
         let drawn = target.draw(&self.frame);
         // Whatever the draw did, the host reads what the renderer recorded about the frame's shader passes.
         host.drawn(output, &mut self.frame);
@@ -1109,12 +1206,50 @@ impl<S: Host + 'static> Backend<S> for Headless {
         Ok(())
     }
 
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
+        let target = self.targets.get_mut(index).ok_or(BackendError::UnknownOutput(output))?;
+        let levels = match sdr_white {
+            None => None,
+            Some(_) if target.renderer() == RendererKind::Software => {
+                return Err(BackendError::Hdr(output, SOFTWARE_HDR));
+            }
+            Some(sdr_white) => Some(HdrLevels {
+                sdr_white,
+                min: VIRTUAL_HDR.0,
+                peak: VIRTUAL_HDR.1,
+            }),
+        };
+        let entry = self.outputs.get_mut(index).ok_or(BackendError::UnknownOutput(output))?;
+        if entry.hdr == levels {
+            return Ok(());
+        }
+        entry.hdr = levels;
+        target.repaint = true;
+        let (mode, scale, supersample) = (entry.mode, entry.scale, entry.supersample);
+        // The host hears the output's new description as a change of the output, as a resize is heard.
+        self.pending.retain(|event| {
+            !matches!(
+                event,
+                BackendEvent::OutputResized { output: changed, .. } if *changed == output
+            )
+        });
+        self.pending.push(BackendEvent::OutputResized {
+            output,
+            mode,
+            scale,
+            supersample,
+        });
+        Ok(())
+    }
+
     fn configure_output(
         &mut self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         {
             let mut control = locked(&self.control);
@@ -1127,7 +1262,7 @@ impl<S: Host + 'static> Backend<S> for Headless {
                 None => {}
             }
         }
-        self.resize_supersampled(output, mode, scale, supersample)
+        self.reconfigure(output, mode, scale, supersample, orientation)
     }
 
     fn test_output(
@@ -1136,9 +1271,10 @@ impl<S: Host + 'static> Backend<S> for Headless {
         mode: DisplayMode,
         _scale: Scale,
         supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
-        // A virtual output has no kernel to ask: it can be given any mode with pixels, which is what `resize` checks
-        // before it touches anything.
+        // A virtual output has no kernel to ask: it can be given any mode with pixels and turned any way, which is what
+        // `reconfigure` checks before it touches anything.
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         if mode.width == 0 || mode.height == 0 {
             return Err(BackendError::DegenerateMode {
@@ -1215,6 +1351,59 @@ mod tests {
         }
     }
 
+    /// A device loss cannot be caused on demand, so the target is told its draw returned [`RenderError::Lost`], which
+    /// is what a renderer on a lost device answers.
+    #[test]
+    fn a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mut backend = Headless::new();
+        let output = backend.outputs[0].id;
+        let mut host = changing();
+        assert_eq!(backend.render(&mut host, output), Ok(Present::Nothing));
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&woken);
+        let target = &mut backend.targets[0];
+        Target::set_redraw_waker(
+            target,
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        target.recovery.note(&Err::<(), _>(RenderError::Lost));
+        assert!(!Target::take_redraw(target), "a lost renderer asks for nothing yet");
+
+        let asked = host.described.len();
+        assert_eq!(
+            backend.render(&mut host, output),
+            Ok(Present::Nothing),
+            "the turn of the rebuild draws nothing"
+        );
+        assert_eq!(
+            host.described.len(),
+            asked,
+            "the host is not asked for a frame the new target could only draw in part"
+        );
+        let target = &mut backend.targets[0];
+        assert!(!target.recovery.is_lost(), "the renderer was rebuilt at once");
+        assert_eq!(target.presents(), 1, "nothing was presented on the turn of the rebuild");
+        assert_eq!(woken.load(Ordering::SeqCst), 1, "the loop is woken for the redraw");
+        assert!(
+            Target::take_redraw(target),
+            "the rebuilt target asks the host to draw the whole output"
+        );
+        assert!(!Target::take_redraw(target), "once");
+
+        assert_eq!(backend.render(&mut host, output), Ok(Present::Nothing));
+        assert_eq!(backend.targets[0].presents(), 2, "the next turn draws and presents");
+        let image = backend.capture(output, false).expect("a readback");
+        assert_eq!(
+            image.colour_at(1, 1),
+            Some([255, 0, 0, 255]),
+            "the new renderer draws the frame"
+        );
+    }
+
     #[test]
     fn rendering_an_unknown_output_is_refused() {
         let mut backend = Headless::new();
@@ -1283,8 +1472,14 @@ mod tests {
         );
         let wanted = DisplayMode::new(800, 600, 60_000);
         driver(&mut backend)
-            .test_output(output, wanted, Scale::integral(2), Scale::IDENTITY)
-            .expect("a mode with pixels would be driven");
+            .test_output(
+                output,
+                wanted,
+                Scale::integral(2),
+                Scale::IDENTITY,
+                Orientation::Rotate90,
+            )
+            .expect("a mode with pixels would be driven, turned or not");
         assert_eq!(
             backend.logical_size(output),
             Some(Size::new(1024, 768)),
@@ -1295,13 +1490,20 @@ mod tests {
                 output,
                 DisplayMode::new(800, 0, 60_000),
                 Scale::integral(1),
-                Scale::IDENTITY
+                Scale::IDENTITY,
+                Orientation::Normal
             ),
             Err(BackendError::DegenerateMode { width: 800, height: 0 })
         );
         let stranger = OutputId::new(99);
         assert_eq!(
-            driver(&mut backend).test_output(stranger, wanted, Scale::integral(1), Scale::IDENTITY),
+            driver(&mut backend).test_output(
+                stranger,
+                wanted,
+                Scale::integral(1),
+                Scale::IDENTITY,
+                Orientation::Normal
+            ),
             Err(BackendError::UnknownOutput(stranger))
         );
         assert_eq!(
@@ -1591,10 +1793,59 @@ mod tests {
         assert_eq!(target.renderer(), RendererKind::Vulkan);
     }
 
+    /// A software output stays SDR and says why; a GPU output is driven in HDR10 at the virtual levels with the white it is
+    /// given, the host hears it as a change of the output, and SDR is accepted from either.
+    #[test]
+    fn hdr_is_refused_in_software_and_set_on_a_gpu_output() {
+        let mut software = Headless::new();
+        let id = software.outputs[0].id;
+        let refused = Backend::<Recorder>::set_hdr(&mut software, id, Some(203)).expect_err("software composes in SDR");
+        assert_eq!(refused, BackendError::Hdr(id, SOFTWARE_HDR));
+        assert!(refused.to_string().contains("drawn in software"), "{refused}");
+        Backend::<Recorder>::set_hdr(&mut software, id, None).expect("SDR is what it draws");
+        assert_eq!(software.outputs[0].hdr, None);
+        let Ok(mut gpu) = Headless::with_config(HeadlessConfig::gles()) else {
+            println!("skipping the GPU half: no GLES context on this machine");
+            return;
+        };
+        let id = gpu.outputs[0].id;
+        let mut host = changing();
+        Backend::<Recorder>::dispatch(&mut gpu, &mut host);
+        Backend::<Recorder>::set_hdr(&mut gpu, id, Some(250)).expect("a GPU output takes HDR10");
+        assert_eq!(
+            gpu.outputs[0].hdr,
+            Some(HdrLevels {
+                sdr_white: 250,
+                min: VIRTUAL_HDR.0,
+                peak: VIRTUAL_HDR.1,
+            })
+        );
+        let events = Backend::<Recorder>::dispatch(&mut gpu, &mut host);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { output, .. } if *output == id)),
+            "the host hears the change: {events:?}"
+        );
+        // A headless output scans nothing out, so its present is `Nothing`; the frame is drawn into its target, and a
+        // capture of the HDR output is the SDR picture of the recorder's red square.
+        let presents = gpu.targets[0].presents();
+        assert_eq!(
+            Backend::<Recorder>::render(&mut gpu, &mut host, id),
+            Ok(Present::Nothing),
+            "an HDR frame is drawn"
+        );
+        assert_eq!(gpu.targets[0].presents(), presents + 1, "the frame reached the target");
+        let picture = gpu.capture(id, false).expect("a capture of the HDR output");
+        assert_eq!(picture.colour_at(1, 1), Some([255, 0, 0, 255]));
+        Backend::<Recorder>::set_hdr(&mut gpu, id, None).expect("back to SDR");
+        assert_eq!(gpu.outputs[0].hdr, None);
+    }
+
     /// The software renderer cannot render into a client's buffer, so a session that draws with it offers no GPU capture
-    /// and the capture protocols serve shared memory only. The Vulkan renderer writes a capture into a linear buffer in the
-    /// formats its device draws (`gnoblin_render_vulkan::dmabuf_formats`), and so a session that draws with it offers
-    /// exactly those, and no more than linear.
+    /// and the capture protocols serve shared memory only. The Vulkan renderer writes a capture into a linear buffer in its
+    /// packed formats (`gnoblin_render_vulkan::linear_formats`), and so a session that draws with it offers exactly those,
+    /// and no more than linear, though a device that imports dmabufs as images takes more from clients to draw.
     #[test]
     fn a_software_session_offers_no_gpu_capture_and_a_vulkan_one_offers_its_linear_formats() {
         let mut software = Headless::new();
@@ -1617,7 +1868,7 @@ mod tests {
                 .capture
                 .expect("the Vulkan renderer writes a capture into a linear buffer");
             let picture = answered.pictures.expect("and writes a picture the CPU holds into one");
-            let offered: Vec<_> = gnoblin_render_vulkan::dmabuf_formats();
+            let offered: Vec<_> = gnoblin_render_vulkan::linear_formats();
             assert!(!offered.is_empty());
             for support in [&capture, &picture] {
                 assert_eq!(

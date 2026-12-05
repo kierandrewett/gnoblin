@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::ping::Ping;
 
-use gnoblin_backend::{Backend, Host};
+use gnoblin_backend::{Backend, Host, Present};
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{OutputId, Rect};
 use gnoblin_wayland_protocols::wp_fifo_v1::FifoExt as _;
@@ -377,9 +377,15 @@ pub fn render(
                 // read back here.
                 state.capture_frame(backend, output);
                 state.note_capture_damage(output, damage.as_slice());
-                // A client that asked for presentation feedback is answered after the
-                // frame reached the output, with its timestamp read now.
-                state.present_frame(output);
+                // A client that asked for presentation feedback is answered once the frame
+                // is on the screen: now, with a reading of the clock, on a backend whose frame
+                // is shown when it is drawn; at the page flip, with the kernel's time, on one
+                // that reports presentation (a frame it only kept waiting is not queued yet).
+                if !backend.reports_presentation() {
+                    state.present_frame(output);
+                } else if matches!(drawn, Ok(Present::Rendered)) {
+                    state.queue_presentation(output);
+                }
             }
         }
     }

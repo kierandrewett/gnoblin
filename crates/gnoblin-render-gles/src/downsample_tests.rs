@@ -70,7 +70,9 @@ fn a_checker_at_twice_the_size_is_the_mean_of_black_and_white() {
     };
     let frame = checker(virtual_size);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(shown).expect("the averaged picture");
+    let picture = renderer
+        .downsampled(shown, Orientation::Normal)
+        .expect("the averaged picture");
     assert_eq!(picture.size(), shown);
     for (x, y) in [(0, 0), (3, 4), (7, 7)] {
         // Each 2x2 block holds two white and two black pixels: (255 + 255 + 0 + 0) / 4 = 127.5, rounded half up.
@@ -96,7 +98,9 @@ fn a_one_pixel_line_is_its_coverage_at_twice_and_four_times_the_size() {
         // A line one virtual pixel wide covers 1 / factor of the display pixel it crosses.
         let frame = line(virtual_size, 5);
         renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-        let picture = renderer.downsampled(shown).expect("the averaged picture");
+        let picture = renderer
+            .downsampled(shown, Orientation::Normal)
+            .expect("the averaged picture");
         let column = (5 / factor) as i32;
         let expected = (200 + factor / 2) / factor;
         assert_eq!(
@@ -124,7 +128,9 @@ fn a_factor_that_is_not_whole_is_sampled_bilinearly_like_the_cpu() {
     };
     let frame = line(virtual_size, 6);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(shown).expect("the averaged picture");
+    let picture = renderer
+        .downsampled(shown, Orientation::Normal)
+        .expect("the averaged picture");
     let reference = software_shows(&frame, Scale::IDENTITY, virtual_size, shown);
     // The driver's bilinear weights have a few bits of fraction, so two levels of 255 is the allowance.
     let difference = largest_difference(&picture, &reference);
@@ -144,7 +150,7 @@ fn the_same_size_is_a_copy() {
     };
     let frame = checker(size);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(size).expect("the picture");
+    let picture = renderer.downsampled(size, Orientation::Normal).expect("the picture");
     assert_eq!(picture.data(), renderer.screenshot().expect("a readback").data());
 }
 
@@ -196,9 +202,7 @@ fn a_frame_drawn_into_a_scan_out_buffer_is_top_first() {
         Rect::new(0, 0, size.width, 2),
         Color::from_rgba8(10, 200, 90, 255),
     )));
-    renderer
-        .draw_scanout(&mut buffer, &frame, Scale::IDENTITY)
-        .expect("drawn");
+    draw_whole(&mut renderer, &mut buffer, &frame, Scale::IDENTITY, false);
     let picture = buffer_picture(&mut renderer, &buffer, size);
     assert_eq!(
         probe(&picture, 3, 0),
@@ -213,14 +217,149 @@ fn a_frame_drawn_into_a_scan_out_buffer_is_top_first() {
     };
     let mut idle = OutputFrame::new();
     idle.set_background(Color::BLACK);
-    renderer
-        .draw_scanout(&mut fresh, &idle, Scale::IDENTITY)
-        .expect("drawn");
+    draw_whole(&mut renderer, &mut fresh, &idle, Scale::IDENTITY, false);
     assert_eq!(
         buffer_picture(&mut renderer, &fresh, size).data(),
         picture.data(),
         "the persistent target keeps the frame, so an idle flip shows it"
     );
+}
+
+/// Draws `frame` for scan-out and writes every pixel of `buffer`, averaged down when `averaged`.
+fn draw_whole(renderer: &mut Gles, buffer: &mut ScanBuffer, frame: &OutputFrame, scale: Scale, averaged: bool) {
+    renderer.draw_for_scanout(frame, scale).expect("drawn");
+    let size = buffer.framebuffer.size();
+    let all = [Rect::new(0, 0, size.width, size.height)];
+    if averaged {
+        renderer
+            .scan_out_downsampled(buffer, &all, Orientation::Normal)
+            .expect("averaged out");
+    } else {
+        renderer.scan_out(buffer, &all).expect("scanned out");
+    }
+}
+
+/// The colour of cell `x`, `y` of [`numbered`]: red counts the column, green the row.
+fn cell_colour(x: u32, y: u32) -> [u8; 4] {
+    [(20 + 30 * x) as u8, (20 + 30 * y) as u8, 128, 255]
+}
+
+/// A frame of `cells` cells of `edge` x `edge` pixels, each cell its own colour ([`cell_colour`]), damaged whole.
+fn numbered(cells: Size, edge: u32) -> OutputFrame {
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::BLACK);
+    frame.push_damage(Rect::new(0, 0, cells.width * edge, cells.height * edge));
+    for y in 0..cells.height {
+        for x in 0..cells.width {
+            let [r, g, b, a] = cell_colour(x, y);
+            frame.push_layer(Layer::Solid(Solid::new(
+                Rect::new((x * edge) as i32, (y * edge) as i32, edge, edge),
+                Color::from_rgba8(r, g, b, a),
+            )));
+        }
+    }
+    frame
+}
+
+#[test]
+fn a_turned_output_is_drawn_into_its_scan_out_buffer_as_the_panel_shows_it() {
+    // The frame is composed upright, 4 cells across and 6 down; the panel shows it turned, so under a quarter turn the
+    // panel is 6 across and 4 down. Each panel pixel must show the frame cell its centre lands on under
+    // `panel_to_frame`, the mapping input on the panel is turned back with. At twice the size every cell is a 2x2 block
+    // of one colour, so the average is exact.
+    let cells = Size::new(4, 6);
+    for factor in [1, 2] {
+        let Some(mut renderer) = gles(Size::new(cells.width * factor, cells.height * factor)) else {
+            return;
+        };
+        for orientation in Orientation::ALL {
+            let panel = if orientation.swaps_axes() {
+                cells.swapped()
+            } else {
+                cells
+            };
+            let Some(mut buffer) = scan_buffer(&mut renderer, panel) else {
+                return;
+            };
+            renderer
+                .draw_for_scanout(&numbered(cells, factor), Scale::IDENTITY)
+                .expect("drawn");
+            renderer
+                .scan_out_downsampled(&mut buffer, &[Rect::new(0, 0, panel.width, panel.height)], orientation)
+                .expect("turned out");
+            let picture = buffer_picture(&mut renderer, &buffer, panel);
+            for y in 0..panel.height {
+                for x in 0..panel.width {
+                    let centre = [
+                        (f64::from(x) + 0.5) / f64::from(panel.width),
+                        (f64::from(y) + 0.5) / f64::from(panel.height),
+                    ];
+                    let [across, down] = gnoblin_render_frame::geometry::panel_to_frame(orientation, centre);
+                    let cell = (
+                        (across * f64::from(cells.width)).floor() as u32,
+                        (down * f64::from(cells.height)).floor() as u32,
+                    );
+                    assert_eq!(
+                        probe(&picture, x as i32, y as i32),
+                        cell_colour(cell.0, cell.1),
+                        "{orientation:?} at {factor}x: panel pixel {x},{y} shows frame cell {cell:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_named_rectangles_reach_the_scan_out_buffer() {
+    let size = Size::new(8, 8);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let Some(mut buffer) = scan_buffer(&mut renderer, size) else {
+        return;
+    };
+    // What the buffer holds before the copy: a pixel the copy leaves alone must still hold it.
+    let before = buffer_picture(&mut renderer, &buffer, size);
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::from_rgba8(0, 0, 255, 255));
+    frame.push_damage(Rect::new(0, 0, size.width, size.height));
+    frame.push_layer(Layer::Solid(Solid::new(
+        Rect::new(0, 0, size.width, 2),
+        Color::from_rgba8(10, 200, 90, 255),
+    )));
+    renderer.draw_for_scanout(&frame, Scale::IDENTITY).expect("drawn");
+    renderer
+        .scan_out(&mut buffer, &[Rect::new(0, 0, 4, 3), Rect::new(6, 6, 9, 9)])
+        .expect("scanned out");
+    let picture = buffer_picture(&mut renderer, &buffer, size);
+    assert_eq!(
+        probe(&picture, 1, 0),
+        [10, 200, 90, 255],
+        "the top of a named rectangle is the top row"
+    );
+    assert_eq!(
+        probe(&picture, 1, 2),
+        [0, 0, 255, 255],
+        "its last row is the frame's third row"
+    );
+    assert_eq!(
+        probe(&picture, 7, 7),
+        [0, 0, 255, 255],
+        "a rectangle past the edge is clipped, not refused"
+    );
+    for (x, y) in [(5, 0), (1, 4), (0, 7)] {
+        assert_eq!(
+            probe(&picture, x, y),
+            probe(&before, x, y),
+            "({x}, {y}): a pixel no rectangle names keeps the old picture"
+        );
+        assert_ne!(
+            probe(&picture, x, y)[..3],
+            [0, 0, 255],
+            "({x}, {y}): and is not the frame's background"
+        );
+    }
 }
 
 #[test]
@@ -246,9 +385,7 @@ fn a_supersampled_frame_is_averaged_into_the_scan_out_buffer() {
     // The damage names only a corner: the target nobody has painted is painted whole the first time all the same.
     let frame = rectangle(Rect::new(0, 0, 2, 2));
     let scale = Scale::integral(2);
-    renderer
-        .draw_scanout_downsampled(&mut buffer, &frame, scale)
-        .expect("drawn");
+    draw_whole(&mut renderer, &mut buffer, &frame, scale, true);
     let picture = buffer_picture(&mut renderer, &buffer, shown);
 
     assert_eq!(
@@ -274,9 +411,7 @@ fn a_supersampled_frame_is_averaged_into_the_scan_out_buffer() {
     };
     let mut idle = OutputFrame::new();
     idle.set_background(Color::BLACK);
-    renderer
-        .draw_scanout_downsampled(&mut fresh, &idle, scale)
-        .expect("drawn");
+    draw_whole(&mut renderer, &mut fresh, &idle, scale, true);
     let again = buffer_picture(&mut renderer, &fresh, shown);
     assert_eq!(
         again.data(),
@@ -298,17 +433,13 @@ fn a_damaged_frame_repaints_only_its_damage_in_the_virtual_target() {
     let mut first = OutputFrame::new();
     first.set_background(Color::from_rgba8(0, 0, 255, 255));
     first.push_damage(Rect::new(0, 0, 8, 8));
-    renderer
-        .draw_scanout_downsampled(&mut buffer, &first, scale)
-        .expect("the first frame");
+    draw_whole(&mut renderer, &mut buffer, &first, scale, true);
 
     let mut second = OutputFrame::new();
     second.set_background(Color::from_rgba8(0, 255, 0, 255));
     // Logical x 0..4 is physical x 0..8 at scale 2.
     second.push_damage(Rect::new(0, 0, 4, 8));
-    renderer
-        .draw_scanout_downsampled(&mut buffer, &second, scale)
-        .expect("the second frame");
+    draw_whole(&mut renderer, &mut buffer, &second, scale, true);
     let picture = buffer_picture(&mut renderer, &buffer, shown);
     assert_eq!(probe(&picture, 1, 3), [0, 255, 0, 255], "the damaged half is repainted");
     assert_eq!(

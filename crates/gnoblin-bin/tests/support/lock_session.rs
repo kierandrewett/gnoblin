@@ -1,11 +1,10 @@
-//! What the tests of the session lock against a real compositor share (`lock_card.rs`).
+//! What the tests of the session lock against a real compositor share (`lock_cover.rs`).
 //!
 //! The session is [`Compositor::run`] on a headless backend with its sockets in a temporary directory, and its lock
 //! check is the scripted `FakeAuthenticator` the other lock tests use in place of PAM (`accept("kieran", "hi")`). The
 //! lock is taken through the tree, as the screensaver service takes it (an observer's `lock` call). The keys are
-//! injected on the seat path of a real keyboard (`InputTap`): they go through the lock gate, which gives them to the
-//! compositor's built-in card and to nothing else. What the tests assert is what the compositor's tree holds, read over
-//! a second connection.
+//! injected on the seat path of a real keyboard (`InputTap`), so they go through the lock gate. What the tests assert is
+//! what the compositor's tree holds, read over a second connection.
 #![allow(dead_code)]
 
 use std::fs;
@@ -29,22 +28,11 @@ pub const KEY_A: u32 = 30;
 pub const KEY_B: u32 = 48;
 pub const KEY_H: u32 = 35;
 pub const KEY_I: u32 = 23;
-pub const KEY_N: u32 = 49;
-pub const KEY_O: u32 = 24;
 pub const KEY_ENTER: u32 = 28;
 
 /// The keyboard the tests type on. The seat reads the character a key types from its keyboard's own state, so the
 /// keyboard is announced first, as a backend announces a real one.
 pub const KEYBOARD: DeviceId = DeviceId::new(7);
-
-/// How long a plugin may stop renewing its lease on the lock screen, and then stay away, before the compositor's card
-/// takes the password: the lease lapses after `LOCK_UI_LEASE_MS` and the card waits `LOCK_UI_GRACE_MS` more.
-pub const CARD_WITHIN: Duration =
-    Duration::from_millis(gnoblin_wayland::LOCK_UI_LEASE_MS + gnoblin_wayland::LOCK_UI_GRACE_MS);
-
-/// What a test adds to a bound for the compositor's own latency and for a machine that other tests keep busy. The
-/// bounds are wall-clock; this is the one place they are loosened.
-pub const SLACK: Duration = Duration::from_secs(5);
 
 /// A headless compositor on sockets of its own, with the scripted password check.
 pub struct Session {
@@ -141,8 +129,11 @@ impl Drop for Session {
 pub struct LockView {
     pub state: String,
     pub engaged: bool,
-    /// Every string painted by a canvas under the `lock` node, in tree order.
+    /// Every string a lock screen shows under the `lock` node, in tree order: the text a canvas paints, and the `label` of a
+    /// buffer (what its picture says).
     pub texts: Vec<String>,
+    /// The ids of the nodes under the `lock` node, at any depth, breadth first: the lock screen's, when one is up.
+    pub screen: Vec<u64>,
 }
 
 pub fn view(ipc: &Path) -> LockView {
@@ -156,7 +147,7 @@ pub fn view(ipc: &Path) -> LockView {
     };
     out.state = prop(lock, "state").map_or_else(|| "not-locked".to_owned(), |prop| prop.value_text);
     out.engaged = prop(lock, "engaged").is_some_and(|prop| prop.value_bool);
-    // The lock screen's canvases: the scrim is a child of the lock node, the rest are beneath it.
+    // The lock screen's nodes: whatever is drawn under the lock node, at any depth.
     let mut under = vec![lock.id];
     let mut at = 0;
     while at < under.len() {
@@ -164,17 +155,12 @@ pub fn view(ipc: &Path) -> LockView {
         under.extend(nodes.iter().filter(|node| node.parent == parent).map(|node| node.id));
         at += 1;
     }
-    for node in nodes
-        .iter()
-        .filter(|node| node.class == "canvas" && under.contains(&node.id))
-    {
-        if let Some(content) = prop(node, "content")
-            && let Ok(list) = gnoblin_paint::decode(&content.value_bytes)
+    out.screen = under[1..].to_vec();
+    for node in nodes.iter().filter(|node| under.contains(&node.id)) {
+        if node.class == "buffer"
+            && let Some(label) = prop(node, "label")
         {
-            out.texts.extend(list.ops.iter().filter_map(|op| match op {
-                gnoblin_paint::PaintOp::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            }));
+            out.texts.extend(label.value_text.lines().map(str::to_owned));
         }
     }
     out
@@ -219,66 +205,6 @@ pub fn type_the_password(session: &Session) {
     type_and_enter(session, &[KEY_H, KEY_I]);
 }
 
-/// A wrong password and Enter.
-pub fn type_a_wrong_password(session: &Session) {
-    type_and_enter(session, &[KEY_N, KEY_O]);
-}
-
-/// Enter with nothing typed: the empty password.
-pub fn type_nothing(session: &Session) {
-    key(session, KEY_ENTER);
-}
-
-/// What a locked session asks of the compositor's card: a wrong password and an empty one never unlock it, and the right one
-/// does within `card_after + SLACK` of `since`. `card_after` is when the card is surely up. `wait` passes the time between the
-/// attempts. Returns how long after `since` the session unlocked.
-#[track_caller]
-pub fn the_password_is_still_needed(
-    session: &Session,
-    since: Instant,
-    card_after: Duration,
-    mut wait: impl FnMut(Duration),
-) -> Duration {
-    let ipc = session.ipc();
-    let still_locked = |when: &str| {
-        let seen = view(&ipc);
-        assert_eq!(
-            seen.state, "locked",
-            "{when}: a password that was not the right one unlocked: {seen:?}"
-        );
-    };
-    // Before the card can be up: a wrong password and an empty one, typed at whoever holds the keys.
-    type_a_wrong_password(session);
-    wait(Duration::from_millis(300));
-    still_locked("a wrong password");
-    type_nothing(session);
-    wait(Duration::from_millis(300));
-    still_locked("an empty password");
-    // Across the takeover, and then a wrong one when the card is surely up.
-    while since.elapsed() < card_after + Duration::from_millis(500) {
-        wait(Duration::from_millis(100));
-        still_locked("the takeover");
-    }
-    type_a_wrong_password(session);
-    wait(Duration::from_millis(300));
-    still_locked("a wrong password at the card");
-    // The right one, until it takes.
-    let deadline = since + card_after + SLACK;
-    loop {
-        type_the_password(session);
-        wait(Duration::from_millis(400));
-        if view(&ipc).state == "not-locked" {
-            return since.elapsed();
-        }
-        assert!(
-            Instant::now() < deadline,
-            "nobody took the right password within {:?} of the failure: {:?}",
-            card_after + SLACK,
-            view(&ipc)
-        );
-    }
-}
-
 // ---- a client with the keyboard, and what a locked session keeps from it ---------------------------------------------
 
 /// Dispatches the client until it has heard `code` pressed, or the time is up.
@@ -292,22 +218,6 @@ pub fn heard(mapper: &mut Mapper, keys: &KeyLog, code: u32) -> bool {
         std::thread::sleep(Duration::from_millis(20));
     }
     false
-}
-
-/// Types the right password until the session unlocks, dispatching the client between the attempts.
-#[track_caller]
-pub fn unlock(session: &Session, mapper: &mut Mapper) {
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        type_the_password(session);
-        std::thread::sleep(Duration::from_millis(400));
-        mapper.roundtrip();
-        let seen = view(&session.ipc());
-        if seen.state == "not-locked" {
-            return;
-        }
-        assert!(Instant::now() < deadline, "the session never unlocked: {seen:?}");
-    }
 }
 
 /// A client with a mapped window and the keyboard, and the log of what it hears.

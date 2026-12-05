@@ -57,9 +57,11 @@ use smithay::wayland::dmabuf::get_dmabuf;
 use gnoblin_render::{Effects, Mat4, Pass, ShaderKey};
 use gnoblin_types::{Color, Rect, RectF};
 
+use super::colour::{HdrLevels, ImageDescription};
 use super::image::Image;
 use super::shader::ShaderTimings;
 use super::view_scene::{SharedScene, ViewTexture};
+use super::yuv::YuvEncoding;
 
 /// One thing a frame paints.
 #[derive(Clone, Debug)]
@@ -159,7 +161,7 @@ pub enum SurfaceSource {
     /// The client's buffer, held by a handle so a client that destroys it mid-frame keeps
     /// the object alive until the frame is done. The renderer reads it through Smithay,
     /// which is the only safe way to touch memory the client can also write.
-    Buffer(WlBuffer),
+    Buffer(ClientBuffer),
     /// A copy of a buffer's pixels taken earlier, while the client still had it.
     ///
     /// A window that is closing outlives its buffer: the client may destroy the `wl_buffer`
@@ -175,13 +177,12 @@ pub enum SurfaceSource {
     /// The handle owns the plane file descriptors, so the picture outlives the client's
     /// `wl_buffer` the way a [`SurfaceSource::Snapshot`] outlives it, and the GLES renderer keys
     /// its imported texture on the handle's identity, so a buffer that is drawn again is not
-    /// imported again. Only a renderer that can import a dmabuf draws it: the software and
-    /// Vulkan renderers skip the layer with a log line, and they are never offered one in a
-    /// session that serves the protocol, because the compositor advertises `zwp_linux_dmabuf_v1`
-    /// only when its backend reports a renderer that can import (see `Capabilities::dmabuf`). A
-    /// capture that has to read the pixels on the CPU (a View's) cannot read it and leaves the
-    /// window out.
-    Dmabuf(Dmabuf),
+    /// imported again. Only a renderer that can import a dmabuf draws it: the software renderer
+    /// skips the layer with a log line, and it is never offered one in a session that serves the
+    /// protocol, because the compositor advertises `zwp_linux_dmabuf_v1` only when its backend
+    /// reports a renderer that can import (see `Capabilities::dmabuf`). A two-plane YUV buffer
+    /// (NV12, P010) is converted to RGBA on the GPU once per commit ([`crate::yuv`]).
+    Dmabuf(ClientDmabuf),
     /// The picture of a View, drawn by the renderer itself from the [`ViewScene`] the frame carries: a texture on the
     /// GPU, never copied to the CPU for the frame that shows it.
     ///
@@ -193,14 +194,115 @@ pub enum SurfaceSource {
 }
 
 impl SurfaceSource {
-    /// The source of a client's committed buffer: its dmabuf when it is one, the `wl_buffer`
-    /// otherwise (shared memory or a single colour).
+    /// The source of a client's committed buffer: its dmabuf when it is one, read as `encoding` says when it is YUV,
+    /// the `wl_buffer` otherwise (shared memory or a single colour); either meaning `colour` (`None` for sRGB).
     #[must_use]
-    pub fn of_buffer(buffer: WlBuffer) -> Self {
+    pub fn of_buffer(buffer: WlBuffer, encoding: YuvEncoding, colour: Option<ImageDescription>) -> Self {
         match get_dmabuf(&buffer) {
-            Ok(dmabuf) => Self::Dmabuf(dmabuf.clone()),
-            Err(_) => Self::Buffer(buffer),
+            Ok(dmabuf) => Self::Dmabuf(ClientDmabuf::new(dmabuf.clone(), encoding).with_colour(colour)),
+            Err(_) => Self::Buffer(ClientBuffer::new(buffer).with_colour(colour)),
         }
+    }
+
+    /// What the pixels mean: a client buffer's description, `None` (sRGB) for everything else. A renderer converts a
+    /// layer whose pixels mean something other than its output's working space ([`OutputFrame::working_space`]) once
+    /// per commit ([`crate::colour::ColourTransform`]). The composer converts the snapshot of a closing window's
+    /// described buffer to sRGB when it takes it, and a View is drawn in its output's working space.
+    #[must_use]
+    pub fn colour(&self) -> Option<&ImageDescription> {
+        match self {
+            Self::Buffer(buffer) => buffer.colour.as_deref(),
+            Self::Dmabuf(dmabuf) => dmabuf.colour.as_deref(),
+            Self::Snapshot(_) | Self::View(_) => None,
+        }
+    }
+}
+
+/// A client's `wl_buffer` and what its pixels mean.
+///
+/// The description is the surface's `wp_color_management_surface_v1` state at the commit that attached the buffer,
+/// `None` when it set none (sRGB), so a change of it is a change of the pixels. It derefs to the [`WlBuffer`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientBuffer {
+    /// The buffer.
+    pub buffer: WlBuffer,
+    /// What its pixels mean, `None` for sRGB. Shared, so a layer stays small and a frame's copies of it are cheap.
+    pub colour: Option<std::sync::Arc<ImageDescription>>,
+}
+
+impl ClientBuffer {
+    /// `buffer`, its pixels sRGB.
+    #[must_use]
+    pub fn new(buffer: WlBuffer) -> Self {
+        Self { buffer, colour: None }
+    }
+
+    /// The same buffer, its pixels meaning `colour`.
+    #[must_use]
+    pub fn with_colour(self, colour: Option<ImageDescription>) -> Self {
+        Self {
+            colour: colour.map(std::sync::Arc::new),
+            ..self
+        }
+    }
+}
+
+impl From<WlBuffer> for ClientBuffer {
+    fn from(buffer: WlBuffer) -> Self {
+        Self::new(buffer)
+    }
+}
+
+impl std::ops::Deref for ClientBuffer {
+    type Target = WlBuffer;
+
+    fn deref(&self) -> &WlBuffer {
+        &self.buffer
+    }
+}
+
+/// A client's dmabuf, how its samples are to be read when it is a YUV buffer, and what they mean.
+///
+/// The encoding is the surface's `wp_color_representation_surface_v1` state at the commit that attached the buffer
+/// ([`YuvEncoding::default`], BT.601 narrow range, when it set none), so a change of it is a change of the pixels. A
+/// packed RGB buffer ignores it. The description is as [`ClientBuffer`]'s. It derefs to the [`Dmabuf`], which is what
+/// most readers need.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientDmabuf {
+    /// The buffer.
+    pub dmabuf: Dmabuf,
+    /// How its YUV samples become RGB.
+    pub encoding: YuvEncoding,
+    /// What its pixels mean, `None` for sRGB, shared as [`ClientBuffer`]'s is.
+    pub colour: Option<std::sync::Arc<ImageDescription>>,
+}
+
+impl ClientDmabuf {
+    /// `dmabuf`, read with `encoding`, its pixels sRGB.
+    #[must_use]
+    pub fn new(dmabuf: Dmabuf, encoding: YuvEncoding) -> Self {
+        Self {
+            dmabuf,
+            encoding,
+            colour: None,
+        }
+    }
+
+    /// The same buffer, its pixels meaning `colour`.
+    #[must_use]
+    pub fn with_colour(self, colour: Option<ImageDescription>) -> Self {
+        Self {
+            colour: colour.map(std::sync::Arc::new),
+            ..self
+        }
+    }
+}
+
+impl std::ops::Deref for ClientDmabuf {
+    type Target = Dmabuf;
+
+    fn deref(&self) -> &Dmabuf {
+        &self.dmabuf
     }
 }
 
@@ -208,7 +310,7 @@ impl SurfaceSource {
 ///
 /// A frame carries no history, so without a key a renderer uploads every client buffer whole, every frame it is drawn.
 /// The composer sets one on each layer whose pixels it tracks (a client's buffer, a snapshot of a closing window, a
-/// canvas picture), and a renderer that caches textures keys the cache by [`ContentKey::surface`]:
+/// buffer node's picture), and a renderer that caches textures keys the cache by [`ContentKey::surface`]:
 ///
 /// - the same `commit` as the texture holds: nothing to upload;
 /// - the commit after it, at the same size, with `damage` listed: upload those rectangles only;
@@ -222,7 +324,7 @@ pub struct ContentKey {
     /// destroyed never shares a key with a later one.
     pub surface: u64,
     /// Increases by one each time the surface's pixels change: a commit that attaches or damages, a closing window's
-    /// snapshot (which never changes again), a canvas repainted. A renderer that sees a jump of more than one did not
+    /// snapshot (which never changes again), a buffer node given a new picture. A renderer that sees a jump of more than one did not
     /// draw the commits between, and uploads the whole buffer.
     pub commit: u64,
     /// What this commit changed, in the buffer's own pixels, since the previous commit. `None` when that is not known:
@@ -517,6 +619,8 @@ pub struct OutputFrame {
     /// Where a renderer records what each user shader pass cost this draw. It is not part of the description: `clear` keeps
     /// it, a clone shares it, and whoever drew the frame takes the report.
     shader_timings: ShaderTimings,
+    /// How the output is driven in HDR10, `None` for SDR. It is the output's, not the frame's: `clear` keeps it.
+    hdr: Option<HdrLevels>,
 }
 
 impl OutputFrame {
@@ -537,6 +641,7 @@ impl OutputFrame {
             view_scenes: Vec::new(),
             live_views: Vec::new(),
             shader_timings: ShaderTimings::default(),
+            hdr: None,
         }
     }
 
@@ -829,6 +934,25 @@ impl OutputFrame {
         self.colour_matrix = matrix.filter(|matrix| ColourMatrix::new(matrix.rows).is_some());
     }
 
+    /// How the output is driven in HDR10, `None` for SDR: an HDR output composes in
+    /// [`HdrLevels::working`] in a half-float target and its scan-out encodes [`HdrLevels::signal`].
+    #[must_use]
+    pub fn hdr(&self) -> Option<HdrLevels> {
+        self.hdr
+    }
+
+    /// Sets how the output is driven in HDR10, or SDR with [`None`].
+    pub fn set_hdr(&mut self, hdr: Option<HdrLevels>) {
+        self.hdr = hdr;
+    }
+
+    /// The space the output composes in: [`HdrLevels::working`] for an HDR output, [`ImageDescription::SRGB`]
+    /// otherwise.
+    #[must_use]
+    pub fn working_space(&self) -> ImageDescription {
+        self.hdr.map_or(ImageDescription::SRGB, |levels| levels.working())
+    }
+
     /// Whether any layer is secure, so a capture has to replace something.
     #[must_use]
     pub fn has_secure(&self) -> bool {
@@ -910,6 +1034,7 @@ impl OutputFrame {
                 view_scenes: self.view_scenes.clone(),
                 live_views: self.live_views.clone(),
                 shader_timings: self.shader_timings.clone(),
+                hdr: self.hdr,
             },
             region,
         })

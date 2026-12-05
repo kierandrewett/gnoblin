@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-object"
-description = "Example 20: a native plugin that uses the typed object API of libgnoblin-std: an entry model made, edited, read and listened to, and the focus policy's decision called as a function."
+description = "Example 20: a native plugin that uses the typed object API of libgnoblin-std: an output profile made, edited, read and added to the session's profiles, their changed signal heard, and the focus policy's decision called as a function."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -2,12 +2,12 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gnoblin_portal_ui::provider::UiProvider;
+use gnoblin_dialog_api::provider::UiProvider;
 use gnoblin_wayland::ControlHandle;
 use gnoblin_wm_api::WindowManager;
 
 use super::settings::{HeldSettings, SettingEffect, SettingError, SettingValue};
-use super::ui::{SlotUi, UiShared};
+use super::ui::{SlotUi, UiHost, UiShared};
 
 /// The identity of one registration, for [`ProviderSlots::remove`]. Never reused in the process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -161,12 +161,13 @@ impl ProviderSlots {
         Ok(id)
     }
 
-    /// Registers the portal dialog UI `make` builds, which runs only when the slot is free. The scheme, the style, the
-    /// bounds and the lock the session last set are given to it.
+    /// Registers the portal dialog UI `make` builds, which runs only when the slot is free. The provider lives on `host`, the
+    /// thread of whoever registered it: every call to it is a job handed to `host`, never a call on the compositor's thread
+    /// ([`SlotUi`]). The scheme, the style, the bounds and the lock the session last set are given to it.
     ///
     /// # Errors
     /// [`Busy`] when one is registered.
-    pub fn set_ui(&self, make: impl FnOnce() -> Box<dyn UiProvider + Send>) -> Result<ProviderId, Busy> {
+    pub fn set_ui(&self, host: UiHost, make: impl FnOnce() -> Box<dyn UiProvider + Send>) -> Result<ProviderId, Busy> {
         let id = {
             let mut inner = self.lock();
             if inner.ui.is_some() {
@@ -176,7 +177,7 @@ impl ProviderSlots {
             inner.ui = Some(id);
             id
         };
-        self.ui.install(id, make());
+        self.ui.install(id, host, make());
         Ok(id)
     }
 

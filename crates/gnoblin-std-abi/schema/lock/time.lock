@@ -1,0 +1,16 @@
+# The public surface of the `time` module of the `gnoblin.std` namespace: every object and member, with the version that
+# added it. Written by `cargo xtask gen-sdks --update`; reviewed like source.
+#
+# `cargo xtask gen-sdks --check` compares this file with crates/gnoblin-std-abi/schema. An entry here that is missing or
+# different in the catalog is a removal or change; when `released` covers its `since` it is a breaking change and fails with
+# no way to bless it inside this major. A new entry in the catalog is additive and is recorded with `--update`.
+#
+# `released none` means the surface is still unstable: the release commit sets it
+# to the version that ships, and from then on its entries are frozen.
+released none
+
+callback | time_source | () -> double | 0.2.0
+
+member | time_format.format_time | function (format:string, milliseconds:double) -> string | 0.2.0
+
+object | time_format | base none | 0.2.0

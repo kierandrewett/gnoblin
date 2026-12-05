@@ -10,10 +10,18 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use gnoblin_backend::headless::Headless;
+use gnoblin_backend::{
+    Backend, BackendError, BackendEvent, Capabilities, Host as _, InputSource, Output, Present, Presentation, Target,
+};
 use gnoblin_render::transaction::TreeValue;
-use gnoblin_wayland_testkit::session::frame::{Answers, Presented};
+use gnoblin_render_frame::image::Image;
+use gnoblin_types::OutputId;
+use gnoblin_wayland::State;
+use gnoblin_wayland_testkit::session::frame::{Answers, Feedback, Presented, Told};
 use session::plugin::Plugin;
 use session::{Client, Session, Window};
+use smithay::reexports::calloop::LoopHandle;
 use wayland_protocols::wp::presentation_time::client::wp_presentation;
 
 fn text(value: &str) -> TreeValue {
@@ -195,5 +203,116 @@ fn the_plugin_hears_the_instant_the_window_reached_the_screen_that_its_client_wa
             );
             thread::sleep(Duration::from_millis(10));
         }
+    });
+}
+
+/// The headless backend presenting as a display that flips on its vblank, as the DRM backend does: a frame `render`
+/// draws is on the screen only when the next `dispatch` reports its flip, at a time and a refresh count of the
+/// display's, which this backend makes up far from the compositor's clock so a test can tell them apart.
+struct Flipping {
+    inner: Headless,
+    queued: Vec<OutputId>,
+    flips: u64,
+}
+
+/// When the first made-up flip is shown: an hour and a bit after boot, nowhere near a test's own clock reading.
+const FLIP_EPOCH: Duration = Duration::from_secs(3_600 * 1_000);
+/// The display's refresh count at the first made-up flip.
+const FLIP_SEQUENCE: u64 = 9_000;
+
+impl Backend<State> for Flipping {
+    fn name(&self) -> &'static str {
+        "flipping"
+    }
+
+    fn outputs(&self) -> &[Output] {
+        Backend::<State>::outputs(&self.inner)
+    }
+
+    fn output(&self, id: OutputId) -> Option<&Output> {
+        Backend::<State>::output(&self.inner, id)
+    }
+
+    fn target(&mut self, id: OutputId) -> Option<&mut dyn Target> {
+        Backend::<State>::target(&mut self.inner, id)
+    }
+
+    fn input(&mut self) -> &mut dyn InputSource {
+        Backend::<State>::input(&mut self.inner)
+    }
+
+    fn register(&mut self, loop_handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
+        self.inner.register(loop_handle)
+    }
+
+    fn render(&mut self, host: &mut State, output: OutputId) -> Result<Present, BackendError> {
+        self.inner.render(host, output)?;
+        self.queued.push(output);
+        Ok(Present::Rendered)
+    }
+
+    fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
+        Backend::<State>::capture(&mut self.inner, output, with_cursor)
+    }
+
+    fn dispatch(&mut self, host: &mut State) -> Vec<BackendEvent> {
+        let events = self.inner.dispatch(host);
+        for output in self.queued.drain(..) {
+            self.flips += 1;
+            host.presented(
+                output,
+                Some(Presentation {
+                    time: FLIP_EPOCH + Duration::from_millis(16 * self.flips),
+                    sequence: FLIP_SEQUENCE + self.flips,
+                    hardware_clock: true,
+                }),
+            );
+        }
+        events
+    }
+
+    fn reports_presentation(&self) -> bool {
+        true
+    }
+
+    fn capabilities(&mut self) -> Capabilities {
+        Backend::<State>::capabilities(&mut self.inner)
+    }
+}
+
+#[test]
+fn a_flipping_backend_answers_feedback_with_the_flips_time_and_sequence() {
+    let session = Session::start_with_backend(Box::new(Flipping {
+        inner: Headless::new(),
+        queued: Vec::new(),
+        flips: 0,
+    }));
+    session.run(move |session| {
+        let mut client = Client::connect(session.socket());
+        let presentation: wp_presentation::WpPresentation = client
+            .globals
+            .bind(&client.qh, 1..=2, ())
+            .expect("the session advertises wp_presentation");
+        let window = client.map_window("org.example.flipped", "Flipped");
+        let told: Feedback = Arc::default();
+        let _feedback = presentation.feedback(&window.surface, &client.qh, Arc::clone(&told));
+        client.attach_buffer(&window.surface, 200, 150);
+        client.wait_until("a presentation feedback", |_| {
+            !told.lock().expect("the lock is not poisoned").is_empty()
+        });
+        let heard = told.lock().expect("the lock is not poisoned").clone();
+        let [Told::Presented { nanos, sequence, flags }] = heard[..] else {
+            panic!("one feedback, told presented once: {heard:?}");
+        };
+        let epoch = FLIP_EPOCH.as_nanos();
+        assert!(
+            nanos > epoch && nanos < epoch + 1_000_000_000,
+            "the client is told the flip's time, not when the frame was queued: {nanos} ns"
+        );
+        assert!(
+            sequence > FLIP_SEQUENCE && sequence < FLIP_SEQUENCE + 1_000,
+            "and the display's refresh count: {sequence}"
+        );
+        assert_eq!(flags & 0b111, 0b111, "vsync, hw_clock and hw_completion: {flags:#b}");
     });
 }

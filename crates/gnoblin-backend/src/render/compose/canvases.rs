@@ -1,73 +1,59 @@
-//! Canvases: the picture of each Canvas node, painted from its `content`, and the layers that draw it.
+//! Buffers: the picture of each `buffer` node, the pixels a plugin rendered, and the layers that draw them. Gnoblin
+//! draws no UI of its own; a buffer is the one node that shows pixels a plugin made.
 //!
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields.
 
 use super::*;
 
-/// A Canvas node's rendered picture: what it was painted from, and the image, or `None` when its content paints
-/// nothing (empty, a zero-size node, or too large to draw).
+/// A `buffer` node's picture, and the image, or `None` when it holds none.
 ///
-/// The picture is kept until the node's `content` is written again, its size changes, or the scale of the output it
-/// is on does. `revision` is the scene's count of byte writes to the node, so a rewrite of equal bytes repaints too:
-/// comparing bytes every frame would cost more than the rare repeated write.
+/// The picture is kept until the node's `pixels` is written again. `revision` is the scene's count of byte writes to
+/// the node, so a rewrite of an equal picture is taken too: comparing bytes every frame would cost more than the rare
+/// repeated write.
 #[derive(Debug)]
 pub(super) struct CanvasPicture {
     pub(super) revision: u64,
-    /// The node's size in logical pixels when it was painted.
-    pub(super) size: Size,
-    /// Physical pixels per logical pixel the picture was painted at. The image is `size * scale` pixels, and the
-    /// renderer draws it over the node's logical rectangle.
-    pub(super) scale: Scale,
     pub(super) image: Option<Arc<Image>>,
-    /// What the picture is, and that it was replaced each time the canvas was painted.
+    /// What the picture is, and that it was replaced each time the plugin handed a new one.
     pub(super) track: ContentTrack,
 }
 
 impl Composer {
-    /// Paints each Canvas node whose picture is stale: it has none yet, its `content` was written since, or its size
-    /// changed. The scene already damaged the node's rectangle when the content or the size changed, so a repaint
-    /// adds no damage of its own.
+    /// Takes the picture of each `buffer` node whose `pixels` was written since, and publishes the scale it should be
+    /// rendered at. The scene already damaged the node's rectangle when the pixels or the size changed, so taking a
+    /// picture adds no damage of its own.
     pub(super) fn render_canvases(&mut self) {
-        let canvases = self.canvas_nodes();
-        self.canvases.retain(|canvas, _| canvases.contains(canvas));
-        for canvas in canvases {
-            let (Some(bounds), Some(revision)) = (self.scene.bounds(canvas), self.scene.content_revision(canvas))
-            else {
+        let buffers = self.canvas_nodes();
+        self.canvases.retain(|buffer, _| buffers.contains(buffer));
+        for buffer in buffers {
+            let Some(revision) = self.scene.content_revision(buffer) else {
                 continue;
             };
-            let size = Size::new(bounds.width, bounds.height);
-            let scale = self.canvas_scale(canvas);
+            // The plugin renders at the scale it is told; the compositor only draws what it was handed.
+            let scale = self.canvas_scale(buffer);
+            self.write(buffer, member::buffer::BUFFER_SCALE, TreeValue::Double(scale.as_f64()));
             if self
                 .canvases
-                .get(&canvas)
-                .is_some_and(|picture| picture.revision == revision && picture.size == size && picture.scale == scale)
+                .get(&buffer)
+                .is_some_and(|picture| picture.revision == revision)
             {
                 continue;
             }
-            let image = self.paint_canvas(canvas, size, scale);
-            // The picture is new pixels, under the key the canvas has had since it was made.
+            let image = self.buffer_image(buffer);
+            // The picture is new pixels, under the key the buffer has had since it was made.
             let mut track = self
                 .canvases
-                .get(&canvas)
+                .get(&buffer)
                 .map_or_else(ContentTrack::new, |picture| picture.track.clone());
             track.replaced();
-            self.canvases.insert(
-                canvas,
-                CanvasPicture {
-                    revision,
-                    size,
-                    scale,
-                    image,
-                    track,
-                },
-            );
+            self.canvases.insert(buffer, CanvasPicture { revision, image, track });
         }
     }
 
-    /// The scale a canvas is painted at: the largest among the outputs it is on, so it is sharp on each and only
-    /// shrunk on a lower-density neighbour. A canvas on no output is painted at one.
-    pub(super) fn canvas_scale(&self, canvas: NodeId) -> Scale {
-        let placed = self.scene.absolute_bounds(canvas);
+    /// The scale a buffer should be rendered at: the largest among the outputs it is on, so it is sharp on each and
+    /// only shrunk on a lower-density neighbour. A buffer on no output is rendered at one.
+    pub(super) fn canvas_scale(&self, buffer: NodeId) -> Scale {
+        let placed = self.scene.absolute_bounds(buffer);
         let mut best: Option<Scale> = None;
         for (output, rect) in self.scene.outputs() {
             if placed.is_some_and(|placed| placed.intersection(*rect).is_none()) {
@@ -81,52 +67,35 @@ impl Composer {
         best.unwrap_or(Scale::IDENTITY)
     }
 
-    /// The image of a canvas's `content` at `size` logical pixels drawn at `scale`, or `None` when it has no content
-    /// or draws nothing. A scale whose picture would be too large is painted at one, and a canvas too large even then
-    /// draws nothing.
-    pub(super) fn paint_canvas(&self, canvas: NodeId, size: Size, scale: Scale) -> Option<Arc<Image>> {
-        let bytes = self.scene.bytes(canvas, "content").filter(|bytes| !bytes.is_empty())?;
-        let list = match decode(bytes) {
-            Ok(list) => list,
-            Err(error) => {
-                // The tree refuses such a value when it is written, so this is a bug if it happens.
-                log::warn!(area = "render", %canvas, %error, "a canvas holds content that does not decode");
-                return None;
-            }
-        };
-        let painter = self.painter.get();
-        let rendered = painter
-            .paint_scaled(&list, size.width, size.height, scale.as_f64())
-            .or_else(|| painter.paint_scaled(&list, size.width, size.height, 1.0))?;
-        for name in &rendered.missing_icons {
-            log::debug!(area = "render", %canvas, icon = %name, "a canvas names an icon that is not built in");
-        }
-        let picture = rendered.picture;
+    /// The image of a `buffer`'s pixels, or `None` when it holds none. The tree checked the picture when it was written.
+    pub(super) fn buffer_image(&self, buffer: NodeId) -> Option<Arc<Image>> {
+        let bytes = self.scene.pixels(buffer)?;
+        let picture = gnoblin_render::pixels::decode(bytes).ok()?;
         Image::new(
             Size::new(picture.width, picture.height),
             picture.width as usize * 4,
-            picture.data,
+            picture.rows.to_vec(),
         )
         .map(Arc::new)
     }
 
-    /// Every Canvas node in the scene.
+    /// Every `buffer` node in the scene.
     pub(super) fn canvas_nodes(&self) -> BTreeSet<NodeId> {
         self.scene
             .node_ids()
-            .filter(|node| self.scene.class(*node) == Some("canvas"))
+            .filter(|node| self.scene.class(*node) == Some(member::class::BUFFER))
             .collect()
     }
 
-    /// The picture a Canvas node was last painted as, or `None` when it has none to draw.
+    /// The picture a `buffer` node holds, or `None` when it has none to draw.
     #[must_use]
     pub fn canvas_picture(&self, canvas: NodeId) -> Option<Arc<Image>> {
         self.canvases.get(&canvas)?.image.clone()
     }
 
-    /// The canvases that are painted before the window they hang under, by that window's node: each canvas child of a
+    /// The buffers that are drawn before the window they hang under, by that window's node: each buffer child of a
     /// window node whose `placement` is `under` (it is `behind` in the scene) and everything beneath it, in paint order.
-    /// A canvas is otherwise painted after its parent, in front of the window's content.
+    /// A buffer is otherwise drawn after its parent, in front of the window's content.
     pub(super) fn canvases_under_windows(&self) -> BTreeMap<NodeId, Vec<NodeId>> {
         let mut under = BTreeMap::new();
         for entry in self.windows.values() {
@@ -141,7 +110,9 @@ impl Composer {
                 .iter()
                 .rev()
                 .copied()
-                .filter(|child| self.scene.behind(*child) == Some(true) && self.scene.class(*child) == Some("canvas"))
+                .filter(|child| {
+                    self.scene.behind(*child) == Some(true) && self.scene.class(*child) == Some(member::class::BUFFER)
+                })
                 .collect();
             while let Some(next) = pending.pop() {
                 nodes.push(next);
@@ -154,7 +125,7 @@ impl Composer {
         under
     }
 
-    /// Adds the layer of a Canvas node's picture, where the scene places the node now and at the opacity and
+    /// Adds the layer of a `buffer` node's picture, where the scene places the node now and at the opacity and
     /// corner radius it composes to. A frame part of a window whose client lags a resize draws the picture it kept at
     /// the client's size, where it sat then against the window ([`super::frame_hold`]).
     pub(super) fn push_canvas(&self, canvas: NodeId, output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {

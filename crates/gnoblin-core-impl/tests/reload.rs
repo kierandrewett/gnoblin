@@ -302,7 +302,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
     assert_eq!(geometry(&dump_one, 40), (60.0, 60.0, 640.0, 480.0), "{}", run.dump());
     assert_eq!(geometry(&dump_one, 50), (100.0, 100.0, 640.0, 480.0), "{}", run.dump());
     assert_eq!(geometry(&dump_one, 51), (140.0, 140.0, 640.0, 480.0), "{}", run.dump());
-    let canvases_one = run.lines(Some("one"), "canvas ");
+    let canvases_one = run.lines(Some("one"), "buffer ");
     let badge = |lines: &[&str]| -> String {
         lines
             .iter()
@@ -362,7 +362,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "the compositor's window was not destroyed"
     );
     // The nodes the plugin owns: the badge is the same node (same id), one badge, version 2's `x`; the ephemeral toast is gone.
-    let canvases_after = run.lines(Some("reload-one"), "canvas ");
+    let canvases_after = run.lines(Some("reload-one"), "buffer ");
     let badge_after = badge(&canvases_after);
     assert_eq!(
         word(&badge_after, "id"),
@@ -387,7 +387,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "version 2 did not adopt the ephemeral toast, so the takeover destroyed it: {canvases_after:?}"
     );
     assert_eq!(
-        word(&tree_after, "made_canvases"),
+        word(&tree_after, "made_buffers"),
         "2",
         "the badge and the toast, made once each by generation 1"
     );
@@ -406,7 +406,7 @@ fn example_10_reloads_three_times_without_touching_a_client_and_keeps_its_state_
         "new behaviour, continuing the old count: {}",
         run.dump()
     );
-    let badge_two = badge(&run.lines(Some("after-one"), "canvas "));
+    let badge_two = badge(&run.lines(Some("after-one"), "buffer "));
     assert_eq!(
         number(&badge_two, "z"),
         2.0,

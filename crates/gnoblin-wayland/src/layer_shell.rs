@@ -6,7 +6,6 @@
 //! reserved insets the window manager reads, and gives the keyboard to the surface the layer rules want.
 
 use gnoblin_backend::render::compose::TreeOwner;
-use gnoblin_render_frame::frame::SurfaceSource;
 use gnoblin_types::{Insets, OutputId, Rect};
 use gnoblin_wayland_protocols::zwlr_layer_shell_v1::{
     ZwlrLayerShellV1LayerEntry, ZwlrLayerShellV1Layers, anchor_names, band_of, configure_size, exclusive_value,
@@ -255,7 +254,8 @@ impl State {
             if refresh {
                 let content = crate::state::committed_content(surface.wl_surface()).map(|(buffer, content)| {
                     let damage = crate::state::committed_damage(surface.wl_surface());
-                    (content, SurfaceSource::of_buffer(buffer), Some(damage))
+                    let source = crate::glue::wp_color_representation_v1::source_of(surface.wl_surface(), buffer);
+                    (content, source, Some(damage))
                 });
                 self.composer.set_layer_content(node, content);
             }

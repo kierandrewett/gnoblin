@@ -92,10 +92,9 @@ use gnoblin_wayland::{
 use super::applied::StartedDocuments;
 use super::config_watch::{ConfigWatcher, DEBOUNCE, settle};
 use super::consent::Consent;
-use super::lock_card::LockCardService;
 use super::outbox::{Dropped, Outbox};
 use super::polkit::HelperPath;
-use super::portal::{MALFORMED, PortalScope, PortalService, UNKNOWN_KEY, parse_key, resolve_portal_scope};
+use super::portal::{MALFORMED, PortalScope, PortalService, resolve_portal_scope};
 use super::reload::{Reload, ReloadVerdict};
 use super::requests::{BuiltinKind, FrameDelivery, OBSERVE_MS, Requests};
 use super::secret::{SecretAction, SecretService};
@@ -345,7 +344,6 @@ impl IpcServer {
             reporter,
             portal: PortalService::with_ui(Box::new(providers.ui_handle())),
             secret: SecretService::new().with_helper(polkit_helper.map(HelperPath::fixed).unwrap_or_default()),
-            lock_card: LockCardService::new(),
             connections: BTreeMap::new(),
             readers: Arc::clone(&readers),
             start: Instant::now(),
@@ -845,8 +843,6 @@ struct Dispatcher {
     reporter: Arc<Mutex<gnoblin_client::Reporter>>,
     /// The built-in passphrase dialog: it serves a `prompt.secret` request no plugin claimed.
     secret: SecretService,
-    /// The built-in lock card: it serves a locked session whose plugin does not hold the lock screen.
-    lock_card: LockCardService,
     /// Every connection that reached the socket, keyed by client.
     connections: BTreeMap<ClientId, Connection>,
     /// Reader threads, one per client, kept so shutdown can join them.
@@ -987,7 +983,6 @@ impl Dispatcher {
         let replies = self.portal.tick(now);
         self.deliver_replies(replies);
         self.pump_portal();
-        self.pump_lock_card();
         self.publish_slots();
         self.deliver(expired);
         self.flush();
@@ -1202,22 +1197,6 @@ impl Dispatcher {
                 return;
             }
         };
-        // The passphrase dialog is the topmost modal, so it takes the key.
-        if self.secret.is_open() {
-            let Some(key) = parse_key(&key) else {
-                self.refuse(
-                    client,
-                    envelope,
-                    UNKNOWN_KEY,
-                    "the key is not one the passphrase dialog takes",
-                );
-                return;
-            };
-            self.reply(client, envelope);
-            let actions = self.secret.key(key);
-            self.apply_secret_actions(actions);
-            return;
-        }
         match self.portal.key(&key, repeat, self.now()) {
             Ok(replies) => {
                 self.reply(client, envelope);
@@ -1623,8 +1602,6 @@ impl Dispatcher {
                 Self::persist_last_good(keep, &config);
                 self.store.publish_settings(&config);
                 self.portal.configure(&config);
-                self.secret.configure(&config);
-                self.lock_card.configure(&config);
                 crate::portal::report_dialog_style(&config);
                 // Reduced motion turns animations off in the compositor loop. A document that
                 // does not name the key is not reduced, so it animates as before.
@@ -3109,14 +3086,18 @@ impl Dispatcher {
     }
 
     /// Routes the modal events the session queued and shows or clears the dialog
-    /// modal. The dialog sits on the primary output and follows the session lock.
+    /// modal. The dialog sits on the primary output and follows the session lock. The
+    /// provider shows the consent dialogs and the compositor's own passphrase prompts
+    /// in one queue, so one modal serves them all.
     fn pump_portal(&mut self) {
         let locked = self.session_locked();
         let replies = self.portal.follow_lock(locked);
         self.deliver_replies(replies);
-        let actions = self.secret.set_locked(locked);
+        let actions = self.secret.set_locked(locked, &mut self.portal);
         self.apply_secret_actions(actions);
-        if !self.portal.wants_pump() && !self.secret.wants_pump() {
+        let actions = self.secret.pump(&mut self.portal);
+        self.apply_secret_actions(actions);
+        if !self.portal.wants_pump() {
             return;
         }
         let snapshot = match self.observation.lock() {
@@ -3128,65 +3109,20 @@ impl Dispatcher {
             .first()
             .and_then(|id| snapshot.output_rect(*id).map(|rect| (*id, rect)));
         let mut events = self.control.modal_events().unwrap_or_default();
-        // A passphrase prompt is the topmost modal: while one is open it takes every event and the consent
-        // dialog stands aside, drawn again once the prompt is gone.
-        if self.secret.wants_pump() {
-            let scene = self.secret.pump(output, &mut events);
-            let finished = matches!(scene.modal, Some(None));
-            if let Some(modal) = scene.modal {
-                self.control.set_modal(modal);
-            }
-            self.apply_secret_actions(scene.actions);
-            if self.secret.is_open() {
-                let replies = self.portal.tick(self.now());
-                self.deliver_replies(replies);
-                return;
-            }
-            if finished {
-                self.portal.redraw();
-            }
-        }
-        let scene = self.portal.pump(output, snapshot.lock_active(), &events);
+        let scene = self.portal.pump(output, snapshot.lock_active(), &mut events);
         if let Some(modal) = scene.modal {
             self.control.set_modal(modal);
         }
         self.deliver_replies(scene.replies);
-    }
-
-    /// Draws the built-in lock card while the session wants it, and checks the passwords it takes. The session decides
-    /// when the card is wanted; this only asks it each turn the session is locked or the card is still set.
-    fn pump_lock_card(&mut self) {
-        if !self.session_locked() && !self.lock_card.wants_pump() {
-            return;
-        }
-        let Some(input) = self.control.lock_card_input() else {
-            return;
-        };
-        let snapshot = match self.observation.lock() {
-            Ok(guard) => guard.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        };
-        let output = snapshot
-            .outputs()
-            .first()
-            .and_then(|id| snapshot.output_rect(*id).map(|rect| (*id, rect)));
-        let unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0));
-        let scene = self.lock_card.pump(output, input, unix, self.now());
-        if let Some(card) = scene.card {
-            self.control.set_lock_card(card);
-        }
-        for password in scene.submits {
-            self.control.lock_card_submit(password);
-        }
+        let actions = self.secret.pump(&mut self.portal);
+        self.apply_secret_actions(actions);
     }
 
     /// Opens the built-in dialog for the requests the request layer handed to it and closes it for those that
     /// ended, however they ended.
     fn settle_secret_prompts(&mut self) {
         for request in self.requests.take_secret_ended() {
-            self.secret.close(request);
+            self.secret.close(request, &mut self.portal);
         }
         for request in self.requests.take_secret_opened() {
             let actions = match self.requests.builtin_kind(request) {
@@ -3196,10 +3132,10 @@ impl Dispatcher {
                     let Some(prompt) = self.requests.secret_prompt(request) else {
                         continue;
                     };
-                    self.secret.open(request, prompt)
+                    self.secret.open(request, prompt, &mut self.portal)
                 }
                 Some(BuiltinKind::Polkit) => match self.requests.auth_prompt(request) {
-                    Some(Ok(auth)) => self.secret.open_polkit(request, auth),
+                    Some(Ok(auth)) => self.secret.open_polkit(request, auth, &mut self.portal),
                     // An offer that is not the agent's payload is not one to authenticate: it fails closed.
                     Some(Err(error)) => {
                         log::warn!(area = "polkit", request = request.get(), %error, "a polkit offer was unreadable and is refused");
@@ -3435,8 +3371,9 @@ fn object_argument(arguments: &gnoblin_model::Fields, name: &str) -> Option<gnob
 /// output has now (`position`), so `apply x=100` moves the output sideways. A value of the wrong type is refused by
 /// name, as the graph refuses it, and so is a key `apply` does not declare (the graph refuses that before an operation
 /// exists). `primary` is refused by name too: the layout derives the primary output, so an `apply` that carried one
-/// would be told it worked while nothing changed. A transform other than `0` (normal) is refused here with the reason,
-/// as the engine refuses it: nothing draws a rotation.
+/// would be told it worked while nothing changed. `transform` is Mutter's number for it (`0` normal to `7` flipped-270,
+/// the order of [`gnoblin_types::Orientation::ALL`]); a number past that is refused by name, and whether the output can
+/// be turned is the backend's answer.
 fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) -> Result<String, String> {
     if arguments.contains_key("primary") {
         return Err("primary: `apply` cannot set it, because the layout derives the primary output".to_owned());
@@ -3448,9 +3385,14 @@ fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) ->
     let enabled = present(arguments, "enabled", bool_argument)?;
     let mode = present(arguments, "mode", text_argument)?;
     let supersample = present(arguments, "supersample", double_argument)?;
-    if transform.is_some_and(|transform| transform != 0) {
-        return Err("transform: this compositor draws only `normal` (0)".to_owned());
-    }
+    let orientation = transform
+        .map(|transform| {
+            usize::try_from(transform)
+                .ok()
+                .and_then(|index| gnoblin_types::Orientation::ALL.get(index).copied())
+                .ok_or_else(|| format!("transform: {transform} is not a transform (0 normal to 7 flipped-270)"))
+        })
+        .transpose()?;
     let mut text = String::new();
     if x.is_some() || y.is_some() {
         text.push_str(&format!(
@@ -3462,8 +3404,8 @@ fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) ->
     if let Some(scale) = scale {
         text.push_str(&format!("scale={scale}\n"));
     }
-    if transform.is_some() {
-        text.push_str("transform=normal\n");
+    if let Some(orientation) = orientation {
+        text.push_str(&format!("transform={}\n", orientation.name()));
     }
     if let Some(enabled) = enabled {
         text.push_str(&format!("enabled={enabled}\n"));

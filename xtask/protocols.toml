@@ -43,6 +43,21 @@ interfaces = [["wp_alpha_modifier_v1", 1]]
 deps = ["smithay"]
 
 [[crate]]
+name = "wp-color-representation-v1"
+description = "The wp_color_representation_manager_v1 Wayland protocol of gnoblin-wayland: how a buffer's YUV samples are read."
+kind = "protocol"
+interfaces = [["wp_color_representation_manager_v1", 1]]
+deps = ["smithay"]
+
+[[crate]]
+name = "wp-color-management-v1"
+description = "The wp_color_manager_v1 Wayland protocol of gnoblin-wayland: what a surface's colours mean and what an output expects."
+kind = "protocol"
+interfaces = [["wp_color_manager_v1", 1]]
+deps = ["smithay"]
+dev-deps = ["gnoblin-wayland-testkit", "wayland-client", "wayland-protocols"]
+
+[[crate]]
 name = "wp-single-pixel-buffer-v1"
 description = "The wp_single_pixel_buffer_manager_v1 Wayland protocol of gnoblin-wayland: buffers that carry one colour."
 kind = "protocol"
@@ -110,7 +125,7 @@ name = "wl-shm"
 description = "The wl_shm Wayland global of gnoblin-wayland: shared-memory buffer pools."
 kind = "protocol"
 interfaces = [["wl_shm", 2]]
-deps = ["smithay"]
+deps = ["smithay", "gnoblin-render-frame"]
 
 [[crate]]
 name = "zwp-primary-selection-v1"

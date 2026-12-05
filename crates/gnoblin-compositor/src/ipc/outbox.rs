@@ -1,7 +1,7 @@
 //! What the dispatcher holds for one client: the frames its socket has not taken yet.
 //!
-//! The dispatcher serves every connection from one thread, and the lock card is pumped from that thread, so it must
-//! never wait for a client's socket: a write to a full one stands the session still for as long as it waits. An
+//! The dispatcher serves every connection from one thread, and the session's dialogs are pumped from that thread, so it
+//! must never wait for a client's socket: a write to a full one stands the session still for as long as it waits. An
 //! [`Outbox`] hands the socket what it takes at once (`MSG_DONTWAIT`), keeps the rest in order, and offers it again on
 //! every tick of the dispatcher. A client that does not read costs its own connection and nothing else:
 //!

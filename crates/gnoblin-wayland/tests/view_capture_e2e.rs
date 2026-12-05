@@ -77,11 +77,11 @@ struct Classes;
 
 impl ClassInfo for Classes {
     fn has_class(&self, class: &str) -> bool {
-        matches!(class, "node" | "window" | "view" | "canvas" | "lock")
+        matches!(class, "node" | "window" | "view" | "buffer" | "lock")
     }
 
     fn is_a(&self, class: &str, ancestor: &str) -> bool {
-        class == ancestor || (ancestor == "node" && matches!(class, "window" | "view" | "canvas" | "lock"))
+        class == ancestor || (ancestor == "node" && matches!(class, "window" | "view" | "buffer" | "lock"))
     }
 
     fn property(&self, class: &str, key: &str) -> Option<PropertyInfo> {
@@ -89,7 +89,7 @@ impl ClassInfo for Classes {
             (_, "x" | "y" | "width" | "height") => ValueType::Double,
             (_, "secure") => ValueType::Bool,
             (_, "visible") => ValueType::Bool,
-            ("canvas", "content") => ValueType::Bytes,
+            ("buffer", "pixels") => ValueType::Bytes,
             ("view", "source" | "camera") => ValueType::Node("node".to_owned()),
             ("view", "fps") => ValueType::Uint,
             _ => return None,
@@ -875,41 +875,31 @@ fn the_session_lock_stops_the_capture_of_a_view() {
     });
 }
 
-/// The paint list a titlebar-like canvas sends: a filled bar, a line of text and a close icon.
-fn bar_paint_list() -> Vec<u8> {
-    use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-    gnoblin_paint::encode(&PaintList {
-        ops: vec![
-            PaintOp::Rect {
-                x: 0.0,
-                y: 0.0,
-                width: SIDE as f32,
-                height: SIDE as f32,
-                radius: 0.0,
-                fill: Rgba8::new(0x20, 0x40, 0xC0, 0xFF),
-                stroke: Rgba8::TRANSPARENT,
-                stroke_width: 0.0,
-            },
-            PaintOp::Text {
-                x: 4.0,
-                y: 2.0,
-                size: 16.0,
-                colour: Rgba8::new(0xFF, 0xFF, 0xFF, 0xFF),
-                font: "sans".to_owned(),
-                text: "Hi".to_owned(),
-            },
-            PaintOp::Icon {
-                x: 40.0,
-                y: 4.0,
-                size: 16.0,
-                colour: Rgba8::new(0xFF, 0xFF, 0xFF, 0xFF),
-                name: "window-close-symbolic".to_owned(),
-            },
-        ],
-    })
+/// A `buffer` picture of `SIDE` by `SIDE` opaque pixels of `[r, g, b]`, as a plugin that drew a bar hands it over.
+fn solid_picture([r, g, b]: [u8; 3]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), SIDE, SIDE, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    bytes.extend([r, g, b, 0xFF].repeat(SIDE as usize * SIDE as usize));
+    bytes
 }
 
-/// The owner's scene: a plugin parent node holding one canvas that paints [`bar_paint_list`], and a View of the parent.
+/// The picture a titlebar-like plugin hands over: a filled bar with a white 16 pixel square at (40, 4), where its close
+/// button would be.
+fn bar_paint_list() -> Vec<u8> {
+    let mut bytes = solid_picture([0x20, 0x40, 0xC0]);
+    let header = 16;
+    for y in 4..20 {
+        for x in 40..56 {
+            let at = header + ((y * SIDE + x) * 4) as usize;
+            bytes[at..at + 4].copy_from_slice(&[0xFF; 4]);
+        }
+    }
+    bytes
+}
+
+/// The owner's scene: a plugin parent node holding one buffer that shows [`bar_paint_list`], and a View of the parent.
 fn arrange_canvas(owner: &Owner) {
     // The scene's root, read through the queue; there is no window in this scene.
     let (root, _) = owner.read(|scene| scene.root().expect("the scene has a root"));
@@ -932,11 +922,11 @@ fn arrange_canvas(owner: &Owner) {
         vec![
             new("node", PARENT),
             insert(PARENT, root),
-            new("canvas", PLACE),
+            new("buffer", PLACE),
             insert(PLACE, PARENT),
             set(PLACE, "width", TreeValue::Double(f64::from(SIDE))),
             set(PLACE, "height", TreeValue::Double(f64::from(SIDE))),
-            set(PLACE, "content", TreeValue::Bytes(bar_paint_list())),
+            set(PLACE, "pixels", TreeValue::Bytes(bar_paint_list())),
             new("view", VIEW),
             insert(VIEW, root),
             set(VIEW, "width", TreeValue::Double(f64::from(SIDE))),
@@ -974,60 +964,43 @@ impl Viewer {
     }
 }
 
-/// A canvas the plugin paints reaches the pixels of a View: the bar's fill where nothing is drawn over it, the text
-/// where the text is, and the icon where the icon is.
+/// A buffer the plugin hands over reaches the pixels of a View: the bar's fill where the picture is fill, and the white
+/// square where the picture has it.
 #[test]
-fn a_canvas_inside_a_view_is_captured_with_its_painted_pixels() {
+fn a_buffer_inside_a_view_is_captured_with_its_pixels() {
     let (session, owner) = start();
     session.run(move |handle| {
         arrange_canvas(&owner);
         let mut viewer = Viewer::open(handle);
-        // The bottom right of the bar has nothing drawn over the fill.
+        // The bottom right of the bar is fill.
         viewer.capture_until_pixel(SIDE - 2, SIDE - 2, SOURCE);
         assert_eq!(
             viewer.differing(0, 24, SIDE, SIDE - 24, SOURCE),
             0,
-            "below the text and the icon is fill"
+            "below the square is fill"
         );
-        let text = viewer.differing(2, 0, 30, 24, SOURCE);
-        assert!(text >= 20, "the text paints pixels over the fill: {text} differ");
-        let icon = viewer.differing(40, 4, 16, 16, SOURCE);
-        assert!(icon >= 10, "the close icon paints pixels over the fill: {icon} differ");
+        assert_eq!(viewer.differing(0, 0, 38, 24, SOURCE), 0, "left of the square is fill");
         assert_eq!(
-            viewer.differing(34, 0, 4, 24, SOURCE),
-            0,
-            "the gap between the text and the icon is fill"
+            viewer.differing(40, 4, 16, 16, SOURCE),
+            256,
+            "every pixel of the square is the picture's, not the fill"
         );
     });
 }
 
-/// Repainting a canvas is delivered again: new content, new pixels.
+/// Repainting a buffer is delivered again: a new picture, new pixels.
 #[test]
-fn a_canvas_whose_content_is_written_again_is_captured_again() {
+fn a_buffer_whose_picture_is_written_again_is_captured_again() {
     let (session, owner) = start();
     session.run(move |handle| {
         arrange_canvas(&owner);
         let mut viewer = Viewer::open(handle);
         viewer.capture_until_pixel(SIDE - 2, SIDE - 2, SOURCE);
-        let repainted = {
-            use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-            gnoblin_paint::encode(&PaintList {
-                ops: vec![PaintOp::Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: SIDE as f32,
-                    height: SIDE as f32,
-                    radius: 0.0,
-                    fill: Rgba8::new(0xC0, 0x40, 0x20, 0xFF),
-                    stroke: Rgba8::TRANSPARENT,
-                    stroke_width: 0.0,
-                }],
-            })
-        };
+        let repainted = solid_picture([0xC0, 0x40, 0x20]);
         owner.transact(|| {
             vec![TreeOp::Set {
                 node: PLACE,
-                key: "content".to_owned(),
+                key: "pixels".to_owned(),
                 value: TreeValue::Bytes(repainted.clone()),
                 timing: None,
             }]
@@ -1218,23 +1191,11 @@ fn a_views_fps_paces_its_picture_on_the_session_clock() {
             }]
         });
         let repaint = |red: u8| {
-            use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-            let content = gnoblin_paint::encode(&PaintList {
-                ops: vec![PaintOp::Rect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: SIDE as f32,
-                    height: SIDE as f32,
-                    radius: 0.0,
-                    fill: Rgba8::new(red, 0x40, 0x20, 0xFF),
-                    stroke: Rgba8::TRANSPARENT,
-                    stroke_width: 0.0,
-                }],
-            });
+            let content = solid_picture([red, 0x40, 0x20]);
             owner.transact(|| {
                 vec![TreeOp::Set {
                     node: PLACE,
-                    key: "content".to_owned(),
+                    key: "pixels".to_owned(),
                     value: TreeValue::Bytes(content.clone()),
                     timing: None,
                 }]
@@ -2541,13 +2502,13 @@ fn a_view_drawn_on_the_gpu_is_read_by_a_view_role_client_and_follows_its_source_
     });
 }
 
-/// A canvas inside a View is captured with its painted pixels, and again when its content is written again.
+/// A buffer inside a View drawn on the GPU is captured with its pixels.
 #[test]
-fn a_canvas_in_a_view_drawn_on_the_gpu_is_captured_with_its_painted_pixels() {
-    on_each_gpu_renderer(a_canvas_in_a_view_drawn_on_the_gpu_is_captured_with_its_painted_pixels_on);
+fn a_buffer_in_a_view_drawn_on_the_gpu_is_captured_with_its_pixels() {
+    on_each_gpu_renderer(a_buffer_in_a_view_drawn_on_the_gpu_is_captured_with_its_pixels_on);
 }
 
-fn a_canvas_in_a_view_drawn_on_the_gpu_is_captured_with_its_painted_pixels_on(
+fn a_buffer_in_a_view_drawn_on_the_gpu_is_captured_with_its_pixels_on(
     kind: gnoblin_backend::render::renderer::RendererKind,
 ) {
     let Some((session, owner)) = start_on_gpu(kind, None) else {
@@ -2560,10 +2521,14 @@ fn a_canvas_in_a_view_drawn_on_the_gpu_is_captured_with_its_painted_pixels_on(
         assert_eq!(
             viewer.differing(0, 24, SIDE, SIDE - 24, SOURCE),
             0,
-            "below the text and the icon is fill"
+            "below the square is fill"
         );
-        let text = viewer.differing(2, 0, 30, 24, SOURCE);
-        assert!(text >= 20, "the text paints pixels over the fill: {text} differ");
+        assert_eq!(viewer.differing(0, 0, 38, 24, SOURCE), 0, "left of the square is fill");
+        assert_eq!(
+            viewer.differing(40, 4, 16, 16, SOURCE),
+            256,
+            "every pixel of the square is the picture's, not the fill"
+        );
     });
 }
 

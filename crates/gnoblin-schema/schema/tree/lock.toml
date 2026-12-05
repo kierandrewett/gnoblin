@@ -49,10 +49,8 @@ type = "string"
 since = "0.2.0"
 secret = true
 
-# Renew the plugin's lease on its lock screen. The plugin that set `engaged` sends this while its screen is alive: it paints,
-# and no password check it sent is left unanswered. A lease that is not renewed for two seconds lapses, and after one more
-# second the compositor's own lock card takes the password instead ([the lock screen guide](/docs/guides/lock-screen)), so a lock screen that stopped
-# answering never leaves the session with nothing to type into. The call has no answer and changes no node. Owner
+# Says the plugin's lock screen is alive. The compositor draws no lock screen of its own and keeps no lease, so the call has
+# no answer, changes no node and is not handed back to the plugin ([the lock screen guide](/docs/guides/lock-screen)). Owner
 # connections only.
 [[object.method]]
 name = "heartbeat"

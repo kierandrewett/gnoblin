@@ -872,27 +872,85 @@ const GLASS_RGB: [f32; 3] = [200.0, 100.0, 50.0];
 const GLASS_TOLERANCE: f32 = 2.0;
 
 /// The frame's colour at (x, 32) under isolated-group compositing, in 0..1 per channel:
-/// `out = (1 - g) * D + g * (P + (1 - a) * B)` with `P` premultiplied.
-fn glass_expected(opacity: f32, alpha: u8, x: i32) -> [f32; 3] {
+/// `out = (1 - g) * D + g * (P + (1 - a) * B)` with `P` premultiplied, `B` the backdrop blurred as the renderer blurs it
+/// over `quad` at `downscale` ([`glass_blur`]).
+fn glass_expected(opacity: f32, alpha: u8, x: i32, quad: Rect, downscale: f32) -> [f32; 3] {
     let a = f32::from(alpha) / 255.0;
     let d = edge_backdrop(x);
-    let b = reference_blur(edge_backdrop, x, 3);
+    let b = glass_blur(x, quad, downscale);
     GLASS_RGB.map(|channel| {
         let p = channel / 255.0 * a;
         (1.0 - opacity) * d + opacity * (p + (1.0 - a) * b)
     })
 }
 
-/// Renders the edge backdrop with a blurred node over `quad` at group `opacity`, and returns
-/// the readback.
-fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8) -> Option<Image> {
+/// The glass tests' blur radius, in physical pixels.
+const GLASS_RADIUS: f32 = 9.0;
+
+/// The edge backdrop at (x, 32) after the backdrop blur of a node over `quad` (one pass of [`GLASS_RADIUS`]), in 0..1.
+///
+/// At full resolution that is `reference_blur`. At `downscale` below one it is what the reduced path computes, stated
+/// exactly: the copied region (the quad grown by the sweep's reach, inside the 64-pixel output) read at
+/// `ceil(width * downscale)` texels through one bilinear tap each, the nine taps of `blur.wgsl` at the scaled step through
+/// bilinear taps of that, and the result read back up at the pixel through a bilinear tap. Every tap clamps at its
+/// picture's edge. The backdrop is the same down a column, so the vertical sweep leaves it as it is. Comparing the reduced
+/// path with the full-resolution model is what made this test fail on radeonsi (233 against a model of 230.6): radeonsi
+/// drew the reduced path's exact 233.0, and llvmpipe draws within the tolerance of both models there, which is why the
+/// wrong model went unnoticed on the box.
+fn glass_blur(x: i32, quad: Rect, downscale: f32) -> f32 {
+    if downscale >= 1.0 {
+        return reference_blur(edge_backdrop, x, 3);
+    }
+    let reach = gnoblin_render_frame::effect::sweep_reach(GLASS_RADIUS) as i32;
+    let left = (quad.x - reach).max(0);
+    let width = (quad.x + quad.width as i32 + reach).min(64) - left;
+    let small = (width as f32 * downscale).ceil() as usize;
+    // A bilinear tap of `texels` at `at` texels from its left edge, clamped at both ends.
+    let tap = |texels: &[f32], at: f32| {
+        let centre = at - 0.5;
+        let below = centre.floor();
+        let fraction = centre - below;
+        let texel = |index: f32| texels[(index.max(0.0) as usize).min(texels.len() - 1)];
+        texel(below) * (1.0 - fraction) + texel(below + 1.0) * fraction
+    };
+    let region: Vec<f32> = (0..width).map(|index| edge_backdrop(left + index)).collect();
+    let stretch = width as f32 / small as f32;
+    let reduced: Vec<f32> = (0..small)
+        .map(|index| tap(&region, (index as f32 + 0.5) * stretch))
+        .collect();
+    let step = GLASS_RADIUS / 3.0 * downscale;
+    let weights: Vec<f32> = (-4..=4_i32)
+        .map(|index| (-0.5 * (index * index) as f32 / 2.25).exp())
+        .collect();
+    let total: f32 = weights.iter().sum();
+    let blurred: Vec<f32> = (0..small)
+        .map(|index| {
+            let centre = index as f32 + 0.5;
+            (-4..=4_i32)
+                .zip(&weights)
+                .map(|(tap_index, weight)| weight * tap(&reduced, centre + step * tap_index as f32))
+                .sum::<f32>()
+                / total
+        })
+        .collect();
+    tap(&blurred, (x - left) as f32 / stretch + 0.5 / stretch)
+}
+
+/// Renders the edge backdrop with a blurred node over `quad` at group `opacity`, its backdrop sampled at `downscale`, and
+/// returns the readback.
+fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8, downscale: f32) -> Option<Image> {
     let size = Size::new(64, 64);
     let mut renderer = gles(size)?;
     let mut frame = OutputFrame::new();
     frame.set_background(Color::BLACK);
     frame.push_layer(Layer::Solid(Solid::new(Rect::new(32, 0, 32, 64), Color::WHITE)));
     let mut effects = Effects::new();
-    effects.push(Pass::Blur(blur(9.0))).expect("a blur");
+    effects
+        .push(Pass::Blur(BlurParams {
+            downscale,
+            ..blur(GLASS_RADIUS)
+        }))
+        .expect("a blur");
     let glass = LayerParts {
         quad,
         radius: 0.0,
@@ -901,7 +959,7 @@ fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8) -> Option<Image> {
         colour: Some(Color::from_rgba8(200, 100, 50, alpha)),
         tint: Color::WHITE,
         opacity,
-        src: [0.0, 0.0, 1.0, 1.0],
+        src: TextureMap::WHOLE,
         backdrop: None,
     };
     renderer
@@ -911,17 +969,26 @@ fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8) -> Option<Image> {
 }
 
 /// Asserts the probe at (x, 32) matches the isolated-group formula to `GLASS_TOLERANCE`.
-fn assert_glass_pixel(image: &Image, x: i32, opacity: f32, alpha: u8) {
-    let expected = glass_expected(opacity, alpha, x);
+fn assert_glass_pixel(image: &Image, x: i32, opacity: f32, alpha: u8, quad: Rect, downscale: f32) {
+    let expected = glass_expected(opacity, alpha, x, quad, downscale);
     let got = probe(image, x, 32);
     for channel in 0..3 {
         let want = expected[channel] * 255.0;
         assert!(
             (f32::from(got[channel]) - want).abs() <= GLASS_TOLERANCE,
-            "g {opacity}, a {alpha}, x {x}, channel {channel}: got {}, want {want:.1}",
+            "g {opacity}, a {alpha}, x {x}, downscale {downscale}, channel {channel}: got {}, want {want:.1}",
             got[channel]
         );
     }
+}
+
+#[test]
+fn the_reduced_blur_model_differs_from_the_full_one_where_the_test_probes() {
+    // The two models are not interchangeable at the probe next to the edge: one of them must be the one checked.
+    let quad = Rect::new(16, 0, 32, 64);
+    let (full, reduced) = (glass_blur(40, quad, 1.0), glass_blur(40, quad, 0.5));
+    assert!((full - 0.9563).abs() < 1e-3, "{full}");
+    assert!((reduced - 0.9699).abs() < 1e-3, "{reduced}");
 }
 
 #[test]
@@ -929,13 +996,15 @@ fn a_blurred_node_composites_as_one_isolated_group() {
     let quad = Rect::new(16, 0, 32, 64);
     // Translucent glass fully blurred behind; opaque glass at half opacity; a transparent
     // cut-out at half opacity, which is the blur alone; and a layer at zero opacity, which is
-    // the backdrop alone.
-    for (opacity, alpha) in [(1.0, 77), (0.5, 255), (0.5, 0), (0.0, 77)] {
-        for x in [24, 40] {
-            let Some(image) = glass_over_edge(quad, opacity, alpha) else {
+    // the backdrop alone. Each at full resolution and at the default half.
+    for downscale in [1.0, 0.5] {
+        for (opacity, alpha) in [(1.0, 77), (0.5, 255), (0.5, 0), (0.0, 77)] {
+            let Some(image) = glass_over_edge(quad, opacity, alpha, downscale) else {
                 return;
             };
-            assert_glass_pixel(&image, x, opacity, alpha);
+            for x in [24, 40] {
+                assert_glass_pixel(&image, x, opacity, alpha, quad, downscale);
+            }
         }
     }
 }
@@ -945,7 +1014,7 @@ fn a_blur_reaches_nothing_outside_its_node() {
     // A probe just left of the edge is black in the backdrop, but its blur is not: the taps
     // reach the white side. Outside the node it must stay the backdrop's black.
     assert!(reference_blur(edge_backdrop, 28, 3) * 255.0 > 15.0);
-    let Some(image) = glass_over_edge(Rect::new(40, 0, 8, 64), 1.0, 255) else {
+    let Some(image) = glass_over_edge(Rect::new(40, 0, 8, 64), 1.0, 255, BlurParams::default().downscale) else {
         return;
     };
     let [red, _, _, _] = probe(&image, 28, 32);
@@ -957,7 +1026,7 @@ fn a_blurred_node_fades_monotonically_with_group_opacity() {
     let quad = Rect::new(16, 0, 32, 64);
     let mut reds = Vec::new();
     for opacity in [1.0, 0.75, 0.5, 0.25, 0.0] {
-        let Some(image) = glass_over_edge(quad, opacity, 77) else {
+        let Some(image) = glass_over_edge(quad, opacity, 77, BlurParams::default().downscale) else {
             return;
         };
         reds.push(probe(&image, 40, 32)[0]);
@@ -1184,7 +1253,10 @@ fn a_dmabuf_the_driver_refuses_is_skipped() {
         Color::from_rgba8(0, 255, 0, 255),
     );
     frame.push_layer(Layer::Surface(Surface {
-        source: SurfaceSource::Dmabuf(dmabuf),
+        source: SurfaceSource::Dmabuf(gnoblin_render_frame::frame::ClientDmabuf::new(
+            dmabuf,
+            Default::default(),
+        )),
         src: gnoblin_types::RectF::new(0.0, 0.0, 16.0, 16.0),
         dst: Rect::new(8, 8, 16, 16),
         transform: smithay::utils::Transform::Normal,
@@ -1546,4 +1618,78 @@ fn the_textures_a_frame_imports_are_given_back_when_it_is_drawn() {
         "400 more frames left {} textures behind ({settled} after the first five)",
         after - settled
     );
+}
+
+#[test]
+fn a_context_is_made_to_report_a_gpu_reset_where_the_display_can_make_one() {
+    let Some(mut renderer) = gles(Size::new(8, 8)) else {
+        return;
+    };
+    let context = renderer.device.renderer().egl_context();
+    let robust = egl::is_robust(context);
+    let display = context.display().clone();
+    let offered = display
+        .extensions()
+        .iter()
+        .any(|extension| extension == "EGL_EXT_create_context_robustness");
+    if offered && let Err(reason) = egl::robust_context(&display) {
+        panic!(
+            "a display with EGL_EXT_create_context_robustness makes a context that loses itself on a reset: {reason}"
+        );
+    }
+    assert_eq!(robust, offered, "and the renderer is made on such a context");
+    println!(
+        "{}: robust context {offered}, reset query {}",
+        renderer.driver(),
+        renderer.reports_resets()
+    );
+    let frame = frame_with(Color::BLACK, Size::new(8, 8), Rect::new(0, 0, 4, 4), Color::WHITE);
+    renderer
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a context no reset touched draws");
+    let image = renderer.screenshot().expect("a readback");
+    assert_eq!(
+        probe(&image, 1, 1),
+        [255, 255, 255, 255],
+        "and draws what it was asked to"
+    );
+}
+
+#[test]
+fn a_reset_loses_the_context_and_every_later_frame_says_so() {
+    let size = Size::new(16, 16);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let frame = frame_with(Color::BLACK, size, Rect::new(0, 0, 8, 8), Color::WHITE);
+    renderer
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a frame before the reset");
+    assert_eq!(renderer.draws(), 1);
+
+    renderer.pretend_reset();
+    assert!(renderer.reports_resets(), "a context with a reset query reports resets");
+    assert_eq!(
+        renderer.draw(&frame, Scale::IDENTITY),
+        Err(RenderError::Lost),
+        "the frame after a reset reports the loss, which is what makes a backend build the renderer again"
+    );
+    assert_eq!(
+        renderer.draw(&frame, Scale::IDENTITY),
+        Err(RenderError::Lost),
+        "and so does every frame after it: the context's objects are gone"
+    );
+    assert_eq!(
+        renderer.capture(false).map(|_| ()),
+        Err(RenderError::Lost),
+        "a capture reads nothing from a lost target"
+    );
+    assert_eq!(renderer.draws(), 1, "a lost context counts no frame as drawn");
+
+    let mut fresh = gles(size).expect("a second context on the same display");
+    fresh
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a renderer made again after a reset draws");
+    let image = fresh.screenshot().expect("a readback");
+    assert_eq!(probe(&image, 2, 2), [255, 255, 255, 255]);
 }

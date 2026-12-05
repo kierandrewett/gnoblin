@@ -206,11 +206,11 @@ mod tests {
         let ops = [
             TxOp::New {
                 id: 900,
-                class: "canvas".to_owned(),
+                class: "buffer".to_owned(),
             },
             TxOp::New {
                 id: 7,
-                class: "canvas".to_owned(),
+                class: "buffer".to_owned(),
             },
             TxOp::Insert {
                 node: 7,

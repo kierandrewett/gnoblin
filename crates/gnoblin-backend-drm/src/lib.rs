@@ -56,7 +56,11 @@
 //! 7. **The Vulkan device is lost.** The output's renderer returns the loss and draws nothing more; the scan-out
 //!    buffers and framebuffers are not touched, so the screen keeps the last frame. [`Drm::render`] rebuilds the
 //!    renderer on a new device after 0 ms, 100 ms and 1 s, then every 5 s, wakes the loop for each wait, and draws the
-//!    output whole when it is back: `vulkan::tests::the_rebuilds_back_off_and_settle`.
+//!    output whole when it is back: `gnoblin_backend::render::recovery`'s `the_rebuilds_back_off_and_settle`.
+//! 8. **An output cannot be driven in HDR10.** Its monitor's EDID, its connector's properties, its plane's formats or
+//!    its renderer say no: [`Backend::set_hdr`] refuses with the sentence that names which (`hdr`'s tests), before
+//!    anything is allocated or committed, and the output stays SDR. A new signal is a modeset of the connector, so it
+//!    is off with mode changes ([`MODESET_ENV`]); its order and rollback are `modeset::switch_hdr`'s.
 
 /// The DRM column of the backend status table, measured against a fake kernel.
 #[cfg(test)]
@@ -65,8 +69,12 @@ mod conformance;
 pub mod frame;
 /// The gamma lookup table and its length check; see the module docs.
 pub mod gamma;
+/// The GLES renderer's half of the scan-out path: the copy into the buffer and the redacted capture.
+pub(crate) mod gles;
 /// The GPU behind the hardware backend: the primary node, its connectors and KMS surfaces.
 pub mod gpu;
+/// Driving a connector in HDR10: the levels, the metadata blob and the connector properties.
+pub(crate) mod hdr;
 /// The libinput devices: the seat's pointers, touch and keyboards, and how their events map.
 pub mod libinput;
 /// Changing the mode or scale of a live output: the order of operations and every way it fails.
@@ -80,9 +88,11 @@ pub mod present;
 pub(crate) mod scanout;
 /// The libseat session the GPU and the input devices are opened through.
 pub mod session;
+/// What each scan-out buffer missed, which both renderers write and the flip hands the plane as damage clips.
+pub(crate) mod slot_damage;
 /// The udev discovery of GPUs and the connectors they carry.
 pub mod udev;
-/// The Vulkan renderer's half of the scan-out path: slot damage, loss recovery and the redacted capture.
+/// The Vulkan renderer's half of the scan-out path: the LINEAR copy, loss recovery and the redacted capture.
 pub(crate) mod vulkan;
 
 use std::fmt;
@@ -101,11 +111,11 @@ use crate::modeset::Composition;
 use crate::present::{OutputPresenter, Presenter, complete_flips};
 use crate::scanout::{Buffers, Device as ScanoutDevice, Flip, LiveModeset};
 use crate::session::{SeatEvent, SeatState, Transition};
-use crate::vulkan::RebuildPacing;
+use gnoblin_backend::render::recovery::RebuildPacing;
 use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufImportError, Host, InputEvent, InputSource, Output,
-    Present, Target,
+    Present, Retirement, Target,
 };
 use gnoblin_render_frame::frame::SecureTreatment;
 use gnoblin_render_frame::image::Image;
@@ -178,8 +188,6 @@ pub struct Drm {
     seat: SeatState,
     /// Whether the process opted in to changing the mode of a real display. Off, a mode change is refused.
     real_modeset: RealModeset,
-    /// What draws the outputs.
-    renderer: RendererKind,
     /// What a capture draws in place of a secure layer.
     treatment: SecureTreatment,
     /// How soon a lost Vulkan renderer is rebuilt.
@@ -270,7 +278,7 @@ impl Drm {
     ///
     /// `renderer` is what draws the outputs, [`RendererKind::Gles`] or [`RendererKind::Vulkan`]; the software renderer
     /// cannot scan out, and is refused as [`DrmError::Renderer`]. `treatment` is what a capture draws in place of a
-    /// secure layer, which only a Vulkan output can be captured of.
+    /// secure layer.
     ///
     /// # Errors
     ///
@@ -321,7 +329,6 @@ impl Drm {
             input,
             seat: SeatState::new(),
             real_modeset,
-            renderer,
             treatment,
             recovery: RebuildPacing::default(),
             retry_at: None,
@@ -337,6 +344,7 @@ impl Drm {
             .map(|output| Screen {
                 id: output.id,
                 logical: output.logical_size(),
+                orientation: output.orientation,
             })
             .collect()
     }
@@ -369,9 +377,9 @@ impl Drm {
             .position(|channel| channel.id == output)
             .ok_or(BackendError::Unpresentable(output))?;
         let state = if self.dark.contains(&output) {
-            plan::OutputState::dark(known.mode, known.scale, Orientation::Normal)
+            plan::OutputState::dark(known.mode, known.scale, known.orientation)
         } else {
-            plan::OutputState::lit(known.mode, known.scale, Orientation::Normal)
+            plan::OutputState::lit(known.mode, known.scale, known.orientation)
         };
         let state = plan::OutputState {
             supersample: known.supersample,
@@ -380,13 +388,15 @@ impl Drm {
         Ok((connector, state, index, self.channels[index].crtc))
     }
 
-    /// Puts a change that was made into what the backend reports: the output's mode and scale, the extent libinput
-    /// states absolute positions in, and one [`BackendEvent::OutputResized`] for the next dispatch.
+    /// Puts a change that was made into what the backend reports: the output's mode, scale, supersample factor and
+    /// turn, the extent libinput states absolute positions in, and one [`BackendEvent::OutputResized`] for the next
+    /// dispatch.
     fn record_reconfigured(&mut self, output: OutputId, state: &plan::OutputState) {
         if let Some(known) = self.outputs.iter_mut().find(|known| known.id == output) {
             known.mode = state.mode;
             known.scale = state.scale;
             known.supersample = state.supersample;
+            known.orientation = state.orientation;
         }
         let screens = self.screens();
         if let Input::Live(libinput) = &mut self.input {
@@ -436,6 +446,13 @@ impl Drm {
             channel.presenter.resume();
         }
         self.buffers.clear();
+        // Whoever held the device meanwhile may have changed the connectors: an output driven in HDR10 tells its
+        // monitor so again.
+        for output in self.outputs.iter().filter(|output| output.hdr.is_some()) {
+            if let Err(reason) = self.gpu.commit_hdr(output.id, output.hdr, false) {
+                log::warn!(area = "drm", output = %output.id, %reason, "the HDR10 signal could not be set again after the seat returned");
+            }
+        }
         if let Input::Live(libinput) = &mut self.input {
             libinput.resume();
         }
@@ -552,6 +569,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
             return Err(BackendError::UnknownOutput(output));
         };
         let (scale, size, composed) = (known.effective_scale(), known.mode, known.virtual_size());
+        let orientation = known.orientation;
+        let hdr = known.hdr;
         let logical = known.logical_size();
         let Some(index) = self.channels.iter().position(|channel| channel.id == output) else {
             return Err(BackendError::Unpresentable(output));
@@ -563,11 +582,13 @@ impl<S: Host + 'static> Backend<S> for Drm {
         if waiting.describe(|frame| host.frame(output, frame)) {
             self.channels[index].presenter.mark_dirty();
         }
+        // The renderer composes an HDR10 output in its working space and writes the HDR10 signal into its buffers.
+        waiting.frame_mut().set_hdr(hdr);
         let physical = gnoblin_types::Size::new(size.width, size.height);
         if self
             .buffers
             .get(&output)
-            .is_some_and(|buffers| !buffers.fits(physical, composed))
+            .is_some_and(|buffers| !buffers.fits(physical, composed, hdr.is_some()))
         {
             self.buffers.remove(&output);
         }
@@ -578,8 +599,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     .gpu
                     .plane_formats(crtc)
                     .ok_or(BackendError::Unpresentable(output))?;
-                let buffers =
-                    Buffers::new(&mut self.scanout, physical, composed, &formats).map_err(BackendError::Render)?;
+                let buffers = Buffers::new(&mut self.scanout, physical, composed, &formats, hdr.is_some())
+                    .map_err(BackendError::Render)?;
                 entry.insert(buffers)
             }
         };
@@ -592,7 +613,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             }
             match buffers.rebuild(&mut self.scanout) {
                 Ok(()) => {
-                    log::info!(area = "render", output = %output, "the Vulkan renderer was rebuilt after the device was lost");
+                    log::info!(area = "render", output = %output, "the renderer was rebuilt after its device or context was lost");
                     self.retry_at = None;
                     // The new target holds no pixels: the output is drawn whole.
                     waiting
@@ -603,7 +624,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                 Err(error) => {
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
-                    log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the Vulkan renderer could not be rebuilt; the output keeps its last frame");
+                    log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt; the output keeps its last frame");
                     if let Some(wake) = &self.wake {
                         wake(wait);
                     }
@@ -616,6 +637,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             gpu: &self.gpu,
             crtc,
             scale,
+            orientation,
         };
         match present(&mut self.channels[index].presenter, &mut flip, waiting.frame()) {
             Presented::Idle | Presented::Waiting => Ok(Present::Nothing),
@@ -634,7 +656,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     let now = Instant::now();
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
-                    log::warn!(area = "render", output = %output, retry_ms = wait.as_millis(), "the Vulkan device was lost; the output keeps its last frame while the renderer is rebuilt");
+                    log::warn!(area = "render", output = %output, retry_ms = wait.as_millis(), "the GPU device or context was lost; the output keeps its last frame while the renderer is rebuilt");
                     if let Some(wake) = &self.wake {
                         wake(wait);
                     }
@@ -654,8 +676,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
             .is_some_and(|channel| channel.presenter.pending().is_none())
     }
 
-    /// The frame last drawn, read back from the Vulkan output's target; a GLES output keeps none, because its frame is
-    /// only ever in the buffer the kernel shows, so a screenshot or a screen cast of it is refused.
+    /// The frame last drawn, read back from the output's target, which every renderer keeps: the frame is composed there
+    /// and only then copied into the buffer the kernel shows.
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
         let scale = self.outputs.iter().find(|known| known.id == output)?.effective_scale();
         match self
@@ -676,19 +698,32 @@ impl<S: Host + 'static> Backend<S> for Drm {
         self.treatment
     }
 
-    // A Vulkan output keeps its composed frame readable, so a capture client may be given the GPU path; a GLES output's
-    // frame is only ever in the buffer the kernel shows, so there is none to copy (see `capture`). A View's picture is
-    // on the CPU and is written either way. This backend reports no retirement (`buffers_retired` keeps the trait's
-    // default), so it cannot keep explicit sync's promise and does not offer it.
+    // A frame is on the screen at the page flip, which completes on a vblank after `render` returns.
+    fn reports_presentation(&self) -> bool {
+        true
+    }
+
+    // Every output keeps its composed frame readable, so a capture client may be given the GPU path whichever renderer
+    // draws: into the packed formats the device writes (`Device::capture_support`; a YUV buffer is only ever sampled).
+    // A View's picture is on the CPU and is written into the same set. Explicit sync is offered when the device's
+    // renderer says when the GPU has finished each frame (`buffers_retired`) and its render node can wait on a timeline
+    // point through an eventfd.
     fn capabilities(&mut self) -> Capabilities {
         let dmabuf = self.scanout.dmabuf_support();
+        let capture = self.scanout.capture_support();
         Capabilities {
             draws: self.scanout.draws(),
-            capture: dmabuf.clone().filter(|_| self.renderer == RendererKind::Vulkan),
-            pictures: dmabuf.clone(),
+            pictures: capture.clone(),
+            capture,
             dmabuf,
-            explicit_sync: None,
+            explicit_sync: self.scanout.explicit_sync(),
         }
+    }
+
+    // One count covers every output: the outputs share the Vulkan device, and every GLES context numbers its frames in
+    // the process's log, so a buffer two outputs drew is released after both frames.
+    fn buffers_retired(&mut self) -> Retirement {
+        self.scanout.buffers_retired()
     }
 
     fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> Result<(), DmabufImportError> {
@@ -814,8 +849,14 @@ impl<S: Host + 'static> Backend<S> for Drm {
         mode: gnoblin_output::DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         let (connector, current, index, crtc) = self.modeset_target(output)?;
+        let hdr = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .and_then(|known| known.hdr);
         // The buffers leave the map for the length of the call so the kernel adapter can borrow the rest of the
         // backend; a refused change gives them back untouched.
         let mut buffers = self.buffers.remove(&output);
@@ -825,6 +866,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
             output,
             crtc,
             real_modeset: self.real_modeset,
+            orientation,
+            hdr,
         };
         let result = modeset::configure(
             &mut kernel,
@@ -834,6 +877,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                 mode,
                 scale,
                 supersample,
+                orientation,
             },
             &mut buffers,
             &mut self.channels[index].presenter,
@@ -857,21 +901,116 @@ impl<S: Host + 'static> Backend<S> for Drm {
         mode: gnoblin_output::DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         let (connector, current, _, crtc) = self.modeset_target(output)?;
+        let hdr = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .and_then(|known| known.hdr);
         let mut kernel = LiveModeset {
             gpu: &self.gpu,
             device: &mut self.scanout,
             output,
             crtc,
             real_modeset: self.real_modeset,
+            orientation,
+            hdr,
         };
         let wanted = Composition {
             mode,
             scale,
             supersample,
+            orientation,
         };
         modeset::check(&mut kernel, &connector, &current, wanted).map_err(|error| modeset_error(output, &error))
+    }
+
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        let (connector, _, index, crtc) = self.modeset_target(output)?;
+        let known = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .ok_or(BackendError::UnknownOutput(output))?;
+        let (current, mode, composed, orientation) = (known.hdr, known.mode, known.virtual_size(), known.orientation);
+        let wanted = match sdr_white {
+            None => None,
+            Some(white) => {
+                let levels =
+                    hdr::levels(connector.edid.as_ref(), white).map_err(|reason| BackendError::Hdr(output, reason))?;
+                if current.is_none() {
+                    // A new signal: the connector must take it before anything is allocated.
+                    self.gpu
+                        .hdr_support(output)
+                        .map_err(|reason| BackendError::Hdr(output, reason))?;
+                }
+                Some(levels)
+            }
+        };
+        if current == wanted {
+            return Ok(());
+        }
+        if current.is_some() != wanted.is_some() && self.dark.contains(&output) {
+            // A new signal is a modeset, which a switched-off output refuses as a mode change does.
+            return Err(BackendError::Unpresentable(output));
+        }
+        let shown = gnoblin_types::Size::new(mode.width, mode.height);
+        let mut buffers = self.buffers.remove(&output);
+        let mut kernel = LiveModeset {
+            gpu: &self.gpu,
+            device: &mut self.scanout,
+            output,
+            crtc,
+            real_modeset: self.real_modeset,
+            orientation,
+            hdr: wanted,
+        };
+        let result = modeset::switch_hdr(
+            &mut kernel,
+            mode,
+            shown,
+            composed,
+            current,
+            wanted,
+            &mut buffers,
+            &mut self.channels[index].presenter,
+        );
+        if let Some(buffers) = buffers {
+            self.buffers.insert(output, buffers);
+        }
+        let switched = result.map_err(|error| match error {
+            modeset::ModesetError::Buffers(render) if wanted.is_some() => {
+                log::warn!(area = "drm", output = %output, error = %render, "no ten-bit scan-out buffer could be made for HDR10");
+                BackendError::Hdr(output, hdr::NO_TEN_BIT_BUFFER)
+            }
+            error => modeset_error(output, &error),
+        })?;
+        if let Some(reason) = &switched.gamma_failure {
+            log::warn!(area = "drm", output = %output, %reason, "the gamma table could not be written again after the HDR change");
+        }
+        log::info!(area = "drm", output = %output, hdr = ?wanted, committed = switched.committed, "the output's signal changed");
+        if let Some(known) = self.outputs.iter_mut().find(|known| known.id == output) {
+            known.hdr = wanted;
+        }
+        // The whole output is drawn in the new signal, and clients hear the output's new description.
+        if let Some(waiting) = self.waiting.get_mut(&output) {
+            let logical = self
+                .outputs
+                .iter()
+                .find(|known| known.id == output)
+                .map(Output::logical_size);
+            if let Some(logical) = logical {
+                waiting
+                    .frame_mut()
+                    .push_damage(gnoblin_types::Rect::new(0, 0, logical.width, logical.height));
+            }
+        }
+        if let Some(state) = self.modeset_target(output).ok().map(|(_, state, _, _)| state) {
+            self.record_reconfigured(output, &state);
+        }
+        Ok(())
     }
 
     fn max_virtual_edge(&mut self, _output: OutputId) -> u32 {
@@ -889,8 +1028,13 @@ impl<S: Host + 'static> Backend<S> for Drm {
         for change in self.gpu.sync_hardware() {
             events.extend(self.apply_hardware(change));
         }
-        let crtcs = self.gpu.take_flips();
-        complete_flips(&mut self.channels, &crtcs);
+        // A frame `render` queued is on the screen when its flip completes: the host is told the kernel's time and
+        // sequence for it now, not the time `render` returned.
+        for (crtc, shown) in self.gpu.take_flips() {
+            for output in complete_flips(&mut self.channels, &[crtc]) {
+                host.presented(output, Some(shown));
+            }
+        }
         if let Input::Live(libinput) = &mut self.input {
             libinput.pump();
         }

@@ -334,6 +334,19 @@ mod tests {
         }
     }
 
+    /// A bundled plugin is turned off and configured by a section with its name, so a name that is also a core section would
+    /// make `NAME false` and `NAME { ... }` mean two things (the `dialogs` section styles the dialogs the `system-dialogs`
+    /// plugin draws).
+    #[test]
+    fn no_bundled_plugin_has_the_name_of_a_core_section() {
+        for name in gnoblin_kdl::BUNDLED {
+            assert!(
+                !TOP_LEVEL_KEYS.contains(name),
+                "the bundled plugin `{name}` has a core section's name"
+            );
+        }
+    }
+
     #[test]
     fn an_empty_document_is_valid_and_empty() {
         let config = Config::from_value(Value::Map(BTreeMap::new())).expect("empty document");

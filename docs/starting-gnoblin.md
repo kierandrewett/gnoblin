@@ -70,23 +70,21 @@ fails, and any other value stops the start and names the accepted ones. The comp
 GNOBLIN_BACKEND=nested gnoblin
 ```
 
-You can move, resize and fullscreen the window. Closing the last window logs the session out; closing one of several removes
-that output. If the host is not reachable, the start stops and names the socket.
+You can fullscreen the window, and move and resize it with the frame the host draws. Closing the last window logs the session
+out; closing one of several removes that output. If the host is not reachable, the start stops and names the socket.
 
-The `compositor.nested-*` settings choose the host socket, the number of windows, the starting size and the frame. They are
-read at start, so a change needs a new session.
+The `compositor.nested-*` settings choose the host socket, the number of windows and the starting size. They are read at
+start, so a change needs a new session.
 
-| Setting              | Accepted values                                                        | Default                    |
-| -------------------- | ---------------------------------------------------------------------- | -------------------------- |
-| `nested-display`     | A Wayland socket name, or an absolute path                             | The `WAYLAND_DISPLAY` used |
-| `nested-outputs`     | `1` to `8` windows                                                     | `1`                        |
-| `nested-width`       | `64` to `16384` pixels                                                 | `1024`                     |
-| `nested-height`      | `64` to `16384` pixels                                                 | `768`                      |
-| `nested-decorations` | `auto` (draw a frame when the host draws none), `off` (never draw one) | `auto`                     |
+| Setting          | Accepted values                            | Default                    |
+| ---------------- | ------------------------------------------ | -------------------------- |
+| `nested-display` | A Wayland socket name, or an absolute path | The `WAYLAND_DISPLAY` used |
+| `nested-outputs` | `1` to `8` windows                         | `1`                        |
+| `nested-width`   | `64` to `16384` pixels                     | `1024`                     |
+| `nested-height`  | `64` to `16384` pixels                     | `768`                      |
 
-The session asks the host to draw each window's frame and follows the answer. A host that draws its own frame gets none from
-Gnoblin. Otherwise Gnoblin draws a small one with a title, minimise, maximise and close buttons, and a border to resize from.
-Sway answers server-side; GNOME offers no `xdg-decoration`, so Gnoblin draws its own there.
+Each window asks the host to draw its frame and has the host's frame when the host offers one. Gnoblin draws no frame of
+its own. Sway answers server-side and draws the frame; GNOME offers no `xdg-decoration`, so there the window has no frame.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -95,8 +93,6 @@ compositor {
     nested-outputs 2
     nested-width 1280
     nested-height 800
-    // Never draw a frame of our own around a nested window.
-    nested-decorations "off"
 }
 ```
 

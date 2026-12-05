@@ -17,7 +17,8 @@
 //! after the CRTC is disabled is lost. [`ops`] therefore states one order for every change:
 //!
 //! 1. power on, when the output was off and is being lit;
-//! 2. the mode, and then the orientation the plane presents it at;
+//! 2. the mode, and then the orientation (recorded only: the scan-out pass draws the frame turned, the plane is never
+//!    rotated);
 //! 3. variable refresh, which is a connector property and a modeset on some drivers;
 //! 4. the gamma table, so the first frame after a mode set is already tinted;
 //! 5. power off, last, when the output is going dark.
@@ -93,7 +94,8 @@ pub struct OutputState {
     /// The supersample factor: the output is composed at this multiple of its mode and averaged down to it. It asks
     /// nothing of the kernel, which only ever sees the mode, so [`ops`] does not read it.
     pub supersample: Scale,
-    /// The orientation the plane presents the mode at.
+    /// How the panel is turned from the frame. The scan-out pass draws the upright frame into the buffer turned; the
+    /// plane is never rotated.
     pub orientation: Orientation,
     /// Whether the connector is following the content's frame rate.
     pub vrr: bool,
@@ -471,18 +473,19 @@ pub fn ops(
     Ok(ops)
 }
 
-/// What a change of one live output's mode, scale or supersample factor needs from the kernel.
+/// What a change of one live output's mode, scale, supersample factor or turn needs from the kernel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModesetStep {
-    /// The output already drives that mode, scale and factor: nothing is asked of the kernel.
+    /// The output already drives that mode, scale, factor and turn: nothing is asked of the kernel.
     Unchanged,
-    /// Only the scale or the supersample factor changes. The CRTC keeps its mode blob, so nothing is committed: the
-    /// session composes at the new scale from the next frame and the output repaints in full. A new factor also
-    /// needs a new virtual surface, which is the caller's to make. `state` is the output after the change.
+    /// Only the scale, the supersample factor or the turn changes. The CRTC keeps its mode blob, so nothing is
+    /// committed: the session composes at the new scale from the next frame and the output repaints in full. A new
+    /// factor or a new quarter turn also needs a new virtual surface, which is the caller's to make. `state` is the
+    /// output after the change.
     Scale(OutputState),
     /// The mode changes, which is an atomic modeset: new buffers, a test-only commit, then the real one. `state` is
-    /// the output after the change; it carries the previous VRR, orientation and tint, because a modeset changes the
-    /// timings and nothing else the output was set to.
+    /// the output after the change; it carries the previous VRR and tint, because a modeset changes the timings and
+    /// nothing else the output was set to, and the turn asked for.
     Mode(OutputState),
 }
 
@@ -520,13 +523,15 @@ impl std::fmt::Display for ModesetRefusal {
 
 impl std::error::Error for ModesetRefusal {}
 
-/// Decides what changing `connector` from `current` to `mode`, `scale` and `supersample` asks of the kernel.
+/// Decides what changing `connector` from `current` to `mode`, `scale`, `supersample` and `orientation` asks of the
+/// kernel.
 ///
 /// This is the whole of the decision and it reads no device: a refusal here costs the hardware nothing, which is why
 /// the order is fixed: no pixels, an output that is not driven, an output that is dark, a mode the connector does not
 /// list, then a factor that does not give a whole virtual size within `limit` pixels on an edge (the renderer's
 /// texture limit, which the caller asks the GPU for). A factor of one needs no virtual surface and is never refused
-/// for a size.
+/// for a size. A turn exchanges the virtual surface's axes at most, so it never changes what the limit allows, and it
+/// asks nothing of the kernel: it is a [`ModesetStep::Scale`] like a new factor.
 ///
 /// # Errors
 ///
@@ -537,6 +542,7 @@ pub fn modeset(
     mode: DisplayMode,
     scale: Scale,
     supersample: Scale,
+    orientation: Orientation,
     limit: u32,
 ) -> Result<ModesetStep, ModesetRefusal> {
     if mode.width == 0 || mode.height == 0 {
@@ -561,11 +567,12 @@ pub fn modeset(
         mode,
         scale,
         supersample,
+        orientation,
         ..*current
     };
     Ok(if mode != current.mode {
         ModesetStep::Mode(after)
-    } else if scale != current.scale || supersample != current.supersample {
+    } else if scale != current.scale || supersample != current.supersample || orientation != current.orientation {
         ModesetStep::Scale(after)
     } else {
         ModesetStep::Unchanged
@@ -1039,6 +1046,7 @@ mod tests {
             FOUR_K,
             Scale::integral(1),
             Scale::IDENTITY,
+            Orientation::Normal,
             LIMIT,
         )
         .expect("listed");
@@ -1057,6 +1065,7 @@ mod tests {
             FOUR_K,
             Scale::integral(1),
             Scale::IDENTITY,
+            Orientation::Normal,
             LIMIT,
         )
         .expect_err("not listed");
@@ -1080,6 +1089,7 @@ mod tests {
                 none,
                 Scale::integral(1),
                 Scale::IDENTITY,
+                Orientation::Normal,
                 LIMIT
             ),
             Err(ModesetRefusal::DegenerateMode(none))
@@ -1095,6 +1105,7 @@ mod tests {
             FULL_HD,
             Scale::integral(2),
             Scale::IDENTITY,
+            Orientation::Normal,
             LIMIT,
         )
         .expect("scale");
@@ -1114,6 +1125,7 @@ mod tests {
                 FULL_HD,
                 Scale::integral(1),
                 Scale::IDENTITY,
+                Orientation::Normal,
                 LIMIT
             ),
             Ok(ModesetStep::Unchanged)
@@ -1125,7 +1137,15 @@ mod tests {
         let driven = connector("DP-1", 1, &[FULL_HD, FOUR_K]);
         let dark = OutputState::dark(FULL_HD, Scale::integral(1), Orientation::Normal);
         assert_eq!(
-            modeset(&driven, &dark, FOUR_K, Scale::integral(1), Scale::IDENTITY, LIMIT),
+            modeset(
+                &driven,
+                &dark,
+                FOUR_K,
+                Scale::integral(1),
+                Scale::IDENTITY,
+                Orientation::Normal,
+                LIMIT
+            ),
             Err(ModesetRefusal::Dark("DP-1".to_owned()))
         );
         let mut undriven = connector("DP-2", 2, &[FULL_HD, FOUR_K]);
@@ -1137,6 +1157,7 @@ mod tests {
                 FOUR_K,
                 Scale::integral(1),
                 Scale::IDENTITY,
+                Orientation::Normal,
                 LIMIT
             ),
             Err(ModesetRefusal::NotDriven("DP-2".to_owned()))
@@ -1144,22 +1165,51 @@ mod tests {
     }
 
     #[test]
-    fn a_modeset_keeps_the_vrr_orientation_and_tint_the_output_had() {
+    fn a_modeset_keeps_the_vrr_and_tint_the_output_had_and_takes_the_turn_asked_for() {
         let connector = connector("DP-1", 1, &[FULL_HD, FOUR_K]);
         let before = OutputState {
             vrr: true,
             kelvin: Some(3400),
             ..lit_full_hd()
         };
-        let ModesetStep::Mode(after) =
-            modeset(&connector, &before, FOUR_K, Scale::integral(2), Scale::IDENTITY, LIMIT).expect("listed")
-        else {
+        let ModesetStep::Mode(after) = modeset(
+            &connector,
+            &before,
+            FOUR_K,
+            Scale::integral(2),
+            Scale::IDENTITY,
+            Orientation::Rotate270,
+            LIMIT,
+        )
+        .expect("listed") else {
             panic!("a new mode is a modeset");
         };
         assert!(after.vrr, "variable refresh survives a mode change");
         assert_eq!(after.kelvin, Some(3400), "the tint survives a mode change");
-        assert_eq!(after.orientation, Orientation::Normal);
+        assert_eq!(
+            after.orientation,
+            Orientation::Rotate270,
+            "the turn is the one asked for"
+        );
         assert_eq!(after.scale, Scale::integral(2));
+    }
+
+    #[test]
+    fn a_turn_alone_is_a_scale_step_that_asks_nothing_of_the_kernel() {
+        let connector = connector("DP-1", 1, &[FULL_HD, FOUR_K]);
+        let step = modeset(
+            &connector,
+            &lit_full_hd(),
+            FULL_HD,
+            Scale::integral(1),
+            Scale::IDENTITY,
+            Orientation::Flipped90,
+            LIMIT,
+        );
+        assert!(
+            matches!(step, Ok(ModesetStep::Scale(state)) if state.orientation == Orientation::Flipped90),
+            "{step:?}"
+        );
     }
 
     #[test]
@@ -1171,6 +1221,7 @@ mod tests {
             FULL_HD,
             Scale::integral(1),
             Scale::integral(2),
+            Orientation::Normal,
             LIMIT,
         )
         .expect("2x on full HD is 3840x2160, which is within the limit");
@@ -1189,12 +1240,21 @@ mod tests {
                 FULL_HD,
                 Scale::integral(1),
                 Scale::integral(2),
+                Orientation::Normal,
                 LIMIT
             ),
             Ok(ModesetStep::Unchanged),
             "the factor the output already has asks for nothing"
         );
-        let back = modeset(&connector, &same, FULL_HD, Scale::integral(1), Scale::IDENTITY, LIMIT);
+        let back = modeset(
+            &connector,
+            &same,
+            FULL_HD,
+            Scale::integral(1),
+            Scale::IDENTITY,
+            Orientation::Normal,
+            LIMIT,
+        );
         assert!(matches!(back, Ok(ModesetStep::Scale(state)) if state.supersample.is_identity()));
     }
 
@@ -1209,6 +1269,7 @@ mod tests {
             FULL_HD,
             Scale::integral(1),
             Scale::integral(8),
+            Orientation::Normal,
             8192,
         )
         .expect_err("8x on full HD is 15360 wide");
@@ -1223,6 +1284,7 @@ mod tests {
             FULL_HD,
             Scale::integral(1),
             Scale::integral(2),
+            Orientation::Normal,
             2048,
         )
         .expect_err("a renderer limited to 2048 cannot hold 3840");
@@ -1236,6 +1298,7 @@ mod tests {
             odd,
             Scale::integral(1),
             Scale::new(3, 2),
+            Orientation::Normal,
             LIMIT,
         )
         .expect_err("1.5 on 1367 is not a whole width");
@@ -1254,6 +1317,7 @@ mod tests {
             FOUR_K,
             Scale::integral(1),
             Scale::integral(4),
+            Orientation::Normal,
             8192,
         )
         .expect_err("4x on 4K is 15360 wide");
@@ -1276,6 +1340,7 @@ mod tests {
                 FOUR_K,
                 Scale::integral(1),
                 Scale::IDENTITY,
+                Orientation::Normal,
                 1024
             )
             .is_ok(),

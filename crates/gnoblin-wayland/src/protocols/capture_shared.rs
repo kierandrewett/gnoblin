@@ -5,7 +5,7 @@
 //! `ext-image-capture-source-v1` names what to capture, and
 //! `zwlr_screencopy_manager_v1` is what plugins and tools use today. All three hand their
 //! frames to the same rules in `gnoblin-capture` and to the same pixel copy; the
-//! rest of this module is that shared part. [`Pixels`] implements
+//! rest of this module is that shared part. [`CapturePixels`] implements
 //! [`gnoblin_capture::CaptureSource`] over the last frame each output drew, so an
 //! output and a window are cropped out of the frame the compositor already presented
 //! rather than composed a second time.
@@ -483,7 +483,7 @@ pub(super) fn key_of(data: &UserDataMap) -> Option<SessionId> {
 /// frame, a window is the part of its output's frame it occupies right now. That is
 /// what makes a window capture follow the window rather than a rectangle remembered
 /// when the session opened.
-pub(super) struct Pixels<'a> {
+pub(super) struct CapturePixels<'a> {
     /// Where every target is.
     pub(super) targets: Targets,
     /// The last frame of every output.
@@ -499,7 +499,7 @@ pub(super) struct Pixels<'a> {
     pub(super) with_cursor: bool,
 }
 
-impl Pixels<'_> {
+impl CapturePixels<'_> {
     /// The tick the pixels of `target` came from.
     ///
     /// It is the presentation time a protocol reports: a capture hands over the frame
@@ -510,7 +510,7 @@ impl Pixels<'_> {
     }
 }
 
-impl PixelSource for Pixels<'_> {
+impl PixelSource for CapturePixels<'_> {
     fn bounds(&self, target: Target) -> Option<Rect> {
         self.targets.bounds(target)
     }
@@ -1024,7 +1024,7 @@ impl State {
         let tick = self.capture.tick;
         let (session, claim) = self.open_screencopy(owner, output, format, tick)?;
         let targets = self.capture_targets();
-        let mut source = Pixels {
+        let mut source = CapturePixels {
             targets,
             frames: &self.capture.pixels,
             buffer,

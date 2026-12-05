@@ -348,7 +348,7 @@ impl TreeSession {
         Some((epoch << EPOCH_SHIFT) | self.counter)
     }
 
-    /// Makes a node of `class` (the schema name, `canvas`) in this tick, with an id of this plugin's.
+    /// Makes a node of `class` (the schema name, `buffer`) in this tick, with an id of this plugin's.
     ///
     /// # Errors
     ///

@@ -26,7 +26,8 @@ pub const PROTOCOL: ProtocolInfo = ProtocolInfo {
     privilege: Privilege::Core,
 };
 
-/// Creates the `wl_shm` global. The two formats the protocol requires are always offered; a renderer adds the rest.
+/// Creates the `wl_shm` global. The two formats the protocol requires are always offered, and the ten-bit layouts
+/// every renderer draws ([`gnoblin_render_frame::shm::EXTRA_FORMATS`]).
 pub fn register<D>(registrar: &Registrar<'_>) -> ShmState
 where
     D: GlobalDispatch<WlShm, GlobalData>
@@ -36,5 +37,5 @@ where
         + ShmHandler
         + 'static,
 {
-    ShmState::new::<D>(registrar.display(), Vec::new())
+    ShmState::new::<D>(registrar.display(), gnoblin_render_frame::shm::EXTRA_FORMATS)
 }

@@ -1,0 +1,38 @@
+[package]
+name = "gnoblin-plugin-system-dialogs"
+description = "Bundled plugin `system-dialogs`: the portal consent dialogs and the keyring and polkit passphrase prompts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libsystem_dialogs.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "system_dialogs"
+crate-type = ["cdylib"]
+
+# Gnoblin draws no UI: the plugin is the dialog provider. The rules every dialog keeps (the queue, the deadlines, Deny first,
+# the arm delay, the typed text) are `gnoblin-dialog-api`'s; the plugin renders the dialogs itself, with iced's tiny-skia renderer
+# on the CPU, and registers the provider through the provider ABI (`gnoblin-provider-wire`).
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+gnoblin-dialog-api = { path = "../../crates/gnoblin-dialog-api" }
+gnoblin-portal-core = { path = "../../crates/gnoblin-portal-core" }
+gnoblin-provider-wire = { path = "../../crates/gnoblin-provider-wire" }
+# Only for the Hack font's bytes, the dialogs' monospace face (`dialogs.style.font.family "monospace"`).
+epaint_default_fonts = "0.37"
+iced_core = "0.14"
+# The font set iced draws text with, to add the monospace face to.
+iced_graphics = { version = "0.14", default-features = false }
+# `wayland`: softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend; the plugin never
+# opens a window, and the backend loads its library with dlopen only when one is made.
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans", "wayland"] }
+iced_runtime = "0.14"
+iced_widget = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+gnoblin-types = { path = "../../crates/gnoblin-types" }
+
+[lints]
+workspace = true

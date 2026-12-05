@@ -10,21 +10,18 @@
 //!
 //! ## What makes the timestamp real
 //!
-//! The reply is sent from the frame hook, after the backend drew the output and presented
-//! it, and the timestamp is read at that moment from the same clock the protocol names:
-//! `CLOCK_MONOTONIC` is the id sent in `wp_presentation.clock_id`, and Smithay's
-//! [`Clock<Monotonic>`] reads exactly that clock. So a feedback's time is a reading of
-//! the compositor's monotonic clock taken once the frame was drawn, which is what a
-//! client needs to compare with its own `clock_gettime(CLOCK_MONOTONIC)`.
+//! Every timestamp is on the clock the protocol names: `CLOCK_MONOTONIC` is the id sent in
+//! `wp_presentation.clock_id`, which a client compares with its own `clock_gettime(CLOCK_MONOTONIC)`.
 //!
-//! ## What this slice does not do
-//!
-//! A frame is presented synchronously on a headless output, so the frame the client asked
-//! about and the frame that was drawn are the same one. On a real output the reply belongs
-//! after the page flip, and the place for it is the backend's present path — the same call
-//! site, with `Present::Complete` instead of `Present::Nothing` as the trigger. The
-//! feedback's timestamp is already taken from the present, so that change moves the call
-//! later, not the meaning of the number.
+//! - **A display that flips on its own vblank (the DRM backend).** The requests a frame answers
+//!   are taken off the surfaces when the frame is queued ([`take_feedback`]), and answered when
+//!   the kernel reports the page flip, with the kernel's own timestamp and vblank sequence and the
+//!   `hw_clock` and `hw_completion` flags ([`answer_feedback`]). A frame that is never shown
+//!   tells its requests `discarded`.
+//! - **An output whose frame is as shown as it will be when it is drawn (headless, nested).** The
+//!   reply is sent from the frame hook after the backend drew the output, with a reading of
+//!   Smithay's [`Clock<Monotonic>`] taken then and the compositor's own frame count
+//!   ([`PresentationExt::present_feedback`]).
 //!
 //! # Failure modes
 //!
@@ -43,11 +40,13 @@ use std::time::Duration;
 use smithay::output::Output;
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::{wp_presentation, wp_presentation_feedback};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Dispatch, GlobalDispatch, Resource};
+use smithay::reexports::wayland_server::{Dispatch, GlobalDispatch};
 use smithay::utils::{Clock, Monotonic};
 use smithay::wayland::GlobalData;
 use smithay::wayland::compositor::with_states;
-use smithay::wayland::presentation::{PresentationData, PresentationFeedbackCachedState, PresentationState, Refresh};
+use smithay::wayland::presentation::{
+    PresentationData, PresentationFeedbackCachedState, PresentationFeedbackCallback, PresentationState, Refresh,
+};
 
 use gnoblin_wayland_api::{Privilege, ProtocolInfo, Registrar, ServedInterface};
 
@@ -109,25 +108,62 @@ pub trait PresentationExt: Host {
         }
         let time: Duration = Clock::<Monotonic>::new().now().into();
         let sequence = self.presentation_tables().next_sequence();
-        for surface in surfaces {
-            let callbacks = with_states(surface, |states| {
-                let mut cached = states.cached_state.get::<PresentationFeedbackCachedState>();
-                cached.current().callbacks.split_off(0)
-            });
-            for callback in callbacks {
-                log::debug!(area = "presentation", surface = ?surface.id(),
-                    milliseconds = time.as_millis(),
-                    sequence,
-                    "a frame was presented"
-                );
-                callback.presented(output, time, refresh, sequence, wp_presentation_feedback::Kind::Vsync);
-            }
-        }
+        answer_feedback(take_feedback(surfaces), output, time, refresh, sequence, false);
         Some(time)
     }
 }
 
 impl<T: Host> PresentationExt for T {}
+
+/// The feedback requests of the surfaces a frame drew, taken off them now.
+///
+/// A frame the display shows only later (a page flip) is answered when it is shown, with [`answer_feedback`]; a
+/// request taken here belongs to that frame, so a commit made before the flip asks about the next frame and not this
+/// one. A frame that is never shown tells each request `discarded`.
+#[must_use]
+pub fn take_feedback(surfaces: &[WlSurface]) -> Vec<PresentationFeedbackCallback> {
+    surfaces
+        .iter()
+        .flat_map(|surface| {
+            with_states(surface, |states| {
+                let mut cached = states.cached_state.get::<PresentationFeedbackCachedState>();
+                cached.current().callbacks.split_off(0)
+            })
+        })
+        .collect()
+}
+
+/// Answers `callbacks` for a frame `output` showed at `time` (`CLOCK_MONOTONIC`) as its refresh number `sequence`.
+///
+/// `hardware` is whether the time and the completion are the display's own (the kernel's page-flip event): the
+/// feedback then carries `hw_clock` and `hw_completion` beside `vsync`, which tells a client it may pace against the
+/// time. Otherwise it is the compositor's reading taken once the frame was drawn.
+pub fn answer_feedback(
+    callbacks: Vec<PresentationFeedbackCallback>,
+    output: &Output,
+    time: Duration,
+    refresh: Refresh,
+    sequence: u64,
+    hardware: bool,
+) {
+    let kind = if hardware {
+        wp_presentation_feedback::Kind::Vsync
+            | wp_presentation_feedback::Kind::HwClock
+            | wp_presentation_feedback::Kind::HwCompletion
+    } else {
+        wp_presentation_feedback::Kind::Vsync
+    };
+    for callback in callbacks {
+        log::debug!(
+            area = "presentation",
+            milliseconds = time.as_millis(),
+            sequence,
+            hardware,
+            "a frame was presented"
+        );
+        callback.presented(output, time, refresh, sequence, kind);
+    }
+}
 
 /// The refresh rate of an output, as a presentation feedback states it.
 #[must_use]

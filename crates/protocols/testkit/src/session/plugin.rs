@@ -24,32 +24,37 @@ type Answer = (Mutex<Option<Result<(), Code>>>, Condvar);
 
 /// The schema the compositor serves for a window node, as far as a request answer needs it: the three state flags and
 /// the size are the plugin's to write, and `close` is a method. The seat's `focus` names the node that has the keyboard.
+/// A `buffer` is a node with the picture a plugin rendered.
 struct WindowTable;
 
 impl ClassInfo for WindowTable {
     fn has_class(&self, class: &str) -> bool {
-        matches!(class, "node" | "window" | "seat" | "screen" | "view" | "surface")
+        matches!(
+            class,
+            "node" | "window" | "seat" | "screen" | "view" | "surface" | "buffer"
+        )
     }
 
     fn is_a(&self, class: &str, ancestor: &str) -> bool {
-        class == ancestor || (ancestor == "node" && matches!(class, "window" | "view" | "surface"))
+        class == ancestor || (ancestor == "node" && matches!(class, "window" | "view" | "surface" | "buffer"))
     }
 
     fn property(&self, class: &str, key: &str) -> Option<PropertyInfo> {
         let kind = match (class, key) {
             ("window", "maximised" | "fullscreen" | "minimised" | "report_presented")
-            | ("node" | "window" | "view" | "surface", "visible" | "input")
+            | ("node" | "window" | "view" | "surface" | "buffer", "visible" | "input")
             | ("surface", "placement_override")
             | ("seat", "decorations_available" | "builtin_motion") => ValueType::Bool,
-            ("node" | "window" | "view" | "surface", "x" | "y" | "width" | "height") | ("window", "frame_rate") => {
-                ValueType::Double
-            }
+            ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
+            | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") => ValueType::Int,
             ("surface", "reserve") => ValueType::ListDouble,
-            ("node" | "window" | "view", "input_mode") | ("window", "frame_policy") | ("seat", "active_workspace") => {
-                ValueType::Text
-            }
-            ("node" | "window" | "view", "rotation" | "scale") => ValueType::ListDouble,
+            ("node" | "window" | "view" | "buffer", "input_mode")
+            | ("window", "frame_policy")
+            | ("seat", "active_workspace")
+            | ("buffer", "label" | "placement") => ValueType::Text,
+            ("buffer", "pixels") => ValueType::Bytes,
+            ("node" | "window" | "view" | "buffer", "rotation" | "scale") => ValueType::ListDouble,
             ("view", "source") | ("seat", "focus") => ValueType::Node("node".to_owned()),
             _ => return None,
         };

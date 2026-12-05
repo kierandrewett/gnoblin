@@ -1120,8 +1120,10 @@ mod tests {
                 callbacks += 1;
             }
         }
-        assert!(constructors >= 20, "{constructors} constructors");
+        // The std UI classes (UiBox, Text, the widgets, MenuEntry, the frame parts, ...) were most of the constructors and
+        // a third of the callbacks; they are gone. What is left: six constructors and 19 callbacks.
+        assert!(constructors >= 6, "{constructors} constructors");
         assert!(events > 100, "{events} generated events");
-        assert!(callbacks > 30, "{callbacks} callbacks");
+        assert!(callbacks >= 19, "{callbacks} callbacks");
     }
 }

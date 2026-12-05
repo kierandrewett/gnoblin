@@ -1,5 +1,5 @@
 //! A window's frame parts in step with its content: while a window's client has not yet drawn the size its node was
-//! given, the canvases and buffers that hang from the window's node (its titlebar, its edges, a glow under it) are drawn
+//! given, the `buffer` nodes that hang from the window's node (its titlebar, its edges, a glow under it) are drawn
 //! as they were when the node last had the size the client's content has.
 //!
 //! A plugin that resizes a window writes the node's size and its frame parts' sizes in one transaction, and they are
@@ -130,7 +130,7 @@ impl Composer {
 
     /// Keeps each frame part's picture at the size of its window's node it was written for, chooses what it shows this
     /// frame, and damages where a part changes between its own picture and a kept one, which nothing else in the scene
-    /// damages. Called once the canvases are painted and before the frame's damage is taken.
+    /// damages. Called once the buffers' pictures are taken and before the frame's damage is taken.
     pub(super) fn hold_frame_parts(&mut self) {
         // The windows with content, by node, with the size of what the client drew.
         let windows: BTreeMap<NodeId, Size> = self

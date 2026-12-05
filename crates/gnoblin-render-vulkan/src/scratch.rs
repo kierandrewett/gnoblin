@@ -17,8 +17,10 @@ use std::rc::Rc;
 use ash::vk;
 use gnoblin_types::Size;
 
+use super::colour::texel_bytes;
 use super::context::VkContext;
 use super::frame::RenderTarget;
+use super::pipeline::PassSet;
 use super::sync::RetireQueue;
 
 /// How many frames an image may sit unused before the pool lets it go.
@@ -40,7 +42,7 @@ pub(super) struct ScratchPool {
 }
 
 impl ScratchPool {
-    /// An image of exactly `size`: one a past frame gave back, or a new one.
+    /// An image of exactly `size` that `passes` draw into: one a past frame gave back, or a new one.
     ///
     /// # Errors
     ///
@@ -48,20 +50,29 @@ impl ScratchPool {
     pub(super) fn lease(
         &mut self,
         context: &Rc<VkContext>,
-        pass: vk::RenderPass,
+        passes: &PassSet,
         size: Size,
     ) -> Result<RenderTarget, vk::Result> {
-        let found = self
-            .idle
-            .iter()
-            .position(|held| held.target.image.width() == size.width && held.target.image.height() == size.height);
+        let found = self.idle.iter().position(|held| {
+            held.target.image.width() == size.width
+                && held.target.image.height() == size.height
+                && held.target.image.format() == passes.format
+        });
         match found {
             Some(at) => Ok(self.idle.swap_remove(at).target),
             None => {
-                let target = RenderTarget::scratch(context, pass, size)?;
+                let target = RenderTarget::scratch(context, passes, size)?;
                 self.made += 1;
                 Ok(target)
             }
+        }
+    }
+
+    /// Hands every image to `retire`, to go when the frame with timeline value `submitted` has finished: the output's
+    /// target format changed, so none will be asked for again.
+    pub(super) fn clear(&mut self, retire: &mut RetireQueue, submitted: u64) {
+        for held in self.idle.drain(..) {
+            retire.push(submitted, held.target);
         }
     }
 
@@ -85,11 +96,15 @@ impl ScratchPool {
         }
     }
 
-    /// The bytes the pool holds: nominal, width times height times four.
+    /// The bytes the pool holds: nominal, width times height times the texel's bytes.
     pub(super) fn bytes(&self) -> u64 {
         self.idle
             .iter()
-            .map(|held| u64::from(held.target.image.width()) * u64::from(held.target.image.height()) * 4)
+            .map(|held| {
+                u64::from(held.target.image.width())
+                    * u64::from(held.target.image.height())
+                    * texel_bytes(held.target.image.format()) as u64
+            })
             .fold(0, u64::saturating_add)
     }
 

@@ -3,7 +3,7 @@
 //! A generation is one load of a plugin: one `GnoblinCtx`. Everything the library keeps for it lives in its [`GenerationRecord`], in
 //! one thread-local map keyed by the ctx: the object model ([`Std`]), the one object of each library id a plugin was given
 //! ([`Identities`] and the typed maps beside it), the core's clients and outputs the library holds, and the parts that keep state of
-//! their own (the toolkit, the scene, XR and its seat watch, the built-in layouts).
+//! their own (the runtime, the scene, XR and its seat watch, the built-in layouts).
 //!
 //! The record is made on the first touch ([`of`]), which registers the generation's one shutdown hook with the core. The hook owns a
 //! guard (`guard.rs`): when the hook runs (the generation was replaced or stopped) the generation retires and hands what it kept to its
@@ -17,7 +17,7 @@
 //!    rectangles it goes back to included (`RetireStep::Collect`);
 //! 3. the styles it left go to the successors, or come off the windows when none is open, and the rest is handed on
 //!    (`RetireStep::HandOver`);
-//! 4. the parts end: the toolkit (and the decorations' declaration), the scene, XR, its seat watch, the built-in layouts
+//! 4. the parts end: the runtime, the scene, XR, its seat watch, the built-in layouts
 //!    (`RetireStep::Parts`);
 //! 5. each binding's `drop_user` runs while the plugin's code is mapped, the identity maps empty, and the object `Library` retires the ctx
 //!    (`RetireStep::Objects`);
@@ -45,10 +45,10 @@ use crate::displays::Hid;
 use crate::error::{Fail, Res};
 use crate::layout::{Kind as LayoutKind, LayoutObj};
 use crate::object::client::HeldClients;
+use crate::runtime::Runtime;
 use crate::scene::registry::SceneWorld;
 use crate::state::{Id, NodeId, RegData, State, Std};
 use crate::style::objects::SelectionChain;
-use crate::ui::Ui;
 use crate::workspace::Workspace;
 use crate::xr::XrWorld;
 
@@ -162,8 +162,8 @@ pub(crate) struct GenerationRecord {
     pub(crate) clients: RefCell<HeldClients>,
     /// The built-in layouts made through the table.
     pub(crate) builtins: RefCell<HashMap<GnoblinStdBuiltin, Rc<LayoutObj>>>,
-    /// The toolkit, once made.
-    pub(crate) ui: RefCell<Option<Rc<Ui>>>,
+    /// The runtime, once made.
+    pub(crate) runtime: RefCell<Option<Rc<Runtime>>>,
     /// The scene, once made.
     pub(crate) scene: RefCell<Option<Rc<SceneWorld>>>,
     /// XR, while the library follows it.
@@ -247,11 +247,12 @@ pub(crate) fn models() -> Vec<Rc<Std>> {
     all.into_iter().filter_map(|generation| generation.model()).collect()
 }
 
-/// The toolkit of every generation of this thread.
-pub(crate) fn uis() -> Vec<(GnoblinCtx, Rc<Ui>)> {
+/// The runtime of every generation of this thread.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn runtimes() -> Vec<(GnoblinCtx, Rc<Runtime>)> {
     let all: Vec<Rc<GenerationRecord>> = GENERATIONS.with(|all| all.borrow().values().cloned().collect());
     all.into_iter()
-        .filter_map(|generation| generation.ui().map(|ui| (generation.ctx, ui)))
+        .filter_map(|generation| generation.runtime().map(|rt| (generation.ctx, rt)))
         .collect()
 }
 
@@ -334,7 +335,7 @@ impl GenerationRecord {
             told: RefCell::new(HashMap::new()),
             clients: RefCell::new(HeldClients::default()),
             builtins: RefCell::new(HashMap::new()),
-            ui: RefCell::new(None),
+            runtime: RefCell::new(None),
             scene: RefCell::new(None),
             xr: RefCell::new(None),
             xr_seats: RefCell::new(None),
@@ -357,9 +358,9 @@ impl GenerationRecord {
         drop(old);
     }
 
-    /// The toolkit, if the generation has one.
-    pub(crate) fn ui(&self) -> Option<Rc<Ui>> {
-        self.ui.borrow().clone()
+    /// The runtime, if the generation has one.
+    pub(crate) fn runtime(&self) -> Option<Rc<Runtime>> {
+        self.runtime.borrow().clone()
     }
 
     /// Ends what the library keeps for the generation, in the retire order of this module's documentation. `served`: its shutdown hooks
@@ -397,15 +398,11 @@ impl GenerationRecord {
             }
         }
 
-        // 4. The parts. The decorations' declaration is taken back after the toolkit ends, when this generation had started them.
+        // 4. The parts.
         reached(ctx, RetireStep::Parts);
-        if let Some(ui) = self.ui() {
-            let decorated = ui.frames.borrow().deco.started;
-            crate::ui::tree::end(&ui);
-            self.ui.replace(None);
-            if served && decorated {
-                crate::frame::withdraw(&ui.g, ctx);
-            }
+        if let Some(rt) = self.runtime() {
+            crate::runtime::end(&rt);
+            self.runtime.replace(None);
         }
         if let Some(scene) = self.scene.borrow().clone() {
             crate::scene::registry::end(&scene, served);
@@ -545,7 +542,7 @@ pub(crate) fn kept_for(ctx: GnoblinCtx) -> Vec<(&'static str, usize)> {
         ),
         ("clients held", some(|one| !one.clients.borrow().is_empty())),
         ("scene", some(|one| one.scene.borrow().is_some())),
-        ("toolkit", some(|one| one.ui.borrow().is_some())),
+        ("runtime", some(|one| one.runtime.borrow().is_some())),
         ("xr", some(|one| one.xr.borrow().is_some())),
         ("xr seats watched", some(|one| one.xr_seats.borrow().is_some())),
         (

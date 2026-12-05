@@ -41,8 +41,8 @@ use crate::object::client::{client_node, optional_client_node};
 use crate::object::record::{edit, enumeration, look, record};
 use crate::object::with_lib;
 use crate::plugin_state::Rests;
+use crate::runtime::{Runtime, runtime_of};
 use crate::state::lookup_quiet;
-use crate::ui::{Ui, ui_of};
 
 /// How near two sides of a window a resize request's pointer must be for the corner between them to move, in pixels.
 const RESIZE_CORNER_ZONE: f64 = 16.0;
@@ -121,7 +121,7 @@ pub(crate) struct WindowRequests {
     /// The listeners of one window.
     own: Vec<(u64, HeldListener)>,
     drag: Option<RequestDrag>,
-    /// The seat's pointer subscriptions, which wake the toolkit for a drag a request started.
+    /// The seat's pointer subscriptions, which wake the runtime for a drag a request started.
     listening: Vec<Subscription>,
 }
 
@@ -134,15 +134,15 @@ struct ClientAsk {
     handled: bool,
 }
 
-/// The clock the drag's limit runs by, in milliseconds: the plugin's, or the core's (see `Ui::core_now`).
-fn clock(ui: &Ui) -> f64 {
-    let source = ui.policy.borrow().requests.now.clone();
-    ui.clock_ms(source.as_ref(), "the clock of the window requests")
+/// The clock the drag's limit runs by, in milliseconds: the plugin's, or the core's (see `Runtime::core_now`).
+fn clock(rt: &Runtime) -> f64 {
+    let source = rt.policy.borrow().requests.now.clone();
+    rt.clock_ms(source.as_ref(), "the clock of the window requests")
 }
 
 /// Whether the answers run.
-pub(crate) fn started(ui: &Ui) -> bool {
-    ui.policy.borrow().requests.started
+pub(crate) fn started(rt: &Runtime) -> bool {
+    rt.policy.borrow().requests.started
 }
 
 /// The id of `request_listener.on_request`.
@@ -157,9 +157,9 @@ fn listener_member() -> Option<u32> {
 // ---- the compositor's requests --------------------------------------------------------------------------------------------------------
 
 /// A request a window made. Answers whether a listener handled it (the stock answer ran when none did).
-pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) -> bool {
+pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: f64) -> bool {
     let owner = {
-        let policy = ui.policy.borrow();
+        let policy = rt.policy.borrow();
         if !policy.requests.started {
             return false;
         }
@@ -168,11 +168,11 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
     let (Some(kind), Some(owner)) = (kind_of(request), owner) else {
         return false;
     };
-    if !alive(ui, node) {
+    if !alive(rt, node) {
         return false;
     }
     let listeners: Vec<HeldListener> = {
-        let policy = ui.policy.borrow();
+        let policy = rt.policy.borrow();
         policy
             .requests
             .own
@@ -182,7 +182,7 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
             .chain(policy.requests.all.iter().cloned())
             .collect()
     };
-    let handled = ui
+    let handled = rt
         .with_cx(owner, |cx| -> Res<bool> {
             let made = cx.spawn(
                 "client_request",
@@ -204,7 +204,7 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
                 };
                 let value = cx.handout(made)?;
                 if let Err(fail) = listener.plugin.call(member, std::slice::from_ref(&value)) {
-                    ui.warn(&format!("a request listener threw: {fail}"));
+                    rt.warn(&format!("a request listener threw: {fail}"));
                 }
                 if cx
                     .with_state(made, |held: &mut ClientAsk| held.handled)
@@ -220,26 +220,26 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
         .and_then(Result::ok)
         .unwrap_or(false);
     if !handled {
-        answer(ui, node, kind);
+        answer(rt, node, kind);
     }
     handled
 }
 
 /// Answers `kind` for `client` as the stock policy does.
-fn answer(ui: &Rc<Ui>, client: u64, kind: u32) {
+fn answer(rt: &Rc<Runtime>, client: u64, kind: u32) {
     match kind {
-        MAXIMIZE => drop(maximise(ui, client)),
-        UNMAXIMIZE => drop(unmaximise(ui, client)),
-        FULLSCREEN => drop(enter_fullscreen(ui, client)),
-        UNFULLSCREEN => drop(leave_fullscreen(ui, client)),
-        MINIMIZE => drop(minimise(ui, client)),
-        UNMINIMIZE => drop(unminimise(ui, client)),
-        CLOSE => drop(ui.node(client).call("close", &[])),
-        RAISE => stack::raise(ui, client),
-        LOWER => stack::lower(ui, client),
-        ACTIVATE => drop(present(ui, client)),
-        MOVE => drop(begin_move(ui, client)),
-        RESIZE => drop(begin_resize(ui, client)),
+        MAXIMIZE => drop(maximise(rt, client)),
+        UNMAXIMIZE => drop(unmaximise(rt, client)),
+        FULLSCREEN => drop(enter_fullscreen(rt, client)),
+        UNFULLSCREEN => drop(leave_fullscreen(rt, client)),
+        MINIMIZE => drop(minimise(rt, client)),
+        UNMINIMIZE => drop(unminimise(rt, client)),
+        CLOSE => drop(rt.node(client).call("close", &[])),
+        RAISE => stack::raise(rt, client),
+        LOWER => stack::lower(rt, client),
+        ACTIVATE => drop(present(rt, client)),
+        MOVE => drop(begin_move(rt, client)),
+        RESIZE => drop(begin_resize(rt, client)),
         _ => {}
     }
 }
@@ -247,16 +247,16 @@ fn answer(ui: &Rc<Ui>, client: u64, kind: u32) {
 // ---- the answers ----------------------------------------------------------------------------------------------------------------------
 
 /// The rectangles `client` goes back to, from the library's record of the window that every plugin shares.
-fn rests_of(ui: &Ui, client: u64) -> Rests {
-    look(ui.ctx, |st| Ok(st.rec.get(&client).map(|rec| rec.state.rests())))
+fn rests_of(rt: &Runtime, client: u64) -> Rests {
+    look(rt.ctx, |st| Ok(st.rec.get(&client).map(|rec| rec.state.rests())))
         .ok()
         .flatten()
         .unwrap_or_default()
 }
 
 /// Changes the rectangles `client` goes back to, in the library's record of the window.
-fn remember(ui: &Ui, client: u64, change: impl FnOnce(&mut Rests)) {
-    let _ = edit(ui.ctx, |st| {
+fn remember(rt: &Runtime, client: u64, change: impl FnOnce(&mut Rests)) {
+    let _ = edit(rt.ctx, |st| {
         if let Some(rec) = st.rec.get_mut(&client) {
             change(rec.state.rests_mut());
         }
@@ -265,8 +265,8 @@ fn remember(ui: &Ui, client: u64, change: impl FnOnce(&mut Rests)) {
 }
 
 /// Takes a rectangle `client` goes back to out of the library's record of the window.
-fn forget(ui: &Ui, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -> Option<Rect> {
-    edit(ui.ctx, |st| {
+fn forget(rt: &Runtime, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -> Option<Rect> {
+    edit(rt.ctx, |st| {
         Ok(st.rec.get_mut(&client).and_then(|rec| take(rec.state.rests_mut())))
     })
     .ok()
@@ -275,11 +275,11 @@ fn forget(ui: &Ui, client: u64, take: impl FnOnce(&mut Rests) -> Option<Rect>) -
 
 /// Fills the work area and keeps the floating rectangle in the library's shared record. Refused (false) when the window is maximised or
 /// fullscreen already.
-pub(crate) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
-    if nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
+pub(crate) fn maximise(rt: &Rc<Runtime>, client: u64) -> bool {
+    if nodes::flag(&rt.g, client, "maximised") || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
-    let done = edit(ui.ctx, |st| {
+    let done = edit(rt.ctx, |st| {
         if st.snap_of(client).is_some() {
             st.unsnap_client(client, false);
         }
@@ -298,20 +298,20 @@ pub(crate) fn maximise(ui: &Rc<Ui>, client: u64) -> bool {
     match done {
         Ok(()) => true,
         Err(fail) => {
-            ui.warn(&format!("the window could not be maximised: {fail}"));
+            rt.warn(&format!("the window could not be maximised: {fail}"));
             false
         }
     }
 }
 
 /// Leaves maximised and returns the floating rectangle. Refused (false) when the window is not maximised.
-pub(crate) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
-    if !nodes::flag(&ui.g, client, "maximised") {
+pub(crate) fn unmaximise(rt: &Rc<Runtime>, client: u64) -> bool {
+    if !nodes::flag(&rt.g, client, "maximised") {
         return false;
     }
-    nodes::write_flag(&ui.g, client, "maximised", false);
-    if let Some(before) = forget(ui, client, |kept| kept.floating.take()) {
-        nodes::write_rect(&ui.g, client, &before);
+    nodes::write_flag(&rt.g, client, "maximised", false);
+    if let Some(before) = forget(rt, client, |kept| kept.floating.take()) {
+        nodes::write_rect(&rt.g, client, &before);
     }
     true
 }
@@ -320,13 +320,13 @@ pub(crate) fn unmaximise(ui: &Rc<Ui>, client: u64) -> bool {
 /// press holds it at the same share of its width and height as it held the maximised window; the drag then moves it from there. False
 /// when the window is not maximised, or is fullscreen. The rectangle it floated at is the one in the library's shared record, so a window
 /// maximised by another plugin than the binding's goes back to its size too.
-pub(crate) fn unmaximise_under(ui: &Rc<Ui>, client: u64, press: (f64, f64)) -> bool {
-    if !alive(ui, client) || !nodes::flag(&ui.g, client, "maximised") || nodes::flag(&ui.g, client, "fullscreen") {
+pub(crate) fn unmaximise_under(rt: &Rc<Runtime>, client: u64, press: (f64, f64)) -> bool {
+    if !alive(rt, client) || !nodes::flag(&rt.g, client, "maximised") || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
-    let at = nodes::rect_of(&ui.g, client);
-    let kept = rests_of(ui, client).floating;
-    unmaximise(ui, client);
+    let at = nodes::rect_of(&rt.g, client);
+    let kept = rests_of(rt, client).floating;
+    unmaximise(rt, client);
     if let Some(back) = kept {
         let share = |offset: f64, size: f64| {
             if size > 0.0 {
@@ -342,88 +342,88 @@ pub(crate) fn unmaximise_under(ui: &Rc<Ui>, client: u64, press: (f64, f64)) -> b
             back.width,
             back.height,
         );
-        nodes::write_rect(&ui.g, client, &placed);
+        nodes::write_rect(&rt.g, client, &placed);
     }
     true
 }
 
 /// Covers the whole output and goes last among its siblings. Refused (false) when the window is fullscreen already.
-fn enter_fullscreen(ui: &Rc<Ui>, client: u64) -> bool {
-    if nodes::flag(&ui.g, client, "fullscreen") {
+fn enter_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
+    if nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
-    let output = look(ui.ctx, |st| Ok(st.output_rect_of(client))).ok().flatten();
+    let output = look(rt.ctx, |st| Ok(st.output_rect_of(client))).ok().flatten();
     if output.is_some() {
-        let before = nodes::rect_of(&ui.g, client);
-        remember(ui, client, |kept| kept.windowed = Some(before));
+        let before = nodes::rect_of(&rt.g, client);
+        remember(rt, client, |kept| kept.windowed = Some(before));
     }
-    nodes::write_flag(&ui.g, client, "fullscreen", true);
+    nodes::write_flag(&rt.g, client, "fullscreen", true);
     if let Some(output) = output {
-        nodes::write_rect(&ui.g, client, &output);
-        stack::raise(ui, client);
+        nodes::write_rect(&rt.g, client, &output);
+        stack::raise(rt, client);
     }
     true
 }
 
 /// Returns the rectangle the window had before it went fullscreen. Refused (false) when it is not fullscreen.
-fn leave_fullscreen(ui: &Rc<Ui>, client: u64) -> bool {
-    if !nodes::flag(&ui.g, client, "fullscreen") {
+fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
+    if !nodes::flag(&rt.g, client, "fullscreen") {
         return false;
     }
-    nodes::write_flag(&ui.g, client, "fullscreen", false);
-    if let Some(before) = forget(ui, client, |kept| kept.windowed.take()) {
-        nodes::write_rect(&ui.g, client, &before);
+    nodes::write_flag(&rt.g, client, "fullscreen", false);
+    if let Some(before) = forget(rt, client, |kept| kept.windowed.take()) {
+        nodes::write_rect(&rt.g, client, &before);
     }
     true
 }
 
 /// Hides the window and hands the keyboard on: the topmost sibling still showing, or nobody. A window that did not hold the keyboard leaves
 /// it where it is. Refused (false) when it is minimised already.
-pub(crate) fn minimise(ui: &Rc<Ui>, client: u64) -> bool {
-    if nodes::flag(&ui.g, client, "minimised") {
+pub(crate) fn minimise(rt: &Rc<Runtime>, client: u64) -> bool {
+    if nodes::flag(&rt.g, client, "minimised") {
         return false;
     }
-    nodes::write_flag(&ui.g, client, "minimised", true);
-    if stack::focused(ui) == Some(client) {
-        let next = stack::siblings(ui, client)
+    nodes::write_flag(&rt.g, client, "minimised", true);
+    if stack::focused(rt) == Some(client) {
+        let next = stack::siblings(rt, client)
             .into_iter()
             .rev()
-            .find(|other| *other != client && alive(ui, *other) && !nodes::flag(&ui.g, *other, "minimised"));
-        stack::focus(ui, next);
+            .find(|other| *other != client && alive(rt, *other) && !nodes::flag(&rt.g, *other, "minimised"));
+        stack::focus(rt, next);
     }
     true
 }
 
 /// Shows the window again. The keyboard goes to it only when nothing holds it. Refused (false) when it is not minimised.
-fn unminimise(ui: &Rc<Ui>, client: u64) -> bool {
-    if !nodes::flag(&ui.g, client, "minimised") {
+fn unminimise(rt: &Rc<Runtime>, client: u64) -> bool {
+    if !nodes::flag(&rt.g, client, "minimised") {
         return false;
     }
-    nodes::write_flag(&ui.g, client, "minimised", false);
-    if stack::focused(ui).is_none() {
-        stack::focus(ui, Some(client));
+    nodes::write_flag(&rt.g, client, "minimised", false);
+    if stack::focused(rt).is_none() {
+        stack::focus(rt, Some(client));
     }
     true
 }
 
 /// An activation: brings a minimised window back, focuses and raises it, when its workspace is the one on show.
-fn present(ui: &Rc<Ui>, client: u64) -> bool {
-    if !stack::on_active_workspace(ui, client) {
+fn present(rt: &Rc<Runtime>, client: u64) -> bool {
+    if !stack::on_active_workspace(rt, client) {
         return false;
     }
-    if nodes::flag(&ui.g, client, "minimised") {
-        unminimise(ui, client);
+    if nodes::flag(&rt.g, client, "minimised") {
+        unminimise(rt, client);
     }
-    stack::focus(ui, Some(client));
-    stack::raise(ui, client);
+    stack::focus(rt, Some(client));
+    stack::raise(rt, client);
     true
 }
 
 // ---- the drags a move or resize request starts -------------------------------------------------------------------------------------------
 
 /// The seat's rules for a drag: how far a window may leave the work area, and whether the edges tile.
-fn seat_rules(ui: &Ui) -> (u32, bool) {
-    let seat = nodes::seat(&ui.g);
+fn seat_rules(rt: &Runtime) -> (u32, bool) {
+    let seat = nodes::seat(&rt.g);
     let constraint = match seat.as_ref().and_then(|seat| seat.get_text("drag_constraint").ok()) {
         Some(rule) if rule == "minimum_strip" => STD_CONSTRAINT_MINIMUM_STRIP,
         _ => STD_CONSTRAINT_WORK_AREA,
@@ -436,9 +436,9 @@ fn seat_rules(ui: &Ui) -> (u32, bool) {
 }
 
 /// The step of a drag a request started, with the pointer at `at`.
-fn step(ui: &Ui, client: u64, origin: Pt, at: Pt) -> DragCtx {
-    let bounds = nodes::rect_of(&ui.g, client);
-    let (constraint, edge_tiling) = seat_rules(ui);
+fn step(rt: &Runtime, client: u64, origin: Pt, at: Pt) -> DragCtx {
+    let bounds = nodes::rect_of(&rt.g, client);
+    let (constraint, edge_tiling) = seat_rules(rt);
     DragCtx {
         client: Some(client),
         position: at,
@@ -448,7 +448,7 @@ fn step(ui: &Ui, client: u64, origin: Pt, at: Pt) -> DragCtx {
             y: at.y - bounds.y,
         }),
         button: 1,
-        work_area: work_area(ui.ctx, Some(client)),
+        work_area: work_area(rt.ctx, Some(client)),
         constraint,
         edge_tiling,
     }
@@ -471,37 +471,58 @@ fn resize_grip(bounds: &Rect, at: Pt) -> u32 {
 }
 
 /// Starts the drag of `rule` for `client`, following the seat's pointer. False when none starts.
-fn begin(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> bool {
-    if !alive(ui, client)
-        || ["tiled", "fullscreen", "maximised"]
-            .iter()
-            .any(|flag| nodes::flag(&ui.g, client, flag))
-    {
+fn begin(rt: &Rc<Runtime>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> bool {
+    if !draggable(rt, client) {
         return false;
     }
-    start_drag(ui, client, make, false)
+    start_drag(rt, client, make, false, None)
 }
 
-/// Starts the drag of `rule` for `client` from where the seat's pointer is. A drag `by_frame` (the titlebar's) ends at the frame's release
-/// and has no time limit. False when none starts.
-fn start_drag(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule, by_frame: bool) -> bool {
-    let Some((x, y)) = ui.pointer_place() else {
+/// Whether `client` is a window a move or resize drag takes: alive, and neither tiled, fullscreen nor maximised.
+fn draggable(rt: &Rc<Runtime>, client: u64) -> bool {
+    alive(rt, client)
+        && !["tiled", "fullscreen", "maximised"]
+            .iter()
+            .any(|flag| nodes::flag(&rt.g, client, flag))
+}
+
+/// Starts the drag of `rule` for `client` from `pressed`, or from where the seat's pointer is when that is `None`. A drag `by_frame` (one
+/// a press on a frame started) ends at the frame's release and has no time limit. False when none starts.
+///
+/// A plugin hears its press after the pointer has gone on: a drag that starts from the press's place takes the pointer's whole way.
+fn start_drag(
+    rt: &Rc<Runtime>,
+    client: u64,
+    make: impl FnOnce(&Rect, Pt) -> DragRule,
+    by_frame: bool,
+    pressed: Option<Pt>,
+) -> bool {
+    let pointer = match pressed {
+        Some(at) => at,
+        None => {
+            let Some((x, y)) = rt.pointer_place() else {
+                return false;
+            };
+            Pt { x, y }
+        }
+    };
+    let Ok(std) = lookup_quiet(rt.ctx) else {
         return false;
     };
-    let pointer = Pt { x, y };
-    let Ok(std) = lookup_quiet(ui.ctx) else {
-        return false;
-    };
-    if ui.policy.borrow().requests.drag.is_some() {
-        end(ui);
+    if rt.policy.borrow().requests.drag.is_some() {
+        end(rt);
     }
-    let rule = make(&nodes::rect_of(&ui.g, client), pointer);
+    // A runtime that did not start the stock answers still follows the pointer for the drags it starts.
+    if listen_to_pointer(rt).is_err() {
+        return false;
+    }
+    let rule = make(&nodes::rect_of(&rt.g, client), pointer);
     let mut held = RuleDrag::new(rule);
-    if !held.start(&std, &step(ui, client, pointer, pointer)) {
+    if !held.start(&std, &step(rt, client, pointer, pointer)) {
         return false;
     }
-    let started = clock(ui);
-    ui.policy.borrow_mut().requests.drag = Some(RequestDrag {
+    let started = clock(rt);
+    rt.policy.borrow_mut().requests.drag = Some(RequestDrag {
         client,
         rule: held,
         origin: pointer,
@@ -509,45 +530,60 @@ fn start_drag(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule
         last: pointer,
         by_frame,
     });
-    ui.schedule();
+    rt.schedule();
     true
 }
 
 /// Starts the stock move drag for `client`, following the seat's pointer. False when none starts.
-pub(super) fn begin_move(ui: &Rc<Ui>, client: u64) -> bool {
-    begin(ui, client, |_, _| DragRule::Move {
+pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64) -> bool {
+    begin(rt, client, |_, _| DragRule::Move {
         snap: Some(SNAP_MARGIN),
     })
 }
 
 /// Starts the stock resize drag for `client`. The corner or the side is chosen from where the pointer is.
-pub(super) fn begin_resize(ui: &Rc<Ui>, client: u64) -> bool {
-    begin(ui, client, |bounds, at| DragRule::Resize {
+pub(super) fn begin_resize(rt: &Rc<Runtime>, client: u64) -> bool {
+    begin(rt, client, |bounds, at| DragRule::Resize {
         grip: GripChoice::from_member(resize_grip(bounds, at)),
     })
 }
 
-/// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer, and a drop
-/// at a screen edge tiles it when the seat's `edge_tiling` is on. `travelled` is how far the pointer went from the press before the press
-/// became a drag: the window goes that far first, so the titlebar stays where it was taken. A maximised or snapped window first goes back
-/// to the size it floated at, under the pointer at the same place across its width. False when none starts: the window is gone or
-/// fullscreen, or a tiling layout places it.
-pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) -> bool {
-    if !alive(ui, client) || nodes::flag(&ui.g, client, "fullscreen") {
+/// Starts the stock resize drag for `client` from a press on a frame's resize handle at `pressed` (the root's coordinates): the corner or
+/// the side is chosen from there, and the window takes the pointer's whole way from there. It has no time limit; the frame ends it at the
+/// press's release. False when none starts.
+pub(super) fn begin_frame_resize(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
+    if !draggable(rt, client) {
         return false;
     }
-    let Some((x, _)) = ui.pointer_place() else {
+    start_drag(
+        rt,
+        client,
+        |bounds, at| DragRule::Resize {
+            grip: GripChoice::from_member(resize_grip(bounds, at)),
+        },
+        true,
+        Some(pressed),
+    )
+}
+
+/// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer from
+/// `pressed`, where the press went down in the root's coordinates, and a drop at a screen edge tiles it when the seat's `edge_tiling` is
+/// on. A maximised or snapped window first goes back to the size it floated at, under the pointer at the same place across its width.
+/// False when none starts: the window is gone or fullscreen, or a tiling layout places it.
+pub(crate) fn begin_frame_move(rt: &Rc<Runtime>, client: u64, pressed: Pt) -> bool {
+    if !alive(rt, client) || nodes::flag(&rt.g, client, "fullscreen") {
         return false;
-    };
-    let at = nodes::rect_of(&ui.g, client);
-    let floated = if nodes::flag(&ui.g, client, "maximised") {
-        let kept = rests_of(ui, client).floating;
-        unmaximise(ui, client);
+    }
+    let x = pressed.x;
+    let at = nodes::rect_of(&rt.g, client);
+    let floated = if nodes::flag(&rt.g, client, "maximised") {
+        let kept = rests_of(rt, client).floating;
+        unmaximise(rt, client);
         kept
     } else {
-        let snap = look(ui.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
+        let snap = look(rt.ctx, |st| Ok(st.snap_of(client))).ok().flatten();
         if snap.is_some() {
-            let _ = edit(ui.ctx, |st| Ok(st.unsnap_client(client, true)));
+            let _ = edit(rt.ctx, |st| Ok(st.unsnap_client(client, true)));
         }
         snap.map(|snap| snap.floating)
     };
@@ -558,123 +594,108 @@ pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) 
             } else {
                 0.5
             };
-            Rect::new(x - share * back.width, at.y + travelled.1, back.width, back.height)
+            Rect::new(x - share * back.width, at.y, back.width, back.height)
         }
-        None if nodes::flag(&ui.g, client, "tiled") => return false,
-        None => Rect::new(at.x + travelled.0, at.y + travelled.1, at.width, at.height),
+        None if nodes::flag(&rt.g, client, "tiled") => return false,
+        None => at,
     };
-    nodes::write_rect(&ui.g, client, &moved);
+    nodes::write_rect(&rt.g, client, &moved);
     start_drag(
-        ui,
+        rt,
         client,
         |_, _| DragRule::Move {
             snap: Some(SNAP_MARGIN),
         },
         true,
+        Some(pressed),
     )
 }
 
-/// The titlebar's drag follows the pointer to where it is now.
-pub(crate) fn follow_frame_move(ui: &Rc<Ui>) {
-    if ui
-        .policy
-        .borrow()
-        .requests
-        .drag
-        .as_ref()
-        .is_some_and(|drag| drag.by_frame)
-    {
-        follow(ui, false);
-    }
-}
-
-/// The titlebar was let go: its drag ends, and a drop at a screen edge tiles the window.
-pub(crate) fn end_frame_move(ui: &Rc<Ui>) {
-    if ui
-        .policy
-        .borrow()
-        .requests
-        .drag
-        .as_ref()
-        .is_some_and(|drag| drag.by_frame)
-    {
-        end(ui);
-    }
-}
-
 /// Moves the drag to the pointer's place now. A window that is gone or an expired limit ends the drag.
-fn follow(ui: &Rc<Ui>, ending: bool) {
-    let Some(mut drag) = ui.policy.borrow_mut().requests.drag.take() else {
+fn follow(rt: &Rc<Runtime>, ending: bool) {
+    let Some(mut drag) = rt.policy.borrow_mut().requests.drag.take() else {
         return;
     };
-    let Ok(std) = lookup_quiet(ui.ctx) else {
+    let Ok(std) = lookup_quiet(rt.ctx) else {
         return;
     };
-    if !alive(ui, drag.client) {
+    if !alive(rt, drag.client) {
         return;
     }
-    if !ending && !drag.by_frame && clock(ui) - drag.started >= REQUEST_DRAG_LIMIT_MS {
-        ui.policy.borrow_mut().requests.drag = Some(drag);
-        end(ui);
+    if !ending && !drag.by_frame && clock(rt) - drag.started >= REQUEST_DRAG_LIMIT_MS {
+        rt.policy.borrow_mut().requests.drag = Some(drag);
+        end(rt);
         return;
     }
-    if let Some((x, y)) = ui.pointer_place() {
+    if let Some((x, y)) = rt.pointer_place() {
         let at = Pt { x, y };
         if at != drag.last {
             drag.last = at;
-            let event = step(ui, drag.client, drag.origin, at);
+            let event = step(rt, drag.client, drag.origin, at);
             drag.rule.update(&std, &event);
         }
     }
-    ui.policy.borrow_mut().requests.drag = Some(drag);
+    rt.policy.borrow_mut().requests.drag = Some(drag);
 }
 
-/// Ends the drag after one last step to where the pointer is. The toolkit's timer was set for the drag's limit, so the end asks for a
+/// Ends the drag after one last step to where the pointer is. The runtime's timer was set for the drag's limit, so the end asks for a
 /// turn: the turn plans the wake again and drops the limit when nothing else waits.
-fn end(ui: &Rc<Ui>) {
-    if ui.policy.borrow().requests.drag.is_none() {
+fn end(rt: &Rc<Runtime>) {
+    if rt.policy.borrow().requests.drag.is_none() {
         return;
     }
-    follow(ui, true);
-    let Some(mut drag) = ui.policy.borrow_mut().requests.drag.take() else {
+    follow(rt, true);
+    let Some(mut drag) = rt.policy.borrow_mut().requests.drag.take() else {
         return;
     };
-    ui.schedule();
-    if !alive(ui, drag.client) {
+    rt.schedule();
+    if !alive(rt, drag.client) {
         return;
     }
-    if let Ok(std) = lookup_quiet(ui.ctx) {
-        let event = step(ui, drag.client, drag.origin, drag.last);
+    if let Ok(std) = lookup_quiet(rt.ctx) {
+        let event = step(rt, drag.client, drag.origin, drag.last);
         drag.rule.end(&std, &event);
     }
 }
 
-/// The pointer's button edges on a window: a press or a release ends the drag a request started.
-pub(crate) fn pointer_edge(ui: &Rc<Ui>, kind: &str) {
-    if started(ui) && (kind == "press" || kind == "release") {
-        end(ui);
+/// The pointer's button edges on a window: a press or a release ends the drag a request started. A drag a press on a frame started
+/// (`by_frame`) is not ended by a press: the window's edge for the very press that started it can arrive after the frame's plugin
+/// started it, and the frame ends it at the release.
+pub(crate) fn pointer_edge(rt: &Rc<Runtime>, kind: &str) {
+    if !started(rt) {
+        return;
+    }
+    let by_frame = rt
+        .policy
+        .borrow()
+        .requests
+        .drag
+        .as_ref()
+        .is_some_and(|drag| drag.by_frame);
+    if kind == "release" || (kind == "press" && !by_frame) {
+        end(rt);
     }
 }
 
-/// The drag follows the pointer once a frame of the toolkit.
-pub(crate) fn turn(ui: &Rc<Ui>) {
-    if ui.policy.borrow().requests.drag.is_some() {
-        follow(ui, false);
+/// The drag follows the pointer once a turn of the runtime.
+pub(crate) fn turn(rt: &Rc<Runtime>) {
+    if rt.policy.borrow().requests.drag.is_some() {
+        follow(rt, false);
     }
 }
 
 /// The seat's pointer moved: a drag a request started follows it at once, so the window's place leaves with the turn that heard the
 /// pointer rather than with a toolkit turn after it, which the compositor would draw a frame later.
-fn pointer_moved(ui: &Rc<Ui>) {
-    if ui.policy.borrow().requests.drag.is_some() {
-        follow(ui, false);
+fn pointer_moved(rt: &Rc<Runtime>) {
+    if rt.policy.borrow().requests.drag.is_some() {
+        follow(rt, false);
     }
 }
 
 /// How long until the drag's limit, in milliseconds. The pointer moves the drag itself (`pointer_moved`), so the limit is all a drag
 /// that holds still waits for. The titlebar's drag has none.
-pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
-    let started = ui
+pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
+    let started = rt
         .policy
         .borrow()
         .requests
@@ -682,7 +703,7 @@ pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
         .as_ref()
         .filter(|drag| !drag.by_frame)
         .map(|drag| drag.started)?;
-    let left = (started + REQUEST_DRAG_LIMIT_MS - clock(ui)).max(0.0);
+    let left = (started + REQUEST_DRAG_LIMIT_MS - clock(rt)).max(0.0);
     Some(left.ceil() as u64)
 }
 
@@ -723,14 +744,14 @@ pub(super) fn register(builder: &mut Builder) {
     let _ = builder
         .class::<()>("window_state")
         .ctor(|_cx, _inits| Ok(()))
-        .get("started", |_, cx| Ok(Val::Bool(started(&*ui_of(cx)?))))
+        .get("started", |_, cx| Ok(Val::Bool(started(&*runtime_of(cx)?))))
         .get("dragging", |_, cx| {
-            Ok(Val::Bool(ui_of(cx)?.policy.borrow().requests.drag.is_some()))
+            Ok(Val::Bool(runtime_of(cx)?.policy.borrow().requests.drag.is_some()))
         })
         .get("resize_corner_zone", |_, _| Ok(Val::Double(RESIZE_CORNER_ZONE)))
         .get("drag_limit_ms", |_, _| Ok(Val::Double(REQUEST_DRAG_LIMIT_MS)))
         .get("now", |_, cx| {
-            Ok(ui_of(cx)?
+            Ok(runtime_of(cx)?
                 .policy
                 .borrow()
                 .requests
@@ -739,7 +760,7 @@ pub(super) fn register(builder: &mut Builder) {
                 .map_or(Val::None, Val::Closure))
         })
         .set("now", |_, cx, value| {
-            ui_of(cx)?.policy.borrow_mut().requests.now = if value.is_none() {
+            runtime_of(cx)?.policy.borrow_mut().requests.now = if value.is_none() {
                 None
             } else {
                 Some(Rc::clone(value.closure()?))
@@ -747,37 +768,24 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(())
         })
         .method("start", |_, cx, _| {
-            let ui = ui_of(cx)?;
-            if ui.policy.borrow().requests.started {
+            let rt = runtime_of(cx)?;
+            if rt.policy.borrow().requests.started {
                 return Ok(Val::None);
             }
-            // The seat reports the pointer; a drag a request started follows each move as it is heard.
-            let mut listening = Vec::new();
-            for property in ["pointer_x", "pointer_y"] {
-                let weak = Rc::downgrade(&ui);
-                listening.push(
-                    ui.g.on_class_property_changed("seat", property, move |_, _node, _value| {
-                        if let Some(ui) = weak.upgrade() {
-                            pointer_moved(&ui);
-                        }
-                    })
-                    .map_err(crate::ui::tree::core_fail)?,
-                );
-            }
-            let mut policy = ui.policy.borrow_mut();
+            listen_to_pointer(&rt).map_err(crate::runtime::core_fail)?;
+            let mut policy = rt.policy.borrow_mut();
             policy.requests.started = true;
             policy.requests.owner = Some(cx.me());
-            policy.requests.listening = listening;
             drop(policy);
-            ui.schedule();
+            rt.schedule();
             Ok(Val::None)
         })
         .method("add_listener", |_, cx, args| {
-            let ui = ui_of(cx)?;
+            let rt = runtime_of(cx)?;
             let listener = listener_of(cx, &args[0])?;
             let client = optional_client_node(cx.ctx(), "add_listener", args.get(1))?;
             cx.hold(listener.obj)?;
-            let mut policy = ui.policy.borrow_mut();
+            let mut policy = rt.policy.borrow_mut();
             match client {
                 Some(client) => policy.requests.own.push((client, listener)),
                 None => policy.requests.all.push(listener),
@@ -785,11 +793,11 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::None)
         })
         .method("remove_listener", |_, cx, args| {
-            let ui = ui_of(cx)?;
+            let rt = runtime_of(cx)?;
             let obj = args[0].object()?;
             let mut gone = 0;
             {
-                let mut policy = ui.policy.borrow_mut();
+                let mut policy = rt.policy.borrow_mut();
                 let before = policy.requests.all.len() + policy.requests.own.len();
                 policy.requests.all.retain(|held| held.obj != obj);
                 policy.requests.own.retain(|(_, held)| held.obj != obj);
@@ -801,86 +809,86 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::None)
         })
         .method("answer", |_, cx, args| {
-            let ui = ui_of(cx)?;
-            answer(&ui, client_node(cx.ctx(), "answer", &args[0])?, args[1].enum_value()?);
+            let rt = runtime_of(cx)?;
+            answer(&rt, client_node(cx.ctx(), "answer", &args[0])?, args[1].enum_value()?);
             Ok(Val::None)
         })
         .method("maximise", |_, cx, args| {
             Ok(Val::Bool(maximise(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "maximise", &args[0])?,
             )))
         })
         .method("unmaximise", |_, cx, args| {
             Ok(Val::Bool(unmaximise(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "unmaximise", &args[0])?,
             )))
         })
         .method("enter_fullscreen", |_, cx, args| {
             Ok(Val::Bool(enter_fullscreen(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "enter_fullscreen", &args[0])?,
             )))
         })
         .method("leave_fullscreen", |_, cx, args| {
             Ok(Val::Bool(leave_fullscreen(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "leave_fullscreen", &args[0])?,
             )))
         })
         .method("minimise", |_, cx, args| {
             Ok(Val::Bool(minimise(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "minimise", &args[0])?,
             )))
         })
         .method("unminimise", |_, cx, args| {
             Ok(Val::Bool(unminimise(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "unminimise", &args[0])?,
             )))
         })
         .method("present", |_, cx, args| {
             Ok(Val::Bool(present(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "present", &args[0])?,
             )))
         })
         .method("raise", |_, cx, args| {
-            stack::raise(&*ui_of(cx)?, client_node(cx.ctx(), "raise", &args[0])?);
+            stack::raise(&*runtime_of(cx)?, client_node(cx.ctx(), "raise", &args[0])?);
             Ok(Val::None)
         })
         .method("lower", |_, cx, args| {
-            stack::lower(&*ui_of(cx)?, client_node(cx.ctx(), "lower", &args[0])?);
+            stack::lower(&*runtime_of(cx)?, client_node(cx.ctx(), "lower", &args[0])?);
             Ok(Val::None)
         })
         .method("begin_move", |_, cx, args| {
             Ok(Val::Bool(begin_move(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "begin_move", &args[0])?,
             )))
         })
         .method("begin_resize", |_, cx, args| {
             Ok(Val::Bool(begin_resize(
-                &ui_of(cx)?,
+                &runtime_of(cx)?,
                 client_node(cx.ctx(), "begin_resize", &args[0])?,
             )))
         })
         .method("kept", |_, cx, args| {
-            let ui = ui_of(cx)?;
+            let rt = runtime_of(cx)?;
             let client = client_node(cx.ctx(), "kept", &args[0])?;
-            Ok(rects_val(rests_of(&ui, client)))
+            Ok(rects_val(rests_of(&rt, client)))
         })
         .method("keep", |_, cx, args| {
-            let ui = ui_of(cx)?;
+            let rt = runtime_of(cx)?;
             let fields = args[1].record()?;
             let client = client_node(cx.ctx(), "keep", &args[0])?;
             let take = |at: usize| -> Res<Option<Rect>> {
                 fields.get(at).filter(|value| !value.is_none()).map(rect_in).transpose()
             };
             let (floating, windowed) = (take(0)?, take(1)?);
-            remember(&ui, client, |kept| {
+            remember(&rt, client, |kept| {
                 if floating.is_some() {
                     kept.floating = floating;
                 }
@@ -889,5 +897,46 @@ pub(super) fn register(builder: &mut Builder) {
                 }
             });
             Ok(Val::None)
+        })
+        .method("begin_frame_move", |_, cx, args| {
+            let client = client_node(cx.ctx(), "begin_frame_move", &args[0])?;
+            let pressed = Pt {
+                x: args[1].double()?,
+                y: args[2].double()?,
+            };
+            Ok(Val::Bool(begin_frame_move(&runtime_of(cx)?, client, pressed)))
+        })
+        .method("begin_frame_resize", |_, cx, args| {
+            let client = client_node(cx.ctx(), "begin_frame_resize", &args[0])?;
+            let pressed = Pt {
+                x: args[1].double()?,
+                y: args[2].double()?,
+            };
+            Ok(Val::Bool(begin_frame_resize(&runtime_of(cx)?, client, pressed)))
+        })
+        .method("end_drag", |_, cx, _| {
+            end(&runtime_of(cx)?);
+            Ok(Val::None)
         });
+}
+
+/// The seat reports the pointer; a drag a request started follows it, so each move asks the runtime for a turn while one runs. The
+/// runtime listens once, from its first drag or from `start`, whichever comes first.
+fn listen_to_pointer(rt: &Rc<Runtime>) -> Result<(), gnoblin_core::host::CoreError> {
+    if !rt.policy.borrow().requests.listening.is_empty() {
+        return Ok(());
+    }
+    let mut listening = Vec::new();
+    for property in ["pointer_x", "pointer_y"] {
+        let weak = Rc::downgrade(rt);
+        listening.push(
+            rt.g.on_class_property_changed("seat", property, move |_, _node, _value| {
+                if let Some(rt) = weak.upgrade() {
+                    pointer_moved(&rt);
+                }
+            })?,
+        );
+    }
+    rt.policy.borrow_mut().requests.listening = listening;
+    Ok(())
 }

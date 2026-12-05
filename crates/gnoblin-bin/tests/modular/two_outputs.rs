@@ -569,8 +569,8 @@ fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_til
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Where on the layout the canvas that paints the text `text` is: each node's place is relative to its parent, so the places up to the
-/// root add up.
+/// Where on the layout the buffer that shows the text `text` (its `label`) is: each node's place is relative to its parent, so the
+/// places up to the root add up.
 fn painted_at(session: &Gnoblin, text: &str) -> Option<(f64, f64)> {
     let nodes = snapshot(&session.ipc());
     let number = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
@@ -580,12 +580,11 @@ fn painted_at(session: &Gnoblin, text: &str) -> Option<(f64, f64)> {
             .map_or(0.0, |prop| prop.value_double)
     };
     let canvas = nodes.iter().find(|node| {
-        node.class == "canvas"
-            && node.props.iter().any(|prop| {
-                prop.key == "content"
-                    && gnoblin_paint::decode(&prop.value_bytes)
-                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
-            })
+        node.class == "buffer"
+            && node
+                .props
+                .iter()
+                .any(|prop| prop.key == "label" && prop.value_text == text)
     })?;
     let (mut x, mut y) = (number(canvas, "x"), number(canvas, "y"));
     let mut at = canvas.parent;

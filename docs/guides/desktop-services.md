@@ -11,9 +11,11 @@ Gnoblin serves `org.freedesktop.secrets` from a built-in store, so libsecret, br
 passwords there. The keyring is on by default.
 
 The store is `$XDG_DATA_HOME/gnoblin/keyring.db`, or under `$HOME/.local/share/gnoblin/` when `XDG_DATA_HOME` is unset. It
-stays locked until your login password reaches it. When the login session has no password, the keyring asks for one through
-a passphrase request. A plugin may refuse that request (see [Dialogs](/guides/dialogs)); with no program answering it,
-the compositor draws its own passphrase dialog.
+stays locked until your login password reaches it.
+
+When the login session has no password, the keyring asks for one through a passphrase request. A plugin may refuse that
+request (see [Dialogs](/guides/dialogs)); with no program answering it, the bundled `system-dialogs` plugin draws the
+passphrase prompt. With that plugin off, the request is declined and the keyring stays locked.
 
 While the store is locked, an app that saves a new password makes the keyring ask for the password first, and the save
 finishes after you answer. If the request is dismissed or answered wrongly, nothing is saved. Searching and reading return

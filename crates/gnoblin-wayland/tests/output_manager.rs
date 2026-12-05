@@ -31,6 +31,8 @@ struct Head {
     current_mode: Option<ObjectId>,
     /// Where the head said it is in the layout.
     position: Option<(i32, i32)>,
+    /// The transform the head said it is turned by.
+    transform: Option<wl_output::Transform>,
 }
 
 /// What the manager has told the client.
@@ -44,6 +46,8 @@ struct App {
     mode_sizes: HashMap<ObjectId, (i32, i32)>,
     /// The scale the output last told the client it composes at.
     wl_output_scale: Option<i32>,
+    /// The transform the output last told the client it is turned by.
+    wl_output_transform: Option<wl_output::Transform>,
     /// Whether the manager announced it is finished.
     finished: bool,
     /// Heads announced to the client.
@@ -122,6 +126,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for App {
             zwlr_output_head_v1::Event::Scale { scale } => entry.scale = scale,
             zwlr_output_head_v1::Event::CurrentMode { mode } => entry.current_mode = Some(mode.id()),
             zwlr_output_head_v1::Event::Position { x, y } => entry.position = Some((x, y)),
+            zwlr_output_head_v1::Event::Transform { transform } => entry.transform = transform.into_result().ok(),
             _ => {}
         }
     }
@@ -175,8 +180,10 @@ impl Dispatch<wl_output::WlOutput, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Scale { factor } = event {
-            state.wl_output_scale = Some(factor);
+        match event {
+            wl_output::Event::Scale { factor } => state.wl_output_scale = Some(factor),
+            wl_output::Event::Geometry { transform, .. } => state.wl_output_transform = transform.into_result().ok(),
+            _ => {}
         }
     }
 }
@@ -573,5 +580,40 @@ fn a_backend_that_cannot_change_modes_fails_the_configuration() {
         client.wait_until("the verdict", |state| state.outcome.is_some());
         assert_eq!(client.state.outcome, Some("failed"));
         assert_eq!(client.state.size(), Some((1024, 768)));
+    });
+}
+
+#[test]
+fn a_turned_head_is_applied_and_told_to_the_head_and_the_wl_output() {
+    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+        let mut client = Connected::connect(handle.socket(), App::default());
+        let manager = bind_manager(&mut client);
+        let _output: wl_output::WlOutput = client
+            .globals
+            .bind(&client.qh, 1..=4, ())
+            .expect("a client sees the wl_output global");
+        client.wait_until("the wl_output upright at start", |state| {
+            state.wl_output_transform == Some(wl_output::Transform::Normal)
+        });
+        let serial = client.state.latest_serial.expect("bound");
+        let configuration = manager.create_configuration(serial, &client.qh, ());
+        let head = client.state.handles[0].clone();
+        configuration
+            .enable_head(&head, &client.qh, ())
+            .set_transform(wl_output::Transform::_90);
+        configuration.apply();
+        client.wait_until("the verdict", |state| state.outcome.is_some());
+        assert_eq!(client.state.outcome, Some("succeeded"));
+        client.wait_until("the head turned", |state| {
+            state.current().first().and_then(|head| head.transform) == Some(wl_output::Transform::_90)
+        });
+        client.wait_until("the wl_output turned", |state| {
+            state.wl_output_transform == Some(wl_output::Transform::_90)
+        });
+        assert_eq!(
+            client.state.size(),
+            Some((1024, 768)),
+            "the mode is the panel's, untouched by the turn"
+        );
     });
 }

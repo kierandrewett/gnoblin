@@ -36,17 +36,15 @@
 //!
 //! # The window's frame
 //!
-//! Each toplevel asks the host to draw its frame (`xdg-decoration`, server-side), and the host's answer decides who does:
+//! Each toplevel asks the host to draw its frame (`xdg-decoration`, server-side) and has the host's frame when it is offered:
 //!
-//! | The host                                       | The window                                                        |
-//! | ---------------------------------------------- | ----------------------------------------------------------------- |
-//! | answers server-side (Sway, KDE, a Gnoblin)     | has no frame of the session's: the host, or its plugin, draws it    |
-//! | answers client-side (GNOME), or has no protocol | has a minimal frame the session draws, under [`NestedDecorations::Auto`] |
-//! | holds the window full screen                   | has none                                                          |
+//! | The host                                        | The window                                                  |
+//! | ----------------------------------------------- | ----------------------------------------------------------- |
+//! | answers server-side (Sway, KDE, a Gnoblin)      | has the host's frame, or the one the host's plugin draws    |
+//! | answers client-side (GNOME), or has no protocol | has no frame: Gnoblin draws none                            |
 //!
-//! The frame is four subsurfaces around the session's own surface, so the session's output is the host's configure less the
-//! frame, the session's pointer coordinates are the surface's own, and the frame takes no pixel of the session's. The
-//! `frame` module has the layout, and `contributing/backend-status.md` says what each host answers.
+//! The session's output is the size of the whole window the host configured, and the session's pointer coordinates are
+//! the surface's own. [`Nested::decoration_answer`] says what the host answered.
 //!
 //! //! # Failure modes first
 //!
@@ -101,8 +99,6 @@
 //!     [`DEFAULT_REFRESH_MHZ`], and that is logged: `gnoblin-wayland`'s
 //!     `tests/nested.rs::a_nested_output_reports_the_rate_and_scale_of_the_host_output_it_is_on`.
 
-/// The window frame the session draws for itself when its host does not: where it lies, what is under a point of it.
-mod frame;
 /// The parent-facing protocol handler: state and event dispatch.
 mod handler;
 /// What the parent's dmabuf import accepts.
@@ -129,9 +125,8 @@ use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
-use wayland_client::protocol::{wl_compositor, wl_data_device_manager, wl_output, wl_seat, wl_shm, wl_subcompositor};
+use wayland_client::protocol::{wl_compositor, wl_data_device_manager, wl_output, wl_seat, wl_shm};
 use wayland_client::{Connection, EventQueue, Proxy};
-use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1;
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1;
@@ -145,13 +140,10 @@ use wayland_protocols::xdg::decoration::zv1::client::zxdg_decoration_manager_v1;
 use wayland_protocols::xdg::shell::client::xdg_wm_base;
 use wayland_protocols::xdg::toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1;
 
-use gnoblin_config::NestedDecorations;
 use gnoblin_output::DisplayMode;
-use gnoblin_types::{OutputId, Scale, Size};
+use gnoblin_types::{Orientation, OutputId, Scale, Size};
 
-pub use frame::{
-    BORDER as FRAME_BORDER, BUTTON_WIDTH as FRAME_BUTTON_WIDTH, DecorationAnswer, TITLE_HEIGHT as FRAME_TITLE_HEIGHT,
-};
+pub use handler::DecorationAnswer;
 pub use input::AXIS_STEP;
 pub use present_dmabuf::{DmabufPresenter, GbmPresenter, PresentRefusal};
 pub use surface::NestedTarget;
@@ -400,12 +392,6 @@ pub struct NestedConfig {
     /// Whether frames are presented as GPU buffers through the parent's `zwp_linux_dmabuf_v1` where it offers one and the
     /// session draws with GLES. Off, or without both, every frame is read back into shared memory.
     pub dmabuf: bool,
-    /// Whether the session draws a window frame of its own when the host does not. The session always asks the host to draw
-    /// the frame (`xdg-decoration`, server-side); [`NestedDecorations::Auto`] draws a minimal one when the host answers
-    /// client-side or has no `xdg-decoration`, and [`NestedDecorations::Off`] never does. [`NestedConfig::new`] starts
-    /// with `Off`, so a library caller's window is the session's output exactly; the compositor's
-    /// `compositor.nested-decorations` setting defaults to `auto`.
-    pub decorations: NestedDecorations,
 }
 
 impl NestedConfig {
@@ -422,7 +408,6 @@ impl NestedConfig {
             renderer: RendererChoice::Software,
             initial_size: UNCONSTRAINED_SIZE,
             dmabuf: true,
-            decorations: NestedDecorations::Off,
         }
     }
 }
@@ -632,16 +617,9 @@ impl Nested {
         let icon_manager = globals
             .bind::<xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1, Handler, ()>(&qh, 1..=1, ())
             .ok();
-        // The frame: the host's own when it answers server-side, and otherwise strips the session draws as subsurfaces.
-        // A host without either protocol gets a bare window, as it did before.
+        // The window frame is the host's when it offers `xdg-decoration` and answers server-side; Gnoblin draws none.
         let decoration_manager = globals
             .bind::<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, Handler, ()>(&qh, 1..=1, ())
-            .ok();
-        let subcompositor = globals
-            .bind::<wl_subcompositor::WlSubcompositor, Handler, ()>(&qh, 1..=1, ())
-            .ok();
-        let cursor_shape_manager = globals
-            .bind::<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1, Handler, ()>(&qh, 1..=1, ())
             .ok();
         // Every output of the parent is bound, for the scale and the refresh rate of the one a surface is on.
         let parent_outputs: Vec<(u32, u32)> = globals.contents().with_list(|list| {
@@ -677,14 +655,11 @@ impl Nested {
                 tablet_manager,
                 dmabuf: dmabuf_global,
                 outputs,
-                subcompositor,
                 decoration_manager,
-                cursor_shape_manager,
             },
             config.app_id.clone(),
             config.icon.clone(),
             config.initial_size,
-            config.decorations,
         );
         handler.ask_dmabuf_feedback(&qh);
         let count = config.outputs.len().max(1);
@@ -820,12 +795,6 @@ impl Nested {
     pub fn decoration_answer(&self, output: OutputId) -> Option<DecorationAnswer> {
         let index = self.index(output)?;
         self.handler.decoration_answer(index)
-    }
-
-    /// Whether the session draws a frame of its own around `output`'s window.
-    #[must_use]
-    pub fn frame_drawn(&self, output: OutputId) -> bool {
-        self.index(output).is_some_and(|index| self.handler.frame_drawn(index))
     }
 
     /// Whether the parent granted the request to keep its own shortcuts from `output`'s window, which it does while
@@ -969,31 +938,8 @@ impl Nested {
         }
         if changes.disconnected {
             self.report_disconnect();
-        } else {
-            self.settle_frames();
         }
         self.rebuild_outputs();
-    }
-
-    /// Puts each window frame in line with what the parent configured and what the pointer is over, and commits what that
-    /// staged on the windows that have nothing else coming.
-    ///
-    /// What is staged on the frame's strips and on the window geometry lands with the next commit of the output's surface.
-    /// An output with damage waiting (a new one, or one whose size changed) commits with its next frame, so the frame and
-    /// the pixels it surrounds change together. An output with none commits now: a frame that only changed its look (a
-    /// button under the pointer) has no frame of the session's own coming.
-    fn settle_frames(&mut self) {
-        let qh = self.queue.handle();
-        let staged = self.handler.sync_frames(&qh);
-        for index in &staged {
-            let idle = matches!(self.targets.get(*index), Some(Some(target)) if target.damage().is_empty());
-            if idle && let Some(objects) = self.handler.objects(*index) {
-                objects.surface.commit();
-            }
-        }
-        if !staged.is_empty() {
-            self.flush();
-        }
     }
 
     /// Gives each target what the parent said about its dmabuf import: the list when it changed, and the answers about
@@ -1085,12 +1031,15 @@ impl Nested {
             self.handler.choose_content(index, Some(plan.logical()));
         }
         self.note_rate(index, &connector, parent, chosen);
-        // The parent never says anything about supersampling, so a configure keeps the factor the output has.
-        let supersample = match self.targets.get(index) {
-            Some(Some(target)) => target.output().supersample,
-            _ => Scale::IDENTITY,
+        // The parent never says anything about supersampling or turning, so a configure keeps the factor and the turn
+        // the output has.
+        let (supersample, orientation) = match self.targets.get(index) {
+            Some(Some(target)) => (target.output().supersample, target.output().orientation),
+            _ => (Scale::IDENTITY, Orientation::Normal),
         };
-        let output = Output::new(id, connector, mode, scale).with_supersample(supersample);
+        let output = Output::new(id, connector, mode, scale)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         let existing = match self.targets.get_mut(index) {
             Some(Some(target)) => Some(target.resize(output.clone(), plan)),
             _ => None,
@@ -1317,17 +1266,20 @@ impl Nested {
             .collect();
     }
 
-    /// What the session would have chosen of `output` to drive it at `mode` and `scale`, and how it would then be driven,
-    /// changing nothing.
+    /// What the session would have chosen of `output` to drive it at `mode`, `scale` and `orientation`, and how it would
+    /// then be driven, changing nothing.
     ///
     /// Each of the size, the refresh rate and the scale is chosen when it differs from what the output has, and given
-    /// back to the parent when it is the parent's own; one that the call leaves as it is keeps whatever was chosen.
+    /// back to the parent when it is the parent's own; one that the call leaves as it is keeps whatever was chosen. A
+    /// turn is the parent's to draw (the frame is attached with a buffer transform), which a parent surface of version 1
+    /// cannot be told.
     fn choose(
         &self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(usize, Chosen, Output, BufferPlan), BackendError> {
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
@@ -1336,7 +1288,7 @@ impl Nested {
             .and_then(Option::as_ref)
             .ok_or(BackendError::UnknownOutput(output))?;
         let parent = self.parent_of(index).ok_or(BackendError::UnknownOutput(output))?;
-        if mode.width == 0 || mode.height == 0 || mode.refresh_mhz == 0 {
+        if mode.width == 0 || mode.height == 0 || mode.refresh_mhz == 0 || !target.can_turn(orientation) {
             return Err(BackendError::Unsupported(output));
         }
         let now = target.output();
@@ -1356,7 +1308,9 @@ impl Nested {
             );
             return Err(BackendError::Unsupported(output));
         };
-        let changed = Output::new(output, now.connector.clone(), driven, composed).with_supersample(supersample);
+        let changed = Output::new(output, now.connector.clone(), driven, composed)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         NestedTarget::check_composition(&changed, plan.physical, supersample).map_err(|error| {
             log::warn!(area = "nested", %error, "a supersample factor cannot be used");
             BackendError::Supersample(output)
@@ -1591,11 +1545,34 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.settle();
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let Self {
-            targets, frame, pacer, ..
+            targets,
+            frame,
+            share,
+            pacer,
+            ..
         } = self;
         let Some(target) = targets.get_mut(index).and_then(Option::as_mut) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        if target.recovery.is_lost() {
+            // The device went away under this output: the parent keeps the last frame it was sent until a renderer
+            // is made on a device again. The turn of the rebuild draws nothing, since the new target holds no
+            // pixels: the target asks the host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = std::time::Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(share) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost; the output keeps its last frame");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if target.awaiting_frame() {
             // The parent has not finished the last frame, so it has not asked for this one: nothing is described and
             // nothing is presented, and the host keeps this output's damage until it is asked about it. Describing
@@ -1677,8 +1654,8 @@ impl<S: Host + 'static> Backend<S> for Nested {
     }
 
     fn output_controls(&self) -> crate::OutputControls {
-        // The configuration's mode and scale win over what the parent gives the window, and the supersample factor is
-        // the session's alone, so all three are configured here.
+        // The configuration's mode and scale win over what the parent gives the window, and the supersample factor and
+        // the turn are the session's alone, so all four are configured here.
         crate::OutputControls {
             configure: true,
             ..crate::OutputControls::default()
@@ -1691,20 +1668,24 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        let (index, chosen, changed, plan) = self.choose(output, mode, scale, supersample)?;
+        let (index, chosen, changed, plan) = self.choose(output, mode, scale, supersample, orientation)?;
         let interval = self.interval_of(chosen);
         let target = self
             .targets
             .get_mut(index)
             .and_then(Option::as_mut)
             .ok_or(BackendError::UnknownOutput(output))?;
-        let applied = if changed.mode == target.output().mode && changed.scale == target.output().scale {
-            // Only the factor changes: the buffers stay, and the renderer composes at the new factor.
-            target.set_supersample(supersample)
-        } else {
-            target.resize(changed, plan)
-        };
+        let now = target.output();
+        let applied =
+            if changed.mode == now.mode && changed.scale == now.scale && changed.orientation == now.orientation {
+                // Only the factor changes: the buffers stay, and the renderer composes at the new factor.
+                target.set_supersample(supersample)
+            } else {
+                // A new size, scale or turn: new buffers (a quarter turn exchanges their axes), composed at the factor.
+                target.resize(changed, plan)
+            };
         if let Err(error) = applied {
             log::warn!(area = "nested", %error, "an output change was refused");
             return Err(match error {
@@ -1746,8 +1727,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        self.choose(output, mode, scale, supersample).map(|_| ())
+        self.choose(output, mode, scale, supersample, orientation).map(|_| ())
     }
 
     fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
@@ -1789,8 +1771,11 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.apply_requests();
         self.pump();
         self.settle();
+        let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
-            host.input(event);
+            // The parent states positions on the window, which shows a turned output's frame turned: they are turned
+            // back into the frame the session composes.
+            host.input(input::turned_back(event, &self.outputs, pointer));
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)

@@ -1,10 +1,9 @@
-//! A decorated window: its content, its titlebar canvas and its border ring share one rounded frame.
+//! A decorated window: its content, its titlebar buffer and its border ring share one rounded frame.
 //!
-//! The window is red, 100 by 100 at (100, 100), with a green 28 pixel titlebar canvas above it, a child of the
+//! The window is red, 100 by 100 at (100, 100), with a green 28 pixel titlebar buffer above it, a child of the
 //! window's node. Every pixel assertion reads the software renderer's output for the frame the composer describes, so
 //! it is the pixels an output shows; the layer assertions read the frame the composer hands every renderer.
 
-use gnoblin_paint::{PaintList, PaintOp, Rgba8};
 use gnoblin_render::{Border, Pass, Shadow, Vec3};
 use gnoblin_render_software::Software;
 use gnoblin_types::Scale;
@@ -28,19 +27,16 @@ fn flat(colour: [u8; 4], size: Size) -> SurfaceSource {
     SurfaceSource::Snapshot(Arc::new(image))
 }
 
-fn paint_list(width: f32, height: f32, rgb: [u8; 3]) -> Vec<u8> {
-    gnoblin_paint::encode(&PaintList {
-        ops: vec![PaintOp::Rect {
-            x: 0.0,
-            y: 0.0,
-            width,
-            height,
-            radius: 0.0,
-            fill: Rgba8::new(rgb[0], rgb[1], rgb[2], 255),
-            stroke: Rgba8::TRANSPARENT,
-            stroke_width: 0.0,
-        }],
-    })
+/// A `buffer` picture of `width` by `height` opaque pixels of `rgb`.
+fn paint_list(width: u32, height: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for _ in 0..width * height {
+        bytes.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+    }
+    bytes
 }
 
 /// A composer with the red window and its green titlebar, drawn at once rather than faded in.
@@ -69,15 +65,11 @@ fn decorated() -> (Composer, OutputId, WindowId, NodeId) {
         bar.parent = Some(node);
         scene.insert(NodeId::new(900), bar).expect("the titlebar node");
         scene
-            .set_class(NodeId::new(900), Some("canvas".to_owned()))
+            .set_class(NodeId::new(900), Some(member::class::BUFFER.to_owned()))
             .expect("the titlebar's class");
         scene
-            .set_value(
-                NodeId::new(900),
-                "content",
-                TreeValue::Bytes(paint_list(WINDOW.width as f32, BAR as f32, [0, 255, 0])),
-            )
-            .expect("the titlebar's content");
+            .set_pixels(NodeId::new(900), paint_list(WINDOW.width, BAR, [0, 255, 0]))
+            .expect("the titlebar's picture");
     });
     (composer, output, window, node)
 }
@@ -340,23 +332,19 @@ fn a_border_damages_the_whole_frame_it_runs_along() {
 
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 
-/// Adds a canvas painted `rgb`, a child of the window's node at `rect` in the node's own plane, in the given place:
-/// `under` paints it behind the window's content, and a canvas that is not `framed` is no part of the window's frame.
+/// Adds a buffer filled with `rgb`, a child of the window's node at `rect` in the node's own plane, in the given place:
+/// `under` draws it behind the window's content, and a buffer that is not `framed` is no part of the window's frame.
 fn add_layer(composer: &mut Composer, node: NodeId, id: u64, rect: Rect, rgb: [u8; 3], under: bool, framed: bool) {
     composer.with_scene(|scene| {
         let mut spec = NodeSpec::new(rect);
         spec.parent = Some(node);
         scene.insert(NodeId::new(id), spec).expect("the layer's node");
         scene
-            .set_class(NodeId::new(id), Some("canvas".to_owned()))
+            .set_class(NodeId::new(id), Some(member::class::BUFFER.to_owned()))
             .expect("the layer's class");
         scene
-            .set_value(
-                NodeId::new(id),
-                "content",
-                TreeValue::Bytes(paint_list(rect.width as f32, rect.height as f32, rgb)),
-            )
-            .expect("the layer's content");
+            .set_pixels(NodeId::new(id), paint_list(rect.width, rect.height, rgb))
+            .expect("the layer's picture");
         scene.set_behind(NodeId::new(id), under).expect("behind");
         scene.set_framed(NodeId::new(id), framed).expect("framed");
     });

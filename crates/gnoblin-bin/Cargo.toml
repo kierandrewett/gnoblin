@@ -52,9 +52,10 @@ tempfile.workspace = true
 # and read the version the compositor advertises from the crate that serves it.
 gnoblinctl = { path = "../gnoblinctl" }
 gnoblin-compositor = { path = "../gnoblin-compositor" }
-# The in-process sessions run the stock window manager, which the core does not carry (a development edge only).
+# The in-process sessions run the stock window manager, which the core does not carry (a development edge only), and the
+# plain test dialogs in place of the bundled `system-dialogs` plugin.
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }
-gnoblin-std-portal = { path = "../gnoblin-std-portal" }
+gnoblin-dialog-api = { path = "../gnoblin-dialog-api", features = ["testing"] }
 # A test kills a child the way a crash does, which is one signal to one process group; the authentication test plays
 # the guardian, whose control socket is a SEQPACKET pair (`net`). The idle-turn benchmark of `tests/js_plugin.rs` reads the
 # thread's CPU clock, to tell the time a turn computes from the time it waits in a read (`time`).
@@ -68,8 +69,8 @@ wayland-protocols = { version = "0.32.13", features = ["client", "staging", "uns
 # `tests/native_plugin.rs` types a chord into a real session through `zwp_virtual_keyboard_v1`, as an on-screen keyboard does: the
 # spawned binary has no input tap to inject through.
 wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
-# `tests/modular/native_menus.rs` clicks in a real session through `zwlr_virtual_pointer_v1`: a client asks for its window menu with the serial of
-# a button press, which only a pointer gives.
+# The modular tests click in a real session through `zwlr_virtual_pointer_v1` (`tests/support/native_plugin.rs`, `Pointer`): a client asks
+# for its window menu with the serial of a button press, and a titlebar or a divider is dragged, which only a pointer gives.
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 gnoblin-client = { path = "../gnoblin-client" }
 gnoblin-proto = { path = "../gnoblin-proto" }
@@ -83,9 +84,6 @@ gnoblin-config = { path = "../gnoblin-config" }
 # The test support installs the bundled plugins (`gnoblin_kdl::BUNDLED`) into a prefix the way `cargo xtask dist` does.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
 gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
-# `tests/js_plugin.rs` decodes the paint lists the compositor holds and draws one, to read a pixel the plugin's script
-# painted.
-gnoblin-paint = { path = "../gnoblin-paint" }
 # The pointer drag test sends the input events a device would through the session's input tap, and names the type
 # of the tap's events and the ids they carry.
 gnoblin-backend = { path = "../gnoblin-backend" }

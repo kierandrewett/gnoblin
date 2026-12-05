@@ -59,10 +59,11 @@ use gnoblin_types::{Color, Rect, Scale, Size};
 
 use super::Vulkan;
 use super::blur::{self, BlurJob};
-use super::context::{TARGET_FORMAT, VkContext};
+use super::colour::{Converted, Picture, sdr_bytes, texel_bytes};
+use super::context::VkContext;
 use super::error::classify;
 use super::memory::{VkBuffer, VkImage, colour_range};
-use super::pipeline::{BLOCK_RANGE, RetiredPipeline, USER_BLOCK_RANGE, UserPipeline};
+use super::pipeline::{BLOCK_RANGE, PassSet, RetiredPipeline, USER_BLOCK_RANGE, UserPipeline};
 use super::plan::{
     ChainStep, DrawBatch, FramePlan, PassKind, PlanTarget, PlannedDraw, ShaderUse, Shaders, TextureSizes, TextureSlot,
     UNIFORM_STRIDE, chain, damage_of, overlay_of, plan, plan_into, quad_of,
@@ -90,11 +91,11 @@ pub(super) struct RenderTarget {
 }
 
 impl RenderTarget {
-    /// A target of `size` pixels. Its pixels are undefined until [`Vulkan::clear_target`].
-    pub(super) fn new(context: &Rc<VkContext>, pass: vk::RenderPass, size: Size) -> Result<Self, vk::Result> {
+    /// A target of `size` pixels that `passes` draw into. Its pixels are undefined until [`Vulkan::clear_target`].
+    pub(super) fn new(context: &Rc<VkContext>, passes: &PassSet, size: Size) -> Result<Self, vk::Result> {
         Self::with_usage(
             context,
-            pass,
+            passes,
             size,
             vk::ImageUsageFlags::COLOR_ATTACHMENT
                 | vk::ImageUsageFlags::SAMPLED
@@ -104,10 +105,10 @@ impl RenderTarget {
     }
 
     /// An image a frame draws into and then samples: a backdrop, or a scratch image of a shader chain.
-    pub(super) fn scratch(context: &Rc<VkContext>, pass: vk::RenderPass, size: Size) -> Result<Self, vk::Result> {
+    pub(super) fn scratch(context: &Rc<VkContext>, passes: &PassSet, size: Size) -> Result<Self, vk::Result> {
         Self::with_usage(
             context,
-            pass,
+            passes,
             size,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
         )
@@ -115,14 +116,14 @@ impl RenderTarget {
 
     fn with_usage(
         context: &Rc<VkContext>,
-        pass: vk::RenderPass,
+        passes: &PassSet,
         size: Size,
         usage: vk::ImageUsageFlags,
     ) -> Result<Self, vk::Result> {
-        let image = VkImage::new(context, size.width, size.height, TARGET_FORMAT, usage, false)?;
+        let image = VkImage::new(context, size.width, size.height, passes.format, usage, false)?;
         let views = [image.view()];
         let info = vk::FramebufferCreateInfo::default()
-            .render_pass(pass)
+            .render_pass(passes.render_pass)
             .attachments(&views)
             .width(size.width)
             .height(size.height)
@@ -153,12 +154,12 @@ pub(super) struct Saved {
 }
 
 impl Saved {
-    /// The bytes of the saved rectangle, packed.
-    fn bytes(&self) -> Option<&[u8]> {
+    /// The bytes of the saved rectangle, packed, `texel` bytes a pixel.
+    fn bytes(&self, texel: usize) -> Option<&[u8]> {
         let rect = self.rect?;
         self.buffer
             .as_ref()?
-            .read(0, rect.width as usize * rect.height as usize * 4)
+            .read(0, rect.width as usize * rect.height as usize * texel)
     }
 }
 
@@ -304,6 +305,8 @@ struct FrameRecording<'a> {
     models: Option<vk::Framebuffer>,
     /// Whether the frame only draws View pictures: its target, cursor and overlay are not touched.
     views_only: bool,
+    /// The conversions of the frame's described surfaces, and the sets their slots are drawn with (`colour.rs`).
+    converted: &'a Converted,
 }
 /// What a render pass draws into.
 #[derive(Clone, Copy)]
@@ -312,6 +315,8 @@ struct PassTarget {
     size: Size,
     /// Whether the framebuffer has a depth-stencil image, which makes the pass [`DepthExtras::render_pass`].
     depth: bool,
+    /// Whether it is a View's picture, which is SDR on every output and so drawn with the device's SDR drawing.
+    picture: bool,
 }
 
 impl PassTarget {
@@ -321,6 +326,7 @@ impl PassTarget {
             framebuffer,
             size,
             depth: false,
+            picture: false,
         }
     }
 }
@@ -356,6 +362,17 @@ impl Resting {
             restored: vk::AccessFlags::SHADER_READ,
         }
     }
+
+    /// An HDR output's signal: written by the colour pass, made readable to a copy, in `GENERAL` (`colour.rs`).
+    #[cfg(test)]
+    pub(super) fn signal() -> Self {
+        Self {
+            layout: vk::ImageLayout::GENERAL,
+            stage: vk::PipelineStageFlags::TRANSFER,
+            written: vk::AccessFlags::empty(),
+            restored: vk::AccessFlags::TRANSFER_READ,
+        }
+    }
 }
 
 /// What a draw binds: the uniform set, the textures by slot and the shader pipelines by key.
@@ -375,6 +392,7 @@ struct Clear<'a> {
 struct FrameObjects {
     _transient: Vec<VkImage>,
     _images: BTreeMap<usize, LayerImages>,
+    _pictures: Vec<Picture>,
 }
 
 impl Vulkan {
@@ -483,14 +501,16 @@ impl Vulkan {
         let frame = if views_only {
             frame
         } else {
-            if damage_of(frame, scale, self.physical).is_empty() {
+            if !self.stale && damage_of(frame, scale, self.physical).is_empty() {
                 return Ok(());
             }
             // The magnifier and the colour matrix read and rewrite the whole output: a pixel not repainted would be filtered
             // again, and one left unfiltered after the filter was turned off would stay wrong. So the output is repainted
-            // whole whenever the filter is on now or was on the frame before.
-            let widen = filtering || self.filtered;
+            // whole whenever the filter is on now or was on the frame before. A target made anew (HDR turned on or off)
+            // holds nothing yet, and is painted whole too.
+            let widen = filtering || self.filtered || self.stale;
             self.filtered = filtering;
+            self.stale = false;
             if widen {
                 let mut copy = frame.clone();
                 copy.push_damage(Rect::new(0, 0, self.physical.width, self.physical.height));
@@ -518,7 +538,14 @@ impl Vulkan {
                 store.retire_except(&alive, &mut retire);
             }
             for request in requests {
-                let outcome = store.ensure(*request, &device.context, device.extras.as_ref(), value, &mut retire);
+                // A View's picture is SDR on every output.
+                let outcome = store.ensure(
+                    *request,
+                    &device.context,
+                    device.sdr.extras.as_ref(),
+                    value,
+                    &mut retire,
+                );
                 if outcome == EnsureOutcome::Draw {
                     drawn.push((request.scene.id(), request.capture));
                     fresh.push(*request);
@@ -565,6 +592,7 @@ impl Vulkan {
                 }
             }
         }
+        let mut importer = device.importer.borrow_mut();
         let prepared = device.textures.borrow_mut().prepare(
             wanted,
             &mut CacheFrame {
@@ -573,8 +601,11 @@ impl Vulkan {
                 slot: self.ring.slot_mut(self.active),
                 retire: &mut device.retire.borrow_mut(),
                 value,
+                importer: importer.as_mut(),
             },
         )?;
+        drop(importer);
+        let converted = self.plan_colour(frame, fresh, &prepared);
         let mut sizes = TextureSizes {
             layers: vec![None; frame.layers().len()],
             ..TextureSizes::default()
@@ -641,15 +672,15 @@ impl Vulkan {
             .collect();
         let mut leased: Vec<(u32, RenderTarget)> = Vec::with_capacity(blurs.images.len());
         for (id, size) in &blurs.images {
-            match self
-                .blur_images
-                .lease(&device.context, device.pipelines.render_pass, *size)
-            {
+            match self.blur_images.lease(&device.context, &self.drawing.passes, *size) {
                 Ok(target) => leased.push((*id, target)),
                 Err(result) => {
                     for (_, target) in leased {
                         self.blur_images.give_back(target);
                     }
+                    // The pictures this frame meant to convert were not.
+                    self.colour
+                        .forget(&converted.surfaces, &mut device.retire.borrow_mut(), value);
                     return Err(result);
                 }
             }
@@ -699,6 +730,7 @@ impl Vulkan {
             filter,
             models,
             views_only,
+            converted: &converted,
         });
         // The pool keeps the images for the next frame, which may draw into them again: every frame begins with a barrier from
         // all earlier work. Those it lets go are destroyed when the newest frame that may use them has finished.
@@ -713,26 +745,36 @@ impl Vulkan {
         match recorded {
             Ok(submitted) => {
                 debug_assert_eq!(submitted, value, "the frame signalled the value it was promised");
+                let mut retire = device.retire.borrow_mut();
+                if !views_only {
+                    // The pictures of surfaces this frame did not draw go when it has finished.
+                    self.colour.frame_drawn(&mut retire, submitted);
+                }
                 // What only this frame used goes when it has finished.
-                device.retire.borrow_mut().push(
+                retire.push(
                     submitted,
                     FrameObjects {
                         _transient: prepared.transient,
                         _images: images,
+                        _pictures: converted.transient,
                     },
                 );
                 Ok(())
             }
             Err(result) => {
-                // The textures this frame meant to update were not uploaded: the cache must not believe they were. The
-                // frame's own images go with the last frame submitted, which is no later than the one that failed.
+                // The textures this frame meant to update were not uploaded, and its pictures not converted: neither cache
+                // must believe they were. The frame's own images go with the last frame submitted, which is no later than
+                // the one that failed.
                 let mut retire = device.retire.borrow_mut();
+                let submitted = device.context.timeline.submitted();
                 device.textures.borrow_mut().invalidate(&prepared.keys, &mut retire);
+                self.colour.forget(&converted.surfaces, &mut retire, submitted);
                 retire.push(
-                    device.context.timeline.submitted(),
+                    submitted,
                     FrameObjects {
                         _transient: prepared.transient,
                         _images: images,
+                        _pictures: converted.transient,
                     },
                 );
                 Err(result)
@@ -743,7 +785,7 @@ impl Vulkan {
     /// The framebuffer over the target and its depth-stencil image, made when a frame first has a layer a matrix places. A
     /// device with no depth-stencil format draws no such layer, which is logged once.
     fn depth_framebuffer(&mut self) -> Option<vk::Framebuffer> {
-        let Some(extras) = self.device.extras.as_ref() else {
+        let Some(extras) = self.drawing.extras.as_ref() else {
             if !self.warned_models {
                 self.warned_models = true;
                 log::warn!(
@@ -772,7 +814,8 @@ impl Vulkan {
     /// image and pipeline it draws with. `None`, logged, when the device cannot make them: the frame is drawn unfiltered.
     fn make_filter(&mut self, frame: &OutputFrame, batch: &mut DrawBatch) -> Option<ViewPass> {
         let device = Rc::clone(&self.device);
-        let extras = device.extras.as_ref()?;
+        let drawing = Rc::clone(&self.drawing);
+        let extras = drawing.extras.as_ref()?;
         let pipeline = match extras.replacing(&device.pipelines, Replace::View) {
             Ok(pipeline) => pipeline,
             Err(error) => {
@@ -785,7 +828,7 @@ impl Vulkan {
                 &device.context,
                 self.physical.width,
                 self.physical.height,
-                TARGET_FORMAT,
+                drawing.passes.format,
                 vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
                 false,
             );
@@ -817,7 +860,7 @@ impl Vulkan {
     /// reported on the frame's timings with a short code and left out: its node is drawn without the pass. A pass that was not
     /// marked as reading the backdrop but whose source does is refused too, because the frame would not have built one.
     fn resolve_shaders(&mut self, frame: &OutputFrame) -> (Shaders, Vec<(ShaderKey, vk::Pipeline)>) {
-        let mut cache = self.device.shaders.borrow_mut();
+        let mut cache = self.drawing.shaders.borrow_mut();
         cache.begin_frame();
         let mut shaders = Shaders {
             layers: vec![Vec::new(); frame.layers().len()],
@@ -931,15 +974,15 @@ impl Vulkan {
 
     /// The backdrop image of a layer and the scratch images its passes alternate between.
     fn layer_images(&self, size: Size, input: Option<BackdropInput>, passes: usize) -> Result<LayerImages, vk::Result> {
-        let render_pass = self.device.pipelines.render_pass;
+        let set = &self.drawing.passes;
         let context = &self.device.context;
         let backdrop = match input {
-            Some(input) => Some((RenderTarget::scratch(context, render_pass, size)?, input)),
+            Some(input) => Some((RenderTarget::scratch(context, set, size)?, input)),
             None => None,
         };
         let mut chain = [None, None];
         for image in chain.iter_mut().take(passes.saturating_sub(1)) {
-            *image = Some(RenderTarget::scratch(context, render_pass, size)?);
+            *image = Some(RenderTarget::scratch(context, set, size)?);
         }
         Ok(LayerImages { backdrop, chain })
     }
@@ -1066,6 +1109,7 @@ impl Vulkan {
             models,
             scratch,
             views_only,
+            converted,
         } = recording;
         let device = Rc::clone(&self.device);
         let context = Rc::clone(&device.context);
@@ -1074,7 +1118,7 @@ impl Vulkan {
             let saved = &mut self.cursor_under;
             saved.rect = planned.cursor_visible;
             if let Some(rect) = planned.cursor_visible {
-                let bytes = rect.width as usize * rect.height as usize * 4;
+                let bytes = rect.width as usize * rect.height as usize * texel_bytes(self.drawing.passes.format);
                 if saved.buffer.as_ref().is_none_or(|buffer| buffer.size() < bytes) {
                     let bigger = VkBuffer::new(&context, bytes, vk::BufferUsageFlags::TRANSFER_DST, true)?;
                     if let Some(old) = saved.buffer.replace(bigger) {
@@ -1087,8 +1131,11 @@ impl Vulkan {
 
         let uniform_set = self.uniform_set()?;
         // (the texture sets of the frame are next)
-        let mut sets: Vec<(TextureSlot, vk::DescriptorSet)> =
-            Vec::with_capacity(prepared.sets.len() + 2 * images.len() + views.len() + scratch.len());
+        // A converted texture's set comes first: a draw takes the first set of its slot.
+        let mut sets: Vec<(TextureSlot, vk::DescriptorSet)> = Vec::with_capacity(
+            converted.sets.len() + prepared.sets.len() + 2 * images.len() + views.len() + scratch.len(),
+        );
+        sets.extend_from_slice(&converted.sets);
         sets.extend_from_slice(&prepared.sets);
         for (index, layer_images) in images {
             if let Some((target, _)) = &layer_images.backdrop {
@@ -1116,6 +1163,7 @@ impl Vulkan {
         };
 
         self.upload(prepared);
+        self.record_colour(converted);
         let bindings = Bindings {
             uniform: uniform_set,
             textures: &sets,
@@ -1143,6 +1191,7 @@ impl Vulkan {
                             framebuffer: *framebuffer,
                             size: *size,
                             depth: true,
+                            picture: true,
                         },
                         &clears,
                         &plan.draws,
@@ -1256,6 +1305,7 @@ impl Vulkan {
                     framebuffer,
                     size: self.physical,
                     depth: true,
+                    picture: false,
                 };
                 self.pass(
                     placed,
@@ -1289,6 +1339,8 @@ impl Vulkan {
             if let (Some(filter), Some(texture)) = (&filter, filter_set) {
                 self.record_view(filter.image, filter.pipeline, (uniform_set, texture), filter.pass);
             }
+            // An HDR output's signal, from what the frame drew.
+            self.record_signal(&planned.damage)?;
         }
         let mut keys: Vec<ShaderKey> = Vec::new();
         let drawn = jobs
@@ -1405,7 +1457,11 @@ impl Vulkan {
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                 (vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_WRITE),
-                (vk::PipelineStageFlags::FRAGMENT_SHADER, vk::AccessFlags::SHADER_READ),
+                // The layer passes sample it, and the colour pass reads a described surface's (`colour.rs`).
+                (
+                    vk::PipelineStageFlags::FRAGMENT_SHADER | vk::PipelineStageFlags::COMPUTE_SHADER,
+                    vk::AccessFlags::SHADER_READ,
+                ),
             );
         }
     }
@@ -1421,6 +1477,7 @@ impl Vulkan {
         };
         let slot = self.slot();
         let image = self.target.image.raw();
+        let texel = texel_bytes(self.drawing.passes.format) as i64;
         slot.barrier(
             image,
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
@@ -1437,7 +1494,7 @@ impl Vulkan {
                 let row = i64::from(part.y) - i64::from(visible.y);
                 let column = i64::from(part.x) - i64::from(visible.x);
                 vk::BufferImageCopy::default()
-                    .buffer_offset(((row * i64::from(visible.width) + column) * 4) as u64)
+                    .buffer_offset(((row * i64::from(visible.width) + column) * texel) as u64)
                     .buffer_row_length(visible.width)
                     .image_subresource(colour_layers())
                     .image_offset(vk::Offset3D {
@@ -1490,9 +1547,16 @@ impl Vulkan {
     ) {
         let device = &self.device.context.device;
         let pipelines = &self.device.pipelines;
-        let extras = self.device.extras.as_ref();
+        // A View's picture is SDR on every output; everything else is drawn in the output's own format.
+        let drawing = if target.picture {
+            &self.device.sdr
+        } else {
+            &self.drawing
+        };
+        let passes = &drawing.passes;
+        let extras = drawing.extras.as_ref();
         let render_pass = match (target.depth, extras) {
-            (false, _) => pipelines.render_pass,
+            (false, _) => passes.render_pass,
             (true, Some(extras)) => extras.render_pass,
             // The callers never ask for a depth pass on a device that has none.
             (true, None) => return,
@@ -1563,12 +1627,12 @@ impl Vulkan {
                 };
                 if bound != Some((draw.kind, class)) {
                     let pipeline = match (draw.kind, extras.filter(|_| target.depth)) {
-                        (PassKind::Solid, None) => pipelines.solid,
-                        (PassKind::Surface, None) => pipelines.surface,
-                        (PassKind::Shadow, None) => pipelines.shadow,
-                        (PassKind::Blur, None) => pipelines.blur,
-                        (PassKind::InsetShadow, None) => pipelines.inset_shadow,
-                        (PassKind::Border, None) => pipelines.border,
+                        (PassKind::Solid, None) => passes.solid,
+                        (PassKind::Surface, None) => passes.surface,
+                        (PassKind::Shadow, None) => passes.shadow,
+                        (PassKind::Blur, None) => passes.blur,
+                        (PassKind::InsetShadow, None) => passes.inset_shadow,
+                        (PassKind::Border, None) => passes.border,
                         (PassKind::Solid, Some(extras)) => extras.placed(pipelines, QuadBase::Solid, class),
                         (PassKind::Surface, Some(extras)) => extras.placed(pipelines, QuadBase::Surface, class),
                         // A shadow, an inset shadow and a border are not drawn on a placed layer, as on GLES.
@@ -1700,27 +1764,37 @@ impl Vulkan {
         );
     }
 
-    /// Reads the target back, with the cursor's pixels put back when `!with_cursor`.
+    /// Reads the target back, with the cursor's pixels put back when `!with_cursor`. An HDR output's target is read as its
+    /// SDR picture (`colour::sdr_bytes`).
     ///
     /// The read is a submission of its own, and the call waits for it, which is also every frame submitted before it.
     pub(super) fn read_target(&mut self, with_cursor: bool) -> Result<Image, vk::Result> {
         let size = self.physical;
         let image = self.target.image.raw();
-        let mut pixels = self.read_back(image, size, Resting::attachment())?;
-        let stride = size.width as usize * 4;
+        let format = self.drawing.passes.format;
+        let texel = texel_bytes(format);
+        let mut pixels = self.read_back(image, size, Resting::attachment(), texel)?;
         // The cursor is drawn last, so its pixels go back first.
-        if !with_cursor && let (Some(rect), Some(saved)) = (self.cursor_under.rect, self.cursor_under.bytes()) {
-            paste(&mut pixels, stride, rect, saved);
+        if !with_cursor && let (Some(rect), Some(saved)) = (self.cursor_under.rect, self.cursor_under.bytes(texel)) {
+            paste(&mut pixels, size.width as usize * texel, rect, saved, texel);
         }
-        Image::new(size, stride, pixels).ok_or(vk::Result::ERROR_UNKNOWN)
+        let stride = size.width as usize * 4;
+        Image::new(size, stride, sdr_bytes(pixels, format)).ok_or(vk::Result::ERROR_UNKNOWN)
     }
 
-    /// Copies `image`, `size` pixels that rest as `resting` says, into the readback buffer and returns its bytes, packed.
+    /// Copies `image`, `size` pixels of `texel` bytes that rest as `resting` says, into the readback buffer and returns its
+    /// bytes, packed.
     ///
     /// The read is a submission of its own, and the call waits for it, which is also every frame submitted before it. The
     /// image is left as it was found.
-    pub(super) fn read_back(&mut self, image: vk::Image, size: Size, resting: Resting) -> Result<Vec<u8>, vk::Result> {
-        let bytes = size.width as usize * size.height as usize * 4;
+    pub(super) fn read_back(
+        &mut self,
+        image: vk::Image,
+        size: Size,
+        resting: Resting,
+        texel: usize,
+    ) -> Result<Vec<u8>, vk::Result> {
+        let bytes = size.width as usize * size.height as usize * texel;
         let context = Rc::clone(&self.device.context);
         if self.readback.size() < bytes {
             // The readback is idle: a capture waits for its own submission.
@@ -1804,7 +1878,7 @@ impl Vulkan {
     /// Hands what the shader cache evicted to the retire queue, and drops what the GPU has finished with.
     pub(super) fn collect(&self) {
         let value = self.device.context.timeline.submitted();
-        let evicted = self.device.shaders.borrow_mut().take_retired();
+        let evicted = self.device.take_retired_pipelines();
         let mut retire = self.device.retire.borrow_mut();
         for pipeline in evicted {
             retire.push(value, RetiredPipeline::new(&self.device.context, pipeline));
@@ -1915,13 +1989,13 @@ fn scissor(rect: Rect) -> vk::Rect2D {
     }
 }
 
-/// Writes the saved pixels of `rect` back over a readback with rows `stride` bytes apart.
-fn paste(pixels: &mut [u8], stride: usize, rect: Rect, saved: &[u8]) {
-    let row = rect.width as usize * 4;
+/// Writes the saved pixels of `rect`, `texel` bytes each, back over a readback with rows `stride` bytes apart.
+fn paste(pixels: &mut [u8], stride: usize, rect: Rect, saved: &[u8], texel: usize) {
+    let row = rect.width as usize * texel;
     if row == 0 {
         return;
     }
-    let x = rect.x as usize * 4;
+    let x = rect.x as usize * texel;
     for (line, source) in saved.chunks_exact(row).enumerate() {
         let start = (rect.y as usize + line) * stride + x;
         if let Some(destination) = pixels.get_mut(start..start + row) {

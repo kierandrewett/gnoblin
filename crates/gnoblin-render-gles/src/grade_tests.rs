@@ -22,6 +22,15 @@ fn the_shared_scenes_match_their_goldens_on_gles() {
 }
 
 #[test]
+fn described_surfaces_match_their_goldens_on_gles() {
+    golden::check_cases("GLES", &golden::COLOUR_CASES, |frame| {
+        let mut renderer = gles(golden::SIZE)?;
+        renderer.draw(frame, Scale::IDENTITY).expect("drawn");
+        Some(renderer.screenshot().expect("a readback"))
+    });
+}
+
+#[test]
 fn the_scenes_the_software_renderer_draws_match_the_same_goldens() {
     for case in golden::CASES.iter().filter(|case| case.software) {
         let mut renderer = Software::new(golden::SIZE).expect("a software renderer");
@@ -188,11 +197,11 @@ fn the_downsample_flip_flag_reads_the_rows_the_other_way_up() {
         };
         renderer.draw(&top_light(virtual_size), Scale::IDENTITY).expect("drawn");
         let mut run = |top_down: bool| {
-            let mut block = downsample::DownsampleUniforms::new(virtual_size, shown).bytes();
+            let mut block = downsample::DownsampleUniforms::new(virtual_size, shown, Orientation::Normal).bytes();
             if top_down {
                 block[24..28].copy_from_slice(&1.0_f32.to_ne_bytes());
             }
-            let destination = renderer.shown_target(shown).expect("a target");
+            let destination = renderer.shown_target(shown, gl::Storage::Rgba8).expect("a target");
             let Gles {
                 device, target, passes, ..
             } = &mut renderer;

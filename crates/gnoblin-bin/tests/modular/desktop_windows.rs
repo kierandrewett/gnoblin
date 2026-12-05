@@ -5,6 +5,7 @@
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Window, flag_of, scene, snapshot};
 use gnoblin_proto::tree::snapshot_node::Properties;
+use std::time::{Duration, Instant};
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
@@ -58,13 +59,42 @@ pub(super) fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
     scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
 }
 
+/// How long a framed window's rectangle holds before [`open`] takes it as placed.
+const PLACED_HOLDS: Duration = Duration::from_millis(300);
+/// How long it holds at 0,0, where the window policy puts the first window of a session and where every new window is before it is placed.
+const PLACED_AT_ORIGIN_HOLDS: Duration = Duration::from_millis(1500);
+
 /// Maps one window of `app` from a client of its own that asks for the desktop's titlebar, and waits until the tree holds it placed.
+///
+/// A new window is in the tree at 0,0 with the size it committed before the window policy places it, a turn or more later, and its
+/// titlebar is drawn in a turn of its own: a test that read the window as soon as it had a size could aim at a titlebar that then moved
+/// 200 pixels away. The window is placed once it has its titlebar and its rectangle has held for [`PLACED_HOLDS`], or for
+/// [`PLACED_AT_ORIGIN_HOLDS`] at 0,0.
 pub(super) fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
     let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
     client.map_window_sized(app, app, size.0, size.1);
-    session.wait_for(&format!("{app} is in the tree"), |session| {
-        window_of(session, app).is_some_and(|window| window.width > 0.0)
-    });
+    let mut held: Option<(Rect4, Instant)> = None;
+    session.wait_for(
+        &format!("{app} is placed: framed, at a rectangle that holds"),
+        |session| {
+            let Some(window) = window_of(session, app).filter(|window| window.width > 0.0) else {
+                held = None;
+                return false;
+            };
+            let rect = (window.x, window.y, window.width, window.height);
+            let since = match held {
+                Some((before, since)) if before == rect => since,
+                _ => Instant::now(),
+            };
+            held = Some((rect, since));
+            let holds = if (window.x, window.y) == (0.0, 0.0) {
+                PLACED_AT_ORIGIN_HOLDS
+            } else {
+                PLACED_HOLDS
+            };
+            since.elapsed() >= holds && titlebar_of(session, app).is_some()
+        },
+    );
     client
 }
 
@@ -82,6 +112,25 @@ fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
         .filter(|node| node.class == "window")
         .map(|node| (node.app_id, node.parent, node.index))
         .collect()
+}
+
+/// The windows' app ids in the order the tree draws them, back to front: the windows that have a parent by their place among its
+/// siblings, then the parentless windows, which the tree draws above everything under the root, in the order they were made.
+fn draw_order(session: &Gnoblin) -> Vec<String> {
+    let mut windows: Vec<_> = snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "window")
+        .map(|node| {
+            let place = if node.parent == 0 {
+                (1, node.id as i64)
+            } else {
+                (0, node.index)
+            };
+            (place, node.app_id)
+        })
+        .collect();
+    windows.sort();
+    windows.into_iter().map(|(_, app)| app).collect()
 }
 
 #[test]
@@ -130,14 +179,7 @@ fn a_window_that_opens_focused_is_on_top() {
     let _third = open(&mut session, "third", (600, 450));
     wait_focused(&mut session, "third");
     session.wait_for("the window that opened focused is on top of the others", |session| {
-        let order = stacking(session);
-        let Some((_, parent, index)) = order.iter().find(|(app, _, _)| app == "third").cloned() else {
-            return false;
-        };
-        order
-            .iter()
-            .filter(|(app, _, _)| app != "third")
-            .all(|(_, other_parent, other_index)| *other_parent == parent && *other_index < index)
+        draw_order(session).last().map(String::as_str) == Some("third")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
@@ -251,18 +293,24 @@ fn number(node: &Properties, key: &str) -> f64 {
         .map_or(0.0, |prop| prop.value_double)
 }
 
-/// The paint list of a canvas, as text.
-fn paint_of(node: &Properties) -> String {
+/// The `label` of a node: what a plugin's `buffer` shows, as text (a menu item, a button's icon name, a hint).
+pub(super) fn label_prop(node: &Properties) -> String {
     node.props
         .iter()
-        .find(|prop| prop.key == "content")
-        .and_then(|prop| gnoblin_paint::decode(&prop.value_bytes).ok())
-        .map(|list| format!("{:?}", list.ops))
+        .find(|prop| prop.key == "label")
+        .map(|prop| prop.value_text.clone())
         .unwrap_or_default()
 }
 
+/// Whether the plugin marked `node` as under the pointer: its `tags` hold `hover`.
+fn hovered(node: &Properties) -> bool {
+    node.props
+        .iter()
+        .any(|prop| prop.key == "tags" && prop.value_texts.iter().any(|tag| tag == "hover"))
+}
+
 /// Whether `node` hangs, at any depth, from `ancestor`.
-fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
+pub(super) fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -> bool {
     let mut at = node.parent;
     for _ in 0..nodes.len() {
         if at == ancestor {
@@ -294,17 +342,14 @@ fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, f64) {
     (x, y)
 }
 
-/// The canvas under the window of `app` that paints the icon `icon` (a titlebar button), and its rectangle on the output.
+/// The buffer under the window of `app` that shows the icon `icon` (a titlebar button: its `label` is the icon's name), and its
+/// rectangle on the output.
 fn button_of(session: &Gnoblin, app: &str, icon: &str) -> Option<(Properties, (f64, f64, f64, f64))> {
     let window = window_of(session, app)?.id;
     let nodes = snapshot(&session.ipc());
     let canvas = nodes
         .iter()
-        .find(|node| {
-            node.class == "canvas"
-                && paint_of(node).contains(&format!("name: {icon:?}"))
-                && is_under(&nodes, node, window)
-        })?
+        .find(|node| node.class == "buffer" && label_prop(node) == icon && is_under(&nodes, node, window))?
         .clone();
     let (x, y) = place_on_output(&nodes, &canvas);
     let rect = (x, y, number(&canvas, "width"), number(&canvas, "height"));
@@ -325,7 +370,7 @@ fn fills(session: &Gnoblin, app: &str) -> bool {
 #[test]
 fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
     // The titlebar's maximise button wrote the flag alone: the window stayed its size. It now asks the window policy, as a client's
-    // request does, and a button the pointer is over paints a round fill behind its icon.
+    // request does, and a button the pointer is over is drawn with a round fill behind its icon (the plugin tags it `hover`).
     let (_prefix, mut session) = start();
     let _window = open(&mut session, "big", (500, 400));
     let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
@@ -335,16 +380,11 @@ fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
         maximise.is_some()
     });
     let (canvas, rect) = maximise.expect("the maximise button");
-    assert!(
-        !paint_of(&canvas).contains("Rect"),
-        "no fill before the pointer is over it: {}",
-        paint_of(&canvas)
-    );
+    assert!(!hovered(&canvas), "no fill before the pointer is over it");
     let (x, y) = middle(rect);
     pointer.move_to(x, y);
-    session.wait_for("the button under the pointer paints its hover fill", |session| {
-        button_of(session, "big", "window-maximize-symbolic")
-            .is_some_and(|(canvas, _)| paint_of(&canvas).contains("Rect"))
+    session.wait_for("the button under the pointer is drawn with its hover fill", |session| {
+        button_of(session, "big", "window-maximize-symbolic").is_some_and(|(canvas, _)| hovered(&canvas))
     });
     pointer.click(BUTTON_LEFT);
     session.wait_for("the maximised window fills the work area", |session| {
@@ -565,11 +605,11 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Whether a canvas of the plugin paints `text`.
+/// Whether a buffer of a plugin shows `text`.
 pub(super) fn shows(session: &Gnoblin, text: &str) -> bool {
     snapshot(&session.ipc())
         .iter()
-        .any(|node| node.class == "canvas" && paint_of(node).contains(text))
+        .any(|node| node.class == "buffer" && label_prop(node).contains(text))
 }
 
 /// What the keyboard mode shows while it moves, and while it resizes.
@@ -654,6 +694,20 @@ pub(super) fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
     Some((window.x + 40.0, rect.1 + rect.3 / 2.0))
 }
 
+/// Whether the titlebar of the window of `app` is under the point `at` of the output.
+fn titlebar_under(session: &Gnoblin, app: &str, at: (u32, u32)) -> bool {
+    let Some(window) = window_of(session, app) else {
+        return false;
+    };
+    let Some((_, bar)) = button_of(session, app, "window-maximize-symbolic")
+        .or_else(|| button_of(session, app, "window-restore-symbolic"))
+    else {
+        return false;
+    };
+    let (x, y) = (f64::from(at.0), f64::from(at.1));
+    (window.x..=window.x + window.width).contains(&x) && (bar.1..=bar.1 + bar.3).contains(&y)
+}
+
 /// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
 ///
 /// A new window is drawn where it mapped before the window policy places it, and the window and its titlebar's buttons are read in
@@ -708,12 +762,14 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
     });
 
     drag_titlebar(&mut session, &mut pointer, "snap", (500, 300));
+    // The window follows the drag a step or two behind the pointer, so a window at its floating size may still be on its way: the drop
+    // is done once its titlebar is under the point it was dropped at. Only then is the maximise button where the click goes.
     session.wait_for(
-        "taken off the edge, the window has its floating size again",
+        "taken off the edge, the window has its floating size again, its titlebar where it was dropped",
         |session| {
             window_of(session, "snap").is_some_and(|window| {
                 window.width == floating.width && window.height == floating.height && window.x > 8.0
-            })
+            }) && titlebar_under(session, "snap", (500, 300))
         },
     );
 
@@ -744,13 +800,12 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
 /// A rectangle: x, y, width, height.
 type Rect4 = (f64, f64, f64, f64);
 
-/// The rectangle on the output of the canvas that paints the text `label` and nothing else: an entry of an open menu.
+/// The rectangle on the output of the buffer that shows the text `label` and nothing else: an entry of an open menu.
 fn label_of(session: &Gnoblin, label: &str) -> Option<Rect4> {
     let nodes = snapshot(&session.ipc());
-    let quoted = format!("{label:?}");
     let canvas = nodes
         .iter()
-        .find(|node| node.class == "canvas" && paint_of(node).contains(&quoted))?;
+        .find(|node| node.class == "buffer" && label_prop(node) == label)?;
     let (x, y) = place_on_output(&nodes, canvas);
     Some((x, y, number(canvas, "width"), number(canvas, "height")))
 }
@@ -904,9 +959,9 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     session.wait_for("Escape closes the list", |session| {
         menu_open(session) && label_of(session, "Workspace 4").is_none()
     });
-    // The pointer moving onto another part of the same row (left of the label: the row's check column) does not open the list the
-    // keyboard closed: the next Escape closes the menu.
-    pointer.move_to((entry.0 - 2.0) as u32, y);
+    // The pointer moving on along the same row (towards its check column) does not open the list the keyboard closed: the next
+    // Escape closes the menu.
+    pointer.move_to((entry.0 + 4.0) as u32, y);
     keys.tap(KEY_ESCAPE);
     session.wait_for("a second Escape closes the menu", |session| !menu_open(session));
 

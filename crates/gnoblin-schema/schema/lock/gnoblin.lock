@@ -23,6 +23,8 @@ member | output.apply | method (x?:int, y?:int, scale?:double, transform?:uint, 
 member | output.changed | signal (output_id:string, output:object:output, changed:list<string>) | 0.2.0
 member | output.closed | signal () | 0.2.0
 member | output.enabled | property bool rw | 0.2.0
+member | output.hdr | property bool rw | 0.2.0
+member | output.hdr_refused | property string rw | 0.2.0
 member | output.height | property uint rw | 0.2.0
 member | output.make | property string rw | 0.2.0
 member | output.mode | property string rw | 0.2.0

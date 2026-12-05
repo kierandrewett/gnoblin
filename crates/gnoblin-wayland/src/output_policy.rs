@@ -55,6 +55,8 @@ pub(crate) struct OutputShadow {
     pub(crate) scale: gnoblin_types::Scale,
     /// The supersample factor the output composes at.
     pub(crate) supersample: gnoblin_types::Scale,
+    /// How the output is turned.
+    pub(crate) orientation: Orientation,
 }
 
 /// Where the answer to a queued `apply` goes.
@@ -269,21 +271,23 @@ fn attribute(error: &LayoutError, change: &ProfileChange) -> Option<&'static str
     }
 }
 
-/// The mode, scale and supersample factor an output is driven at under `profile`: what it names, and what the backend
-/// already drives for anything it leaves open. A mirror keeps what it drives, because it shows its source's picture at
-/// its own size. A profile that names no supersample factor means none: the factor is part of what a profile decides,
-/// so a profile made by a mode change leaves the output unsupersampled.
+/// The mode, scale, supersample factor and orientation an output is driven at under `profile`: what it names, and what
+/// the backend already drives for anything it leaves open. A mirror keeps what it drives, because it shows its source's
+/// picture at its own size. A profile that names no supersample factor means none: the factor is part of what a profile
+/// decides, so a profile made by a mode change leaves the output unsupersampled. The orientation is always the
+/// profile's (normal unless it names a transform).
 fn wanted(
     output: &Output,
     profile: Option<&OutputProfile>,
-) -> (DisplayMode, gnoblin_types::Scale, gnoblin_types::Scale) {
+) -> (DisplayMode, gnoblin_types::Scale, gnoblin_types::Scale, Orientation) {
     match profile {
         Some(profile) if profile.mirror_of.is_none() => (
             profile.mode.unwrap_or(output.mode),
             profile.scale.unwrap_or(output.scale),
             profile.supersample.unwrap_or(gnoblin_types::Scale::IDENTITY),
+            profile.orientation,
         ),
-        _ => (output.mode, output.scale, output.supersample),
+        _ => (output.mode, output.scale, output.supersample, output.orientation),
     }
 }
 
@@ -302,7 +306,7 @@ fn target_bytes(mode: DisplayMode, supersample: gnoblin_types::Scale) -> u64 {
 }
 
 /// The settings a connect drives for a stored profile, in the order it tries them.
-const STORED_KEYS: [&str; 3] = ["mode", "scale", "supersample"];
+const STORED_KEYS: [&str; 4] = ["mode", "scale", "supersample", "transform"];
 
 impl State {
     /// Takes the plugin's `apply` calls on screen nodes, to be run by the loop once it holds the backend.
@@ -445,24 +449,14 @@ impl State {
             .filter_map(|(id, _)| backend.natural_scale(*id).map(|scale| (*id, scale)))
             .collect();
         let driven = |output: &Output, profile: Option<&OutputProfile>| {
-            let (mode, scale, supersample) = wanted(output, profile);
+            let (mode, scale, supersample, orientation) = wanted(output, profile);
             let scale = following
                 .iter()
                 .chain(defaults.iter())
                 .find(|(id, _)| *id == output.id)
                 .map_or(scale, |(_, scale)| *scale);
-            (mode, scale, supersample)
+            (mode, scale, supersample, orientation)
         };
-        if changes.iter().any(|(_, change)| {
-            change
-                .orientation
-                .is_some_and(|orientation| orientation != Orientation::Normal)
-        }) {
-            // The renderers draw an output upright only; accepting a rotation would report one the pixels do not show.
-            return Err(TransactionRefusal::own(
-                "transform: this compositor draws only `normal`".to_owned(),
-            ));
-        }
         let outputs: Vec<Output> = backend.outputs().to_vec();
         let sightings: Vec<OutputSighting<'_>> = outputs.iter().map(sighting).collect();
         let mut candidate = self.output_policy.profiles.clone();
@@ -503,7 +497,7 @@ impl State {
         let descriptors: Vec<OutputDescriptor> = outputs
             .iter()
             .map(|candidate_output| {
-                let (mode, scale, _) = driven(candidate_output, candidate.find(sighting(candidate_output)));
+                let (mode, scale, _, _) = driven(candidate_output, candidate.find(sighting(candidate_output)));
                 let mut descriptor =
                     OutputDescriptor::new(candidate_output.id, candidate_output.connector.clone(), vec![mode]);
                 descriptor.scales = vec![scale];
@@ -534,7 +528,7 @@ impl State {
         // A factor has to give a whole virtual size within the renderer's limit, and the message names the numbers,
         // so it is checked here, before the backend is asked.
         for candidate_output in &outputs {
-            let (mode, _, supersample) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
+            let (mode, _, supersample, _) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
             if supersample.is_identity() {
                 continue;
             }
@@ -552,7 +546,7 @@ impl State {
         // would hold, and caches are given back for the rest before the change is refused.
         let mut growth: u64 = 0;
         for candidate_output in &outputs {
-            let (mode, _, supersample) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
+            let (mode, _, supersample, _) = wanted(candidate_output, candidate.find(sighting(candidate_output)));
             let held = backend.footprint(candidate_output.id).target;
             growth = growth.saturating_add(target_bytes(mode, supersample).saturating_sub(held));
         }
@@ -572,10 +566,12 @@ impl State {
         let steps: Vec<OutputChange> = outputs
             .iter()
             .filter_map(|candidate_output| {
-                let (mode, scale, supersample) = driven(candidate_output, candidate.find(sighting(candidate_output)));
+                let (mode, scale, supersample, orientation) =
+                    driven(candidate_output, candidate.find(sighting(candidate_output)));
                 (mode != candidate_output.mode
                     || scale != candidate_output.scale
-                    || supersample != candidate_output.supersample)
+                    || supersample != candidate_output.supersample
+                    || orientation != candidate_output.orientation)
                     .then_some(OutputChange {
                         id: candidate_output.id,
                         mode,
@@ -584,6 +580,8 @@ impl State {
                         after: scale,
                         before_supersample: candidate_output.supersample,
                         supersample,
+                        before_orientation: candidate_output.orientation,
+                        orientation,
                     })
             })
             .collect();
@@ -597,12 +595,14 @@ impl State {
             "mode"
         } else if changes.iter().any(|(_, change)| change.supersample.is_some()) {
             "supersample"
+        } else if changes.iter().any(|(_, change)| change.orientation.is_some()) {
+            "transform"
         } else {
             "scale"
         };
         if !steps.is_empty() && !backend.output_controls().configure {
             return Err(TransactionRefusal::of(
-                format!("{key}: this backend cannot change an output's mode, scale or supersample factor"),
+                format!("{key}: this backend cannot change an output's mode, scale, supersample factor or transform"),
                 steps.iter().any(|step| changed(step.id)),
             ));
         }
@@ -610,7 +610,7 @@ impl State {
         // without any output having flickered through a modeset it then has to undo.
         for step in &steps {
             backend
-                .test_output(step.id, step.mode, step.after, step.supersample)
+                .test_output(step.id, step.mode, step.after, step.supersample, step.orientation)
                 .map_err(|error| {
                     TransactionRefusal::of(
                         format!("{key}: {}: the backend refused the change: {error}", name(step.id)),
@@ -621,9 +621,9 @@ impl State {
         if test_only {
             return Ok(());
         }
-        if let Err(failure) = apply_in_order(&steps, |id, mode, scale, supersample| {
+        if let Err(failure) = apply_in_order(&steps, |id, mode, scale, supersample, orientation| {
             backend
-                .configure_output(id, mode, scale, supersample)
+                .configure_output(id, mode, scale, supersample, orientation)
                 .map_err(|error| error.to_string())
         }) {
             let own = changed(failure.output);
@@ -664,9 +664,12 @@ impl State {
             })
             .filter_map(|candidate| {
                 let profile = self.output_policy.profiles.find(sighting(candidate));
-                let (mode, scale, supersample) = wanted(candidate, profile);
-                (mode != candidate.mode || scale != candidate.scale || supersample != candidate.supersample).then_some(
-                    OutputChange {
+                let (mode, scale, supersample, orientation) = wanted(candidate, profile);
+                (mode != candidate.mode
+                    || scale != candidate.scale
+                    || supersample != candidate.supersample
+                    || orientation != candidate.orientation)
+                    .then_some(OutputChange {
                         id: candidate.id,
                         mode,
                         before_mode: candidate.mode,
@@ -674,15 +677,16 @@ impl State {
                         after: scale,
                         before_supersample: candidate.supersample,
                         supersample,
-                    },
-                )
+                        before_orientation: candidate.orientation,
+                        orientation,
+                    })
             })
             .collect();
         for step in steps {
             let configure = |backend: &mut dyn Backend<State>, step: OutputChange| {
-                apply_in_order(&[step], |id, mode, scale, supersample| {
+                apply_in_order(&[step], |id, mode, scale, supersample, orientation| {
                     backend
-                        .configure_output(id, mode, scale, supersample)
+                        .configure_output(id, mode, scale, supersample, orientation)
                         .map_err(|error| error.to_string())
                 })
             };
@@ -692,14 +696,15 @@ impl State {
             let Some(output) = outputs.iter().find(|candidate| candidate.id == step.id) else {
                 continue;
             };
-            // What the backend can drive is found field by field (mode, scale, supersample factor), the mode first
-            // because a factor's surface depends on it; a field it cannot drive stays at what the output has.
+            // What the backend can drive is found field by field (mode, scale, supersample factor, transform), the mode
+            // first because a factor's surface depends on it; a field it cannot drive stays at what the output has.
             let differs = [
                 step.mode != step.before_mode,
                 step.after != step.before,
                 step.supersample != step.before_supersample,
+                step.orientation != step.before_orientation,
             ];
-            let with = |taken: [bool; 3]| OutputChange {
+            let with = |taken: [bool; 4]| OutputChange {
                 mode: if taken[0] { step.mode } else { step.before_mode },
                 after: if taken[1] { step.after } else { step.before },
                 supersample: if taken[2] {
@@ -707,22 +712,33 @@ impl State {
                 } else {
                     step.before_supersample
                 },
+                orientation: if taken[3] {
+                    step.orientation
+                } else {
+                    step.before_orientation
+                },
                 ..step
             };
-            let mut taken = [false; 3];
+            let mut taken = [false; 4];
             for (field, _) in differs.iter().enumerate().filter(|(_, differs)| **differs) {
                 let mut trial = taken;
                 trial[field] = true;
                 let change = with(trial);
                 if backend
-                    .test_output(change.id, change.mode, change.after, change.supersample)
+                    .test_output(
+                        change.id,
+                        change.mode,
+                        change.after,
+                        change.supersample,
+                        change.orientation,
+                    )
                     .is_ok()
                 {
                     taken = trial;
                 }
             }
             if taken.contains(&true) && configure(backend, with(taken)).is_err() {
-                taken = [false; 3];
+                taken = [false; 4];
             }
             let dropped: Vec<&str> = STORED_KEYS
                 .iter()
@@ -739,7 +755,8 @@ impl State {
                     match *key {
                         "mode" => profile.mode = None,
                         "scale" => profile.scale = None,
-                        _ => profile.supersample = None,
+                        "supersample" => profile.supersample = None,
+                        _ => profile.orientation = Orientation::Normal,
                     }
                 }
                 self.output_policy.profiles.keep(profile);

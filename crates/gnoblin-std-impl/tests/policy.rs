@@ -690,8 +690,21 @@ fn floating_world() -> (Rig, W) {
     (rig, reposition)
 }
 
+/// A key pressed while `grab` runs: it reaches the node the seat's focus names, which is the node the mode gave the keyboard to. The grab
+/// itself is a plain object with no node of its own.
 fn key(rig: &mut Rig, grab: &W, name: &str) {
-    rig.comp.key(grab.node(), name, "", true);
+    // What the mode sent lands first: the grab's node and the seat's focus on it.
+    rig.settle();
+    let seat = rig.comp.ids_of_class("seat")[0];
+    let Some(MirrorValue::Node(held)) = rig.comp.value(seat, "focus") else {
+        panic!("the seat's focus names no node while the grab runs");
+    };
+    assert_ne!(held, 3, "the grab holds the keyboard, not the window");
+    assert!(
+        matches!(grab.get("client"), Val::Text(_)),
+        "the grab is readable while it runs"
+    );
+    rig.comp.key(held, name, "", true);
     rig.settle();
 }
 

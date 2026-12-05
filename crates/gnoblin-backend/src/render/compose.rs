@@ -89,11 +89,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use smithay::backend::allocator::Buffer as _;
-use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::Transform;
 
 use gnoblin_animation::{Easing, PropertyValue, SampledCurve, VisualProperty, VisualTransform};
-use gnoblin_paint::{SharedPainter, decode};
 use gnoblin_render::scene_ids::NodeIdAllocator;
 use gnoblin_render::transaction::{
     Animation, ClassInfo, Motion, PluginTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties,
@@ -103,7 +101,9 @@ use gnoblin_render::{
     Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
     TrackStart, TweenPlayer,
 };
-use gnoblin_types::{Color, NodeId, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId};
+use gnoblin_types::{
+    Color, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
+};
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 
 use gnoblin_render_frame::footprint::Footprint;
@@ -514,6 +514,8 @@ pub struct ScreenInfo {
     pub scale: f64,
     /// The supersample factor: the output is composed at this multiple of its mode.
     pub supersample: f64,
+    /// How the output is turned: published as the screen node's `transform`.
+    pub transform: Orientation,
     /// Whether the layout's primary logical monitor is on this output.
     pub primary: bool,
     /// The connector the backend knows the output by.
@@ -660,17 +662,13 @@ pub struct Composer {
     user_shaders: bool,
     /// The frame-cost watchdog of the shader pass and the sources a renderer could not build: see [`shader_watch`].
     shaders: shader_watch::ShaderWatch,
-    /// The pictures of the Canvas nodes, each painted from its `content` and kept until that or the node's size
-    /// changes.
+    /// The pictures of the `buffer` nodes, each kept until its `pixels` is written again.
     canvases: BTreeMap<NodeId, CanvasPicture>,
-    /// What each canvas that hangs from a window's node keeps of its pictures, so it is drawn at the size the window's
-    /// content has while the client lags a resize: see [`frame_hold`].
+    /// What each `buffer` node that hangs from a window's node keeps of its pictures, so it is drawn at the size the
+    /// window's content has while the client lags a resize: see [`frame_hold`].
     frame_parts: BTreeMap<NodeId, FramePart>,
-    /// The scale each output composes at, which a canvas on it is painted at so its text and strokes are sharp.
+    /// The scale each output composes at, which a buffer on it is asked to render at so its text and strokes are sharp.
     output_scales: BTreeMap<OutputId, Scale>,
-    /// Paints the canvases. The tree answers `measure` from the same painter, so a measured string is drawn in the
-    /// extent it was measured at.
-    painter: SharedPainter,
 }
 
 impl Default for Composer {
@@ -680,21 +678,20 @@ impl Default for Composer {
 }
 
 impl Composer {
-    /// An empty scene with an opaque black background, painting canvases with the embedded font alone. It has no tree
-    /// schema, so its writes are held to the scene alone.
+    /// An empty scene with an opaque black background. It has no tree schema, so its writes are held to the scene alone.
     #[must_use]
     pub fn new() -> Self {
-        Self::build(SharedPainter::embedded(), TreeSchema::none())
+        Self::build(TreeSchema::none())
     }
 
-    /// An empty scene that paints `Canvas` nodes with `painter` and checks its own tree writes against `classes`, the
-    /// schema the plugin's transactions are checked against.
+    /// An empty scene that checks its own tree writes against `classes`, the schema the plugin's transactions are
+    /// checked against.
     #[must_use]
-    pub fn with_tree(painter: SharedPainter, classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
-        Self::build(painter, TreeSchema::new(classes))
+    pub fn with_tree(classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
+        Self::build(TreeSchema::new(classes))
     }
 
-    fn build(painter: SharedPainter, schema: TreeSchema) -> Self {
+    fn build(schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
         // The plugin's root takes the allocator's first id, so it is the same for the session.
@@ -758,7 +755,6 @@ impl Composer {
             canvases: BTreeMap::new(),
             frame_parts: BTreeMap::new(),
             output_scales: BTreeMap::new(),
-            painter,
         }
     }
 
@@ -876,7 +872,10 @@ impl Composer {
             (member::screen::MODE, TreeValue::Text(info.mode.clone())),
             (member::screen::OUTPUT_SCALE, TreeValue::Double(info.scale)),
             (member::screen::SUPERSAMPLE, TreeValue::Double(info.supersample)),
-            (member::screen::TRANSFORM, TreeValue::Text("normal".to_owned())),
+            (
+                member::screen::TRANSFORM,
+                TreeValue::Text(info.transform.name().to_owned()),
+            ),
             (member::screen::PRIMARY, TreeValue::Bool(info.primary)),
             (member::screen::ENABLED, TreeValue::Bool(info.enabled)),
             (member::screen::CONNECTOR, TreeValue::Text(info.connector.clone())),
@@ -2585,17 +2584,17 @@ impl Composer {
         true
     }
 
-    /// Records the buffer a window's content is read from, and what its commit damaged in it, or clears it.
+    /// Records the source a window's content is read from (its client's buffer, as
+    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed), and what its commit damaged in
+    /// it, or clears it.
     ///
     /// The scene does not look inside it, so it carries no damage of its own; the
     /// commit that attached it went through [`Composer::set_window_content`]. The damage is Smithay's record of the
     /// surface's commits, which becomes the rectangles of the key the window's layer carries
     /// ([`gnoblin_render_frame::frame::ContentKey`]).
-    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(WlBuffer, BufferDamage)>) {
+    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(SurfaceSource, BufferDamage)>) {
         match buffer {
-            Some((buffer, damage)) => {
-                self.set_window_pixels(window, Some(SurfaceSource::of_buffer(buffer)), Some(&damage))
-            }
+            Some((source, damage)) => self.set_window_pixels(window, Some(source), Some(&damage)),
             None => self.set_window_pixels(window, None, None),
         }
     }

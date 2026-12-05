@@ -163,8 +163,8 @@ fn both_sides_write_in_one_turn_and_neither_transaction_is_refused() {
 fn the_core_and_the_engine_never_give_the_compositor_the_same_node_id() {
     let _serial = serial();
     let (_rig, mut engine) = with_engine();
-    let theirs = engine.create("canvas").expect("a node");
-    let ours = session::with(|s| s.tree().expect("attached").create("canvas")).expect("a node");
+    let theirs = engine.create("buffer").expect("a node");
+    let ours = session::with(|s| s.tree().expect("attached").create("buffer")).expect("a node");
     assert_ne!(theirs, ours);
     assert!(
         theirs & 0xffff_ffff < ours & 0xffff_ffff,

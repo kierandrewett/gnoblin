@@ -11,7 +11,7 @@ minimum". Every window effect must draw on Vulkan. The software renderer may lac
 | #   | Decision                                                                                                                        | Section |
 | --- | ------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | 1   | Nested sessions present through the host's `zwp_linux_dmabuf_v1` with the existing GBM presenter. No Vulkan WSI swapchain.      | 4.1     |
-| 2   | DRM scan-out keeps `gnoblin-backend-drm`'s own GBM ring and flip state machine. Vulkan imports the buffers by modifier.         | 4.2     |
+| 2   | DRM scan-out keeps `gnoblin-backend-drm`'s GBM ring and flip state machine. Vulkan imports the buffers and blits into them.     | 4.2     |
 | 3   | A finished frame is handed on as a `sync_file`: `IN_FENCE_FD` on KMS, implicit fence on a dmabuf, CPU wait as the last resort.  | 4.3     |
 | 4   | One `VulkanDevice` per physical GPU, shared by every output on it. Each output owns only its target and frame ring.             | 8.1     |
 | 5   | Two frames in flight per output, tracked with one timeline semaphore per device. `draw` no longer waits for the GPU.            | 8.5     |
@@ -55,7 +55,8 @@ The design fixes these for both GPU renderers, because "parity with GLES" means 
 - A client `wl_shm` buffer is uploaded whole every frame (`import_shm_buffer(buffer, None, &[])`, `gles/src/lib.rs:1042-1045`).
 - On DRM the frame is never read back, so screenshots and screen casts of a hardware output are refused
   (`contributing/backend-status.md`, row "A frame read back as pixels").
-- `wl_surface.set_buffer_transform` is not drawn by any renderer. It stays out of scope here.
+- `wl_surface.set_buffer_transform` was not drawn by the GPU renderers. It is now: every renderer maps a layer with
+  `gnoblin_render_frame::geometry::TextureMap::oriented`, and the golden case `transform` checks all three.
 
 ### 2.3 Stale docs found on the way
 
@@ -140,15 +141,25 @@ plane's modifiers, imports them into a per-output GLES renderer, composes into a
 the buffer being flipped (`scanout.rs:1-17`, `scanout.rs:257-442`). The flip state machine is pure and tested
 (`present.rs`). Vulkan slots into that structure; nothing above it changes.
 
-| Step           | Today (GLES)                                 | With Vulkan                                                      |
-| -------------- | -------------------------------------------- | ---------------------------------------------------------------- |
-| Allocate       | GBM, `RENDERING \| SCANOUT`, plane modifiers | the same, modifiers intersected with what Vulkan can render into |
-| Import         | `Gles::import_scanout` (EGLImage)            | `Vulkan::import_scanout`: explicit-modifier `VkImage`            |
-| Compose        | `Gles::draw_scanout`, damage into the target | `Vulkan::draw_scanout`, damage into the target                   |
-| Copy to buffer | blit with rows reversed (GL is bottom-up)    | the present draw, no flip (Vulkan is top-down)                   |
-| Supersampling  | `draw_scanout_downsampled`                   | the present draw runs `downsample.wgsl` with the flip flag off   |
-| Hand to KMS    | flip, implicit sync                          | flip with `IN_FENCE_FD`; see 4.3                                 |
-| Damage hint    | none (`damage_clips: None`, `gpu.rs:962`)    | `FB_DAMAGE_CLIPS` from the slot's accumulated damage             |
+| Step           | GLES                                         | Vulkan (as built)                                                                    |
+| -------------- | -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Allocate       | GBM, `RENDERING \| SCANOUT`, plane modifiers | the same, plane modifiers intersected with `Vulkan::scanout_modifiers`               |
+| Import         | `Gles::import_scanout` (EGLImage)            | `Vulkan::import_scanout`: explicit-modifier `VkImage`, a blit destination, no view   |
+| Compose        | `Gles::draw_scanout`, damage into the target | `Vulkan::draw`, damage into the persistent target                                    |
+| Copy to buffer | blit with rows reversed (GL is bottom-up)    | `Vulkan::write_scanout`: `vkCmdBlitImage` of the slot's missed rectangles            |
+| Supersampling  | `draw_scanout_downsampled`                   | `downsample.wgsl` into the shown image (averaged and turned), then the same blit     |
+| Hand to KMS    | flip, implicit sync                          | flip with the blit's `sync_file` as `IN_FENCE_FD`; see 4.3                           |
+| Damage hint    | `FB_DAMAGE_CLIPS` from the slot's damage     | `FB_DAMAGE_CLIPS` from the slot's accumulated damage                                 |
+
+As built, the target stays a renderer image and the buffer is written by a blit rather than a present draw: the blit
+converts the target's `R8G8B8A8` into the buffer's `B8G8R8A8` and writes only the slot's rectangles, and the buffer's
+image needs no view or render pass. The image is acquired from `VK_QUEUE_FAMILY_FOREIGN_EXT` in `GENERAL`, which keeps
+what the buffer held outside those rectangles, and released back after the blit. The blit's submission also signals a
+binary semaphore created exportable as `SYNC_FD`; its `sync_file` is the flip's fence. Nothing is read back.
+
+A device that has no `VK_EXT_image_drm_format_modifier` (lavapipe 22) lists no scan-out modifier, so the backend
+allocates LINEAR buffers and writes them through a mapping from a readback of the target (decision 12). That path
+waits on the CPU and is kept only for such devices.
 
 `scanout.rs` grows a renderer enum, `ScanRenderer { Gles(Gles), Vulkan(Vulkan) }`, behind the crate's new `vulkan`
 feature. `Device` keeps the GBM device and gains an optional `Rc<VulkanDevice>`; the GLES probe context becomes a probe
@@ -169,12 +180,15 @@ cannot render to leaves the output to GLES under `auto`, and refuses an explicit
 | Consumer                             | First choice                                       | Fallback                                                |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------- |
 | KMS, atomic, plane has `IN_FENCE_FD` | `PlaneConfig.fence` = exported `sync_file`         | none needed                                             |
-| KMS, legacy or no `IN_FENCE_FD`      | wait the frame's timeline value before `page_flip` | the same; this is the only CPU wait on the present path |
+| KMS, legacy or no `IN_FENCE_FD`      | wait for the write's `sync_file` before the flip   | the same; this is the only CPU wait on the present path |
 | Host compositor (nested)             | `DMA_BUF_IOCTL_IMPORT_SYNC_FILE` on the dmabuf     | CPU wait before `attach` on kernels before 6.0          |
 | Capture client (dmabuf)              | `IMPORT_SYNC_FILE` on the client's dmabuf          | CPU wait before the frame's `ready` event               |
 
-Smithay's DRM surface already writes `IN_FENCE_FD` when a fence is passed (`smithay/src/backend/drm/surface/atomic.rs:1254`).
-Smithay's own compositor skips `IN_FENCE_FD` on NVIDIA because commits fail there; D1 copies that rule.
+Smithay's DRM surface writes `IN_FENCE_FD` when a fence is passed (`smithay/src/backend/drm/surface/atomic.rs:1254`).
+Whether a plane takes one is asked once when its connector is bound (`gpu.rs`, `plane_takes_fence`), with Smithay's
+`DrmCompositor` rule: an atomic surface, a driver with syncobjs, a plane with the property, and not NVIDIA before
+560.35.03, where commits with it fail. A device that exports no `SYNC_FD` semaphore waits for the write in
+`write_scanout` and hands no fence.
 
 ## 5. Client buffers
 
@@ -269,10 +283,18 @@ CI without pretending it can sample a tiled buffer.
 
 ### 5.3 Multi-plane YUV
 
-GLES offers no YUV: formats importable only as `GL_TEXTURE_EXTERNAL_OES` are left out (`gles/src/dmabuf.rs:8-12`).
-Production parity therefore needs none. Lane Y1 adds `NV12` and `P010` through `VkSamplerYcbcrConversion` with
-immutable samplers, one pipeline per conversion, as an improvement over GLES that video players benefit from. It does
-not block the production gate.
+Built (`import.rs`). `NV12` and `P010` are offered in every modifier whose two plane formats (`R8`/`R8G8`,
+`R16`/`R16G16`) the device imports single-plane, sampled and linearly filtered. Each plane is imported as its own image
+from the one dma-buf, and a compute pass (`yuv_compute.wgsl`, the matrix of `gnoblin_render_frame::yuv`, shared with
+GLES's `yuv.wgsl`) converts the buffer into the surface's cached RGBA texture once per commit, with the coefficients
+and range of the surface's `wp_color_representation_v1` (BT.601 narrow when unset). The same pass copies a tiled packed
+buffer into the cache. `VkSamplerYcbcrConversion` was not used: it fixes the matrix in an immutable sampler (one
+pipeline per encoding) and its support per format and modifier is optional; the compute pass needs only sampled planes.
+YUV is never copied on the CPU: a device that cannot import the planes does not offer the format.
+
+A linear packed buffer the driver refuses to import as an image (memory the device cannot reach, such as a udmabuf on
+a discrete GPU) is left to the CPU copy of the LINEAR path above for its life. That copy is kept only because those
+bytes have no GPU path on the device; it never applies to YUV or to a tiled buffer, which are refused instead.
 
 ### 5.4 Synchronisation with clients
 
@@ -289,9 +311,10 @@ Implicit sync is the default and must work, because most clients use it:
 Explicit sync is `linux-drm-syncobj-v1`, using Smithay's `wayland::drm_syncobj` module (present in the pinned revision):
 
 - Served only when the backend can keep the promise: `Capabilities::explicit_sync` is the DRM device when the
-  renderer reports retirement (Vulkan only) and `ExplicitSync::on_node` finds a render node whose kernel supports
-  `supports_syncobj_eventfd`. Lavapipe names no DRM node, so its sessions do not serve it; neither do GLES and the
-  software renderer.
+  renderer reports retirement (Vulkan through its timeline, GLES through an EGL fence after each frame,
+  `gnoblin-render-gles/src/retire.rs`) and `ExplicitSync::on_node` finds a render node whose kernel supports
+  `supports_syncobj_eventfd`, on every backend (DRM included). Lavapipe and llvmpipe name no DRM node, so their
+  sessions do not serve it; neither does the software renderer.
 - Acquire points use Smithay's `DrmSyncPointBlocker`: the commit waits on an eventfd until the point signals, so the
   renderer never waits on an acquire point itself. A commit with an acquire point is not also held on the dmabuf's
   implicit fences.
@@ -621,6 +644,14 @@ Recovery belongs to whoever owns the renderer: the headless target, the nested t
    never second-guessed (`gnoblin-compositor/src/backend_select.rs:20-24`).
 
 The front buffer stays on screen during recovery, so the user sees a frozen frame, not black.
+
+As built: all three owners rebuild with one pacing, `gnoblin_backend::render::recovery::RebuildPacing` (0 ms, 100 ms,
+1 s, then every 5 s; failures older than ten minutes are forgotten). The DRM `Buffers` re-import their GBM buffers into
+the new device. A headless or nested target keeps a `Recovery`: it draws nothing while lost, rebuilds its renderer on
+the backend's `GpuShare` (which drops a lost device, so the first output to rebuild makes the new one and the others
+share it), and asks the host for the whole output through `Target::take_redraw`, waking the loop with the host's
+redraw waker; a nested target also gives back its dmabuf buffers, which the next frame makes again. Steps 2 and 6
+(`VK_EXT_device_fault`, `auto` moving down the chain) are not built: every owner retries forever.
 
 ### 8.7 Validation
 

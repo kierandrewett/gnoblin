@@ -43,7 +43,6 @@ use smithay::reexports::wayland_server::Display;
 use smithay::reexports::wayland_server::backend::InitError;
 
 use crate::clock::{Clock, SystemClock};
-use crate::lock_card::LockCardInput;
 use crate::modal::{Modal, ModalEvent};
 use gnoblin_backend::render::compose::Setting;
 use gnoblin_backend::{Backend, BackendEvent, Host, InputEvent};
@@ -388,11 +387,12 @@ pub(crate) fn apply_global_scale(
                 output.mode,
                 to,
                 output.supersample,
+                output.orientation,
             ))
         })
         .collect();
-    for (id, mode, to, supersample) in targets {
-        if let Err(error) = backend.configure_output(id, mode, to, supersample) {
+    for (id, mode, to, supersample, orientation) in targets {
+        if let Err(error) = backend.configure_output(id, mode, to, supersample, orientation) {
             log::warn!(area = "monitors", %error, scale = to.as_f64(), "global-scale refused; the output keeps its scale");
         }
     }
@@ -772,11 +772,6 @@ impl Server {
                             Command::ModalEvents { reply } => {
                                 let _ = reply.send(state.take_modal_events());
                             }
-                            Command::SetLockCard(card) => state.set_lock_card(card),
-                            Command::LockCardInput { reply } => {
-                                let _ = reply.send(state.take_lock_card_input());
-                            }
-                            Command::LockCardSubmit(password) => state.lock_card_submit(password),
                             Command::InputStats { reply } => {
                                 let _ = reply.send(state.keyboard_tables.router.stats());
                             }
@@ -1377,10 +1372,9 @@ impl ControlHandle {
     /// Each section is applied to its connector through the engine a plugin's `screen.apply` uses, so a section the
     /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
     /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
-    /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
-    /// transform, so a section with another transform is refused, as `output apply` refuses it. A refused section is
-    /// tried again with the next document, at [`ControlHandle::retry_output_sections`], and whenever an output is
-    /// connected or removed.
+    /// scale in a section wins over `monitors.global-scale` for that output. A transform the backend cannot show refuses
+    /// the section, as it refuses `output apply`. A refused section is tried again with the next document, at
+    /// [`ControlHandle::retry_output_sections`], and whenever an output is connected or removed.
     ///
     /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
     pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
@@ -1496,29 +1490,6 @@ impl ControlHandle {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         self.control.push(Command::ModalEvents { reply });
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
-    }
-
-    /// Sets or clears the built-in lock card: an overlay drawn over the compositor's own lock cover.
-    ///
-    /// The session refuses a card unless its own lock covers it, and clears the card when the lock ends. While the card
-    /// is set every key goes to it ([`ControlHandle::lock_card_input`]) and to nothing else.
-    pub fn set_lock_card(&self, card: Option<Modal>) {
-        self.control.push(Command::SetLockCard(card));
-    }
-
-    /// What the lock card took since the last call and whether it is wanted now (see [`LockCardInput`]), or `None` when
-    /// the loop did not answer in time.
-    #[must_use]
-    pub fn lock_card_input(&self) -> Option<LockCardInput> {
-        let (reply, answer) = std::sync::mpsc::sync_channel(1);
-        self.control.push(Command::LockCardInput { reply });
-        answer.recv_timeout(FOCUS_TIMEOUT).ok()
-    }
-
-    /// Checks the password the lock card took, through the PAM check the plugin's `authenticate` uses. The answer comes
-    /// back in [`ControlHandle::lock_card_input`]; the session unlocks on an accepted one.
-    pub fn lock_card_submit(&self, password: gnoblin_secret::SecretText) {
-        self.control.push(Command::LockCardSubmit(password));
     }
 
     /// The router's counters: how many key and button edges it has routed, and how many it found out of
@@ -1752,14 +1723,6 @@ enum Command {
     ModalEvents {
         reply: std::sync::mpsc::SyncSender<Vec<ModalEvent>>,
     },
-    /// Set or clear the lock card, which draws over the compositor's own lock cover.
-    SetLockCard(Option<Modal>),
-    /// The lock card's input since the last take, and the channel its answer goes back on.
-    LockCardInput {
-        reply: std::sync::mpsc::SyncSender<LockCardInput>,
-    },
-    /// A password the lock card took, to check.
-    LockCardSubmit(gnoblin_secret::SecretText),
     /// The router's counters, and the channel the answer goes back on.
     InputStats {
         reply: std::sync::mpsc::SyncSender<gnoblin_input::Stats>,

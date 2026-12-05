@@ -116,18 +116,18 @@ fn a_write_is_readable_at_once_and_goes_out_as_one_transaction_on_flush() {
 fn a_node_the_plugin_makes_gets_an_id_of_its_own_and_lands_in_the_compositor() {
     let comp = FakeCompositor::new();
     let mut session = session(&comp);
-    let canvas = session.create("canvas").expect("an id");
+    let canvas = session.create("buffer").expect("an id");
     assert_ne!(canvas, 0);
     assert_eq!(
         session.class_of(canvas).as_deref(),
-        Some("canvas"),
+        Some("buffer"),
         "visible in the tick before it is sent"
     );
     session.insert(canvas, ROOT, -1).expect("the root is there");
     session.flush().expect("a flush");
     assert_eq!(comp.children(ROOT), [canvas]);
     // The compositor's ids and the plugin's cannot meet: the plugin's carry the epoch in the high half.
-    let other = session.create("canvas").expect("an id");
+    let other = session.create("buffer").expect("an id");
     assert_eq!(other, canvas + 1);
 }
 
