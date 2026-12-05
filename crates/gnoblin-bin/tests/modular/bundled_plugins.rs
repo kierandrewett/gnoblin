@@ -25,7 +25,7 @@ use crate::support::native_plugin::{
     screen_size, staged_library_path, std_plugins, wait_plugin_state,
 };
 
-use super::desktop_windows::{MOVE_HINT, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
+use super::desktop_windows::{MOVE_HINT, NO_PINGS, SCREEN, open, rect_of, shows, titlebar_of, wait_focused, window_of};
 use super::native_workspaces::Panel;
 
 /// The evdev codes of the keys and buttons the tests press.
@@ -90,7 +90,9 @@ fn stays_hidden(session: &Gnoblin, text: &str, what: &str) {
 
 #[test]
 fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brings_it_back() {
-    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    // The test's client answers no pings, so the alive check is off: the `alerts` plugin would otherwise take the keyboard once the
+    // test has run past its timeout.
+    let (_prefix, mut session) = start(NO_PINGS);
     let _window = open(&mut session, "menu", (400, 300));
     wait_focused(&mut session, "menu");
     let mut keys = Typist::connect(&session.wayland_privileged());
@@ -114,7 +116,12 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     session.wait_for("Escape ends the move", |session| !shows(session, MOVE_HINT));
 
     // Off, while the session runs: the click and the key do nothing, and the window and its titlebar stay.
-    configure(&mut session, "window-menu false\n", "window-menu", "disabled");
+    configure(
+        &mut session,
+        &format!("{NO_PINGS}window-menu false\n"),
+        "window-menu",
+        "disabled",
+    );
     right_click_titlebar(&mut session, &mut pointer, "menu");
     stays_hidden(&session, MENU_ITEM, "no menu opens with window-menu off");
     keys.alt_plus(KEY_F7);
@@ -136,7 +143,12 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     }
 
     // On again: both are back.
-    configure(&mut session, "window-menu true\n", "window-menu", "running");
+    configure(
+        &mut session,
+        &format!("{NO_PINGS}window-menu true\n"),
+        "window-menu",
+        "running",
+    );
     wait_focused(&mut session, "menu");
     right_click_titlebar(&mut session, &mut pointer, "menu");
     session.wait_for("the window menu opens again", |session| shows(session, MENU_ITEM));
