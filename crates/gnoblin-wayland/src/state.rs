@@ -1709,10 +1709,16 @@ impl State {
     /// The pointer stays where it is while a window moves, resizes, maps or closes under it, and a client can only
     /// learn of that from the compositor: `enter` and `leave` when the surface under it changes, and a `motion` when
     /// the same surface has moved, so that its coordinates stay true. A pointer a button holds keeps its focus until the
-    /// button is released, as a pointer grab does.
+    /// button is released, as a pointer grab does, and while a modal or a pointer-chord drag holds the pointer the
+    /// surface under it hears nothing.
     pub(crate) fn refresh_pointer_focus(&mut self) {
         // A gesture's grab holds the pointer's lock while it moves the window, and the pointer is not the client's then.
-        if !self.pointer_placed || self.dragged.is_some() || self.pointer.is_grabbed() {
+        if !self.pointer_placed
+            || self.dragged.is_some()
+            || self.pointer.is_grabbed()
+            || self.active_modal().is_some()
+            || self.pointer_dragging()
+        {
             return;
         }
         let under = self.surface_under(self.pointer_position);
@@ -3646,6 +3652,25 @@ impl State {
         self.composer.plugin_node_at(PointF::new(position.x, position.y))
     }
 
+    /// Gives the plugin the node the pointer is over now, when the tree changed under a still pointer: a node placed under it is
+    /// entered and one moved or taken from under it is left, as a move of the pointer would. The node it is still over hears
+    /// nothing. A pointer a press, a grab or a drag holds keeps what it holds.
+    fn refresh_plugin_hover(&mut self) {
+        if !self.pointer_placed
+            || self.dragged.is_some()
+            || self.pointer.is_grabbed()
+            || self.pointer_captured()
+            || self.pointer_grabbed()
+            || self.plugin_grab.is_some()
+        {
+            return;
+        }
+        let pick = self.pointer_target(self.pointer_position);
+        if pick.map(|(node, _)| node) != self.plugin_hover {
+            self.plugin_pointer(pick);
+        }
+    }
+
     /// Sends the plugin the pointer edges over its nodes. A ray that enters a node, moves over it
     /// or leaves it sends the matching edge; a pick of `None` leaves the node it was over.
     pub(crate) fn plugin_pointer(&mut self, pick: Option<(NodeId, PointF)>) {
@@ -4397,6 +4422,8 @@ impl Host for State {
         self.follow_surface_overrides();
         // The X11 windows the plugin restacked in those transactions, restacked in the X server.
         self.follow_x11_stacking();
+        // A node those transactions placed, moved or took from under a still pointer is entered or left now.
+        self.refresh_plugin_hover();
         // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
         self.follow_plugin_cursor();
         self.reconcile_seats();
@@ -4422,6 +4449,10 @@ impl Host for State {
         if self.composer.follow_placement() {
             self.publish();
         }
+        // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
+        // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
+        self.refresh_pointer_focus();
+        self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
         // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
