@@ -108,6 +108,9 @@ pub(crate) struct ClientProps {
     floating: bool,
     /// The room the client's frame takes round its content.
     inset: Inset,
+    /// The generation that set the inset, while it is not zero: the room is that plugin's frame, and goes when it retires
+    /// ([`State::drop_insets_of`]), whether or not the plugin's own retirement wrote it back.
+    inset_owner: Option<abi::GnoblinCtx>,
     /// The least and the most the client may be resized to, when the plugin said.
     min: Option<(f64, f64)>,
     max: Option<(f64, f64)>,
@@ -177,18 +180,33 @@ impl ClientProps {
         self.dirty.invalidate = true;
     }
 
-    /// Sets the room the client's frame takes: four finite numbers of at least 0. A new inset lays the workspace out again, because a
-    /// layout places the frame and the content moves with what the frame takes.
-    pub(crate) fn set_inset(&mut self, inset: Inset) -> Result<(), Fail> {
+    /// Sets the room the client's frame takes: four finite numbers of at least 0, as `owner`'s frame. A new inset lays the workspace out
+    /// again, because a layout places the frame and the content moves with what the frame takes.
+    pub(crate) fn set_inset(&mut self, inset: Inset, owner: abi::GnoblinCtx) -> Result<(), Fail> {
         let sides = [inset.top, inset.right, inset.bottom, inset.left];
         check_finite(&sides)?;
         if sides.iter().any(|n| *n < 0.0) {
             return Err(refusal());
         }
         self.dirty.rescan = true;
-        self.dirty.invalidate |= self.inset != inset;
-        self.inset = inset;
+        if self.inset != inset {
+            self.dirty.invalidate = true;
+            self.inset = inset;
+            self.inset_owner = (inset != Inset::default()).then_some(owner);
+        }
         Ok(())
+    }
+
+    /// Takes away the room `owner`'s frame took: the plugin that drew the frame is gone. Whether there was any.
+    fn drop_inset_of(&mut self, owner: abi::GnoblinCtx) -> bool {
+        if self.inset_owner != Some(owner) {
+            return false;
+        }
+        self.inset_owner = None;
+        self.inset = Inset::default();
+        self.dirty.rescan = true;
+        self.dirty.invalidate = true;
+        true
     }
 
     /// Sets the least the client may be resized to, or takes the limit away.
@@ -441,6 +459,25 @@ impl State {
             .put_snap(snap);
         Ok(())
     }
+
+    /// The generation `owner` retires: the room its frames took round the clients goes with it, and their workspaces are laid out
+    /// again. A plugin's own retirement may write the room back to zero, or may not get to (a write refused while it retires, a crash);
+    /// either way none of it outlives the plugin. Whether any client changed.
+    pub(crate) fn drop_insets_of(&mut self, owner: abi::GnoblinCtx) -> bool {
+        let owned: Vec<NodeId> = self
+            .rec
+            .iter()
+            .filter(|(_, rec)| rec.state.inset_owner == Some(owner))
+            .map(|(id, _)| *id)
+            .collect();
+        for client in &owned {
+            let _ = self.write_client_state(*client, |state| {
+                state.drop_inset_of(owner);
+                Ok(())
+            });
+        }
+        !owned.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -489,7 +526,7 @@ mod tests {
         let before = (state.float_rect(), state.fitted(), state.snap());
         state.set_min(Some((10.0, 20.0))).unwrap();
         state.set_max(None).unwrap();
-        state.set_inset(inset(30.0, 0.0, 0.0, 0.0)).unwrap();
+        state.set_inset(inset(30.0, 0.0, 0.0, 0.0), 1).unwrap();
         state.set_floating(true);
         assert_eq!((state.float_rect(), state.fitted(), state.snap()), before);
         assert_eq!((state.min(), state.max()), (Some((10.0, 20.0)), None));
@@ -498,14 +535,30 @@ mod tests {
     #[test]
     fn a_value_the_record_cannot_hold_is_refused_and_changes_nothing() {
         let mut state = ClientProps::default();
-        state.set_inset(inset(30.0, 2.0, 2.0, 2.0)).unwrap();
-        assert!(state.set_inset(inset(-1.0, 0.0, 0.0, 0.0)).is_err());
-        assert!(state.set_inset(inset(f64::NAN, 0.0, 0.0, 0.0)).is_err());
+        state.set_inset(inset(30.0, 2.0, 2.0, 2.0), 1).unwrap();
+        assert!(state.set_inset(inset(-1.0, 0.0, 0.0, 0.0), 1).is_err());
+        assert!(state.set_inset(inset(f64::NAN, 0.0, 0.0, 0.0), 1).is_err());
         assert!(state.set_min(Some((f64::INFINITY, 1.0))).is_err());
         assert!(state.set_max(Some((1.0, f64::NAN))).is_err());
         assert!(state.set_float_rect(Some(Rect::new(0.0, 0.0, f64::NAN, 1.0))).is_err());
         assert_eq!(state.inset(), inset(30.0, 2.0, 2.0, 2.0));
         assert_eq!((state.min(), state.max(), state.float_rect()), (None, None, None));
+    }
+
+    #[test]
+    fn the_room_a_frame_took_goes_with_the_generation_that_set_it() {
+        let mut state = ClientProps::default();
+        state.set_inset(inset(28.0, 0.0, 0.0, 0.0), 7).unwrap();
+        assert!(!state.drop_inset_of(8), "another generation's retirement leaves it");
+        assert_eq!(state.inset(), inset(28.0, 0.0, 0.0, 0.0));
+        // The same value written again by another plugin keeps the owner: only a change says whose frame it is.
+        state.set_inset(inset(28.0, 0.0, 0.0, 0.0), 8).unwrap();
+        assert!(state.drop_inset_of(7));
+        assert_eq!(state.inset(), Inset::default());
+        // Zero room belongs to nobody.
+        state.set_inset(inset(5.0, 0.0, 0.0, 0.0), 7).unwrap();
+        state.set_inset(Inset::default(), 7).unwrap();
+        assert!(!state.drop_inset_of(7));
     }
 
     #[test]

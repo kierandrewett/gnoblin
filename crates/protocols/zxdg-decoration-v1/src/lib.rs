@@ -7,14 +7,15 @@
 //! The two enums are [`DecorationWanted`] and [`WindowDecoration`], in `gnoblin-wayland-types`.
 //!
 //! Gnoblin's own decorations are the stock `Titlebar` plugin node, not a protocol a client speaks.
-//! The compositor draws no frame itself, so it promises server-side
-//! only while the plugin host has declared that it draws one: the main seat's `decorations_available`. A
-//! window that asked for server-side with nobody drawing would be undecorated and unmovable, so with no plugin, or
-//! one that has not declared decorations, every client is told client-side ([`negotiated`]).
+//! The compositor draws no frame itself, and a session without a plugin that draws one has no frames at all: the
+//! main seat's `decorations_available` says whether the plugin host has declared that it draws them. With no such
+//! plugin every client that binds the manager is told server-side, so a client that honours the protocol draws no
+//! frame of its own, and the window's node says `none`: nobody draws one ([`negotiated`]).
 //!
-//! - A client that asks for client-side is told client-side, and so is one that asks for no preference.
-//! - A client that asks for server-side is told server-side while the plugin declares decorations, and is sent
-//!   client-side again when that stops (a plugin reload that turns decorations off, or a plugin that dies).
+//! - With a plugin drawing decorations, a client that asks for server-side is told server-side (`server`), and one
+//!   that asks for client-side or states no preference is told client-side (`client`).
+//! - With none, every ask is told server-side and the window is `none`. Turning the plugin on or off (a reload, or a
+//!   plugin that dies) sends every window the new answer.
 //! - A Wayland client that never binds the manager draws its own frame: it is `client` and `unset`.
 //! - An X11 window has no decoration protocol. The plugin frames it, so it is `server` while the plugin declares
 //!   decorations and `none` while it does not.
@@ -127,14 +128,23 @@ impl DecorationLinks {
     }
 }
 
-/// What a client that asked for `wanted` is told, given whether a plugin draws decorations. Server-side only when the
-/// client asked for it and somebody will draw the frame.
+/// What a client that asked for `wanted` is told, given whether a plugin draws decorations. With a plugin drawing,
+/// server-side when the client asked for it and client-side otherwise; with none, `none`: the client is told
+/// server-side ([`is_server_side`]) and nobody draws a frame.
 #[must_use]
 pub const fn negotiated(wanted: DecorationWanted, available: bool) -> WindowDecoration {
     match (wanted, available) {
+        (_, false) => WindowDecoration::None,
         (DecorationWanted::Server, true) => WindowDecoration::Server,
-        _ => WindowDecoration::Client,
+        (DecorationWanted::Client | DecorationWanted::Unset, true) => WindowDecoration::Client,
     }
+}
+
+/// Whether a window with `decoration` is told server-side: every answer but `client`, since `none` means the client
+/// must not draw a frame either.
+#[must_use]
+pub const fn is_server_side(decoration: WindowDecoration) -> bool {
+    !matches!(decoration, WindowDecoration::Client)
 }
 
 /// What a client asked for with a mode: server-side, or anything else as client-side.
@@ -149,9 +159,10 @@ pub const fn wanted_of(mode: Mode) -> DecorationWanted {
 /// Puts the answer in the toplevel's pending state and sends it. A toplevel that has not had its initial configure
 /// sent carries it in that one: sending a configure earlier would put two in flight for a client that has not committed.
 pub fn send_mode(toplevel: &ToplevelSurface, decoration: WindowDecoration) {
-    let mode = match decoration {
-        WindowDecoration::Server => Mode::ServerSide,
-        WindowDecoration::Client | WindowDecoration::None => Mode::ClientSide,
+    let mode = if is_server_side(decoration) {
+        Mode::ServerSide
+    } else {
+        Mode::ClientSide
     };
     toplevel.with_pending_state(|state| {
         state.decoration_mode = Some(mode);
@@ -166,14 +177,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_server_side_ask_with_a_plugin_drawing_is_answered_server_side() {
+    fn with_a_plugin_drawing_the_ask_decides_and_without_one_nobody_draws() {
         for (wanted, available, answer) in [
             (DecorationWanted::Server, true, WindowDecoration::Server),
-            (DecorationWanted::Server, false, WindowDecoration::Client),
+            (DecorationWanted::Server, false, WindowDecoration::None),
             (DecorationWanted::Client, true, WindowDecoration::Client),
-            (DecorationWanted::Client, false, WindowDecoration::Client),
+            (DecorationWanted::Client, false, WindowDecoration::None),
             (DecorationWanted::Unset, true, WindowDecoration::Client),
-            (DecorationWanted::Unset, false, WindowDecoration::Client),
+            (DecorationWanted::Unset, false, WindowDecoration::None),
         ] {
             assert_eq!(
                 negotiated(wanted, available),
@@ -181,5 +192,12 @@ mod tests {
                 "{wanted:?}, available {available}"
             );
         }
+    }
+
+    #[test]
+    fn only_client_is_told_client_side() {
+        assert!(is_server_side(WindowDecoration::Server));
+        assert!(is_server_side(WindowDecoration::None));
+        assert!(!is_server_side(WindowDecoration::Client));
     }
 }

@@ -4,6 +4,11 @@ Gnoblin draws no window frame. The titlebar and the resize handles come from the
 renders them with iced and hands the pixels to the compositor. A [plugin](/write-a-plugin) of your own can draw them
 instead, with any UI library.
 
+With no plugin drawing frames, windows have none. Gnoblin tells every client that asks (through `xdg-decoration` or
+KDE's server-decoration protocol) that the server draws the frame, so foot, Qt and other clients that honour the
+protocol draw no frame of their own, and the window's `decoration` is `none`. A client that never asks, such as a GTK 4
+app with its header bar, still draws what it draws. Turning a frames plugin on or off sends every window the new answer.
+
 Turn the bundled plugin off and load yours. With `watch true` in its block, rebuilding the plugin reloads it:
 
 ```kdl

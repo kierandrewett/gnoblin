@@ -41,6 +41,7 @@
 
 #### Windows and workspaces
 
+- The room a plugin's frame takes above a window (`ClientState.inset`) goes when that plugin retires. std records which plugin's generation set a window's inset and clears it, and lays the workspace out again, when that generation retires; before, the inset stayed after `window-frames` was turned off while the session ran (its own reset is not reliably applied while it retires), so a window could not be dragged higher than the 28 px a titlebar had taken below the top of the screen.
 - The `DwindleLayout` split direction now follows its cell's shape on every layout, so taller cells split top and bottom, unless `preserveSplit: true` or an explicit `split` is set.
 - A node's `width` or `height` is a whole, non-negative number of pixels. The compositor already refused a fraction or a negative with `bad-value` and refused the whole transaction with it; std now writes a layout's placement at whole pixels (each edge rounded as `Math.round` rounds it, the size the distance between two rounded edges), so a layout that answers fractions, such as the carousel's ring, no longer has every transaction of the plugin refused and no window moved. A plugin that writes a size itself writes whole pixels.
 - A View with a camera takes its `size` in metres. `View.size` of a View that has a `Camera3D` writes `round(metres / camera.metres)` whole scene units to `width` and `height` and reads back `units * camera.metres`; a View with no camera keeps pixels, and the `width` and `height` setters keep scene units. A plugin that wrote a pixel `size` to a View with a camera writes metres now, and a Rust plugin sets the camera before the size (a size written first is taken as pixels). Example 24 follows.
@@ -49,6 +50,7 @@
 
 #### Input, seats and accessibility
 
+- **Breaking:** the compositor binds no key of its own. `Alt+space` opening the focused window's menu is now bound by the bundled `window-menu` plugin, so with `window-menu false` the key reaches the focused client. The compositor's default `window-menu` shortcut is gone: a `window-menu` entry in `shortcuts` is an ordinary shortcut with no special meaning, and the `menu_requested` signal's `source` is no longer `keyboard`.
 - The `gnoblin-xr` pointer's seat is now named `xr` instead of `gnoblin-xr-pointer`, reusing an existing `xr` seat when one is present.
 
 #### Configuration
@@ -62,6 +64,7 @@
 
 #### Client protocols and compatibility
 
+- **Breaking:** with no plugin drawing window frames (`window-frames false`, or a plugin that has not declared `decorations_available`), a client that asks who draws its frame is told server-side, where it was told client-side: `xdg-decoration` answers `server_side` to every request, KDE's server-decoration protocol answers `server` and its default mode is always `server`, and the window's `decoration` is `none`. Clients that honour the protocol (foot, Qt) draw no frame and nothing else draws one, so the session has no frames. A client that never asks (GTK 4) still draws its own. With a frames plugin running nothing changes, and turning it on or off sends every window whose answer changes the new mode.
 - X11 windows now appear to a plugin as `window` nodes like Wayland toplevels, with title, app ID, size and focus published, and closing them ends their captures and frames; servers older than Xwayland 23.1 still get no node.
 - Xwayland windows now get Gnoblin's own frame, rules and effects like Wayland windows, with `frame.mode = "auto"` as the default for X11 windows that do not disable decorations.
 - Gnoblin's control wire operations now come from one shared table, with no wire change and the API still at version `1.92`.

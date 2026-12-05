@@ -1,6 +1,6 @@
-//! `xdg-decoration`: who draws a window's frame. The compositor tells a client that asks for server-side that the
-//! server draws only while the plugin host has declared that it draws decorations (the main seat's
-//! `decorations_available`), and publishes the ask and the answer on the window's node (`decoration_wanted`,
+//! `xdg-decoration`: who draws a window's frame. While the plugin host has declared that it draws decorations (the
+//! main seat's `decorations_available`) a client is told what it asked for; while it has not, every client is told
+//! server-side and nobody draws a frame. The ask and the answer are published on the window's node (`decoration_wanted`,
 //! `decoration`). Every test runs a real client over a real socket and reads what the client was told and what the
 //! plugin was told.
 
@@ -16,28 +16,41 @@ fn text(value: &str) -> TreeValue {
 }
 
 #[test]
-fn with_no_plugin_a_client_that_asks_for_server_side_is_told_client_side() {
+fn with_no_plugin_a_client_that_asks_for_client_side_is_told_server_side() {
     let session = Session::start();
     session.run(|session| {
         let mut client = Client::connect(session.socket());
-        let (_window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
+        let (_window, decoration) = client.create_decorated_window("org.example.foot", "foot", Some(Mode::ClientSide));
         assert_eq!(
             client.wait_decoration_modes(&decoration, 1),
-            vec![Mode::ClientSide],
-            "nobody draws a frame, so the client must keep its own: a window with neither would have no way to be moved"
+            vec![Mode::ServerSide],
+            "no plugin draws frames, so the session has none: the client must not draw its own"
         );
     });
 }
 
 #[test]
-fn a_plugin_that_holds_the_tree_but_has_not_declared_decorations_leaves_clients_client_side() {
+fn a_plugin_that_holds_the_tree_but_has_not_declared_decorations_leaves_every_window_without_a_frame() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
         let mut client = Client::connect(session.socket());
-        let (_window, decoration) = client.create_decorated_window("org.example.gtk", "GTK", Some(Mode::ServerSide));
-        assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ClientSide]);
+        for (app_id, asked) in [
+            ("org.example.gtk", Some(Mode::ServerSide)),
+            ("org.example.foot", Some(Mode::ClientSide)),
+            ("org.example.qt", None),
+        ] {
+            let (window, decoration) = client.create_decorated_window(app_id, app_id, asked);
+            assert_eq!(
+                client.wait_decoration_modes(&decoration, 1),
+                vec![Mode::ServerSide],
+                "{app_id} asked {asked:?}"
+            );
+            client.attach_buffer(&window.surface, 200, 150);
+            let node = plugin.wait_window_node();
+            plugin.wait_published(node, "decoration", &text("none"));
+        }
     });
 }
 
@@ -128,7 +141,7 @@ fn a_window_whose_client_never_binds_the_manager_draws_its_own_frame() {
 }
 
 #[test]
-fn a_plugin_that_turns_decorations_off_and_on_sends_every_server_side_window_the_new_answer() {
+fn a_plugin_that_turns_decorations_off_and_on_sends_every_window_the_new_answer() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
@@ -140,33 +153,46 @@ fn a_plugin_that_turns_decorations_off_and_on_sends_every_server_side_window_the
         let node = plugin.wait_window_node();
         assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
         plugin.wait_published(node, "decoration", &text("server"));
+        let (foot, foot_decoration) =
+            client.create_decorated_window("org.example.foot", "foot", Some(Mode::ClientSide));
+        client.attach_buffer(&foot.surface, 200, 150);
+        assert_eq!(
+            client.wait_decoration_modes(&foot_decoration, 1),
+            vec![Mode::ClientSide]
+        );
 
         // A reload that turns decorations off: the plugin clears the declaration while it stays attached.
         plugin.declare_decorations(false);
+        plugin.wait_published(node, "decoration", &text("none"));
         assert_eq!(
-            client.wait_decoration_modes(&decoration, 2),
-            vec![Mode::ServerSide, Mode::ClientSide],
-            "the window is given its own frame back, so it is never left with none"
+            client.wait_decoration_modes(&foot_decoration, 2),
+            vec![Mode::ClientSide, Mode::ServerSide],
+            "the client that drew its own frame is told to stop: the session has no frames"
         );
-        plugin.wait_published(node, "decoration", &text("client"));
+        assert_eq!(
+            client.wait_decoration_modes(&decoration, 1),
+            vec![Mode::ServerSide],
+            "a window already told server-side keeps that answer and is sent no new configure; now nobody draws the frame"
+        );
         assert_eq!(
             plugin.published(node, "decoration_wanted"),
             Some(text("server")),
             "what the client asked for does not change"
         );
 
-        // And on again: the ask it still holds is answered.
+        // And on again: the asks they still hold are answered.
         plugin.declare_decorations(true);
         assert_eq!(
-            client.wait_decoration_modes(&decoration, 3),
-            vec![Mode::ServerSide, Mode::ClientSide, Mode::ServerSide]
+            client.wait_decoration_modes(&foot_decoration, 3),
+            vec![Mode::ClientSide, Mode::ServerSide, Mode::ClientSide]
         );
         plugin.wait_published(node, "decoration", &text("server"));
+        assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
     });
 }
 
 #[test]
-fn a_plugin_whose_connection_drops_clears_its_declaration_and_its_windows_get_their_frames_back() {
+fn a_plugin_whose_connection_drops_clears_its_declaration_and_its_windows_are_left_without_frames() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
@@ -181,30 +207,29 @@ fn a_plugin_whose_connection_drops_clears_its_declaration_and_its_windows_get_th
         // The plugin crashes: it no longer holds the tree and writes nothing.
         plugin.detach();
         plugin.wait_decorations_declared(false);
-        assert_eq!(
-            client.wait_decoration_modes(&decoration, 2),
-            vec![Mode::ServerSide, Mode::ClientSide]
-        );
-        plugin.wait_published(node, "decoration", &text("client"));
+        plugin.wait_published(node, "decoration", &text("none"));
 
-        // The next plugin starts from a seat nobody declared on: until it declares, the answer stays client-side.
+        // The next plugin starts from a seat nobody declared on: until it declares, nobody draws frames.
         plugin.attach();
         let (second, second_decoration) =
-            client.create_decorated_window("org.example.gtk", "Second", Some(Mode::ServerSide));
+            client.create_decorated_window("org.example.foot", "Second", Some(Mode::ClientSide));
         client.attach_buffer(&second.surface, 200, 150);
         assert_eq!(
             client.wait_decoration_modes(&second_decoration, 1),
-            vec![Mode::ClientSide]
+            vec![Mode::ServerSide]
         );
         plugin.declare_decorations(true);
         assert_eq!(
             client.wait_decoration_modes(&second_decoration, 2),
-            vec![Mode::ClientSide, Mode::ServerSide]
+            vec![Mode::ServerSide, Mode::ClientSide],
+            "with a plugin drawing, the client's own wish is honoured again"
         );
         assert_eq!(
-            client.wait_decoration_modes(&decoration, 3),
-            vec![Mode::ServerSide, Mode::ClientSide, Mode::ServerSide]
+            client.wait_decoration_modes(&decoration, 1),
+            vec![Mode::ServerSide],
+            "the first window's answer never changed"
         );
+        plugin.wait_published(node, "decoration", &text("server"));
     });
 }
 
@@ -266,6 +291,6 @@ fn destroying_a_decoration_before_its_toplevel_is_not_an_error() {
         window.toplevel.destroy();
         client.roundtrip();
         let (_second, decoration) = client.create_decorated_window("org.example.second", "Second", None);
-        assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ClientSide]);
+        assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
     });
 }

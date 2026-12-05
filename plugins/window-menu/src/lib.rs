@@ -2,7 +2,8 @@
 //! (`Repositioning`).
 //!
 //! - The menu opens where a window asks for it: a client's `show_window_menu`, or a titlebar's right click or menu (the
-//!   frame calls the window's `show_menu`). Its Move and Resize items, Alt+F7 (move) and Alt+F8 (resize) put the window in
+//!   frame calls the window's `show_menu`), and Alt+space opens the focused window's. Its Move and Resize items, Alt+F7 (move)
+//!   and Alt+F8 (resize) put the window in
 //!   the keyboard mode: the arrow keys move or resize it, Return keeps it, Escape puts it back. A window the mode does not take
 //!   (maximised, fullscreen, tiled) is left alone, and its Move and Resize items are disabled. While the mode runs a hint
 //!   says which it is and which keys end it.
@@ -34,6 +35,8 @@ use picture::Painter;
 /// The keys that move and resize the focused window with the arrow keys.
 const MOVE_KEY: &str = "Alt+F7";
 const RESIZE_KEY: &str = "Alt+F8";
+/// The key that opens the focused window's menu at its top-left corner.
+const MENU_KEY: &str = "Alt+space";
 
 const ITEM_HEIGHT: f64 = 28.0;
 const SEPARATOR_HEIGHT: f64 = 9.0;
@@ -237,6 +240,22 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     }
 
     let seat = g.input()?.primary()?;
+    {
+        let shared = Rc::clone(&shared);
+        seat.bind_with(
+            MENU_KEY,
+            Some(move |g: &Gnoblin, _event| {
+                let host = g.host();
+                let focused = crate::seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
+                if let Some(window) = focused.and_then(|node| host.window(node.id()).ok()) {
+                    let (x, y) = (window.get_f64("x")?, window.get_f64("y")?);
+                    show(&shared, host, &window, x, y)?;
+                }
+                Ok(true)
+            }),
+            None,
+        )?;
+    }
     for (key, resize) in [(MOVE_KEY, false), (RESIZE_KEY, true)] {
         let shared = Rc::clone(&shared);
         seat.bind_with(

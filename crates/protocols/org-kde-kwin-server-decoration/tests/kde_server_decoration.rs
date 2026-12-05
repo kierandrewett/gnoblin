@@ -85,23 +85,33 @@ fn a_disabled_protocol_is_not_advertised() {
 }
 
 #[test]
-fn a_client_is_told_client_side_while_no_plugin_draws_decorations() {
-    Session::start().run(|session| {
+fn with_no_plugin_drawing_every_client_is_told_server_side() {
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        // The plugin holds the tree but draws no decorations: a session without a frames plugin.
+        plugin.attach();
         let mut client = Client::connect(session.socket());
         assert!(client.has_global("org_kde_kwin_server_decoration_manager"));
         let (manager, default) = bind(&mut client);
-        assert_eq!(default, CLIENT, "nobody draws a frame, so the default is the client's");
-        let (_window, object) = decorated_window(&mut client, &manager);
-        assert_eq!(modes(&mut client, 1), [CLIENT]);
+        assert_eq!(
+            default, SERVER,
+            "nobody draws a frame, and the client must not draw one either"
+        );
+        let (window, object) = decorated_window(&mut client, &manager);
+        assert_eq!(modes(&mut client, 1), [SERVER]);
 
-        // Asking for a frame nobody draws is answered with the client's own, and the answer is sent.
-        object.request_mode(SERVER);
-        assert_eq!(modes(&mut client, 2), [CLIENT, CLIENT]);
+        // Asking for the client's own frame is answered server-side too, and the answer is sent.
+        object.request_mode(CLIENT);
+        assert_eq!(modes(&mut client, 2), [SERVER, SERVER]);
+        client.attach_buffer(&window.surface, 200, 150);
+        let node = plugin.wait_window_node();
+        plugin.wait_published(node, "decoration_wanted", &text("client"));
+        plugin.wait_published(node, "decoration", &text("none"));
     });
 }
 
 #[test]
-fn a_plugin_that_draws_decorations_makes_it_server_side() {
+fn a_plugin_that_draws_decorations_lets_clients_choose() {
     let (plugin, hooks) = Plugin::new();
     Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
@@ -113,7 +123,7 @@ fn a_plugin_that_draws_decorations_makes_it_server_side() {
             "a plugin draws a frame, so the server's default is server-side"
         );
 
-        let (window, _object) = decorated_window(&mut client, &manager);
+        let (window, object) = decorated_window(&mut client, &manager);
         assert_eq!(
             modes(&mut client, 1),
             [SERVER],
@@ -122,11 +132,20 @@ fn a_plugin_that_draws_decorations_makes_it_server_side() {
         client.attach_buffer(&window.surface, 200, 150);
         let node = plugin.wait_window_node();
         plugin.wait_published(node, "decoration", &text("server"));
-
-        // The plugin stops drawing: the manager hears the new default and the object is moved to the client's frame.
-        plugin.declare_decorations(false);
-        client.wait_until("the default to change", |app| app.kde_default_mode == Some(CLIENT));
+        object.request_mode(CLIENT);
         assert_eq!(modes(&mut client, 2), [SERVER, CLIENT]);
+        plugin.wait_published(node, "decoration", &text("client"));
+
+        // The plugin stops drawing: the client is told server-side, so nobody draws a frame. The default stays.
+        plugin.declare_decorations(false);
+        assert_eq!(modes(&mut client, 3), [SERVER, CLIENT, SERVER]);
+        plugin.wait_published(node, "decoration", &text("none"));
+        assert_eq!(client.state.kde_default_mode, Some(SERVER));
+
+        // And on again: the client's own wish is honoured once more.
+        plugin.declare_decorations(true);
+        assert_eq!(modes(&mut client, 4), [SERVER, CLIENT, SERVER, CLIENT]);
+        plugin.wait_published(node, "decoration", &text("client"));
     });
 }
 

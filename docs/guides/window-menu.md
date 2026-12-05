@@ -16,7 +16,8 @@ The menu opens when:
   [window-management section](/guides/window-management#titlebar-clicks), which is `menu` by default.
 - A client calls `xdg_toplevel.show_window_menu` with a serial the compositor gave it on an input event. A request with any
   other serial is ignored, because a menu takes the keyboard and a client could otherwise steal it.
-- You press `Alt+space`, the [window-menu key](/guides/shortcuts#the-window-menu-key).
+- You press `Alt+space`, which the `window-menu` plugin binds for the focused window
+  ([keys the bundled plugins bind](/guides/shortcuts#keys-the-bundled-plugins-bind)). With the plugin off the key is free.
 - A program calls `window.request_menu`.
 
 When plugins manage the window, the compositor sends each of these to them as a `menu` request on the window, with the

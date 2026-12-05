@@ -103,15 +103,18 @@ fn check(raw: &GnoblinStdClientState) -> Result<(), Fail> {
     ])
 }
 
-/// Sets what `raw` carries on `state`: the inset, both limits, the floating rectangle and the fitted frame.
-fn decode(state: &mut ClientProps, raw: &GnoblinStdClientState) -> Result<(), Fail> {
+/// Sets what `raw` carries on `state`: the inset (as `owner`'s frame), both limits, the floating rectangle and the fitted frame.
+fn decode(state: &mut ClientProps, raw: &GnoblinStdClientState, owner: GnoblinCtx) -> Result<(), Fail> {
     let has = |flag: u32| raw.flags & flag != 0;
-    state.set_inset(Inset {
-        top: raw.inset_top,
-        right: raw.inset_right,
-        bottom: raw.inset_bottom,
-        left: raw.inset_left,
-    })?;
+    state.set_inset(
+        Inset {
+            top: raw.inset_top,
+            right: raw.inset_right,
+            bottom: raw.inset_bottom,
+            left: raw.inset_left,
+        },
+        owner,
+    )?;
     state.set_min(has(STD_CLIENT_HAS_MIN).then_some((raw.min_width, raw.min_height)))?;
     state.set_max(has(STD_CLIENT_HAS_MAX).then_some((raw.max_width, raw.max_height)))?;
     state.set_float_rect(has(STD_CLIENT_HAS_FLOATING).then(|| rect_in(&raw.floating)))?;
@@ -150,7 +153,7 @@ pub(crate) unsafe extern "C" fn client_set_state(
         let raw = unsafe { read_ext(state, "client state") }?;
         mutate(ctx, |st| {
             check(&raw)?;
-            st.write_client_state(client, |state| decode(state, &raw))
+            st.write_client_state(client, |state| decode(state, &raw, ctx))
                 .map(|()| abi::E_OK)
         })
     })
@@ -189,12 +192,15 @@ mod tests {
     fn a_state_survives_the_struct() {
         let mut state = ClientProps::default();
         state
-            .set_inset(Inset {
-                top: 30.0,
-                right: 2.0,
-                bottom: 3.0,
-                left: 4.0,
-            })
+            .set_inset(
+                Inset {
+                    top: 30.0,
+                    right: 2.0,
+                    bottom: 3.0,
+                    left: 4.0,
+                },
+                1,
+            )
             .unwrap();
         state.set_min(Some((100.0, 50.0))).unwrap();
         state.set_float_rect(Some(Rect::new(1.0, 2.0, 3.0, 4.0))).unwrap();
@@ -206,7 +212,7 @@ mod tests {
             STD_CLIENT_HAS_MIN | STD_CLIENT_HAS_FLOATING | STD_CLIENT_HAS_FITTED | STD_CLIENT_LAYOUT_HIDES
         );
         let mut back = ClientProps::default();
-        decode(&mut back, &raw).unwrap();
+        decode(&mut back, &raw, 1).unwrap();
         assert_eq!(back.inset(), state.inset());
         assert_eq!((back.min(), back.max()), (state.min(), None));
         assert_eq!(back.float_rect(), state.float_rect());

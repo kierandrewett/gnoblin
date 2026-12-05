@@ -277,7 +277,7 @@ fn register_state(builder: &mut Builder) {
                 bottom: number_field(fields, 2, 0.0)?,
                 left: number_field(fields, 3, 0.0)?,
             };
-            write(held, |state| state.set_inset(inset))
+            write(held, |state| state.set_inset(inset, held.ctx))
         })
         .get("min_size", |held, _| Ok(limit_val(state_of(held)?.min())))
         .set("min_size", |held, _, value| {

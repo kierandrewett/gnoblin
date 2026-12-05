@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    Gnoblin, Home, KEY_X, Launch, Pointer, Prefix, Typist, ctl, plugin_row, plugin_rows, plugins, save_over,
+    Gnoblin, Home, KEY_SPACE, KEY_X, Launch, Pointer, Prefix, Typist, ctl, plugin_row, plugin_rows, plugins, save_over,
     screen_size, staged_library_path, std_plugins, wait_plugin_state,
 };
 
@@ -45,7 +45,7 @@ const QUIET: Duration = Duration::from_millis(1500);
 
 /// Starts a session of the bundled plugins with `config` as its `config.kdl`, and waits until the last bundled plugin runs. The prefix
 /// is the session's install: keep it for the session's life, bound before the session so it is dropped after it.
-fn start(config: &str) -> (Prefix, Gnoblin) {
+pub(super) fn start(config: &str) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
@@ -64,7 +64,7 @@ fn config_of(session: &Gnoblin) -> std::path::PathBuf {
 }
 
 /// Saves `text` as the session's `config.kdl` and waits until `plugin list` shows `plugin` in `state`.
-fn configure(session: &mut Gnoblin, text: &str, plugin: &str, state: &str) {
+pub(super) fn configure(session: &mut Gnoblin, text: &str, plugin: &str, state: &str) {
     save_over(&config_of(session), text);
     wait_plugin_state(session, plugin, state);
 }
@@ -102,6 +102,12 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     keys.tap(KEY_ESCAPE);
     session.wait_for("Escape closes the menu", |session| !shows(session, MENU_ITEM));
     wait_focused(&mut session, "menu");
+    // Alt+space, which the plugin binds, opens the focused window's menu.
+    keys.alt_plus(KEY_SPACE);
+    session.wait_for("Alt+space opens the window menu", |session| shows(session, MENU_ITEM));
+    keys.tap(KEY_ESCAPE);
+    session.wait_for("Escape closes the menu", |session| !shows(session, MENU_ITEM));
+    wait_focused(&mut session, "menu");
     keys.alt_plus(KEY_F7);
     session.wait_for("Alt+F7 starts the move", |session| shows(session, MOVE_HINT));
     keys.tap(KEY_ESCAPE);
@@ -113,6 +119,12 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     stays_hidden(&session, MENU_ITEM, "no menu opens with window-menu off");
     keys.alt_plus(KEY_F7);
     stays_hidden(&session, MOVE_HINT, "Alt+F7 does nothing with window-menu off");
+    keys.alt_plus(KEY_SPACE);
+    stays_hidden(
+        &session,
+        MENU_ITEM,
+        "Alt+space opens nothing with window-menu off: the compositor binds no key",
+    );
     assert!(
         titlebar_of(&session, "menu").is_some(),
         "window-frames still draws the titlebar"

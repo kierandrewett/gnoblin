@@ -586,9 +586,9 @@ pub struct Mapper {
     shm: wl_shm::WlShm,
     wm_base: xdg_wm_base::XdgWmBase,
     globals: GlobalList,
-    /// Whether the windows ask for server-side decorations (`xdg-decoration`) before they first commit, as a GTK or
-    /// Qt client that wants the plugin's title bar does. A client that does not is one that draws its own.
-    server_side: bool,
+    /// The decoration mode the windows ask for (`xdg-decoration`) before they first commit: server-side as a GTK or Qt
+    /// client that wants the plugin's title bar does, client-side as foot does. None binds no decoration object.
+    asks: Option<zxdg_toplevel_decoration_v1::Mode>,
     /// The window geometry (`xdg_surface.set_window_geometry`: x, y, width, height in surface coordinates) every window
     /// sets before its first buffer, as a client that draws a title bar outside its main surface does.
     geometry: Option<(i32, i32, i32, i32)>,
@@ -629,7 +629,7 @@ impl Mapper {
             globals,
             seat: None,
             windows: Vec::new(),
-            server_side: false,
+            asks: None,
             geometry: None,
             margin: (0, 0),
             decorations: Vec::new(),
@@ -641,7 +641,15 @@ impl Mapper {
     /// title bar and the plugin gives it none.
     #[must_use]
     pub fn requesting_server_side(mut self) -> Self {
-        self.server_side = true;
+        self.asks = Some(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+        self
+    }
+
+    /// Makes every window this client maps from now on ask for client-side decorations before its first commit, the
+    /// way foot does: it draws its own frame unless the compositor answers server-side.
+    #[must_use]
+    pub fn requesting_client_side(mut self) -> Self {
+        self.asks = Some(zxdg_toplevel_decoration_v1::Mode::ClientSide);
         self
     }
 
@@ -704,13 +712,13 @@ impl Mapper {
         let toplevel = xdg.get_toplevel(&self.qh, ());
         toplevel.set_app_id(app_id.to_owned());
         toplevel.set_title(title.to_owned());
-        let decoration = self.server_side.then(|| {
+        let decoration = self.asks.map(|mode| {
             let manager: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1 = self
                 .globals
                 .bind(&self.qh, 1..=1, ())
                 .expect("the session advertises zxdg_decoration_manager_v1");
             let decoration = manager.get_toplevel_decoration(&toplevel, &self.qh, ());
-            decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+            decoration.set_mode(mode);
             decoration
         });
         surface.commit();

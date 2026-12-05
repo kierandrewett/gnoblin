@@ -11,7 +11,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | Plugin                | What it does                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------- |
 | `workspace-switcher`  | Makes the [workspaces](/guides/workspaces); `Super+1` to `Super+9` show one                       |
-| `window-frames`       | Draws a titlebar on every window, with resize handles on its edges and corners                    |
+| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame            |
 | `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys |
 | `window-state`        | Grants a window's requests to maximise, minimise, go fullscreen, close, move or resize            |
 | `alerts`              | Shows Wait and Force quit over a window that stopped answering                                    |

@@ -436,6 +436,11 @@ impl GenerationRecord {
                 ids.into_iter().filter_map(|id| st.regs.remove(&id)).collect()
             };
             drop(mine);
+            // The room its frames took round the windows goes with it: nothing the plugin set outlives it, whatever its own
+            // retirement managed to write.
+            if std.st.borrow_mut().drop_insets_of(ctx) {
+                crate::turn::schedule(&std);
+            }
         }
         self.objects.clear();
         let styles = std::mem::take(&mut *self.collection_styles.borrow_mut());

@@ -42,6 +42,7 @@ mod services_notifications;
 mod services_privacy;
 mod shader_filter;
 mod two_outputs;
+mod window_frames;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -2,19 +2,15 @@
 //! `xdg-decoration` uses.
 
 use gnoblin_wayland_protocols::org_kde_kwin_server_decoration::{self, KdeDecorations};
-use gnoblin_wayland_protocols::zxdg_decoration_v1::negotiated;
-use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
+use gnoblin_wayland_protocols::zxdg_decoration_v1::{is_server_side, negotiated};
+use gnoblin_wayland_types::decoration::DecorationWanted;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::State;
 
 impl org_kde_kwin_server_decoration::Host for State {
-    fn decorations_available(&self) -> bool {
-        self.composer.decorations_available()
-    }
-
     fn answer_is_server(&self, wanted: DecorationWanted) -> bool {
-        negotiated(wanted, self.composer.decorations_available()) == WindowDecoration::Server
+        is_server_side(negotiated(wanted, self.composer.decorations_available()))
     }
 
     fn ask_decoration(&mut self, surface: &WlSurface, wanted: DecorationWanted) {
