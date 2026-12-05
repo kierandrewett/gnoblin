@@ -188,7 +188,7 @@ fn the_downsample_flip_flag_reads_the_rows_the_other_way_up() {
         };
         renderer.draw(&top_light(virtual_size), Scale::IDENTITY).expect("drawn");
         let mut run = |top_down: bool| {
-            let mut block = downsample::DownsampleUniforms::new(virtual_size, shown).bytes();
+            let mut block = downsample::DownsampleUniforms::new(virtual_size, shown, Orientation::Normal).bytes();
             if top_down {
                 block[24..28].copy_from_slice(&1.0_f32.to_ne_bytes());
             }

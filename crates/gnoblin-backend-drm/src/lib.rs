@@ -371,9 +371,9 @@ impl Drm {
             .position(|channel| channel.id == output)
             .ok_or(BackendError::Unpresentable(output))?;
         let state = if self.dark.contains(&output) {
-            plan::OutputState::dark(known.mode, known.scale, Orientation::Normal)
+            plan::OutputState::dark(known.mode, known.scale, known.orientation)
         } else {
-            plan::OutputState::lit(known.mode, known.scale, Orientation::Normal)
+            plan::OutputState::lit(known.mode, known.scale, known.orientation)
         };
         let state = plan::OutputState {
             supersample: known.supersample,
@@ -382,13 +382,15 @@ impl Drm {
         Ok((connector, state, index, self.channels[index].crtc))
     }
 
-    /// Puts a change that was made into what the backend reports: the output's mode and scale, the extent libinput
-    /// states absolute positions in, and one [`BackendEvent::OutputResized`] for the next dispatch.
+    /// Puts a change that was made into what the backend reports: the output's mode, scale, supersample factor and
+    /// turn, the extent libinput states absolute positions in, and one [`BackendEvent::OutputResized`] for the next
+    /// dispatch.
     fn record_reconfigured(&mut self, output: OutputId, state: &plan::OutputState) {
         if let Some(known) = self.outputs.iter_mut().find(|known| known.id == output) {
             known.mode = state.mode;
             known.scale = state.scale;
             known.supersample = state.supersample;
+            known.orientation = state.orientation;
         }
         let screens = self.screens();
         if let Input::Live(libinput) = &mut self.input {
@@ -554,6 +556,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             return Err(BackendError::UnknownOutput(output));
         };
         let (scale, size, composed) = (known.effective_scale(), known.mode, known.virtual_size());
+        let orientation = known.orientation;
         let logical = known.logical_size();
         let Some(index) = self.channels.iter().position(|channel| channel.id == output) else {
             return Err(BackendError::Unpresentable(output));
@@ -618,6 +621,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             gpu: &self.gpu,
             crtc,
             scale,
+            orientation,
         };
         match present(&mut self.channels[index].presenter, &mut flip, waiting.frame()) {
             Presented::Idle | Presented::Waiting => Ok(Present::Nothing),
@@ -823,7 +827,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
         supersample: Scale,
         orientation: Orientation,
     ) -> Result<(), BackendError> {
-        refuse_turn(output, orientation)?;
         let (connector, current, index, crtc) = self.modeset_target(output)?;
         // The buffers leave the map for the length of the call so the kernel adapter can borrow the rest of the
         // backend; a refused change gives them back untouched.
@@ -834,6 +837,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             output,
             crtc,
             real_modeset: self.real_modeset,
+            orientation,
         };
         let result = modeset::configure(
             &mut kernel,
@@ -843,6 +847,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                 mode,
                 scale,
                 supersample,
+                orientation,
             },
             &mut buffers,
             &mut self.channels[index].presenter,
@@ -868,7 +873,6 @@ impl<S: Host + 'static> Backend<S> for Drm {
         supersample: Scale,
         orientation: Orientation,
     ) -> Result<(), BackendError> {
-        refuse_turn(output, orientation)?;
         let (connector, current, _, crtc) = self.modeset_target(output)?;
         let mut kernel = LiveModeset {
             gpu: &self.gpu,
@@ -876,11 +880,13 @@ impl<S: Host + 'static> Backend<S> for Drm {
             output,
             crtc,
             real_modeset: self.real_modeset,
+            orientation,
         };
         let wanted = Composition {
             mode,
             scale,
             supersample,
+            orientation,
         };
         modeset::check(&mut kernel, &connector, &current, wanted).map_err(|error| modeset_error(output, &error))
     }
@@ -948,16 +954,6 @@ fn control_error(output: OutputId, error: gpu::ControlError) -> BackendError {
 /// What a refused mode change tells the person to do. It is a constant because the error that carries it is `Copy`;
 /// the test `a_mode_change_the_process_did_not_opt_in_to_names_the_variable` keeps it in step with [`MODESET_ENV`].
 const DISABLED_HINT: &str = "set GNOBLIN_DRM_MODESET=1 to turn it on";
-
-/// Refuses a turned output: the scan-out copy writes the composed frame into the buffer upright, so a turn would be
-/// reported that the screen does not show.
-fn refuse_turn(output: OutputId, orientation: Orientation) -> Result<(), BackendError> {
-    if orientation == Orientation::Normal {
-        Ok(())
-    } else {
-        Err(BackendError::Unsupported(output))
-    }
-}
 
 /// The backend error a mode or scale change is reported as, using the vocabulary the headless backend has.
 ///

@@ -70,7 +70,9 @@ fn a_checker_at_twice_the_size_is_the_mean_of_black_and_white() {
     };
     let frame = checker(virtual_size);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(shown).expect("the averaged picture");
+    let picture = renderer
+        .downsampled(shown, Orientation::Normal)
+        .expect("the averaged picture");
     assert_eq!(picture.size(), shown);
     for (x, y) in [(0, 0), (3, 4), (7, 7)] {
         // Each 2x2 block holds two white and two black pixels: (255 + 255 + 0 + 0) / 4 = 127.5, rounded half up.
@@ -96,7 +98,9 @@ fn a_one_pixel_line_is_its_coverage_at_twice_and_four_times_the_size() {
         // A line one virtual pixel wide covers 1 / factor of the display pixel it crosses.
         let frame = line(virtual_size, 5);
         renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-        let picture = renderer.downsampled(shown).expect("the averaged picture");
+        let picture = renderer
+            .downsampled(shown, Orientation::Normal)
+            .expect("the averaged picture");
         let column = (5 / factor) as i32;
         let expected = (200 + factor / 2) / factor;
         assert_eq!(
@@ -124,7 +128,9 @@ fn a_factor_that_is_not_whole_is_sampled_bilinearly_like_the_cpu() {
     };
     let frame = line(virtual_size, 6);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(shown).expect("the averaged picture");
+    let picture = renderer
+        .downsampled(shown, Orientation::Normal)
+        .expect("the averaged picture");
     let reference = software_shows(&frame, Scale::IDENTITY, virtual_size, shown);
     // The driver's bilinear weights have a few bits of fraction, so two levels of 255 is the allowance.
     let difference = largest_difference(&picture, &reference);
@@ -144,7 +150,7 @@ fn the_same_size_is_a_copy() {
     };
     let frame = checker(size);
     renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let picture = renderer.downsampled(size).expect("the picture");
+    let picture = renderer.downsampled(size, Orientation::Normal).expect("the picture");
     assert_eq!(picture.data(), renderer.screenshot().expect("a readback").data());
 }
 
@@ -225,9 +231,82 @@ fn draw_whole(renderer: &mut Gles, buffer: &mut ScanBuffer, frame: &OutputFrame,
     let size = buffer.framebuffer.size();
     let all = [Rect::new(0, 0, size.width, size.height)];
     if averaged {
-        renderer.scan_out_downsampled(buffer, &all).expect("averaged out");
+        renderer
+            .scan_out_downsampled(buffer, &all, Orientation::Normal)
+            .expect("averaged out");
     } else {
         renderer.scan_out(buffer, &all).expect("scanned out");
+    }
+}
+
+/// The colour of cell `x`, `y` of [`numbered`]: red counts the column, green the row.
+fn cell_colour(x: u32, y: u32) -> [u8; 4] {
+    [(20 + 30 * x) as u8, (20 + 30 * y) as u8, 128, 255]
+}
+
+/// A frame of `cells` cells of `edge` x `edge` pixels, each cell its own colour ([`cell_colour`]), damaged whole.
+fn numbered(cells: Size, edge: u32) -> OutputFrame {
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::BLACK);
+    frame.push_damage(Rect::new(0, 0, cells.width * edge, cells.height * edge));
+    for y in 0..cells.height {
+        for x in 0..cells.width {
+            let [r, g, b, a] = cell_colour(x, y);
+            frame.push_layer(Layer::Solid(Solid::new(
+                Rect::new((x * edge) as i32, (y * edge) as i32, edge, edge),
+                Color::from_rgba8(r, g, b, a),
+            )));
+        }
+    }
+    frame
+}
+
+#[test]
+fn a_turned_output_is_drawn_into_its_scan_out_buffer_as_the_panel_shows_it() {
+    // The frame is composed upright, 4 cells across and 6 down; the panel shows it turned, so under a quarter turn the
+    // panel is 6 across and 4 down. Each panel pixel must show the frame cell its centre lands on under
+    // `panel_to_frame`, the mapping input on the panel is turned back with. At twice the size every cell is a 2x2 block
+    // of one colour, so the average is exact.
+    let cells = Size::new(4, 6);
+    for factor in [1, 2] {
+        let Some(mut renderer) = gles(Size::new(cells.width * factor, cells.height * factor)) else {
+            return;
+        };
+        for orientation in Orientation::ALL {
+            let panel = if orientation.swaps_axes() {
+                cells.swapped()
+            } else {
+                cells
+            };
+            let Some(mut buffer) = scan_buffer(&mut renderer, panel) else {
+                return;
+            };
+            renderer
+                .draw_for_scanout(&numbered(cells, factor), Scale::IDENTITY)
+                .expect("drawn");
+            renderer
+                .scan_out_downsampled(&mut buffer, &[Rect::new(0, 0, panel.width, panel.height)], orientation)
+                .expect("turned out");
+            let picture = buffer_picture(&mut renderer, &buffer, panel);
+            for y in 0..panel.height {
+                for x in 0..panel.width {
+                    let centre = [
+                        (f64::from(x) + 0.5) / f64::from(panel.width),
+                        (f64::from(y) + 0.5) / f64::from(panel.height),
+                    ];
+                    let [across, down] = gnoblin_render_frame::geometry::panel_to_frame(orientation, centre);
+                    let cell = (
+                        (across * f64::from(cells.width)).floor() as u32,
+                        (down * f64::from(cells.height)).floor() as u32,
+                    );
+                    assert_eq!(
+                        probe(&picture, x as i32, y as i32),
+                        cell_colour(cell.0, cell.1),
+                        "{orientation:?} at {factor}x: panel pixel {x},{y} shows frame cell {cell:?}"
+                    );
+                }
+            }
+        }
     }
 }
 

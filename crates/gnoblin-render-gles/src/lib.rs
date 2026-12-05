@@ -157,7 +157,7 @@ use smithay::utils::{Physical, Rectangle};
 
 use effects::EffectLayer;
 use gnoblin_render::{Mat4, Pass, ShaderPass};
-use gnoblin_types::{Color, Rect, RectF, Scale, Size};
+use gnoblin_types::{Color, Orientation, Rect, RectF, Scale, Size};
 
 use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Texture, UserInputs};
 use gnoblin_render_frame::capabilities::Draws;
@@ -661,33 +661,39 @@ impl Gles {
         scan_out(device, target, &buffer.framebuffer, rects)
     }
 
-    /// Averages the target, which is `mode * s` pixels, down to a target of the mode and copies `rects` of that over a
-    /// scan-out buffer of the mode: the frame of a supersampled output.
+    /// Draws the target into a target of the scan-out buffer's size the way a panel turned by `orientation` shows it,
+    /// averaged down when the target is `mode * s` pixels, and copies `rects` of that over the buffer: the frame of a
+    /// supersampled or a turned output.
     ///
-    /// `rects` are as [`Gles::scan_out`] takes them, in the buffer's pixels. The average is made of the whole target,
-    /// because each pixel of it reads several of the target.
+    /// `rects` are as [`Gles::scan_out`] takes them, in the buffer's pixels. The pass is made of the whole target,
+    /// because each pixel of it reads several of the target, or another place of it.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unavailable`] when the averaged target cannot be made, and [`RenderError::Failed`] when the
+    /// [`RenderError::Unavailable`] when the intermediate target cannot be made, and [`RenderError::Failed`] when the
     /// driver refuses an operation.
-    pub fn scan_out_downsampled(&mut self, buffer: &mut ScanBuffer, rects: &[Rect]) -> Result<(), RenderError> {
+    pub fn scan_out_downsampled(
+        &mut self,
+        buffer: &mut ScanBuffer,
+        rects: &[Rect],
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
         let averaged = self.shown_target(buffer.framebuffer.size())?;
         let outcome = self
-            .downsample_into(&averaged)
+            .downsample_into(&averaged, orientation)
             .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects));
         self.shown = Some(averaged);
         outcome
     }
 
-    /// The target as the display shows it at `shown` pixels: [`Gles::capture`] averaged down on the GPU, with the
-    /// cursor, which is part of the picture a display shows.
+    /// The target as a display turned by `orientation` shows it at `shown` pixels: [`Gles::capture`] averaged down and
+    /// turned on the GPU, with the cursor, which is part of the picture a display shows.
     ///
     /// # Errors
     ///
     /// [`RenderError::Degenerate`] for a size with no pixels, [`RenderError::Unavailable`] when the averaged target
     /// cannot be made, and [`RenderError::Failed`] when the driver refuses the pass or the read.
-    pub fn downsampled(&mut self, shown: Size) -> Result<Image, RenderError> {
+    pub fn downsampled(&mut self, shown: Size, orientation: Orientation) -> Result<Image, RenderError> {
         if shown.is_empty() {
             return Err(RenderError::Degenerate {
                 width: shown.width,
@@ -695,7 +701,7 @@ impl Gles {
             });
         }
         let framebuffer = self.shown_target(shown)?;
-        let outcome = self.downsample_into(&framebuffer).and_then(|()| {
+        let outcome = self.downsample_into(&framebuffer, orientation).and_then(|()| {
             let mut bytes = self.device.read(&framebuffer)?;
             let stride = shown.width as usize * 4;
             bytes.truncate(stride.saturating_mul(shown.height as usize));
@@ -720,13 +726,13 @@ impl Gles {
         }
     }
 
-    /// Runs the downsample pass: the target is read whole and written over all of `destination`.
-    fn downsample_into(&mut self, destination: &Framebuffer) -> Result<(), RenderError> {
+    /// Runs the pass: the target is read whole and written over all of `destination`, turned by `orientation`.
+    fn downsample_into(&mut self, destination: &Framebuffer, orientation: Orientation) -> Result<(), RenderError> {
         let Self {
             device, target, passes, ..
         } = self;
         let shown = destination.size();
-        let bytes = downsample::DownsampleUniforms::new(target.size(), shown).bytes();
+        let bytes = downsample::DownsampleUniforms::new(target.size(), shown, orientation).bytes();
         device.begin(destination)?;
         device.scissor(None);
         device.blend_replace()?;

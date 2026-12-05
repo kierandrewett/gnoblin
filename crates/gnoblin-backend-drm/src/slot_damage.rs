@@ -15,10 +15,14 @@
 //!    retry writes them again (`a_slot_that_was_not_written_keeps_what_it_missed`).
 //! 4. **The renderer repaints more than the frame says.** A magnifier or a colour matrix reads and rewrites the whole
 //!    output, so a frame with one, and the frame after it, misses everything (`a_filter_widens_the_damage_for_two_frames`).
+//! 5. **A turned output's damage lands on the wrong pixels of the panel.** The frame is composed upright and the
+//!    scan-out pass turns it, so a damaged rectangle of the frame is the rectangle of the panel that shows it
+//!    ([`frame_rect_on_panel`]), and a change of turn misses everything: a half turn keeps the buffers, which still
+//!    hold the other way up (`a_turned_output_misses_the_panel_pixels_that_show_its_damage`).
 
 use gnoblin_render_frame::frame::{ColourMatrix, OutputFrame};
-use gnoblin_render_frame::geometry::physical_rect;
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_render_frame::geometry::{frame_rect_on_panel, physical_rect};
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 
 /// The most rectangles a slot remembers; past it they are one bounding rectangle, so a slot that sat out a long run of
 /// scattered damage does not grow a list.
@@ -41,6 +45,8 @@ pub(crate) struct SlotDamage {
     slots: Vec<Missed>,
     /// Whether the frame last added was repainted whole by a magnifier or a colour matrix, so the next frame is too.
     filtered: bool,
+    /// How the panel is turned from the frame, as of the frame last added.
+    orientation: Orientation,
 }
 
 impl SlotDamage {
@@ -50,17 +56,23 @@ impl SlotDamage {
             bounds: Rect::new(0, 0, shown.width, shown.height),
             slots: vec![Missed::Everything; slots],
             filtered: false,
+            orientation: Orientation::Normal,
         }
     }
 
-    /// Every slot missed what `frame` repainted in a target of `composed` pixels at `scale`: its damage, or the whole
-    /// buffer when the frame or the one before it filters the output.
-    pub(crate) fn add_frame(&mut self, frame: &OutputFrame, scale: Scale, composed: Size) {
+    /// Every slot missed what `frame` repainted in a target of `composed` pixels at `scale`, on a panel turned by
+    /// `orientation`: its damage, or the whole buffer when the frame or the one before it filters the output, or when
+    /// the turn changed since the frame before.
+    pub(crate) fn add_frame(&mut self, frame: &OutputFrame, scale: Scale, composed: Size, orientation: Orientation) {
+        if orientation != self.orientation {
+            self.orientation = orientation;
+            self.add_everything();
+        }
         let filtering = filters(frame);
         let widened = filtering || self.filtered;
         self.filtered = filtering;
         let shown = Size::new(self.bounds.width, self.bounds.height);
-        self.add(&frame_damage(frame, scale, composed, shown, widened));
+        self.add(&frame_damage(frame, scale, composed, shown, orientation, widened));
     }
 
     /// Every slot missed `damage`, which a frame drew into the target. Pixels outside the buffer are dropped.
@@ -120,15 +132,28 @@ fn filters(frame: &OutputFrame) -> bool {
 /// The damage of `frame` in the scan-out buffer's pixels.
 ///
 /// The frame's rectangles are logical; the target is `composed` pixels across and the buffer `shown`, which is the
-/// same unless the output is supersampled, and then a rectangle covers every shown pixel it touches.
-/// `widened` is whether the renderer repaints the whole output for this frame ([`filters`], now or the frame
-/// before).
+/// same unless the output is supersampled or turned. A supersampled rectangle covers every shown pixel it touches, and
+/// a turned one is the rectangle of the panel that shows it. `widened` is whether the renderer repaints the whole
+/// output for this frame ([`filters`], now or the frame before).
 #[must_use]
-fn frame_damage(frame: &OutputFrame, scale: Scale, composed: Size, shown: Size, widened: bool) -> Vec<Rect> {
+fn frame_damage(
+    frame: &OutputFrame,
+    scale: Scale,
+    composed: Size,
+    shown: Size,
+    orientation: Orientation,
+    widened: bool,
+) -> Vec<Rect> {
     let target = Rect::new(0, 0, composed.width, composed.height);
     if widened {
         return vec![Rect::new(0, 0, shown.width, shown.height)];
     }
+    // The buffer turned back upright: the frame at the buffer's resolution.
+    let upright = if orientation.swaps_axes() {
+        shown.swapped()
+    } else {
+        shown
+    };
     frame
         .damage()
         .iter()
@@ -142,7 +167,7 @@ fn frame_damage(frame: &OutputFrame, scale: Scale, composed: Size, shown: Size, 
             )
             .intersection(target)
         })
-        .map(|rect| shown_rect(rect, composed, shown))
+        .map(|rect| frame_rect_on_panel(orientation, shown_rect(rect, composed, upright), upright))
         .collect()
 }
 
@@ -264,7 +289,7 @@ mod tests {
         let frame = damaged(Rect::new(10, 5, 20, 10));
         let whole = size(400, 200);
         assert_eq!(
-            frame_damage(&frame, Scale::integral(2), whole, whole, false),
+            frame_damage(&frame, Scale::integral(2), whole, whole, Orientation::Normal, false),
             [Rect::new(20, 10, 40, 20)],
             "logical rectangles are scaled to the target's pixels"
         );
@@ -274,6 +299,7 @@ mod tests {
                 Scale::integral(1),
                 whole,
                 whole,
+                Orientation::Normal,
                 false
             ),
             [Rect::new(390, 190, 10, 10)],
@@ -288,7 +314,7 @@ mod tests {
         // The target pixels 3..=6 across average into the shown pixels 1..=3.
         let frame = damaged(Rect::new(3, 3, 4, 1));
         assert_eq!(
-            frame_damage(&frame, Scale::integral(1), composed, shown, false),
+            frame_damage(&frame, Scale::integral(1), composed, shown, Orientation::Normal, false),
             [Rect::new(1, 1, 3, 1)]
         );
     }
@@ -301,7 +327,7 @@ mod tests {
         assert!(filters(&frame), "a magnifier repaints the whole output");
         let whole = size(100, 50);
         assert_eq!(
-            frame_damage(&frame, Scale::integral(1), whole, whole, true),
+            frame_damage(&frame, Scale::integral(1), whole, whole, Orientation::Normal, true),
             [Rect::new(0, 0, 100, 50)]
         );
         let mut tinted = damaged(Rect::new(0, 0, 2, 2));
@@ -325,21 +351,83 @@ mod tests {
         damage.written(0);
         let mut magnified = damaged(Rect::new(0, 0, 2, 2));
         magnified.set_view(View::new(2.0, 10.0, 10.0));
-        damage.add_frame(&magnified, Scale::integral(1), whole);
+        damage.add_frame(&magnified, Scale::integral(1), whole, Orientation::Normal);
         assert_eq!(
             damage.missed(0),
             [Rect::new(0, 0, 100, 50)],
             "a magnified frame repaints everything"
         );
         damage.written(0);
-        damage.add_frame(&damaged(Rect::new(0, 0, 2, 2)), Scale::integral(1), whole);
+        damage.add_frame(
+            &damaged(Rect::new(0, 0, 2, 2)),
+            Scale::integral(1),
+            whole,
+            Orientation::Normal,
+        );
         assert_eq!(
             damage.missed(0),
             [Rect::new(0, 0, 100, 50)],
             "the frame after it repaints everything, which the magnifier left filtered"
         );
         damage.written(0);
-        damage.add_frame(&damaged(Rect::new(0, 0, 2, 2)), Scale::integral(1), whole);
+        damage.add_frame(
+            &damaged(Rect::new(0, 0, 2, 2)),
+            Scale::integral(1),
+            whole,
+            Orientation::Normal,
+        );
         assert_eq!(damage.missed(0), [Rect::new(0, 0, 2, 2)], "then only the damage again");
+    }
+
+    #[test]
+    fn a_turned_output_misses_the_panel_pixels_that_show_its_damage() {
+        // A 100x50 panel on its side shows a frame composed upright at 50x100, turned a quarter counter-clockwise: the
+        // frame's right edge is the panel's top edge, so the frame's top-right corner is the panel's top-left.
+        let panel = size(100, 50);
+        let frame = size(50, 100);
+        let mut damage = SlotDamage::new(1, panel);
+        damage.add_frame(
+            &damaged(Rect::new(0, 0, 1, 1)),
+            Scale::integral(1),
+            frame,
+            Orientation::Rotate90,
+        );
+        damage.written(0);
+        let corner = Rect::new(40, 0, 10, 20);
+        damage.add_frame(&damaged(corner), Scale::integral(1), frame, Orientation::Rotate90);
+        assert_eq!(damage.missed(0), [Rect::new(0, 0, 20, 10)]);
+        // Every panel pixel named shows a pixel of the damaged rectangle, by the mapping input is turned back with.
+        for (x, y) in [(0, 0), (19, 0), (0, 9), (19, 9)] {
+            let [across, down] = gnoblin_render_frame::geometry::panel_to_frame(
+                Orientation::Rotate90,
+                [(f64::from(x) + 0.5) / 100.0, (f64::from(y) + 0.5) / 50.0],
+            );
+            let shown = ((across * 50.0) as i32, (down * 100.0) as i32);
+            assert!(
+                corner.contains(gnoblin_types::Point::new(shown.0, shown.1)),
+                "panel pixel {x},{y} shows frame pixel {shown:?}"
+            );
+        }
+        // Turned back upright, the buffers hold the frame the other way round: everything is missed.
+        damage.written(0);
+        damage.add_frame(
+            &damaged(Rect::new(0, 0, 1, 1)),
+            Scale::integral(1),
+            panel,
+            Orientation::Normal,
+        );
+        assert_eq!(damage.missed(0), [Rect::new(0, 0, 100, 50)]);
+        damage.written(0);
+        damage.add_frame(
+            &damaged(Rect::new(0, 0, 1, 1)),
+            Scale::integral(1),
+            panel,
+            Orientation::Rotate180,
+        );
+        assert_eq!(
+            damage.missed(0),
+            [Rect::new(0, 0, 100, 50)],
+            "a half turn keeps the buffers' size and still misses everything"
+        );
     }
 }

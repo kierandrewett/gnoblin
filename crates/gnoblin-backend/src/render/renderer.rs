@@ -9,7 +9,7 @@
 //! one renderer on its device), and [`AnyRenderer::device_draws`] and [`RendererKind::draws`] only read those answers.
 
 use gnoblin_config::{CaptureSecureTreatment, RendererChoice};
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 
 use gnoblin_render_frame::{
     capabilities::Draws,
@@ -619,20 +619,23 @@ impl AnyRenderer {
         }
     }
 
-    /// The output's target as the display shows it at `shown` pixels: a supersampled target averaged down on the GPU, with the
-    /// cursor. The software renderer has no GPU pass for it and answers [`RenderError::Unsupported`]; its caller averages
-    /// the capture on the CPU.
+    /// The output's target as a display turned by `orientation` shows it at `shown` pixels: a supersampled target
+    /// averaged down, and a turned output's frame turned, on the GPU, with the cursor. The software renderer has no GPU
+    /// pass for it and answers [`RenderError::Unsupported`]; its caller averages the capture on the CPU.
     ///
     /// # Errors
     ///
     /// [`RenderError::Unsupported`], and the renderer's own error otherwise.
-    pub fn downsampled(&mut self, shown: Size) -> Result<Image, RenderError> {
+    pub fn downsampled(&mut self, shown: Size, orientation: Orientation) -> Result<Image, RenderError> {
         match self {
-            Self::Software(_) => Err(RenderError::Unsupported),
+            Self::Software(_) => {
+                let _ = (shown, orientation);
+                Err(RenderError::Unsupported)
+            }
             #[cfg(feature = "gles")]
-            Self::Gles(gles) => gles.downsampled(shown),
+            Self::Gles(gles) => gles.downsampled(shown, orientation),
             #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => vulkan.downsampled(shown),
+            Self::Vulkan(vulkan) => vulkan.downsampled(shown, orientation),
         }
     }
 }

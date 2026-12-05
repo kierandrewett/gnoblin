@@ -14,7 +14,7 @@ use gnoblin_render::Mat4;
 use gnoblin_render_frame::frame::{ColourMatrix, Model, View};
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture};
 use gnoblin_render_software::{ViewCamera, ViewProjection, eye_pixel_matrix};
-use gnoblin_types::Vec3;
+use gnoblin_types::{Orientation, Vec3};
 
 use super::*;
 
@@ -976,7 +976,7 @@ fn a_supersampled_target_is_averaged_down_to_the_mode_as_the_cpu_does() {
     }
     solid(&mut frame, Rect::new(0, 0, 8, 8), colour(255, 0, 0, 255));
     vulkan.draw(&frame, Scale::IDENTITY).expect("the virtual frame");
-    let averaged = vulkan.downsampled(mode).expect("the average");
+    let averaged = vulkan.downsampled(mode, Orientation::Normal).expect("the average");
     assert_eq!(averaged.size(), mode);
     let reference = vulkan.capture(true).expect("the virtual picture").downsample(mode);
     assert_close("a 2x box average", &reference, &averaged, 0);
@@ -1000,7 +1000,7 @@ fn a_ratio_that_is_not_whole_is_sampled_bilinearly_as_the_cpu_does() {
     solid(&mut frame, Rect::new(0, 0, 24, 18), colour(255, 0, 0, 255));
     solid(&mut frame, Rect::new(24, 18, 24, 18), colour(0, 0, 255, 255));
     vulkan.draw(&frame, Scale::IDENTITY).expect("the virtual frame");
-    let averaged = vulkan.downsampled(mode).expect("the average");
+    let averaged = vulkan.downsampled(mode, Orientation::Normal).expect("the average");
     let reference = vulkan.capture(true).expect("the virtual picture").downsample(mode);
     assert_close("a 1.5x bilinear sample", &reference, &averaged, 2);
     assert_eq!(pixel(&averaged, 2, 2), RED);
@@ -1017,7 +1017,9 @@ fn the_averaged_picture_is_top_first_and_the_target_still_draws_afterwards() {
     let mut frame = frame(Color::BLACK, virtual_size);
     solid(&mut frame, Rect::new(0, 0, 16, 4), colour(255, 0, 0, 255));
     vulkan.draw(&frame, Scale::IDENTITY).expect("the frame");
-    let averaged = vulkan.downsampled(Size::new(8, 8)).expect("the average");
+    let averaged = vulkan
+        .downsampled(Size::new(8, 8), Orientation::Normal)
+        .expect("the average");
     assert_eq!(
         pixel(&averaged, 4, 0),
         RED,
@@ -1028,14 +1030,68 @@ fn the_averaged_picture_is_top_first_and_the_target_still_draws_afterwards() {
     let mut again = frame.clone();
     solid(&mut again, Rect::new(0, 12, 16, 4), colour(0, 255, 0, 255));
     vulkan.draw(&again, Scale::IDENTITY).expect("a later frame");
-    let second = vulkan.downsampled(Size::new(4, 4)).expect("a smaller average");
+    let second = vulkan
+        .downsampled(Size::new(4, 4), Orientation::Normal)
+        .expect("a smaller average");
     assert_eq!(second.size(), Size::new(4, 4));
     assert_eq!(pixel(&second, 1, 3), GREEN);
     assert!(matches!(
-        vulkan.downsampled(Size::new(0, 4)),
+        vulkan.downsampled(Size::new(0, 4), Orientation::Normal),
         Err(RenderError::Degenerate { width: 0, height: 4 })
     ));
     clean(&vulkan);
+}
+
+#[test]
+fn a_turned_output_is_drawn_into_its_picture_as_the_panel_shows_it() {
+    // The frame is composed upright, 4 cells across and 6 down, each cell its own colour; the panel shows it turned,
+    // so under a quarter turn it is 6 across and 4 down. Each panel pixel must show the frame cell its centre lands on
+    // under `panel_to_frame`, the mapping input on the panel is turned back with. At twice the size every cell is a 2x2
+    // block of one colour, so the average is exact.
+    let cells = Size::new(4, 6);
+    let cell_colour = |x: u32, y: u32| [(20 + 30 * x) as u8, (20 + 30 * y) as u8, 128, 255];
+    for factor in [1, 2] {
+        let composed = Size::new(cells.width * factor, cells.height * factor);
+        let Some(mut vulkan) = renderer(composed) else {
+            return;
+        };
+        let mut numbered = frame(Color::BLACK, composed);
+        for y in 0..cells.height {
+            for x in 0..cells.width {
+                let [r, g, b, a] = cell_colour(x, y);
+                let rect = Rect::new((x * factor) as i32, (y * factor) as i32, factor, factor);
+                solid(&mut numbered, rect, colour(r, g, b, a));
+            }
+        }
+        vulkan.draw(&numbered, Scale::IDENTITY).expect("the upright frame");
+        for orientation in Orientation::ALL {
+            let panel = if orientation.swaps_axes() {
+                cells.swapped()
+            } else {
+                cells
+            };
+            let picture = vulkan.downsampled(panel, orientation).expect("the turned picture");
+            for y in 0..panel.height {
+                for x in 0..panel.width {
+                    let centre = [
+                        (f64::from(x) + 0.5) / f64::from(panel.width),
+                        (f64::from(y) + 0.5) / f64::from(panel.height),
+                    ];
+                    let [across, down] = gnoblin_render_frame::geometry::panel_to_frame(orientation, centre);
+                    let cell = (
+                        (across * f64::from(cells.width)).floor() as u32,
+                        (down * f64::from(cells.height)).floor() as u32,
+                    );
+                    assert_eq!(
+                        pixel(&picture, x as i32, y as i32),
+                        cell_colour(cell.0, cell.1),
+                        "{orientation:?} at {factor}x: panel pixel {x},{y} shows frame cell {cell:?}"
+                    );
+                }
+            }
+        }
+        clean(&vulkan);
+    }
 }
 
 #[test]

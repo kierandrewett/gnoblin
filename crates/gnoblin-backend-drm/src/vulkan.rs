@@ -4,7 +4,9 @@
 //! copies the target over the buffer it is about to show. The copy is the LINEAR path of the Vulkan renderer: the
 //! GBM buffer is allocated with the LINEAR modifier, mapped, and written under the kernel's dmabuf sync bracket
 //! ([`AnyRenderer::copy_image_into_dmabuf`]). It has finished when it returns, which is why a flip carries no
-//! `IN_FENCE_FD`: there is no GPU write in flight to wait for.
+//! `IN_FENCE_FD`: there is no GPU write in flight to wait for. A supersampled or turned output's picture is made on
+//! the GPU first: the target averaged down and turned the way the panel shows it, by the same pass the GLES output
+//! uses ([`AnyRenderer::downsampled`]); the CPU only copies rows.
 //!
 //! The target is persistent and the buffers alternate, so each slot is written with what it missed
 //! ([`SlotDamage`], shared with the GLES output); the copy writes that union and the same rectangles go to the plane as
@@ -29,7 +31,7 @@ use gnoblin_backend::render::renderer::{AnyRenderer, CaptureRequest, GpuShare, R
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::{Point, Rect, Scale, Size};
+use gnoblin_types::{Orientation, Point, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 
 use crate::log;
@@ -150,25 +152,33 @@ impl VulkanScan {
         Ok(())
     }
 
-    /// Composes `frame` into the target and notes the damage every slot now misses.
+    /// Composes `frame` into the target and notes the damage every slot of a panel turned by `orientation` now
+    /// misses.
     ///
     /// # Errors
     ///
     /// The renderer's [`RenderError`].
-    pub(crate) fn compose(&mut self, frame: &OutputFrame, scale: Scale, composed: Size) -> Result<(), RenderError> {
+    pub(crate) fn compose(
+        &mut self,
+        frame: &OutputFrame,
+        scale: Scale,
+        composed: Size,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
         if self.lost {
             return Err(RenderError::Lost);
         }
         let drawn = self.renderer.draw(frame, scale);
         self.note(drawn)?;
-        self.damage.add_frame(frame, scale, composed);
+        self.damage.add_frame(frame, scale, composed, orientation);
         self.display = frame.has_secure().then(|| frame.clone());
         Ok(())
     }
 
     /// Writes into `dmabuf`, the buffer of `slot`, every pixel the slot missed, and returns them for the plane.
     ///
-    /// `shown` is the buffer's size; an output composed on a larger target is averaged down to it first.
+    /// `shown` is the buffer's size; an output composed on a larger target is averaged down to it first, and a turned
+    /// one turned by `orientation`, both on the GPU.
     ///
     /// # Errors
     ///
@@ -180,15 +190,16 @@ impl VulkanScan {
         dmabuf: &Dmabuf,
         composed: Size,
         shown: Size,
+        orientation: Orientation,
     ) -> Result<Vec<Rect>, RenderError> {
         let missed = self.damage.missed(slot);
         if missed.is_empty() {
             return Ok(missed);
         }
-        let image = if composed == shown {
+        let image = if composed == shown && orientation == Orientation::Normal {
             self.renderer.capture(true)
         } else {
-            self.renderer.downsampled(shown)
+            self.renderer.downsampled(shown, orientation)
         };
         let image = self.note(image)?;
         for rect in &missed {
@@ -326,7 +337,7 @@ mod tests {
         let mut secret = Solid::new(Rect::new(8, 8, 4, 4), Color::from_rgba8(0, 255, 0, 255));
         secret.secure = true;
         frame.push_layer(Layer::Solid(secret));
-        scan.compose(&frame, Scale::integral(1), size(16, 16))
+        scan.compose(&frame, Scale::integral(1), size(16, 16), Orientation::Normal)
             .expect("a frame composes");
         assert_eq!(
             scan.damage.missed(0),

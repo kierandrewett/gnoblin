@@ -524,8 +524,19 @@ fn the_status_table_holds_for_the_hardware_backend() {
     measured.declared("lifecycle.shutdown", "unproven on hardware");
     // Refused for a reason in the code: the CPU renderer cannot scan out.
     measured.declared("render.software", "GLES or Vulkan only");
-    // Refused for a reason in the code: `configure_output` and `test_output` refuse any turn (`refuse_turn`).
-    measured.declared("outputs.transform", "does not turn the frame yet");
+    // A turn asks nothing of the kernel: the modeset takes it as a scale-like step with a new surface of the turned
+    // size (proven on the fake kernel in `modeset.rs`), and the scan-out pass turns the frame on the GPU, which the
+    // GLES test `a_turned_output_is_turned_into_a_gbm_buffer_on_a_gpu` proves on a real render node.
+    measured.covered(
+        "outputs.transform",
+        CellStatus::Supported,
+        "a_quarter_turn_composes_on_a_surface_with_its_axes_exchanged_and_asks_nothing_of_the_kernel",
+        include_str!("modeset.rs"),
+    );
+    assert!(
+        include_str!("gles.rs").contains("fn a_turned_output_is_turned_into_a_gbm_buffer_on_a_gpu("),
+        "the GPU proof of the turn is named in the table and must exist"
+    );
     // Both GPU renderers compose into a target of their own and only then copy it into the buffer the kernel shows, so
     // the frame can be read back: `a_vulkan_output_reads_its_frame_back_...` and `a_gles_output_reads_its_frame_back_...`
     // draw a frame and read it back, secure layer redacted. The scan-out copy into a GBM buffer needs a device; a virtual

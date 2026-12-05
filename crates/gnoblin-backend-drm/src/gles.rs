@@ -1,10 +1,11 @@
 //! The GLES half of the scan-out path: what one output owns when `compositor.renderer = gles`.
 //!
 //! The output composes into the renderer's persistent target and the kernel scans out a GBM buffer imported as a GL
-//! framebuffer, so every flip copies the target over the buffer it is about to show ([`Gles::scan_out`], or the
-//! average of a supersampled target, [`Gles::scan_out_downsampled`]). The copy is a GPU blit, ordered before the flip by
-//! the buffer's implicit fence. Only what the slot missed is copied ([`SlotDamage`], shared with the Vulkan output),
-//! and the same rectangles go to the plane as `FB_DAMAGE_CLIPS`.
+//! framebuffer, so every flip copies the target over the buffer it is about to show ([`Gles::scan_out`], or, for a
+//! supersampled or a turned output, the target averaged down and turned the way the panel shows it on the GPU,
+//! [`Gles::scan_out_downsampled`]). The copy is a GPU blit, ordered before the flip by the buffer's implicit fence.
+//! Only what the slot missed is copied ([`SlotDamage`], shared with the Vulkan output), and the same rectangles go to
+//! the plane as `FB_DAMAGE_CLIPS`.
 //!
 //! The target is the composed frame before the copy, so it can be read back: a screenshot or a screen cast of the
 //! output reads the target, exactly as it does on a Vulkan output and on the headless and nested backends.
@@ -27,7 +28,7 @@ use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_gles::{Gles, ScanBuffer};
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 
 use crate::slot_damage::SlotDamage;
@@ -73,12 +74,13 @@ impl GlesScan {
     }
 
     /// Composes `frame` into the target and writes into `buffer`, the buffer of `slot`, every pixel the slot missed,
-    /// averaged down to the buffer's size when the target is `composed` pixels and the buffer `shown`. Returns the
-    /// rectangles written, for the plane.
+    /// averaged down to the buffer's size when the target is `composed` pixels and the buffer `shown`, and turned the
+    /// way a panel turned by `orientation` shows it. Returns the rectangles written, for the plane.
     ///
     /// # Errors
     ///
     /// The renderer's [`RenderError`]. Nothing is marked written, so the next call writes the same rectangles.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         slot: usize,
@@ -87,16 +89,17 @@ impl GlesScan {
         scale: Scale,
         composed: Size,
         shown: Size,
+        orientation: Orientation,
     ) -> Result<Vec<Rect>, RenderError> {
-        self.compose(frame, scale, composed)?;
+        self.compose(frame, scale, composed, orientation)?;
         let missed = self.damage.missed(slot);
         if missed.is_empty() {
             return Ok(missed);
         }
-        if composed == shown {
+        if composed == shown && orientation == Orientation::Normal {
             self.gles.scan_out(buffer, &missed)?;
         } else {
-            self.gles.scan_out_downsampled(buffer, &missed)?;
+            self.gles.scan_out_downsampled(buffer, &missed, orientation)?;
         }
         self.damage.written(slot);
         Ok(missed)
@@ -104,9 +107,15 @@ impl GlesScan {
 
     /// Composes `frame` into the target, notes the damage every slot now misses, and keeps the frame when a capture
     /// must redact it.
-    fn compose(&mut self, frame: &OutputFrame, scale: Scale, composed: Size) -> Result<(), RenderError> {
+    fn compose(
+        &mut self,
+        frame: &OutputFrame,
+        scale: Scale,
+        composed: Size,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
         self.gles.draw_for_scanout(frame, scale)?;
-        self.damage.add_frame(frame, scale, composed);
+        self.damage.add_frame(frame, scale, composed, orientation);
         self.display = frame.has_secure().then(|| frame.clone());
         Ok(())
     }
@@ -166,6 +175,7 @@ impl GlesScan {
 mod tests {
     use super::*;
     use gnoblin_render_frame::frame::{Layer, Solid};
+    use gnoblin_render_frame::geometry::frame_rect_on_panel;
     use gnoblin_types::{Color, Point};
 
     /// A renderer for a `edge` x `edge` output with two slots, or `None` on a machine with no GLES context, which
@@ -193,7 +203,7 @@ mod tests {
         let Some(mut scan) = scan(16) else { return };
         let one = Scale::integral(1);
         let size = Size::new(16, 16);
-        scan.compose(&damaged(Rect::new(0, 0, 4, 4)), one, size)
+        scan.compose(&damaged(Rect::new(0, 0, 4, 4)), one, size, Orientation::Normal)
             .expect("composed");
         assert_eq!(
             scan.damage.missed(0),
@@ -201,7 +211,7 @@ mod tests {
             "a slot nobody wrote misses everything"
         );
         scan.damage.written(0);
-        scan.compose(&damaged(Rect::new(8, 8, 2, 2)), one, size)
+        scan.compose(&damaged(Rect::new(8, 8, 2, 2)), one, size, Orientation::Normal)
             .expect("composed");
         assert_eq!(
             scan.damage.missed(0),
@@ -299,7 +309,7 @@ mod tests {
         let whole = Rect::new(0, 0, 16, 16);
         let mut draw = |scan: &mut GlesScan, slot: usize, frame: OutputFrame| {
             let written = scan
-                .draw(slot, &mut slots[slot].2, &frame, one, size, size)
+                .draw(slot, &mut slots[slot].2, &frame, one, size, size, Orientation::Normal)
                 .expect("drawn");
             let picture = scan.gles.read_dmabuf(&slots[slot].1).expect("the buffer read back");
             (written, picture)
@@ -332,6 +342,79 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_output_is_turned_into_a_gbm_buffer_on_a_gpu() {
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+        use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
+
+        let Some(node) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let display = match gnoblin_render_gles::egl::gbm_display(&gbm) {
+            Ok(display) => display,
+            Err(error) => {
+                eprintln!("SKIPPED: no EGL display on the GBM device: {error}");
+                return;
+            }
+        };
+        // A 16x8 panel turned a quarter: the frame is composed upright at 8x16, and its top-right corner is the panel's
+        // top-left (`frame_rect_on_panel`).
+        let (panel, upright) = (Size::new(16, 8), Size::new(8, 16));
+        let mut scan = GlesScan::new(
+            Gles::on_display(&display, upright).expect("a GLES context on the GPU"),
+            panel,
+            1,
+        );
+        let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let buffer = allocator
+            .create_buffer(16, 8, Fourcc::Xrgb8888, &[Modifier::Invalid])
+            .expect("a GBM buffer");
+        let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+        let mut target = scan.gles.import_scanout(&dmabuf).expect("the buffer imported");
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::from_rgba8(0, 0, 255, 255));
+        frame.push_damage(Rect::new(0, 0, 8, 16));
+        frame.push_layer(Layer::Solid(Solid::new(
+            Rect::new(6, 0, 2, 4),
+            Color::from_rgba8(255, 0, 0, 255),
+        )));
+        let written = scan
+            .draw(
+                0,
+                &mut target,
+                &frame,
+                Scale::integral(1),
+                upright,
+                panel,
+                Orientation::Rotate90,
+            )
+            .expect("drawn");
+        assert_eq!(
+            written,
+            [Rect::new(0, 0, 16, 8)],
+            "a buffer nobody wrote is written whole"
+        );
+        let picture = scan.gles.read_dmabuf(&dmabuf).expect("the buffer read back");
+        let rgb = |x: i32, y: i32| {
+            let [r, g, b, _] = picture.colour_at(x, y).expect("a pixel");
+            [r, g, b]
+        };
+        let red = frame_rect_on_panel(Orientation::Rotate90, Rect::new(6, 0, 2, 4), upright);
+        assert_eq!(
+            red,
+            Rect::new(0, 0, 4, 2),
+            "the frame's top-right is the panel's top-left"
+        );
+        assert_eq!(rgb(0, 0), [255, 0, 0]);
+        assert_eq!(rgb(3, 1), [255, 0, 0]);
+        assert_eq!(rgb(4, 0), [0, 0, 255]);
+        assert_eq!(rgb(0, 2), [0, 0, 255]);
+        assert_eq!(rgb(15, 7), [0, 0, 255]);
+    }
+
+    #[test]
     fn a_gles_output_reads_its_frame_back_and_a_capture_redacts_a_secure_layer() {
         let Some(mut scan) = scan(16) else { return };
         let mut frame = OutputFrame::new();
@@ -343,7 +426,7 @@ mod tests {
         let mut secret = Solid::new(Rect::new(8, 8, 4, 4), Color::from_rgba8(0, 255, 0, 255));
         secret.secure = true;
         frame.push_layer(Layer::Solid(secret));
-        scan.compose(&frame, Scale::integral(1), Size::new(16, 16))
+        scan.compose(&frame, Scale::integral(1), Size::new(16, 16), Orientation::Normal)
             .expect("a frame composes");
 
         let bounds = Rect::new(0, 0, 16, 16);
@@ -378,7 +461,7 @@ mod tests {
             Rect::new(0, 0, 8, 8),
             Color::from_rgba8(0, 0, 255, 255),
         )));
-        scan.compose(&frame, Scale::integral(1), Size::new(8, 8))
+        scan.compose(&frame, Scale::integral(1), Size::new(8, 8), Orientation::Normal)
             .expect("a frame composes");
         let draws = scan.gles_ref().draws();
         let shown = scan

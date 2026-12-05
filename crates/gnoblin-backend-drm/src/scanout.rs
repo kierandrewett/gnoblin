@@ -14,17 +14,19 @@
 //! answers [`Buffers::capture`] and [`Buffers::copy_frame_into_dmabuf`], so screenshots and screen casts work on the
 //! hardware backend whichever renderer draws it.
 //!
-//! # Supersampling
+//! # Supersampling and turned outputs
 //!
 //! An output composed at `mode * s` keeps one persistent virtual target in its renderer, `composed` pixels across,
 //! beside the scan-out buffers, which stay at the mode: a frame's damage is drawn into the virtual target at the
 //! compositing scale, and the whole target is then averaged down at the mode and copied into the buffer being flipped
-//! ([`Gles::scan_out_downsampled`], and `downsampled` on the Vulkan renderer). The scan-out buffer is the only
-//! thing the kernel sees, so a modeset, a flip and the plane's format checks are the ones of an output with no
-//! supersampling. Client buffers are never scanned out directly on this backend (there is no overlay or primary-plane
-//! path for them: every frame is composed), so there is no direct scan-out to turn off while a factor is set.
+//! ([`Gles::scan_out_downsampled`], and `downsampled` on the Vulkan renderer). An output turned by its transform is
+//! composed upright at the turned size (`Output::composed_extent`), and the same GPU pass draws it into the buffer the
+//! way the panel shows it; the plane is never asked to rotate. The scan-out buffer is the only thing the kernel sees,
+//! so a modeset, a flip and the plane's format checks are the ones of an output with no supersampling and no turn.
+//! Client buffers are never scanned out directly on this backend (there is no overlay or primary-plane path for them:
+//! every frame is composed), so there is no direct scan-out to turn off while a factor or a turn is set.
 
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::{AsDmabuf, Dmabuf, DmabufFlags};
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice};
@@ -709,8 +711,9 @@ impl Buffers {
     }
 
     /// Draws `frame` into the output's target and writes into the scan-out buffer of `slot` every pixel the slot
-    /// missed: straight from the target when the output is not supersampled, and otherwise averaged down from it.
-    fn draw(&mut self, slot: usize, frame: &OutputFrame, scale: Scale) -> Result<(), String> {
+    /// missed: straight from the target when the output is neither supersampled nor turned, and otherwise averaged
+    /// down and turned by `orientation` from it.
+    fn draw(&mut self, slot: usize, frame: &OutputFrame, scale: Scale, orientation: Orientation) -> Result<(), String> {
         self.ensure(slot)?;
         let (shown, composed) = (self.shown(), self.composed);
         let Buffers {
@@ -722,19 +725,21 @@ impl Buffers {
         let entry = slots.get_mut(slot)?;
         match (renderer, &mut entry.target) {
             (ScanRenderer::Gles(gles), SlotTarget::Gles(scan)) => {
-                *written = gles.draw(slot, scan, frame, scale, composed, shown).map_err(|error| {
-                    if error == RenderError::Lost {
-                        // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
-                        frame.shader_timings().record_loss();
-                    }
-                    format!("the frame cannot be drawn: {error}")
-                })?;
+                *written = gles
+                    .draw(slot, scan, frame, scale, composed, shown, orientation)
+                    .map_err(|error| {
+                        if error == RenderError::Lost {
+                            // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
+                            frame.shader_timings().record_loss();
+                        }
+                        format!("the frame cannot be drawn: {error}")
+                    })?;
                 Ok(())
             }
             (ScanRenderer::Vulkan(vulkan), SlotTarget::Vulkan(dmabuf)) => vulkan
-                .compose(frame, scale, composed)
+                .compose(frame, scale, composed, orientation)
                 .and_then(|()| {
-                    *written = vulkan.write_slot(slot, dmabuf, composed, shown)?;
+                    *written = vulkan.write_slot(slot, dmabuf, composed, shown, orientation)?;
                     Ok(())
                 })
                 .map_err(|error| format!("the frame cannot be drawn: {error}")),
@@ -877,13 +882,15 @@ pub(crate) struct Flip<'a> {
     pub(crate) crtc: crtc::Handle,
     /// The output's compositing scale, applied when the frame is drawn: the scale times the supersample factor.
     pub(crate) scale: Scale,
+    /// How the panel is turned from the frame, which the scan-out pass turns the frame by.
+    pub(crate) orientation: Orientation,
 }
 
 impl Scanout for Flip<'_> {
     type Frame = OutputFrame;
 
     fn draw(&mut self, slot: usize, frame: &OutputFrame) -> Result<(), String> {
-        self.buffers.draw(slot, frame, self.scale)
+        self.buffers.draw(slot, frame, self.scale, self.orientation)
     }
 
     fn flip(&mut self, slot: usize) -> Result<(), String> {
@@ -907,6 +914,8 @@ pub(crate) struct LiveModeset<'a> {
     pub(crate) crtc: crtc::Handle,
     /// What the process opted in to: a mode change on this kernel is refused unless it is on.
     pub(crate) real_modeset: RealModeset,
+    /// How the panel is turned from the frame after the change, which the first (black) frame is drawn with.
+    pub(crate) orientation: Orientation,
 }
 
 impl ModesetKernel for LiveModeset<'_> {
@@ -926,7 +935,7 @@ impl ModesetKernel for LiveModeset<'_> {
         // The memory a buffer is made from is not defined. An empty frame is opaque black, so the first thing on the
         // new mode is a black screen and never what the memory held before.
         buffers
-            .draw(COMMITTED_SLOT, &OutputFrame::new(), Scale::integral(1))
+            .draw(COMMITTED_SLOT, &OutputFrame::new(), Scale::integral(1), self.orientation)
             .map_err(|error| {
                 log::warn!(area = "drm", output = %self.output, %error, "the buffer for the new mode could not be cleared");
                 RenderError::Unavailable

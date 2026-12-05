@@ -921,7 +921,9 @@ impl NestedTarget {
         let averaged = if self.output.supersample == gnoblin_types::Scale::IDENTITY {
             None
         } else {
-            self.renderer.downsampled(shown).ok()
+            self.renderer
+                .downsampled(shown, gnoblin_types::Orientation::Normal)
+                .ok()
         };
         let captured = match averaged {
             Some(image) => Ok(image),

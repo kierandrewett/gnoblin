@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime};
 use gnoblin_backend::Presentation;
 
 use gnoblin_output::{DisplayMode, Edid, VrrSupport};
-use gnoblin_types::{Orientation, OutputId, Rect};
+use gnoblin_types::{OutputId, Rect};
 use smithay::backend::drm::{
     DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmSurface, PlaneConfig,
     PlaneDamageClips, PlaneState, VrrSupport as KernelVrr,
@@ -363,10 +363,10 @@ impl Kms for Hardware {
                     .ok_or_else(|| format!("{name} does not offer the mode {mode:?}"))?;
                 port.surface()?.use_mode(*kernel).map_err(|error| error.to_string())
             }
-            Op::Orientation(Orientation::Normal) => Ok(()),
-            Op::Orientation(other) => Err(format!(
-                "rotation to {other:?} is not built yet: outputs are not rotated until the frame path lands"
-            )),
+            // The frame path turns the picture (the scan-out pass draws the upright frame into the buffer the way the
+            // panel shows it), so the plane is never asked to rotate: many planes cannot, and the ones that can
+            // rotate only by some of the eight transforms.
+            Op::Orientation(_) => Ok(()),
             Op::Vrr(enabled) => port.surface()?.use_vrr(*enabled).map_err(|error| error.to_string()),
             Op::Gamma(ramp) => {
                 self.write_gamma(name, ramp)?;
@@ -1350,7 +1350,7 @@ mod tests {
     }
 
     fn state(mode: DisplayMode, vrr: bool) -> OutputState {
-        let mut state = OutputState::lit(mode, Scale::integral(1), Orientation::Normal);
+        let mut state = OutputState::lit(mode, Scale::integral(1), gnoblin_types::Orientation::Normal);
         state.vrr = vrr;
         state
     }

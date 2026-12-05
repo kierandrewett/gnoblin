@@ -1,4 +1,4 @@
-//! Changing the mode or the scale of one live output, with the kernel behind a trait.
+//! Changing the mode, the scale or the turn of one live output, with the kernel behind a trait.
 //!
 //! [`configure`] is the order of operations of a mode change and the rule for every way it can fail. It reads
 //! no device: [`ModesetKernel`] is what it asks of the kernel, so a fake checks the ordering and the rollback
@@ -8,9 +8,11 @@
 //!
 //! A scale-only change commits nothing: the CRTC keeps its mode blob, the output composes at the new scale
 //! from its next frame, and it is marked dirty so that frame repaints everything. A change of the supersample factor
-//! is the same, plus a new virtual surface (the buffers' composing target, `mode * s` pixels) made before anything
-//! is marked, so a surface the GPU refuses leaves the output exactly as it was. A mode change is an atomic
-//! modeset, and every step that can fail comes before the step that cannot be undone:
+//! or of the turn is the same, plus a new virtual surface (the buffers' composing target, `mode * s` pixels, with its
+//! axes exchanged under a quarter turn) made before anything is marked when its size changes, so a surface the GPU
+//! refuses leaves the output exactly as it was. The turn asks nothing of the kernel either: the scan-out pass draws the
+//! upright frame into the buffer the way the panel shows it. A mode change is an atomic modeset, and every step that
+//! can fail comes before the step that cannot be undone:
 //! 1. the pure decision ([`crate::plan::modeset`]): no pixels, not driven, dark, a mode the connector does not list, or a
 //!    supersample factor that is not a whole virtual size within the GPU's texture limit are refused before anything
 //!    is allocated;
@@ -51,7 +53,7 @@ use gnoblin_backend::Output;
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
 use gnoblin_render_frame::error::RenderError;
-use gnoblin_types::{Scale, Size};
+use gnoblin_types::{Orientation, Scale, Size};
 
 use crate::plan::{Connector, ModesetRefusal, ModesetStep, OutputState, modeset};
 use crate::present::Presenter;
@@ -235,7 +237,7 @@ impl std::fmt::Display for ModesetError {
 
 impl std::error::Error for ModesetError {}
 
-/// What an output is asked to compose at: a mode, the scale clients are told, and the supersample factor.
+/// What an output is asked to compose at: a mode, the scale clients are told, the supersample factor and the turn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Composition {
     /// The mode the display is driven at.
@@ -244,12 +246,14 @@ pub(crate) struct Composition {
     pub(crate) scale: Scale,
     /// The supersample factor; one is none.
     pub(crate) supersample: Scale,
+    /// How the panel is turned from the frame.
+    pub(crate) orientation: Orientation,
 }
 
 impl Composition {
-    /// The pixels of the virtual surface this composition is made on.
+    /// The pixels of the virtual surface this composition is made on: the turned mode times the factor.
     fn composed(&self) -> Size {
-        Output::virtual_extent(self.mode, self.supersample)
+        Output::composed_extent(self.mode, self.orientation, self.supersample)
     }
 
     /// The pixels the display shows.
@@ -269,7 +273,16 @@ impl Composition {
         } else {
             kernel.max_composed_edge()
         };
-        modeset(connector, current, self.mode, self.scale, self.supersample, limit).map_err(ModesetError::Refused)
+        modeset(
+            connector,
+            current,
+            self.mode,
+            self.scale,
+            self.supersample,
+            self.orientation,
+            limit,
+        )
+        .map_err(ModesetError::Refused)
     }
 }
 
@@ -296,9 +309,10 @@ pub(crate) fn configure<K: ModesetKernel>(
             gamma_failure: None,
         }),
         ModesetStep::Scale(state) => {
-            // A new factor is a new virtual surface. It is made before the presenter is touched: a surface the GPU
-            // refuses leaves the output composing, and presenting, exactly as it did.
-            if state.supersample != current.supersample
+            // A new factor or a new quarter turn is a new virtual surface. It is made before the presenter is touched: a
+            // surface the GPU refuses leaves the output composing, and presenting, exactly as it did.
+            let before = Output::composed_extent(current.mode, current.orientation, current.supersample);
+            if wanted.composed() != before
                 && let Some(held) = buffers.as_mut()
             {
                 kernel
@@ -567,6 +581,7 @@ pub(crate) mod tests {
             mode,
             scale,
             supersample: Scale::IDENTITY,
+            orientation: Orientation::Normal,
         }
     }
 
@@ -1108,6 +1123,74 @@ pub(crate) mod tests {
         );
         assert!(presenter.is_dirty(), "the next frame repaints");
         assert_eq!(presenter.front(), Some(0), "the buffer on screen is still the front");
+    }
+
+    #[test]
+    fn a_quarter_turn_composes_on_a_surface_with_its_axes_exchanged_and_asks_nothing_of_the_kernel() {
+        let mut fake = Fake::default();
+        let (mut buffers, mut presenter) = presenting(&fake);
+        fake.clear();
+        let turned = Composition {
+            orientation: Orientation::Rotate90,
+            ..ask(FULL_HD, Scale::integral(1))
+        };
+        let outcome = configure(
+            &mut fake,
+            &connector(true),
+            &lit(),
+            turned,
+            &mut buffers,
+            &mut presenter,
+        )
+        .expect("a turn is drawn by the scan-out pass");
+        assert_eq!(outcome.kind, ModesetKind::Scale, "a turn commits no mode");
+        assert_eq!(outcome.state.orientation, Orientation::Rotate90);
+        assert_eq!(
+            fake.calls(),
+            ["recompose 1080x1920"],
+            "the plane is never asked to rotate"
+        );
+        let held = buffers.as_ref().expect("the buffers are kept");
+        assert_eq!(
+            (held.size, held.composed),
+            (Size::new(1920, 1080), Size::new(1080, 1920)),
+            "the scan-out buffers stay at the mode and the frame is composed upright at the turned size"
+        );
+        assert!(presenter.is_dirty(), "the next frame repaints");
+
+        // A half turn from there exchanges the axes back.
+        fake.clear();
+        let half = Composition {
+            orientation: Orientation::Rotate180,
+            ..turned
+        };
+        let outcome = configure(
+            &mut fake,
+            &connector(true),
+            &outcome.state,
+            half,
+            &mut buffers,
+            &mut presenter,
+        )
+        .expect("a half turn");
+        assert_eq!(fake.calls(), ["recompose 1920x1080"]);
+        // And a half turn the other way keeps the surface: only the scan-out pass changes.
+        fake.clear();
+        let flipped = Composition {
+            orientation: Orientation::Normal,
+            ..half
+        };
+        let back = configure(
+            &mut fake,
+            &connector(true),
+            &outcome.state,
+            flipped,
+            &mut buffers,
+            &mut presenter,
+        )
+        .expect("upright again");
+        assert_eq!(back.kind, ModesetKind::Scale);
+        assert!(fake.calls().is_empty(), "the same size needs no new surface");
     }
 
     #[test]
