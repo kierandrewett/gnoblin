@@ -233,8 +233,8 @@ impl DialogUi for LockUi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gnoblin_portal_ui::style::{DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup};
+    use gnoblin_dialog_api::style::{DialogScheme, DialogStyle, StyleRequest};
+    use gnoblin_portal_ui::ui::{DialogFrame, Setup};
 
     fn setup() -> Setup {
         Setup {

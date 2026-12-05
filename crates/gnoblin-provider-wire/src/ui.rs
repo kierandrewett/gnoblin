@@ -19,13 +19,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use gnoblin_core_abi::{
     self as abi, GnoblinDropFn, GnoblinStr, GnoblinUiFrameSink, GnoblinUiOutcomeSink, GnoblinUiVtable,
 };
+use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
 use gnoblin_portal_core::wire;
 use gnoblin_portal_core::{PortalError, Verdict};
-use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::provider::{SubmitOutcome, UiProvider};
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::DialogScheme;
 use gnoblin_types::{RequestId, Tick};
 
 use crate::{Exported, Report, guarded};

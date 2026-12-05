@@ -31,11 +31,11 @@
 
 use std::collections::VecDeque;
 
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_polkit_auth::AuthRequest;
 use gnoblin_portal::{SecretResult, SecretUi};
 use gnoblin_portal_core::model::ScreenKey;
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, DialogUi, Setup, motion_events, press_events, release_events};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogUi, Setup, motion_events, press_events, release_events};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;

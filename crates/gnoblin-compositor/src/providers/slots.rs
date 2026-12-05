@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gnoblin_portal_ui::provider::UiProvider;
+use gnoblin_dialog_api::provider::UiProvider;
 use gnoblin_wayland::ControlHandle;
 use gnoblin_wm_api::WindowManager;
 

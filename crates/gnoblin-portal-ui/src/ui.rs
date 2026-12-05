@@ -10,36 +10,24 @@ use egui::{
     Context, Event, Frame as EguiFrame, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Theme, ThemePreference,
     Ui, Vec2, Visuals,
 };
+use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{DialogError, DirectoryListing, ScreenKey, Settled};
 use gnoblin_types::Tick;
 
-use crate::paint::{Frame, Textures, rasterise};
-use crate::style::{DialogStyle, ResolvedStyle, publish};
+use crate::paint::{Textures, rasterise};
+use crate::style::{ResolvedStyle, apply, publish};
 
 /// The narrowest a dialog frame is drawn, in pixels. A dialog with one short line
 /// would otherwise be a sliver. This is a floor on width only: height follows the
 /// content, and the bounds still win when they are narrower.
 const MIN_WIDTH: f32 = 360.0;
 
-/// The light or dark egui visuals a dialog is drawn with. The compositor maps its
-/// `appearance.color-scheme` onto this: `prefer-light` is [`DialogScheme::Light`],
-/// and the default and `prefer-dark` are [`DialogScheme::Dark`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DialogScheme {
-    /// egui's stock dark visuals.
-    #[default]
-    Dark,
-    /// egui's stock light visuals.
-    Light,
-}
-
-impl DialogScheme {
-    /// The egui theme and visuals this scheme draws with: the stock light or dark set.
-    fn theme(self) -> (Theme, Visuals) {
-        match self {
-            Self::Dark => (Theme::Dark, Visuals::dark()),
-            Self::Light => (Theme::Light, Visuals::light()),
-        }
+/// The egui theme and visuals `scheme` draws with: the stock light or dark set.
+fn theme(scheme: DialogScheme) -> (Theme, Visuals) {
+    match scheme {
+        DialogScheme::Dark => (Theme::Dark, Visuals::dark()),
+        DialogScheme::Light => (Theme::Light, Visuals::light()),
     }
 }
 
@@ -101,7 +89,7 @@ impl DialogFrame {
     #[must_use]
     pub fn new(setup: Setup) -> Self {
         let ctx = Context::default();
-        let (theme, visuals) = setup.scheme.theme();
+        let (theme, visuals) = theme(setup.scheme);
         ctx.set_theme(match theme {
             Theme::Light => ThemePreference::Light,
             Theme::Dark => ThemePreference::Dark,
@@ -112,7 +100,7 @@ impl DialogFrame {
             if setup.reduced_motion {
                 style.animation_time = 0.0;
             }
-            resolved = setup.style.apply(style);
+            resolved = apply(&setup.style, style);
         });
         // One egui point is `scale` frame pixels' worth of layout: the dialog is laid out in points and drawn at
         // `scale` pixels to the point.

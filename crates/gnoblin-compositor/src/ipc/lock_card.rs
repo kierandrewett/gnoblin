@@ -27,10 +27,10 @@
 //! - Several wrong passwords: the check's rate limiter answers `rate-limited` with the wait, and the card says so.
 //! - An Enter on an empty entry, or while a check runs, is ignored.
 
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal::{LockNotice, LockUi};
 use gnoblin_portal_core::model::ScreenKey;
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup};
+use gnoblin_portal_ui::ui::{DialogFrame, Setup};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_secret::SecretText;

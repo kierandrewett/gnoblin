@@ -10,7 +10,7 @@
 //!   sections into the compositor's settings (`setting_set`). With none registered those settings keep their defaults.
 //!
 //! [`ProviderSlots`] is the compositor's side of all three. It holds no policy and names no std crate. The providers arrive as
-//! the Rust traits the compositor already drives ([`gnoblin_wm_api::WindowManager`], [`gnoblin_portal_ui::provider::UiProvider`], [`ConfigObserver`]); how a library that is not
+//! the Rust traits the compositor already drives ([`gnoblin_wm_api::WindowManager`], [`gnoblin_dialog_api::provider::UiProvider`], [`ConfigObserver`]); how a library that is not
 //! this one turned a C vtable into them is the core library's business (`gnoblin-core-impl`, over `gnoblin-provider-wire`). A
 //! test that wants the stock behaviour registers a provider of its own the same way.
 //!

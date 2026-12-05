@@ -78,9 +78,9 @@ impl DialogUi for ConsentUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gnoblin_dialog_api::style::{ButtonLayout, DialogScheme, DialogStyle, StyleRequest};
     use gnoblin_portal_core::model::{ARM_DELAY_MS, ScreenKey};
-    use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogFrame, Setup, key_events};
 
     fn setup_with(style: DialogStyle) -> Setup {
         Setup {

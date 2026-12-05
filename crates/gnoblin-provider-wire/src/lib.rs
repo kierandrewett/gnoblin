@@ -8,7 +8,7 @@
 //! - `export_*` turns a Rust provider into a vtable and the `user` pointer it is called with. Std calls these, then hands the
 //!   pair to `provider_register`. Every function of the vtable is wrapped in `catch_unwind` and answers `E_PANIC` for a panic.
 //! - `Foreign*` wraps a registered vtable as the Rust trait the compositor already drives ([`gnoblin_wm_api::WindowManager`],
-//!   [`gnoblin_portal_ui::provider::UiProvider`]). The core calls these. A provider that panics, answers an error or sends
+//!   [`gnoblin_dialog_api::provider::UiProvider`]). The core calls these. A provider that panics, answers an error or sends
 //!   an effect that does not decode is dropped for the rest of the session: one log line, then the null provider.
 //!
 //! Nothing here reads a clock, a file or the environment, and nothing logs: the owner passes a `report` function that says what

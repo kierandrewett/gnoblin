@@ -13,6 +13,8 @@ publish.workspace = true
 # The negotiation, the queue and the verdicts the provider settles with.
 gnoblin-portal-core.workspace = true
 # The `UiProvider` trait, the frame, the look and the scheme.
+gnoblin-dialog-api.workspace = true
+# The egui dialog frame the screens run in.
 gnoblin-portal-ui.workspace = true
 # The dialog screens and the plugin that draws them.
 gnoblin-portal = { path = "../gnoblin-portal" }

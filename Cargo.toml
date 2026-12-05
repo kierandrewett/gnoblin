@@ -49,6 +49,7 @@ members = [
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
+    "crates/gnoblin-dialog-api",
     "crates/gnoblin-portal",
     "crates/gnoblin-portal-appchooser",
     "crates/gnoblin-portal-consent",
@@ -371,6 +372,8 @@ gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
 gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }
 gnoblin-portal-filechooser = { path = "crates/gnoblin-portal-filechooser" }
 gnoblin-portal-appchooser = { path = "crates/gnoblin-portal-appchooser" }
+# The dialog provider seam, the frame and the clamped style, with no UI library.
+gnoblin-dialog-api = { path = "crates/gnoblin-dialog-api" }
 # The egui layer of the dialogs: the DialogUi trait, the DialogFrame that runs its frames, and the CPU painter.
 gnoblin-portal-ui = { path = "crates/gnoblin-portal-ui" }
 # D-Bus, for the services role and the compat adapters that serve an upstream bus

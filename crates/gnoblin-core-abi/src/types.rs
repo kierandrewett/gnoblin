@@ -944,7 +944,7 @@ abi_structs! {
 
     /// The portal dialog UI a provider registers with `provider_register(PROVIDER_UI)`: one dialog on screen at a time, a
     /// queue behind it, and the verdict of each request once it settles. The functions are the methods of
-    /// `gnoblin_portal_ui::provider::UiProvider`, driven from the compositor's IPC thread with the time passed in. A dialog,
+    /// `gnoblin_dialog_api::provider::UiProvider`, driven from the compositor's IPC thread with the time passed in. A dialog,
     /// a verdict and a key cross as the bytes `gnoblin_portal_core::wire` defines, so neither side names the other's types. A
     /// function returns `E_OK` or a negative error (`E_PANIC` after a caught panic); a negative `submit` settles the request
     /// `error(provider-failed)`, and the core closes the provider's open requests with `error(no-ui)` when it ends.
@@ -957,7 +957,7 @@ abi_structs! {
         pub frame_size: unsafe extern "C" fn(user: *mut c_void, width: *mut u32, height: *mut u32) -> i32,
         /// Sets the visuals later dialogs are drawn with (`UI_SCHEME_*`).
         pub set_scheme: unsafe extern "C" fn(user: *mut c_void, scheme: u32) -> i32,
-        /// Sets the look later dialogs are drawn with, already clamped, as `gnoblin_portal_ui::style::DialogStyle::to_bytes`.
+        /// Sets the look later dialogs are drawn with, already clamped, as `gnoblin_dialog_api::style::DialogStyle::to_bytes`.
         pub set_style: unsafe extern "C" fn(user: *mut c_void, bytes: *const u8, len: usize) -> i32,
         /// Sets the largest frame a dialog may take, in pixels.
         pub set_bounds: unsafe extern "C" fn(user: *mut c_void, width: u32, height: u32) -> i32,

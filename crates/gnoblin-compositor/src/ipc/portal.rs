@@ -31,9 +31,9 @@
 use std::collections::BTreeSet;
 
 use gnoblin_client::wire::{self, PortalRequest, VerifiedCaller};
+use gnoblin_dialog_api::style::DialogScheme;
 use gnoblin_model::{RequestOutcome, Value};
 use gnoblin_portal_core::model::{Consent, Dialog, Grant, Interface, ScreenKey};
-use gnoblin_portal_ui::ui::DialogScheme;
 use gnoblin_proto::Envelope;
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;

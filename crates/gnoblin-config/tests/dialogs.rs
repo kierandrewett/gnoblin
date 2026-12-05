@@ -1,7 +1,7 @@
 //! The `dialogs.style` key: what it accepts, and what it refuses with which path.
 //!
 //! The ranges the schema accepts are wider than the ranges a dialog draws with (a dialog clamps what it is given,
-//! `gnoblin_portal_ui::style`), so these tests cover the document layer only: types, spellings and paths.
+//! `gnoblin_dialog_api::style`), so these tests cover the document layer only: types, spellings and paths.
 
 mod support;
 

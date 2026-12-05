@@ -65,15 +65,15 @@
 
 use std::collections::VecDeque;
 
+use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal::PortalScreen;
 use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey, Settled};
 use gnoblin_portal_core::{
     CancelReason, Effect, Event, Negotiation, PortalError, PortalProvider, Queue, Refusal, Verdict,
 };
-use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::provider::{SubmitOutcome, UiProvider};
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogScheme, Setup};
+use gnoblin_portal_ui::ui::Setup;
 use gnoblin_types::{RequestId, Tick};
 
 /// Whether the built-in UI serves `interface` with the dialog `dialog`.

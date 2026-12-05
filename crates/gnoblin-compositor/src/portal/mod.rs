@@ -21,11 +21,11 @@ mod provider;
 mod style;
 mod validate;
 
+pub use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
 pub use gnoblin_portal_core::{
     Admission, CancelReason, Effect, Event, InterfaceContract, Negotiation, PortalError, PortalProvider, Queue,
     Refusal, Stage, Verdict,
 };
-pub use gnoblin_portal_ui::provider::{SubmitOutcome, UiProvider};
 pub use provider::NoUi;
 pub(crate) use style::{dialog_style, report_dialog_style};
 pub use validate::{Deviation, Request, validate_reply};

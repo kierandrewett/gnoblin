@@ -2,11 +2,11 @@
 //! kind's UI behind the [`DialogUi`] trait.
 
 use egui::Event;
+use gnoblin_dialog_api::frame::Frame;
 use gnoblin_portal_appchooser::AppChooserUi;
 use gnoblin_portal_consent::ConsentUi;
 use gnoblin_portal_core::model::{Dialog, DirectoryListing, ScreenKey, Settled};
 use gnoblin_portal_filechooser::FileChooserUi;
-use gnoblin_portal_ui::paint::Frame;
 use gnoblin_portal_ui::ui::{DialogFrame, DialogUi, Setup, key_events, motion_events, press_events, release_events};
 use gnoblin_types::Tick;
 

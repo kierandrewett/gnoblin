@@ -6,12 +6,11 @@
 //! (`gnoblin-std-impl`), registered through the C ABI; with none, [`NoUi`] is what the session runs, and it refuses every
 //! request `no-ui`. A request the user cannot be asked about is therefore never granted: the consent flow fails safe.
 
+use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
 use gnoblin_portal_core::{PortalError, Verdict};
-use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::provider::{SubmitOutcome, UiProvider};
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::DialogScheme;
 use gnoblin_types::{RequestId, Tick};
 
 /// The provider of a core with none: there is nothing to ask the user with, so every request is refused `no-ui`.

@@ -2,17 +2,16 @@
 //!
 //! The compositor queues and validates portal requests and settles every one of them with exactly one verdict. It draws
 //! nothing itself: the screen the user answers is a [`UiProvider`]'s. The trait lives here, beside the frame, the style
-//! and the scheme it speaks in, so the compositor (which drives it) and the library that implements the stock dialogs
-//! (`gnoblin-std-impl`) name the one definition. With no provider the session runs `NoUi`, which refuses every request
+//! and the scheme it speaks in, in a crate with no UI library, so the compositor (which drives it) and the library that
+//! implements the dialogs name the one definition. With no provider the session runs `NoUi`, which refuses every request
 //! `no-ui`, so a request the user cannot be asked about is never granted.
 
 use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
 use gnoblin_portal_core::{PortalError, Verdict};
 use gnoblin_types::{RequestId, Tick};
 
-use crate::paint::Frame;
-use crate::style::DialogStyle;
-use crate::ui::DialogScheme;
+use crate::frame::Frame;
+use crate::style::{DialogScheme, DialogStyle};
 
 /// Whether a request was started now or waits behind the open dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

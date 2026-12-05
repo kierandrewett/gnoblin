@@ -1340,6 +1340,7 @@ dependencies = [
  "gnoblin-client",
  "gnoblin-config",
  "gnoblin-cursor",
+ "gnoblin-dialog-api",
  "gnoblin-input",
  "gnoblin-input-eis",
  "gnoblin-kdl",
@@ -1454,6 +1455,14 @@ dependencies = [
  "serde_json",
  "xcursor",
  "zip",
+]
+
+[[package]]
+name = "gnoblin-dialog-api"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-portal-core",
+ "gnoblin-types",
 ]
 
 [[package]]
@@ -2049,6 +2058,7 @@ name = "gnoblin-portal"
 version = "0.2.0-alpha.0"
 dependencies = [
  "egui",
+ "gnoblin-dialog-api",
  "gnoblin-portal-appchooser",
  "gnoblin-portal-consent",
  "gnoblin-portal-core",
@@ -2073,6 +2083,7 @@ name = "gnoblin-portal-consent"
 version = "0.2.0-alpha.0"
 dependencies = [
  "egui",
+ "gnoblin-dialog-api",
  "gnoblin-portal-core",
  "gnoblin-portal-ui",
  "gnoblin-secret",
@@ -2101,6 +2112,7 @@ name = "gnoblin-portal-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
  "egui",
+ "gnoblin-dialog-api",
  "gnoblin-portal-core",
  "gnoblin-types",
 ]
@@ -2124,8 +2136,8 @@ name = "gnoblin-provider-wire"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-core-abi",
+ "gnoblin-dialog-api",
  "gnoblin-portal-core",
- "gnoblin-portal-ui",
  "gnoblin-types",
  "gnoblin-wm-api",
 ]
@@ -2467,6 +2479,7 @@ dependencies = [
 name = "gnoblin-std-portal"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-dialog-api",
  "gnoblin-portal",
  "gnoblin-portal-core",
  "gnoblin-portal-ui",

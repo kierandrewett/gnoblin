@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 egui.workspace = true
+gnoblin-dialog-api.workspace = true
 gnoblin-types.workspace = true
 gnoblin-portal-core.workspace = true
 

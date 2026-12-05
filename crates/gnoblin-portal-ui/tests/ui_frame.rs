@@ -1,9 +1,9 @@
 //! The dialog frame runs any [`DialogUi`], not only the portal's own dialog kinds.
 
 use egui::{Key, Ui};
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{ScreenKey, Settled};
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, DialogUi, Setup, key_events};
+use gnoblin_portal_ui::ui::{DialogFrame, DialogUi, Setup, key_events};
 use gnoblin_types::Tick;
 
 /// A dialog kind the dialog frame has never heard of: it settles as denied on Escape.

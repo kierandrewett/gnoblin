@@ -11,6 +11,7 @@ publish.workspace = true
 egui.workspace = true
 gnoblin-types.workspace = true
 gnoblin-portal-core.workspace = true
+gnoblin-dialog-api.workspace = true
 gnoblin-portal-ui.workspace = true
 gnoblin-secret.workspace = true
 

@@ -202,9 +202,9 @@ pub(crate) fn lock_icon(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gnoblin_dialog_api::style::{ButtonLayout, DialogScheme, DialogStyle, StyleRequest};
     use gnoblin_portal_core::model::ScreenKey;
-    use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
-    use gnoblin_portal_ui::ui::{DialogFrame, DialogScheme, Setup, key_events};
+    use gnoblin_portal_ui::ui::{DialogFrame, Setup, key_events};
 
     fn setup() -> Setup {
         Setup {

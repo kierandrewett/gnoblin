@@ -13,81 +13,7 @@ use std::collections::HashMap;
 use egui::TexturesDelta;
 use egui::epaint::{ClippedPrimitive, ImageData, ImageDelta, Primitive};
 use egui::{Color32, Pos2, Rect, TextureId};
-
-/// An opaque RGBA frame, row-major, eight bits per channel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    width: usize,
-    height: usize,
-    rgba: Vec<u8>,
-}
-
-impl Frame {
-    /// A frame of `width` by `height` pixels, every pixel `color`.
-    #[must_use]
-    pub fn filled(width: usize, height: usize, color: [u8; 4]) -> Self {
-        let rgba = color.iter().copied().cycle().take(width * height * 4).collect();
-        Self { width, height, rgba }
-    }
-
-    /// A frame of `width` by `height` pixels from raw bytes, row-major, four per pixel. `None` when the bytes are not
-    /// exactly that many.
-    #[must_use]
-    pub fn from_rgba(width: usize, height: usize, rgba: Vec<u8>) -> Option<Self> {
-        (width.checked_mul(height)?.checked_mul(4)? == rgba.len()).then_some(Self { width, height, rgba })
-    }
-
-    /// The width in pixels.
-    #[must_use]
-    pub const fn width(&self) -> usize {
-        self.width
-    }
-
-    /// The height in pixels.
-    #[must_use]
-    pub const fn height(&self) -> usize {
-        self.height
-    }
-
-    /// The raw bytes, row-major, four per pixel.
-    #[must_use]
-    pub fn bytes(&self) -> &[u8] {
-        &self.rgba
-    }
-
-    /// One pixel. Coordinates outside the frame are a caller bug and panic.
-    #[must_use]
-    pub fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
-        let index = (y * self.width + x) * 4;
-        [
-            self.rgba[index],
-            self.rgba[index + 1],
-            self.rgba[index + 2],
-            self.rgba[index + 3],
-        ]
-    }
-
-    /// The pixels inside `rect`, clamped to the frame, row by row.
-    #[must_use]
-    pub fn region(&self, rect: Rect) -> Vec<[u8; 4]> {
-        let x0 = clamp_index(rect.min.x, self.width);
-        let x1 = clamp_index(rect.max.x, self.width);
-        let y0 = clamp_index(rect.min.y, self.height);
-        let y1 = clamp_index(rect.max.y, self.height);
-        let mut pixels = Vec::with_capacity((x1 - x0) * (y1 - y0));
-        for y in y0..y1 {
-            for x in x0..x1 {
-                pixels.push(self.pixel(x, y));
-            }
-        }
-        pixels
-    }
-
-    fn set(&mut self, x: usize, y: usize, color: [u8; 4]) {
-        let index = (y * self.width + x) * 4;
-        self.rgba[index..index + 4].copy_from_slice(&color);
-    }
-}
+use gnoblin_dialog_api::frame::Frame;
 
 /// Rounds a coordinate to a pixel index inside `[0, limit]`.
 #[expect(
@@ -212,7 +138,7 @@ impl Clip {
         let max = to_pixels(rect.max, pixels_per_point);
         Self {
             min: (min.0.max(0.0), min.1.max(0.0)),
-            max: (max.0.min(frame.width as f32), max.1.min(frame.height as f32)),
+            max: (max.0.min(frame.width() as f32), max.1.min(frame.height() as f32)),
         }
     }
 
@@ -253,10 +179,10 @@ fn fill_triangle(
         .map(|p| p.1)
         .fold(f32::NEG_INFINITY, f32::max)
         .min(clip.max.1);
-    let x0 = clamp_index(min_x, frame.width);
-    let x1 = clamp_index(max_x.ceil(), frame.width);
-    let y0 = clamp_index(min_y, frame.height);
-    let y1 = clamp_index(max_y.ceil(), frame.height);
+    let x0 = clamp_index(min_x, frame.width());
+    let x1 = clamp_index(max_x.ceil(), frame.width());
+    let y0 = clamp_index(min_y, frame.height());
+    let y1 = clamp_index(max_y.ceil(), frame.height());
 
     for y in y0..y1 {
         for x in x0..x1 {
@@ -275,7 +201,7 @@ fn fill_triangle(
             let texel = sample(texture, uv);
             let source = modulate(vertex, texel);
             let destination = frame_pixel(frame, x, y);
-            frame.set(x, y, over(source, destination));
+            frame.put(x, y, over(source, destination));
         }
     }
 }

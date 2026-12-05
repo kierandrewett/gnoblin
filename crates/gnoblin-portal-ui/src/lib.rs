@@ -4,17 +4,16 @@
 //!   [`ui::DialogFrame`] that runs egui frames for it, and the translation from
 //!   compositor keys and pointers into egui input.
 //! - [`paint`]: the headless CPU painter for egui output.
+//! - [`style`]: a clamped dialog style applied to egui.
 //!
-//! The dialog models come from `gnoblin-portal-core`. Every dialog screen crate
-//! (`gnoblin-portal-consent`, `-filechooser`, `-appchooser`) depends on this crate
-//! and implements [`ui::DialogUi`]; the compositor depends on it only for
-//! [`paint::Frame`] and the [`provider::UiProvider`] seam. This crate names egui and the core and no dialog crate.
+//! The dialog models come from `gnoblin-portal-core`, and the provider seam, the frame and the clamped style from
+//! `gnoblin-dialog-api` (which names no UI library, so the compositor depends on it and not on this crate). Every
+//! dialog screen crate (`gnoblin-portal-consent`, `-filechooser`, `-appchooser`) depends on this crate and implements
+//! [`ui::DialogUi`].
 
 /// Painting helpers that turn egui output into frame pixels.
 pub mod paint;
-/// The seam between the portal's negotiation and whatever draws its dialogs.
-pub mod provider;
-/// The look a dialog may be given and the limits that keep it safe.
+/// A clamped dialog style applied to egui.
 pub mod style;
 /// The egui dialog frame and the trait every dialog kind implements.
 pub mod ui;

@@ -1,354 +1,81 @@
-//! The look a dialog may be given, and the limits that keep it safe.
-//!
-//! A user, a config file or a script can ask for a corner radius, an accent colour, a font size and family, a scale
-//! and a button layout (`dialogs.style`). The dialogs are the compositor's own, drawn where only the compositor can
-//! draw, so a restyle must never turn one into a disguise: a request is **clamped**, not trusted.
-//!
-//! - Text and its background keep at least [`MIN_TEXT_CONTRAST`]; the accent keeps at least
-//!   [`MIN_CONTROL_CONTRAST`] against the dialog, and the text on it keeps [`MIN_TEXT_CONTRAST`]. An accent that
-//!   fails is moved toward white or black until it passes ([`correct_accent`]) and the label on it is black or white,
-//!   whichever reads better.
-//! - A button is at least [`BUTTON_MIN_WIDTH`] by [`BUTTON_MIN_HEIGHT`] pixels, grows with the font, and Deny is
-//!   never smaller than Allow: both take the width of the wider label.
-//! - Font size is [`FONT_SIZE_MIN`] to [`FONT_SIZE_MAX`], the scale [`SCALE_MIN`] to [`SCALE_MAX`] (a dialog is never
-//!   drawn smaller than stock), the radius at most [`RADIUS_MAX`].
-//! - What no style reaches: the 500 ms arm delay (the consent model's), the requester's name, the lock icon, Deny
-//!   first and holding the initial focus. There is no field for any of them, so there is nothing to clamp.
-//!
-//! [`StyleRequest`] is what a caller asks for and [`StyleRequest::clamp`] is the only way to a [`DialogStyle`], so a
-//! dialog never sees an unclamped value.
+//! The egui side of a dialog's look: applying a clamped [`DialogStyle`] to egui's style, the accent correction and the
+//! decision buttons. What may be asked for and its limits are `gnoblin_dialog_api::style`'s.
 
 use egui::{
     Button, Color32, CornerRadius, FontFamily, FontId, Id, Response, RichText, Stroke, Style, TextStyle, Ui, Vec2,
 };
-
-/// The least contrast ratio between text and the colour behind it (WCAG AA for body text).
-pub const MIN_TEXT_CONTRAST: f64 = 4.5;
-/// The least contrast ratio between a control and the dialog it sits on (WCAG AA for components).
-pub const MIN_CONTROL_CONTRAST: f64 = 3.0;
-/// The largest corner radius, in points.
-pub const RADIUS_MAX: u8 = 24;
-/// The smallest font size, in points.
-pub const FONT_SIZE_MIN: u8 = 12;
-/// The largest font size, in points.
-pub const FONT_SIZE_MAX: u8 = 32;
-/// The smallest scale: a dialog is never drawn smaller than stock.
-pub const SCALE_MIN: f64 = 1.0;
-/// The largest scale.
-pub const SCALE_MAX: f64 = 3.0;
-/// The narrowest a Deny or Allow button is drawn, in points.
-pub const BUTTON_MIN_WIDTH: f32 = 88.0;
-/// The shortest a Deny or Allow button is drawn, in points.
-pub const BUTTON_MIN_HEIGHT: f32 = 32.0;
+use gnoblin_dialog_api::style::{
+    BUTTON_MIN_HEIGHT, BUTTON_MIN_WIDTH, ButtonLayout, DialogStyle, MIN_CONTROL_CONTRAST, MIN_TEXT_CONTRAST,
+};
 
 /// Where the resolved style sits in the egui context's temporary data, for the dialogs to read.
 const STYLE_ID: &str = "gnoblin-dialog-style";
 
-/// How the two decision buttons sit. Deny is first in every layout.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ButtonLayout {
-    /// Side by side at the start of the row. Today's look.
-    #[default]
-    Start,
-    /// Side by side at the end of the row.
-    End,
-    /// Side by side, each taking half the row.
-    Stretch,
-    /// One above the other, each the full width of the row.
-    Stacked,
-}
-
-impl ButtonLayout {
-    /// The layout a config spelling names: `start`, `end`, `stretch` or `stacked`.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "start" => Some(Self::Start),
-            "end" => Some(Self::End),
-            "stretch" => Some(Self::Stretch),
-            "stacked" => Some(Self::Stacked),
-            _ => None,
+/// Applies `requested` to `style` and returns what the dialogs read back: the accent after correction.
+///
+/// Besides the requested values this is where the contrast floor is enforced for whatever the visuals hold, so
+/// a palette that falls below it is repaired here and not trusted.
+pub fn apply(requested: &DialogStyle, style: &mut Style) -> ResolvedStyle {
+    if let Some(radius) = requested.radius() {
+        let radius = CornerRadius::same(radius);
+        let visuals = &mut style.visuals;
+        visuals.window_corner_radius = radius;
+        visuals.menu_corner_radius = radius;
+        let widgets = &mut visuals.widgets;
+        for widget in [
+            &mut widgets.noninteractive,
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.corner_radius = radius;
         }
     }
-
-    /// The config spelling of the layout.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Start => "start",
-            Self::End => "end",
-            Self::Stretch => "stretch",
-            Self::Stacked => "stacked",
-        }
+    apply_fonts(requested, style);
+    guard_text_contrast(style);
+    let background = rgb_of(style.visuals.window_fill);
+    let accent = requested.accent().map(|accent| correct_accent(accent, background));
+    if let Some(accent) = accent {
+        style.visuals.selection.bg_fill = accent.fill;
+        style.visuals.selection.stroke = Stroke::new(1.0, accent.text);
+    }
+    ResolvedStyle {
+        style: *requested,
+        accent,
     }
 }
 
-/// What a caller asks for. Nothing here is trusted: [`StyleRequest::clamp`] decides what is drawn.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct StyleRequest {
-    /// The corner radius in points.
-    pub radius: Option<i64>,
-    /// The accent colour, red green blue.
-    pub accent: Option<[u8; 3]>,
-    /// The font family name. `monospace`, `mono` and `monospaced` ask for the monospace face; any other name is the
-    /// proportional face, because the dialogs draw with the fonts egui embeds and look up no system font.
-    pub font_family: Option<String>,
-    /// The font size in points.
-    pub font_size: Option<i64>,
-    /// The scale factor.
-    pub scale: Option<f64>,
-    /// How the decision buttons sit.
-    pub button_layout: Option<ButtonLayout>,
-}
-
-impl StyleRequest {
-    /// The style that is safe to draw: every number inside its range, an unset value left at stock.
-    ///
-    /// A scale that is not a number is the stock scale, not the smallest or the largest, so a document that
-    /// cannot say what it wants gets no surprise.
-    #[must_use]
-    pub fn clamp(&self) -> DialogStyle {
-        let scale = match self.scale {
-            Some(scale) if scale.is_finite() => scale.clamp(SCALE_MIN, SCALE_MAX),
-            _ => 1.0,
+fn apply_fonts(requested: &DialogStyle, style: &mut Style) {
+    if requested.font_size().is_none() && !requested.monospace() {
+        return;
+    }
+    let family = if requested.monospace() {
+        FontFamily::Monospace
+    } else {
+        FontFamily::Proportional
+    };
+    let stock_body = style.text_styles.get(&TextStyle::Body).map_or(14.0, |font| font.size);
+    for text_style in [
+        TextStyle::Body,
+        TextStyle::Button,
+        TextStyle::Heading,
+        TextStyle::Small,
+        TextStyle::Monospace,
+    ] {
+        let stock = style.text_styles.get(&text_style).map_or(stock_body, |font| font.size);
+        let size = match (requested.font_size(), text_style.clone()) {
+            // Small text is not drawn smaller than the body: the floor is for every line.
+            (Some(base), TextStyle::Heading) => f32::from(base) * stock / stock_body,
+            (Some(base), _) => f32::from(base),
+            (None, _) => stock,
         };
-        DialogStyle {
-            radius: self.radius.map(|radius| clamp_u8(radius, 0, RADIUS_MAX)),
-            accent: self.accent,
-            font_size: self.font_size.map(|size| clamp_u8(size, FONT_SIZE_MIN, FONT_SIZE_MAX)),
-            monospace: self.font_family.as_deref().is_some_and(is_monospace_name),
-            scale_permille: scale_to_permille(scale),
-            button_layout: self.button_layout.unwrap_or_default(),
-        }
-    }
-
-    /// One sentence for each value [`clamp`](Self::clamp) moved, so a log can say why a dialog does not look as it was
-    /// asked to. An accent is not listed: its correction depends on the dialog colour it is drawn on, and is
-    /// [`correct_accent`]'s.
-    #[must_use]
-    pub fn adjustments(&self) -> Vec<String> {
-        let style = self.clamp();
-        let mut moved = Vec::new();
-        if let (Some(asked), Some(drawn)) = (self.radius, style.radius())
-            && asked != i64::from(drawn)
-        {
-            moved.push(format!("radius {asked} is drawn as {drawn} (at most {RADIUS_MAX})"));
-        }
-        if let (Some(asked), Some(drawn)) = (self.font_size, style.font_size())
-            && asked != i64::from(drawn)
-        {
-            moved.push(format!(
-                "font size {asked} is drawn as {drawn} ({FONT_SIZE_MIN} to {FONT_SIZE_MAX})"
-            ));
-        }
-        if let Some(asked) = self.scale
-            && (!asked.is_finite() || (asked - f64::from(style.scale())).abs() > 1e-6)
-        {
-            moved.push(format!(
-                "scale {asked} is drawn as {} ({SCALE_MIN} to {SCALE_MAX})",
-                style.scale()
-            ));
-        }
-        moved
-    }
-}
-
-fn clamp_u8(value: i64, low: u8, high: u8) -> u8 {
-    u8::try_from(value.clamp(i64::from(low), i64::from(high))).unwrap_or(low)
-}
-
-fn scale_to_permille(scale: f64) -> u16 {
-    // `scale` is inside 1.0..=3.0, so the product is inside 1000..=3000 and the cast cannot truncate.
-    (scale * 1000.0).round() as u16
-}
-
-fn is_monospace_name(name: &str) -> bool {
-    matches!(
-        name.trim().to_ascii_lowercase().as_str(),
-        "monospace" | "mono" | "monospaced"
-    )
-}
-
-/// A clamped style. Only [`StyleRequest::clamp`] and [`DialogStyle::default`] make one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DialogStyle {
-    radius: Option<u8>,
-    accent: Option<[u8; 3]>,
-    font_size: Option<u8>,
-    monospace: bool,
-    scale_permille: u16,
-    button_layout: ButtonLayout,
-}
-
-impl Default for DialogStyle {
-    /// The stock look: nothing restyled, scale 1, buttons at the start of the row.
-    fn default() -> Self {
-        Self {
-            radius: None,
-            accent: None,
-            font_size: None,
-            monospace: false,
-            scale_permille: 1000,
-            button_layout: ButtonLayout::Start,
-        }
-    }
-}
-
-impl DialogStyle {
-    /// The length of [`to_bytes`](Self::to_bytes).
-    pub const WIRE_LEN: usize = 12;
-
-    /// The style as twelve bytes, the form it crosses the provider ABI in: a presence flag and value for the radius, the
-    /// accent (three bytes) and the font size, the monospace flag, the scale in thousandths (little-endian) and the layout.
-    #[must_use]
-    pub fn to_bytes(&self) -> [u8; Self::WIRE_LEN] {
-        let [red, green, blue] = self.accent.unwrap_or_default();
-        let scale = self.scale_permille.to_le_bytes();
-        [
-            u8::from(self.radius.is_some()),
-            self.radius.unwrap_or(0),
-            u8::from(self.accent.is_some()),
-            red,
-            green,
-            blue,
-            u8::from(self.font_size.is_some()),
-            self.font_size.unwrap_or(0),
-            u8::from(self.monospace),
-            scale[0],
-            scale[1],
-            match self.button_layout {
-                ButtonLayout::Start => 0,
-                ButtonLayout::End => 1,
-                ButtonLayout::Stretch => 2,
-                ButtonLayout::Stacked => 3,
-            },
-        ]
-    }
-
-    /// The style [`to_bytes`](Self::to_bytes) wrote, clamped again as any style is, so bytes from outside this process can
-    /// ask for nothing a document could not. `None` when the bytes are not twelve or name a layout that does not exist.
-    #[must_use]
-    pub fn from_bytes(bytes: &[u8]) -> Option<DialogStyle> {
-        let bytes: &[u8; Self::WIRE_LEN] = bytes.try_into().ok()?;
-        let layout = match bytes[11] {
-            0 => ButtonLayout::Start,
-            1 => ButtonLayout::End,
-            2 => ButtonLayout::Stretch,
-            3 => ButtonLayout::Stacked,
-            _ => return None,
-        };
-        Some(
-            StyleRequest {
-                radius: (bytes[0] != 0).then_some(i64::from(bytes[1])),
-                accent: (bytes[2] != 0).then_some([bytes[3], bytes[4], bytes[5]]),
-                font_family: (bytes[8] != 0).then(|| "monospace".to_owned()),
-                font_size: (bytes[6] != 0).then_some(i64::from(bytes[7])),
-                scale: Some(f64::from(u16::from_le_bytes([bytes[9], bytes[10]])) / 1000.0),
-                button_layout: Some(layout),
-            }
-            .clamp(),
-        )
-    }
-
-    /// The corner radius in points, when restyled.
-    #[must_use]
-    pub const fn radius(&self) -> Option<u8> {
-        self.radius
-    }
-
-    /// The requested accent, before it is corrected against the dialog's background.
-    #[must_use]
-    pub const fn accent(&self) -> Option<[u8; 3]> {
-        self.accent
-    }
-
-    /// The font size in points, when restyled.
-    #[must_use]
-    pub const fn font_size(&self) -> Option<u8> {
-        self.font_size
-    }
-
-    /// Whether the monospace face is asked for.
-    #[must_use]
-    pub const fn monospace(&self) -> bool {
-        self.monospace
-    }
-
-    /// The scale: egui points per frame pixel.
-    #[must_use]
-    pub fn scale(&self) -> f32 {
-        f32::from(self.scale_permille) / 1000.0
-    }
-
-    /// How the decision buttons sit.
-    #[must_use]
-    pub const fn button_layout(&self) -> ButtonLayout {
-        self.button_layout
-    }
-
-    /// Applies the style to `style` and returns what the dialogs read back: the accent after correction.
-    ///
-    /// Besides the requested values this is where the contrast floor is enforced for whatever the visuals hold, so
-    /// a palette that falls below it is repaired here and not trusted.
-    pub fn apply(&self, style: &mut Style) -> ResolvedStyle {
-        if let Some(radius) = self.radius {
-            let radius = CornerRadius::same(radius);
-            let visuals = &mut style.visuals;
-            visuals.window_corner_radius = radius;
-            visuals.menu_corner_radius = radius;
-            let widgets = &mut visuals.widgets;
-            for widget in [
-                &mut widgets.noninteractive,
-                &mut widgets.inactive,
-                &mut widgets.hovered,
-                &mut widgets.active,
-                &mut widgets.open,
-            ] {
-                widget.corner_radius = radius;
-            }
-        }
-        self.apply_fonts(style);
-        guard_text_contrast(style);
-        let background = rgb_of(style.visuals.window_fill);
-        let accent = self.accent.map(|accent| correct_accent(accent, background));
-        if let Some(accent) = accent {
-            style.visuals.selection.bg_fill = accent.fill;
-            style.visuals.selection.stroke = Stroke::new(1.0, accent.text);
-        }
-        ResolvedStyle { style: *self, accent }
-    }
-
-    fn apply_fonts(&self, style: &mut Style) {
-        if self.font_size.is_none() && !self.monospace {
-            return;
-        }
-        let family = if self.monospace {
+        let family = if text_style == TextStyle::Monospace {
             FontFamily::Monospace
         } else {
-            FontFamily::Proportional
+            family.clone()
         };
-        let stock_body = style.text_styles.get(&TextStyle::Body).map_or(14.0, |font| font.size);
-        for text_style in [
-            TextStyle::Body,
-            TextStyle::Button,
-            TextStyle::Heading,
-            TextStyle::Small,
-            TextStyle::Monospace,
-        ] {
-            let stock = style.text_styles.get(&text_style).map_or(stock_body, |font| font.size);
-            let size = match (self.font_size, text_style.clone()) {
-                // Small text is not drawn smaller than the body: the floor is for every line.
-                (Some(base), TextStyle::Heading) => f32::from(base) * stock / stock_body,
-                (Some(base), _) => f32::from(base),
-                (None, _) => stock,
-            };
-            let family = if text_style == TextStyle::Monospace {
-                FontFamily::Monospace
-            } else {
-                family.clone()
-            };
-            style.text_styles.insert(text_style, FontId::new(size, family));
-        }
+        style.text_styles.insert(text_style, FontId::new(size, family));
     }
 }
 
@@ -589,7 +316,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::ui::{DialogFrame, DialogScheme, DialogUi, Setup, press_events, release_events};
+    use crate::ui::{DialogFrame, DialogUi, Setup, press_events, release_events};
+    use gnoblin_dialog_api::style::{DialogScheme, FONT_SIZE_MAX, FONT_SIZE_MIN, RADIUS_MAX, SCALE_MAX, StyleRequest};
     use gnoblin_portal_core::model::Settled;
     use gnoblin_types::Tick;
 
@@ -763,15 +491,15 @@ mod tests {
     #[test]
     fn applying_a_style_sets_radius_fonts_and_the_corrected_accent() {
         let mut style = Style::default();
-        let resolved = StyleRequest {
+        let requested = StyleRequest {
             radius: Some(14),
             accent: Some([30, 30, 36]),
             font_size: Some(18),
             font_family: Some("monospace".to_owned()),
             ..request()
         }
-        .clamp()
-        .apply(&mut style);
+        .clamp();
+        let resolved = apply(&requested, &mut style);
         assert_eq!(style.visuals.window_corner_radius, CornerRadius::same(14));
         assert_eq!(style.visuals.widgets.inactive.corner_radius, CornerRadius::same(14));
         let body = &style.text_styles[&TextStyle::Body];
@@ -789,7 +517,7 @@ mod tests {
     fn a_style_with_nothing_set_leaves_the_egui_style_as_it_was() {
         let stock = Style::default();
         let mut style = Style::default();
-        let resolved = DialogStyle::default().apply(&mut style);
+        let resolved = apply(&DialogStyle::default(), &mut style);
         assert_eq!(resolved, ResolvedStyle::default());
         assert_eq!(style.text_styles, stock.text_styles);
         assert_eq!(style.visuals.window_corner_radius, stock.visuals.window_corner_radius);

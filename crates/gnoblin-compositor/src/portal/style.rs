@@ -6,12 +6,12 @@
 
 use gnoblin_config::appearance::Accent;
 use gnoblin_config::{Config, DialogButtonLayout};
-use gnoblin_portal_ui::style::{ButtonLayout, DialogStyle, StyleRequest};
+use gnoblin_dialog_api::style::{ButtonLayout, DialogStyle, StyleRequest};
 
 use crate::log;
 
 // `dialogs.style` is plain data in the document (`gnoblin-config`); what a dialog may do with it is decided here and in
-// `gnoblin_portal_ui::style`: every number is clamped to what a dialog can be drawn with and still be trusted, and the
+// `gnoblin_dialog_api::style`: every number is clamped to what a dialog can be drawn with and still be trusted, and the
 // accent is corrected against the dialog's colour when the dialog is drawn. This section only translates the document's
 // section into that crate's request, so the clamping rules live in exactly one place. Core's lock card, secret and
 // polkit prompts draw with the same look (`crate::portal::dialog_style`).
@@ -69,7 +69,7 @@ const fn layout_of(layout: DialogButtonLayout) -> ButtonLayout {
 #[cfg(test)]
 mod tests {
     use gnoblin_config::Value;
-    use gnoblin_portal_ui::style::{FONT_SIZE_MAX, FONT_SIZE_MIN, RADIUS_MAX, SCALE_MAX, SCALE_MIN};
+    use gnoblin_dialog_api::style::{FONT_SIZE_MAX, FONT_SIZE_MIN, RADIUS_MAX, SCALE_MAX, SCALE_MIN};
 
     use super::*;
 
