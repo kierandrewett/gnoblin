@@ -2287,7 +2287,6 @@ dependencies = [
  "gnoblin-sdkgen",
  "gnoblin-std-abi",
  "gnoblin-std-impl",
- "gnoblin-std-wm",
  "gnoblin-testkit",
  "gnoblin-tree-client",
  "gnoblin-wm-api",

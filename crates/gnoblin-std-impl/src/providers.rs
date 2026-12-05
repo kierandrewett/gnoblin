@@ -1,10 +1,10 @@
 //! The providers std registers with the core.
 //!
-//! Core holds mechanism and a minimal safe default: with no provider it places every window at the origin (`NullWm`), refuses a
-//! portal request that needs a dialog (`no-ui`) and leaves the compositor settings at their defaults. What the desktop does by
-//! convention is std's, registered here as C vtables through the core's `provider_register`:
+//! Core holds mechanism and no window policy: with no window manager provider it places every window at the origin and gives none the
+//! focus (`NullWm`), refuses a portal request that needs a dialog (`no-ui`) and leaves the compositor settings at their defaults. std
+//! registers no window manager: placement and focus are plugins' (the bundled `window-state` starts std's focus policy), and a session
+//! with none has neither. What std registers here as C vtables through the core's `provider_register`:
 //!
-//! - the window manager that places and focuses windows while no plugin host holds the tree, `gnoblin-std-wm`'s `Fallback`;
 //! - not the portal, polkit and keyring dialogs: the bundled `system-dialogs` plugin registers those (Gnoblin draws no UI);
 //! - the window motion: the compositor's fades and placement tween last 200 ms in a session that has std, and are instant in one that
 //!   does not (core's default), as `register_defaults` sets them;
@@ -23,8 +23,8 @@ use gnoblin_a11y::ColourFilter;
 use gnoblin_config::VisualBellType;
 use gnoblin_config::observer::{ColourMatrix, ObserverSettings, SettingGroup, SettingValue};
 use gnoblin_config::{ColourFilter as ConfigColourFilter, Config, FocusMode as ConfiguredFocusMode, FocusNewWindows};
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG, PROVIDER_WM};
-use gnoblin_provider_wire::{Exported, export_config, export_wm};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG};
+use gnoblin_provider_wire::{Exported, export_config};
 use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
 
 /// The zoom used when a document turns the magnifier on without naming a factor. It is the schema's own default, so the two
@@ -206,8 +206,8 @@ pub(crate) struct Registered {
     pub(crate) kept_by_others: Vec<&'static str>,
 }
 
-/// Registers std's window manager and configuration observer on `ctx`, and sets the desktop's window motion. The portal,
-/// polkit and keyring dialogs are not std's: the bundled `system-dialogs` plugin registers them.
+/// Registers std's configuration observer on `ctx`, and sets the desktop's window motion. std registers no window manager, and the
+/// portal, polkit and keyring dialogs are not std's: the bundled `system-dialogs` plugin registers them.
 ///
 /// # Errors
 /// A provider the core would not take for a reason other than the kind being held: the text says which and why. The kinds
@@ -216,16 +216,6 @@ pub(crate) fn register_defaults(api: &'static GnoblinApi, ctx: GnoblinCtx) -> Re
     let mut taken = Vec::new();
     let mut kept = Vec::new();
     let mut note = |name: &'static str, took: bool| if took { taken.push(name) } else { kept.push(name) };
-    note(
-        "window manager",
-        register(
-            api,
-            ctx,
-            PROVIDER_WM,
-            "window manager",
-            export_wm(Box::<gnoblin_std_wm::Fallback>::default()),
-        )?,
-    );
     note(
         "configuration",
         register(

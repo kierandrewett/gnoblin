@@ -75,7 +75,6 @@ use gnoblin_wayland_protocols::zwp_keyboard_shortcuts_inhibit_v1::ShortcutInhibi
 
 use crate::State;
 use crate::devices::{DeviceKeys, LOCKS};
-use crate::observation::{MenuAnchor, MenuSource};
 use crate::pointer_chord::PointerCapture;
 use crate::session_lock::internal_locker;
 use crate::tree_frame::{ChordEvent, ChordState, TreeInput};
@@ -135,16 +134,6 @@ impl KeySource {
     }
 }
 
-/// The name of the binding that opens the window menu for the focused window.
-///
-/// The name is what a configured binding must use to replace the default, so it is part
-/// of the configuration contract rather than an internal detail.
-pub(crate) const WINDOW_MENU_BINDING: &str = "window-menu";
-
-/// The default chord for the window-menu binding, Alt+Space: the conventional key for a
-/// window's system menu on the desktops this compositor follows.
-pub(crate) const WINDOW_MENU_CHORD: &str = "<Alt>space";
-
 /// Which keymap the seat holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeymapOwner {
@@ -170,7 +159,7 @@ pub(crate) struct KeyboardTables {
     /// The delivery order: grabs, bindings and the clients' edges.
     pub(crate) router: Router,
     /// The command each configured shortcut runs, by name. A fired binding with no entry
-    /// here or in [`Self::shortcut_calls`] is the window menu, or nothing.
+    /// here or in [`Self::shortcut_calls`] does nothing.
     pub(crate) shortcut_commands: BTreeMap<String, Vec<String>>,
     /// The plugin export each configured `call` shortcut calls, by name: the export's name, then its arguments.
     pub(crate) shortcut_calls: BTreeMap<String, Vec<String>>,
@@ -212,19 +201,7 @@ pub(crate) struct KeyboardTables {
 
 impl Default for KeyboardTables {
     fn default() -> Self {
-        let mut router = Router::new();
-        // The default window-menu binding, Alt+Space. It is declared here, in the same
-        // table as every other binding, so a configured binding of the same name replaces
-        // it in place rather than adding a second one. A default that does not parse is a
-        // bug in this file, not in the user's configuration, so it fails loudly.
-        let name = Name::new(WINDOW_MENU_BINDING).expect("the default window-menu name is valid ASCII");
-        let chord = Chord::parse(WINDOW_MENU_CHORD, ChordKind::Key, &SeatKeysyms)
-            .expect("the default window-menu chord parses against the seat's keysyms");
-        let inserted = router.bind(&name, chord, Trigger::Press, false);
-        debug_assert!(
-            inserted.is_ok(),
-            "the default window-menu binding conflicts with nothing"
-        );
+        let router = Router::new();
         Self {
             sources: Vec::new(),
             active: 0,
@@ -422,18 +399,11 @@ impl State {
     ///
     /// The set is built in full before the table changes, so one bad shortcut, or a chord
     /// that another shortcut already owns, refuses the lot and the bindings that worked stay
-    /// in force. A configured `window-menu` entry replaces the default window-menu binding,
-    /// and a disabled one leaves that binding unbound.
+    /// in force. The compositor binds no key of its own: every binding is a configured shortcut or a plugin's.
     pub(crate) fn apply_shortcuts(&mut self, shortcuts: &gnoblin_config::Shortcuts) {
         let mut declared = Vec::new();
         let mut commands = BTreeMap::new();
         let mut calls = BTreeMap::new();
-        if !shortcuts.shortcuts.contains_key(WINDOW_MENU_BINDING) {
-            declared.push(
-                declare(WINDOW_MENU_BINDING, WINDOW_MENU_CHORD, Trigger::Press)
-                    .expect("the default window-menu binding parses against the seat's keysyms"),
-            );
-        }
         for (name, shortcut) in &shortcuts.shortcuts {
             if shortcut.enable == Some(false) {
                 continue;
@@ -1282,8 +1252,6 @@ impl State {
                 spawn_shortcut_command(&name, argv);
             } else if let Some(call) = self.keyboard_tables.shortcut_calls.get(&name) {
                 self.call_shortcut_export(&name, call);
-            } else if name == WINDOW_MENU_BINDING {
-                self.open_focused_window_menu();
             }
         }
         consumed || origin == KeyOrigin::BindingOnly
@@ -1299,28 +1267,6 @@ impl State {
             .bindings()
             .get(id)
             .is_some_and(|binding| binding.device().is_some())
-    }
-
-    /// Opens the window menu for the focused window from the keyboard.
-    ///
-    /// With no focused window there is nothing to anchor to, so nothing is emitted. The
-    /// anchor is the window's top-left in output coordinates, which is where the keyboard
-    /// default places the menu.
-    fn open_focused_window_menu(&mut self) {
-        let Some(window) = self.focus else {
-            log::debug!(area = "menu", "the window-menu key was pressed with no focused window");
-            return;
-        };
-        let Some(geometry) = self.geometry_of(window) else {
-            log::debug!(
-                area = "menu",
-                ?window,
-                "the focused window has no geometry for its menu"
-            );
-            return;
-        };
-        let anchor = MenuAnchor::point(geometry.x, geometry.y);
-        self.request_window_menu(window, anchor, MenuSource::Keyboard);
     }
 
     /// Whether the focused client holds a shortcut inhibitor.

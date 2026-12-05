@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-std-wm"
-description = "The stock window manager: the Fallback provider a desktop runs while no plugin host holds the tree, and the cascade it places windows with."
+description = "A window manager for tests: the protocol tests, the WLCS harness and the parity runs register it in place of a plugin. No session registers it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

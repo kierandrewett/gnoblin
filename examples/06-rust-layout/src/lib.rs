@@ -6,6 +6,8 @@
 //!
 //! - every window that opens joins the one workspace and takes a column;
 //! - a window that closes leaves its column and the rest share the room;
+//! - std's focus policy, which the plugin starts, gives a new window the keyboard and moves it to a window that is clicked: nothing in
+//!   Gnoblin focuses a window unless a plugin does;
 //! - `<Super>Tab` swaps the window that has the keyboard with the first, which moves both columns without the layout being told how.
 //!
 //! The handler is an ordinary closure: it may keep state between calls, and it runs outside any lock of the library, so it may call
@@ -14,7 +16,7 @@
 //! Build it with `cargo build -p gnoblin-example-rust-layout` and run it with `gnoblin ./target/debug/librust_layout.so`.
 
 use gnoblin::std::prelude::*;
-use gnoblin::std::{Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
+use gnoblin::std::{FocusPolicy, Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};
 
 /// Equal-width columns across the workspace, separated by the workspace's inner gap.
 fn columns() -> LayoutHandlers {
@@ -64,6 +66,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let layout = columns().implement(&objects)?;
     main.set_layout(&layout)?;
     Workspaces::get(&objects)?.add(&main)?;
+    // Focus is a plugin's: with no policy started, no window would ever have the keyboard for `<Super>Tab` to act on.
+    FocusPolicy::get(&objects)?.start()?;
 
     g.bind("<Super>Tab", move |_| -> gnoblin::Result<()> {
         let _keep = &layout;

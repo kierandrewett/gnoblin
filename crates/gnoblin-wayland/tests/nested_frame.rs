@@ -9,8 +9,8 @@
 //! | The host answers                                   | Test                                                                  |
 //! | -------------------------------------------------- | --------------------------------------------------------------------- |
 //! | server-side (a plugin declares decorations)         | `a_host_that_answers_server_side_draws_the_frame_and_was_asked_for_it` |
-//! | client-side (the default of a host with no plugin) | `a_host_that_answers_client_side_shows_the_output_bare`                |
-//! | client-side, with a plugin holding the tree        | `the_session_asks_for_a_server_side_frame_when_the_host_refuses`       |
+//! | server-side with nobody drawing (a host with no plugin) | `a_host_with_no_frames_plugin_shows_the_output_bare`             |
+//! | server-side with nobody drawing, a plugin holding the tree | `a_host_whose_plugin_draws_no_frames_shows_the_output_bare`   |
 //! | nothing: the host has no `xdg-decoration`          | `a_host_without_xdg_decoration_shows_the_output_bare`                  |
 
 use std::thread;
@@ -99,7 +99,7 @@ fn a_host_that_answers_server_side_draws_the_frame_and_was_asked_for_it() {
 }
 
 #[test]
-fn a_host_that_answers_client_side_shows_the_output_bare() {
+fn a_host_with_no_frames_plugin_shows_the_output_bare() {
     let session = Session::start();
     session.run(|host| {
         let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
@@ -109,8 +109,8 @@ fn a_host_that_answers_client_side_shows_the_output_bare() {
         let output = only_output(&nested);
         assert_eq!(
             nested.decoration_answer(output.id),
-            Some(DecorationAnswer::Client),
-            "a host with no plugin holding the tree cannot promise a frame"
+            Some(DecorationAnswer::Server),
+            "a host with no plugin drawing frames has none: the window must not draw one either"
         );
         assert_eq!(
             extent(&window),
@@ -131,11 +131,11 @@ fn a_host_that_answers_client_side_shows_the_output_bare() {
 }
 
 #[test]
-fn the_session_asks_for_a_server_side_frame_when_the_host_refuses() {
+fn a_host_whose_plugin_draws_no_frames_shows_the_output_bare() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);
     session.run(move |host| {
-        // The plugin holds the tree and draws no decorations: the host answers client-side.
+        // The plugin holds the tree and draws no decorations: the host answers server-side and nobody draws a frame.
         plugin.attach();
         let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
         let mut probe = Probe::drawing(RED);
@@ -144,12 +144,8 @@ fn the_session_asks_for_a_server_side_frame_when_the_host_refuses() {
 
         let node = plugin.wait_window_node();
         plugin.wait_published(node, "decoration_wanted", &text("server"));
-        assert_ne!(
-            plugin.published(node, "decoration"),
-            Some(text("server")),
-            "the host promised no frame"
-        );
-        assert_eq!(nested.decoration_answer(output.id), Some(DecorationAnswer::Client));
+        plugin.wait_published(node, "decoration", &text("none"));
+        assert_eq!(nested.decoration_answer(output.id), Some(DecorationAnswer::Server));
         assert_eq!(extent(&mapped_window(host)), output.logical_size());
     });
 }

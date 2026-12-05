@@ -2,10 +2,11 @@
 //!
 //! The protocol crate (`gnoblin-wayland-zxdg-decoration-v1`) holds the global and the answer's rule. This module is the
 //! compositor's side: it records what a toplevel's client asked for on the window record, and sends each window the
-//! decoration the session draws for it now, publishing it on the window's node.
+//! decoration the session draws for it now, publishing it on the window's node. With no plugin drawing decorations
+//! every client that asked is told server-side and nobody draws a frame (`none`).
 
 use gnoblin_types::WindowId;
-use gnoblin_wayland_protocols::zxdg_decoration_v1::{negotiated, send_mode};
+use gnoblin_wayland_protocols::zxdg_decoration_v1::{is_server_side, negotiated, send_mode};
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 use smithay::wayland::shell::xdg::ToplevelSurface;
 
@@ -61,8 +62,21 @@ impl State {
             gnoblin_wayland_protocols::org_kde_kwin_server_decoration::announce(
                 self,
                 &surface,
-                decoration == WindowDecoration::Server,
+                is_server_side(decoration),
             );
+        }
+    }
+
+    /// Puts a window's decoration answer back in its toplevel's pending state before an initial configure. Smithay
+    /// resets a toplevel that commits no buffer (it unmapped) and configures it afresh; without this, that configure
+    /// would tell an `xdg-decoration` client client-side whatever it was answered before, and it would draw a frame.
+    pub(crate) fn pend_decoration(&self, window: WindowId) {
+        let available = self.composer.decorations_available();
+        let Some(entry) = self.windows.get(&window) else {
+            return;
+        };
+        if let (Managed::Wayland(toplevel), Some(wanted)) = (&entry.surface, entry.decoration_asked) {
+            send_mode(toplevel, negotiated(wanted, available));
         }
     }
 
@@ -79,7 +93,8 @@ impl State {
             return;
         }
         self.decorations_seen = available;
-        gnoblin_wayland_protocols::org_kde_kwin_server_decoration::default_changed(self, available);
+        // The KDE protocol's default mode is always server: with a plugin drawing the plugin draws the frame, and
+        // without one nobody does. Only the windows' answers change.
         let windows: Vec<WindowId> = self.windows.keys().copied().collect();
         for window in windows {
             self.apply_decoration(window);

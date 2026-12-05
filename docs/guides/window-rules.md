@@ -125,7 +125,9 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 ## Focus and raise
 
-The library's focus policy starts when your plugin makes a workspace, a display or a window frame. It follows the
+The library's focus policy runs only when a plugin starts it with `FocusPolicy::get(&objects)?.start()?`. The bundled
+`window-state` plugin starts it. With no plugin starting it, no window takes the keyboard: a new window is not focused and
+a click does not move the focus. The policy follows the
 [window-management section](/guides/window-management#focus) of `config.kdl`: by default a click focuses and raises a
 window, and a window that a launcher started does not take focus from the one you are using.
 
@@ -135,7 +137,9 @@ The [FocusPolicy](/reference/std/focus-policy) page lists the focus modes:
 - `sloppy`: the window under the pointer takes focus.
 - `follow-mouse`: focus moves on entry only.
 
-A plugin that decides focus itself calls `FocusPolicy::get(&objects)?.stop()?` first.
+A plugin that decides focus itself does not start the policy. Turn `window-state` off in `config.kdl` so that only your
+plugin moves the keyboard; that also stops `window-state` answering a window's requests to maximise, minimise, go
+fullscreen, close, move or resize.
 
 A window that draws its own titlebar handles titlebar clicks itself, and GTK apps usually do. On a titlebar Gnoblin draws,
 the clicks do what the [window-management section](/guides/window-management#titlebar-clicks) says: by default a double

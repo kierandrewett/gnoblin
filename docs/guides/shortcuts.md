@@ -116,6 +116,7 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                    | `launcher`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused                 | `window-state`       |
+| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window    | `window-menu`        |
 | `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys               | `window-menu`        |
 | `Super` and a left drag                                         | Moves the window under the pointer                                    | `pointer-drags`      |
 | `Super` and a right drag                                        | Resizes it from the nearest corner                                    | `pointer-drags`      |
@@ -125,25 +126,6 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
-
-### The window-menu key
-
-`Alt+space` opens the [window menu](/guides/window-menu) of the focused window. It belongs to a shortcut named
-`window-menu`, and an entry of that name in `config.kdl` takes its place:
-
-```kdl
-shortcuts {
-    // Alt+space no longer opens the window menu.
-    window-menu {
-        binding "Alt+space"
-        command "true"
-        enable false
-    }
-}
-```
-
-With `enable false` the key is free. An enabled `window-menu` entry runs its own command on its own chord, like any
-shortcut, and the window menu then opens only from a titlebar or an app.
 
 ## When a shortcut is refused
 

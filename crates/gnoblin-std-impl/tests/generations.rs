@@ -141,7 +141,8 @@ impl Session {
     }
 
     /// Gives `ctx` one entry in each map the library keeps per generation: a style object, the style of the core's list of windows, a
-    /// transition object that has not settled, and a built-in layout.
+    /// transition object that has not settled, a built-in layout, and a runtime with a policy running on it (the focus policy, which a
+    /// plugin starts: opening the desktop starts none).
     fn hold_one_of_each(&self, ctx: GnoblinCtx) {
         let std = self.objects(ctx, "gnoblin.std");
         let style = std.class("style").expect("the style class");
@@ -197,6 +198,12 @@ impl Session {
             )
         };
         assert_eq!(code, abi::E_OK, "{}", last_error());
+        let policy = std.class("focus_policy").expect("the focus policy class");
+        let start = std
+            .member(policy, abi::MEMBER_METHOD, "start")
+            .expect("`focus_policy.start`");
+        let focus = std.create(policy, &[]).expect("the focus policy's object");
+        std.call(focus, start, &[]).expect("the focus policy starts");
     }
 }
 

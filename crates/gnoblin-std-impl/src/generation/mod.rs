@@ -247,15 +247,6 @@ pub(crate) fn models() -> Vec<Rc<Std>> {
     all.into_iter().filter_map(|generation| generation.model()).collect()
 }
 
-/// The runtime of every generation of this thread.
-#[cfg(any(test, feature = "testing"))]
-pub(crate) fn runtimes() -> Vec<(GnoblinCtx, Rc<Runtime>)> {
-    let all: Vec<Rc<GenerationRecord>> = GENERATIONS.with(|all| all.borrow().values().cloned().collect());
-    all.into_iter()
-        .filter_map(|generation| generation.runtime().map(|rt| (generation.ctx, rt)))
-        .collect()
-}
-
 /// The object of `key` that `ctx` was given.
 pub(crate) fn held(ctx: GnoblinCtx, kind: Kind, key: u64) -> Option<Obj> {
     find(ctx)?.objects.get(kind, key)
@@ -436,6 +427,11 @@ impl GenerationRecord {
                 ids.into_iter().filter_map(|id| st.regs.remove(&id)).collect()
             };
             drop(mine);
+            // The room its frames took round the windows goes with it: nothing the plugin set outlives it, whatever its own
+            // retirement managed to write.
+            if std.st.borrow_mut().drop_insets_of(ctx) {
+                crate::turn::schedule(&std);
+            }
         }
         self.objects.clear();
         let styles = std::mem::take(&mut *self.collection_styles.borrow_mut());

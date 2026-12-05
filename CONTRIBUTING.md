@@ -77,7 +77,7 @@ hosted runner.
 
 - `cargo build --workspace` and any build that writes the `gnoblin-core-impl` library do it themselves: its `build.rs` links `target/<profile>/libgnoblin-core.so.1` to the library Cargo writes. `cargo test` alone builds that crate in test mode and does not write the library, so in a fresh tree the link points at nothing and the tests that load the core stop with `libgnoblin-core.so.1: cannot open shared object file`; `just test` stages first.
 - `cargo xtask stage` (`just stage`; `--release` for the release tree) builds `gnoblin-core-impl`, refuses a library `dist-check` would refuse (a missing export, the test driver left in) and makes the SONAME link and the linker link `libgnoblin-core.so`. Run it before `cargo build -p gnoblin-bin` and `cargo test -p gnoblin-bin`, whose integration tests run `target/debug/gnoblin`. Without it the binary stops with the loader's own message, `libgnoblin-core.so.1: cannot open shared object file`. `cargo build -p gnoblin-bin` does not warn about this while it builds: a workspace build reaches the launcher's build script before the core's has named the library, so a warning there would appear on builds that never run the binary.
-- The stock session also needs `libgnoblin-std.so.1`, beside the core: the compositor role opens it and std registers the window manager and the visual settings. `cargo xtask stage` stages it with the core. A tree without it still runs: the session says so once and runs core-only, with `NullWm` placing windows at the origin. The dialogs are the bundled `system-dialogs` plugin's, not std's; a session without that plugin refuses portal requests `no-ui`. `GNOBLIN_STD_DIR` names another directory to look in first.
+- The stock session also needs `libgnoblin-std.so.1`, beside the core: the compositor role opens it and std registers the visual settings. `cargo xtask stage` stages it with the core. A tree without it still runs: the session says so once and runs core-only. With std or without it, no window manager is registered unless a plugin is one: `NullWm` places each window at the origin and focuses none. The dialogs are the bundled `system-dialogs` plugin's, not std's; a session without that plugin refuses portal requests `no-ui`. `GNOBLIN_STD_DIR` names another directory to look in first.
 - `libgnoblin-services.so.1` is staged the same way and sits beside std, on the core alone. No role opens it: a native plugin that links it (`NEEDED`) has the plugin host open it beside the core before the plugin loads. A tree without it runs every plugin that reads no service. `GNOBLIN_SERVICES_DIR` names another directory to look in first.
 
 ```sh
@@ -170,8 +170,12 @@ carries no std code and no cargo feature chooses between the two:
 
 | Provider                                                                                                                          | Lives in                                                                                        | With no std loaded                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Window manager (placement, focus on map and on click, focus rotation, maximise and fullscreen fitting)                            | `crates/gnoblin-std-wm` (`Fallback`), registered by `crates/gnoblin-std-impl/src/providers.rs`  | `NullWm` from `gnoblin-wm-api`: windows at the origin at their natural size, no focus policy |
 | `window-management`, `accessibility` and `compositor` sections (policy, titlebar gestures, magnifier, colour filter, visual bell) | the configuration observer in `crates/gnoblin-std-impl/src/providers.rs`, calling `setting_set` | not read; the settings keep their defaults                                                   |
+
+std registers no window manager. Placement and focus are plugins': the bundled `window-state` plugin starts std's focus
+policy. With no plugin placing and focusing windows, `NullWm` from `gnoblin-wm-api` runs, with std loaded or not: windows
+open at the origin at their natural size and none is focused. `crates/gnoblin-std-wm` (`Fallback`) is a window manager
+for tests only; no session registers it.
 
 `crates/gnoblin-provider-wire` is the one place that knows both ends of each vtable: std (and the bundled `system-dialogs`
 plugin) export a Rust provider as a vtable, and the core wraps a registered vtable as the trait the compositor drives. The
@@ -204,8 +208,8 @@ When you add code or a test:
 - A core test that needs a window manager holds for `NullWm`, or registers a provider in its own session (see below). Do not
   weaken a core test to pass without std.
 
-A session of the compositor's own tests registers the stock providers the way std does, as the traits the provider
-slots take: `tests/support`'s `stock_providers()` in `gnoblin-compositor` puts `Fallback` and the plain test dialogs
+A session of the compositor's own tests registers providers in place of plugins, as the traits the provider slots take:
+`tests/support`'s `stock_providers()` in `gnoblin-compositor` puts `gnoblin-std-wm`'s `Fallback` and the plain test dialogs
 (`gnoblin-dialog-api`'s `testing` feature, in place of the plugin) in
 `SessionConfig::providers`, and `core_only` clears them. The Wayland engine's test sessions take their window manager from
 `crates/gnoblin-wayland/tests/stock/mod.rs`: a test that starts a session builds its `Config` from `stock::config()`, never

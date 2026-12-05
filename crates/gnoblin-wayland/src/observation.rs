@@ -307,8 +307,6 @@ pub enum PresentAnswer {
 pub enum MenuSource {
     /// A client sent `xdg_toplevel.show_window_menu` with a serial the session issued.
     Client,
-    /// The window-menu key binding fired while the window was focused.
-    Keyboard,
     /// An extension called `window.request_menu`.
     Extension,
 }
@@ -319,7 +317,6 @@ impl MenuSource {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Client => "client",
-            Self::Keyboard => "keyboard",
             Self::Extension => "extension",
         }
     }

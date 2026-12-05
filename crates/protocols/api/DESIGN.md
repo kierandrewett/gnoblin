@@ -263,7 +263,7 @@ A real-client test needs a session, and a session is `gnoblin-wayland`. The crat
 
 The session harness is the crate `gnoblin-wayland-testkit`, so each protocol crate imports it and none copies it.
 
-- It holds the session, the client, the stock window manager and the client halves of the protocols whose events a test reads.
+- It holds the session, the client, the test window manager (`gnoblin-std-wm`, in place of a plugin) and the client halves of the protocols whose events a test reads.
 - A test moves with its protocol when the protocol's name is in its file name and it needs nothing from another protocol.
 - Moved so far: the tests of activation, decoration, dmabuf, foreign toplevel, the two KDE protocols, layer shell, the data-device manager, session lock, tablet, virtual pointer and ext-workspace.
 - The rest stays in `gnoblin-wayland/tests/`. Some need the harness's `owned` or `nested_host` helpers, and `cursor_shape` names `gnoblin-cursor`, which the `cursor-isolation` rule keeps out of every crate but the pointer's users. Tests that define a `Dispatch` impl for the harness's `App` need that impl in the testkit, because Rust refuses an impl of a foreign trait for a foreign type.
