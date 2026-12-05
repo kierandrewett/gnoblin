@@ -356,12 +356,13 @@ fn a_nested_output_can_be_supersampled() {
             .clone();
         let host_output = window_owner(host);
 
-        // A change the parent's window owns is refused, a factor that is not whole is refused, and nothing changed.
+        // A mode the configuration sets is driven over the parent's window (this only tests it, and changes nothing),
+        // a factor that is not whole is refused, and nothing changed.
         let mode_change = DisplayMode::new(800, 600, output.mode.refresh_mhz);
         assert_eq!(
-            Backend::<Probe>::configure_output(&mut nested, output.id, mode_change, output.scale, Scale::IDENTITY),
-            Err(gnoblin_backend::BackendError::Unsupported(output.id)),
-            "the parent's window is the mode"
+            Backend::<Probe>::test_output(&mut nested, output.id, mode_change, output.scale, Scale::IDENTITY),
+            Ok(()),
+            "a mode of the session's own is the window's pixels whatever the host configured"
         );
         assert_eq!(
             Backend::<Probe>::test_output(
@@ -1055,6 +1056,156 @@ fn a_host_fractional_scale_is_followed_exactly() {
             (output.mode.width, output.mode.height),
             ((logical.width * 3).div_ceil(2), (logical.height * 3).div_ceil(2)),
             "the mode is the logical size at the fractional scale"
+        );
+    });
+}
+
+#[test]
+fn a_nested_output_reports_the_rate_and_scale_of_the_host_output_it_is_on() {
+    let session = Session::start();
+    session.run(|host| {
+        let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
+        let mut probe = Probe::drawing(RED);
+        draw(&mut nested, &mut probe);
+        host.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+        let _ = nested.dispatch(&mut probe);
+        let before = only_output(&nested);
+        assert_eq!(
+            (before.mode.refresh_mhz, before.scale),
+            (60_000, Scale::IDENTITY),
+            "the headless host's output states 60 Hz at scale one, and the session reports what it states"
+        );
+        let logical = before.logical_size();
+
+        // The host's output becomes a 144 Hz monitor: the session's output follows its rate, not a default.
+        host.control
+            .output_apply(window_owner(host), "mode=1920x1080@144")
+            .expect("the host answers")
+            .expect("the host drives its output at 144 Hz");
+        collect_until(&mut nested, &mut probe, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { mode, .. } if mode.refresh_mhz == 144_000))
+        });
+        let fast = only_output(&nested);
+        assert_eq!(
+            fast.mode.refresh_mhz, 144_000,
+            "the rate of the host output the window is on"
+        );
+        assert_eq!((fast.scale, fast.logical_size()), (Scale::IDENTITY, logical));
+
+        // And at scale 1.5 it composes at 1.5, exactly, at the same rate.
+        host.control
+            .output_apply(window_owner(host), "scale=1.5")
+            .expect("the host answers")
+            .expect("the host applies a fractional scale");
+        collect_until(&mut nested, &mut probe, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { scale, .. } if *scale == Scale::new(3, 2)))
+        });
+        let fractional = only_output(&nested);
+        assert_eq!(
+            (fractional.mode.refresh_mhz, fractional.scale),
+            (144_000, Scale::new(3, 2)),
+            "a host at 144 Hz and scale 1.5"
+        );
+        assert_eq!(fractional.logical_size(), logical, "the window keeps its logical size");
+    });
+}
+
+#[test]
+fn the_configuration_wins_over_the_hosts_mode_and_scale() {
+    let session = Session::start();
+    session.run(|host| {
+        let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
+        let mut probe = Probe::drawing(RED);
+        draw(&mut nested, &mut probe);
+        host.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+        let _ = nested.dispatch(&mut probe);
+        let output = only_output(&nested);
+        let host_mode = output.mode;
+        assert_eq!(output.scale, Scale::IDENTITY, "the host starts at scale one");
+
+        // The configuration sets scale 2 over the host's 1: the window keeps its pixels, and the session lays out half
+        // as many logical pixels on them.
+        Backend::<Probe>::configure_output(&mut nested, output.id, host_mode, Scale::integral(2), Scale::IDENTITY)
+            .expect("a scale of the session's own");
+        let doubled = only_output(&nested);
+        assert_eq!((doubled.mode, doubled.scale), (host_mode, Scale::integral(2)));
+        assert_eq!(
+            doubled.logical_size(),
+            Size::new(host_mode.width / 2, host_mode.height / 2)
+        );
+        draw_rendered(&mut nested, &mut probe);
+
+        // The host moves to 144 Hz and scale 1.5: the session follows the rate, which the configuration left to the
+        // host, and keeps the scale the configuration set.
+        host.control
+            .output_apply(window_owner(host), "mode=1920x1080@144")
+            .expect("the host answers")
+            .expect("the host drives its output at 144 Hz");
+        host.control
+            .output_apply(window_owner(host), "scale=1.5")
+            .expect("the host answers")
+            .expect("the host applies a fractional scale");
+        collect_until(&mut nested, &mut probe, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { mode, .. } if mode.refresh_mhz == 144_000))
+        });
+        let _ = settle_session(&mut nested, &mut probe);
+        let moved = only_output(&nested);
+        assert_eq!(moved.mode.refresh_mhz, 144_000, "the rate is the host's");
+        assert_eq!(moved.scale, Scale::integral(2), "the scale is the configuration's");
+        assert_eq!(
+            Backend::<Probe>::natural_scale(&nested, moved.id),
+            Some(Scale::new(3, 2)),
+            "the host's own scale is still known, for the configuration to give the output back to"
+        );
+
+        // A mode of the configuration's own: 800x600 pixels at 30 Hz. The host is asked for a window of exactly those
+        // pixels at its scale, so 533x400 logical pixels at 1.5, and the rate is the configuration's.
+        let chosen = DisplayMode::new(800, 600, 30_000);
+        Backend::<Probe>::configure_output(&mut nested, moved.id, chosen, Scale::integral(2), Scale::IDENTITY)
+            .expect("a mode of the session's own");
+        assert_eq!(only_output(&nested).mode, chosen);
+        draw_rendered(&mut nested, &mut probe);
+        let window = host.wait_for(|observation| {
+            observation
+                .only()
+                .is_some_and(|window| extent(window) == Size::new(533, 400))
+        });
+        assert_eq!(
+            window.only().map(extent),
+            Some(Size::new(533, 400)),
+            "the host shows the window at the chosen pixels over its scale"
+        );
+        let _ = settle_session(&mut nested, &mut probe);
+        assert_eq!(
+            only_output(&nested).mode,
+            chosen,
+            "a later configure from the host does not undo it"
+        );
+
+        // Back to the host's own rate and scale: the output follows the host again for both.
+        let host_rate = DisplayMode::new(800, 600, 144_000);
+        Backend::<Probe>::configure_output(&mut nested, moved.id, host_rate, Scale::new(3, 2), Scale::IDENTITY)
+            .expect("the host's own values");
+        host.control
+            .output_apply(window_owner(host), "scale=2")
+            .expect("the host answers")
+            .expect("the host applies scale two");
+        collect_until(&mut nested, &mut probe, |events| {
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { scale, .. } if *scale == Scale::integral(2)))
+        });
+        let followed = only_output(&nested);
+        assert_eq!(
+            (followed.mode.width, followed.mode.height, followed.scale),
+            (800, 600, Scale::integral(2)),
+            "the scale follows the host again and the size stays the configuration's"
         );
     });
 }

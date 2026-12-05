@@ -42,6 +42,12 @@ pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) 
     }
 }
 
+/// Moves the window `node` to the workspace whose id is `workspace`, as the menu's "Move to workspace" does: a `workspace` request
+/// (`window.set_workspace`). An id no workspace has changes nothing.
+pub(crate) fn move_to_workspace(ui: &Rc<Ui>, node: u64, workspace: &str) {
+    windows::act(ui, node, &entry::MenuAction::MoveToWorkspace(workspace.to_owned()));
+}
+
 /// A click on a frame asks for the window's menu at the pointer.
 pub(crate) fn show_at_pointer(ui: &Rc<Ui>, node: u64) {
     windows::show_at_pointer(ui, node);

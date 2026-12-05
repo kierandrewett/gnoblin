@@ -728,6 +728,7 @@ fn pointer_edges_reach_the_plugin_in_the_order_they_arrive_in_one_batch() {
             TreeFrameInput::Input(input) => input.name(),
             TreeFrameInput::Request(_) => "request",
             TreeFrameInput::Menu { .. } => "menu",
+            TreeFrameInput::Workspace { .. } => "workspace",
             TreeFrameInput::Ready => "ready",
             TreeFrameInput::Requested => "requested",
             TreeFrameInput::Chord(_) => "chord",

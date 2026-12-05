@@ -23,7 +23,7 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, Motion, PluginTrackEnd, PropertyInfo, SeatInput, TreeApplied, TreeCall, TreeChange, TreeOp,
     TreeRefusal, TreeTransaction, TreeValue, validate_and_apply,
 };
-use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_revision::{TreeRevisions, schema_readonly};
 use gnoblin_render::{Actor, Scene};
 use gnoblin_types::{Keysym, NodeId};
 use smithay::input::keyboard::xkb;
@@ -273,6 +273,9 @@ pub enum TreeFrameInput {
     /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The plugin
     /// decides whether to draw one.
     Menu { x: i32, y: i32 },
+    /// A request to move the window to the desktop's workspace `workspace`, the id the desktop knows it by (`window.set_workspace`
+    /// naming a workspace `gnoblinctl workspace list` shows). The plugin moves it as its window menu's "Move to workspace" does.
+    Workspace { workspace: String },
     /// A pointer edge over the node.
     Input(TreeInput),
     /// The node first has content. Sent once per window node, when it is created.
@@ -820,6 +823,11 @@ impl TreeFrame {
         self.push_event(node, TreeFrameInput::Menu { x, y });
     }
 
+    /// Records a request to move the window `node` to the desktop's workspace `workspace`, delivered to the plugin in the next batch.
+    pub fn move_to_workspace(&mut self, node: NodeId, workspace: String) {
+        self.push_event(node, TreeFrameInput::Workspace { workspace });
+    }
+
     /// Records that `node` has content for the first time, delivered to the plugin in the next batch.
     pub fn ready(&mut self, node: NodeId) {
         self.push_event(node, TreeFrameInput::Ready);
@@ -1039,13 +1047,16 @@ impl TreeFrame {
                     code: Code::NotPrivileged,
                 })
             } else {
-                match self
-                    .revisions
-                    .check(submission.base, self.serial, &batch.changes, &submission.transaction)
-                {
-                    Ok(()) => validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction),
-                    Err(refusal) => Err(refusal),
-                }
+                let fresh = self.revisions.check(
+                    submission.base,
+                    self.serial,
+                    &batch.changes,
+                    &submission.transaction,
+                    &schema_readonly(scene, self.classes.as_ref()),
+                );
+                fresh.and_then(|()| {
+                    validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
+                })
             };
             match result {
                 Ok(mut done) => {
@@ -1149,7 +1160,11 @@ impl TreeFrame {
         self.destroyed.extend(gone);
         if changed {
             self.serial += 1;
-            self.revisions.record(self.serial, &batch.changes);
+            self.revisions.record(
+                self.serial,
+                &batch.changes,
+                &schema_readonly(scene, self.classes.as_ref()),
+            );
         }
         batch.answers = std::mem::take(&mut self.answers);
         batch.tracks = std::mem::take(&mut self.tracks);

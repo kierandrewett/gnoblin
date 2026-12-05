@@ -1,10 +1,12 @@
 //! What a plugin says about a client and the library keeps for it: [`ClientProps`].
 //!
 //! It is the room the client's frame takes round its content (`inset`), the sizes the plugin allows it (`min`, `max`), whether the plugin
-//! floated it (`floating`), the rectangle it floats at (`float_rect`), the zone it is snapped to (`snap`) and the room its frame took when
-//! the library last fitted it (`fitted`). The TypeScript library keeps the same things as properties of a client (`frameInset`,
-//! `minSize` and `maxSize`, `floatingBounds`) and as a record of `gnoblin/std/snap`; here they are the library's, so every language's
-//! plugin reads and writes the one record and the library's refit of a window to a new work area (`fit.rs`) can honour them.
+//! floated it (`floating`), the rectangle it floats at (`float_rect`), the zone it is snapped to (`snap`), the room its frame took when
+//! the library last fitted it (`fitted`) and the rectangles it goes back to from maximised and fullscreen (`rests`). The TypeScript
+//! library keeps the same things as properties of a client (`frameInset`, `minSize` and `maxSize`, `floatingBounds`) and as a record of
+//! `gnoblin/std/snap`; here they are the library's, so every language's plugin reads and writes the one record and the library's refit
+//! of a window to a new work area (`fit.rs`) can honour them. Every plugin shares the record (the std model is one for the session), so
+//! a window one plugin maximised is restored to its earlier size by another.
 //!
 //! The record has two kinds of writer:
 //!
@@ -13,8 +15,9 @@
 //!   the floating flag did. They are made through [`State::write_client_state`], which keeps all of a write or none, finds the client
 //!   once, and tells the workspace once. The C table's whole-record write (`client_state.rs`) and the object protocol's one-property
 //!   writes (`workspace_objects/clients.rs`) are both calls of these, so a write of one property cannot change another.
-//! - The library's own (`left_at`, `put_snap`, `take_snap`, `fit_to`, `follow`, `map_float_rect`): where the user left a window, where it
-//!   is snapped, the frame it was fitted for. They take what the library computed, so they do not validate and the pass already knows.
+//! - The library's own (`left_at`, `put_snap`, `take_snap`, `fit_to`, `follow`, `map_float_rect`, `rests_mut`): where the user left a
+//!   window, where it is snapped, the frame it was fitted for, what it goes back to. They take what the library computed, so they do not
+//!   validate and the pass already knows.
 //!
 //! What is not here: the write verification of the layout pass (`turn.rs`), the dialog bookkeeping and the workspace membership (`state.rs`
 //! `ClientRec`, with the code that uses them in `events.rs` and `workspace.rs`). The C table's `GnoblinStdClientState` and its flag bits
@@ -34,6 +37,21 @@ use crate::state::{ClientRec, NodeId, State};
 pub(crate) struct Snap {
     pub(crate) zone: u32,
     pub(crate) floating: Rect,
+}
+
+/// The rectangles a window goes back to: the one it floated at when it was maximised (`floating`) and the one it had when it went
+/// fullscreen (`windowed`). Each is kept by the maximise or the fullscreen and taken by the way back.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rests {
+    pub(crate) floating: Option<Rect>,
+    pub(crate) windowed: Option<Rect>,
+}
+
+impl Rests {
+    /// Whether neither is kept.
+    fn is_empty(&self) -> bool {
+        self.floating.is_none() && self.windowed.is_none()
+    }
 }
 
 /// The part of the work area a window tiles to in `zone`: the halves are whole pixels. `None` for a zone that does not tile.
@@ -99,6 +117,8 @@ pub(crate) struct ClientProps {
     fitted: Option<Inset>,
     /// Where the client is snapped, and the rectangle it floated at before.
     snap: Option<Snap>,
+    /// The rectangles the client goes back to from maximised and fullscreen.
+    rests: Rests,
     /// What the writes since the record was last kept ask of the workspace. Never read outside [`State::write_client_state`].
     dirty: Dirty,
 }
@@ -137,6 +157,11 @@ impl ClientProps {
     /// Where the client is snapped.
     pub(crate) fn snap(&self) -> Option<Snap> {
         self.snap
+    }
+
+    /// The rectangles the client goes back to from maximised and fullscreen.
+    pub(crate) fn rests(&self) -> Rests {
+        self.rests
     }
 
     /// Whether the room the frame takes is not the one the client was last fitted for, so that `follow_frame` has something to do.
@@ -214,6 +239,11 @@ impl ClientProps {
         self.snap.take()
     }
 
+    /// The rectangles the client goes back to, to keep one or take it.
+    pub(crate) fn rests_mut(&mut self) -> &mut Rests {
+        &mut self.rests
+    }
+
     /// The rectangle a client that snaps now floated at: the one it first floated at when it is snapped already; when it is
     /// maximised, the one it floated at before it was (`own` when it kept none); else `own`.
     fn snaps_from(&self, maximised: bool, own: Rect) -> Rect {
@@ -234,27 +264,31 @@ impl ClientProps {
         self.float_rect = self.float_rect.as_ref().map(moved);
     }
 
-    /// The frame changed: the rectangles the client returns to (the one it floats at and the one it floated at before it snapped) move
-    /// as the window did, so they do not bring the old offset back.
+    /// The frame changed: the rectangles the client returns to (the one it floats at, the one it floated at before it snapped and the
+    /// one it goes back to from maximised) move as the window did, so they do not bring the old offset back.
     pub(crate) fn follow(&mut self, moved: impl Fn(&Rect) -> Rect) {
         if let Some(snap) = self.snap.as_mut() {
             snap.floating = moved(&snap.floating);
         }
+        self.rests.floating = self.rests.floating.as_ref().map(&moved);
         self.map_float_rect(moved);
     }
 
     // ---- what a reload carries ----
 
-    /// What a reload carries to the next generation of the plugin: the rectangle the client floats at, where it is snapped and the
-    /// room its frame had when it was last fitted. The rest the new plugin says again. `None` when the client has none of the three.
+    /// What a reload carries to the next generation of the plugin: the rectangle the client floats at, where it is snapped, the room its
+    /// frame had when it was last fitted and the rectangles it goes back to. The rest the new plugin says again. `None` when the client
+    /// has none of them.
     pub(crate) fn carried(&self) -> Option<ClientProps> {
         let kept = ClientProps {
             float_rect: self.float_rect,
             snap: self.snap,
             fitted: self.fitted,
+            rests: self.rests,
             ..ClientProps::default()
         };
-        (kept.float_rect.is_some() || kept.snap.is_some() || kept.fitted.is_some()).then_some(kept)
+        (kept.float_rect.is_some() || kept.snap.is_some() || kept.fitted.is_some() || !kept.rests.is_empty())
+            .then_some(kept)
     }
 
     /// Takes what an earlier generation carried ([`ClientProps::carried`]): what it has, over what this one has. The frame the window
@@ -268,6 +302,12 @@ impl ClientProps {
         }
         if kept.fitted.is_some() {
             self.fitted = kept.fitted;
+        }
+        if kept.rests.floating.is_some() {
+            self.rests.floating = kept.rests.floating;
+        }
+        if kept.rests.windowed.is_some() {
+            self.rests.windowed = kept.rests.windowed;
         }
     }
 }

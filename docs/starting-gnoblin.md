@@ -4,8 +4,8 @@
 From a terminal, run:
 
 ```sh
-gnoblin                                           # the compositor and the plugins config.kdl turns on
-gnoblin --plugin ./target/debug/libmyplugin.so    # and one more plugin, for this session only
+gnoblin                       # the compositor and the plugins config.kdl turns on
+gnoblin --config ./dev.kdl    # the same, with another configuration file for this session
 ```
 
 You set the session up in [config.kdl](/guides/configuration-files). Edits to it apply when you save the file.
@@ -29,18 +29,16 @@ bindings with [Shortcuts](/guides/shortcuts). [Plugins](/plugins) shows how to t
 ## The command line
 
 ```text
-gnoblin [--plugin PATH]... [--watch]
+gnoblin [--config FILE]
 ```
 
-- `--plugin PATH` runs the plugin file at `PATH` for this session, after the plugins `config.kdl` turns on. Give it more than
-  once for several plugins. A relative path is read from the directory you run `gnoblin` in.
-- `--watch` reloads each `--plugin` file when it is rebuilt. It needs at least one `--plugin`.
+- `--config FILE` uses `FILE` for this session instead of `~/.config/gnoblin/config.kdl` (or
+  `$XDG_CONFIG_HOME/gnoblin/config.kdl`). A relative path is read from the directory you run `gnoblin` in, an `include` in
+  `FILE` is read from `FILE`'s directory, and edits to `FILE` apply when you save it. A `FILE` that does not exist starts
+  the session as a missing `config.kdl` does.
 
-A plugin given with `--plugin` is named after its file, without `lib` and `.so`: `libmyplugin.so` is `myplugin` in
-`gnoblinctl plugin list`.
-
-A `PATH` that is not a file stops the start with exit 1, before anything runs. To run a plugin in every session, give it a
-block in `config.kdl` instead; see [Add a plugin](/plugins#add-a-plugin).
+Plugins come only from the configuration: see [Add a plugin](/plugins#add-a-plugin). `gnoblinctl plugin list` shows what
+runs, and `gnoblinctl config validate` with no file checks the file the running session uses.
 
 ## Run in a window or on hardware
 

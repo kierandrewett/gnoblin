@@ -133,6 +133,12 @@ impl Ui {
                 self.warn(&format!("onUiRequest threw: {fail}"));
             }
         }
+        // A `workspace` request (`window.set_workspace` naming one of the desktop's workspaces, its id in `text`) moves the window as
+        // the window menu's "Move to workspace" does.
+        if raw.request == "workspace" {
+            menus::move_to_workspace(self, raw.node, &raw.text);
+            return;
+        }
         // The stock answers come after the plugin's own hooks; a menu request that a listener of the policy handled does not open the menu.
         if !crate::policy::on_request(self, raw.node, &raw.request, raw.x, raw.y) {
             menus::on_request(self, raw.node, &raw.request, raw.x, raw.y);

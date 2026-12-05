@@ -253,6 +253,11 @@ since = "0.2.0"
 # Move the window, and its transient children, to `workspace`. A transient window is
 # refused `transient-follows-parent`: it shares its parent's workspace, so the parent
 # moves it. Moving to the workspace it is on completes `done` and changes nothing.
+# While a desktop names its workspaces, `workspace` is one of them (the objects
+# `gnoblinctl workspace list` shows): the desktop is asked to move the window there, as
+# its window menu's "Move to workspace" does, and the call completes `done` once it is
+# asked. While the session is locked the desktop decides nothing, and the call is
+# refused.
 [[object.method]]
 name = "set_workspace"
 since = "0.2.0"

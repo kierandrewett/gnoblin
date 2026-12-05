@@ -13,8 +13,8 @@
 //! [`GenerationRecord::end`] is the retire order, written once:
 //!
 //! 1. the transition the generation left staging is closed (`RetireStep::Stage`);
-//! 2. what it hands on is collected: where the windows are, what each output shows, what the library kept about each window, and the
-//!    rectangles the toolkit's policy keeps (`RetireStep::Collect`);
+//! 2. what it hands on is collected: where the windows are, what each output shows and what the library kept about each window, the
+//!    rectangles it goes back to included (`RetireStep::Collect`);
 //! 3. the styles it left go to the successors, or come off the windows when none is open, and the rest is handed on
 //!    (`RetireStep::HandOver`);
 //! 4. the parts end: the toolkit (and the decorations' declaration), the scene, XR, its seat watch, the built-in layouts
@@ -379,9 +379,7 @@ impl GenerationRecord {
             //    the successors are the generations open now.
             reached(ctx, RetireStep::Collect);
             let successors = models();
-            let handed = model
-                .as_ref()
-                .and_then(|std| crate::workspace::carry::collect(std, self.ui().as_deref()));
+            let handed = model.as_ref().and_then(|std| crate::workspace::carry::collect(std));
 
             // 3. The windows this generation styled are the next one's to restyle, or come clean now when none is open; then the
             //    windows' workspaces, what each output shows and what the library kept about each window go to the next generation by

@@ -436,3 +436,52 @@ fn auto_on_a_host_that_names_a_render_node_prefers_gles_then_vulkan_then_softwar
         }
     });
 }
+
+/// `auto` on a host that names a render node draws with the GPU renderer it picked and presents those frames through the
+/// host's dmabuf: the renderer candidates and the shared host device meet in one output.
+#[test]
+fn auto_on_a_host_that_names_a_render_node_presents_through_dmabuf_with_the_gpu_renderer_it_picked() {
+    use gnoblin_backend::render::renderer::RendererKind;
+    let starts = |kind| AnyRenderer::new(kind, Size::new(8, 8)).is_ok();
+    assert!(
+        starts(RendererKind::Gles) || starts(RendererKind::Vulkan),
+        "this test needs a GPU renderer that starts here (llvmpipe or lavapipe)"
+    );
+    let (mock, host_gpu) = Mock::capable();
+    let session = Session::start_gpu(Box::new(mock));
+    session.run(move |host| {
+        let (stand_in, made) = StandIn::new();
+        let config = NestedConfig {
+            renderer: gnoblin_config::RendererChoice::Auto,
+            ..NestedConfig::new(host.socket())
+        };
+        let mut nested = Nested::connect(&config)
+            .expect("the session connects")
+            .with_dmabuf_presenter(Box::new(stand_in));
+        assert_ne!(
+            nested.renderer(),
+            RendererKind::Software,
+            "a GPU renderer starts here, so auto picks it"
+        );
+        let mut probe = Probe::drawing(RED);
+        let output = only_output(&nested);
+        present_until(
+            &mut nested,
+            &mut probe,
+            "no frame of the picked GPU renderer reached the host as a dmabuf",
+            |nested| nested.gpu_presents(output.id) > 0,
+        );
+        assert!(!nested.gpu_retired(output.id), "the host took what it was given");
+        assert!(host_gpu.imports() >= 1, "the host imported the session's buffers");
+        let made = made.lock().expect("the list");
+        let drawn: Vec<[u8; 4]> = made
+            .iter()
+            .map(|(size, file)| plane_pixel(file, size.width, 5, 5))
+            .filter(|pixel| *pixel != [0, 0, 0, 0])
+            .collect();
+        assert!(
+            drawn.contains(&[255, 0, 0, 255]),
+            "a buffer holds the red the GPU renderer drew: {drawn:?}"
+        );
+    });
+}

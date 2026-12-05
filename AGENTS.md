@@ -143,6 +143,9 @@ rules; put detailed procedures in `CONTRIBUTING.md` or beside the relevant code.
 
 ## Verification and evidence
 
+- On Kieran's workstation, never compile: no cargo, rustc or build script runs
+  there. Build on the a37 box, pull the built install tree (or test
+  executables), and run Gnoblin on the workstation.
 - Choose verification that matches the changed boundary and the requested
   outcome. Prefer the narrowest meaningful existing check, then broaden it
   when the change crosses more components. The testing guide describes what

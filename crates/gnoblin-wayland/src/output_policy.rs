@@ -428,6 +428,10 @@ impl State {
     /// transaction: a new `monitors.global-scale` and the `output` sections of one document are resolved and driven
     /// together, so a position is checked against the scale every output will have. The profiles of the outputs that
     /// follow are left as they are: the global scale is no output's own.
+    ///
+    /// A change that sets an output's scale back to its default (`scale=default`) gives an output with a natural scale
+    /// ([`Backend::natural_scale`], a nested session's window and its host's scale) that scale, and leaves any other
+    /// output's as it is.
     pub(crate) fn apply_output_changes_following(
         &mut self,
         backend: &mut dyn Backend<State>,
@@ -435,10 +439,16 @@ impl State {
         test_only: bool,
         following: &[(OutputId, gnoblin_types::Scale)],
     ) -> Result<(), TransactionRefusal> {
+        let defaults: Vec<(OutputId, gnoblin_types::Scale)> = changes
+            .iter()
+            .filter(|(_, change)| change.scale == Some(None))
+            .filter_map(|(id, _)| backend.natural_scale(*id).map(|scale| (*id, scale)))
+            .collect();
         let driven = |output: &Output, profile: Option<&OutputProfile>| {
             let (mode, scale, supersample) = wanted(output, profile);
             let scale = following
                 .iter()
+                .chain(defaults.iter())
                 .find(|(id, _)| *id == output.id)
                 .map_or(scale, |(_, scale)| *scale);
             (mode, scale, supersample)
