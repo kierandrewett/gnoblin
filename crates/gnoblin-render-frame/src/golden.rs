@@ -707,7 +707,7 @@ pub const CASES: [Case; 15] = [
 pub const COLOUR_CASES: [Case; 1] = [Case {
     name: "colour",
     layers: colour_layers,
-    software: false, // Checked by the software renderer's own test once it converts (`colour_scene` there).
+    software: true,
     tolerance: SHAPE_TOLERANCE,
     probes: |image| {
         for (index, description) in DESCRIBED.iter().enumerate() {

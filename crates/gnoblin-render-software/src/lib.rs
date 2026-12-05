@@ -92,6 +92,7 @@ use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::image::READBACK_FORMAT;
 
 mod blur;
+mod colour;
 mod layers;
 mod raster;
 mod stereo;
@@ -131,6 +132,8 @@ pub struct Software {
     clipped: Vec<Rectangle<i32, Physical>>,
     /// Whether the last frame left filtered pixels in the buffer.
     filtered: bool,
+    /// The described surfaces' pixels converted into sRGB, kept per commit (`colour.rs`).
+    conversions: colour::Conversions,
 }
 
 /// What the software renderer draws.
@@ -185,6 +188,7 @@ impl Software {
             damage: Vec::new(),
             clipped: Vec::new(),
             filtered: false,
+            conversions: colour::Conversions::default(),
         })
     }
 
@@ -218,7 +222,9 @@ impl Software {
         let scratch = self.scratch.capacity() as u64;
         Footprint {
             target: image_bytes(self.physical, COLOUR_BYTES_PER_PIXEL),
-            scratch: scratch.saturating_add(self.cursor_under.capacity() as u64),
+            scratch: scratch
+                .saturating_add(self.cursor_under.capacity() as u64)
+                .saturating_add(self.conversions.bytes()),
             staging: textures,
             // `prepare` clears and imports every layer again at the start of each draw, so neither the snapshots
             // nor the tint bytes are read between frames.
@@ -534,6 +540,7 @@ impl Software {
             textures,
             cursor: cursor_texture,
             scratch,
+            conversions,
             ..
         } = self;
         textures.clear();
@@ -541,9 +548,11 @@ impl Software {
             match layer {
                 Layer::Solid(_) => textures.push(None),
                 Layer::Overlay(overlay) => textures.push(import_bitmap(renderer, overlay.image())),
-                Layer::Surface(surface) => textures.push(import(renderer, surface, scratch)),
+                Layer::Surface(surface) => textures.push(import(renderer, surface, scratch, conversions)),
             }
         }
+        // The conversions of surfaces this frame does not draw go.
+        conversions.frame_drawn();
         *cursor_texture = frame
             .cursor()
             .and_then(|cursor| import_bitmap(renderer, cursor.image()));
@@ -799,52 +808,80 @@ fn read_texture(renderer: &mut PixmanRenderer, texture: &PixmanTexture) -> Resul
     Image::new(Size::new(width, height), stride, bytes.to_vec()).ok_or(RenderError::Failed)
 }
 
-/// Imports a layer's pixels, applying its tint.
+/// Imports a layer's pixels in sRGB, applying its tint.
 ///
 /// A client buffer is imported through Smithay's `wl_shm` mapping, a snapshot from its own
 /// bytes. An import failure is logged and skipped: the client may have destroyed the buffer
 /// between the commit and this frame, and one window's missing content must not stop the
-/// output from being drawn.
-fn import(renderer: &mut PixmanRenderer, surface: &Surface, scratch: &mut Vec<u8>) -> Option<PixmanTexture> {
-    let texture = match &surface.source {
-        SurfaceSource::Buffer(buffer) => renderer
-            .import_shm_buffer(buffer, None, &[])
-            .map_err(|error| {
-                log::warn!(
-                    area = "render",
-                    ?error,
-                    "a client buffer could not be imported; the layer is skipped"
-                );
-            })
-            .ok()?,
-        SurfaceSource::Snapshot(image) => import_bitmap(renderer, image)?,
-        SurfaceSource::Dmabuf(_) => {
-            log::warn!(
-                area = "render",
-                "a GPU buffer reached the software renderer, which cannot read it; the layer is skipped"
-            );
-            return None;
-        }
-        SurfaceSource::View(_) => {
-            log::warn!(
-                area = "render",
-                "a View's GPU texture reached the software renderer, which draws a View on the CPU; the layer is skipped"
-            );
-            return None;
-        }
-    };
+/// output from being drawn. A buffer that describes its colours as something other than sRGB is converted once per
+/// commit and the result kept in `conversions` (`colour.rs`).
+fn import(
+    renderer: &mut PixmanRenderer,
+    surface: &Surface,
+    scratch: &mut Vec<u8>,
+    conversions: &mut colour::Conversions,
+) -> Option<PixmanTexture> {
     // A filter grades the pixels as they are imported; one that blurs draws them untinted into its picture, which the
     // composition tints.
     let treatment = layers::treatment(&surface.effects, surface.model.is_none());
     let tint = if treatment.picture { Color::WHITE } else { surface.tint };
-    if tint == Color::WHITE && treatment.grade.is_identity() {
-        return Some(texture);
-    }
-    let region = Rectangle::from_size(texture.size());
-    let mapping = renderer.copy_texture(&texture, region, READBACK_FORMAT).ok()?;
-    let bytes = renderer.map_texture(&mapping).ok()?;
+    let transform = colour::transform_of(surface);
+    let key = surface.content.as_deref();
     scratch.clear();
-    scratch.extend_from_slice(bytes);
+    let mut size = None;
+    if let (Some(transform), Some(key)) = (transform, key)
+        && let Some((kept, width, height)) = conversions.get(key.surface, key.commit, &transform)
+    {
+        scratch.extend_from_slice(kept);
+        size = Some((width, height));
+    }
+    let (width, height) = match size {
+        Some(size) => size,
+        None => {
+            let texture = match &surface.source {
+                SurfaceSource::Buffer(buffer) => renderer
+                    .import_shm_buffer(buffer, None, &[])
+                    .map_err(|error| {
+                        log::warn!(
+                            area = "render",
+                            ?error,
+                            "a client buffer could not be imported; the layer is skipped"
+                        );
+                    })
+                    .ok()?,
+                SurfaceSource::Snapshot(image) => import_bitmap(renderer, image)?,
+                SurfaceSource::Dmabuf(_) => {
+                    log::warn!(
+                        area = "render",
+                        "a GPU buffer reached the software renderer, which cannot read it; the layer is skipped"
+                    );
+                    return None;
+                }
+                SurfaceSource::View(_) => {
+                    log::warn!(
+                        area = "render",
+                        "a View's GPU texture reached the software renderer, which draws a View on the CPU; the layer is skipped"
+                    );
+                    return None;
+                }
+            };
+            if tint == Color::WHITE && treatment.grade.is_identity() && transform.is_none() {
+                return Some(texture);
+            }
+            let region = Rectangle::from_size(texture.size());
+            let mapping = renderer.copy_texture(&texture, region, READBACK_FORMAT).ok()?;
+            let bytes = renderer.map_texture(&mapping).ok()?;
+            scratch.extend_from_slice(bytes);
+            let size = (mapping.width(), mapping.height());
+            if let Some(transform) = transform {
+                colour::convert_pixels(scratch, &transform);
+                if let Some(key) = key {
+                    conversions.keep(key.surface, key.commit, transform, size, scratch);
+                }
+            }
+            size
+        }
+    };
     if !treatment.grade.is_identity() {
         grade_pixels(scratch, treatment.grade);
     }
@@ -855,14 +892,14 @@ fn import(renderer: &mut PixmanRenderer, surface: &Surface, scratch: &mut Vec<u8
         .import_memory(
             scratch,
             READBACK_FORMAT,
-            PhysicalSize::from((mapping.width() as i32, mapping.height() as i32)),
+            PhysicalSize::from((width as i32, height as i32)),
             false,
         )
         .map_err(|error| {
             log::warn!(
                 area = "render",
                 ?error,
-                "a tinted layer could not be made; the layer is skipped"
+                "a tinted or converted layer could not be made; the layer is skipped"
             );
         })
         .ok()

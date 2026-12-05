@@ -11,7 +11,11 @@ use gnoblin_types::Scale;
 
 #[test]
 fn every_marked_scene_matches_its_golden_on_the_software_renderer() {
-    for case in golden::CASES.iter().filter(|case| case.software) {
+    for case in golden::CASES
+        .iter()
+        .chain(&golden::COLOUR_CASES)
+        .filter(|case| case.software)
+    {
         let mut renderer = Software::new(golden::SIZE).expect("a software renderer");
         renderer.draw(&golden::frame_of(case), Scale::IDENTITY).expect("drawn");
         golden::check(case, "software", &renderer.screenshot().expect("a readback"));
@@ -22,7 +26,11 @@ fn every_marked_scene_matches_its_golden_on_the_software_renderer() {
 /// says how much of it is used.
 #[test]
 fn how_close_each_scene_is_to_its_golden() {
-    for case in golden::CASES.iter().filter(|case| case.software) {
+    for case in golden::CASES
+        .iter()
+        .chain(&golden::COLOUR_CASES)
+        .filter(|case| case.software)
+    {
         let mut renderer = Software::new(golden::SIZE).expect("a software renderer");
         renderer.draw(&golden::frame_of(case), Scale::IDENTITY).expect("drawn");
         let image = renderer.screenshot().expect("a readback");
