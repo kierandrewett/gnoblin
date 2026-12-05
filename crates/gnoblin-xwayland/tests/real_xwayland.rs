@@ -34,6 +34,7 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use gnoblin_backend::InputEvent;
 use gnoblin_backend::headless::{DEFAULT_MODE, Headless};
+use gnoblin_backend::x11::{Restart, Session as X11Session, Setting as X11Setting, Start};
 use gnoblin_render::transaction::{TreeChange, TreeValue};
 use gnoblin_types::{DeviceId, OutputId, Point, Scale};
 use gnoblin_wayland::{
@@ -157,6 +158,50 @@ impl Drop for StopOnDrop {
     }
 }
 
+/// An Xwayland session policy that runs a closure when the compositor drops it.
+///
+/// The compositor drops the policy of an attempt it replaces or stops while it holds the loop's thread and before it
+/// drops the server, so the closure runs with the old X server alive and the loop unable to read anything: whatever the
+/// X server sends the compositor in that time is waiting when the loop turns again, after the attempt is gone.
+struct DropGate {
+    inner: Handle,
+    on_drop: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl X11Session for DropGate {
+    fn start(&mut self, now: Instant) -> Start {
+        self.inner.start(now)
+    }
+
+    fn ready(&mut self, display: u32, now: Instant) {
+        self.inner.ready(display, now);
+    }
+
+    fn failed(&mut self, now: Instant) -> Restart {
+        self.inner.failed(now)
+    }
+
+    fn startup_deadline(&self) -> Duration {
+        self.inner.startup_deadline()
+    }
+
+    fn settings(&mut self) -> Vec<(String, X11Setting)> {
+        self.inner.settings()
+    }
+
+    fn settings_published(&mut self, result: Result<(), String>) {
+        self.inner.settings_published(result);
+    }
+}
+
+impl Drop for DropGate {
+    fn drop(&mut self) {
+        if let Some(on_drop) = self.on_drop.take() {
+            on_drop();
+        }
+    }
+}
+
 /// A session that is created but not running yet.
 struct Session {
     /// Kept alive for the session's lifetime: dropping it would unlink the socket.
@@ -179,7 +224,18 @@ impl Session {
 
     /// A session on `backend`, which a test has set up (an output composed at a multiple of its mode, say) before the
     /// server owns it.
-    fn start_on(backend: Headless, mut settings: Settings, path: Option<std::ffi::OsString>, tree: TreeHooks) -> Self {
+    fn start_on(backend: Headless, settings: Settings, path: Option<std::ffi::OsString>, tree: TreeHooks) -> Self {
+        Self::start_gated(backend, settings, path, tree, None)
+    }
+
+    /// [`Session::start_on`] whose session policy runs `on_drop` when the compositor drops it (see [`DropGate`]).
+    fn start_gated(
+        backend: Headless,
+        mut settings: Settings,
+        path: Option<std::ffi::OsString>,
+        tree: TreeHooks,
+        on_drop: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
 
         let directory = tempfile::tempdir().expect("a temporary directory");
@@ -200,10 +256,17 @@ impl Session {
         let xwayland = Xwayland::new(settings, path);
         let handle = xwayland.handle();
         let (session, windows) = xwayland.parts();
+        let session: Box<dyn X11Session> = match on_drop {
+            Some(on_drop) => Box::new(DropGate {
+                inner: session,
+                on_drop: Some(on_drop),
+            }),
+            None => Box::new(session),
+        };
         let server = Server::with_xwayland(
             Box::new(backend),
             config,
-            gnoblin_wayland::XwaylandSession::new(Box::new(session), Box::new(windows)),
+            gnoblin_wayland::XwaylandSession::new(session, Box::new(windows)),
         )
         .expect("the session starts");
         let handle = SessionHandle {
@@ -619,6 +682,116 @@ fn killing_xwayland_restarts_it_and_a_fresh_client_works() {
         let managed = handle.wait_for_title("gnoblin restarted window");
         assert_eq!(managed.app_id, "GnoblinTest");
         let _ = first;
+    });
+}
+
+/// A session whose first attempt, when the compositor drops it, has the X client in `slot` create and map a window on
+/// the old display and then waits until the old server has sent the window manager the events about it and the
+/// manager's reader thread has queued them. The loop's thread is inside the drop, so it reads none of them: they are
+/// waiting when it turns again, with the attempt gone. Returns the session and its runtime directory.
+fn session_whose_drop_leaves_x11_events_waiting(
+    path: &std::ffi::OsStr,
+    slot: &Arc<Mutex<Option<XClient>>>,
+) -> (Session, PathBuf) {
+    let slot = Arc::clone(slot);
+    let on_drop = Box::new(move || {
+        let client = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .expect("the test connected a client to the old display");
+        let window = client.create_window("gnoblin stale window", "GnoblinStale", false);
+        client.map(window);
+        // The server answers after it has sent the window manager the map request.
+        assert!(client.round_trip(), "the old server answers");
+        thread::sleep(Duration::from_millis(300));
+    });
+    let session = Session::start_gated(
+        Headless::new(),
+        real_settings(),
+        Some(path.to_owned()),
+        TreeHooks::default(),
+        Some(on_drop),
+    );
+    let runtime = session.directory.path().join("xdg-runtime");
+    (session, runtime)
+}
+
+/// An event the old server had already sent when a commit replaced its session is not acted on after the replacement.
+///
+/// The window manager's event source outlives the attempt, so the loop reads the old window's creation and map request
+/// after the replacement started and has no window manager yet. That used to panic ("an X11 event arrived without a
+/// window manager") and, once the replacement was ready, would have opened the old server's window in the new session.
+#[test]
+fn an_x11_event_that_arrives_after_its_session_was_replaced_is_ignored() {
+    let Some(path) = display_path() else {
+        return;
+    };
+    let slot = Arc::new(Mutex::new(None));
+    let (session, runtime) = session_whose_drop_leaves_x11_events_waiting(&path, &slot);
+    let first = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        let display = wait_ready(&first);
+        *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(XClient::connect(display));
+
+        let mut settings = real_settings();
+        settings.runtime_dir = Some(runtime);
+        let (policy, windows) = Xwayland::new(settings, Some(path)).parts();
+        let replacement = policy.clone();
+        handle
+            .control
+            .set_xwayland(Some(gnoblin_wayland::XwaylandSession::new(
+                Box::new(policy),
+                Box::new(windows),
+            )))
+            .expect("the commit that replaces the session is accepted");
+
+        // The loop survived the old events, and the new server is managed by the new session.
+        let display = wait_ready(&replacement);
+        let fresh = XClient::connect(display);
+        let window = fresh.create_window("gnoblin fresh window", "GnoblinFresh", false);
+        fresh.map(window);
+        handle.wait_for_title("gnoblin fresh window");
+        assert!(
+            handle
+                .windows()
+                .windows()
+                .all(|window| window.title != "gnoblin stale window"),
+            "the old server's window was not opened in the new session"
+        );
+    });
+}
+
+/// The same with no replacement: the session is stopped, so no window manager and no session follow, and the events of
+/// the old server are read and dropped.
+#[test]
+fn an_x11_event_that_arrives_after_its_session_was_stopped_is_ignored() {
+    let Some(path) = display_path() else {
+        return;
+    };
+    let slot = Arc::new(Mutex::new(None));
+    let (session, _runtime) = session_whose_drop_leaves_x11_events_waiting(&path, &slot);
+    let first = session.handle.xwayland.clone();
+    session.run(move |handle| {
+        let display = wait_ready(&first);
+        *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(XClient::connect(display));
+
+        handle
+            .control
+            .set_xwayland(None)
+            .expect("the commit that stops the session is accepted");
+
+        assert!(handle.control.sync(), "the loop is still running after the old events");
+        assert_eq!(
+            handle.windows().windows().count(),
+            0,
+            "the old server's window was not opened"
+        );
+        let deadline = Instant::now() + TIMEOUT;
+        while xwayland_pid(display).is_some() {
+            assert!(Instant::now() < deadline, "the stopped server is still running");
+            thread::sleep(Duration::from_millis(20));
+        }
     });
 }
 
