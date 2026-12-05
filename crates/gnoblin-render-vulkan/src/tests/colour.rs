@@ -205,3 +205,51 @@ fn an_hdr_output_sends_sdr_white_at_its_level() {
     );
     clean(&vulkan);
 }
+
+/// A ten-bit client buffer (`abgr2101010`) is sampled at ten bits: on an SDR output it draws what the software renderer
+/// draws (pixman reads ten bits too, and both round into the eight-bit target), and on an HDR output two codes one
+/// ten-bit step apart stay apart in the half-float target, which an eight-bit texture would have merged.
+#[test]
+fn a_ten_bit_buffer_keeps_its_ten_bits() {
+    let size = Size::new(4, 4);
+    let Some(mut vulkan) = renderer(size) else {
+        return;
+    };
+    // Columns 0 and 1 are grey codes 512 and 513: both 128 in eight bits. Columns 2 and 3 are a colour, half opaque.
+    let client = ShmClient::new(vec![BufferSpec::abgr2101010(4, 4, |x, _| match x {
+        0 => ([512; 3], 3),
+        1 => ([513; 3], 3),
+        _ => ([600, 300, 100], 2),
+    })]);
+    let mut frame = frame(Color::BLACK, size);
+    frame.push_layer(surface(
+        &client,
+        0,
+        RectF::new(0.0, 0.0, 4.0, 4.0),
+        Rect::new(0, 0, 4, 4),
+        1.0,
+        Color::WHITE,
+    ));
+    let mut cpu = software(size);
+    cpu.draw(&frame, Scale::IDENTITY).expect("the software frame");
+    vulkan.draw(&frame, Scale::IDENTITY).expect("the SDR frame");
+    assert_close(
+        "a ten-bit buffer",
+        &cpu.screenshot().expect("the software picture"),
+        &vulkan.screenshot().expect("the Vulkan picture"),
+        1,
+    );
+    frame.set_hdr(Some(LEVELS));
+    vulkan.draw(&frame, Scale::IDENTITY).expect("the HDR frame");
+    let target = vulkan.target.image.raw();
+    let halves = vulkan
+        .read_back(target, size, super::super::frame::Resting::attachment(), 8)
+        .expect("the half-float target read back");
+    let red = |x: usize| u16::from_ne_bytes([halves[x * 8], halves[x * 8 + 1]]);
+    assert_ne!(
+        red(0),
+        red(1),
+        "codes 512 and 513 are one ten-bit step apart in the working space"
+    );
+    clean(&vulkan);
+}

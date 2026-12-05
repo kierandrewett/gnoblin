@@ -165,3 +165,66 @@ fn an_hdr_output_sends_sdr_white_at_its_level() {
         Some([255, 255, 255, 255])
     );
 }
+
+/// A ten-bit client buffer (`abgr2101010`) is sampled at ten bits: on an SDR output it draws what the software renderer
+/// draws, and on an HDR output two codes one ten-bit step apart stay apart in the half-float target, which an eight-bit
+/// texture would have merged.
+#[test]
+fn a_ten_bit_buffer_keeps_its_ten_bits() {
+    use gnoblin_render::Effects;
+    use gnoblin_render_frame::frame::{Layer, Surface, SurfaceSource};
+    use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
+
+    let Some(mut gles) = renderer() else { return };
+    let size = Size::new(4, 4);
+    // Columns 0 and 1 are grey codes 512 and 513: both 128 in eight bits. Columns 2 and 3 are a colour, two thirds opaque.
+    let client = ShmClient::new(vec![BufferSpec::abgr2101010(4, 4, |x, _| match x {
+        0 => ([512; 3], 3),
+        1 => ([513; 3], 3),
+        _ => ([600, 300, 100], 2),
+    })]);
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::BLACK);
+    frame.push_damage(Rect::new(0, 0, 4, 4));
+    frame.push_layer(Layer::Surface(Surface {
+        source: SurfaceSource::Buffer(client.buffer(0).into()),
+        src: gnoblin_types::RectF::new(0.0, 0.0, 4.0, 4.0),
+        dst: Rect::new(0, 0, 4, 4),
+        transform: smithay::utils::Transform::Normal,
+        opacity: 1.0,
+        tint: Color::WHITE,
+        corner_radius: 0.0,
+        silhouette: None,
+        effects: Effects::default(),
+        model: None,
+        secure: false,
+        content: None,
+    }));
+    let mut cpu = gnoblin_render_software::Software::new(size).expect("a software renderer");
+    cpu.draw(&frame, Scale::IDENTITY).expect("the software frame");
+    let want = cpu.screenshot().expect("the software picture");
+    gles.draw(&frame, Scale::IDENTITY).expect("the SDR frame");
+    let got = gles.screenshot().expect("the GLES picture");
+    for y in 0..4 {
+        for x in 0..4 {
+            let (left, right) = (
+                want.colour_at(x, y).expect("a pixel"),
+                got.colour_at(x, y).expect("a pixel"),
+            );
+            for channel in 0..4 {
+                assert!(
+                    left[channel].abs_diff(right[channel]) <= 1,
+                    "({x}, {y}): software {left:?}, GLES {right:?}"
+                );
+            }
+        }
+    }
+    frame.set_hdr(Some(LEVELS));
+    gles.draw(&frame, Scale::IDENTITY).expect("the HDR frame");
+    let working = gles.device.read_working(&gles.target).expect("the half-float target");
+    // RGBA floats, bottom row first: pixels 0 and 1 of the bottom row.
+    assert_ne!(
+        working[0], working[4],
+        "codes 512 and 513 are one ten-bit step apart in the working space"
+    );
+}

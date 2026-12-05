@@ -1446,9 +1446,19 @@ impl GlContext {
         Ok(bytes)
     }
 
-    /// [`Self::read`] of a half-float target: read as `RGBA`/`FLOAT`, which GLES 3 reads from a float colour buffer,
-    /// then each channel clamped to 0..1 and rounded to eight bits.
+    /// [`Self::read`] of a half-float target: [`Self::read_working`], each channel clamped to 0..1 and rounded to eight
+    /// bits.
     fn read_floats(&mut self, target: &Framebuffer) -> Result<Vec<u8>, RenderError> {
+        Ok(self
+            .read_working(target)?
+            .into_iter()
+            .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect())
+    }
+
+    /// Every channel of a half-float target as it is, bottom row first: read as `RGBA`/`FLOAT`, which GLES 3 reads
+    /// from a float colour buffer.
+    pub(crate) fn read_working(&mut self, target: &Framebuffer) -> Result<Vec<f32>, RenderError> {
         self.waits += 1;
         let (width, height) = target.texture.size;
         let mut floats = vec![0u8; width as usize * 16 * height as usize];
@@ -1473,10 +1483,7 @@ impl GlContext {
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|channel| {
-                let value = f32::from_ne_bytes(*channel);
-                (value.clamp(0.0, 1.0) * 255.0).round() as u8
-            })
+            .map(|channel| f32::from_ne_bytes(*channel))
             .collect())
     }
 

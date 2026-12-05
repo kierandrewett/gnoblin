@@ -62,6 +62,10 @@ pub(super) const IDLE_FRAMES: u64 = 120;
 /// More damage rectangles than this, or damage that covers half the buffer, is uploaded as the whole buffer.
 const MAX_DAMAGE_RECTS: usize = 32;
 
+/// The texture of a client's `abgr2101010` or `xbgr2101010` buffer: the same bytes, sampled at ten bits a channel. Every
+/// Vulkan device samples, filters and copies into it (a mandatory format).
+const TEN_BIT_SHM_FORMAT: vk::Format = vk::Format::A2B10G10R10_UNORM_PACK32;
+
 /// What a texture is made from.
 pub(super) enum TextureSource<'a> {
     /// A `wl_shm` buffer, read from the client's pool.
@@ -96,7 +100,9 @@ impl TextureSource<'_> {
                 TextureShape {
                     width: shape.width,
                     height: shape.height,
-                    format: SHM_FORMAT,
+                    // A ten-bit buffer's words are what `A2B10G10R10` reads, so its precision reaches the colour pass
+                    // and the working space (`shm::EXTRA_FORMATS`).
+                    format: if shape.ten_bit { TEN_BIT_SHM_FORMAT } else { SHM_FORMAT },
                     opaque: shape.opaque,
                     gpu: false,
                 }

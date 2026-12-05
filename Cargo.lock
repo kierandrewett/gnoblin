@@ -2657,6 +2657,7 @@ dependencies = [
 name = "gnoblin-wayland-wl-shm"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-render-frame",
  "gnoblin-wayland-api",
  "smithay",
 ]

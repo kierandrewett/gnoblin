@@ -342,20 +342,41 @@ impl Client {
     /// aligns rows, and it is the case a renderer that assumes `width * 4` reads as
     /// diagonal garbage.
     fn attach_with_stride(&mut self, window: &Window, width: i32, height: i32, stride: i32, colour: [u8; 4]) {
+        let [red, green, blue, alpha] = colour;
+        let pixel = [blue, green, red, alpha];
+        self.attach_pixels(window, (width, height), stride, wl_shm::Format::Argb8888, pixel);
+    }
+
+    /// Attaches an `abgr2101010` buffer every pixel of which is `word`: ten bits of red (lowest), green and blue and two
+    /// of alpha.
+    fn attach_ten_bit(&mut self, window: &Window, width: i32, height: i32, word: u32) {
+        let pixel = word.to_ne_bytes();
+        self.attach_pixels(window, (width, height), width * 4, wl_shm::Format::Abgr2101010, pixel);
+    }
+
+    /// Attaches a buffer of `format` every pixel of which is the four bytes `pixel`, rows `stride` bytes apart.
+    fn attach_pixels(
+        &mut self,
+        window: &Window,
+        size: (i32, i32),
+        stride: i32,
+        format: wl_shm::Format,
+        pixel: [u8; 4],
+    ) {
+        let (width, height) = size;
         let length = stride * height;
         let mut file = tempfile::tempfile().expect("a shared memory file");
         file.set_len(length as u64).expect("a buffer that big");
-        let [red, green, blue, alpha] = colour;
         let mut pixels = vec![0u8; length as usize];
         for row in 0..height as usize {
             for column in 0..width as usize {
                 let start = row * stride as usize + column * 4;
-                pixels[start..start + 4].copy_from_slice(&[blue, green, red, alpha]);
+                pixels[start..start + 4].copy_from_slice(&pixel);
             }
         }
         file.write_all(&pixels).expect("the buffer's pixels");
         let pool = self.shm.create_pool(file.as_fd(), length, &self.qh, ());
-        let buffer = pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, &self.qh, ());
+        let buffer = pool.create_buffer(0, width, height, stride, format, &self.qh, ());
         window.surface.attach(Some(&buffer), 0, 0);
         window.surface.damage(0, 0, width, height);
         window.surface.commit();
@@ -741,6 +762,23 @@ fn a_stride_padded_buffer_is_read_from_the_right_offsets() {
         let bottom = geometry.y + 99;
         assert_eq!(session.probe(left, top), RED, "the first pixel of the buffer");
         assert_eq!(session.probe(right, bottom), RED, "the last pixel of the buffer");
+    });
+}
+
+/// `wl_shm` offers `abgr2101010` (`gnoblin_render_frame::shm::EXTRA_FORMATS`) and every renderer draws it: a client that
+/// creates a ten-bit buffer is not disconnected for an unoffered format, and its window shows the colour.
+#[test]
+fn a_ten_bit_buffer_is_offered_and_drawn() {
+    for_each_renderer(|backend| {
+        let session = Session::start(backend);
+        session.run(|session| {
+            let mut client = Client::connect(session.socket());
+            let window = client.create_window("Ten bits");
+            // Opaque red: red 1023, green and blue 0, alpha 3.
+            client.attach_ten_bit(&window, 100, 100, 3 << 30 | 1023);
+            let inside = red_window_centre(session);
+            assert_eq!(session.probe(inside.x, inside.y), RED, "the ten-bit window is red");
+        });
     });
 }
 

@@ -53,6 +53,31 @@ impl BufferSpec {
         Self::packed(width, height, wl_shm::Format::Xrgb8888, pixel)
     }
 
+    /// A packed `abgr2101010` buffer from ten-bit `[r, g, b]` codes (0..=1023) and a two-bit alpha (0..=3), rows top
+    /// first: each pixel is the native-endian word with red in its lowest bits.
+    #[must_use]
+    pub fn abgr2101010(width: i32, height: i32, pixel: impl Fn(i32, i32) -> ([u16; 3], u8)) -> Self {
+        let stride = width * 4;
+        let mut bytes = Vec::with_capacity((stride * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let ([red, green, blue], alpha) = pixel(x, y);
+                let word = u32::from(alpha & 3) << 30
+                    | u32::from(blue & 0x3ff) << 20
+                    | u32::from(green & 0x3ff) << 10
+                    | u32::from(red & 0x3ff);
+                bytes.extend_from_slice(&word.to_ne_bytes());
+            }
+        }
+        Self {
+            width,
+            height,
+            stride,
+            format: wl_shm::Format::Abgr2101010,
+            bytes,
+        }
+    }
+
     fn packed(width: i32, height: i32, format: wl_shm::Format, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
         let stride = width * 4;
         let mut bytes = Vec::with_capacity((stride * height) as usize);
@@ -116,7 +141,7 @@ impl ShmClient {
     pub fn new(specs: Vec<BufferSpec>) -> Self {
         let display = Display::<ServerState>::new().expect("a wayland display");
         let state = ServerState {
-            shm: ShmState::new::<ServerState>(&display.handle(), Vec::new()),
+            shm: ShmState::new::<ServerState>(&display.handle(), crate::shm::EXTRA_FORMATS),
         };
         let (server_stream, client_stream) = UnixStream::pair().expect("a socket pair");
         let client: Client = display

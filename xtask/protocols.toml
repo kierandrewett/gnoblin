@@ -125,7 +125,7 @@ name = "wl-shm"
 description = "The wl_shm Wayland global of gnoblin-wayland: shared-memory buffer pools."
 kind = "protocol"
 interfaces = [["wl_shm", 2]]
-deps = ["smithay"]
+deps = ["smithay", "gnoblin-render-frame"]
 
 [[crate]]
 name = "zwp-primary-selection-v1"

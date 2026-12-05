@@ -14,3 +14,4 @@ workspace = true
 [dependencies]
 gnoblin-wayland-api = { path = "../api" }
 smithay = { workspace = true }
+gnoblin-render-frame = { path = "../../gnoblin-render-frame" }
