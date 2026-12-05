@@ -8,9 +8,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use crate::frame::Frame;
-use crate::queue::{DialogQueue, Look, Painter, View};
-use crate::screens::{Screen, Target};
+use crate::frame::DialogFrame;
+use crate::queue::{DialogLook, DialogQueue, DialogView, Painter};
+use crate::screens::{DialogControl, DialogScreen};
 use crate::style::DialogScheme;
 
 /// The widest frame.
@@ -39,14 +39,14 @@ pub fn plain(width: usize, height: usize) -> DialogQueue<Plain> {
 }
 
 impl Painter for Plain {
-    fn paint(&mut self, view: &View<'_>, look: &Look) -> Frame {
+    fn paint(&mut self, view: &DialogView<'_>, look: &DialogLook) -> DialogFrame {
         let width = WIDTH.min(look.bounds.0).max(2);
         let height = HEIGHT.min(look.bounds.1).max(1);
         self.size = (width, height);
         let mut digest = DefaultHasher::new();
         view.hover.map(|target| format!("{target:?}")).hash(&mut digest);
         match view.screen {
-            Screen::Consent(consent) => {
+            DialogScreen::Consent(consent) => {
                 self.passphrase = false;
                 self.accounts = 0;
                 (
@@ -57,7 +57,7 @@ impl Painter for Plain {
                     .hash(&mut digest);
                 format!("{:?}", consent.pressed()).hash(&mut digest);
             }
-            Screen::Passphrase(screen) => {
+            DialogScreen::Passphrase(screen) => {
                 self.passphrase = true;
                 self.accounts = screen.passphrase().accounts.len();
                 format!("{:?}", screen.passphrase()).hash(&mut digest);
@@ -68,14 +68,14 @@ impl Painter for Plain {
             DialogScheme::Dark => [0x24, 0x24, 0x24, 0xff],
             DialogScheme::Light => [0xfa, 0xfa, 0xfa, 0xff],
         };
-        let mut frame = Frame::filled(width, height, background);
+        let mut frame = DialogFrame::filled(width, height, background);
         let [a, b, c, d, e, f, ..] = digest.finish().to_le_bytes();
         frame.put(0, 0, [a, b, c, 0xff]);
         frame.put(1, 0, [d, e, f, 0xff]);
         frame
     }
 
-    fn target(&self, x: f32, y: f32) -> Option<Target> {
+    fn target(&self, x: f32, y: f32) -> Option<DialogControl> {
         let (width, height) = self.size;
         if x < 0.0 || y < 0.0 || x >= width as f32 || y >= height as f32 {
             return None;
@@ -83,16 +83,16 @@ impl Painter for Plain {
         let (x, y) = (x as usize, y as usize);
         if y + BUTTONS >= height {
             return Some(match (self.passphrase, x < width / 2) {
-                (false, true) => Target::Deny,
-                (false, false) => Target::Allow,
-                (true, true) => Target::Cancel,
-                (true, false) => Target::Submit,
+                (false, true) => DialogControl::Deny,
+                (false, false) => DialogControl::Allow,
+                (true, true) => DialogControl::Cancel,
+                (true, false) => DialogControl::Submit,
             });
         }
         if self.passphrase && y >= ROWS_TOP {
             let row = (y - ROWS_TOP) / ROW;
             if row < self.accounts {
-                return Some(Target::Account(row));
+                return Some(DialogControl::Account(row));
             }
         }
         None

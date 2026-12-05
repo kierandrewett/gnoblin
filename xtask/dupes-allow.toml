@@ -3060,3 +3060,141 @@ left = "gnoblin-client::Committed"
 right = "gnoblin-compositor::Accepted"
 kind = "same-shape"
 reason = "Committed is what a client is told after a configuration commit or reload; Accepted is what the compositor's dispatcher records after accepting a document; they share a revision and notices by coincidence, and the client never links the compositor"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-launcher::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-lock-screen::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-lock-screen::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-window-frames::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-window-frames::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-window-menu::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-keyring-store::Passphrase"
+right = "gnoblin-portal-core::Passphrase"
+kind = "same-name"
+reason = "the keyring store's Passphrase is the zeroised secret that unlocks a collection; portal-core's is the passphrase dialog the compositor sends a provider (title, message, accounts, state); the dialog never carries the secret"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::StatusLine"
+right = "gnoblin-portal-core::PassphraseNotice"
+kind = "same-shape"
+reason = "the lock-screen plugin vendors its own UI and does not link portal-core; its StatusLine is the line under its own entry, while PassphraseNotice is the dialog model's notice sent to providers; both are a text and an error flag by coincidence"

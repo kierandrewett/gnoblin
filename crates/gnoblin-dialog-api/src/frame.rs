@@ -2,13 +2,13 @@
 
 /// An opaque RGBA frame, row-major, eight bits per channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
+pub struct DialogFrame {
     width: usize,
     height: usize,
     rgba: Vec<u8>,
 }
 
-impl Frame {
+impl DialogFrame {
     /// A frame of `width` by `height` pixels, every pixel `color`.
     #[must_use]
     pub fn filled(width: usize, height: usize, color: [u8; 4]) -> Self {
@@ -62,16 +62,19 @@ impl Frame {
 
 #[cfg(test)]
 mod tests {
-    use super::Frame;
+    use super::DialogFrame;
 
     #[test]
     fn a_frame_is_its_size_and_its_rows() {
-        let mut frame = Frame::filled(2, 1, [1, 2, 3, 4]);
+        let mut frame = DialogFrame::filled(2, 1, [1, 2, 3, 4]);
         frame.put(1, 0, [9, 9, 9, 9]);
         assert_eq!((frame.width(), frame.height()), (2, 1));
         assert_eq!(frame.bytes(), &[1, 2, 3, 4, 9, 9, 9, 9]);
         assert_eq!(frame.pixel(1, 0), [9, 9, 9, 9]);
-        assert_eq!(Frame::from_rgba(2, 1, vec![0; 7]), None);
-        assert_eq!(Frame::from_rgba(1, 1, vec![5; 4]), Some(Frame::filled(1, 1, [5; 4])));
+        assert_eq!(DialogFrame::from_rgba(2, 1, vec![0; 7]), None);
+        assert_eq!(
+            DialogFrame::from_rgba(1, 1, vec![5; 4]),
+            Some(DialogFrame::filled(1, 1, [5; 4]))
+        );
     }
 }

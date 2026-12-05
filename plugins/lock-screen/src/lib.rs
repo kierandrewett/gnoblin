@@ -55,21 +55,21 @@ const FAILED: &str = "The password could not be checked.";
 
 /// What the card says under the entry, and in which colour.
 #[derive(Clone, PartialEq)]
-struct Message {
+struct StatusLine {
     text: String,
     error: bool,
 }
 
-impl Message {
-    fn hint(text: &str) -> Message {
-        Message {
+impl StatusLine {
+    fn hint(text: &str) -> StatusLine {
+        StatusLine {
             text: text.to_owned(),
             error: false,
         }
     }
 
-    fn error(text: impl Into<String>) -> Message {
-        Message {
+    fn error(text: impl Into<String>) -> StatusLine {
+        StatusLine {
             text: text.into(),
             error: true,
         }
@@ -78,24 +78,24 @@ impl Message {
 
 /// What the card shows: it is drawn again only when this changes.
 #[derive(Clone, PartialEq)]
-struct Look {
+struct CardLook {
     time: String,
     dots: usize,
-    message: Message,
+    message: StatusLine,
     scale: f64,
 }
 
 /// The card while it is up.
-struct Card {
+struct LockCard {
     node: Node,
     /// The node that had the keyboard before the card took it, given back when the session unlocks.
     before: Option<Node>,
     /// The typed characters. Wiped when the card goes or the password is sent.
     typed: Vec<char>,
-    message: Message,
+    message: StatusLine,
     /// The token of the check in flight: a second Return while it runs is not a second attempt.
     checking: Option<u64>,
-    drawn: Option<Look>,
+    drawn: Option<CardLook>,
     listening: Subscription,
 }
 
@@ -104,42 +104,42 @@ struct Card {
 /// - `Down` -> `Up` when the session is locked and the tree has a lock node and a screen (`show`);
 /// - `Up` -> `Accepted` when the compositor accepts a password (`settle`): the card comes down at once, before the state says so;
 /// - `Up` or `Accepted` -> `Down` when the state is `not-locked` again, or the plugin stops (`hide`).
-enum Phase {
+enum CardPhase {
     /// No card: the session is not locked, or the card could not be put up yet.
     Down,
     /// The card is up.
-    Up(Card),
+    Up(LockCard),
     /// A password was accepted: nothing is shown until the session's state says `not-locked`.
     Accepted,
 }
 
 /// The plugin's state.
-struct Screen {
+struct LockScreen {
     g: Gnoblin,
     lock: Rc<SessionLock>,
     painter: Painter,
-    phase: Phase,
+    phase: CardPhase,
 }
 
-impl Screen {
-    fn card(&mut self) -> Option<&mut Card> {
+impl LockScreen {
+    fn card(&mut self) -> Option<&mut LockCard> {
         match &mut self.phase {
-            Phase::Up(card) => Some(card),
-            Phase::Down | Phase::Accepted => None,
+            CardPhase::Up(card) => Some(card),
+            CardPhase::Down | CardPhase::Accepted => None,
         }
     }
 }
 
-type Shared = Rc<RefCell<Screen>>;
+type Shared = Rc<RefCell<LockScreen>>;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let lock = Rc::new(SessionLock::get(&g.objects()?)?);
-    let shared: Shared = Rc::new(RefCell::new(Screen {
+    let shared: Shared = Rc::new(RefCell::new(LockScreen {
         g: g.clone(),
         lock: Rc::clone(&lock),
         painter: Painter::new(),
-        phase: Phase::Down,
+        phase: CardPhase::Down,
     }));
     let host = g.host();
     {
@@ -190,10 +190,10 @@ fn turn(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
         hide(shared);
         return Ok(());
     }
-    if matches!(shared.borrow().phase, Phase::Down) {
+    if matches!(shared.borrow().phase, CardPhase::Down) {
         show(shared, host)?;
     }
-    if !matches!(shared.borrow().phase, Phase::Up(_)) {
+    if !matches!(shared.borrow().phase, CardPhase::Up(_)) {
         return Ok(());
     }
     hold_keyboard(shared, host)?;
@@ -228,11 +228,11 @@ fn show(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
         host.on_node_event(&node, move |host, event| on_key(&shared, host, event))?
     };
     let before = focused(host);
-    shared.borrow_mut().phase = Phase::Up(Card {
+    shared.borrow_mut().phase = CardPhase::Up(LockCard {
         node: node.clone(),
         before,
         typed: Vec::new(),
-        message: Message::hint(HINT),
+        message: StatusLine::hint(HINT),
         checking: None,
         drawn: None,
         listening,
@@ -269,10 +269,10 @@ fn hold_keyboard(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
 fn draw(shared: &Shared) -> gnoblin::Result<()> {
     let mut guard = shared.borrow_mut();
     let screen = &mut *guard;
-    let Phase::Up(card) = &mut screen.phase else {
+    let CardPhase::Up(card) = &mut screen.phase else {
         return Ok(());
     };
-    let look = Look {
+    let look = CardLook {
         time: clock::now_hours_minutes(&screen.g),
         dots: card.typed.len(),
         message: card.message.clone(),
@@ -291,7 +291,7 @@ fn draw(shared: &Shared) -> gnoblin::Result<()> {
 }
 
 /// The card: the clock, the entry with a dot for each typed character, and the message.
-fn view(look: &Look) -> Element<'static, (), Theme, Renderer> {
+fn view(look: &CardLook) -> Element<'static, (), Theme, Renderer> {
     let dots = "\u{2022}".repeat(look.dots.min(64));
     let entry = container(text(dots).size(15).color(ENTRY_COLOR))
         .padding([0, 14])
@@ -375,7 +375,7 @@ fn submit(shared: &Shared) -> gnoblin::Result<()> {
     let (lock, mut password) = {
         let mut guard = shared.borrow_mut();
         let screen = &mut *guard;
-        let Phase::Up(card) = &mut screen.phase else {
+        let CardPhase::Up(card) = &mut screen.phase else {
             return Ok(());
         };
         if card.checking.is_some() || card.typed.is_empty() {
@@ -391,9 +391,9 @@ fn submit(shared: &Shared) -> gnoblin::Result<()> {
         card.message = match sent {
             Ok(token) => {
                 card.checking = Some(token);
-                Message::hint(CHECKING)
+                StatusLine::hint(CHECKING)
             }
-            Err(_) => Message::error(FAILED),
+            Err(_) => StatusLine::error(FAILED),
         };
     }
     draw(shared)
@@ -412,7 +412,7 @@ fn settle(shared: &Shared, answer: &LockAnswer) -> gnoblin::Result<()> {
         card.checking = None;
     }
     if answer.result == "ok" && answer.error.is_empty() {
-        take_down(shared, Phase::Accepted);
+        take_down(shared, CardPhase::Accepted);
         return Ok(());
     }
     let message = match answer.error.as_str() {
@@ -423,11 +423,11 @@ fn settle(shared: &Shared, answer: &LockAnswer) -> gnoblin::Result<()> {
                 .ok()
                 .filter(|wait| wait.is_finite())
                 .unwrap_or(0.0);
-            Message::error(format!("Too many attempts. Try again in {} s.", (wait / 1000.0).ceil()))
+            StatusLine::error(format!("Too many attempts. Try again in {} s.", (wait / 1000.0).ceil()))
         }
-        "denied" => Message::error(DENIED),
-        "busy" => Message::error(BUSY),
-        _ => Message::error(FAILED),
+        "denied" => StatusLine::error(DENIED),
+        "busy" => StatusLine::error(BUSY),
+        _ => StatusLine::error(FAILED),
     };
     if let Some(card) = shared.borrow_mut().card() {
         card.message = message;
@@ -437,14 +437,14 @@ fn settle(shared: &Shared, answer: &LockAnswer) -> gnoblin::Result<()> {
 
 /// The session is not locked, or the plugin stops: nothing is shown.
 fn hide(shared: &Shared) {
-    take_down(shared, Phase::Down);
+    take_down(shared, CardPhase::Down);
 }
 
 /// Takes the card down, if it is up, and moves to `next`: the entry is wiped, the keyboard goes back to what had it if the card still
 /// held it, and the lock screen is no longer engaged.
-fn take_down(shared: &Shared, next: Phase) {
+fn take_down(shared: &Shared, next: CardPhase) {
     let previous = std::mem::replace(&mut shared.borrow_mut().phase, next);
-    let Phase::Up(mut card) = previous else {
+    let CardPhase::Up(mut card) = previous else {
         return;
     };
     wipe(&mut card.typed);

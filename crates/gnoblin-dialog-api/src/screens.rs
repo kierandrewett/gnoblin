@@ -1,5 +1,5 @@
 //! What a dialog on screen is, apart from how it looks: the model it decides with, where the keyboard is, and what the user
-//! typed. A provider's drawing code reads it and turns a pointer press into a [`Target`]; the keys, the focus and the decision
+//! typed. A provider's drawing code reads it and turns a pointer press into a [`DialogControl`]; the keys, the focus and the decision
 //! are decided here, so every provider gets the same rules (Deny holds the first focus, Allow stays off until the arm delay has
 //! passed, a typed passphrase never leaves the screen but as a [`PassphraseReply`]).
 
@@ -16,7 +16,7 @@ pub const PASSPHRASE_LIMIT: usize = 1024;
 
 /// What a pointer can press on a dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
+pub enum DialogControl {
     /// The consent dialog's Deny.
     Deny,
     /// The consent dialog's Allow.
@@ -31,14 +31,14 @@ pub enum Target {
 
 /// What a key or a press did to the open screen.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Step {
+pub struct DialogStep {
     /// The request ended.
     pub settled: Option<Settled>,
     /// The user answered a passphrase dialog without ending it.
     pub reply: Option<PassphraseReply>,
 }
 
-impl Step {
+impl DialogStep {
     fn settled(settled: Settled) -> Self {
         Self {
             settled: Some(settled),
@@ -59,7 +59,7 @@ impl Step {
 pub struct ConsentScreen {
     consent: Consent,
     focus: ConsentTarget,
-    pressed: Option<Target>,
+    pressed: Option<DialogControl>,
 }
 
 impl ConsentScreen {
@@ -100,23 +100,23 @@ impl ConsentScreen {
 
     /// The button a pointer holds down, if any.
     #[must_use]
-    pub const fn pressed(&self) -> Option<Target> {
+    pub const fn pressed(&self) -> Option<DialogControl> {
         self.pressed
     }
 
-    fn decided(decision: Option<ConsentDecision>) -> Step {
-        decision.map_or_else(Step::default, |decision| {
-            Step::settled(Consent::grant(decision).map_or(Settled::Denied, Settled::Granted))
+    fn decided(decision: Option<ConsentDecision>) -> DialogStep {
+        decision.map_or_else(DialogStep::default, |decision| {
+            DialogStep::settled(Consent::grant(decision).map_or(Settled::Denied, Settled::Granted))
         })
     }
 
     /// The model's two steps for one deliberate press of `target`.
-    fn click(&mut self, target: ConsentTarget, now: Tick) -> Step {
+    fn click(&mut self, target: ConsentTarget, now: Tick) -> DialogStep {
         self.consent.input(ConsentInput::PointerPress { target }, now);
         Self::decided(self.consent.input(ConsentInput::PointerRelease { target }, now))
     }
 
-    fn key(&mut self, key: ScreenKey, now: Tick) -> Step {
+    fn key(&mut self, key: ScreenKey, now: Tick) -> DialogStep {
         match key {
             ScreenKey::Escape => Self::decided(self.consent.input(ConsentInput::Escape, now)),
             // Allow takes the focus only once it can be pressed, so a key typed before the arm delay never lands on it.
@@ -125,7 +125,7 @@ impl ConsentScreen {
                     ConsentTarget::Deny if self.consent.armed(now) => ConsentTarget::Allow,
                     _ => ConsentTarget::Deny,
                 };
-                Step::default()
+                DialogStep::default()
             }
             ScreenKey::Enter | ScreenKey::Space => {
                 if self.focus == ConsentTarget::Allow && !self.consent.armed(now) {
@@ -133,35 +133,35 @@ impl ConsentScreen {
                 }
                 self.click(self.focus, now)
             }
-            ScreenKey::Backspace | ScreenKey::Text(_) => Step::default(),
+            ScreenKey::Backspace | ScreenKey::Text(_) => DialogStep::default(),
         }
     }
 
     /// A press is only remembered: the model hears the press and the release together, on the release over the button
     /// that was pressed, so a press that slides off presses nothing.
-    fn press(&mut self, target: Option<Target>, now: Tick) {
+    fn press(&mut self, target: Option<DialogControl>, now: Tick) {
         self.pressed = target.filter(|target| match target {
-            Target::Deny => true,
-            Target::Allow => self.consent.armed(now),
-            Target::Cancel | Target::Submit | Target::Account(_) => false,
+            DialogControl::Deny => true,
+            DialogControl::Allow => self.consent.armed(now),
+            DialogControl::Cancel | DialogControl::Submit | DialogControl::Account(_) => false,
         });
     }
 
-    fn release(&mut self, target: Option<Target>, now: Tick) -> Step {
+    fn release(&mut self, target: Option<DialogControl>, now: Tick) -> DialogStep {
         let pressed = self.pressed.take();
         match (pressed, target) {
-            (Some(Target::Deny), Some(Target::Deny)) => self.click(ConsentTarget::Deny, now),
-            (Some(Target::Allow), Some(Target::Allow)) => self.click(ConsentTarget::Allow, now),
-            _ => Step::default(),
+            (Some(DialogControl::Deny), Some(DialogControl::Deny)) => self.click(ConsentTarget::Deny, now),
+            (Some(DialogControl::Allow), Some(DialogControl::Allow)) => self.click(ConsentTarget::Allow, now),
+            _ => DialogStep::default(),
         }
     }
 }
 
 /// The text typed at a passphrase entry. Its buffer is made once, as large as the longest entry, so typing never moves the
 /// text and leaves a copy behind, and it is overwritten when it is emptied or dropped.
-struct Entry(String);
+struct PassphraseEntry(String);
 
-impl Entry {
+impl PassphraseEntry {
     fn new() -> Self {
         Self(String::with_capacity(PASSPHRASE_LIMIT * 4))
     }
@@ -201,15 +201,15 @@ impl Entry {
     }
 }
 
-impl Drop for Entry {
+impl Drop for PassphraseEntry {
     fn drop(&mut self) {
         self.0.zeroize();
     }
 }
 
-impl std::fmt::Debug for Entry {
+impl std::fmt::Debug for PassphraseEntry {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Entry(<redacted>)")
+        formatter.write_str("PassphraseEntry(<redacted>)")
     }
 }
 
@@ -217,15 +217,15 @@ impl std::fmt::Debug for Entry {
 #[derive(Debug)]
 pub struct PassphraseScreen {
     passphrase: Passphrase,
-    typed: Entry,
-    pressed: Option<Target>,
+    typed: PassphraseEntry,
+    pressed: Option<DialogControl>,
 }
 
 impl PassphraseScreen {
     fn new(passphrase: Passphrase) -> Self {
         Self {
             passphrase,
-            typed: Entry::new(),
+            typed: PassphraseEntry::new(),
             pressed: None,
         }
     }
@@ -253,7 +253,7 @@ impl PassphraseScreen {
 
     /// The button a pointer holds down, if any.
     #[must_use]
-    pub const fn pressed(&self) -> Option<Target> {
+    pub const fn pressed(&self) -> Option<DialogControl> {
         self.pressed
     }
 
@@ -267,33 +267,33 @@ impl PassphraseScreen {
         self.wipe();
     }
 
-    fn submit(&mut self) -> Step {
+    fn submit(&mut self) -> DialogStep {
         if !self.passphrase.asking() || self.typed.len() == 0 {
-            return Step::default();
+            return DialogStep::default();
         }
         let answer = self.typed.take();
         // The dialog waits for the owner's next step; nothing is typed into this one meanwhile.
         self.passphrase.state = PassphraseState::Waiting;
-        Step::reply(PassphraseReply::Answer(answer))
+        DialogStep::reply(PassphraseReply::Answer(answer))
     }
 
-    fn choose(&mut self, account: usize) -> Step {
+    fn choose(&mut self, account: usize) -> DialogStep {
         if account >= self.passphrase.accounts.len() || account == self.passphrase.account {
-            return Step::default();
+            return DialogStep::default();
         }
         self.passphrase.account = account;
         self.passphrase.state = PassphraseState::Waiting;
         self.passphrase.notice = None;
         self.wipe();
-        Step::reply(PassphraseReply::Account(account))
+        DialogStep::reply(PassphraseReply::Account(account))
     }
 
-    fn key(&mut self, key: ScreenKey) -> Step {
+    fn key(&mut self, key: ScreenKey) -> DialogStep {
         match key {
-            ScreenKey::Escape => Step::settled(Settled::Cancelled),
+            ScreenKey::Escape => DialogStep::settled(Settled::Cancelled),
             ScreenKey::Enter => {
                 if matches!(self.passphrase.state, PassphraseState::Failed(_)) {
-                    return Step::settled(Settled::Cancelled);
+                    return DialogStep::settled(Settled::Cancelled);
                 }
                 self.submit()
             }
@@ -301,7 +301,7 @@ impl PassphraseScreen {
                 if self.passphrase.asking() {
                     self.typed.pop();
                 }
-                Step::default()
+                DialogStep::default()
             }
             // An account list moves with the arrow keys, which starts the check again for the account chosen.
             ScreenKey::Up if self.passphrase.accounts.len() > 1 => {
@@ -309,47 +309,52 @@ impl PassphraseScreen {
             }
             ScreenKey::Down if self.passphrase.accounts.len() > 1 => self.choose(self.passphrase.account + 1),
             // Space comes in as the character it types.
-            ScreenKey::Tab | ScreenKey::Up | ScreenKey::Down | ScreenKey::Space => Step::default(),
+            ScreenKey::Tab | ScreenKey::Up | ScreenKey::Down | ScreenKey::Space => DialogStep::default(),
             ScreenKey::Text(character) => {
                 if self.passphrase.asking() && !character.is_control() {
                     self.typed.push(character);
                 }
-                Step::default()
+                DialogStep::default()
             }
         }
     }
 
-    fn press(&mut self, target: Option<Target>) {
-        self.pressed = target.filter(|target| matches!(target, Target::Cancel | Target::Submit | Target::Account(_)));
+    fn press(&mut self, target: Option<DialogControl>) {
+        self.pressed = target.filter(|target| {
+            matches!(
+                target,
+                DialogControl::Cancel | DialogControl::Submit | DialogControl::Account(_)
+            )
+        });
     }
 
-    fn release(&mut self, target: Option<Target>) -> Step {
+    fn release(&mut self, target: Option<DialogControl>) -> DialogStep {
         let pressed = self.pressed.take();
         if pressed.is_none() || pressed != target {
-            return Step::default();
+            return DialogStep::default();
         }
         match target {
-            Some(Target::Cancel) => Step::settled(Settled::Cancelled),
-            Some(Target::Submit) if matches!(self.passphrase.state, PassphraseState::Failed(_)) => {
-                Step::settled(Settled::Cancelled)
+            Some(DialogControl::Cancel) => DialogStep::settled(Settled::Cancelled),
+            Some(DialogControl::Submit) if matches!(self.passphrase.state, PassphraseState::Failed(_)) => {
+                DialogStep::settled(Settled::Cancelled)
             }
-            Some(Target::Submit) => self.submit(),
-            Some(Target::Account(account)) => self.choose(account),
-            Some(Target::Deny | Target::Allow) | None => Step::default(),
+            Some(DialogControl::Submit) => self.submit(),
+            Some(DialogControl::Account(account)) => self.choose(account),
+            Some(DialogControl::Deny | DialogControl::Allow) | None => DialogStep::default(),
         }
     }
 }
 
 /// A dialog on screen.
 #[derive(Debug)]
-pub enum Screen {
+pub enum DialogScreen {
     /// A consent dialog.
     Consent(ConsentScreen),
     /// A passphrase dialog.
     Passphrase(PassphraseScreen),
 }
 
-impl Screen {
+impl DialogScreen {
     /// The screen for `dialog`, or `None` for a dialog no screen here shows (the file and app choosers).
     #[must_use]
     pub fn new(dialog: Dialog) -> Option<Self> {
@@ -361,7 +366,7 @@ impl Screen {
     }
 
     /// A key, as the dialog takes it.
-    pub fn key(&mut self, key: ScreenKey, now: Tick) -> Step {
+    pub fn key(&mut self, key: ScreenKey, now: Tick) -> DialogStep {
         match self {
             Self::Consent(screen) => screen.key(key, now),
             Self::Passphrase(screen) => screen.key(key),
@@ -369,7 +374,7 @@ impl Screen {
     }
 
     /// A pointer press on `target`, or on nothing that can be pressed.
-    pub fn press(&mut self, target: Option<Target>, now: Tick) {
+    pub fn press(&mut self, target: Option<DialogControl>, now: Tick) {
         match self {
             Self::Consent(screen) => screen.press(target, now),
             Self::Passphrase(screen) => screen.press(target),
@@ -377,7 +382,7 @@ impl Screen {
     }
 
     /// A pointer release on `target`: a press and a release on one button press it.
-    pub fn release(&mut self, target: Option<Target>, now: Tick) -> Step {
+    pub fn release(&mut self, target: Option<DialogControl>, now: Tick) -> DialogStep {
         match self {
             Self::Consent(screen) => screen.release(target, now),
             Self::Passphrase(screen) => screen.release(target),
@@ -408,11 +413,11 @@ mod tests {
 
     use super::*;
 
-    fn consent() -> Screen {
-        Screen::new(Dialog::Consent(Consent::open("org.example.App", "Share?", Tick::ZERO))).expect("a screen")
+    fn consent() -> DialogScreen {
+        DialogScreen::new(Dialog::Consent(Consent::open("org.example.App", "Share?", Tick::ZERO))).expect("a screen")
     }
 
-    fn keys(screen: &mut Screen, keys: &[ScreenKey], at: u64) -> Option<Settled> {
+    fn keys(screen: &mut DialogScreen, keys: &[ScreenKey], at: u64) -> Option<Settled> {
         let mut settled = None;
         for key in keys {
             settled = settled.or(screen.key(*key, Tick::new(at)).settled);
@@ -443,19 +448,25 @@ mod tests {
     #[test]
     fn allow_needs_a_press_and_a_release_on_it_after_the_arm_delay() {
         let mut screen = consent();
-        screen.press(Some(Target::Allow), Tick::new(1));
+        screen.press(Some(DialogControl::Allow), Tick::new(1));
         assert_eq!(
-            screen.release(Some(Target::Allow), Tick::new(ARM_DELAY_MS)).settled,
+            screen
+                .release(Some(DialogControl::Allow), Tick::new(ARM_DELAY_MS))
+                .settled,
             None
         );
-        screen.press(Some(Target::Allow), Tick::new(ARM_DELAY_MS));
+        screen.press(Some(DialogControl::Allow), Tick::new(ARM_DELAY_MS));
         assert_eq!(
-            screen.release(Some(Target::Deny), Tick::new(ARM_DELAY_MS)).settled,
+            screen
+                .release(Some(DialogControl::Deny), Tick::new(ARM_DELAY_MS))
+                .settled,
             None
         );
-        screen.press(Some(Target::Allow), Tick::new(ARM_DELAY_MS));
+        screen.press(Some(DialogControl::Allow), Tick::new(ARM_DELAY_MS));
         assert!(matches!(
-            screen.release(Some(Target::Allow), Tick::new(ARM_DELAY_MS)).settled,
+            screen
+                .release(Some(DialogControl::Allow), Tick::new(ARM_DELAY_MS))
+                .settled,
             Some(Settled::Granted(_))
         ));
     }
@@ -481,7 +492,7 @@ mod tests {
         }
     }
 
-    fn typed(screen: &mut Screen, text: &str) {
+    fn typed(screen: &mut DialogScreen, text: &str) {
         for character in text.chars() {
             screen.key(ScreenKey::Text(character), Tick::ZERO);
         }
@@ -489,32 +500,32 @@ mod tests {
 
     #[test]
     fn a_typed_passphrase_leaves_only_as_the_answer_and_the_entry_is_then_empty() {
-        let mut screen = Screen::new(Dialog::Passphrase(authentication(asking()))).expect("a screen");
+        let mut screen = DialogScreen::new(Dialog::Passphrase(authentication(asking()))).expect("a screen");
         typed(&mut screen, "hunter2");
         screen.key(ScreenKey::Backspace, Tick::ZERO);
-        let Screen::Passphrase(entry) = &screen else {
+        let DialogScreen::Passphrase(entry) = &screen else {
             unreachable!()
         };
         assert_eq!(entry.typed_len(), 6);
         assert_eq!(entry.echoed(), None, "a password is never shown");
         let step = screen.key(ScreenKey::Enter, Tick::ZERO);
         assert_eq!(step.reply, Some(PassphraseReply::Answer(SecretText::new("hunter"))));
-        let Screen::Passphrase(entry) = &screen else {
+        let DialogScreen::Passphrase(entry) = &screen else {
             unreachable!()
         };
         assert_eq!(entry.typed_len(), 0);
         assert_eq!(entry.passphrase().state, PassphraseState::Waiting);
         // Waiting, the entry takes nothing and Enter sends nothing.
         typed(&mut screen, "x");
-        assert_eq!(screen.key(ScreenKey::Enter, Tick::ZERO), Step::default());
+        assert_eq!(screen.key(ScreenKey::Enter, Tick::ZERO), DialogStep::default());
     }
 
     #[test]
     fn the_next_step_wipes_the_entry_and_an_account_choice_is_a_reply() {
-        let mut screen = Screen::new(Dialog::Passphrase(authentication(asking()))).expect("a screen");
+        let mut screen = DialogScreen::new(Dialog::Passphrase(authentication(asking()))).expect("a screen");
         typed(&mut screen, "abc");
         assert!(screen.update(authentication(asking())));
-        let Screen::Passphrase(entry) = &screen else {
+        let DialogScreen::Passphrase(entry) = &screen else {
             unreachable!()
         };
         assert_eq!(entry.typed_len(), 0);
@@ -524,7 +535,7 @@ mod tests {
         );
         assert_eq!(
             screen.key(ScreenKey::Down, Tick::ZERO),
-            Step::default(),
+            DialogStep::default(),
             "past the last account"
         );
         assert_eq!(
@@ -535,12 +546,12 @@ mod tests {
 
     #[test]
     fn a_failed_request_only_closes() {
-        let mut screen = Screen::new(Dialog::Passphrase(authentication(PassphraseState::Failed(
+        let mut screen = DialogScreen::new(Dialog::Passphrase(authentication(PassphraseState::Failed(
             "Too many failed attempts.".to_owned(),
         ))))
         .expect("a screen");
         typed(&mut screen, "abc");
-        let Screen::Passphrase(entry) = &screen else {
+        let DialogScreen::Passphrase(entry) = &screen else {
             unreachable!()
         };
         assert_eq!(entry.typed_len(), 0);

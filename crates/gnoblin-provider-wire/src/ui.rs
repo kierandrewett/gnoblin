@@ -20,7 +20,7 @@ use gnoblin_core_abi::{
     self as abi, GnoblinDropFn, GnoblinStr, GnoblinUiFrameSink, GnoblinUiOutcomeSink, GnoblinUiReplySink,
     GnoblinUiVtable,
 };
-use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::frame::DialogFrame;
 use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
 use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{Dialog, Interface, PassphraseReply, ScreenKey};
@@ -383,13 +383,13 @@ impl Drop for ForeignUi {
 }
 
 /// Collects the frame the provider gives the sink.
-struct FrameCatch(Option<Frame>);
+struct FrameCatch(Option<DialogFrame>);
 
 unsafe extern "C" fn catch_frame(sink: *mut c_void, width: u32, height: u32, rgba: *const u8, len: usize) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `sink` is the `FrameCatch` `take_frame` made; `rgba` is readable for `len` bytes for this call.
         let (catch, rgba) = unsafe { (&mut *sink.cast::<FrameCatch>(), bytes(rgba, len)) };
-        match Frame::from_rgba(width as usize, height as usize, rgba.to_vec()) {
+        match DialogFrame::from_rgba(width as usize, height as usize, rgba.to_vec()) {
             Some(frame) => {
                 catch.0 = Some(frame);
                 abi::E_OK
@@ -666,7 +666,7 @@ impl UiProvider for ForeignUi {
         self.call("tick", |vt, user| unsafe { (vt.tick)(user, now.get()) });
     }
 
-    fn take_frame(&mut self) -> Option<Frame> {
+    fn take_frame(&mut self) -> Option<DialogFrame> {
         let mut catch = FrameCatch(None);
         let sink = GnoblinUiFrameSink {
             size: size_of::<GnoblinUiFrameSink>() as u32,
@@ -852,8 +852,8 @@ mod tests {
         fn pointer_release(&mut self, _x: f32, _y: f32) {}
         fn pointer_motion(&mut self, _x: f32, _y: f32) {}
         fn tick(&mut self, _now: Tick) {}
-        fn take_frame(&mut self) -> Option<Frame> {
-            self.open.map(|_| Frame::filled(2, 2, [1, 2, 3, 255]))
+        fn take_frame(&mut self) -> Option<DialogFrame> {
+            self.open.map(|_| DialogFrame::filled(2, 2, [1, 2, 3, 255]))
         }
         fn redraw(&mut self) {}
         fn take_outcomes(&mut self) -> Vec<(RequestId, Verdict)> {
@@ -897,7 +897,7 @@ mod tests {
         );
         assert_eq!(started, Ok(SubmitOutcome::Started));
         assert_eq!(ui.active_request(), Some(RequestId::new(7)));
-        assert_eq!(ui.take_frame(), Some(Frame::filled(2, 2, [1, 2, 3, 255])));
+        assert_eq!(ui.take_frame(), Some(DialogFrame::filled(2, 2, [1, 2, 3, 255])));
         ui.key(ScreenKey::Enter, false);
         assert_eq!(
             ui.take_outcomes(),

@@ -35,14 +35,14 @@ use gnoblin_portal_core::{
 };
 use gnoblin_types::{RequestId, Tick};
 
-use crate::frame::Frame;
+use crate::frame::DialogFrame;
 use crate::provider::{SubmitOutcome, UiProvider};
-use crate::screens::{Screen, Step, Target};
+use crate::screens::{DialogControl, DialogScreen, DialogStep};
 use crate::style::{DialogScheme, DialogStyle};
 
 /// How a dialog is drawn: the scheme and the look it opened with, and the largest frame it may take.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Look {
+pub struct DialogLook {
     /// Light or dark.
     pub scheme: DialogScheme,
     /// The clamped look.
@@ -53,25 +53,25 @@ pub struct Look {
 
 /// What a painter draws: the open dialog, the time (for the arm delay) and what the pointer is over or holds down.
 #[derive(Debug)]
-pub struct View<'a> {
+pub struct DialogView<'a> {
     /// The open dialog.
-    pub screen: &'a Screen,
+    pub screen: &'a DialogScreen,
     /// The time the dialog is drawn at.
     pub now: Tick,
     /// What the pointer is over, if anything.
-    pub hover: Option<Target>,
+    pub hover: Option<DialogControl>,
 }
 
 /// The part of a provider that is its own: how a dialog looks.
 ///
-/// The painter decides nothing: it draws the [`View`] it is given and says what a pointer is over, and the queue turns that into
+/// The painter decides nothing: it draws the [`DialogView`] it is given and says what a pointer is over, and the queue turns that into
 /// the screen's rules.
 pub trait Painter: Send {
     /// Draws `view` and returns the picture, no larger than `look.bounds`.
-    fn paint(&mut self, view: &View<'_>, look: &Look) -> Frame;
+    fn paint(&mut self, view: &DialogView<'_>, look: &DialogLook) -> DialogFrame;
 
     /// What the pointer at frame pixel `(x, y)` is over, in the frame painted last. `None` over nothing that can be pressed.
-    fn target(&self, x: f32, y: f32) -> Option<Target>;
+    fn target(&self, x: f32, y: f32) -> Option<DialogControl>;
 }
 
 /// Whether the queue serves `interface` with `dialog`.
@@ -91,7 +91,7 @@ fn serves(interface: Interface, dialog: &Dialog) -> bool {
 }
 
 /// A request that has been admitted and is waiting for its turn.
-struct Waiting {
+struct QueuedDialog {
     request: RequestId,
     interface: Interface,
     dialog: Dialog,
@@ -99,13 +99,13 @@ struct Waiting {
 }
 
 /// The request on screen.
-struct Open {
+struct OpenDialog {
     request: RequestId,
     negotiation: Negotiation,
-    screen: Screen,
+    screen: DialogScreen,
     /// The look the dialog opened with; a configuration change never restyles a dialog mid-request.
-    look: Look,
-    hover: Option<Target>,
+    look: DialogLook,
+    hover: Option<DialogControl>,
     /// Whether the last picture showed Allow armed, so the clock redraws it once when the arm delay passes.
     armed: bool,
     /// Set by any change; cleared when the dialog is painted.
@@ -117,14 +117,14 @@ pub struct DialogQueue<P: Painter> {
     painter: P,
     queue: Queue,
     locked: bool,
-    look: Look,
+    look: DialogLook,
     now: Tick,
-    active: Option<Open>,
-    waiting: VecDeque<Waiting>,
+    active: Option<OpenDialog>,
+    waiting: VecDeque<QueuedDialog>,
     outcomes: Vec<(RequestId, Verdict)>,
     replies: Vec<(RequestId, PassphraseReply)>,
     /// The picture painted last and not yet taken, and its size.
-    ready: Option<Frame>,
+    ready: Option<DialogFrame>,
     size: Option<(usize, usize)>,
     /// The bytes last handed out, so an unchanged picture is not handed out twice.
     shown: Option<Vec<u8>>,
@@ -138,7 +138,7 @@ impl<P: Painter> DialogQueue<P> {
             painter,
             queue: Queue::new(),
             locked: false,
-            look: Look {
+            look: DialogLook {
                 scheme: DialogScheme::Dark,
                 style: DialogStyle::default(),
                 bounds: (width, height),
@@ -159,7 +159,7 @@ impl<P: Painter> DialogQueue<P> {
         let Some(active) = self.active.as_mut() else {
             return;
         };
-        if let Screen::Consent(consent) = &active.screen {
+        if let DialogScreen::Consent(consent) = &active.screen {
             let armed = consent.armed(self.now);
             if armed != active.armed {
                 active.armed = armed;
@@ -170,7 +170,7 @@ impl<P: Painter> DialogQueue<P> {
             return;
         }
         active.dirty = false;
-        let view = View {
+        let view = DialogView {
             screen: &active.screen,
             now: self.now,
             hover: active.hover,
@@ -183,7 +183,7 @@ impl<P: Painter> DialogQueue<P> {
     }
 
     /// Starts `waiting` now.
-    fn open(&mut self, waiting: Waiting) {
+    fn open(&mut self, waiting: QueuedDialog) {
         // The built-in provider's only effect is `OpenUi`, which the dialog opened here already is.
         let (negotiation, _) = Negotiation::start(
             waiting.request,
@@ -193,14 +193,14 @@ impl<P: Painter> DialogQueue<P> {
             0,
             waiting.timeout_ms,
         );
-        let Some(screen) = Screen::new(waiting.dialog) else {
+        let Some(screen) = DialogScreen::new(waiting.dialog) else {
             // `serves` admitted only dialogs a screen shows.
             self.outcomes
                 .push((waiting.request, Verdict::Error(PortalError::UnsupportedUi)));
             return;
         };
         self.shown = None;
-        self.active = Some(Open {
+        self.active = Some(OpenDialog {
             request: waiting.request,
             negotiation,
             screen,
@@ -213,7 +213,7 @@ impl<P: Painter> DialogQueue<P> {
     }
 
     /// Acts on what a key or a release did to the open dialog.
-    fn step(&mut self, step: Step) {
+    fn step(&mut self, step: DialogStep) {
         let Some(active) = self.active.as_mut() else {
             return;
         };
@@ -314,7 +314,7 @@ impl<P: Painter> UiProvider for DialogQueue<P> {
                 .admit(request, app_id, now, self.locked)
                 .map_err(Refusal::error)?;
         }
-        let waiting = Waiting {
+        let waiting = QueuedDialog {
             request,
             interface,
             dialog,
@@ -401,7 +401,7 @@ impl<P: Painter> UiProvider for DialogQueue<P> {
         self.paint();
     }
 
-    fn take_frame(&mut self) -> Option<Frame> {
+    fn take_frame(&mut self) -> Option<DialogFrame> {
         let frame = self.ready.take()?;
         self.shown = Some(frame.bytes().to_vec());
         Some(frame)
@@ -477,12 +477,16 @@ mod tests {
     struct Counter(u8);
 
     impl Painter for Counter {
-        fn paint(&mut self, _view: &View<'_>, _look: &Look) -> Frame {
+        fn paint(&mut self, _view: &DialogView<'_>, _look: &DialogLook) -> DialogFrame {
             self.0 = self.0.wrapping_add(1);
-            Frame::filled(100, 50, [self.0, 0, 0, 255])
+            DialogFrame::filled(100, 50, [self.0, 0, 0, 255])
         }
-        fn target(&self, x: f32, _y: f32) -> Option<Target> {
-            Some(if x < 50.0 { Target::Deny } else { Target::Allow })
+        fn target(&self, x: f32, _y: f32) -> Option<DialogControl> {
+            Some(if x < 50.0 {
+                DialogControl::Deny
+            } else {
+                DialogControl::Allow
+            })
         }
     }
 

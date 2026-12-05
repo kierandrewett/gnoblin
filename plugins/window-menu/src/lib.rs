@@ -59,7 +59,7 @@ const BTN_LEFT: u64 = 0x110;
 
 /// What an item does.
 #[derive(Clone, Debug, PartialEq)]
-enum Action {
+enum MenuAction {
     Maximise,
     Restore,
     Minimise,
@@ -74,17 +74,17 @@ enum Action {
 
 /// One row of a menu: an item, or a separator when `action` is none.
 #[derive(Clone, Debug)]
-struct Item {
+struct MenuItem {
     label: String,
     hint: &'static str,
-    action: Option<Action>,
+    action: Option<MenuAction>,
     enabled: bool,
     checked: bool,
 }
 
-impl Item {
-    fn of(label: impl Into<String>, action: Action) -> Item {
-        Item {
+impl MenuItem {
+    fn of(label: impl Into<String>, action: MenuAction) -> MenuItem {
+        MenuItem {
             label: label.into(),
             hint: "",
             action: Some(action),
@@ -93,8 +93,8 @@ impl Item {
         }
     }
 
-    fn gap() -> Item {
-        Item {
+    fn gap() -> MenuItem {
+        MenuItem {
             label: String::new(),
             hint: "",
             action: None,
@@ -112,18 +112,18 @@ impl Item {
     }
 
     fn opens_list(&self) -> bool {
-        self.action == Some(Action::Workspaces)
+        self.action == Some(MenuAction::Workspaces)
     }
 }
 
 /// A card of rows: the menu, or the list of workspaces beside it.
-struct Card {
+struct MenuCard {
     card: Node,
-    rows: Vec<(Item, Node)>,
+    rows: Vec<(MenuItem, Node)>,
     selected: Option<usize>,
 }
 
-impl Card {
+impl MenuCard {
     /// The rows the keys can choose.
     fn choosable(&self) -> Vec<usize> {
         self.rows
@@ -143,13 +143,13 @@ enum Which {
 }
 
 /// The open menu.
-struct Open {
+struct OpenMenu {
     window: NodeId,
     layer: Node,
     /// The output the menu is on: x, y, width, height.
     screen: (f64, f64, f64, f64),
-    menu: Card,
-    list: Option<Card>,
+    menu: MenuCard,
+    list: Option<MenuCard>,
     /// The menu row the pointer is on. Only coming onto another row opens that row's list, so a list the keyboard closed
     /// stays closed while the pointer moves on its row.
     hovered: Option<usize>,
@@ -163,7 +163,7 @@ struct Menu {
     g: Gnoblin,
     std: gnoblin::std::Objects,
     painter: Painter,
-    open: Option<Open>,
+    open: Option<OpenMenu>,
     /// The windows pinned above the others, back to front.
     above: Vec<NodeId>,
     /// The hint of the running keyboard mode.
@@ -318,41 +318,41 @@ fn snapped(shared: &Shared, window: NodeId) -> gnoblin::Result<bool> {
 }
 
 /// The items of `window`'s menu.
-fn items(shared: &Shared, window: &Window) -> gnoblin::Result<Vec<Item>> {
+fn items(shared: &Shared, window: &Window) -> gnoblin::Result<Vec<MenuItem>> {
     let maximised = window.is_maximised()?;
     let fullscreen = window.is_fullscreen()?;
     let floating = !(maximised || fullscreen || window.is_tiled()?);
     let restores = maximised || fullscreen || snapped(shared, window.id())?;
     let mut items = vec![
         if restores {
-            Item::of("Restore", Action::Restore)
+            MenuItem::of("Restore", MenuAction::Restore)
         } else {
-            Item::of("Maximise", Action::Maximise)
+            MenuItem::of("Maximise", MenuAction::Maximise)
         },
-        Item::of("Minimise", Action::Minimise),
-        Item::gap(),
+        MenuItem::of("Minimise", MenuAction::Minimise),
+        MenuItem::gap(),
     ];
-    let mut moving = Item::of("Move", Action::MoveWithKeys);
+    let mut moving = MenuItem::of("Move", MenuAction::MoveWithKeys);
     moving.hint = MOVE_KEY;
     moving.enabled = floating;
     items.push(moving);
-    let mut resizing = Item::of("Resize", Action::ResizeWithKeys);
+    let mut resizing = MenuItem::of("Resize", MenuAction::ResizeWithKeys);
     resizing.hint = RESIZE_KEY;
     resizing.enabled = floating;
     items.push(resizing);
-    let mut above = Item::of("Always on top", Action::ToggleAbove);
+    let mut above = MenuItem::of("Always on top", MenuAction::ToggleAbove);
     above.checked = shared.borrow().above.contains(&window.id());
     items.push(above);
-    let mut workspaces = Item::of("Move to workspace", Action::Workspaces);
+    let mut workspaces = MenuItem::of("Move to workspace", MenuAction::Workspaces);
     workspaces.enabled = !fullscreen;
     items.push(workspaces);
-    items.push(Item::gap());
-    items.push(Item::of("Close", Action::Close));
+    items.push(MenuItem::gap());
+    items.push(MenuItem::of("Close", MenuAction::Close));
     Ok(items)
 }
 
 /// The list of workspaces for `window`: one each, ticked and disabled for the one it is on.
-fn workspace_items(g: &Gnoblin, window: NodeId) -> gnoblin::Result<Vec<Item>> {
+fn workspace_items(g: &Gnoblin, window: NodeId) -> gnoblin::Result<Vec<MenuItem>> {
     let current = match client_of(g, window)? {
         Some(client) => client.workspace()?.map(|workspace| workspace.id()).transpose()?,
         None => None,
@@ -361,9 +361,9 @@ fn workspace_items(g: &Gnoblin, window: NodeId) -> gnoblin::Result<Vec<Item>> {
     for workspace in g.workspaces()?.list()? {
         let id = workspace.id()?;
         let name = workspace.name()?;
-        let mut item = Item::of(
+        let mut item = MenuItem::of(
             if name.is_empty() { id.clone() } else { name },
-            Action::MoveToWorkspace(id.clone()),
+            MenuAction::MoveToWorkspace(id.clone()),
         );
         item.checked = current.as_deref() == Some(id.as_str());
         item.enabled = !item.checked;
@@ -378,10 +378,10 @@ fn build_card(
     host: &Host,
     layer: &Node,
     which: Which,
-    items: Vec<Item>,
+    items: Vec<MenuItem>,
     (x, y): (f64, f64),
     listening: &mut Vec<Subscription>,
-) -> gnoblin::Result<Card> {
+) -> gnoblin::Result<MenuCard> {
     let height = card_height(&items);
     let card = host.create_node("buffer")?;
     card.set("name", if which == Which::Menu { "menu-card" } else { "menu-list" })?;
@@ -431,15 +431,15 @@ fn build_card(
         }
         rows.push((item, node));
     }
-    Ok(Card {
+    Ok(MenuCard {
         card,
         rows,
         selected: None,
     })
 }
 
-fn card_height(items: &[Item]) -> f64 {
-    items.iter().map(Item::height).sum::<f64>() + 2.0 * PAD
+fn card_height(items: &[MenuItem]) -> f64 {
+    items.iter().map(MenuItem::height).sum::<f64>() + 2.0 * PAD
 }
 
 /// Opens `window`'s menu at (`x`, `y`), in global coordinates, closing one that is open.
@@ -482,7 +482,7 @@ fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnobli
         &mut listening,
     )?;
     let before = seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
-    shared.borrow_mut().open = Some(Open {
+    shared.borrow_mut().open = Some(OpenMenu {
         window: window.id(),
         layer: layer.clone(),
         screen,
@@ -648,7 +648,7 @@ fn card_view() -> Element<'static, (), Theme, Renderer> {
 }
 
 /// One row: a separator line, or the mark, the label and the key hint (or the arrow of a row that opens a list).
-fn row_view(item: &Item, selected: bool) -> Element<'static, (), Theme, Renderer> {
+fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Renderer> {
     if item.action.is_none() {
         return container(
             container(text(""))
@@ -856,7 +856,7 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
     let Some(action) = item.action else {
         return Ok(());
     };
-    if action == Action::Workspaces {
+    if action == MenuAction::Workspaces {
         return open_list(shared, host, index, false);
     }
     close(shared);
@@ -872,10 +872,10 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
     };
     let state = WindowState::get(&std)?;
     match action {
-        Action::Maximise => {
+        MenuAction::Maximise => {
             state.maximise(&client)?;
         }
-        Action::Restore => {
+        MenuAction::Restore => {
             // As the std menu did: fullscreen ends, a maximised window floats again, a snapped one goes back where it floated.
             if node.is_fullscreen()? {
                 state.leave_fullscreen(&client)?;
@@ -885,12 +885,12 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
                 ClientState::of(&std, &client)?.unsnap()?;
             }
         }
-        Action::Minimise => {
+        MenuAction::Minimise => {
             state.minimise(&client)?;
         }
-        Action::MoveWithKeys => reposition(shared, host, &client, false)?,
-        Action::ResizeWithKeys => reposition(shared, host, &client, true)?,
-        Action::ToggleAbove => {
+        MenuAction::MoveWithKeys => reposition(shared, host, &client, false)?,
+        MenuAction::ResizeWithKeys => reposition(shared, host, &client, true)?,
+        MenuAction::ToggleAbove => {
             let on = {
                 let mut menu = shared.borrow_mut();
                 if menu.above.contains(&window) {
@@ -905,7 +905,7 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
                 keep_above(shared, host)?;
             }
         }
-        Action::MoveToWorkspace(id) => {
+        MenuAction::MoveToWorkspace(id) => {
             if let Some(workspace) = g
                 .workspaces()?
                 .list()?
@@ -915,8 +915,8 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
                 client.move_to_workspace(&workspace)?;
             }
         }
-        Action::Workspaces => {}
-        Action::Close => node.close()?,
+        MenuAction::Workspaces => {}
+        MenuAction::Close => node.close()?,
     }
     Ok(())
 }

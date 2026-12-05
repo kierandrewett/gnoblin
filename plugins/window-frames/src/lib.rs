@@ -103,7 +103,7 @@ impl Button {
 
 /// The handles round a window: where each sits, given the window's size.
 #[derive(Clone, Copy)]
-enum Handle {
+enum ResizeHandle {
     Top,
     Bottom,
     Left,
@@ -114,16 +114,16 @@ enum Handle {
     BottomRight,
 }
 
-impl Handle {
-    const ALL: [Handle; 8] = [
-        Handle::Top,
-        Handle::Bottom,
-        Handle::Left,
-        Handle::Right,
-        Handle::TopLeft,
-        Handle::TopRight,
-        Handle::BottomLeft,
-        Handle::BottomRight,
+impl ResizeHandle {
+    const ALL: [ResizeHandle; 8] = [
+        ResizeHandle::Top,
+        ResizeHandle::Bottom,
+        ResizeHandle::Left,
+        ResizeHandle::Right,
+        ResizeHandle::TopLeft,
+        ResizeHandle::TopRight,
+        ResizeHandle::BottomLeft,
+        ResizeHandle::BottomRight,
     ];
 
     /// The handle's rectangle in the window's coordinates: `top` is where the frame starts above the content.
@@ -131,28 +131,28 @@ impl Handle {
         let reach = RESIZE_REACH;
         let tall = height - top;
         match self {
-            Handle::Top => (0.0, top - reach, width, reach),
-            Handle::Bottom => (0.0, height, width, reach),
-            Handle::Left => (-reach, top, reach, tall),
-            Handle::Right => (width, top, reach, tall),
-            Handle::TopLeft => (-reach, top - reach, reach, reach),
-            Handle::TopRight => (width, top - reach, reach, reach),
-            Handle::BottomLeft => (-reach, height, reach, reach),
-            Handle::BottomRight => (width, height, reach, reach),
+            ResizeHandle::Top => (0.0, top - reach, width, reach),
+            ResizeHandle::Bottom => (0.0, height, width, reach),
+            ResizeHandle::Left => (-reach, top, reach, tall),
+            ResizeHandle::Right => (width, top, reach, tall),
+            ResizeHandle::TopLeft => (-reach, top - reach, reach, reach),
+            ResizeHandle::TopRight => (width, top - reach, reach, reach),
+            ResizeHandle::BottomLeft => (-reach, height, reach, reach),
+            ResizeHandle::BottomRight => (width, height, reach, reach),
         }
     }
 
     /// The cursor-spec name of the resize cursor the pointer shows over the handle.
     fn cursor(self) -> &'static str {
         match self {
-            Handle::Top => "n-resize",
-            Handle::Bottom => "s-resize",
-            Handle::Left => "w-resize",
-            Handle::Right => "e-resize",
-            Handle::TopLeft => "nw-resize",
-            Handle::TopRight => "ne-resize",
-            Handle::BottomLeft => "sw-resize",
-            Handle::BottomRight => "se-resize",
+            ResizeHandle::Top => "n-resize",
+            ResizeHandle::Bottom => "s-resize",
+            ResizeHandle::Left => "w-resize",
+            ResizeHandle::Right => "e-resize",
+            ResizeHandle::TopLeft => "nw-resize",
+            ResizeHandle::TopRight => "ne-resize",
+            ResizeHandle::BottomLeft => "sw-resize",
+            ResizeHandle::BottomRight => "se-resize",
         }
     }
 }
@@ -170,13 +170,13 @@ struct BarLook {
 type Drawn = Option<(f64, bool)>;
 
 /// One window's frame.
-struct Frame {
+struct WindowFrame {
     bar: Node,
     /// Each button, its node, and how it was last drawn.
     buttons: Vec<(Button, Node, Drawn)>,
     /// The button the pointer is over.
     hovered: Option<Button>,
-    handles: Vec<(Handle, Node)>,
+    handles: Vec<(ResizeHandle, Node)>,
     drawn: Option<BarLook>,
     last_press: Option<Instant>,
     /// Where the left button went down on the bar, while it is held and the press has not become a move: in the bar's coordinates, and
@@ -194,7 +194,7 @@ struct Frames {
     g: Gnoblin,
     std: gnoblin::std::Objects,
     painter: Painter,
-    frames: HashMap<NodeId, Frame>,
+    frames: HashMap<NodeId, WindowFrame>,
 }
 
 type Shared = Rc<RefCell<Frames>>;
@@ -309,7 +309,7 @@ fn sync(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
 }
 
 /// Makes the nodes of a frame and listens to their input.
-fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Frame> {
+fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<WindowFrame> {
     let id = window.id();
     let bar = host.create_node("buffer")?;
     bar.set("name", "titlebar")?;
@@ -338,7 +338,7 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Frame
         buttons.push((button, node, None));
     }
     let mut handles = Vec::new();
-    for handle in Handle::ALL {
+    for handle in ResizeHandle::ALL {
         let node = host.create_node("node")?;
         node.set("name", "resize-handle")?;
         node.set("input_mode", "capture")?;
@@ -347,7 +347,7 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Frame
         listening.push(host.on_node_event(&node, move |host, event| on_handle(&shared, host, id, handle, event))?);
         handles.push((handle, node));
     }
-    Ok(Frame {
+    Ok(WindowFrame {
         bar,
         buttons,
         hovered: None,
@@ -670,7 +670,7 @@ fn on_button(shared: &Shared, host: &Host, id: NodeId, button: Button, event: &N
 
 /// The pointer on a resize handle: over it the pointer shows the resize cursor of its side (off it, the client's cursor again); a
 /// left press starts the std resize drag from the corner or side under the pointer, and the release ends it.
-fn on_handle(shared: &Shared, host: &Host, id: NodeId, handle: Handle, event: &NodeEvent) -> gnoblin::Result<()> {
+fn on_handle(shared: &Shared, host: &Host, id: NodeId, handle: ResizeHandle, event: &NodeEvent) -> gnoblin::Result<()> {
     match event.kind.as_str() {
         "enter" => show_cursor(host, handle.cursor()),
         "leave" => show_cursor(host, ""),

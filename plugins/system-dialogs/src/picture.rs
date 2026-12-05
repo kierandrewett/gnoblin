@@ -20,9 +20,9 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::sync::Once;
 
-use gnoblin_dialog_api::frame::Frame;
-use gnoblin_dialog_api::queue::{Look, Painter, View};
-use gnoblin_dialog_api::screens::{ConsentScreen, PassphraseScreen, Screen, Target};
+use gnoblin_dialog_api::frame::DialogFrame;
+use gnoblin_dialog_api::queue::{DialogLook, DialogView, Painter};
+use gnoblin_dialog_api::screens::{ConsentScreen, DialogControl, DialogScreen, PassphraseScreen};
 use gnoblin_dialog_api::style::{BUTTON_MIN_WIDTH, ButtonLayout, DialogScheme, DialogStyle, correct_accent};
 use gnoblin_portal_core::model::{ConsentTarget, PassphraseKind, PassphraseState};
 use iced_core::alignment::{Horizontal, Vertical};
@@ -94,7 +94,7 @@ fn rgb([red, green, blue]: [u8; 3]) -> Color {
 }
 
 impl Palette {
-    fn of(look: &Look) -> Palette {
+    fn of(look: &DialogLook) -> Palette {
         let card = match look.scheme {
             DialogScheme::Dark => [0x24, 0x24, 0x24],
             DialogScheme::Light => [0xfa, 0xfa, 0xfa],
@@ -195,7 +195,7 @@ impl Metrics {
 /// Where the two decision buttons sit, relative to the content's top left: `(x, y, width, height)` of the first (Deny or
 /// Cancel) and the second, and the height the two take.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Placement {
+struct ButtonPlacement {
     first: (f32, f32, f32, f32),
     second: (f32, f32, f32, f32),
     height: f32,
@@ -211,27 +211,27 @@ fn needs(layout: ButtonLayout, (width, _): (f32, f32)) -> f32 {
 
 /// Places two buttons of `size` in a content `room` wide, as `layout` says. The first is always first: left of the second, or
 /// above it. `room` is at least [`needs`].
-fn place(layout: ButtonLayout, room: f32, (width, height): (f32, f32)) -> Placement {
+fn place(layout: ButtonLayout, room: f32, (width, height): (f32, f32)) -> ButtonPlacement {
     match layout {
-        ButtonLayout::Start => Placement {
+        ButtonLayout::Start => ButtonPlacement {
             first: (0.0, 0.0, width, height),
             second: (width + GAP, 0.0, width, height),
             height,
         },
-        ButtonLayout::End => Placement {
+        ButtonLayout::End => ButtonPlacement {
             first: (room - 2.0 * width - GAP, 0.0, width, height),
             second: (room - width, 0.0, width, height),
             height,
         },
         ButtonLayout::Stretch => {
             let each = (room - GAP) / 2.0;
-            Placement {
+            ButtonPlacement {
                 first: (0.0, 0.0, each, height),
                 second: (each + GAP, 0.0, each, height),
                 height,
             }
         }
-        ButtonLayout::Stacked => Placement {
+        ButtonLayout::Stacked => ButtonPlacement {
             first: (0.0, 0.0, room, height),
             second: (0.0, height + GAP, room, height),
             height: 2.0 * height + GAP,
@@ -254,7 +254,7 @@ fn decisions<'a>(layout: ButtonLayout, first: Widget<'a>, second: Widget<'a>) ->
 /// One thing a pointer can press, where the last picture put it, in frame pixels.
 #[derive(Clone, Copy, Debug)]
 struct Spot {
-    target: Target,
+    target: DialogControl,
     x: f32,
     y: f32,
     width: f32,
@@ -262,7 +262,7 @@ struct Spot {
 }
 
 impl Spot {
-    fn at(target: Target, (x, y, width, height): (f32, f32, f32, f32), top: f32) -> Spot {
+    fn at(target: DialogControl, (x, y, width, height): (f32, f32, f32, f32), top: f32) -> Spot {
         Spot {
             target,
             x: PAD + x,
@@ -359,7 +359,7 @@ fn card<'a>(content: Column<'a, (), Theme, Renderer>, palette: Palette, metrics:
 }
 
 /// The fill of a plain button: lighter under the pointer, and the accent while it is held down.
-fn plain_fill(palette: Palette, target: Target, view: &View<'_>, pressed: Option<Target>) -> Color {
+fn plain_fill(palette: Palette, target: DialogControl, view: &DialogView<'_>, pressed: Option<DialogControl>) -> Color {
     if pressed == Some(target) {
         palette.accent
     } else if view.hover == Some(target) {
@@ -375,7 +375,7 @@ fn width_for(metrics: &Metrics, size: (f32, f32)) -> f32 {
 }
 
 /// A picture before it is rendered: the widgets and the logical size they are laid out in.
-struct Drawn<'a> {
+struct DrawnDialog<'a> {
     element: Widget<'a>,
     width: f32,
     height: f32,
@@ -386,10 +386,10 @@ impl Iced {
     fn consent<'a>(
         &mut self,
         screen: &'a ConsentScreen,
-        view: &View<'_>,
+        view: &DialogView<'_>,
         palette: Palette,
         metrics: &Metrics,
-    ) -> Drawn<'a> {
+    ) -> DrawnDialog<'a> {
         let armed = screen.armed(view.now);
         let focus = screen.focus();
         let pressed = screen.pressed();
@@ -398,14 +398,14 @@ impl Iced {
         let placement = place(metrics.layout, width - 2.0 * PAD, size);
         let deny = button(
             "Deny",
-            plain_fill(palette, Target::Deny, view, pressed),
+            plain_fill(palette, DialogControl::Deny, view, pressed),
             palette.text,
             (focus == ConsentTarget::Deny).then_some(palette.accent),
             placement.first,
             metrics,
         );
         let (allow_fill, allow_text) = if armed {
-            let fill = if pressed == Some(Target::Allow) || view.hover == Some(Target::Allow) {
+            let fill = if pressed == Some(DialogControl::Allow) || view.hover == Some(DialogControl::Allow) {
                 palette.hover
             } else {
                 palette.accent
@@ -456,10 +456,10 @@ impl Iced {
         ];
         let top = PAD + rows.iter().sum::<f32>();
         self.spots = vec![
-            Spot::at(Target::Deny, placement.first, top),
-            Spot::at(Target::Allow, placement.second, top),
+            Spot::at(DialogControl::Deny, placement.first, top),
+            Spot::at(DialogControl::Allow, placement.second, top),
         ];
-        Drawn {
+        DrawnDialog {
             element: card(content, palette, metrics),
             width,
             height: top + placement.height + PAD,
@@ -471,10 +471,10 @@ impl Iced {
     fn passphrase<'a>(
         &mut self,
         screen: &'a PassphraseScreen,
-        view: &View<'_>,
+        view: &DialogView<'_>,
         palette: Palette,
         metrics: &Metrics,
-    ) -> Drawn<'a> {
+    ) -> DrawnDialog<'a> {
         let passphrase = screen.passphrase();
         let pressed = screen.pressed();
         let failed = matches!(passphrase.state, PassphraseState::Failed(_));
@@ -531,7 +531,7 @@ impl Iced {
                 let chosen = index == passphrase.account;
                 let fill = if chosen {
                     palette.button
-                } else if view.hover == Some(Target::Account(index)) {
+                } else if view.hover == Some(DialogControl::Account(index)) {
                     palette.hover
                 } else {
                     palette.card
@@ -558,7 +558,7 @@ impl Iced {
                         ..container::Style::default()
                     }),
                 );
-                spots.push(Spot::at(Target::Account(index), (0.0, 0.0, room, height), top));
+                spots.push(Spot::at(DialogControl::Account(index), (0.0, 0.0, room, height), top));
                 top += height;
             }
         }
@@ -636,7 +636,7 @@ impl Iced {
         };
         let cancel = button(
             "Cancel",
-            plain_fill(palette, Target::Cancel, view, pressed),
+            plain_fill(palette, DialogControl::Cancel, view, pressed),
             palette.text,
             None,
             placement.first,
@@ -644,10 +644,10 @@ impl Iced {
         );
         let submit = button(submit_label, submit_fill, submit_text, None, placement.second, metrics);
         content = content.push(decisions(metrics.layout, cancel, submit));
-        spots.push(Spot::at(Target::Cancel, placement.first, top));
-        spots.push(Spot::at(Target::Submit, placement.second, top));
+        spots.push(Spot::at(DialogControl::Cancel, placement.first, top));
+        spots.push(Spot::at(DialogControl::Submit, placement.second, top));
         self.spots = spots;
-        Drawn {
+        DrawnDialog {
             element: card(content, palette, metrics),
             width,
             height: top + placement.height + PAD,
@@ -663,12 +663,12 @@ fn fitted_scale(style: f32, (width, height): (f32, f32), bounds: (usize, usize))
 }
 
 impl Painter for Iced {
-    fn paint(&mut self, view: &View<'_>, look: &Look) -> Frame {
+    fn paint(&mut self, view: &DialogView<'_>, look: &DialogLook) -> DialogFrame {
         let palette = Palette::of(look);
         let metrics = Metrics::of(&look.style);
         let drawn = match view.screen {
-            Screen::Consent(screen) => self.consent(screen, view, palette, &metrics),
-            Screen::Passphrase(screen) => self.passphrase(screen, view, palette, &metrics),
+            DialogScreen::Consent(screen) => self.consent(screen, view, palette, &metrics),
+            DialogScreen::Passphrase(screen) => self.passphrase(screen, view, palette, &metrics),
         };
         let (width, height) = (drawn.width, drawn.height);
         let scale = fitted_scale(look.style.scale(), (width, height), look.bounds);
@@ -703,11 +703,11 @@ impl Painter for Iced {
             spot.width *= scale;
             spot.height *= scale;
         }
-        Frame::from_rgba(pixel_width, pixel_height, rows)
-            .unwrap_or_else(|| Frame::filled(pixel_width, pixel_height, [0x24, 0x24, 0x24, 0xff]))
+        DialogFrame::from_rgba(pixel_width, pixel_height, rows)
+            .unwrap_or_else(|| DialogFrame::filled(pixel_width, pixel_height, [0x24, 0x24, 0x24, 0xff]))
     }
 
-    fn target(&self, x: f32, y: f32) -> Option<Target> {
+    fn target(&self, x: f32, y: f32) -> Option<DialogControl> {
         self.spots
             .iter()
             .find(|spot| spot.contains(x, y))
@@ -717,8 +717,8 @@ impl Painter for Iced {
 
 #[cfg(test)]
 mod tests {
-    use gnoblin_dialog_api::queue::{Look, Painter, View};
-    use gnoblin_dialog_api::screens::{Screen, Target};
+    use gnoblin_dialog_api::queue::{DialogLook, DialogView, Painter};
+    use gnoblin_dialog_api::screens::{DialogControl, DialogScreen};
     use gnoblin_dialog_api::style::{
         BUTTON_MIN_HEIGHT, BUTTON_MIN_WIDTH, ButtonLayout, DialogScheme, DialogStyle, MIN_CONTROL_CONTRAST,
         MIN_TEXT_CONTRAST, StyleRequest, contrast_ratio,
@@ -728,19 +728,19 @@ mod tests {
 
     use super::{Iced, PAD, Palette, Spot, WIDTH};
 
-    fn look() -> Look {
-        Look {
+    fn look() -> DialogLook {
+        DialogLook {
             bounds: (1280, 800),
-            ..Look::default()
+            ..DialogLook::default()
         }
     }
 
-    fn styled(style: DialogStyle) -> Look {
-        Look { style, ..look() }
+    fn styled(style: DialogStyle) -> DialogLook {
+        DialogLook { style, ..look() }
     }
 
-    fn consent() -> Screen {
-        Screen::new(Dialog::Consent(Consent::open(
+    fn consent() -> DialogScreen {
+        DialogScreen::new(Dialog::Consent(Consent::open(
             "org.example.App",
             "Share the screen?",
             Tick::ZERO,
@@ -748,15 +748,15 @@ mod tests {
         .expect("a screen")
     }
 
-    fn view(screen: &Screen) -> View<'_> {
-        View {
+    fn view(screen: &DialogScreen) -> DialogView<'_> {
+        DialogView {
             screen,
             now: Tick::ZERO,
             hover: None,
         }
     }
 
-    fn spot(painter: &Iced, target: Target) -> Spot {
+    fn spot(painter: &Iced, target: DialogControl) -> Spot {
         *painter
             .spots
             .iter()
@@ -775,11 +775,14 @@ mod tests {
         let mut painter = Iced::default();
         let frame = painter.paint(&view(&screen), &look());
         assert_eq!(frame.width(), WIDTH as usize);
-        let deny = spot(&painter, Target::Deny);
-        let allow = spot(&painter, Target::Allow);
+        let deny = spot(&painter, DialogControl::Deny);
+        let allow = spot(&painter, DialogControl::Allow);
         let middle = deny.y + deny.height / 2.0;
-        assert_eq!(painter.target(deny.x + 4.0, middle), Some(Target::Deny));
-        assert_eq!(painter.target(allow.x + allow.width - 4.0, middle), Some(Target::Allow));
+        assert_eq!(painter.target(deny.x + 4.0, middle), Some(DialogControl::Deny));
+        assert_eq!(
+            painter.target(allow.x + allow.width - 4.0, middle),
+            Some(DialogControl::Allow)
+        );
         assert_eq!(painter.target(2.0, 2.0), None);
         assert!(
             frame
@@ -814,14 +817,17 @@ mod tests {
                 // An output large enough that the scale is drawn as asked.
                 let frame = painter.paint(
                     &view(&screen),
-                    &Look {
+                    &DialogLook {
                         bounds: (4000, 4000),
                         ..styled(style)
                     },
                 );
                 let scale = style.scale();
                 let what = format!("{layout:?} {font_size:?} {scale}");
-                let (deny, allow) = (spot(&painter, Target::Deny), spot(&painter, Target::Allow));
+                let (deny, allow) = (
+                    spot(&painter, DialogControl::Deny),
+                    spot(&painter, DialogControl::Allow),
+                );
                 assert!(deny.width + 0.5 >= BUTTON_MIN_WIDTH * scale, "{what}: Deny is {deny:?}");
                 assert!(
                     deny.height + 0.5 >= BUTTON_MIN_HEIGHT * scale,
@@ -858,7 +864,7 @@ mod tests {
                         assert!((deny.x + deny.width - right).abs() < 1.0, "{what}: the full row");
                     }
                 }
-                for (button, target) in [(deny, Target::Deny), (allow, Target::Allow)] {
+                for (button, target) in [(deny, DialogControl::Deny), (allow, DialogControl::Allow)] {
                     let (x, y) = (button.x + button.width / 2.0, button.y + button.height / 2.0);
                     assert_eq!(painter.target(x, y), Some(target), "{what}");
                     assert!(y < frame.height() as f32, "{what}: {target:?} is inside the picture");
@@ -869,7 +875,7 @@ mod tests {
 
     #[test]
     fn the_passphrase_buttons_follow_the_layout_too() {
-        let screen = Screen::new(Dialog::Passphrase(Passphrase::keyring(
+        let screen = DialogScreen::new(Dialog::Passphrase(Passphrase::keyring(
             "Unlock",
             "The login keyring",
             "org.example.App",
@@ -882,15 +888,18 @@ mod tests {
         .clamp();
         let mut painter = Iced::default();
         painter.paint(&view(&screen), &styled(style));
-        let (cancel, submit) = (spot(&painter, Target::Cancel), spot(&painter, Target::Submit));
+        let (cancel, submit) = (
+            spot(&painter, DialogControl::Cancel),
+            spot(&painter, DialogControl::Submit),
+        );
         assert!(cancel.y + cancel.height <= submit.y, "Cancel is above Unlock");
         assert!((cancel.width - submit.width).abs() < 0.5);
     }
 
     #[test]
     fn the_text_is_drawn_in_the_face_the_style_asks_for() {
-        let short = Screen::new(Dialog::Consent(Consent::open("a", "a", Tick::ZERO))).expect("a screen");
-        let long = Screen::new(Dialog::Consent(Consent::open(
+        let short = DialogScreen::new(Dialog::Consent(Consent::open("a", "a", Tick::ZERO))).expect("a screen");
+        let long = DialogScreen::new(Dialog::Consent(Consent::open(
             "a",
             "Share the whole screen?",
             Tick::ZERO,
@@ -925,7 +934,7 @@ mod tests {
             .clamp();
             let mut painter = Iced::default();
             painter.paint(&view(&screen), &styled(style));
-            spot(&painter, Target::Deny).height
+            spot(&painter, DialogControl::Deny).height
         };
         assert!(height_at(32) > height_at(12));
         assert!(
@@ -967,7 +976,7 @@ mod tests {
             "an accent that stands out is drawn as asked"
         );
         // Allow, armed, is filled with the accent.
-        let armed = View {
+        let armed = DialogView {
             now: Tick::new(ARM_DELAY_MS),
             ..view(&screen)
         };
@@ -992,7 +1001,7 @@ mod tests {
                     ..StyleRequest::default()
                 }
                 .clamp();
-                let palette = Palette::of(&Look {
+                let palette = Palette::of(&DialogLook {
                     scheme,
                     style,
                     bounds: (1, 1),
@@ -1028,18 +1037,18 @@ mod tests {
             },
             notice: None,
         };
-        let screen = Screen::new(Dialog::Passphrase(passphrase)).expect("a screen");
+        let screen = DialogScreen::new(Dialog::Passphrase(passphrase)).expect("a screen");
         let mut painter = Iced::default();
         let frame = painter.paint(&view(&screen), &look());
-        let found: Vec<Target> = (0..frame.height())
+        let found: Vec<DialogControl> = (0..frame.height())
             .filter_map(|y| painter.target(PAD + 4.0, y as f32))
             .collect();
-        assert!(found.contains(&Target::Account(0)) && found.contains(&Target::Account(1)));
-        assert!(found.contains(&Target::Cancel));
-        let submit = spot(&painter, Target::Submit);
+        assert!(found.contains(&DialogControl::Account(0)) && found.contains(&DialogControl::Account(1)));
+        assert!(found.contains(&DialogControl::Cancel));
+        let submit = spot(&painter, DialogControl::Submit);
         assert_eq!(
             painter.target(submit.x + submit.width - 4.0, submit.y + submit.height / 2.0),
-            Some(Target::Submit)
+            Some(DialogControl::Submit)
         );
     }
 
@@ -1054,13 +1063,13 @@ mod tests {
         let mut painter = Iced::default();
         let frame = painter.paint(
             &view(&screen),
-            &Look {
+            &DialogLook {
                 bounds: (480, 120),
                 ..styled(style)
             },
         );
         assert!(frame.width() <= 480 && frame.height() <= 120);
-        let allow = spot(&painter, Target::Allow);
+        let allow = spot(&painter, DialogControl::Allow);
         assert!(
             allow.x + allow.width <= frame.width() as f32 + 0.5
                 && allow.y + allow.height <= frame.height() as f32 + 0.5,

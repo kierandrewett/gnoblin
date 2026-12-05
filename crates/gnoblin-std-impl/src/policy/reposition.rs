@@ -48,7 +48,7 @@ struct GrabPart {
 
 /// The mode that runs: what it keeps, the node that holds the keyboard, and its `reposition_grab` object.
 #[derive(Clone, Copy, Debug)]
-struct Grab {
+struct RepositionGrab {
     serial: u64,
     part: GrabPart,
     node: u64,
@@ -62,7 +62,7 @@ pub(crate) struct KeyMode {
     /// The `repositioning` object.
     owner: Option<Obj>,
     /// The mode that runs.
-    current: Option<Grab>,
+    current: Option<RepositionGrab>,
     /// The serial of the last mode begun: a `reposition_grab` of a mode that ended still reads, and its `step` does nothing.
     serial: u64,
 }
@@ -80,7 +80,7 @@ fn started(rt: &Runtime) -> bool {
 }
 
 /// The mode that runs.
-fn current(rt: &Runtime) -> Option<Grab> {
+fn current(rt: &Runtime) -> Option<RepositionGrab> {
     rt.policy.borrow().reposition.current
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn begin(rt: &Rc<Runtime>, cx: &mut Cx<'_>, client: u64, mode: u32) -
             return Err(fail);
         }
     };
-    rt.policy.borrow_mut().reposition.current = Some(Grab {
+    rt.policy.borrow_mut().reposition.current = Some(RepositionGrab {
         serial,
         part,
         node,

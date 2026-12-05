@@ -10,7 +10,7 @@ use gnoblin_portal_core::model::{Dialog, Interface, PassphraseReply, ScreenKey};
 use gnoblin_portal_core::{PortalError, Verdict};
 use gnoblin_types::{RequestId, Tick};
 
-use crate::frame::Frame;
+use crate::frame::DialogFrame;
 use crate::style::{DialogScheme, DialogStyle};
 
 /// Whether a request was started now or waits behind the open dialog.
@@ -88,7 +88,7 @@ pub trait UiProvider: Send {
 
     /// The open dialog rasterised, but only when its pixels changed since the last frame returned. `None` when nothing is
     /// open or nothing changed.
-    fn take_frame(&mut self) -> Option<Frame>;
+    fn take_frame(&mut self) -> Option<DialogFrame>;
 
     /// Hands the open dialog out again by the next [`UiProvider::take_frame`], even when its pixels did not change. For a
     /// dialog that was covered by another modal and has to be put back on screen.

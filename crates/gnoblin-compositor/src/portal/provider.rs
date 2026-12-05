@@ -6,7 +6,7 @@
 //! plugin, registered through the C ABI; with none, [`NoUi`] is what the session runs, and it refuses every request
 //! `no-ui`. A request the user cannot be asked about is therefore never granted: the consent flow fails safe.
 
-use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::frame::DialogFrame;
 use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
 use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
@@ -61,7 +61,7 @@ impl UiProvider for NoUi {
 
     fn tick(&mut self, _now: Tick) {}
 
-    fn take_frame(&mut self) -> Option<Frame> {
+    fn take_frame(&mut self) -> Option<DialogFrame> {
         None
     }
 

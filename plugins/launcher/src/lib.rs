@@ -35,8 +35,8 @@ const FILL: Color = Color::from_rgb8(0x31, 0x32, 0x44);
 const TEXT: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
 const HINT: Color = Color::from_rgb8(0x6c, 0x70, 0x86);
 
-/// The open entry.
-struct Entry {
+/// The open command entry.
+struct CommandEntry {
     node: Node,
     typed: String,
     before: Option<Node>,
@@ -47,7 +47,7 @@ struct Entry {
 struct Launcher {
     g: Gnoblin,
     painter: Painter,
-    open: Option<Entry>,
+    open: Option<CommandEntry>,
 }
 
 type Shared = Rc<RefCell<Launcher>>;
@@ -115,7 +115,7 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
         host.on_node_event(&node, move |host, event| on_key(&shared, host, event))?
     };
     let before = seat(host).and_then(|seat| seat.get_node("focus").ok().flatten());
-    shared.borrow_mut().open = Some(Entry {
+    shared.borrow_mut().open = Some(CommandEntry {
         node: node.clone(),
         typed: String::new(),
         before,

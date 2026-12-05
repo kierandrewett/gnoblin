@@ -69,7 +69,7 @@ pub(crate) enum SecretAction {
 }
 
 /// One prompt the provider shows.
-enum Prompt {
+enum PassphrasePrompt {
     /// The keyring's: one answer ends it.
     Keyring,
     /// polkit's: the helper decides, and may ask again.
@@ -79,7 +79,7 @@ enum Prompt {
 /// The built-in passphrase and polkit prompts.
 pub(crate) struct SecretService {
     now: Tick,
-    prompts: BTreeMap<RequestId, Prompt>,
+    prompts: BTreeMap<RequestId, PassphrasePrompt>,
     locked: bool,
     /// Where polkit's helper is, for the polkit prompts.
     helper: HelperPath,
@@ -121,7 +121,7 @@ impl SecretService {
         portal: &mut PortalService,
     ) -> Vec<SecretAction> {
         let dialog = Passphrase::keyring(prompt.title, prompt.message, prompt.subject);
-        self.show(request, dialog, Prompt::Keyring, portal)
+        self.show(request, dialog, PassphrasePrompt::Keyring, portal)
     }
 
     /// Asks the user to authenticate the polkit request `request`.
@@ -133,9 +133,9 @@ impl SecretService {
     ) -> Vec<SecretAction> {
         let dialog = PolkitDialog::new(auth, self.helper.clone());
         let passphrase = dialog.passphrase().clone();
-        let actions = self.show(request, passphrase, Prompt::Polkit(Box::new(dialog)), portal);
+        let actions = self.show(request, passphrase, PassphrasePrompt::Polkit(Box::new(dialog)), portal);
         // The helper starts only once the dialog can be shown: a declined prompt never runs one.
-        if let Some(Prompt::Polkit(dialog)) = self.prompts.get_mut(&request) {
+        if let Some(PassphrasePrompt::Polkit(dialog)) = self.prompts.get_mut(&request) {
             dialog.begin();
             let _ = portal.update_passphrase(request.get(), dialog.passphrase().clone());
         }
@@ -146,7 +146,7 @@ impl SecretService {
         &mut self,
         request: RequestId,
         dialog: Passphrase,
-        prompt: Prompt,
+        prompt: PassphrasePrompt,
         portal: &mut PortalService,
     ) -> Vec<SecretAction> {
         if self.locked {
@@ -178,7 +178,7 @@ impl SecretService {
     /// and a polkit request's helper is killed.
     pub(crate) fn close(&mut self, request: RequestId, portal: &mut PortalService) {
         if let Some(mut prompt) = self.prompts.remove(&request) {
-            if let Prompt::Polkit(dialog) = &mut prompt {
+            if let PassphrasePrompt::Polkit(dialog) = &mut prompt {
                 dialog.cancel();
             }
             portal.close_passphrase(request.get());
@@ -209,20 +209,20 @@ impl SecretService {
                 PassphraseEvent::Reply(id, reply) => {
                     let request = RequestId::new(id);
                     match (self.prompts.get_mut(&request), reply) {
-                        (Some(Prompt::Keyring), PassphraseReply::Answer(secret)) => {
+                        (Some(PassphrasePrompt::Keyring), PassphraseReply::Answer(secret)) => {
                             self.prompts.remove(&request);
                             portal.close_passphrase(id);
                             actions.push(SecretAction::Answer { request, secret });
                         }
-                        (Some(Prompt::Polkit(dialog)), reply) => dialog.reply(reply),
-                        (Some(Prompt::Keyring), PassphraseReply::Account(_)) | (None, _) => {}
+                        (Some(PassphrasePrompt::Polkit(dialog)), reply) => dialog.reply(reply),
+                        (Some(PassphrasePrompt::Keyring), PassphraseReply::Account(_)) | (None, _) => {}
                     }
                 }
                 // Cancelled by the user, timed out, locked, or the provider went away: never an answer.
                 PassphraseEvent::Ended(id, _) => {
                     let request = RequestId::new(id);
                     if let Some(mut prompt) = self.prompts.remove(&request) {
-                        if let Prompt::Polkit(dialog) = &mut prompt {
+                        if let PassphrasePrompt::Polkit(dialog) = &mut prompt {
                             dialog.cancel();
                         }
                         actions.push(SecretAction::Decline(request));
@@ -232,7 +232,7 @@ impl SecretService {
         }
         let mut ended = Vec::new();
         for (request, prompt) in &mut self.prompts {
-            let Prompt::Polkit(dialog) = prompt else {
+            let PassphrasePrompt::Polkit(dialog) = prompt else {
                 continue;
             };
             let step = dialog.advance();
@@ -598,7 +598,7 @@ mod tests {
     }
 
     fn asking(service: &SecretService) -> bool {
-        matches!(service.prompts.get(&FIRST), Some(Prompt::Polkit(dialog)) if dialog.is_asking())
+        matches!(service.prompts.get(&FIRST), Some(PassphrasePrompt::Polkit(dialog)) if dialog.is_asking())
     }
 
     /// A polkit prompt for this process's own account, behind the fake helper that accepts `hunter2`.
@@ -627,7 +627,7 @@ mod tests {
         let _ = pump_for(
             &mut service,
             &mut portal,
-            |service| matches!(service.prompts.get(&FIRST), Some(Prompt::Polkit(dialog)) if dialog.passphrase().notice.is_some() && dialog.is_asking()),
+            |service| matches!(service.prompts.get(&FIRST), Some(PassphrasePrompt::Polkit(dialog)) if dialog.passphrase().notice.is_some() && dialog.is_asking()),
         );
         assert!(service.is_open(), "a failure is not an answer");
         let mut actions = type_text(&mut service, &mut portal, "hunter2");

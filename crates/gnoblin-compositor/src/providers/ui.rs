@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gnoblin_dialog_api::frame::Frame;
+use gnoblin_dialog_api::frame::DialogFrame;
 use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
 use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
 use gnoblin_portal_core::model::{Dialog, Interface, PassphraseReply, ScreenKey};
@@ -66,7 +66,7 @@ pub fn ui_thread() -> UiHost {
 }
 
 /// One call the portal service made, waiting for the provider's thread.
-enum Call {
+enum ProviderCall {
     Scheme(DialogScheme),
     Style(DialogStyle),
     Bounds(usize, usize),
@@ -89,7 +89,7 @@ enum Call {
     Locked(bool),
 }
 
-impl Call {
+impl ProviderCall {
     /// Whether the call may be dropped for a host that is far behind: it changes nothing a request is owed.
     const fn droppable(&self) -> bool {
         matches!(
@@ -103,14 +103,14 @@ impl Call {
 type Cell = Arc<Mutex<Option<Box<dyn UiProvider + Send>>>>;
 
 /// The registered provider.
-struct Served {
+struct ServedProvider {
     id: ProviderId,
     cell: Cell,
     host: UiHost,
 }
 
 /// A request the provider holds, as the compositor tracks it.
-struct Held {
+struct HeldRequest {
     timeout_ms: u64,
     submitted: Tick,
     /// The provider took it.
@@ -120,12 +120,12 @@ struct Held {
 }
 
 /// What the provider said after the last job: its state, and what it handed out.
-struct Report {
+struct ProviderReport {
     id: ProviderId,
     size: (usize, usize),
     active: Option<RequestId>,
     waiting: usize,
-    frame: Option<Frame>,
+    frame: Option<DialogFrame>,
     settled: Vec<(RequestId, Verdict)>,
     replies: Vec<(RequestId, PassphraseReply)>,
     taken: Vec<RequestId>,
@@ -134,21 +134,21 @@ struct Report {
 /// The shared state of the slot.
 #[derive(Default)]
 struct UiState {
-    served: Option<Served>,
+    served: Option<ServedProvider>,
     scheme: DialogScheme,
     style: DialogStyle,
     bounds: Option<(usize, usize)>,
     locked: bool,
     now: Tick,
-    calls: VecDeque<Call>,
+    calls: VecDeque<ProviderCall>,
     /// When the job now posted was posted; `None` when none waits.
     posted: Option<Tick>,
-    held: BTreeMap<RequestId, Held>,
+    held: BTreeMap<RequestId, HeldRequest>,
     // What the provider last said.
     size: Option<(usize, usize)>,
     active: Option<RequestId>,
     waiting: usize,
-    frame: Option<Frame>,
+    frame: Option<DialogFrame>,
     settled: Vec<(RequestId, Verdict)>,
     replies: Vec<(RequestId, PassphraseReply)>,
 }
@@ -170,13 +170,13 @@ impl UiState {
     }
 
     /// Queues `call` for the provider. A host far behind gets no more input, and its calls that a request is owed still go.
-    fn push(&mut self, call: Call) {
+    fn push(&mut self, call: ProviderCall) {
         match (self.calls.back_mut(), &call) {
-            (Some(Call::Tick(last)), Call::Tick(now)) => {
+            (Some(ProviderCall::Tick(last)), ProviderCall::Tick(now)) => {
                 *last = *now;
                 return;
             }
-            (Some(Call::Motion(x, y)), Call::Motion(nx, ny)) => {
+            (Some(ProviderCall::Motion(x, y)), ProviderCall::Motion(nx, ny)) => {
                 (*x, *y) = (*nx, *ny);
                 return;
             }
@@ -214,12 +214,12 @@ impl UiState {
         }
         for (request, verdict) in expired {
             self.settle(request, verdict);
-            self.push(Call::Cancel(request));
+            self.push(ProviderCall::Cancel(request));
         }
     }
 
     /// Takes what the provider's thread reported.
-    fn merge(&mut self, report: Report) {
+    fn merge(&mut self, report: ProviderReport) {
         if self.served.as_ref().is_none_or(|served| served.id != report.id) {
             return;
         }
@@ -264,7 +264,7 @@ impl UiShared {
     pub(super) fn install(self: &Arc<Self>, id: ProviderId, host: UiHost, ui: Box<dyn UiProvider + Send>) {
         {
             let mut state = self.lock();
-            state.served = Some(Served {
+            state.served = Some(ServedProvider {
                 id,
                 cell: Arc::new(Mutex::new(Some(ui))),
                 host,
@@ -276,13 +276,13 @@ impl UiShared {
             state.waiting = 0;
             state.frame = None;
             let (scheme, style, bounds, locked) = (state.scheme, state.style, state.bounds, state.locked);
-            state.push(Call::Scheme(scheme));
-            state.push(Call::Style(style));
+            state.push(ProviderCall::Scheme(scheme));
+            state.push(ProviderCall::Style(style));
             if let Some((width, height)) = bounds {
-                state.push(Call::Bounds(width, height));
+                state.push(ProviderCall::Bounds(width, height));
             }
             if locked {
-                state.push(Call::Locked(true));
+                state.push(ProviderCall::Locked(true));
             }
         }
         self.post();
@@ -354,7 +354,7 @@ impl UiShared {
                     return;
                 };
                 let (id, cell) = (served.id, Arc::clone(&served.cell));
-                let calls: Vec<Call> = state.calls.drain(..).collect();
+                let calls: Vec<ProviderCall> = state.calls.drain(..).collect();
                 if calls.is_empty() {
                     state.posted = None;
                     return;
@@ -373,15 +373,15 @@ impl UiShared {
     }
 
     /// Makes `calls` on `provider` and reads what it says now.
-    fn run(id: ProviderId, provider: &mut dyn UiProvider, calls: Vec<Call>) -> Report {
+    fn run(id: ProviderId, provider: &mut dyn UiProvider, calls: Vec<ProviderCall>) -> ProviderReport {
         let mut settled = Vec::new();
         let mut taken = Vec::new();
         for call in calls {
             match call {
-                Call::Scheme(scheme) => provider.set_scheme(scheme),
-                Call::Style(style) => provider.set_style(style),
-                Call::Bounds(width, height) => provider.set_bounds(width, height),
-                Call::Submit {
+                ProviderCall::Scheme(scheme) => provider.set_scheme(scheme),
+                ProviderCall::Style(style) => provider.set_style(style),
+                ProviderCall::Bounds(width, height) => provider.set_bounds(width, height),
+                ProviderCall::Submit {
                     request,
                     app_id,
                     interface,
@@ -392,23 +392,23 @@ impl UiShared {
                     Ok(_) => taken.push(request),
                     Err(error) => settled.push((request, Verdict::Error(error))),
                 },
-                Call::Update(request, dialog) => {
+                ProviderCall::Update(request, dialog) => {
                     let _ = provider.update(request, dialog);
                 }
-                Call::Key(key, repeat) => provider.key(key, repeat),
-                Call::Press(x, y) => provider.pointer_press(x, y),
-                Call::Release(x, y) => provider.pointer_release(x, y),
-                Call::Motion(x, y) => provider.pointer_motion(x, y),
-                Call::Tick(now) => provider.tick(now),
-                Call::Redraw => provider.redraw(),
-                Call::Cancel(request) => {
+                ProviderCall::Key(key, repeat) => provider.key(key, repeat),
+                ProviderCall::Press(x, y) => provider.pointer_press(x, y),
+                ProviderCall::Release(x, y) => provider.pointer_release(x, y),
+                ProviderCall::Motion(x, y) => provider.pointer_motion(x, y),
+                ProviderCall::Tick(now) => provider.tick(now),
+                ProviderCall::Redraw => provider.redraw(),
+                ProviderCall::Cancel(request) => {
                     let _ = provider.cancel(request);
                 }
-                Call::Locked(locked) => provider.set_locked(locked),
+                ProviderCall::Locked(locked) => provider.set_locked(locked),
             }
         }
         settled.extend(provider.take_outcomes());
-        Report {
+        ProviderReport {
             id,
             size: provider.size(),
             active: provider.active_request(),
@@ -431,7 +431,7 @@ impl SlotUi {
     }
 
     /// Queues `call` and hands it to the provider's thread.
-    fn call(&self, call: Call) {
+    fn call(&self, call: ProviderCall) {
         let queued = {
             let mut state = self.0.lock();
             if state.served.is_none() {
@@ -455,12 +455,12 @@ impl UiProvider for SlotUi {
 
     fn set_scheme(&mut self, scheme: DialogScheme) {
         self.0.lock().scheme = scheme;
-        self.call(Call::Scheme(scheme));
+        self.call(ProviderCall::Scheme(scheme));
     }
 
     fn set_style(&mut self, style: DialogStyle) {
         self.0.lock().style = style;
-        self.call(Call::Style(style));
+        self.call(ProviderCall::Style(style));
     }
 
     fn set_bounds(&mut self, width: usize, height: usize) {
@@ -471,7 +471,7 @@ impl UiProvider for SlotUi {
             }
             state.bounds = Some((width, height));
         }
-        self.call(Call::Bounds(width, height));
+        self.call(ProviderCall::Bounds(width, height));
     }
 
     fn active_request(&self) -> Option<RequestId> {
@@ -511,14 +511,14 @@ impl UiProvider for SlotUi {
             };
             state.held.insert(
                 request,
-                Held {
+                HeldRequest {
                     timeout_ms,
                     submitted: now,
                     acked: false,
                     opened: None,
                 },
             );
-            state.push(Call::Submit {
+            state.push(ProviderCall::Submit {
                 request,
                 app_id: app_id.to_owned(),
                 interface,
@@ -543,26 +543,26 @@ impl UiProvider for SlotUi {
             if held.opened.is_some() {
                 held.opened = Some(now);
             }
-            state.push(Call::Update(request, dialog));
+            state.push(ProviderCall::Update(request, dialog));
         }
         self.0.post();
         true
     }
 
     fn key(&mut self, key: ScreenKey, repeat: bool) {
-        self.call(Call::Key(key, repeat));
+        self.call(ProviderCall::Key(key, repeat));
     }
 
     fn pointer_press(&mut self, x: f32, y: f32) {
-        self.call(Call::Press(x, y));
+        self.call(ProviderCall::Press(x, y));
     }
 
     fn pointer_release(&mut self, x: f32, y: f32) {
-        self.call(Call::Release(x, y));
+        self.call(ProviderCall::Release(x, y));
     }
 
     fn pointer_motion(&mut self, x: f32, y: f32) {
-        self.call(Call::Motion(x, y));
+        self.call(ProviderCall::Motion(x, y));
     }
 
     fn tick(&mut self, now: Tick) {
@@ -571,15 +571,15 @@ impl UiProvider for SlotUi {
             state.now = state.now.max(now);
             state.expire();
         }
-        self.call(Call::Tick(now));
+        self.call(ProviderCall::Tick(now));
     }
 
-    fn take_frame(&mut self) -> Option<Frame> {
+    fn take_frame(&mut self) -> Option<DialogFrame> {
         self.0.lock().frame.take()
     }
 
     fn redraw(&mut self) {
-        self.call(Call::Redraw);
+        self.call(ProviderCall::Redraw);
     }
 
     fn take_outcomes(&mut self) -> Vec<(RequestId, Verdict)> {
@@ -598,7 +598,7 @@ impl UiProvider for SlotUi {
             }
             state.settle(request, Verdict::Cancelled(CancelReason::RequesterGone));
         }
-        self.call(Call::Cancel(request));
+        self.call(ProviderCall::Cancel(request));
         true
     }
 
@@ -611,7 +611,7 @@ impl UiProvider for SlotUi {
                 state.frame = None;
             }
         }
-        self.call(Call::Locked(locked));
+        self.call(ProviderCall::Locked(locked));
     }
 }
 
