@@ -664,6 +664,20 @@ pub(super) fn titlebar_of(session: &Gnoblin, app: &str) -> Option<(f64, f64)> {
     Some((window.x + 40.0, rect.1 + rect.3 / 2.0))
 }
 
+/// Whether the titlebar of the window of `app` is under the point `at` of the output.
+fn titlebar_under(session: &Gnoblin, app: &str, at: (u32, u32)) -> bool {
+    let Some(window) = window_of(session, app) else {
+        return false;
+    };
+    let Some((_, bar)) = button_of(session, app, "window-maximize-symbolic")
+        .or_else(|| button_of(session, app, "window-restore-symbolic"))
+    else {
+        return false;
+    };
+    let (x, y) = (f64::from(at.0), f64::from(at.1));
+    (window.x..=window.x + window.width).contains(&x) && (bar.1..=bar.1 + bar.3).contains(&y)
+}
+
 /// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
 pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
     let mut from = None;
@@ -710,12 +724,14 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
     });
 
     drag_titlebar(&mut session, &mut pointer, "snap", (500, 300));
+    // The window follows the drag a step or two behind the pointer, so a window at its floating size may still be on its way: the drop
+    // is done once its titlebar is under the point it was dropped at. Only then is the maximise button where the click goes.
     session.wait_for(
-        "taken off the edge, the window has its floating size again",
+        "taken off the edge, the window has its floating size again, its titlebar where it was dropped",
         |session| {
             window_of(session, "snap").is_some_and(|window| {
                 window.width == floating.width && window.height == floating.height && window.x > 8.0
-            })
+            }) && titlebar_under(session, "snap", (500, 300))
         },
     );
 
