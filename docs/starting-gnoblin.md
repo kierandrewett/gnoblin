@@ -126,8 +126,12 @@ OpenGL ES or Vulkan in a window:
 gnoblin-devkit --renderer gles -- foot
 ```
 
-`--renderer` takes `auto`, `gles`, `vulkan` or `software`. `auto` tries OpenGL ES, then Vulkan, on the GPU (when the
-machine has a render node), then software, and the log window says which one started and why each one before it did not.
+`--renderer` takes one of these values:
+
+- `auto` tries OpenGL ES, then Vulkan, on the GPU (when the machine has a render node), then software. The log window
+  says which one started and why each one before it did not.
+- `gles` draws with OpenGL ES, `vulkan` with Vulkan, and `software` on the CPU.
+
 Without `--renderer`, the session draws with what `compositor.renderer` in your configuration says, and `auto` there is
 software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
 configuration files are not changed.
@@ -174,11 +178,11 @@ except the visual bell is read when the compositor starts, so a change applies a
 The renderers:
 
 - `auto` depends on the backend:
-  - `drm` draws with OpenGL ES.
-  - `nested` tries OpenGL ES, then Vulkan, on the GPU the host compositor uses, and draws in software when neither starts
-    or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
-  - `headless` draws in software. To watch a session draw with OpenGL ES or Vulkan in a window, use
-    [the developer viewer](#in-a-window-with-the-developer-viewer).
+    - `drm` draws with OpenGL ES.
+    - `nested` tries OpenGL ES, then Vulkan, on the GPU the host compositor uses, and draws in software when neither starts
+      or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
+    - `headless` draws in software. To watch a session draw with OpenGL ES or Vulkan in a window, use
+      [the developer viewer](#in-a-window-with-the-developer-viewer).
 - `gles` is OpenGL ES, and `vulkan` is Vulkan. A session that cannot create the one you name stops at start.
 - `software` draws on the CPU and needs no GPU. The hardware backend refuses it.
 
