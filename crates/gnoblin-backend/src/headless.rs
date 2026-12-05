@@ -46,10 +46,15 @@
 //! 2. **A resize keeps the old pixels.** A mode change replaces the buffer, so the
 //!    next frame is drawn against a buffer that holds nothing and the target counts a
 //!    present with the new extent: `a_resize_replaces_the_pixels`.
+//! 3. **The GPU device is lost and the output never draws again.** A target whose draw returns
+//!    [`RenderError::Lost`] draws nothing more; the backend's `render` rebuilds its renderer on a new device
+//!    (paced by [`crate::render::recovery::RebuildPacing`]) and asks the host to draw the whole output once it
+//!    is back: `a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again`.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use gnoblin_types::{DeviceId, Orientation, OutputId, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
@@ -60,6 +65,8 @@ use gnoblin_config::RendererChoice;
 
 use crate::gpu::{DmabufHub, GpuTarget, TargetParts};
 use crate::input_settings::{DeviceBook, Setting, VirtualDevice};
+use crate::log;
+use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider,
@@ -173,6 +180,8 @@ pub struct HeadlessTarget {
     renderer: AnyRenderer,
     /// The frame last drawn, kept only when it has a secure layer, so a capture can mask it.
     display: Option<OutputFrame>,
+    /// Whether the renderer's device was lost, and when it is rebuilt.
+    recovery: Recovery,
 }
 
 impl std::fmt::Debug for HeadlessTarget {
@@ -241,7 +250,21 @@ impl HeadlessTarget {
             damage: Vec::new(),
             renderer: AnyRenderer::new_sharing(kind, physical, gpu)?,
             display: None,
+            recovery: Recovery::default(),
         })
+    }
+
+    /// Puts a renderer of the same kind and size on the GPU `gpu` holds in place of one whose device was lost: a new
+    /// device, since a lost one is dropped from the share. The new target holds no pixels.
+    ///
+    /// # Errors
+    ///
+    /// As [`HeadlessTarget::with_shared_gpu`]; the lost renderer is kept.
+    fn rebuild(&mut self, gpu: &mut GpuShare) -> Result<(), RenderError> {
+        self.renderer = AnyRenderer::new_sharing(self.renderer.kind(), self.physical, gpu)?;
+        self.display = None;
+        self.damage.clear();
+        Ok(())
     }
 
     /// The renderer this target draws with.
@@ -350,15 +373,19 @@ impl Target for HeadlessTarget {
     }
 
     fn take_redraw(&mut self) -> bool {
-        self.renderer.take_redraw()
+        let rebuilt = self.recovery.take_redraw();
+        self.renderer.take_redraw() || rebuilt
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
+        self.recovery.set_waker(Arc::clone(&waker));
         self.renderer.set_redraw_waker(waker);
     }
 
     fn draw(&mut self, frame: &OutputFrame) -> Result<(), RenderError> {
-        self.renderer.draw(frame, self.scale)?;
+        let drawn = self.renderer.draw(frame, self.scale);
+        self.recovery.note(&drawn);
+        drawn?;
         self.display = frame.has_secure().then(|| frame.clone());
         Ok(())
     }
@@ -1012,6 +1039,27 @@ impl<S: Host + 'static> Backend<S> for Headless {
             // stays as it was, so nothing reaches it.
             return Ok(Present::Nothing);
         }
+        if let Some(target) = self.targets.get_mut(index)
+            && target.recovery.is_lost()
+        {
+            // The device went away under this output: it draws nothing until a renderer is made on a device again.
+            // The turn of the rebuild draws nothing either, since the new target holds no pixels: the target asks the
+            // host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(&mut self.gpu) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if !host.frame(output, &mut self.frame) {
             // Nothing changed, so nothing is drawn or presented. This is what makes an
             // idle iteration free.
@@ -1250,6 +1298,59 @@ mod tests {
             changed: true,
             ..Recorder::default()
         }
+    }
+
+    /// A device loss cannot be caused on demand, so the target is told its draw returned [`RenderError::Lost`], which
+    /// is what a renderer on a lost device answers.
+    #[test]
+    fn a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mut backend = Headless::new();
+        let output = backend.outputs[0].id;
+        let mut host = changing();
+        assert_eq!(backend.render(&mut host, output), Ok(Present::Nothing));
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&woken);
+        let target = &mut backend.targets[0];
+        Target::set_redraw_waker(
+            target,
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        target.recovery.note(&Err::<(), _>(RenderError::Lost));
+        assert!(!Target::take_redraw(target), "a lost renderer asks for nothing yet");
+
+        let asked = host.described.len();
+        assert_eq!(
+            backend.render(&mut host, output),
+            Ok(Present::Nothing),
+            "the turn of the rebuild draws nothing"
+        );
+        assert_eq!(
+            host.described.len(),
+            asked,
+            "the host is not asked for a frame the new target could only draw in part"
+        );
+        let target = &mut backend.targets[0];
+        assert!(!target.recovery.is_lost(), "the renderer was rebuilt at once");
+        assert_eq!(target.presents(), 1, "nothing was presented on the turn of the rebuild");
+        assert_eq!(woken.load(Ordering::SeqCst), 1, "the loop is woken for the redraw");
+        assert!(
+            Target::take_redraw(target),
+            "the rebuilt target asks the host to draw the whole output"
+        );
+        assert!(!Target::take_redraw(target), "once");
+
+        assert_eq!(backend.render(&mut host, output), Ok(Present::Nothing));
+        assert_eq!(backend.targets[0].presents(), 2, "the next turn draws and presents");
+        let image = backend.capture(output, false).expect("a readback");
+        assert_eq!(
+            image.colour_at(1, 1),
+            Some([255, 0, 0, 255]),
+            "the new renderer draws the frame"
+        );
     }
 
     #[test]

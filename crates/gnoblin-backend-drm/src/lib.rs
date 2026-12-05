@@ -56,7 +56,7 @@
 //! 7. **The Vulkan device is lost.** The output's renderer returns the loss and draws nothing more; the scan-out
 //!    buffers and framebuffers are not touched, so the screen keeps the last frame. [`Drm::render`] rebuilds the
 //!    renderer on a new device after 0 ms, 100 ms and 1 s, then every 5 s, wakes the loop for each wait, and draws the
-//!    output whole when it is back: `vulkan::tests::the_rebuilds_back_off_and_settle`.
+//!    output whole when it is back: `gnoblin_backend::render::recovery`'s `the_rebuilds_back_off_and_settle`.
 
 /// The DRM column of the backend status table, measured against a fake kernel.
 #[cfg(test)]
@@ -105,7 +105,7 @@ use crate::modeset::Composition;
 use crate::present::{OutputPresenter, Presenter, complete_flips};
 use crate::scanout::{Buffers, Device as ScanoutDevice, Flip, LiveModeset};
 use crate::session::{SeatEvent, SeatState, Transition};
-use crate::vulkan::RebuildPacing;
+use gnoblin_backend::render::recovery::RebuildPacing;
 use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufImportError, Host, InputEvent, InputSource, Output,

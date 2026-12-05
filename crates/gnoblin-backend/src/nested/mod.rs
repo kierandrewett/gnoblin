@@ -1271,10 +1271,31 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.pump();
         self.settle();
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
-        let Self { targets, frame, .. } = self;
+        let Self {
+            targets, frame, share, ..
+        } = self;
         let Some(target) = targets.get_mut(index).and_then(Option::as_mut) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        if target.recovery.is_lost() {
+            // The device went away under this output: the parent keeps the last frame it was sent until a renderer
+            // is made on a device again. The turn of the rebuild draws nothing, since the new target holds no
+            // pixels: the target asks the host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = std::time::Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(share) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost; the output keeps its last frame");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if target.awaiting_frame() {
             // The parent has not finished the last frame, so it has not asked for this one: nothing is described and
             // nothing is presented, and the host keeps this output's damage until it is asked about it. Describing

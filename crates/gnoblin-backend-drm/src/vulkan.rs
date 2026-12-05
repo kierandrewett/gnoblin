@@ -22,7 +22,7 @@
 //!    a resized target make every slot miss everything.
 //! 2. **A lost device is drawn on again.** Once a call returns [`RenderError::Lost`] the output is lost and draws
 //!    nothing until it is rebuilt ([`VulkanScan::rebuild`]); the GBM buffers survive, so the screen keeps the last
-//!    frame ([`RebuildPacing`] paces the rebuilds: `the_rebuilds_back_off_and_settle`).
+//!    frame (`gnoblin_backend::render::recovery::RebuildPacing` paces the rebuilds).
 //! 3. **A capture shows a secure window, or leaves the output showing the redaction.** The frame last drawn is kept
 //!    when it has a secure layer; a capture draws it redacted, reads, and draws it whole again
 //!    ([`VulkanScan::with_redaction`], through `gnoblin_backend`'s `capture_redacted`, which every backend uses).
@@ -30,9 +30,7 @@
 //!    hands the plane as `IN_FENCE_FD`; a plane without that property, a legacy surface and a modeset's first frame wait
 //!    for it on the CPU before the commit (`gpu.rs`). Real GPU: `tests::a_gbm_buffer_is_written_on_the_gpu_with_what_its_slot_missed`.
 
-use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
-use std::time::{Duration, Instant};
 
 use gnoblin_backend::DmabufCopy;
 use gnoblin_backend::render::renderer::{AnyRenderer, CaptureRequest, GpuShare, RendererKind, capture_redacted};
@@ -46,41 +44,6 @@ use smithay::backend::allocator::{Fourcc, Modifier};
 
 use crate::log;
 use crate::slot_damage::SlotDamage;
-
-/// How long to wait before the next rebuild of a lost renderer.
-///
-/// A rebuild right away, one after 100 ms and one after a second ride out a device that comes back; a device that keeps
-/// going away within ten minutes is retried every five seconds, which is what an explicit renderer choice gets (the
-/// session never swaps it for another renderer, and the log says each failure).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct RebuildPacing {
-    failures: VecDeque<Instant>,
-}
-
-impl RebuildPacing {
-    /// How far back a failure still counts.
-    const WINDOW: Duration = Duration::from_secs(600);
-    /// The waits after the first, second and third failure in the window.
-    const WAITS: [Duration; 3] = [Duration::ZERO, Duration::from_millis(100), Duration::from_secs(1)];
-    /// The wait after that.
-    const STEADY: Duration = Duration::from_secs(5);
-
-    /// Records a loss, or a rebuild that failed, at `now` and says how long to wait before the next rebuild.
-    pub(crate) fn failed(&mut self, now: Instant) -> Duration {
-        self.failures.push_back(now);
-        while self
-            .failures
-            .front()
-            .is_some_and(|first| now.saturating_duration_since(*first) > Self::WINDOW)
-        {
-            self.failures.pop_front();
-        }
-        Self::WAITS
-            .get(self.failures.len().saturating_sub(1))
-            .copied()
-            .unwrap_or(Self::STEADY)
-    }
-}
 
 /// An output's Vulkan renderer, and what the scan-out copy needs to know about its target.
 pub(crate) struct VulkanScan {
@@ -338,32 +301,6 @@ mod tests {
 
     fn size(width: u32, height: u32) -> Size {
         Size::new(width, height)
-    }
-
-    #[test]
-    fn the_rebuilds_back_off_and_settle() {
-        let start = Instant::now();
-        let mut recovery = RebuildPacing::default();
-        assert_eq!(
-            recovery.failed(start),
-            Duration::ZERO,
-            "the first loss is rebuilt at once"
-        );
-        assert_eq!(recovery.failed(start), Duration::from_millis(100));
-        assert_eq!(recovery.failed(start), Duration::from_secs(1));
-        assert_eq!(
-            recovery.failed(start),
-            Duration::from_secs(5),
-            "then every five seconds"
-        );
-        assert_eq!(recovery.failed(start), Duration::from_secs(5));
-        // Ten quiet minutes forget the earlier failures.
-        let later = start + Duration::from_secs(601);
-        assert_eq!(
-            recovery.failed(later),
-            Duration::ZERO,
-            "a device lost again much later is a first loss"
-        );
     }
 
     /// A renderer for a `edge` x `edge` output, or `None` on a machine with no Vulkan device, which skips loudly.

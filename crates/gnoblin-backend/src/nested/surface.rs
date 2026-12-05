@@ -61,6 +61,12 @@
 //!    (upright on the parent) and its axes exchanged, the viewport states the window's logical size, and the transform
 //!    is stated whenever it changes: `tests::a_turned_output_plans_the_window_upright_and_the_buffer_turned`. A parent
 //!    surface too old to state a transform (version 1) is refused a turn ([`NestedTarget::can_turn`]).
+//! 8. **The GPU device is lost and the output never draws again.** A target whose draw returns [`RenderError::Lost`]
+//!    is lost; the backend's `render` rebuilds its renderer on a new device ([`NestedTarget::rebuild`], paced by
+//!    [`crate::render::recovery::RebuildPacing`]), its dmabuf buffers are made again on the next frame, and the host
+//!    is asked for the whole output. The rule is tested in `crate::render::recovery` and through the headless backend
+//!    (`a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again`), which share it; a nested session against a
+//!    real parent has no way to lose its device on demand.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -88,6 +94,7 @@ use super::host_dmabuf::HostDmabuf;
 use super::present_dmabuf::{DmabufPresenter, GpuSlots, presentable};
 use crate::Present;
 use crate::gpu::{GpuTarget, TargetParts};
+use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{Output, Target};
 use gnoblin_render_frame::error::RenderError;
@@ -439,6 +446,8 @@ pub struct NestedTarget {
     scratch: Vec<u8>,
     /// Presentation through the parent's dmabuf import, where the parent offers one.
     gpu: GpuPath,
+    /// Whether the renderer's device was lost, and when it is rebuilt.
+    pub(crate) recovery: Recovery,
 }
 
 /// A shared handle on what allocates the buffers frames are presented in, so every output of a session uses one device.
@@ -550,6 +559,7 @@ impl NestedTarget {
             damage: Vec::new(),
             unpresented: false,
             presents: 0,
+            recovery: Recovery::default(),
             format,
             buffer_scale: planned
                 .buffer_scale
@@ -743,6 +753,24 @@ impl NestedTarget {
         let composed = composed_size(Size::new(self.pool.width, self.pool.height), supersample);
         self.renderer.resize(composed).map_err(NestedError::Render)?;
         self.output.supersample = supersample;
+        self.damage_whole();
+        Ok(())
+    }
+
+    /// Puts a renderer of the same kind and size on the GPU `share` holds in place of one whose device was lost (a new
+    /// device, since a lost one is dropped from the share). The dmabuf buffers, made for the old device's frames, are
+    /// given back and made again on the next frame; the new target holds no pixels, so the whole output is damaged.
+    ///
+    /// # Errors
+    ///
+    /// The new renderer's [`RenderError`]; the lost renderer is kept.
+    pub(crate) fn rebuild(&mut self, share: &mut GpuShare) -> Result<(), RenderError> {
+        let composed = composed_size(Size::new(self.pool.width, self.pool.height), self.output.supersample);
+        self.renderer = AnyRenderer::new_sharing(self.renderer.kind(), composed, share)?;
+        self.display = None;
+        if let DmabufPath::Ring(ring) = std::mem::replace(&mut self.gpu.state, DmabufPath::Unbuilt) {
+            ring.destroy();
+        }
         self.damage_whole();
         Ok(())
     }
@@ -1079,15 +1107,19 @@ impl Target for NestedTarget {
     }
 
     fn take_redraw(&mut self) -> bool {
-        self.renderer.take_redraw()
+        let rebuilt = self.recovery.take_redraw();
+        self.renderer.take_redraw() || rebuilt
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
+        self.recovery.set_waker(std::sync::Arc::clone(&waker));
         self.renderer.set_redraw_waker(waker);
     }
 
     fn draw(&mut self, frame: &OutputFrame) -> Result<(), RenderError> {
-        self.renderer.draw(frame, self.output.effective_scale())?;
+        let drawn = self.renderer.draw(frame, self.output.effective_scale());
+        self.recovery.note(&drawn);
+        drawn?;
         self.display = frame.has_secure().then(|| frame.clone());
         self.unpresented = true;
         Ok(())

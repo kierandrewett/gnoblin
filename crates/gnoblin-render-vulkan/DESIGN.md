@@ -645,6 +645,14 @@ Recovery belongs to whoever owns the renderer: the headless target, the nested t
 
 The front buffer stays on screen during recovery, so the user sees a frozen frame, not black.
 
+As built: all three owners rebuild with one pacing, `gnoblin_backend::render::recovery::RebuildPacing` (0 ms, 100 ms,
+1 s, then every 5 s; failures older than ten minutes are forgotten). The DRM `Buffers` re-import their GBM buffers into
+the new device. A headless or nested target keeps a `Recovery`: it draws nothing while lost, rebuilds its renderer on
+the backend's `GpuShare` (which drops a lost device, so the first output to rebuild makes the new one and the others
+share it), and asks the host for the whole output through `Target::take_redraw`, waking the loop with the host's
+redraw waker; a nested target also gives back its dmabuf buffers, which the next frame makes again. Steps 2 and 6
+(`VK_EXT_device_fault`, `auto` moving down the chain) are not built: every owner retries forever.
+
 ### 8.7 Validation
 
 - Debug builds enable `VK_LAYER_KHRONOS_validation` when installed (exists). Tests also turn on synchronisation
