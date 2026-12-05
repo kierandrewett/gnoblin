@@ -77,11 +77,18 @@ pub(super) struct ImportSupport {
     importable: Vec<Importable>,
     /// What [`ImportSupport::formats`] answers, worked out once.
     offered: Vec<Format>,
+    /// The pairs a scan-out buffer may be imported in to be written on the GPU (`scanout.rs`): a blit destination the
+    /// driver imports from a dma-buf.
+    scanout: Vec<Importable>,
 }
+
+/// The formats a scan-out buffer is allocated in.
+const SCANOUT_FORMATS: [Fourcc; 2] = [Fourcc::Xrgb8888, Fourcc::Argb8888];
 
 impl ImportSupport {
     /// Asks the driver, for each packed format the renderer offers and each YUV plane format, which modifiers it lists
-    /// with sampling (and linear filtering, for a plane) and imports from a dma-buf.
+    /// with sampling (and linear filtering, for a plane) and imports from a dma-buf; and for each scan-out format, which
+    /// it lists as a blit destination and imports for one.
     fn query(context: &VkContext) -> Self {
         let instance = context.instance();
         let packed = linear_formats().into_iter().map(|format| format.code);
@@ -98,7 +105,15 @@ impl ImportSupport {
                 needs |= vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR;
             }
             for (modifier, planes, features) in modifiers(instance, context.physical, format) {
-                if features.contains(needs) && imports(instance, context.physical, format, modifier) {
+                if features.contains(needs)
+                    && imports(
+                        instance,
+                        context.physical,
+                        format,
+                        modifier,
+                        vk::ImageUsageFlags::SAMPLED,
+                    )
+                {
                     importable.push(Importable {
                         fourcc,
                         modifier,
@@ -107,7 +122,42 @@ impl ImportSupport {
                 }
             }
         }
-        Self::of(importable)
+        let mut scanout = Vec::new();
+        for fourcc in SCANOUT_FORMATS {
+            let Some(format) = layout(fourcc).map(|layout| layout.format) else {
+                continue;
+            };
+            for (modifier, planes, features) in modifiers(instance, context.physical, format) {
+                if features.contains(vk::FormatFeatureFlags::BLIT_DST)
+                    && imports(
+                        instance,
+                        context.physical,
+                        format,
+                        modifier,
+                        vk::ImageUsageFlags::TRANSFER_DST,
+                    )
+                {
+                    scanout.push(Importable {
+                        fourcc,
+                        modifier,
+                        planes,
+                    });
+                }
+            }
+        }
+        Self {
+            scanout,
+            ..Self::of(importable)
+        }
+    }
+
+    /// The modifiers a scan-out buffer of `fourcc` may have to be written on the GPU.
+    pub(super) fn scanout_modifiers(&self, fourcc: Fourcc) -> Vec<Modifier> {
+        self.scanout
+            .iter()
+            .filter(|entry| entry.fourcc == fourcc)
+            .map(|entry| Modifier::from(entry.modifier))
+            .collect()
     }
 
     /// The support of a device that imports `importable`.
@@ -115,6 +165,7 @@ impl ImportSupport {
         let mut support = Self {
             importable,
             offered: Vec::new(),
+            scanout: Vec::new(),
         };
         support.offered = support.offered();
         support
@@ -204,8 +255,14 @@ fn modifiers(
         .collect()
 }
 
-/// Whether the driver imports a sampled image of `format` in `modifier` from a dma-buf.
-fn imports(instance: &ash::Instance, physical: vk::PhysicalDevice, format: vk::Format, modifier: u64) -> bool {
+/// Whether the driver imports an image of `format` in `modifier` from a dma-buf for `usage`.
+fn imports(
+    instance: &ash::Instance,
+    physical: vk::PhysicalDevice,
+    format: vk::Format,
+    modifier: u64,
+    usage: vk::ImageUsageFlags,
+) -> bool {
     let mut external_info = vk::PhysicalDeviceExternalImageFormatInfo::default()
         .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
     let mut modifier_info = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
@@ -215,7 +272,7 @@ fn imports(instance: &ash::Instance, physical: vk::PhysicalDevice, format: vk::F
         .format(format)
         .ty(vk::ImageType::TYPE_2D)
         .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-        .usage(vk::ImageUsageFlags::SAMPLED)
+        .usage(usage)
         .push_next(&mut external_info)
         .push_next(&mut modifier_info);
     let mut external = vk::ExternalImageFormatProperties::default();
@@ -229,17 +286,20 @@ fn imports(instance: &ash::Instance, physical: vk::PhysicalDevice, format: vk::F
             .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
 }
 
-/// An image over a client's memory: the image, the imported memory and a view.
-struct Plane {
+/// An image over memory of another process or device: the image, the imported memory and, for an image that is sampled,
+/// a view.
+pub(super) struct Plane {
     context: Rc<VkContext>,
-    image: vk::Image,
+    pub(super) image: vk::Image,
     memory: vk::DeviceMemory,
+    /// Null for an image that is only ever written by a transfer.
     view: vk::ImageView,
 }
 
 impl Drop for Plane {
     fn drop(&mut self) {
-        // SAFETY: the pass that sampled the image was waited for, and nothing else holds these handles.
+        // SAFETY: the pass that used the image was waited for, and nothing else holds these handles; a null view is
+        // ignored by the driver.
         unsafe {
             self.context.device.destroy_image_view(self.view, None);
             self.context.device.destroy_image(self.image, None);
@@ -265,6 +325,8 @@ struct Wanted<'a> {
     opaque: bool,
     /// The memory planes, all of one dma-buf.
     planes: Vec<Layout<'a>>,
+    /// What the image is used for: sampled (with a view), or a blit's destination (no view).
+    usage: vk::ImageUsageFlags,
 }
 
 /// The import pass and what it needs: the device's support, a command buffer and fence of its own, the compute pipeline
@@ -493,6 +555,7 @@ impl Importer {
                 modifier,
                 opaque: packed.opaque,
                 planes: layouts,
+                usage: vk::ImageUsageFlags::SAMPLED,
             })?;
             return Ok((image, None));
         }
@@ -517,11 +580,56 @@ impl Importer {
                 modifier,
                 opaque: false,
                 planes: vec![plane],
+                usage: vk::ImageUsageFlags::SAMPLED,
             })
         };
         let luma = wanted(planes.luma, width, height, luma)?;
         let chroma = wanted(planes.chroma, chroma_width, chroma_height, chroma)?;
         Ok((luma, Some(chroma)))
+    }
+
+    /// The modifiers a scan-out buffer of `fourcc` may have to be written on the GPU.
+    pub(super) fn scanout_modifiers(&self, fourcc: Fourcc) -> Vec<Modifier> {
+        self.support.scanout_modifiers(fourcc)
+    }
+
+    /// `dmabuf`, a scan-out buffer, as an image a blit writes (`scanout.rs`).
+    ///
+    /// # Errors
+    ///
+    /// Why the buffer cannot be imported: a format or modifier the device does not write, or the driver's refusal.
+    pub(super) fn scanout(&self, dmabuf: &Dmabuf) -> Result<Plane, String> {
+        if let Some((plane, fault)) = unmappable(dmabuf) {
+            return Err(format!("plane {plane}: {fault}"));
+        }
+        let format = dmabuf.format();
+        let modifier: u64 = format.modifier.into();
+        let entry = self
+            .support
+            .scanout
+            .iter()
+            .find(|entry| entry.fourcc == format.code && entry.modifier == modifier)
+            .ok_or_else(|| format!("{format:?} is not written by this device"))?;
+        let layouts: Vec<Layout<'_>> = dmabuf
+            .handles()
+            .zip(dmabuf.offsets())
+            .zip(dmabuf.strides())
+            .map(|((fd, offset), stride)| Layout { fd, offset, stride })
+            .collect();
+        if layouts.len() != entry.planes as usize {
+            return Err(format!("{} planes for a modifier of {}", layouts.len(), entry.planes));
+        }
+        let packed = layout(format.code).ok_or_else(|| format!("{format:?} has no layout"))?;
+        let size = dmabuf.size();
+        self.import(Wanted {
+            format: packed.format,
+            width: size.w.max(1).unsigned_abs(),
+            height: size.h.max(1).unsigned_abs(),
+            modifier,
+            opaque: packed.opaque,
+            planes: layouts,
+            usage: vk::ImageUsageFlags::TRANSFER_DST,
+        })
     }
 
     /// One image over a client's memory.
@@ -564,7 +672,7 @@ impl Importer {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-            .usage(vk::ImageUsageFlags::SAMPLED)
+            .usage(wanted.usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut external)
@@ -582,6 +690,15 @@ impl Importer {
                 return Err(error);
             }
         };
+        if !wanted.usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            // A blit's destination has no view: a view needs a usage it could be bound for.
+            return Ok(Plane {
+                context: Rc::clone(&self.context),
+                image,
+                memory,
+                view: vk::ImageView::null(),
+            });
+        }
         let alpha = if wanted.opaque {
             vk::ComponentSwizzle::ONE
         } else {

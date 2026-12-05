@@ -164,6 +164,7 @@ mod import;
 mod memory;
 mod pipeline;
 mod plan;
+mod scanout;
 mod scratch;
 mod shader;
 mod spatial;
@@ -188,6 +189,7 @@ pub use error::VulkanError;
 pub use external::{SYNC_READ, SYNC_WRITE, export_sync_file, import_sync_file, wait_for_writer};
 pub use formats::linear_formats;
 pub use pipeline::PipelineCacheLocation;
+pub use scanout::ScanoutBuffer;
 
 use context::VkContext;
 use frame::{RenderTarget, Saved};
@@ -526,6 +528,8 @@ pub struct Vulkan {
     scratch: Option<VkImage>,
     /// The target [`Vulkan::downsampled`] averages into.
     shown: Option<RenderTarget>,
+    /// The semaphore a scan-out write signals, exported as the flip's `sync_file`; made on the first write.
+    scanout_signal: scanout::Signal,
     /// The signal the plugin's shader worker asks this output for another frame on.
     redraw: RedrawSignal,
     device: Rc<VulkanDevice>,
@@ -630,6 +634,7 @@ impl Vulkan {
             depth: None,
             scratch: None,
             shown: None,
+            scanout_signal: scanout::Signal::default(),
             redraw,
             device: Rc::clone(device),
         };

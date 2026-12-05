@@ -11,7 +11,7 @@ minimum". Every window effect must draw on Vulkan. The software renderer may lac
 | #   | Decision                                                                                                                        | Section |
 | --- | ------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | 1   | Nested sessions present through the host's `zwp_linux_dmabuf_v1` with the existing GBM presenter. No Vulkan WSI swapchain.      | 4.1     |
-| 2   | DRM scan-out keeps `gnoblin-backend-drm`'s own GBM ring and flip state machine. Vulkan imports the buffers by modifier.         | 4.2     |
+| 2   | DRM scan-out keeps `gnoblin-backend-drm`'s GBM ring and flip state machine. Vulkan imports the buffers and blits into them.     | 4.2     |
 | 3   | A finished frame is handed on as a `sync_file`: `IN_FENCE_FD` on KMS, implicit fence on a dmabuf, CPU wait as the last resort.  | 4.3     |
 | 4   | One `VulkanDevice` per physical GPU, shared by every output on it. Each output owns only its target and frame ring.             | 8.1     |
 | 5   | Two frames in flight per output, tracked with one timeline semaphore per device. `draw` no longer waits for the GPU.            | 8.5     |
@@ -141,15 +141,25 @@ plane's modifiers, imports them into a per-output GLES renderer, composes into a
 the buffer being flipped (`scanout.rs:1-17`, `scanout.rs:257-442`). The flip state machine is pure and tested
 (`present.rs`). Vulkan slots into that structure; nothing above it changes.
 
-| Step           | Today (GLES)                                 | With Vulkan                                                      |
-| -------------- | -------------------------------------------- | ---------------------------------------------------------------- |
-| Allocate       | GBM, `RENDERING \| SCANOUT`, plane modifiers | the same, modifiers intersected with what Vulkan can render into |
-| Import         | `Gles::import_scanout` (EGLImage)            | `Vulkan::import_scanout`: explicit-modifier `VkImage`            |
-| Compose        | `Gles::draw_scanout`, damage into the target | `Vulkan::draw_scanout`, damage into the target                   |
-| Copy to buffer | blit with rows reversed (GL is bottom-up)    | the present draw, no flip (Vulkan is top-down)                   |
-| Supersampling  | `draw_scanout_downsampled`                   | the present draw runs `downsample.wgsl` with the flip flag off   |
-| Hand to KMS    | flip, implicit sync                          | flip with `IN_FENCE_FD`; see 4.3                                 |
-| Damage hint    | none (`damage_clips: None`, `gpu.rs:962`)    | `FB_DAMAGE_CLIPS` from the slot's accumulated damage             |
+| Step           | GLES                                         | Vulkan (as built)                                                                    |
+| -------------- | -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Allocate       | GBM, `RENDERING \| SCANOUT`, plane modifiers | the same, plane modifiers intersected with `Vulkan::scanout_modifiers`               |
+| Import         | `Gles::import_scanout` (EGLImage)            | `Vulkan::import_scanout`: explicit-modifier `VkImage`, a blit destination, no view   |
+| Compose        | `Gles::draw_scanout`, damage into the target | `Vulkan::draw`, damage into the persistent target                                    |
+| Copy to buffer | blit with rows reversed (GL is bottom-up)    | `Vulkan::write_scanout`: `vkCmdBlitImage` of the slot's missed rectangles            |
+| Supersampling  | `draw_scanout_downsampled`                   | `downsample.wgsl` into the shown image (averaged and turned), then the same blit     |
+| Hand to KMS    | flip, implicit sync                          | flip with the blit's `sync_file` as `IN_FENCE_FD`; see 4.3                           |
+| Damage hint    | `FB_DAMAGE_CLIPS` from the slot's damage     | `FB_DAMAGE_CLIPS` from the slot's accumulated damage                                 |
+
+As built, the target stays a renderer image and the buffer is written by a blit rather than a present draw: the blit
+converts the target's `R8G8B8A8` into the buffer's `B8G8R8A8` and writes only the slot's rectangles, and the buffer's
+image needs no view or render pass. The image is acquired from `VK_QUEUE_FAMILY_FOREIGN_EXT` in `GENERAL`, which keeps
+what the buffer held outside those rectangles, and released back after the blit. The blit's submission also signals a
+binary semaphore created exportable as `SYNC_FD`; its `sync_file` is the flip's fence. Nothing is read back.
+
+A device that has no `VK_EXT_image_drm_format_modifier` (lavapipe 22) lists no scan-out modifier, so the backend
+allocates LINEAR buffers and writes them through a mapping from a readback of the target (decision 12). That path
+waits on the CPU and is kept only for such devices.
 
 `scanout.rs` grows a renderer enum, `ScanRenderer { Gles(Gles), Vulkan(Vulkan) }`, behind the crate's new `vulkan`
 feature. `Device` keeps the GBM device and gains an optional `Rc<VulkanDevice>`; the GLES probe context becomes a probe
@@ -170,12 +180,15 @@ cannot render to leaves the output to GLES under `auto`, and refuses an explicit
 | Consumer                             | First choice                                       | Fallback                                                |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------- |
 | KMS, atomic, plane has `IN_FENCE_FD` | `PlaneConfig.fence` = exported `sync_file`         | none needed                                             |
-| KMS, legacy or no `IN_FENCE_FD`      | wait the frame's timeline value before `page_flip` | the same; this is the only CPU wait on the present path |
+| KMS, legacy or no `IN_FENCE_FD`      | wait for the write's `sync_file` before the flip   | the same; this is the only CPU wait on the present path |
 | Host compositor (nested)             | `DMA_BUF_IOCTL_IMPORT_SYNC_FILE` on the dmabuf     | CPU wait before `attach` on kernels before 6.0          |
 | Capture client (dmabuf)              | `IMPORT_SYNC_FILE` on the client's dmabuf          | CPU wait before the frame's `ready` event               |
 
-Smithay's DRM surface already writes `IN_FENCE_FD` when a fence is passed (`smithay/src/backend/drm/surface/atomic.rs:1254`).
-Smithay's own compositor skips `IN_FENCE_FD` on NVIDIA because commits fail there; D1 copies that rule.
+Smithay's DRM surface writes `IN_FENCE_FD` when a fence is passed (`smithay/src/backend/drm/surface/atomic.rs:1254`).
+Whether a plane takes one is asked once when its connector is bound (`gpu.rs`, `plane_takes_fence`), with Smithay's
+`DrmCompositor` rule: an atomic surface, a driver with syncobjs, a plane with the property, and not NVIDIA before
+560.35.03, where commits with it fail. A device that exports no `SYNC_FD` semaphore waits for the write in
+`write_scanout` and hands no fence.
 
 ## 5. Client buffers
 

@@ -22,7 +22,7 @@ const EDGE: u32 = 16;
 
 /// The machine's first DRM render node, opened, and its `dev_t`; `None` where there is none. A render node is never a
 /// KMS node, so nothing here can take DRM master or touch what the screen shows.
-fn render_node() -> Option<(DrmDeviceFd, u64)> {
+pub(super) fn render_node() -> Option<(DrmDeviceFd, u64)> {
     let mut nodes: Vec<std::path::PathBuf> = std::fs::read_dir("/dev/dri")
         .ok()?
         .filter_map(Result::ok)

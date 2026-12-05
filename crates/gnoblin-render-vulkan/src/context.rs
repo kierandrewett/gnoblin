@@ -449,7 +449,8 @@ impl VkContext {
         }
     }
 
-    /// Submits one command buffer and returns the timeline value it signals when it has finished.
+    /// Submits one command buffer and returns the timeline value it signals when it has finished; it also signals the
+    /// binary semaphore `extra` then, when there is one (a scan-out write's, whose payload leaves as a `sync_file`).
     ///
     /// Nothing waits: the caller keeps what the buffer uses alive until [`VkContext::completed`] reaches the value, and
     /// waits for it ([`VkContext::wait`]) only when it must read what the buffer wrote.
@@ -457,15 +458,24 @@ impl VkContext {
     /// # Errors
     ///
     /// The driver's result: a lost device, or out of memory.
-    pub(super) fn submit(&self, cmd: vk::CommandBuffer) -> Result<u64, vk::Result> {
+    pub(super) fn submit_signalling(
+        &self,
+        cmd: vk::CommandBuffer,
+        extra: Option<vk::Semaphore>,
+    ) -> Result<u64, vk::Result> {
         #[cfg(test)]
         if let Some(result) = self.faults.submit.take() {
             return Err(result);
         }
         let value = self.timeline.submitted() + 1;
         let buffers = [cmd];
-        let signals = [self.timeline.semaphore()];
-        let signal_values = [value];
+        let mut signals = vec![self.timeline.semaphore()];
+        // A binary semaphore's value is ignored, but the list is as long as the semaphores.
+        let mut signal_values = vec![value];
+        if let Some(extra) = extra {
+            signals.push(extra);
+            signal_values.push(0);
+        }
         #[cfg(test)]
         let gate = self.faults.gate.take();
         #[cfg(not(test))]

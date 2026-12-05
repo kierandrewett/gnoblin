@@ -973,6 +973,7 @@ dependencies = [
  "gnoblin-output",
  "gnoblin-render-frame",
  "gnoblin-render-gles",
+ "gnoblin-render-vulkan",
  "gnoblin-testkit",
  "gnoblin-types",
  "smithay",

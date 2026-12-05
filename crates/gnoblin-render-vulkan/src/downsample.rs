@@ -108,7 +108,11 @@ impl Vulkan {
     }
 
     /// Runs the pass: the target is read whole and written over all of the averaged image, which is returned.
-    fn average_into_shown(&mut self, shown: Size, orientation: Orientation) -> Result<vk::Image, vk::Result> {
+    pub(super) fn average_into_shown(
+        &mut self,
+        shown: Size,
+        orientation: Orientation,
+    ) -> Result<vk::Image, vk::Result> {
         let device = std::rc::Rc::clone(&self.device);
         let Some(extras) = device.extras.as_ref() else {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);

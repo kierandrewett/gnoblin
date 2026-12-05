@@ -1,15 +1,19 @@
 //! The Vulkan half of the scan-out path: what one output owns when `compositor.renderer = vulkan`.
 //!
 //! The output composes into the renderer's persistent target and the kernel scans out a GBM buffer, so every flip
-//! copies the target over the buffer it is about to show. The copy is the LINEAR path of the Vulkan renderer: the
-//! GBM buffer is allocated with the LINEAR modifier, mapped, and written under the kernel's dmabuf sync bracket
-//! ([`AnyRenderer::copy_image_into_dmabuf`]). It has finished when it returns, which is why a flip carries no
-//! `IN_FENCE_FD`: there is no GPU write in flight to wait for. A supersampled or turned output's picture is made on
-//! the GPU first: the target averaged down and turned the way the panel shows it, by the same pass the GLES output
-//! uses ([`AnyRenderer::downsampled`]); the CPU only copies rows.
+//! writes the target over the buffer it is about to show. On a device that writes dmabufs as images (every GPU with
+//! `VK_EXT_image_drm_format_modifier`) the buffers are allocated in a modifier the device writes, tiled where the plane
+//! takes one, and imported once as images; a flip blits what the slot missed from the target into its buffer on the GPU
+//! ([`VulkanScan::write_slot_on_gpu`], [`gnoblin_render_vulkan::Vulkan::write_scanout`]) and hands the kernel the write's
+//! `sync_file` as the plane's `IN_FENCE_FD`, so nothing is read back to the CPU and the CPU does not wait. A supersampled
+//! or turned output's picture is averaged down and turned on the GPU first, by the same pass the GLES output uses.
+//!
+//! A device that cannot (lavapipe 22, which has no modifier import) writes a LINEAR buffer through a mapping instead
+//! ([`VulkanScan::write_slot`], [`AnyRenderer::copy_image_into_dmabuf`]): the picture is read back and its rows copied,
+//! and the copy has finished when it returns, so that flip carries no fence.
 //!
 //! The target is persistent and the buffers alternate, so each slot is written with what it missed
-//! ([`SlotDamage`], shared with the GLES output); the copy writes that union and the same rectangles go to the plane as
+//! ([`SlotDamage`], shared with the GLES output); the write covers that union and the same rectangles go to the plane as
 //! `FB_DAMAGE_CLIPS`.
 //!
 //! # Failure modes first
@@ -22,8 +26,12 @@
 //! 3. **A capture shows a secure window, or leaves the output showing the redaction.** The frame last drawn is kept
 //!    when it has a secure layer; a capture draws it redacted, reads, and draws it whole again
 //!    ([`VulkanScan::with_redaction`], through `gnoblin_backend`'s `capture_redacted`, which every backend uses).
+//! 4. **The kernel scans out a buffer the GPU is still writing.** A GPU write returns its `sync_file`, which the flip
+//!    hands the plane as `IN_FENCE_FD`; a plane without that property, a legacy surface and a modeset's first frame wait
+//!    for it on the CPU before the commit (`gpu.rs`). Real GPU: `tests::a_gbm_buffer_is_written_on_the_gpu_with_what_its_slot_missed`.
 
 use std::collections::VecDeque;
+use std::os::fd::OwnedFd;
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::DmabufCopy;
@@ -31,8 +39,10 @@ use gnoblin_backend::render::renderer::{AnyRenderer, CaptureRequest, GpuShare, R
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
+use gnoblin_render_vulkan::ScanoutBuffer;
 use gnoblin_types::{Orientation, Point, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::{Fourcc, Modifier};
 
 use crate::log;
 use crate::slot_damage::SlotDamage;
@@ -213,6 +223,52 @@ impl VulkanScan {
         Ok(missed)
     }
 
+    /// The modifiers a scan-out buffer of `fourcc` may have to be written on the GPU; empty on a device that writes
+    /// only LINEAR buffers through a mapping.
+    pub(crate) fn scanout_modifiers(&mut self, fourcc: Fourcc) -> Vec<Modifier> {
+        self.renderer
+            .vulkan_mut()
+            .map_or_else(Vec::new, |vulkan| vulkan.scanout_modifiers(fourcc))
+    }
+
+    /// `dmabuf`, a scan-out buffer in one of [`VulkanScan::scanout_modifiers`], as an image the renderer writes.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Unsupported`] for a buffer the device does not write.
+    pub(crate) fn import_scanout(&mut self, dmabuf: &Dmabuf) -> Result<ScanoutBuffer, RenderError> {
+        self.renderer
+            .vulkan_mut()
+            .ok_or(RenderError::Unsupported)?
+            .import_scanout(dmabuf)
+    }
+
+    /// Writes into `buffer`, the imported buffer of `slot`, every pixel the slot missed, on the GPU, and returns them for
+    /// the plane with the `sync_file` the flip waits on (`None` when the write has finished already or nothing was
+    /// missed). The picture is averaged down to the buffer and turned by `orientation` first when it must be.
+    ///
+    /// # Errors
+    ///
+    /// The renderer's [`RenderError`]. Nothing is marked written, so the next call writes the same rectangles.
+    pub(crate) fn write_slot_on_gpu(
+        &mut self,
+        slot: usize,
+        buffer: &ScanoutBuffer,
+        orientation: Orientation,
+    ) -> Result<(Vec<Rect>, Option<OwnedFd>), RenderError> {
+        let missed = self.damage.missed(slot);
+        if missed.is_empty() {
+            return Ok((missed, None));
+        }
+        let written = match self.renderer.vulkan_mut() {
+            Some(vulkan) => vulkan.write_scanout(buffer, &missed, orientation),
+            None => Err(RenderError::Unsupported),
+        };
+        let fence = self.note(written)?;
+        self.damage.written(slot);
+        Ok((missed, fence))
+    }
+
     /// The target read back, with the cursor composed in when `with_cursor`, and each secure layer of the frame last
     /// drawn replaced as `treatment` says.
     ///
@@ -365,6 +421,95 @@ mod tests {
             real.pixel(Point::new(9, 9)),
             Some([0, 255, 0, 255]),
             "the output is drawn whole again after a capture, so the next flip shows the real layer"
+        );
+    }
+
+    #[test]
+    fn a_gbm_buffer_is_written_on_the_gpu_with_what_its_slot_missed() {
+        use crate::gles::tests::{render_node, scene};
+        use smithay::backend::allocator::Allocator as _;
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice};
+
+        let Some((node, rdev)) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let edge = size(16, 16);
+        let mut scan = match VulkanScan::new(&mut GpuShare::on_node(Some(rdev)), edge, edge, 2) {
+            Ok(scan) => scan,
+            Err(error) => {
+                eprintln!("SKIPPED: no Vulkan device on the render node: {error}");
+                return;
+            }
+        };
+        let modifiers = scan.scanout_modifiers(Fourcc::Xrgb8888);
+        if modifiers.is_empty() {
+            eprintln!("SKIPPED: the Vulkan device writes no XRGB8888 buffer as an image");
+            return;
+        }
+        // Buffers as the DRM backend makes them: in a modifier the device writes, GBM's choice among them.
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let mut slots: Vec<(GbmBuffer, ScanoutBuffer)> = Vec::new();
+        for _ in 0..2 {
+            let buffer = allocator
+                .create_buffer(16, 16, Fourcc::Xrgb8888, &modifiers)
+                .expect("a GBM buffer in a modifier the device writes");
+            let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+            let image = scan.import_scanout(&dmabuf).expect("the buffer imported as an image");
+            slots.push((buffer, image));
+        }
+        let one = Scale::integral(1);
+        let whole = Rect::new(0, 0, 16, 16);
+        // Composes `frame`, writes slot `slot` on the GPU, waits for the write's fence as the kernel would, and reads
+        // the buffer back through GBM's mapping (which detiles): red, green, blue per pixel, row by row.
+        let draw = |scan: &mut VulkanScan, slot: usize, frame: OutputFrame| {
+            scan.compose(&frame, one, edge, Orientation::Normal).expect("composed");
+            let (written, fence) = scan
+                .write_slot_on_gpu(slot, &slots[slot].1, Orientation::Normal)
+                .expect("written on the GPU");
+            let fence = fence.expect("a GPU write hands the flip a sync_file instead of waiting on the CPU");
+            crate::gpu::wait_for_fence(&fence).expect("the write signals its sync_file");
+            let picture: Vec<[u8; 3]> = slots[slot]
+                .0
+                .map(0, 0, 16, 16, |mapping| {
+                    let stride = mapping.stride() as usize;
+                    let memory = mapping.buffer();
+                    (0..16)
+                        .flat_map(|y| (0..16).map(move |x| y * stride + x * 4))
+                        // XRGB8888 is blue, green, red, padding in memory.
+                        .map(|at| [memory[at + 2], memory[at + 1], memory[at]])
+                        .collect()
+                })
+                .expect("the buffer mapped for reading");
+            (written, picture)
+        };
+        let at = |picture: &[[u8; 3]], x: usize, y: usize| picture[y * 16 + x];
+        let (written, picture) = draw(&mut scan, 0, scene(whole, false, false));
+        assert_eq!(written, [whole], "a buffer nobody wrote is written whole");
+        assert_eq!(at(&picture, 3, 3), [0, 0, 255]);
+        let (written, picture) = draw(&mut scan, 1, scene(Rect::new(2, 2, 4, 4), true, false));
+        assert_eq!(written, [whole], "and so is the second slot, the first time");
+        assert_eq!(at(&picture, 3, 3), [255, 0, 0]);
+        assert_eq!(at(&picture, 12, 12), [0, 0, 255]);
+        let (mut written, picture) = draw(&mut scan, 0, scene(Rect::new(10, 10, 3, 3), true, true));
+        written.sort_by_key(|rect| (rect.y, rect.x));
+        assert_eq!(
+            written,
+            [Rect::new(2, 2, 4, 4), Rect::new(10, 10, 3, 3)],
+            "the first slot is written with the frame it sat out and this one, and nothing else"
+        );
+        assert_eq!(
+            at(&picture, 3, 3),
+            [255, 0, 0],
+            "what the other slot drew reaches this one"
+        );
+        assert_eq!(at(&picture, 11, 11), [0, 255, 0]);
+        assert_eq!(
+            at(&picture, 0, 15),
+            [0, 0, 255],
+            "what no frame damaged keeps its pixels"
         );
     }
 }

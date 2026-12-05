@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -281,8 +282,13 @@ struct Port {
 enum PortState {
     /// Nothing drives the connector.
     Unbound,
-    /// The connector is driven on `crtc` through `surface`.
-    Bound { crtc: crtc::Handle, surface: DrmSurface },
+    /// The connector is driven on `crtc` through `surface`; `takes_fence` says whether its primary plane is handed a
+    /// GPU write's `sync_file` as `IN_FENCE_FD` ([`plane_takes_fence`], asked once when it is bound).
+    Bound {
+        crtc: crtc::Handle,
+        surface: DrmSurface,
+        takes_fence: bool,
+    },
 }
 
 impl PortState {
@@ -309,6 +315,11 @@ impl Port {
 
     fn surface(&self) -> Result<&DrmSurface, String> {
         self.state.surface(&self.connector.name)
+    }
+
+    /// Whether a flip hands the plane a GPU write's `sync_file` instead of waiting for it on the CPU.
+    fn takes_fence(&self) -> bool {
+        matches!(self.state, PortState::Bound { takes_fence: true, .. })
     }
 }
 
@@ -744,15 +755,21 @@ impl Gpu {
     /// It is a superset when a slot missed more than the last frame. Empty means the whole buffer, which is what a
     /// renderer that does not track damage says; a blob the kernel refuses is taken the same way.
     ///
+    /// `fence` is the `sync_file` of a GPU write into the buffer that may still be running: an atomic plane with
+    /// `IN_FENCE_FD` is handed it, so the kernel waits for it and the CPU does not; anything else waits for it here
+    /// before the flip is queued ([`wait_for_fence`]).
+    ///
     /// # Errors
     ///
-    /// The reason the kernel refused the flip, or that no output is scanned out by `crtc`.
+    /// The reason the kernel refused the flip, that no output is scanned out by `crtc`, or that the fence did not
+    /// signal in time.
     pub fn queue_flip(
         &self,
         crtc: crtc::Handle,
         framebuffer: framebuffer::Handle,
         size: Size<i32, Physical>,
         damage: &[Rect],
+        fence: Option<&OwnedFd>,
     ) -> Result<(), String> {
         let hardware = self
             .state
@@ -765,7 +782,15 @@ impl Gpu {
             .ok_or_else(|| format!("no output is scanned out by CRTC {crtc:?}"))?;
         let surface = port.surface()?;
         let clips = damage_clips(surface, size, damage);
-        let planes = [scanout_plane(surface, framebuffer, size, clips.as_ref())];
+        let fence = match fence {
+            Some(fence) if port.takes_fence() => Some(fence.as_fd()),
+            Some(fence) => {
+                wait_for_fence(fence)?;
+                None
+            }
+            None => None,
+        };
+        let planes = [scanout_plane(surface, framebuffer, size, clips.as_ref(), fence)];
         if surface.commit_pending() {
             surface.commit(planes, true)
         } else {
@@ -818,7 +843,7 @@ impl Gpu {
         // Staging the mode runs the kernel's own test with a scratch buffer of that size.
         surface.use_mode(kernel).map_err(|error| error.to_string())?;
         let tested = surface
-            .test_state([scanout_plane(surface, framebuffer, size, None)], true)
+            .test_state([scanout_plane(surface, framebuffer, size, None, None)], true)
             .map_err(|error| error.to_string());
         let restored = surface
             .use_mode(committed)
@@ -844,7 +869,7 @@ impl Gpu {
         let surface = port.surface()?;
         surface.use_mode(kernel).map_err(|error| error.to_string())?;
         surface
-            .commit([scanout_plane(surface, framebuffer, size, None)], false)
+            .commit([scanout_plane(surface, framebuffer, size, None, None)], false)
             .map_err(|error| error.to_string())
     }
 
@@ -987,12 +1012,13 @@ fn damage_clips(surface: &DrmSurface, size: Size<i32, Physical>, damage: &[Rect]
 }
 
 /// The primary plane of `surface` scanning `framebuffer` out over the whole of a mode of `size`, with the damage `clips`
-/// say when there are any.
+/// say when there are any, after `fence` signals when there is one.
 fn scanout_plane<'a>(
     surface: &DrmSurface,
     framebuffer: framebuffer::Handle,
     size: Size<i32, Physical>,
     clips: Option<&'a PlaneDamageClips>,
+    fence: Option<BorrowedFd<'a>>,
 ) -> PlaneState<'a> {
     PlaneState {
         handle: surface.plane(),
@@ -1003,9 +1029,60 @@ fn scanout_plane<'a>(
             alpha: 1.0,
             damage_clips: clips.map(PlaneDamageClips::blob),
             fb: framebuffer,
-            fence: None,
+            fence,
         }),
     }
+}
+
+/// How long a flip waits on the CPU for a GPU write the plane cannot wait for itself: the renderer's own frame
+/// timeout, past which the device is taken as hung.
+pub(crate) const FENCE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Waits for `fence`, a `sync_file`, to signal.
+///
+/// # Errors
+///
+/// It did not signal within [`FENCE_TIMEOUT`], or the wait failed.
+pub(crate) fn wait_for_fence(fence: &OwnedFd) -> Result<(), String> {
+    gnoblin_render_vulkan::wait_for_writer(fence, FENCE_TIMEOUT)
+        .map_err(|error| format!("the scan-out write did not finish: {error}"))
+}
+
+/// Whether the primary plane of `surface` is handed a GPU write's `sync_file` as `IN_FENCE_FD`: an atomic surface on a
+/// driver with syncobjs whose plane has the property, except on NVIDIA before 560.35.03, where a commit with it fails
+/// (NVIDIA open-gpu-kernel-modules issue 622). The rule is Smithay's `DrmCompositor`'s.
+fn plane_takes_fence(surface: &DrmSurface) -> bool {
+    use smithay::reexports::drm::{Device as _, DriverCapability};
+    if surface.is_legacy()
+        || !surface
+            .get_driver_capability(DriverCapability::SyncObj)
+            .is_ok_and(|value| value != 0)
+    {
+        return false;
+    }
+    let has_property = surface.get_properties(surface.plane()).is_ok_and(|properties| {
+        let (ids, _) = properties.as_props_and_values();
+        ids.iter().any(|id| {
+            surface
+                .get_property(*id)
+                .is_ok_and(|info| info.name().to_str() == Ok("IN_FENCE_FD"))
+        })
+    });
+    if !has_property {
+        return false;
+    }
+    let nvidia = surface.get_driver().is_ok_and(|driver| {
+        driver.name().to_string_lossy().to_lowercase().contains("nvidia")
+            || driver.description().to_string_lossy().to_lowercase().contains("nvidia")
+    });
+    !nvidia || nvidia_drm_version().is_some_and(|version| version >= (560, 35, 3))
+}
+
+/// The loaded `nvidia_drm` module's version, as `major.minor.patch`.
+fn nvidia_drm_version() -> Option<(u32, u32, u32)> {
+    let text = std::fs::read_to_string("/sys/module/nvidia_drm/version").ok()?;
+    let mut parts = text.trim().split('.').map(str::parse::<u32>);
+    Some((parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?))
 }
 
 /// The refusal for a plan applied after the primary GPU was removed: nothing is driven any more.
@@ -1065,6 +1142,7 @@ fn bring_up_port(
     port.connector.gamma_length = up.gamma_length;
     port.state = PortState::Bound {
         crtc: up.crtc,
+        takes_fence: plane_takes_fence(&up.surface),
         surface: up.surface,
     };
     Ok(())

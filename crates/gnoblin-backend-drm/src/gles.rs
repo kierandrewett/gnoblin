@@ -172,7 +172,7 @@ impl GlesScan {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use gnoblin_render_frame::frame::{Layer, Solid};
     use gnoblin_render_frame::geometry::frame_rect_on_panel;
@@ -226,9 +226,11 @@ mod tests {
         );
     }
 
-    /// The first DRM render node of this machine, opened, or `None` where there is none (the box has no `/dev/dri`).
-    /// A render node is never a KMS node, so a test on it cannot take DRM master or touch what the screen shows.
-    fn render_node() -> Option<smithay::backend::drm::DrmDeviceFd> {
+    /// The first DRM render node of this machine, opened, and its `dev_t`, or `None` where there is none (the box has no
+    /// `/dev/dri`). A render node is never a KMS node, so a test on it cannot take DRM master or touch what the screen
+    /// shows.
+    pub(crate) fn render_node() -> Option<(smithay::backend::drm::DrmDeviceFd, u64)> {
+        use std::os::unix::fs::MetadataExt as _;
         let mut nodes: Vec<std::path::PathBuf> = std::fs::read_dir("/dev/dri")
             .ok()?
             .filter_map(Result::ok)
@@ -244,14 +246,16 @@ mod tests {
             .write(true)
             .open(nodes.first()?)
             .ok()?;
-        Some(smithay::backend::drm::DrmDeviceFd::new(smithay::utils::DeviceFd::from(
-            std::os::fd::OwnedFd::from(file),
-        )))
+        let rdev = file.metadata().ok()?.rdev();
+        Some((
+            smithay::backend::drm::DrmDeviceFd::new(smithay::utils::DeviceFd::from(std::os::fd::OwnedFd::from(file))),
+            rdev,
+        ))
     }
 
     /// The scene the GPU test draws: a blue background, with a red square once `red` and a green one once `green`, and
     /// `damage` named.
-    fn scene(damage: Rect, red: bool, green: bool) -> OutputFrame {
+    pub(crate) fn scene(damage: Rect, red: bool, green: bool) -> OutputFrame {
         let mut frame = OutputFrame::new();
         frame.set_background(Color::from_rgba8(0, 0, 255, 255));
         frame.push_damage(damage);
@@ -276,7 +280,7 @@ mod tests {
         use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
         use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
 
-        let Some(node) = render_node() else {
+        let Some((node, _)) = render_node() else {
             eprintln!("SKIPPED: no DRM render node on this machine");
             return;
         };
@@ -347,7 +351,7 @@ mod tests {
         use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
         use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
 
-        let Some(node) = render_node() else {
+        let Some((node, _)) = render_node() else {
             eprintln!("SKIPPED: no DRM render node on this machine");
             return;
         };
