@@ -181,9 +181,15 @@ const COMMIT_SKIPS: u8 = 4;
 /// for the old one.
 const FRAME_PARTS_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
 
-/// How many frames in a row the plugin may miss [`FRAME_PARTS_WAIT`] before frames stop waiting for it until the
-/// pointer's drag ends: a plugin that lays nothing out for a size costs at most this many waits per drag.
+/// How many frames in a row the plugin may miss [`FRAME_PARTS_WAIT`] before frames stop waiting for it: a plugin that
+/// lays nothing out for a size costs at most this many waits in a row.
 const FRAME_PARTS_MISSES: u8 = 2;
+
+/// Once the plugin has missed [`FRAME_PARTS_MISSES`] waits in a row, one frame in this many of those that sent a size it
+/// wrote waits for it again, and the others are drawn without waiting. std sends nothing after some sizes of a drag
+/// (in a foot resize, often every other frame for a stretch), and two misses in a row used to end the waits for the
+/// rest of the drag: its titlebar was then a size behind the content in about half the frames of a resize.
+const FRAME_PARTS_SKIPS: u8 = 4;
 
 /// The protocol object behind a managed window.
 ///
@@ -345,7 +351,8 @@ pub struct State {
     /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
     /// the plugin drags the window after the seat's pointer until that press is released.
     request_drag: bool,
-    /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; at [`FRAME_PARTS_MISSES`] no frame waits for it.
+    /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; from [`FRAME_PARTS_MISSES`] on, it also counts
+    /// the frames that did not wait for it, up to the one that tries again ([`FRAME_PARTS_SKIPS`]).
     frame_parts_misses: u8,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
@@ -3168,18 +3175,21 @@ impl State {
     /// frame: the frame round the window, laid out for that size, is then drawn with the client's commit of it.
     ///
     /// `since` is when the commit wait began; the two waits together last at most [`FRAME_PARTS_WAIT`]. Only when a
-    /// backend draws this frame and a plugin holds the tree; a plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
-    /// in a row is not waited for again while the pointer stays in its drag.
+    /// backend draws this frame and a plugin holds the tree. A plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
+    /// in a row is then waited for only once in [`FRAME_PARTS_SKIPS`] frames while the pointer stays in its drag, and
+    /// an answer in time makes every frame wait for it again.
     fn await_frame_parts(&mut self, resized: bool, since: Instant) {
         if !self.pointer_dragging() {
             self.frame_parts_misses = 0;
         }
-        if !resized
-            || !self.frame_due
-            || !self.composer.holder_attached()
-            || self.frame_parts_misses >= FRAME_PARTS_MISSES
-        {
+        if !resized || !self.frame_due || !self.composer.holder_attached() {
             return;
+        }
+        if self.frame_parts_misses >= FRAME_PARTS_MISSES {
+            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1);
+            if self.frame_parts_misses < FRAME_PARTS_MISSES.saturating_add(FRAME_PARTS_SKIPS) {
+                return;
+            }
         }
         if self
             .tree
@@ -3192,7 +3202,8 @@ impl State {
             self.record_compositor_changes();
             self.drain_tree();
         } else {
-            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1);
+            // A miss of the frame that tried again starts the skipped frames over.
+            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1).min(FRAME_PARTS_MISSES);
             log::debug!(
                 area = "tree",
                 wait_ms = FRAME_PARTS_WAIT.as_millis(),

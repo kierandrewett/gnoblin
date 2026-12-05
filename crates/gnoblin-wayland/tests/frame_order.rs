@@ -10,7 +10,8 @@
 //! the configure draws the client at its new size. A client that draws only when a frame callback tells it to (foot,
 //! GTK) is sent the frame's callbacks before that wait, and a configure sent in a turn whose frame was not drawn (a
 //! nested parent still busy with the last one) is waited for by the next frame that is. A client that missed the wait
-//! at the start of a drag is waited for again later in it, and a drag the plugin runs for a client's own `move` request
+//! at the start of a drag is waited for again later in it, as is a plugin that missed the wait for the frame it lays out
+//! round a window for a size, and a drag the plugin runs for a client's own `move` request
 //! has its answer to the pointer drawn in the frame that told it of the motion, as a drag of the plugin's own does. A
 //! motion the commit wait takes from a client (a virtual pointer) reaches the plugin with the seat's pointer moved there.
 //!
@@ -600,6 +601,91 @@ fn a_client_that_missed_the_commit_wait_at_the_start_of_a_drag_is_waited_for_aga
             caught_in_time > 0,
             "after missing the first two sizes of a drag, no frame of it drew the client's answer to a size, in {} \
              resizes it answered at once",
+            STEPS - 2
+        );
+    });
+}
+
+#[test]
+fn a_plugin_that_missed_the_wait_for_frame_parts_at_the_start_of_a_drag_is_waited_for_again_later_in_the_drag() {
+    // std sends nothing after some sizes of a drag, and two misses in a row of the wait for the frame it lays out round
+    // the window ended that wait for the rest of the drag: a foot resize then drew the titlebar a size behind the
+    // content in 40 of 89 frames. Here a plugin node's press holds the drag, the client commits each size at once, and
+    // the plugin's next transaction (a move, standing for the frame laid out for the size) comes too late for the first
+    // two sizes and at once after that: a later frame of the same drag draws it with the client's commit.
+    const HANDLE: NodeId = NodeId::new(0x7204);
+    const STEPS: i32 = 14;
+    const MOVED_X: i32 = 60;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        show_red(&mut client, &window, &plugin, node, (40, 30, 200, 150));
+        plugin.create(
+            "view",
+            HANDLE,
+            None,
+            &[
+                ("x", TreeValue::Double(900.0)),
+                ("y", TreeValue::Double(600.0)),
+                ("width", TreeValue::Double(40.0)),
+                ("height", TreeValue::Double(40.0)),
+            ],
+        );
+        motion(session, Point::new(920, 620));
+        client.roundtrip();
+        button(session, true);
+        plugin.wait_input(HANDLE, "press", 1);
+        client.roundtrip();
+
+        let mut caught_in_time = 0;
+        for step in 1..=STEPS {
+            let (width, height) = (200 + 20 * step, 150 + 20 * step);
+            let late = step <= 2;
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+            gate.arm();
+            plugin.write(
+                node,
+                &[
+                    ("x", TreeValue::Double(40.0)),
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            window.xdg_surface.set_window_geometry(0, 0, width, height);
+            window.surface.attach(Some(&red), 0, 0);
+            window.surface.damage(0, 0, width, height);
+            window.surface.commit();
+            client.queue.flush().expect("the commit is sent");
+            let follow = {
+                let plugin = plugin.clone();
+                std::thread::spawn(move || {
+                    if late {
+                        std::thread::sleep(Duration::from_millis(30));
+                    }
+                    plugin.write(node, &[("x", TreeValue::Double(f64::from(MOVED_X)))]);
+                })
+            };
+            gate.signal();
+            assert!(gate.caught(), "the frame that applied the write held the loop");
+            let corner = Point::new(MOVED_X + width - 3, 30 + height - 3);
+            if !late && gate.drawn().pixel(corner) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            follow.join().expect("the plugin's next transaction applied");
+            client.roundtrip();
+        }
+        button(session, false);
+        client.roundtrip();
+        assert!(
+            caught_in_time > 0,
+            "after the plugin missed the wait for frame parts on the first two sizes of a drag, no frame of it drew its \
+             next transaction with the client's commit, in {} sizes it answered at once",
             STEPS - 2
         );
     });
