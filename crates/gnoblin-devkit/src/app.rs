@@ -1,17 +1,18 @@
 //! The devkit's windows: one per output of the session, and the session's log on request.
 //!
 //! The first output (the lowest number) is shown in eframe's root window; every other output gets a viewport of its own,
-//! a real host window. The devkit draws each window's frame itself, after GNOME's (libadwaita's) windows: a 46-point
-//! title bar with the title (`Gnoblin session (NESTED-1)`), a menu button that opens the session's actions, and the
-//! minimise, maximise and close buttons; dragging the bar moves the window, a double click maximises it, and the edges
-//! resize it. Below the bar is the output's stream and nothing else. Each output's window:
+//! a real host window. The devkit draws each window's frame itself, after the old nested session's window: a thin dark
+//! 32-point title bar with the title (`Gnoblin session (NESTED-1)`) centred in small light-grey text, plain glyph
+//! buttons at the right (the menu `≡`, which opens the session's actions, then minimise, maximise and close), and a
+//! 4-point border of the bar's colour round the stream; dragging the bar moves the window, a double click maximises it,
+//! and the edges resize it. Below the bar is the output's stream and nothing else. Each output's window:
 //!
 //! - draws its output's newest cast frame as a texture at the output's logical size (one session logical pixel per host
-//!   logical pixel), from the top-left corner of the area under the title bar;
+//!   logical pixel), from the top-left corner of the area inside the frame;
 //! - sends what the pointer does over that area to the session as absolute motion, buttons and scroll in the layout's
 //!   coordinates, or as one touch point while *Emulate touch* is on; a click there gives the stream the focus, and while it
 //!   has it (and the window has the host's), the host keyboard's evdev keys go to the session ([`crate::host`]);
-//! - follows its size: when the area under the title bar stays a different size from the output's logical size for
+//! - follows its size: when the area inside the frame stays a different size from the output's logical size for
 //!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 
@@ -33,8 +34,12 @@ use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
 /// The application id of the devkit's windows.
 const APP_ID: &str = "gnoblin-devkit";
 
-/// The height of the title bar, in points: libadwaita's header bar.
-const TITLE_BAR: f32 = 46.0;
+/// The height of the title bar, in points: the old nested session window's bar.
+const TITLE_BAR: f32 = 32.0;
+
+/// The width of the frame's border round the stream (left, right and bottom), in points. There is none while the window
+/// is maximised or full screen.
+const BORDER: i8 = 4;
 
 /// How far in from a window's edge a press resizes the window, in points.
 const RESIZE_BAND: f32 = 6.0;
@@ -42,11 +47,36 @@ const RESIZE_BAND: f32 = 6.0;
 /// How far along an edge from a corner a press resizes from that corner, in points.
 const RESIZE_CORNER: f32 = 16.0;
 
-/// The side of a title bar button's hit area, in points; the window buttons draw a 24-point circle in it.
-const BAR_BUTTON: f32 = 34.0;
+/// The width of a title bar button's hit area, in points; it is as high as the bar, and its hover highlight fills it.
+const BAR_BUTTON: f32 = 36.0;
 
-/// The space between the title bar's buttons and its right edge, in points.
-const BAR_PADDING: f32 = 6.0;
+/// From the window's right edge to the centre of the close button's glyph, in points.
+const CLOSE_CENTRE: f32 = 18.0;
+
+/// The side of a title bar button's glyph, in points.
+const GLYPH: f32 = 10.0;
+
+/// The width of a glyph's lines, in points.
+const GLYPH_LINE: f32 = 2.0;
+
+/// The size of the title's text, in points: the reference's title is as wide as egui's Ubuntu Light at this size.
+const TITLE_SIZE: f32 = 14.0;
+
+/// The frame's colours, measured from the old nested session window.
+mod colour {
+    use eframe::egui::Color32;
+
+    /// The title bar and the border round the stream.
+    pub const FRAME: Color32 = Color32::from_rgb(0x2d, 0x2d, 0x30);
+    /// The title and the buttons' glyphs.
+    pub const TEXT: Color32 = Color32::from_rgb(0xee, 0xee, 0xee);
+    /// The title and the glyphs of a window without the keyboard focus.
+    pub const TEXT_BACKDROP: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x91);
+    /// A button under the pointer: white at 7 %.
+    pub const HOVER: Color32 = Color32::from_rgba_premultiplied(18, 18, 18, 18);
+    /// A button held down: white at 14 %.
+    pub const PRESSED: Color32 = Color32::from_rgba_premultiplied(36, 36, 36, 36);
+}
 
 /// The smallest output the window drives, in logical pixels.
 const MIN_LOGICAL: f32 = 64.0;
@@ -104,6 +134,7 @@ mod label {
     pub const NO_PLUGINS: &str = "No plugins reported";
     pub const REFRESH: &str = "Refresh";
     pub const SESSION_TITLE: &str = "Gnoblin session";
+    pub const SUBTITLE_SEPARATOR: &str = " — ";
 
     /// Every text above.
     #[cfg(test)]
@@ -138,6 +169,7 @@ mod label {
         NO_PLUGINS,
         REFRESH,
         SESSION_TITLE,
+        SUBTITLE_SEPARATOR,
     ];
 }
 
@@ -171,12 +203,7 @@ const DETENT: f32 = 120.0;
 /// windows go.
 pub fn run(session: NestedSession, link: DevkitLink, first: &DevkitOutput) -> Result<(), String> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(title(first))
-            .with_app_id(APP_ID)
-            .with_decorations(false)
-            .with_inner_size(initial_size(first))
-            .with_min_inner_size(Vec2::new(MIN_LOGICAL * 4.0, MIN_LOGICAL * 2.0 + TITLE_BAR)),
+        viewport: window_builder(&title(first), initial_size(first)),
         ..eframe::NativeOptions::default()
     };
     eframe::run_native(
@@ -197,12 +224,43 @@ fn title_for(connector: &str) -> String {
     format!("Gnoblin session ({connector})")
 }
 
-/// The size a new window opens at: the output's logical size and room for the title bar.
+/// Every devkit window's builder: no decorations of the desktop's (the devkit draws its own frame), the devkit's
+/// application id, and room for the frame round the smallest output.
+fn window_builder(title: &str, inner: Vec2) -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_app_id(APP_ID)
+        .with_decorations(false)
+        .with_inner_size(inner)
+        .with_min_inner_size(Vec2::new(
+            MIN_LOGICAL * 4.0 + border() * 2.0,
+            MIN_LOGICAL * 2.0 + TITLE_BAR + border(),
+        ))
+}
+
+/// The size a new window opens at: the output's logical size and room for the frame.
 fn initial_size(output: &DevkitOutput) -> Vec2 {
     Vec2::new(
-        logical(output.width).max(MIN_LOGICAL * 4.0),
-        logical(output.height).max(MIN_LOGICAL) + TITLE_BAR,
+        logical(output.width).max(MIN_LOGICAL * 4.0) + border() * 2.0,
+        logical(output.height).max(MIN_LOGICAL) + TITLE_BAR + border(),
     )
+}
+
+/// [`BORDER`] in points.
+fn border() -> f32 {
+    f32::from(BORDER)
+}
+
+/// The panel under the title bar: the frame's border round what it shows, while `frame` (the window's rectangle while
+/// its edges resize it) is set; none while the window is maximised or full screen.
+fn framed(frame: Option<Rect>) -> egui::Frame {
+    let side = if frame.is_some() { BORDER } else { 0 };
+    egui::Frame::NONE.fill(colour::FRAME).inner_margin(egui::Margin {
+        left: side,
+        right: side,
+        top: 0,
+        bottom: side,
+    })
 }
 
 /// A logical size as points. Output sides are at most 8192, which an `f32` holds exactly.
@@ -401,7 +459,7 @@ impl Devkit {
                 .show(|ui| self.menu(ui, &output));
         }
         let keyboard = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::BLACK))
+            .frame(framed(frame))
             .show(ui, |ui| self.stream_view(ui, viewport, &output, frame))
             .inner;
         resize_edges(ui, frame);
@@ -420,7 +478,12 @@ impl Devkit {
             .show_separator_line(false)
             .resizable(false)
             .show(ui, |ui| title_bar(ui, label::LOG_TITLE, None, frame, false));
-        egui::CentralPanel::default().show(ui, |ui| self.log_view(ui));
+        egui::CentralPanel::default().frame(framed(frame)).show(ui, |ui| {
+            egui::Frame::central_panel(ui.style()).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                self.log_view(ui);
+            });
+        });
         resize_edges(ui, frame);
     }
 
@@ -606,6 +669,7 @@ impl Devkit {
         let response = ui.allocate_rect(area, Sense::click_and_drag());
         let image = Rect::from_min_size(area.min, Vec2::new(logical(output.width), logical(output.height)));
         let painter = ui.painter_at(area);
+        painter.rect_filled(area, 0.0, Color32::BLACK);
         match self.streams.get_mut(&number) {
             Some(stream) => {
                 if let Some(frame) = stream.receiver.take_frame() {
@@ -829,8 +893,11 @@ impl eframe::App for Devkit {
                 .show_separator_line(false)
                 .resizable(false)
                 .show(ui, |ui| title_bar(ui, label::SESSION_TITLE, None, frame, false));
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.label(self.ended.as_deref().unwrap_or("The session has no output"));
+            egui::CentralPanel::default().frame(framed(frame)).show(ui, |ui| {
+                egui::Frame::central_panel(ui.style()).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    ui.label(self.ended.as_deref().unwrap_or("The session has no output"));
+                });
             });
             resize_edges(ui, frame);
             return;
@@ -853,20 +920,11 @@ impl eframe::App for Devkit {
                 .or_insert_with(|| OutputWindow::new(&output))
                 .initial;
             let viewport = ViewportId::from_hash_of(("gnoblin-devkit-output", number));
-            let builder = egui::ViewportBuilder::default()
-                .with_title(title(&output))
-                .with_app_id(APP_ID)
-                .with_decorations(false)
-                .with_inner_size(initial);
+            let builder = window_builder(&title(&output), initial);
             keyboard |= ctx.show_viewport_immediate(viewport, builder, |ui, _| self.window(ui, viewport, number));
         }
         if self.show_log {
-            let builder = egui::ViewportBuilder::default()
-                .with_title(label::LOG_TITLE)
-                .with_app_id(APP_ID)
-                .with_decorations(false)
-                .with_inner_size(Vec2::new(720.0, 360.0))
-                .with_min_inner_size(Vec2::new(MIN_LOGICAL * 4.0, MIN_LOGICAL * 2.0 + TITLE_BAR));
+            let builder = window_builder(label::LOG_TITLE, Vec2::new(720.0, 360.0));
             ctx.show_viewport_immediate(ViewportId::from_hash_of("gnoblin-devkit-log"), builder, |ui, _| {
                 self.log_window(ui)
             });
@@ -884,37 +942,7 @@ impl Drop for Devkit {
     }
 }
 
-/// The colours of libadwaita's header bar, dark or light.
-struct Palette {
-    bar: Color32,
-    /// The bar of a window without the keyboard focus.
-    backdrop: Color32,
-    fg: Color32,
-    /// The line under the bar.
-    shade: Color32,
-}
-
-impl Palette {
-    fn of(dark: bool) -> Self {
-        if dark {
-            Self {
-                bar: Color32::from_rgb(0x30, 0x30, 0x30),
-                backdrop: Color32::from_rgb(0x24, 0x24, 0x24),
-                fg: Color32::WHITE,
-                shade: Color32::from_black_alpha(92),
-            }
-        } else {
-            Self {
-                bar: Color32::from_rgb(0xeb, 0xeb, 0xeb),
-                backdrop: Color32::from_rgb(0xfa, 0xfa, 0xfa),
-                fg: Color32::from_black_alpha(204),
-                shade: Color32::from_black_alpha(18),
-            }
-        }
-    }
-}
-
-/// The pictures on the title bar's buttons, drawn as lines after libadwaita's symbolic icons.
+/// The glyphs of the title bar's buttons: plain lines [`GLYPH`] points square, after the old nested session's window.
 #[derive(Clone, Copy)]
 enum Icon {
     Menu,
@@ -924,9 +952,39 @@ enum Icon {
     Close,
 }
 
-/// A window's title bar, which fills `ui`: the title (and a second line under it, when given), the menu button when
-/// `menu` is set, and the minimise, maximise and close buttons. Dragging the bar moves the window and a double click
-/// maximises or restores it, except from a resizing edge of `frame`. Answers the menu button's response.
+/// The hit area of the title bar's button `index` places in from the right (0 is close, 1 maximise, 2 minimise, 3 the
+/// menu): [`BAR_BUTTON`] wide and as high as `bar`, round a glyph whose centre is [`CLOSE_CENTRE`] in from the bar's
+/// right edge for the close button and [`BAR_BUTTON`] further left for each next one.
+fn bar_slot(bar: Rect, index: u8) -> Rect {
+    let centre = Pos2::new(bar.max.x - CLOSE_CENTRE - BAR_BUTTON * f32::from(index), bar.center().y);
+    Rect::from_center_size(centre, Vec2::new(BAR_BUTTON, bar.height()))
+}
+
+/// The title line: `title`, then `subtitle` (dimmer, after a dash) when given, in [`TITLE_SIZE`] text on one row no
+/// wider than `width`, cut with an ellipsis when it does not fit.
+fn title_job(title: &str, subtitle: Option<&str>, colour: Color32, width: f32) -> egui::text::LayoutJob {
+    let font = egui::FontId::proportional(TITLE_SIZE);
+    let mut job =
+        egui::text::LayoutJob::single_section(title.to_owned(), egui::TextFormat::simple(font.clone(), colour));
+    if let Some(subtitle) = subtitle {
+        job.append(
+            &format!("{}{subtitle}", label::SUBTITLE_SEPARATOR),
+            0.0,
+            egui::TextFormat::simple(font, colour.gamma_multiply(0.6)),
+        );
+    }
+    job.wrap = egui::text::TextWrapping {
+        max_width: width,
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    job
+}
+
+/// A window's title bar, which fills `ui`: the title (and `subtitle` after it, when given) centred, and at the right the
+/// menu button when `menu` is set, then the minimise, maximise and close buttons. Dragging the bar moves the window and
+/// a double click maximises or restores it, except from a resizing edge of `frame`. Answers the menu button's response.
 fn title_bar(
     ui: &mut egui::Ui,
     title: &str,
@@ -936,7 +994,6 @@ fn title_bar(
 ) -> Option<egui::Response> {
     let bar = ui.max_rect();
     let ctx = ui.ctx().clone();
-    let palette = Palette::of(ui.visuals().dark_mode);
     let (maximized, focused, press) = ui.input(|input| {
         let viewport = input.viewport();
         (
@@ -945,9 +1002,9 @@ fn title_bar(
             input.pointer.press_origin(),
         )
     });
+    let fg = if focused { colour::TEXT } else { colour::TEXT_BACKDROP };
     let painter = ui.painter().clone();
-    painter.rect_filled(bar, 0.0, if focused { palette.bar } else { palette.backdrop });
-    painter.hline(bar.x_range(), bar.max.y - 0.5, egui::Stroke::new(1.0, palette.shade));
+    painter.rect_filled(bar, 0.0, colour::FRAME);
     let drag = ui.interact(bar, ui.scope_id().with("title-bar-drag"), Sense::click_and_drag());
     let from_edge = press.is_some_and(|pos| frame.is_some_and(|frame| edge_at(frame, pos).is_some()));
     if !from_edge && drag.double_clicked() {
@@ -955,14 +1012,7 @@ fn title_bar(
     } else if !from_edge && drag.drag_started_by(egui::PointerButton::Primary) {
         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
-    // The buttons from the right: close, maximise, minimise, then the menu button after a gap.
-    let slot = |index: f32| {
-        Rect::from_center_size(
-            Pos2::new(bar.max.x - BAR_PADDING - BAR_BUTTON * (index + 0.5), bar.center().y),
-            Vec2::splat(BAR_BUTTON),
-        )
-    };
-    if window_button(ui, slot(0.0), Icon::Close, &palette, label::CLOSE).clicked() {
+    if bar_button(ui, bar, 0, Icon::Close, fg, label::CLOSE).clicked() {
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
     let (icon, hint) = if maximized {
@@ -970,111 +1020,86 @@ fn title_bar(
     } else {
         (Icon::Maximise, label::MAXIMISE)
     };
-    if window_button(ui, slot(1.0), icon, &palette, hint).clicked() {
+    if bar_button(ui, bar, 1, icon, fg, hint).clicked() {
         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
     }
-    if window_button(ui, slot(2.0), Icon::Minimise, &palette, label::MINIMISE).clicked() {
+    if bar_button(ui, bar, 2, Icon::Minimise, fg, label::MINIMISE).clicked() {
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
-    let menu = menu.then(|| {
-        let rect = slot(3.0).translate(Vec2::new(-BAR_PADDING, 0.0));
-        let response = ui.interact(rect, ui.scope_id().with("title-bar-menu"), Sense::click());
-        let fill = if response.is_pointer_button_down_on() {
-            palette.fg.gamma_multiply(0.16)
-        } else if response.hovered() {
-            palette.fg.gamma_multiply(0.07)
-        } else {
-            Color32::TRANSPARENT
-        };
-        painter.rect_filled(rect, 6.0, fill);
-        paint_icon(&painter, rect.center(), Icon::Menu, palette.fg);
-        response.on_hover_text(label::MENU_HINT)
-    });
+    let menu = menu.then(|| bar_button(ui, bar, 3, Icon::Menu, fg, label::MENU_HINT));
     // The title is centred on the bar, between margins as wide as the buttons on the right.
-    let margin = BAR_PADDING * 2.0 + BAR_BUTTON * 4.0;
+    let margin = bar.max.x - bar_slot(bar, 3).min.x;
     let room = Rect::from_min_max(
         Pos2::new(bar.min.x + margin, bar.min.y),
         Pos2::new(bar.max.x - margin, bar.max.y),
     );
-    let text = painter.with_clip_rect(room);
-    let centre = bar.center();
-    match subtitle {
-        None => {
-            text.text(
-                centre,
-                egui::Align2::CENTER_CENTER,
-                title,
-                egui::FontId::proportional(15.0),
-                palette.fg,
-            );
-        }
-        Some(subtitle) => {
-            let title_at = centre - Vec2::new(0.0, 8.0);
-            text.text(
-                title_at,
-                egui::Align2::CENTER_CENTER,
-                title,
-                egui::FontId::proportional(15.0),
-                palette.fg,
-            );
-            let subtitle_at = centre + Vec2::new(0.0, 10.0);
-            let dim = palette.fg.gamma_multiply(0.55);
-            text.text(
-                subtitle_at,
-                egui::Align2::CENTER_CENTER,
-                subtitle,
-                egui::FontId::proportional(12.0),
-                dim,
-            );
-        }
-    }
+    let galley = painter.layout_job(title_job(title, subtitle, fg, room.width().max(0.0)));
+    let at = egui::Align2::CENTER_CENTER
+        .anchor_size(bar.center(), galley.size())
+        .min
+        .round();
+    painter.with_clip_rect(room).galley(at, galley, fg);
     menu
 }
 
-/// A round window button of the title bar: a 24-point circle that darkens under the pointer.
-fn window_button(ui: &mut egui::Ui, rect: Rect, icon: Icon, palette: &Palette, hint: &str) -> egui::Response {
-    let response = ui.interact(rect, ui.scope_id().with(("window-button", hint)), Sense::click());
-    let alpha = if response.is_pointer_button_down_on() {
-        0.3
+/// The title bar's button in slot `index` of `bar` ([`bar_slot`]): its glyph, and a faint highlight of its whole area
+/// under the pointer.
+fn bar_button(ui: &mut egui::Ui, bar: Rect, index: u8, icon: Icon, fg: Color32, hint: &str) -> egui::Response {
+    let rect = bar_slot(bar, index);
+    let response = ui.interact(rect, ui.scope_id().with(("bar-button", index)), Sense::click());
+    if response.is_pointer_button_down_on() {
+        ui.painter().rect_filled(rect, 0.0, colour::PRESSED);
     } else if response.hovered() {
-        0.15
-    } else {
-        0.1
-    };
-    ui.painter()
-        .circle_filled(rect.center(), 12.0, palette.fg.gamma_multiply(alpha));
-    paint_icon(ui.painter(), rect.center(), icon, palette.fg);
+        ui.painter().rect_filled(rect, 0.0, colour::HOVER);
+    }
+    paint_icon(ui.painter(), rect.center(), icon, fg);
     response.on_hover_text(hint)
 }
 
-/// Draws a button's picture, 16 points wide at most, around `centre`.
+/// Draws a button's glyph, [`GLYPH`] points square, round `centre`, in lines [`GLYPH_LINE`] wide.
 fn paint_icon(painter: &egui::Painter, centre: Pos2, icon: Icon, colour: Color32) {
-    let stroke = egui::Stroke::new(1.5, colour);
+    let half = GLYPH / 2.0;
     let at = |x: f32, y: f32| centre + Vec2::new(x, y);
+    // A bar from (x0, y0) to (x1, y1), filled: crisp at whole points.
+    let fill = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        painter.rect_filled(Rect::from_min_max(at(x0, y0), at(x1, y1)), 0.0, colour);
+    };
     match icon {
         Icon::Menu => {
-            for y in [-4.0, 0.0, 4.0] {
-                painter.line_segment([at(-6.0, y), at(6.0, y)], stroke);
+            // ≡: three bars, at the top, the middle and the bottom of the glyph.
+            for top in [-half, -GLYPH_LINE / 2.0, half - GLYPH_LINE] {
+                fill(-half, top, half, top + GLYPH_LINE);
             }
         }
-        Icon::Minimise => {
-            painter.line_segment([at(-4.0, 3.5), at(4.0, 3.5)], stroke);
-        }
+        Icon::Minimise => fill(-half, half - GLYPH_LINE, half, half),
         Icon::Maximise => {
-            let square = Rect::from_center_size(centre, Vec2::splat(8.0));
-            painter.rect_stroke(square, 1.0, stroke, egui::StrokeKind::Middle);
+            let square = Rect::from_center_size(centre, Vec2::splat(GLYPH));
+            painter.rect_stroke(
+                square,
+                0.0,
+                egui::Stroke::new(GLYPH_LINE, colour),
+                egui::StrokeKind::Inside,
+            );
         }
         Icon::Restore => {
-            let square = Rect::from_min_size(at(-4.0, -2.0), Vec2::splat(6.0));
-            painter.rect_stroke(square, 1.0, stroke, egui::StrokeKind::Middle);
-            painter.add(egui::Shape::line(
-                vec![at(-2.0, -4.0), at(4.0, -4.0), at(4.0, 2.0)],
-                stroke,
-            ));
+            // Two windows, the front one at the bottom left and the top and right edges of the one behind it.
+            let front = GLYPH - 2.0;
+            let square = Rect::from_min_size(at(-half, half - front), Vec2::splat(front));
+            painter.rect_stroke(
+                square,
+                0.0,
+                egui::Stroke::new(GLYPH_LINE, colour),
+                egui::StrokeKind::Inside,
+            );
+            fill(half - front, -half, half, -half + GLYPH_LINE);
+            fill(half - GLYPH_LINE, -half, half, front - half);
         }
         Icon::Close => {
-            painter.line_segment([at(-4.0, -4.0), at(4.0, 4.0)], stroke);
-            painter.line_segment([at(4.0, -4.0), at(-4.0, 4.0)], stroke);
+            // The diagonals' ends sit a quarter of a line inside the square, so the antialiased lines just fill it.
+            let reach = half - GLYPH_LINE / 4.0;
+            let stroke = egui::Stroke::new(GLYPH_LINE * 0.8, colour);
+            painter.line_segment([at(-reach, -reach), at(reach, reach)], stroke);
+            painter.line_segment([at(reach, -reach), at(-reach, reach)], stroke);
         }
     }
 }
@@ -1310,6 +1335,8 @@ mod tests {
         texts.push(size_label(1920, 1080));
         texts.push(scale_label(125));
         texts.push(title_for("NESTED-1"));
+        // The title's overflow mark.
+        texts.push("…".to_owned());
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             let font = egui::FontId::new(14.0, family);
             for text in &texts {
@@ -1317,5 +1344,54 @@ mod tests {
                 assert!(missing.is_empty(), "{font:?} has no glyph for {missing:?} in {text:?}");
             }
         }
+    }
+
+    /// The old nested session window (Kieran's reference, at scale 1): a 32-pixel bar; 10-pixel glyphs whose centres
+    /// are 18 pixels in from the right edge for close and 36 apart; the title "Gnoblin session (NESTED-2)" 175 pixels
+    /// wide, centred on the bar.
+    #[test]
+    fn the_title_bar_has_the_old_nested_windows_measures() {
+        let bar = Rect::from_min_size(Pos2::ZERO, Vec2::new(1608.0, TITLE_BAR));
+        assert_eq!(TITLE_BAR, 32.0);
+        let centres: Vec<Pos2> = (0..4).map(|index| bar_slot(bar, index).center()).collect();
+        assert_eq!(
+            centres,
+            vec![
+                Pos2::new(1590.0, 16.0),
+                Pos2::new(1554.0, 16.0),
+                Pos2::new(1518.0, 16.0),
+                Pos2::new(1482.0, 16.0),
+            ],
+            "close, maximise, minimise, menu"
+        );
+        for index in 0..4 {
+            let slot = bar_slot(bar, index);
+            assert_eq!(slot.height(), TITLE_BAR, "a button's highlight fills the bar's height");
+            assert!(slot.max.x <= bar.max.x);
+        }
+        assert_eq!(GLYPH, 10.0);
+        assert_eq!(border(), 4.0);
+        assert_eq!(colour::FRAME, Color32::from_rgb(45, 45, 48));
+
+        let mut fonts = egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), fonts());
+        let galley =
+            fonts
+                .with_pixels_per_point(1.0)
+                .layout_job(title_job(&title_for("NESTED-2"), None, colour::TEXT, 1000.0));
+        let width = galley.size().x;
+        assert!(
+            (width - 175.0).abs() <= 8.0,
+            "the title is {width} points wide, the reference's 175"
+        );
+        assert_eq!(galley.rows.len(), 1);
+
+        let cut = fonts.with_pixels_per_point(1.0).layout_job(title_job(
+            &title_for("NESTED-2"),
+            Some("session gone: the connection broke"),
+            colour::TEXT,
+            120.0,
+        ));
+        assert_eq!(cut.rows.len(), 1, "a long title stays on one row");
+        assert!(cut.size().x <= 120.5, "and is cut to the room: {}", cut.size().x);
     }
 }
