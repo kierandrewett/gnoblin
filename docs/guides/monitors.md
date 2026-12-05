@@ -1,6 +1,6 @@
 # Monitors
 
-A monitor's mode, scale, rotation, position and power are the settings of an output. There are two places to set them.
+A monitor's mode, scale, rotation, position, power and HDR are the settings of an output. There are two places to set them.
 
 - An `output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector.
 - An output profile in a [plugin](/write-a-plugin) is code. It selects the hardware with a
@@ -50,15 +50,17 @@ monitors {
 }
 ```
 
-| Setting       | Values                                                                       | Default                 |
-| ------------- | ---------------------------------------------------------------------------- | ----------------------- |
-| `mode`        | `preferred`, `WIDTHxHEIGHT`, or `WIDTHxHEIGHT@HERTZ` such as `3440x1440@144` | the monitor's preferred |
-| `scale`       | 0.5 to 4                                                                     | the backend's           |
-| `supersample` | 1 to 16; 1, 2 and 4 are recommended                                          | 1                       |
-| `transform`   | `normal`, or one of the seven turns, see below                               | `normal`                |
-| `position`    | `x=` and `y=`, whole numbers; give both or neither                           | follows the row         |
-| `enabled`     | `true`, `false`                                                              | `true`                  |
-| `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
+| Setting          | Values                                                                       | Default                 |
+| ---------------- | ---------------------------------------------------------------------------- | ----------------------- |
+| `mode`           | `preferred`, `WIDTHxHEIGHT`, or `WIDTHxHEIGHT@HERTZ` such as `3440x1440@144` | the monitor's preferred |
+| `scale`          | 0.5 to 4                                                                     | the backend's           |
+| `supersample`    | 1 to 16; 1, 2 and 4 are recommended                                          | 1                       |
+| `transform`      | `normal`, or one of the seven turns, see below                               | `normal`                |
+| `position`       | `x=` and `y=`, whole numbers; give both or neither                           | follows the row         |
+| `enabled`        | `true`, `false`                                                              | `true`                  |
+| `mirror-of`      | Another connector's name; an empty string stops mirroring                    | none                    |
+| `hdr`            | `true`, `false`; see [HDR](#hdr) below                                       | `false`                 |
+| `sdr-white-nits` | 80 to 1000: how bright white is on an HDR monitor, in nits (cd/m²)           | 203                     |
 
 The `monitors` section holds the settings for every monitor:
 
@@ -123,6 +125,61 @@ The `monitors` section holds the settings for every monitor:
     - a setting you delete gives the output back to the host.
 
     The output reports 60 Hz only when the host states no refresh rate for any of its monitors, and the log says so.
+
+### HDR
+
+`hdr true` switches a monitor to HDR. Apps that support HDR, such as video players, games and photo viewers, can then show
+highlights brighter than white and colours richer than an ordinary screen shows. Everything else, which is most windows
+and Gnoblin's own effects, is shown as before at a fixed brightness: `sdr-white-nits`. Raise it if the desktop looks dim
+in HDR, and lower it if white is glaring.
+
+```kdl
+output "DP-1" {
+    hdr true
+    // How bright ordinary white is, in nits. 203 is the broadcast standard.
+    sdr-white-nits 203
+}
+```
+
+- **What it needs.** An HDR10 monitor, a GPU and cable that carry HDR, and the GLES or Vulkan renderer. The software
+  renderer, a nested session and a monitor without HDR stay in SDR.
+- **When it does not switch.** The rest of the section still applies and the monitor stays in SDR. The log says why, and so
+  do `gnoblinctl config validate` (run with no file) and the `hdr_refused` property in `gnoblinctl output list`. The
+  `hdr` property there is `true` while the monitor is in HDR.
+- **On a real monitor.** Switching HDR on or off changes the signal to the monitor, so the screen can go black for a
+  moment, as it does for a mode change. Like a mode change, it only works when the session was started with
+  `GNOBLIN_DRM_MODESET=1`.
+- **Brightness.** The monitor's peak brightness and black level are read from the monitor. A monitor that does not say is
+  treated as a 1000-nit monitor.
+- **Screenshots and screen sharing** of an HDR monitor show an ordinary SDR picture.
+- A virtual output of a headless session drawn by GLES or Vulkan takes HDR too, as a 1000-nit monitor.
+
+To try HDR on your monitor:
+
+1. Run `gnoblinctl output list` in a session to find the monitor's name, such as `DP-1`.
+2. Make a file `~/hdr.kdl` with that name:
+
+    ```kdl
+    output "DP-1" {
+        hdr true
+        sdr-white-nits 203
+    }
+    ```
+
+3. Switch to a text console with Ctrl+Alt+F3, log in, and start Gnoblin with that file:
+
+    ```sh
+    GNOBLIN_DRM_MODESET=1 gnoblin --config ~/hdr.kdl
+    ```
+
+4. Check that it worked:
+    - the monitor's own menu or info screen says HDR;
+    - in a terminal in the session, `gnoblinctl output list` shows `hdr=true` for the monitor, and `hdr_refused` is empty
+      (otherwise it says why);
+    - an HDR video shows highlights brighter than the white of the desktop, for example
+      `mpv --vo=gpu-next --target-colorspace-hint video.mkv`.
+5. Switch to another console and back. The monitor comes back in HDR.
+6. Change `hdr true` to `hdr false` in `~/hdr.kdl` and save it. The monitor goes back to SDR, and its menu says so.
 
 ## Set up a monitor in a plugin
 

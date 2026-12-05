@@ -62,6 +62,8 @@ object output since 0.2.0 secret false
   property y type int since 0.2.0 secret false
   property width type uint since 0.2.0 secret false
   property height type uint since 0.2.0 secret false
+  property hdr type bool since 0.2.0 secret false
+  property hdr_refused type string since 0.2.0 secret false
   method apply since 0.2.0 secret false function false
     param x type int since 0.2.0 secret false optional true
     param y type int since 0.2.0 secret false optional true
@@ -1041,6 +1043,10 @@ message Output {
     uint64 width = 13;
     // since 0.2.0
     uint64 height = 14;
+    // since 0.2.0
+    bool hdr = 15;
+    // since 0.2.0
+    string hdr_refused = 16;
   }
 
   // Method `apply`, since 0.2.0.

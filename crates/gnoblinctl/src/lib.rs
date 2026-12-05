@@ -138,17 +138,18 @@ pub fn run(
             verb: verbs::Verb::ConfigValidate { path },
             json,
         } => {
-            // A named file needs no session. Otherwise the session that answers says which file it reads; with none, the
-            // file is the user's `config.kdl`.
-            let session_file = if path.is_some() {
-                None
+            // A named file needs no session. Otherwise the session that answers says which file it reads, and which of its
+            // output sections' `hdr` it refused; with none, the file is the user's `config.kdl`.
+            let session = if path.is_some() {
+                verbs::SessionConfig::default()
             } else {
                 connection
                     .connect()
                     .ok()
-                    .and_then(|mut client| verbs::session_config_file(&mut client))
+                    .map(|mut client| verbs::session_config(&mut client))
+                    .unwrap_or_default()
             };
-            match verbs::validate(path.as_deref(), session_file, json, out) {
+            match verbs::validate(path.as_deref(), session, json, out) {
                 Ok(code) => code,
                 Err(failure) => failure.report(err, json),
             }

@@ -232,6 +232,9 @@ pub(crate) struct OutputEntry {
     /// How the output is driven in HDR10, as the backend reported it, `None` for SDR: what
     /// `wp_color_management_output_v1` tells clients the output expects.
     pub(crate) hdr: Option<gnoblin_render_frame::colour::HdrLevels>,
+    /// Why the backend refused the signal the output's configuration section asked for (HDR10 or SDR), `None` when the
+    /// output is driven as its section asks: the `output` object's `hdr_refused`.
+    pub(crate) hdr_refused: Option<String>,
     /// Whether this output carries the layout's primary logical monitor.
     pub(crate) primary: bool,
     /// The Smithay output, which owns the `wl_output` global.
@@ -1315,6 +1318,19 @@ impl State {
         self.surface_output_entry(surface).and_then(|entry| entry.hdr)
     }
 
+    /// Records why the backend refused the signal `output`'s configuration section asked for, or that it is driven as
+    /// asked (`None`), and publishes the change. The output is one the session presents on: a section is applied to the
+    /// outputs the backend reports, which the turn that connected them settled.
+    pub(crate) fn set_hdr_refused(&mut self, output: OutputId, reason: Option<String>) {
+        let Some(entry) = self.outputs.iter_mut().find(|entry| entry.backend == output) else {
+            return;
+        };
+        if entry.hdr_refused != reason {
+            entry.hdr_refused = reason;
+            self.publish();
+        }
+    }
+
     /// Sends a relative motion vector to the surface the pointer is on.
     ///
     /// It is what a locked pointer reports and what an unlocked one adds to its position
@@ -1628,6 +1644,7 @@ impl State {
             supersample: output.supersample,
             orientation: output.orientation,
             hdr: output.hdr,
+            hdr_refused: None,
             primary: false,
             rect,
         });
@@ -2706,6 +2723,8 @@ impl State {
                     primary: entry.primary,
                     enabled: true,
                     rect: entry.rect,
+                    hdr: entry.hdr.is_some(),
+                    hdr_refused: entry.hdr_refused.clone(),
                     name,
                 }
             })

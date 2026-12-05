@@ -156,6 +156,11 @@ pub struct ObservedOutput {
     pub enabled: bool,
     /// The logical rectangle the output occupies.
     pub rect: Rect,
+    /// Whether the output is driven in HDR10 (PQ over BT.2020 primaries), as its configuration section asked.
+    pub hdr: bool,
+    /// Why the backend refused the HDR10 or SDR signal the output's configuration section asked for (its monitor, its
+    /// connector or its renderer), or `None` when the output is driven as its section asks.
+    pub hdr_refused: Option<String>,
 }
 
 /// Where a window menu should appear, in output logical coordinates.

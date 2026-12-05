@@ -72,6 +72,7 @@ use crate::{
     Backend, BackendError, BackendEvent, Capabilities, DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider,
     DmabufSource, GammaRamp, Host, InputEvent, InputSource, Output, OutputControls, Present, Retirement, Target,
 };
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
@@ -115,6 +116,13 @@ pub const DEFAULT_MODE: DisplayMode = DisplayMode::new(1024, 768, 60_000);
 /// It is a real connector-shaped name rather than a made-up one so that a
 /// configuration document can address it and a log line reads like a session.
 pub const DEFAULT_CONNECTOR: &str = "HEADLESS-1";
+
+/// The levels a virtual output is driven at in HDR10 (it has no monitor to ask): a 1000 cd/m² display whose black is
+/// 0.05 cd/m², SDR white where the configuration puts it.
+pub const VIRTUAL_HDR: (u32, u32) = (500, 1000);
+
+/// Why a headless output drawn by the software renderer stays SDR.
+const SOFTWARE_HDR: &str = "it is drawn in software, which composes every output in SDR";
 
 /// What a headless session starts with.
 ///
@@ -182,6 +190,8 @@ pub struct HeadlessTarget {
     display: Option<OutputFrame>,
     /// Whether the renderer's device was lost, and when it is rebuilt.
     recovery: Recovery,
+    /// Whether the output's signal changed since it was last drawn, so the next frame draws all of it.
+    repaint: bool,
 }
 
 impl std::fmt::Debug for HeadlessTarget {
@@ -251,6 +261,7 @@ impl HeadlessTarget {
             renderer: AnyRenderer::new_sharing(kind, physical, gpu)?,
             display: None,
             recovery: Recovery::default(),
+            repaint: false,
         })
     }
 
@@ -374,7 +385,8 @@ impl Target for HeadlessTarget {
 
     fn take_redraw(&mut self) -> bool {
         let rebuilt = self.recovery.take_redraw();
-        self.renderer.take_redraw() || rebuilt
+        let repaint = std::mem::take(&mut self.repaint);
+        self.renderer.take_redraw() || rebuilt || repaint
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
@@ -1068,6 +1080,8 @@ impl<S: Host + 'static> Backend<S> for Headless {
         let Some(target) = self.targets.get_mut(index) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        // A GPU renderer composes an HDR10 output in its working space; captures of it are SDR.
+        self.frame.set_hdr(self.outputs.get(index).and_then(|known| known.hdr));
         let drawn = target.draw(&self.frame);
         // Whatever the draw did, the host reads what the renderer recorded about the frame's shader passes.
         host.drawn(output, &mut self.frame);
@@ -1189,6 +1203,43 @@ impl<S: Host + 'static> Backend<S> for Headless {
     fn set_power(&mut self, output: OutputId, on: bool) -> Result<(), BackendError> {
         self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         locked(&self.control).power.insert(output, on);
+        Ok(())
+    }
+
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
+        let target = self.targets.get_mut(index).ok_or(BackendError::UnknownOutput(output))?;
+        let levels = match sdr_white {
+            None => None,
+            Some(_) if target.renderer() == RendererKind::Software => {
+                return Err(BackendError::Hdr(output, SOFTWARE_HDR));
+            }
+            Some(sdr_white) => Some(HdrLevels {
+                sdr_white,
+                min: VIRTUAL_HDR.0,
+                peak: VIRTUAL_HDR.1,
+            }),
+        };
+        let entry = self.outputs.get_mut(index).ok_or(BackendError::UnknownOutput(output))?;
+        if entry.hdr == levels {
+            return Ok(());
+        }
+        entry.hdr = levels;
+        target.repaint = true;
+        let (mode, scale, supersample) = (entry.mode, entry.scale, entry.supersample);
+        // The host hears the output's new description as a change of the output, as a resize is heard.
+        self.pending.retain(|event| {
+            !matches!(
+                event,
+                BackendEvent::OutputResized { output: changed, .. } if *changed == output
+            )
+        });
+        self.pending.push(BackendEvent::OutputResized {
+            output,
+            mode,
+            scale,
+            supersample,
+        });
         Ok(())
     }
 
@@ -1740,6 +1791,55 @@ mod tests {
         );
         let target = backend.target_of(output).expect("the output has a target");
         assert_eq!(target.renderer(), RendererKind::Vulkan);
+    }
+
+    /// A software output stays SDR and says why; a GPU output is driven in HDR10 at the virtual levels with the white it is
+    /// given, the host hears it as a change of the output, and SDR is accepted from either.
+    #[test]
+    fn hdr_is_refused_in_software_and_set_on_a_gpu_output() {
+        let mut software = Headless::new();
+        let id = software.outputs[0].id;
+        let refused = Backend::<Recorder>::set_hdr(&mut software, id, Some(203)).expect_err("software composes in SDR");
+        assert_eq!(refused, BackendError::Hdr(id, SOFTWARE_HDR));
+        assert!(refused.to_string().contains("drawn in software"), "{refused}");
+        Backend::<Recorder>::set_hdr(&mut software, id, None).expect("SDR is what it draws");
+        assert_eq!(software.outputs[0].hdr, None);
+        let Ok(mut gpu) = Headless::with_config(HeadlessConfig::gles()) else {
+            println!("skipping the GPU half: no GLES context on this machine");
+            return;
+        };
+        let id = gpu.outputs[0].id;
+        let mut host = changing();
+        Backend::<Recorder>::dispatch(&mut gpu, &mut host);
+        Backend::<Recorder>::set_hdr(&mut gpu, id, Some(250)).expect("a GPU output takes HDR10");
+        assert_eq!(
+            gpu.outputs[0].hdr,
+            Some(HdrLevels {
+                sdr_white: 250,
+                min: VIRTUAL_HDR.0,
+                peak: VIRTUAL_HDR.1,
+            })
+        );
+        let events = Backend::<Recorder>::dispatch(&mut gpu, &mut host);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, BackendEvent::OutputResized { output, .. } if *output == id)),
+            "the host hears the change: {events:?}"
+        );
+        // A headless output scans nothing out, so its present is `Nothing`; the frame is drawn into its target, and a
+        // capture of the HDR output is the SDR picture of the recorder's red square.
+        let presents = gpu.targets[0].presents();
+        assert_eq!(
+            Backend::<Recorder>::render(&mut gpu, &mut host, id),
+            Ok(Present::Nothing),
+            "an HDR frame is drawn"
+        );
+        assert_eq!(gpu.targets[0].presents(), presents + 1, "the frame reached the target");
+        let picture = gpu.capture(id, false).expect("a capture of the HDR output");
+        assert_eq!(picture.colour_at(1, 1), Some([255, 0, 0, 255]));
+        Backend::<Recorder>::set_hdr(&mut gpu, id, None).expect("back to SDR");
+        assert_eq!(gpu.outputs[0].hdr, None);
     }
 
     /// The software renderer cannot render into a client's buffer, so a session that draws with it offers no GPU capture

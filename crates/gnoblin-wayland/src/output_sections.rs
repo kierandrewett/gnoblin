@@ -31,6 +31,13 @@
 //! * A refusal is logged with the connector and the key, and the output keeps what it had. A transform is the backend's
 //!   to take: one that cannot show a turned frame refuses it, and the section is refused whole, as `output apply` is. A
 //!   refused section is tried again by the same steps as a marked connector's.
+//! * `hdr` and `sdr-white-nits` are no profile settings: they are the backend's to drive ([`Backend::set_hdr`]). After the
+//!   sections of a step are applied, each connected output is driven in HDR10 when its section says `hdr true` (with SDR
+//!   white at `sdr-white-nits`, 203 cd/m² when left out) and in SDR otherwise, including an output no section names. A
+//!   refusal (a monitor without PQ, a connector without the HDR properties, a renderer that composes in SDR) is logged
+//!   and becomes the `output` object's `hdr_refused`; the output stays as it was, and the next step that plans tries
+//!   again, as it does a refused section. A monitor connected later is driven as its section says by the step its connect
+//!   runs.
 //!
 //! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a plugin's
 //! `screen.apply` or a `zwlr_output_management_v1` client), is left alone by `monitors.global-scale`
@@ -48,6 +55,21 @@ use gnoblin_types::{Orientation, OutputId};
 
 use crate::output_policy::TransactionRefusal;
 use crate::{State, log};
+
+/// SDR white on an HDR output whose section leaves out `sdr-white-nits`, in cd/m²: the reference white of ITU-R BT.2408.
+const DEFAULT_SDR_WHITE: u32 = 203;
+
+/// The signal `section` asks for, as [`Backend::set_hdr`] takes it: SDR white in cd/m² for HDR10 (`hdr true`), `None`
+/// for SDR, which is also what an output with no section is driven in.
+fn hdr_of(section: Option<&Section>) -> Option<u32> {
+    let section = section.filter(|section| section.hdr == Some(true))?;
+    Some(
+        section
+            .sdr_white_nits
+            .and_then(|nits| u32::try_from(nits).ok())
+            .unwrap_or(DEFAULT_SDR_WHITE),
+    )
+}
 
 /// The sections the document holds, and what has been done about them.
 #[derive(Default)]
@@ -429,7 +451,8 @@ impl OutputSections {
         if !self.dirty && unchanged && from == to {
             return false;
         }
-        let planned = if self.dirty || !unchanged {
+        let planning = self.dirty || !unchanged;
+        let planned = if planning {
             self.dirty = false;
             let outputs = backend.outputs();
             for output in outputs.iter().filter(|output| arrived(&self.seen, output)) {
@@ -502,6 +525,46 @@ impl OutputSections {
                     self.settle(state, entry);
                 }
                 Err(refusal) => refused(&entry.connector, &refusal.reason),
+            }
+        }
+        // The signal follows the profile settings, so a section that also changes the mode is driven in its new mode.
+        if planning {
+            changed |= self.apply_hdr(state, backend);
+        }
+        changed
+    }
+
+    /// Drives each connected output in HDR10 or SDR as its section says, where it is not already: see the module's
+    /// documentation. Returns whether an output was changed.
+    fn apply_hdr(&self, state: &mut State, backend: &mut dyn Backend<State>) -> bool {
+        let outputs: Vec<(OutputId, String, Option<u32>)> = backend
+            .outputs()
+            .iter()
+            .map(|output| {
+                (
+                    output.id,
+                    output.connector.clone(),
+                    output.hdr.map(|levels| levels.sdr_white),
+                )
+            })
+            .collect();
+        let mut changed = false;
+        for (id, connector, driven) in outputs {
+            let wanted = hdr_of(self.wanted.get(&connector));
+            if wanted == driven {
+                state.set_hdr_refused(id, None);
+                continue;
+            }
+            match backend.set_hdr(id, wanted) {
+                Ok(()) => {
+                    changed = true;
+                    state.set_hdr_refused(id, None);
+                }
+                Err(error) => {
+                    let reason = error.to_string();
+                    refused(&connector, &format!("hdr: {reason}"));
+                    state.set_hdr_refused(id, Some(reason));
+                }
             }
         }
         changed
@@ -662,6 +725,33 @@ mod tests {
         assert!(none.is_empty());
     }
 
+    /// `hdr` asks for HDR10 at the section's SDR white, or at BT.2408's 203 cd/m²; anything else is SDR. Neither key is
+    /// a profile setting, so a section that changes only them writes no profile line.
+    #[test]
+    fn hdr_is_asked_at_the_sections_sdr_white_and_writes_no_profile_line() {
+        let hdr = |hdr, sdr_white_nits| Section {
+            hdr,
+            sdr_white_nits,
+            ..section()
+        };
+        assert_eq!(hdr_of(None), None, "an output no section names is SDR");
+        assert_eq!(hdr_of(Some(&section())), None);
+        assert_eq!(hdr_of(Some(&hdr(Some(false), Some(300)))), None);
+        assert_eq!(hdr_of(Some(&hdr(Some(true), None))), Some(203));
+        assert_eq!(hdr_of(Some(&hdr(Some(true), Some(300)))), Some(300));
+        let (text, _, _) = lines(
+            "DP-2",
+            Some(&section()),
+            Some(&hdr(Some(true), Some(300))),
+            Some(&modes()),
+            None,
+            false,
+            false,
+        )
+        .expect("lines");
+        assert!(text.is_empty(), "{text:?}");
+    }
+
     #[test]
     fn a_setting_that_left_the_document_goes_back_to_its_default() {
         let old = Section {
@@ -672,6 +762,9 @@ mod tests {
             position: Some(OutputPosition { x: Some(0), y: Some(0) }),
             enabled: Some(false),
             mirror_of: Some("DP-1".to_owned()),
+            // The signal is the backend's, not the profile's: leaving it writes no profile line.
+            hdr: Some(true),
+            sdr_white_nits: Some(300),
         };
         let (text, _, forgotten) =
             lines("DP-2", Some(&old), None, Some(&modes()), Some(2), false, false).expect("lines");

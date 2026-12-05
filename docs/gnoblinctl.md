@@ -103,7 +103,7 @@ $ gnoblinctl output get 6 nosuch
 
 ```text
 error: invalid value 'nosuch' for '[PROPERTY]'
-  [possible values: name, make, model, modes, mode, scale, supersample, transform, primary, enabled, x, y, width, height]
+  [possible values: name, make, model, modes, mode, scale, supersample, transform, primary, enabled, x, y, width, height, hdr, hdr_refused]
 ```
 
 ## Session commands
@@ -226,9 +226,13 @@ is about, with a path relative to the config directory for a file it included:
 gnoblinctl: invalid-config: error: conf.d/20-bad.kdl:3:18: monitors.global-scale: expected an integer from 0 through 4
 ```
 
-Some findings are warnings. They print after `valid`, and the exit code stays 0: a top-level section whose name is
-within two typing mistakes of a compositor section (`cursr` for `cursor`). Any other unknown section is taken to be a
-plugin's and is not reported.
+Some findings are warnings. They print after `valid`, and the exit code stays 0:
+
+- A top-level section whose name is within two typing mistakes of a compositor section (`cursr` for `cursor`). Any other
+  unknown section is taken to be a plugin's and is not reported.
+- `hdr true` in an `output` section when `compositor.renderer` is `software`, which draws every monitor in SDR.
+- With no `FILE`, each monitor the running session could not switch to HDR as its section asks, with the session's reason
+  (the monitor or its cable does not support HDR, for example). This is the `output` object's `hdr_refused`.
 
 A valid file is followed by one line for each plugin it has a block for, in [load order](/plugins#load-order): whether the
 plugin is on, whether it is bundled, and its `path` and `watch`. With `--json`, the `plugins` member lists every plugin,

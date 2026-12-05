@@ -413,6 +413,100 @@ fn an_output_the_document_never_named_keeps_what_a_person_set() {
     });
 }
 
+/// What the `output` object of `connector` says of its signal: whether it is driven in HDR10, and why the section's ask
+/// was refused.
+fn hdr_of(handle: &Handle, connector: &str) -> Option<(bool, Option<String>)> {
+    handle
+        .windows()
+        .output_details()
+        .iter()
+        .find(|output| output.name == connector)
+        .map(|output| (output.hdr, output.hdr_refused.clone()))
+}
+
+fn hdr_section(sdr_white_nits: Option<i64>) -> Option<Outputs> {
+    sections([(
+        DEFAULT_CONNECTOR,
+        Output {
+            hdr: Some(true),
+            sdr_white_nits,
+            ..Output::default()
+        },
+    )])
+}
+
+#[test]
+fn hdr_is_refused_by_name_on_an_output_drawn_in_software() {
+    let (session, _outputs) = Session::start_detached();
+    session.run(move |handle| {
+        id_of(handle, DEFAULT_CONNECTOR);
+        handle.control.set_output_sections(hdr_section(None));
+        let reason = until("the HDR refusal on the output object", || {
+            hdr_of(handle, DEFAULT_CONNECTOR).and_then(|(_, refused)| refused)
+        });
+        assert!(reason.contains("drawn in software"), "{reason}");
+        assert_eq!(
+            hdr_of(handle, DEFAULT_CONNECTOR).map(|(hdr, _)| hdr),
+            Some(false),
+            "the output stays SDR"
+        );
+
+        // The section leaves the document: SDR is what the output is driven in, so nothing is refused any more.
+        handle.control.set_output_sections(None);
+        until("the refusal cleared", || {
+            (hdr_of(handle, DEFAULT_CONNECTOR) == Some((false, None))).then_some(())
+        });
+    });
+}
+
+#[test]
+fn hdr_is_driven_on_a_gpu_output_and_goes_back_to_sdr_when_the_section_says_so() {
+    use gnoblin_backend::headless::{Headless, HeadlessConfig};
+
+    let backend = match Headless::with_config(HeadlessConfig::gles()) {
+        Ok(backend) => backend,
+        Err(error) => {
+            println!("SKIPPED: no GLES context on this machine: {error}");
+            return;
+        }
+    };
+    Session::start_with_backend(Box::new(backend)).run(move |handle| {
+        let output = id_of(handle, DEFAULT_CONNECTOR);
+        handle.control.set_output_sections(hdr_section(Some(250)));
+        until("the output in HDR10", || {
+            (hdr_of(handle, DEFAULT_CONNECTOR) == Some((true, None))).then_some(())
+        });
+        // An HDR output is still drawn, and a capture of it is the SDR picture.
+        assert!(
+            handle.control.screenshot(output).is_some(),
+            "an HDR frame is drawn and captured"
+        );
+
+        // `hdr false` is SDR, and so is a section with no `hdr`.
+        handle.control.set_output_sections(sections([(
+            DEFAULT_CONNECTOR,
+            Output {
+                hdr: Some(false),
+                sdr_white_nits: Some(250),
+                ..Output::default()
+            },
+        )]));
+        until("the output back in SDR", || {
+            (hdr_of(handle, DEFAULT_CONNECTOR) == Some((false, None))).then_some(())
+        });
+        handle.control.set_output_sections(hdr_section(None));
+        until("the output in HDR10 again", || {
+            (hdr_of(handle, DEFAULT_CONNECTOR) == Some((true, None))).then_some(())
+        });
+        handle
+            .control
+            .set_output_sections(sections([(DEFAULT_CONNECTOR, Output::default())]));
+        until("the output in SDR without `hdr`", || {
+            (hdr_of(handle, DEFAULT_CONNECTOR) == Some((false, None))).then_some(())
+        });
+    });
+}
+
 /// Hands the loop a document's global scale and its `output` sections, as a commit does: in one request.
 fn commit(handle: &Handle, scale: Option<u32>, sections: Option<Outputs>) {
     handle.control.set_monitors(scale, sections);
