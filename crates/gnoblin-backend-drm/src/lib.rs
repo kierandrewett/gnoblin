@@ -57,6 +57,10 @@
 //!    buffers and framebuffers are not touched, so the screen keeps the last frame. [`Drm::render`] rebuilds the
 //!    renderer on a new device after 0 ms, 100 ms and 1 s, then every 5 s, wakes the loop for each wait, and draws the
 //!    output whole when it is back: `gnoblin_backend::render::recovery`'s `the_rebuilds_back_off_and_settle`.
+//! 8. **An output cannot be driven in HDR10.** Its monitor's EDID, its connector's properties, its plane's formats or
+//!    its renderer say no: [`Backend::set_hdr`] refuses with the sentence that names which (`hdr`'s tests), before
+//!    anything is allocated or committed, and the output stays SDR. A new signal is a modeset of the connector, so it
+//!    is off with mode changes ([`MODESET_ENV`]); its order and rollback are `modeset::switch_hdr`'s.
 
 /// The DRM column of the backend status table, measured against a fake kernel.
 #[cfg(test)]
@@ -69,6 +73,8 @@ pub mod gamma;
 pub(crate) mod gles;
 /// The GPU behind the hardware backend: the primary node, its connectors and KMS surfaces.
 pub mod gpu;
+/// Driving a connector in HDR10: the levels, the metadata blob and the connector properties.
+pub(crate) mod hdr;
 /// The libinput devices: the seat's pointers, touch and keyboards, and how their events map.
 pub mod libinput;
 /// Changing the mode or scale of a live output: the order of operations and every way it fails.
@@ -440,6 +446,13 @@ impl Drm {
             channel.presenter.resume();
         }
         self.buffers.clear();
+        // Whoever held the device meanwhile may have changed the connectors: an output driven in HDR10 tells its
+        // monitor so again.
+        for output in self.outputs.iter().filter(|output| output.hdr.is_some()) {
+            if let Err(reason) = self.gpu.commit_hdr(output.id, output.hdr, false) {
+                log::warn!(area = "drm", output = %output.id, %reason, "the HDR10 signal could not be set again after the seat returned");
+            }
+        }
         if let Input::Live(libinput) = &mut self.input {
             libinput.resume();
         }
@@ -557,6 +570,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
         };
         let (scale, size, composed) = (known.effective_scale(), known.mode, known.virtual_size());
         let orientation = known.orientation;
+        let hdr = known.hdr;
         let logical = known.logical_size();
         let Some(index) = self.channels.iter().position(|channel| channel.id == output) else {
             return Err(BackendError::Unpresentable(output));
@@ -568,11 +582,13 @@ impl<S: Host + 'static> Backend<S> for Drm {
         if waiting.describe(|frame| host.frame(output, frame)) {
             self.channels[index].presenter.mark_dirty();
         }
+        // The renderer composes an HDR10 output in its working space and writes the HDR10 signal into its buffers.
+        waiting.frame_mut().set_hdr(hdr);
         let physical = gnoblin_types::Size::new(size.width, size.height);
         if self
             .buffers
             .get(&output)
-            .is_some_and(|buffers| !buffers.fits(physical, composed))
+            .is_some_and(|buffers| !buffers.fits(physical, composed, hdr.is_some()))
         {
             self.buffers.remove(&output);
         }
@@ -583,8 +599,8 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     .gpu
                     .plane_formats(crtc)
                     .ok_or(BackendError::Unpresentable(output))?;
-                let buffers =
-                    Buffers::new(&mut self.scanout, physical, composed, &formats).map_err(BackendError::Render)?;
+                let buffers = Buffers::new(&mut self.scanout, physical, composed, &formats, hdr.is_some())
+                    .map_err(BackendError::Render)?;
                 entry.insert(buffers)
             }
         };
@@ -828,6 +844,11 @@ impl<S: Host + 'static> Backend<S> for Drm {
         orientation: Orientation,
     ) -> Result<(), BackendError> {
         let (connector, current, index, crtc) = self.modeset_target(output)?;
+        let hdr = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .and_then(|known| known.hdr);
         // The buffers leave the map for the length of the call so the kernel adapter can borrow the rest of the
         // backend; a refused change gives them back untouched.
         let mut buffers = self.buffers.remove(&output);
@@ -838,6 +859,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             crtc,
             real_modeset: self.real_modeset,
             orientation,
+            hdr,
         };
         let result = modeset::configure(
             &mut kernel,
@@ -874,6 +896,11 @@ impl<S: Host + 'static> Backend<S> for Drm {
         orientation: Orientation,
     ) -> Result<(), BackendError> {
         let (connector, current, _, crtc) = self.modeset_target(output)?;
+        let hdr = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .and_then(|known| known.hdr);
         let mut kernel = LiveModeset {
             gpu: &self.gpu,
             device: &mut self.scanout,
@@ -881,6 +908,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             crtc,
             real_modeset: self.real_modeset,
             orientation,
+            hdr,
         };
         let wanted = Composition {
             mode,
@@ -889,6 +917,92 @@ impl<S: Host + 'static> Backend<S> for Drm {
             orientation,
         };
         modeset::check(&mut kernel, &connector, &current, wanted).map_err(|error| modeset_error(output, &error))
+    }
+
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        let (connector, _, index, crtc) = self.modeset_target(output)?;
+        let known = self
+            .outputs
+            .iter()
+            .find(|known| known.id == output)
+            .ok_or(BackendError::UnknownOutput(output))?;
+        let (current, mode, composed, orientation) = (known.hdr, known.mode, known.virtual_size(), known.orientation);
+        let wanted = match sdr_white {
+            None => None,
+            Some(white) => {
+                let levels =
+                    hdr::levels(connector.edid.as_ref(), white).map_err(|reason| BackendError::Hdr(output, reason))?;
+                if current.is_none() {
+                    // A new signal: the connector must take it before anything is allocated.
+                    self.gpu
+                        .hdr_support(output)
+                        .map_err(|reason| BackendError::Hdr(output, reason))?;
+                }
+                Some(levels)
+            }
+        };
+        if current == wanted {
+            return Ok(());
+        }
+        if current.is_some() != wanted.is_some() && self.dark.contains(&output) {
+            // A new signal is a modeset, which a switched-off output refuses as a mode change does.
+            return Err(BackendError::Unpresentable(output));
+        }
+        let shown = gnoblin_types::Size::new(mode.width, mode.height);
+        let mut buffers = self.buffers.remove(&output);
+        let mut kernel = LiveModeset {
+            gpu: &self.gpu,
+            device: &mut self.scanout,
+            output,
+            crtc,
+            real_modeset: self.real_modeset,
+            orientation,
+            hdr: wanted,
+        };
+        let result = modeset::switch_hdr(
+            &mut kernel,
+            mode,
+            shown,
+            composed,
+            current,
+            wanted,
+            &mut buffers,
+            &mut self.channels[index].presenter,
+        );
+        if let Some(buffers) = buffers {
+            self.buffers.insert(output, buffers);
+        }
+        let switched = result.map_err(|error| match error {
+            modeset::ModesetError::Buffers(render) if wanted.is_some() => {
+                log::warn!(area = "drm", output = %output, error = %render, "no ten-bit scan-out buffer could be made for HDR10");
+                BackendError::Hdr(output, hdr::NO_TEN_BIT_BUFFER)
+            }
+            error => modeset_error(output, &error),
+        })?;
+        if let Some(reason) = &switched.gamma_failure {
+            log::warn!(area = "drm", output = %output, %reason, "the gamma table could not be written again after the HDR change");
+        }
+        log::info!(area = "drm", output = %output, hdr = ?wanted, committed = switched.committed, "the output's signal changed");
+        if let Some(known) = self.outputs.iter_mut().find(|known| known.id == output) {
+            known.hdr = wanted;
+        }
+        // The whole output is drawn in the new signal, and clients hear the output's new description.
+        if let Some(waiting) = self.waiting.get_mut(&output) {
+            let logical = self
+                .outputs
+                .iter()
+                .find(|known| known.id == output)
+                .map(Output::logical_size);
+            if let Some(logical) = logical {
+                waiting
+                    .frame_mut()
+                    .push_damage(gnoblin_types::Rect::new(0, 0, logical.width, logical.height));
+            }
+        }
+        if let Some(state) = self.modeset_target(output).ok().map(|(_, state, _, _)| state) {
+            self.record_reconfigured(output, &state);
+        }
+        Ok(())
     }
 
     fn max_virtual_edge(&mut self, _output: OutputId) -> u32 {

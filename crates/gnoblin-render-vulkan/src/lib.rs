@@ -567,6 +567,8 @@ pub struct Vulkan {
     colour: colour::ColourPictures,
     /// An HDR output's HDR10 signal, encoded from the target at the end of each frame.
     signal: Option<colour::Signal>,
+    /// An HDR output's signal of its shown image, for a scan-out buffer the output is averaged down or turned into.
+    shown_signal: Option<colour::Signal>,
     /// The levels the output is driven in HDR with, `None` for SDR.
     hdr: Option<HdrLevels>,
     /// Whether the target was replaced since it was last painted, so the next frame paints all of it.
@@ -682,6 +684,7 @@ impl Vulkan {
             redraw,
             colour: colour::ColourPictures::default(),
             signal: None,
+            shown_signal: None,
             hdr: None,
             stale: false,
             listening: vec![drawing.passes.format],

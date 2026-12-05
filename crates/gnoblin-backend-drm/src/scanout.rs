@@ -1,7 +1,8 @@
 //! The GBM scan-out buffers of one output and the [`Scanout`] adapter that draws into them.
 //!
-//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888
-//! modifiers. Each buffer is exported as a dmabuf and registered as a KMS framebuffer. [`crate::frame::present`]
+//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888 modifiers, or its
+//! XRGB2101010 ones for an output driven in HDR10, whose buffers carry the renderer's HDR10 signal (`crate::hdr`).
+//! Each buffer is exported as a dmabuf and registered as a KMS framebuffer. [`crate::frame::present`]
 //! chooses the slot; this module draws into it and queues its flip. Two renderers draw into a slot:
 //!
 //! - **GLES.** The buffer is imported into the output's GLES renderer, which composes each frame into its own
@@ -56,6 +57,7 @@ use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupp
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
@@ -490,6 +492,8 @@ pub(crate) struct Buffers {
     exporter: GbmFramebufferExporter<DrmDeviceFd>,
     drm: DrmDeviceFd,
     modifiers: Vec<Modifier>,
+    /// The format of every buffer: `XRGB8888`, or `XRGB2101010` for an output driven in HDR10.
+    fourcc: Fourcc,
     slots: SlotRing<ScanSlot>,
     /// What the last draw wrote into its slot, in the buffer's pixels, which the flip hands the plane as damage clips.
     /// Empty for a frame that changed nothing the slot missed.
@@ -503,23 +507,27 @@ pub(crate) struct Buffers {
 
 impl Buffers {
     /// Buffers for an output of `size` physical pixels, composed on a virtual surface of `composed` pixels, scanned out
-    /// in a format of `formats`.
+    /// in a format of `formats`: ten bits a channel (`XRGB2101010`) for an output driven in HDR10 (`ten_bit`), which
+    /// the renderer writes its HDR10 signal into, and eight (`XRGB8888`) otherwise.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unavailable`] when the plane offers no XRGB8888 format the renderer draws into (Vulkan writes a
-    /// modifier its device imports as an image, or LINEAR), or when the renderer cannot be made on the device, which
-    /// includes a virtual surface past its texture limit.
+    /// [`RenderError::Unavailable`] when the plane offers no buffer of that format the renderer draws into (Vulkan
+    /// writes a modifier its device imports as an image, or LINEAR for eight bits; a ten-bit buffer is only written on
+    /// the GPU), or when the renderer cannot be made on the device, which includes a virtual surface past its texture
+    /// limit.
     pub(crate) fn new(
         device: &mut Device,
         size: Size,
         composed: Size,
         formats: &FormatSet,
+        ten_bit: bool,
     ) -> Result<Self, RenderError> {
         let vulkan = device.kind() == RendererKind::Vulkan;
+        let fourcc = if ten_bit { Fourcc::Xrgb2101010 } else { Fourcc::Xrgb8888 };
         let offered: Vec<Modifier> = formats
             .iter()
-            .filter(|format| format.code == Fourcc::Xrgb8888)
+            .filter(|format| format.code == fourcc)
             .map(|format| format.modifier)
             .collect();
         let degenerate = || RenderError::Degenerate {
@@ -545,7 +553,7 @@ impl Buffers {
         // it, and one that lists only implicit modifiers (a virtual GPU's) gets a LINEAR buffer GBM makes without one.
         let on_gpu: Vec<Modifier> = match &mut renderer {
             ScanRenderer::Vulkan(scan) => {
-                let writable = scan.scanout_modifiers(Fourcc::Xrgb8888);
+                let writable = scan.scanout_modifiers(fourcc);
                 offered
                     .iter()
                     .copied()
@@ -559,6 +567,9 @@ impl Buffers {
             offered
         } else if gpu_writes {
             on_gpu
+        } else if ten_bit {
+            // The mapping path reads the frame back in eight bits: an HDR10 signal is only written on the GPU.
+            Vec::new()
         } else if offered.contains(&Modifier::Linear) {
             vec![Modifier::Linear]
         } else if offered.contains(&Modifier::Invalid) {
@@ -567,13 +578,18 @@ impl Buffers {
             Vec::new()
         };
         if modifiers.is_empty() {
-            if vulkan {
+            if vulkan && ten_bit {
+                log::warn!(
+                    area = "drm",
+                    "the plane scans out no XRGB2101010 buffer in a modifier the Vulkan device writes as an image"
+                );
+            } else if vulkan {
                 log::warn!(
                     area = "drm",
                     "the plane scans out no XRGB8888 buffer the Vulkan renderer writes: none in a modifier its device writes as an image, and no LINEAR one"
                 );
             } else {
-                log::warn!(area = "drm", "the plane scans out no XRGB8888 format");
+                log::warn!(area = "drm", format = ?fourcc, "the plane scans out no buffer of the format");
             }
             return Err(RenderError::Unavailable);
         }
@@ -607,6 +623,7 @@ impl Buffers {
             exporter: GbmFramebufferExporter::new(device.gbm.clone(), NodeFilter::None),
             drm: device.drm.clone(),
             modifiers,
+            fourcc,
             slots: SlotRing::new(SLOTS),
             written: Vec::new(),
             fence: None,
@@ -614,10 +631,16 @@ impl Buffers {
         })
     }
 
-    /// Whether these buffers were allocated for an output of `size` physical pixels composed on `composed`.
+    /// Whether these buffers were allocated for an output of `size` physical pixels composed on `composed`, in ten bits
+    /// when `ten_bit` (an output driven in HDR10) and eight otherwise.
     #[must_use]
-    pub(crate) fn fits(&self, size: Size, composed: Size) -> bool {
-        size_fits((self.size.w, self.size.h), size) && self.composed == composed
+    pub(crate) fn fits(&self, size: Size, composed: Size, ten_bit: bool) -> bool {
+        size_fits((self.size.w, self.size.h), size) && self.composed == composed && self.ten_bit() == ten_bit
+    }
+
+    /// Whether the buffers are ten bits a channel, the format an HDR10 output scans out.
+    fn ten_bit(&self) -> bool {
+        self.fourcc == Fourcc::Xrgb2101010
     }
 
     /// The size of the buffers, which is what the display shows.
@@ -853,12 +876,21 @@ impl Buffers {
             exporter,
             drm,
             modifiers,
+            fourcc,
             slots,
             gpu_writes,
             ..
         } = self;
         slots.ensure_with(index, || {
-            allocate(renderer, allocator, exporter, drm, *size, modifiers, *gpu_writes)
+            allocate(
+                renderer,
+                allocator,
+                exporter,
+                drm,
+                (*size, *fourcc),
+                modifiers,
+                *gpu_writes,
+            )
         })
     }
 }
@@ -869,16 +901,17 @@ fn size_fits(allocated: (i32, i32), wanted: Size) -> bool {
     u32::try_from(allocated.0) == Ok(wanted.width) && u32::try_from(allocated.1) == Ok(wanted.height)
 }
 
-/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. The format is XRGB8888, four
-/// bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the driver holds, as every
-/// footprint is.
+/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. Both formats (XRGB8888 and
+/// XRGB2101010) are four bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the
+/// driver holds, as every footprint is.
 #[must_use]
 fn scanout_bytes(allocated: (i32, i32), slots: usize) -> u64 {
     let edge = Size::new(allocated.0.unsigned_abs(), allocated.1.unsigned_abs());
     image_bytes(edge, COLOUR_BYTES_PER_PIXEL).saturating_mul(u64::try_from(slots).unwrap_or(u64::MAX))
 }
 
-/// Allocates one scan-out buffer of `size` and brings it up as a render target of `renderer` and a KMS framebuffer.
+/// Allocates one scan-out buffer of `size` in `fourcc` and brings it up as a render target of `renderer` and a KMS
+/// framebuffer.
 ///
 /// # Errors
 ///
@@ -888,17 +921,12 @@ fn allocate(
     allocator: &mut GbmAllocator<DrmDeviceFd>,
     exporter: &GbmFramebufferExporter<DrmDeviceFd>,
     drm: &DrmDeviceFd,
-    size: PhysicalSize<i32, Physical>,
+    (size, fourcc): (PhysicalSize<i32, Physical>, Fourcc),
     modifiers: &[Modifier],
     gpu_writes: bool,
 ) -> Result<ScanSlot, String> {
     let buffer = allocator
-        .create_buffer(
-            size.w.unsigned_abs(),
-            size.h.unsigned_abs(),
-            Fourcc::Xrgb8888,
-            modifiers,
-        )
+        .create_buffer(size.w.unsigned_abs(), size.h.unsigned_abs(), fourcc, modifiers)
         .map_err(|error| format!("the scan-out buffer cannot be allocated: {error}"))?;
     let target = match renderer {
         ScanRenderer::Gles(gles) => {
@@ -1029,6 +1057,9 @@ pub(crate) struct LiveModeset<'a> {
     pub(crate) real_modeset: RealModeset,
     /// How the panel is turned from the frame after the change, which the first (black) frame is drawn with.
     pub(crate) orientation: Orientation,
+    /// The signal the output is driven in after the change: new buffers are ten bits for HDR10, and the first (black)
+    /// frame is drawn in it.
+    pub(crate) hdr: Option<HdrLevels>,
 }
 
 impl ModesetKernel for LiveModeset<'_> {
@@ -1040,15 +1071,17 @@ impl ModesetKernel for LiveModeset<'_> {
 
     fn allocate(&mut self, shown: Size, composed: Size) -> Result<Buffers, RenderError> {
         let formats = self.gpu.plane_formats(self.crtc).ok_or(RenderError::Unavailable)?;
-        let mut buffers = Buffers::new(self.device, shown, composed, &formats)?;
+        let mut buffers = Buffers::new(self.device, shown, composed, &formats, self.hdr.is_some())?;
         buffers.ensure(COMMITTED_SLOT).map_err(|error| {
             log::warn!(area = "drm", output = %self.output, %error, "the buffer for the new mode could not be made");
             RenderError::Unavailable
         })?;
         // The memory a buffer is made from is not defined. An empty frame is opaque black, so the first thing on the
         // new mode is a black screen and never what the memory held before.
+        let mut black = OutputFrame::new();
+        black.set_hdr(self.hdr);
         buffers
-            .draw(COMMITTED_SLOT, &OutputFrame::new(), Scale::integral(1), self.orientation)
+            .draw(COMMITTED_SLOT, &black, Scale::integral(1), self.orientation)
             .and_then(|()| buffers.settle())
             .map_err(|error| {
                 log::warn!(area = "drm", output = %self.output, %error, "the buffer for the new mode could not be cleared");
@@ -1081,6 +1114,14 @@ impl ModesetKernel for LiveModeset<'_> {
 
     fn reapply_gamma(&mut self) -> Result<(), String> {
         self.gpu.reapply_gamma(self.output)
+    }
+
+    fn test_hdr(&mut self, hdr: Option<HdrLevels>) -> Result<(), String> {
+        self.gpu.commit_hdr(self.output, hdr, true)
+    }
+
+    fn commit_hdr(&mut self, hdr: Option<HdrLevels>) -> Result<(), String> {
+        self.gpu.commit_hdr(self.output, hdr, false)
     }
 }
 

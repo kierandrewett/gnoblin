@@ -43,7 +43,7 @@ use gnoblin_render_frame::yuv::YuvPlanes;
 
 use super::context::{VkContext, WAIT_TIMEOUT};
 use super::error::VulkanError;
-use super::formats::{layout, linear_formats, plane_format};
+use super::formats::{layout, linear_formats, plane_format, scanout_layout};
 use super::memory::{RenderCounters, VkBuffer, VkImage, colour_range};
 use super::pipeline::module;
 use super::shader::{StageKind, compile};
@@ -82,8 +82,8 @@ pub(super) struct ImportSupport {
     scanout: Vec<Importable>,
 }
 
-/// The formats a scan-out buffer is allocated in.
-const SCANOUT_FORMATS: [Fourcc; 2] = [Fourcc::Xrgb8888, Fourcc::Argb8888];
+/// The formats a scan-out buffer is allocated in: eight bits, and ten for an HDR output.
+const SCANOUT_FORMATS: [Fourcc; 3] = [Fourcc::Xrgb8888, Fourcc::Argb8888, Fourcc::Xrgb2101010];
 
 impl ImportSupport {
     /// Asks the driver, for each packed format the renderer offers and each YUV plane format, which modifiers it lists
@@ -124,7 +124,7 @@ impl ImportSupport {
         }
         let mut scanout = Vec::new();
         for fourcc in SCANOUT_FORMATS {
-            let Some(format) = layout(fourcc).map(|layout| layout.format) else {
+            let Some(format) = scanout_layout(fourcc).map(|layout| layout.format) else {
                 continue;
             };
             for (modifier, planes, features) in modifiers(instance, context.physical, format) {
@@ -619,7 +619,7 @@ impl Importer {
         if layouts.len() != entry.planes as usize {
             return Err(format!("{} planes for a modifier of {}", layouts.len(), entry.planes));
         }
-        let packed = layout(format.code).ok_or_else(|| format!("{format:?} has no layout"))?;
+        let packed = scanout_layout(format.code).ok_or_else(|| format!("{format:?} has no layout"))?;
         let size = dmabuf.size();
         self.import(Wanted {
             format: packed.format,

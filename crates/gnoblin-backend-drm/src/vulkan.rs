@@ -449,4 +449,53 @@ mod tests {
             "what no frame damaged keeps its pixels"
         );
     }
+
+    #[test]
+    fn an_hdr_frame_reaches_a_ten_bit_gbm_buffer_as_its_hdr10_signal_on_the_gpu() {
+        use crate::gles::tests::{assert_hdr_scene, hdr_scene, render_node};
+        use smithay::backend::allocator::Allocator as _;
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+
+        let Some((node, rdev)) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let shown = size(16, 16);
+        // Upright at the mode (the frame's own signal is blitted), then supersampled twice (the shown image is averaged
+        // in the working space and encoded after).
+        for factor in [1, 2] {
+            let composed = size(16 * factor, 16 * factor);
+            let mut scan = match VulkanScan::new(&mut GpuShare::on_node(Some(rdev)), composed, shown, 2) {
+                Ok(scan) => scan,
+                Err(error) => {
+                    eprintln!("SKIPPED: no Vulkan device on the render node: {error}");
+                    return;
+                }
+            };
+            let modifiers = scan.scanout_modifiers(Fourcc::Xrgb2101010);
+            if modifiers.is_empty() {
+                eprintln!("SKIPPED: the Vulkan device writes no XRGB2101010 buffer as an image");
+                return;
+            }
+            let buffer = allocator
+                .create_buffer(16, 16, Fourcc::Xrgb2101010, &modifiers)
+                .expect("a ten-bit GBM buffer in a modifier the device writes");
+            let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+            let image = scan
+                .import_scanout(&dmabuf)
+                .expect("the ten-bit buffer imported as an image");
+            scan.compose(&hdr_scene(), Scale::integral(factor), composed, Orientation::Normal)
+                .expect("an HDR frame composed");
+            let (_, fence) = scan
+                .write_slot_on_gpu(0, &image, Orientation::Normal)
+                .expect("the signal written on the GPU");
+            if let Some(fence) = fence {
+                crate::gpu::wait_for_fence(&fence).expect("the write signals its sync_file");
+            }
+            assert_hdr_scene(&buffer, &format!("supersampled {factor}x"));
+        }
+    }
 }

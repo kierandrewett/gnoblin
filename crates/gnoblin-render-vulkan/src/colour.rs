@@ -38,7 +38,7 @@ use ash::vk;
 use gnoblin_render_frame::colour::{ColourTransform, HdrLevels, ImageDescription};
 use gnoblin_render_frame::frame::{ContentKey, Layer, OutputFrame, SurfaceSource};
 use gnoblin_render_frame::shader::sources::colour_compute;
-use gnoblin_types::Rect;
+use gnoblin_types::{Rect, Size};
 
 use super::Vulkan;
 use super::context::{TARGET_FORMAT, VkContext};
@@ -456,7 +456,7 @@ impl Vulkan {
         }
         let mut retire = device.retire.borrow_mut();
         self.colour.clear(&mut retire, before);
-        if let Some(signal) = self.signal.take() {
+        for signal in [self.signal.take(), self.shown_signal.take()].into_iter().flatten() {
             retire.push(before, signal.image);
         }
         self.hdr = hdr;
@@ -640,6 +640,87 @@ impl Vulkan {
     ///
     /// The driver's result: the signal or the pass's set cannot be made.
     pub(super) fn record_signal(&mut self, damage: &[Rect]) -> Result<(), vk::Result> {
+        if self.hdr.is_none() {
+            return Ok(());
+        }
+        let size = self.physical;
+        let fresh = self.ensure_signal(size, false)?;
+        let Some(signal) = self.signal.as_ref() else {
+            return Ok(());
+        };
+        let signal = (signal.image.raw(), signal.image.view());
+        let source = (self.target.image.raw(), self.target.image.view());
+        let whole = [Rect::new(0, 0, size.width, size.height)];
+        self.encode(source, signal, fresh, if fresh { &whole[..] } else { damage })
+    }
+
+    /// Records the encode of the whole shown image (what `downsample.rs` averaged and turned, `size` pixels) of an HDR
+    /// output into a signal of its own, for a scan-out buffer that is not the target's size or way up, and answers that
+    /// signal's image; `None` for an SDR output. The shown image is averaged in the working space (linear light, so the
+    /// average of a highlight is right) and only then encoded.
+    ///
+    /// # Errors
+    ///
+    /// The driver's result: the signal or the pass's set cannot be made.
+    pub(super) fn record_shown_signal(&mut self, size: Size) -> Result<Option<vk::Image>, vk::Result> {
+        if self.hdr.is_none() {
+            return Ok(None);
+        }
+        let Some(shown) = self.shown.as_ref() else {
+            return Ok(None);
+        };
+        let source = (shown.image.raw(), shown.image.view());
+        let fresh = self.ensure_signal(size, true)?;
+        let Some(signal) = self.shown_signal.as_ref() else {
+            return Ok(None);
+        };
+        let signal = (signal.image.raw(), signal.image.view());
+        self.encode(source, signal, fresh, &[Rect::new(0, 0, size.width, size.height)])?;
+        Ok(Some(signal.0))
+    }
+
+    /// Makes the signal (`shown`: the shown image's, else the target's) an image of `size`, retiring one of another size,
+    /// and answers whether it is new, which holds nothing yet.
+    fn ensure_signal(&mut self, size: Size, shown: bool) -> Result<bool, vk::Result> {
+        let device = Rc::clone(&self.device);
+        let held = if shown {
+            &mut self.shown_signal
+        } else {
+            &mut self.signal
+        };
+        if held
+            .as_ref()
+            .is_some_and(|signal| signal.image.width() == size.width && signal.image.height() == size.height)
+        {
+            return Ok(false);
+        }
+        let image = VkImage::new(
+            &device.context,
+            size.width,
+            size.height,
+            SIGNAL_FORMAT,
+            vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_SRC,
+            false,
+        )?;
+        if let Some(old) = held.replace(Signal { image }) {
+            device
+                .retire
+                .borrow_mut()
+                .push(device.context.timeline.submitted(), old.image);
+        }
+        Ok(true)
+    }
+
+    /// Records the encode of `rects` of `source` (a picture in the working space that rests as a colour attachment) into
+    /// `signal` (resting in `GENERAL`, or holding nothing when `fresh`), with the HDR output's signal transform. Both
+    /// are left as they were found, the signal readable to a copy.
+    fn encode(
+        &mut self,
+        source: (vk::Image, vk::ImageView),
+        signal: (vk::Image, vk::ImageView),
+        fresh: bool,
+        rects: &[Rect],
+    ) -> Result<(), vk::Result> {
         let Some(levels) = self.hdr else {
             return Ok(());
         };
@@ -651,40 +732,14 @@ impl Vulkan {
             .colour
             .pipeline(SIGNAL_FORMAT)
             .map_err(|_| vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
-        let size = self.physical;
-        let fresh = self
-            .signal
-            .as_ref()
-            .is_none_or(|signal| signal.image.width() != size.width || signal.image.height() != size.height);
-        if fresh {
-            let image = VkImage::new(
-                &device.context,
-                size.width,
-                size.height,
-                SIGNAL_FORMAT,
-                vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_SRC,
-                false,
-            )?;
-            if let Some(old) = self.signal.replace(Signal { image }) {
-                device
-                    .retire
-                    .borrow_mut()
-                    .push(device.context.timeline.submitted(), old.image);
-            }
-        }
-        let Some(signal) = self.signal.as_ref() else {
-            return Ok(());
-        };
-        let (signal_image, signal_view) = (signal.image.raw(), signal.image.view());
-        let target = self.target.image.raw();
-        let set = device.colour.set(
-            &mut self.ring.slot_mut(self.active).arena,
-            self.target.image.view(),
-            signal_view,
-        )?;
+        let (source_image, source_view) = source;
+        let (signal_image, signal_view) = signal;
+        let set = device
+            .colour
+            .set(&mut self.ring.slot_mut(self.active).arena, source_view, signal_view)?;
         let slot = self.slot();
         slot.barrier(
-            target,
+            source_image,
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             (
@@ -704,8 +759,6 @@ impl Vulkan {
             (vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_READ),
             (vk::PipelineStageFlags::COMPUTE_SHADER, vk::AccessFlags::SHADER_WRITE),
         );
-        let whole = [Rect::new(0, 0, size.width, size.height)];
-        let rects = if fresh { &whole[..] } else { damage };
         for rect in rects {
             device.colour.dispatch(slot.cmd, pipeline, set, &transform, *rect);
         }
@@ -717,7 +770,7 @@ impl Vulkan {
             (vk::PipelineStageFlags::TRANSFER, vk::AccessFlags::TRANSFER_READ),
         );
         slot.barrier(
-            target,
+            source_image,
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
             (vk::PipelineStageFlags::COMPUTE_SHADER, vk::AccessFlags::empty()),

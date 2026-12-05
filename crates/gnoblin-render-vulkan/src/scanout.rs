@@ -10,7 +10,9 @@
 //! the plane's `IN_FENCE_FD`.
 //!
 //! The blit converts the target's red-first pixels into the buffer's blue-first ones (`XRGB8888` is `B8G8R8A8` in
-//! Vulkan's terms), which a raw copy could not.
+//! Vulkan's terms), which a raw copy could not. An HDR output's buffer is `XRGB2101010` (`A2R10G10B10`) and is written
+//! from its HDR10 signal (`colour.rs`) the same way: the frame's own signal, or for a supersampled or turned output the
+//! shown image's, averaged in the working space and encoded after.
 //!
 //! # Failure modes
 //!
@@ -275,26 +277,46 @@ impl Vulkan {
         regions: &[vk::ImageBlit],
         orientation: Orientation,
     ) -> Result<u64, vk::Result> {
-        let source = if self.physical == buffer.size && orientation == Orientation::Normal {
+        let upright = self.physical == buffer.size && orientation == Orientation::Normal;
+        let picture = if upright {
             self.target.image.raw()
         } else {
             self.average_into_shown(buffer.size, orientation)?
         };
         self.active = self.ring.acquire();
         self.ring.slot_mut(self.active).begin()?;
+        // An HDR output's buffer carries its HDR10 signal (a ten-bit buffer, `XRGB2101010`): the frame's own, encoded at
+        // the end of each frame, or the shown picture's, encoded here after it was averaged in the working space.
+        let signal = match (self.hdr.is_some(), upright) {
+            (false, _) => None,
+            (true, true) => Some(self.signal.as_ref().ok_or(vk::Result::ERROR_UNKNOWN)?.image.raw()),
+            (true, false) => self.record_shown_signal(buffer.size)?,
+        };
         let context = Rc::clone(&self.device.context);
         let device = &context.device;
         let family = context.family;
         let cmd = self.slot().cmd;
         let image = buffer.image();
-        // The picture rests as a colour attachment (the target, or the shown image the pass drew); the buffer's memory
-        // comes from outside the device, acquired with what it holds.
-        let take = [
-            vk::ImageMemoryBarrier::default()
+        // The picture rests as a colour attachment (the target, or the shown image the pass drew), a signal in `GENERAL`;
+        // the buffer's memory comes from outside the device, acquired with what it holds.
+        let (source, source_layout) = match signal {
+            Some(signal) => (signal, vk::ImageLayout::GENERAL),
+            None => (picture, vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+        };
+        let source_take = match signal {
+            Some(_) => vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE | vk::AccessFlags::TRANSFER_READ)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+                .old_layout(vk::ImageLayout::GENERAL)
+                .new_layout(vk::ImageLayout::GENERAL),
+            None => vk::ImageMemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
                 .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+        };
+        let take = [
+            source_take
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(source)
@@ -309,12 +331,21 @@ impl Vulkan {
                 .image(image)
                 .subresource_range(colour_range()),
         ];
-        let give = [
-            vk::ImageMemoryBarrier::default()
+        let source_give = match signal {
+            // The next frame's encode waits for this read before it writes the signal again.
+            Some(_) => vk::ImageMemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::TRANSFER_READ)
+                .dst_access_mask(vk::AccessFlags::empty())
+                .old_layout(vk::ImageLayout::GENERAL)
+                .new_layout(vk::ImageLayout::GENERAL),
+            None => vk::ImageMemoryBarrier::default()
                 .src_access_mask(vk::AccessFlags::TRANSFER_READ)
                 .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
                 .old_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
-                .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
+        };
+        let give = [
+            source_give
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(source)
@@ -344,7 +375,7 @@ impl Vulkan {
             device.cmd_blit_image(
                 cmd,
                 source,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                source_layout,
                 image,
                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
                 regions,

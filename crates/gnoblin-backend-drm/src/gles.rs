@@ -359,6 +359,120 @@ pub(crate) mod tests {
         assert_eq!(rgb(&picture, 0, 15), [0, 0, 255]);
     }
 
+    /// The levels the ten-bit scan-out tests drive their output at.
+    pub(crate) const HDR: gnoblin_render_frame::colour::HdrLevels = gnoblin_render_frame::colour::HdrLevels {
+        sdr_white: 203,
+        min: 500,
+        peak: 1000,
+    };
+
+    /// The ten-bit code PQ gives `nits`, which an HDR10 buffer holds for a pixel that bright.
+    pub(crate) fn pq_code(nits: f64) -> u16 {
+        use gnoblin_render_frame::colour::{PQ_PEAK, TransferFunction};
+        (TransferFunction::St2084Pq.encode(nits / PQ_PEAK) * 1023.0).round() as u16
+    }
+
+    /// Red, green and blue of pixel `(x, y)` of an `XRGB2101010` GBM buffer of `width` pixels across, read through
+    /// GBM's mapping (which detiles): each little-endian word is blue in bits 0-9, green in 10-19 and red in 20-29.
+    pub(crate) fn ten_bit_at(
+        buffer: &smithay::backend::allocator::gbm::GbmBuffer,
+        width: u32,
+        height: u32,
+        (x, y): (usize, usize),
+    ) -> [u16; 3] {
+        buffer
+            .map(0, 0, width, height, |mapping| {
+                let at = y * mapping.stride() as usize + x * 4;
+                let memory = mapping.buffer();
+                let word = u32::from_le_bytes([memory[at], memory[at + 1], memory[at + 2], memory[at + 3]]);
+                [(word >> 20) & 0x3FF, (word >> 10) & 0x3FF, word & 0x3FF].map(|code| code as u16)
+            })
+            .expect("the ten-bit buffer mapped for reading")
+    }
+
+    /// Asserts that every channel of `got` is within 2 of `want`.
+    pub(crate) fn assert_codes(got: [u16; 3], want: [u16; 3], what: &str) {
+        assert!(
+            got.iter().zip(want).all(|(got, want)| got.abs_diff(want) <= 2),
+            "{what}: got {got:?}, want {want:?}"
+        );
+    }
+
+    /// An HDR frame of a 16x16 output: SDR white, with a black square at the bottom right.
+    pub(crate) fn hdr_scene() -> OutputFrame {
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::WHITE);
+        frame.push_damage(Rect::new(0, 0, 16, 16));
+        frame.push_layer(Layer::Solid(Solid::new(
+            Rect::new(8, 8, 8, 8),
+            Color::from_rgba8(0, 0, 0, 255),
+        )));
+        frame.set_hdr(Some(HDR));
+        frame
+    }
+
+    /// Asserts that `buffer` (16x16, ten bits) holds [`hdr_scene`]'s HDR10 signal: SDR white at PQ's code for 203
+    /// cd/m², the square near PQ's black.
+    pub(crate) fn assert_hdr_scene(buffer: &smithay::backend::allocator::gbm::GbmBuffer, what: &str) {
+        assert_codes(
+            ten_bit_at(buffer, 16, 16, (2, 2)),
+            [pq_code(203.0); 3],
+            &format!("SDR white at 203 cd/m², {what}"),
+        );
+        let black = ten_bit_at(buffer, 16, 16, (12, 12));
+        assert!(
+            black.iter().all(|code| *code < 100),
+            "black stays black, {what}: {black:?}"
+        );
+    }
+
+    #[test]
+    fn an_hdr_frame_reaches_a_ten_bit_gbm_buffer_as_its_hdr10_signal() {
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+        use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
+
+        let Some((node, _)) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let display = match gnoblin_render_gles::egl::gbm_display(&gbm) {
+            Ok(display) => display,
+            Err(error) => {
+                eprintln!("SKIPPED: no EGL display on the GBM device: {error}");
+                return;
+            }
+        };
+        let shown = Size::new(16, 16);
+        let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        // Upright at the mode, then supersampled twice, which averages the working space before it is encoded.
+        for factor in [1, 2] {
+            let composed = Size::new(16 * factor, 16 * factor);
+            let mut scan = GlesScan::new(
+                Gles::on_display(&display, composed).expect("a GLES context on the GPU"),
+                shown,
+                2,
+            );
+            let buffer = allocator
+                .create_buffer(16, 16, Fourcc::Xrgb2101010, &[Modifier::Invalid])
+                .expect("a ten-bit GBM buffer");
+            let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+            let mut target = scan.gles.import_scanout(&dmabuf).expect("the ten-bit buffer imported");
+            scan.draw(
+                0,
+                &mut target,
+                &hdr_scene(),
+                Scale::integral(factor),
+                composed,
+                shown,
+                Orientation::Normal,
+            )
+            .expect("an HDR frame drawn into the ten-bit buffer");
+            assert_hdr_scene(&buffer, &format!("supersampled {factor}x"));
+        }
+    }
+
     #[test]
     fn a_reset_marks_the_output_lost_until_its_renderer_is_replaced() {
         let Some(mut scan) = scan(16) else { return };

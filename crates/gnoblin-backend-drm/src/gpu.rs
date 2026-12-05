@@ -12,6 +12,7 @@
 //! plane, which is the render path that comes after this slice. A power-off is committed at
 //! once, because [`DrmSurface::clear`] is itself a commit.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
@@ -23,6 +24,7 @@ use std::time::{Duration, SystemTime};
 use gnoblin_backend::Presentation;
 
 use gnoblin_output::{DisplayMode, Edid, VrrSupport};
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_types::{OutputId, Rect};
 use smithay::backend::drm::{
     DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmSurface, PlaneConfig,
@@ -30,12 +32,14 @@ use smithay::backend::drm::{
 };
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::drm::control::{
-    Device as ControlDevice, Mode, ModeTypeFlags, ResourceHandles, connector, crtc, framebuffer,
+    AtomicCommitFlags, Device as ControlDevice, Mode, ModeTypeFlags, ResourceHandles, atomic::AtomicModeReq, connector,
+    crtc, framebuffer, property,
 };
 use smithay::utils::{Buffer, DeviceFd, Physical, Rectangle, Size, Transform};
 
 use crate::DrmError;
 use crate::gamma::{GammaError, GammaRamp, crtc_length};
+use crate::hdr::{self, ConnectorProperties, Wanted};
 use crate::plan::{
     Applied, Change, Connector, Hotplug, LayoutPlan, Op, OutputState, PhysicalExtent, Power, Seen, hotplug,
 };
@@ -275,6 +279,8 @@ struct Port {
     state: PortState,
     /// Each timing the connector offers, with the kernel mode it is and the plan's view of it.
     modes: Vec<(DisplayMode, Mode)>,
+    /// What `max bpc` held before the connector was driven in HDR10, which SDR puts back; `None` while it is SDR.
+    sdr_bpc: Cell<Option<u64>>,
 }
 
 /// What a connector is bound to on the GPU. A bound connector has its CRTC and the surface that
@@ -618,6 +624,12 @@ impl Gpu {
                     let Some(port) = ports.iter_mut().find(|port| port.connector.name == name) else {
                         continue;
                     };
+                    // The next monitor on this connector must not be sent an HDR10 signal it was never asked about.
+                    if port.sdr_bpc.get().is_some()
+                        && let Err(reason) = write_hdr(device, port, None, false)
+                    {
+                        log::warn!(area = "drm", connector = %name, %reason, "the unplugged connector could not be put back in SDR");
+                    }
                     port.connector.connected = false;
                     port.connector.vrr = VrrSupport::Unsupported;
                     port.connector.gamma_length = 0;
@@ -908,6 +920,48 @@ impl Gpu {
         }
     }
 
+    /// Whether `output`'s connector can be driven in HDR10: an atomic device, and a connector with
+    /// `HDR_OUTPUT_METADATA`, a `BT2020_RGB` colour space and a `max bpc` that reaches ten. The monitor's side (its
+    /// EDID) is [`hdr::levels`]'s.
+    ///
+    /// # Errors
+    ///
+    /// The fixed sentence naming what is missing.
+    pub fn hdr_support(&self, output: OutputId) -> Result<(), &'static str> {
+        let hardware = self.hardware().map_err(|_| hdr::NO_CONNECTOR)?;
+        let port = hardware
+            .ports
+            .iter()
+            .find(|port| port.connector.id == output)
+            .ok_or(hdr::NO_CONNECTOR)?;
+        if !hardware.device.is_atomic() {
+            return Err(hdr::LEGACY);
+        }
+        hdr_properties(&hardware.device, port.handle)
+            .map_err(|reason| {
+                log::warn!(area = "drm", connector = %port.connector.name, %reason, "the HDR properties could not be read");
+                hdr::UNREADABLE
+            })?
+            .support()
+    }
+
+    /// One atomic commit with `ALLOW_MODESET` of `output`'s connector properties for HDR10 at `levels`, or for SDR
+    /// with `None` ([`hdr`]'s table), or only its test with `test_only`. The commit blocks, ordered after any flip in
+    /// flight. The planes are not part of it: the buffer the output shows is replaced by the commit that follows.
+    ///
+    /// # Errors
+    ///
+    /// What is missing ([`Gpu::hdr_support`]), or the reason the kernel refused; the connector is then as it was.
+    pub fn commit_hdr(&self, output: OutputId, levels: Option<HdrLevels>, test_only: bool) -> Result<(), String> {
+        let hardware = self.hardware()?;
+        let port = hardware
+            .ports
+            .iter()
+            .find(|port| port.connector.id == output)
+            .ok_or_else(|| format!("the GPU has no output {output}"))?;
+        write_hdr(&hardware.device, port, levels, test_only)
+    }
+
     /// Applies a plan to the hardware, rolling back on the first refusal.
     ///
     /// # Errors
@@ -1125,6 +1179,7 @@ fn port_of(device: &DrmDevice, handle: connector::Handle, info: &connector::Info
         },
         state: PortState::Unbound,
         modes: offered,
+        sdr_bpc: Cell::new(None),
     }
 }
 
@@ -1145,6 +1200,112 @@ fn bring_up_port(
         takes_fence: plane_takes_fence(&up.surface),
         surface: up.surface,
     };
+    // A session before this one (one that crashed, or another compositor) may have left the connector in HDR10: this
+    // session sends SDR until the output's configuration asks otherwise.
+    if hdr_properties(device, port.handle).is_ok_and(|properties| properties.holds_metadata()) {
+        match write_hdr(device, port, None, false) {
+            Ok(()) => {
+                log::info!(area = "drm", connector = %port.connector.name, "the connector was left in HDR10 and is put back in SDR")
+            }
+            Err(reason) => {
+                log::warn!(area = "drm", connector = %port.connector.name, %reason, "the connector was left in HDR10 and could not be put back in SDR")
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The HDR properties of the connector `handle` with the values they hold.
+///
+/// # Errors
+///
+/// The kernel could not list or describe them.
+fn hdr_properties(
+    device: &DrmDevice,
+    handle: connector::Handle,
+) -> Result<ConnectorProperties<property::Handle>, String> {
+    let listed = device
+        .get_properties(handle)
+        .map_err(|error| format!("the connector's properties could not be listed: {error}"))?;
+    let mut found = ConnectorProperties::default();
+    for (property, value) in listed {
+        let info = device
+            .get_property(property)
+            .map_err(|error| format!("a connector property could not be described: {error}"))?;
+        match (info.name().to_str(), info.value_type()) {
+            (Ok(hdr::METADATA_PROPERTY), _) => found.metadata = Some((property, value)),
+            (Ok(hdr::COLORSPACE_PROPERTY), property::ValueType::Enum(entries)) => {
+                let (_, entries) = entries.values();
+                let entries = entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.name().to_str().ok()?.to_owned(), entry.value())))
+                    .collect();
+                found.colorspace = Some((property, entries));
+            }
+            (Ok(hdr::MAX_BPC_PROPERTY), property::ValueType::UnsignedRange(_, max)) => {
+                found.max_bpc = Some((property, value, max));
+            }
+            _ => {}
+        }
+    }
+    Ok(found)
+}
+
+/// Commits `port`'s connector properties for HDR10 at `levels`, or SDR with `None` (only tests them with
+/// `test_only`), and remembers what `max bpc` held before HDR so SDR puts it back.
+///
+/// # Errors
+///
+/// What the connector lacks, that the blob could not be made, or the reason the kernel refused.
+fn write_hdr(device: &DrmDevice, port: &Port, levels: Option<HdrLevels>, test_only: bool) -> Result<(), String> {
+    if !device.is_atomic() {
+        return Err(hdr::LEGACY.to_owned());
+    }
+    let properties = hdr_properties(device, port.handle)?;
+    let blob = match levels {
+        Some(levels) => {
+            let bytes = hdr::metadata(port.connector.edid.as_ref(), levels);
+            match device
+                .create_property_blob(&bytes)
+                .map_err(|error| format!("the HDR metadata blob could not be made: {error}"))?
+            {
+                property::Value::Blob(id) => Some(id),
+                _ => return Err("the kernel made no blob for the HDR metadata".to_owned()),
+            }
+        }
+        None => None,
+    };
+    let wanted = match blob {
+        Some(blob) => Wanted::Hdr { blob },
+        None => Wanted::Sdr {
+            restore_bpc: port.sdr_bpc.get(),
+        },
+    };
+    let committed = properties.values(wanted).map_err(str::to_owned).and_then(|values| {
+        let mut request = AtomicModeReq::new();
+        for (property, value) in values {
+            request.add_raw_property(port.handle.into(), property, value);
+        }
+        let flags = if test_only {
+            AtomicCommitFlags::ALLOW_MODESET | AtomicCommitFlags::TEST_ONLY
+        } else {
+            AtomicCommitFlags::ALLOW_MODESET
+        };
+        device
+            .atomic_commit(flags, request)
+            .map_err(|error| format!("the kernel refused the connector's HDR properties: {error}"))
+    });
+    // The connector's state holds its own reference to a committed blob; this one is only the process's.
+    if let Some(blob) = blob
+        && let Err(error) = device.destroy_property_blob(blob)
+    {
+        log::debug!(area = "drm", %error, "the HDR metadata blob could not be released");
+    }
+    committed?;
+    if !test_only {
+        let before = port.sdr_bpc.get().or(properties.bpc());
+        port.sdr_bpc.set(levels.and(before));
+    }
     Ok(())
 }
 

@@ -74,6 +74,18 @@ pub(super) fn layout(fourcc: Fourcc) -> Option<FormatLayout> {
         .map(|(_, layout)| *layout)
 }
 
+/// The layout a scan-out buffer of `fourcc` is written in: an offered layout, or `XRGB2101010` (`A2R10G10B10`), the
+/// ten-bit buffer an HDR output scans out (`scanout.rs`). The ten-bit layout is not offered to clients or captures.
+pub(super) fn scanout_layout(fourcc: Fourcc) -> Option<FormatLayout> {
+    match fourcc {
+        Fourcc::Xrgb2101010 => Some(FormatLayout {
+            format: vk::Format::A2R10G10B10_UNORM_PACK32,
+            opaque: true,
+        }),
+        _ => layout(fourcc),
+    }
+}
+
 /// Whether the byte order of `fourcc` is blue first, so a copy to or from the renderer's red-first pixels swaps channels.
 pub(super) fn blue_first(fourcc: Fourcc) -> bool {
     matches!(fourcc, Fourcc::Argb8888 | Fourcc::Xrgb8888)

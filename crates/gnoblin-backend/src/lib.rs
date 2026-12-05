@@ -1196,6 +1196,26 @@ pub trait Backend<S: Host + 'static> {
         Err(BackendError::Unsupported(output))
     }
 
+    /// Drives `output` in HDR10 with SDR white (every undescribed surface's white) shown at `sdr_white` cd/m², or back
+    /// in SDR with `None`. On `Ok` the output's [`Output::hdr`] says how it is driven, and the backend reports it with
+    /// [`BackendEvent::OutputResized`], so clients hear the new description. A change of `sdr_white` alone changes the
+    /// frames only.
+    ///
+    /// The default drives every output in SDR: `None` is accepted, and HDR10 refused with [`BackendError::Hdr`].
+    ///
+    /// # Errors
+    ///
+    /// [`BackendError::Hdr`] naming why the output cannot be driven in HDR10 (its monitor, connector, plane or
+    /// renderer), [`BackendError::ModesetDisabled`] when the backend has mode changes turned off (a new signal is a
+    /// modeset of the connector), and [`BackendError::ModesetRefused`] when the kernel refused it. The output is then
+    /// driven as it was.
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        match sdr_white {
+            None => Ok(()),
+            Some(_) => Err(BackendError::Hdr(output, "this backend draws every output in SDR")),
+        }
+    }
+
     /// The largest virtual surface edge, in pixels, `output` can be composed at: what a supersample factor may make
     /// of its mode. The default is the compositor's own limit ([`gnoblin_output::supersample::MAX_VIRTUAL_EDGE`]); a
     /// renderer with a smaller texture limit answers that.
@@ -1309,6 +1329,9 @@ pub enum BackendError {
     /// The output cannot be composed at that supersample factor: the backend renders no larger than its display, or
     /// the virtual surface it needs is above what its renderer can hold. The output keeps what it had.
     Supersample(OutputId),
+    /// The output cannot be driven in HDR10; the text says why (its monitor, its connector, its plane or its renderer).
+    /// The output stays in SDR.
+    Hdr(OutputId, &'static str),
 }
 
 impl fmt::Display for BackendError {
@@ -1353,6 +1376,12 @@ impl fmt::Display for BackendError {
                 write!(
                     formatter,
                     "the gamma ramp for output {output} does not match its table size"
+                )
+            }
+            Self::Hdr(output, reason) => {
+                write!(
+                    formatter,
+                    "output {output} cannot be driven in HDR10: {reason}; it stays in SDR"
                 )
             }
         }
