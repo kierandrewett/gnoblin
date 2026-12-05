@@ -2504,6 +2504,7 @@ mod tests {
                 deps: Vec::new(),
                 is_binary: false,
                 lints,
+                manifest_path: None,
             }],
         };
         check(&graph).iter().map(DepViolation::to_string).collect()

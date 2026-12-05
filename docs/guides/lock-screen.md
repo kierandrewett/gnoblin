@@ -108,8 +108,9 @@ An empty password is `denied` without a check, and a password over 1024 bytes is
 `/etc/pam.d/login` makes every check `failed`, and the session stays locked. A failed check logs one warning that names the
 failure and never carries the password.
 
-A plugin that uses the std library can draw the std lock screen instead. Its look is the `lock_style` of the std library:
-[LockScreen](/reference/std/lock-screen) and [LockStyle](/reference/std/types/lock#lock_style).
+To draw a lock screen of your own, turn the bundled one off with `lock-screen false` and start yours in a plugin. It
+renders its picture with any UI library and hands the pixels to the compositor as a `buffer` node under the tree's `lock`
+node, as the bundled plugin in `plugins/lock-screen` does.
 
 ### Without a lock screen
 

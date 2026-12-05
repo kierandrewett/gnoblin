@@ -19,8 +19,8 @@ As plugins:
 - [Named workspaces](/recipes/named-workspaces): declare stable workspace IDs, route editor windows, and bind keys that show a
   workspace or move a window.
 - [Dim unfocused windows](/recipes/dim-unfocused-windows): lower the opacity of windows that are not focused.
-- [Fill a window frame with your own parts](/recipes/window-frame): put the buttons on the left, draw a border and a glow with
-  no titlebar, or add a status strip and a resize handle.
+- [Draw your own window frames](/recipes/window-frame): replace the bundled titlebar and resize handles with a plugin that
+  draws them with any UI library.
 - [Dwindle like Hyprland](/recipes/dwindle-like-hyprland): keep a split's direction, preselect where the next window opens,
   rotate and swap splits, pseudotile a window, and bind each to a key.
 
