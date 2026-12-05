@@ -9,9 +9,10 @@ The file is optional. Without it the session starts from the built-in configurat
 `shortcuts`, configures one part of the session; [The sections](#the-sections) lists them with the page that covers each.
 
 A plugin can write some settings too, such as a device's or `user-shaders` in the `compositor` section. Gnoblin keeps what
-plugins write and lays `config.kdl` over it, in the running session and at every later login. A section the file names is
-the file's whole, so a value a plugin wrote in that section is not used. A section the file leaves out is what the plugins
-wrote.
+plugins write and lays `config.kdl` over it, in the running session and at every later login:
+
+- A section the file names is the file's whole, so a value a plugin wrote in that section is not used.
+- A section the file leaves out is what the plugins wrote.
 
 ## Write config.kdl
 
