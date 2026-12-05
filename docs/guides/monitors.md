@@ -102,12 +102,13 @@ The `monitors` section holds the settings for every monitor:
 - **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload,
   for every monitor that has been on that connector, including one plugged in again later. An output the file never names
   keeps what you set with `gnoblinctl output call ID apply`.
-- **Rotation.** `transform` turns the picture on the monitor: `rotate-90`, `rotate-180` and `rotate-270` turn it
-  counter-clockwise (the `wl_output` transforms), which stands it upright on a monitor turned that far clockwise, and
-  `flipped`, `flipped-90`, `flipped-180` and `flipped-270` mirror it first. Every backend turns an output: the frame is
-  composed upright and the GPU draws it turned into what the monitor scans out (the nested backend asks its host to turn
-  the window's picture). A quarter turn exchanges the output's width and height, and a touchscreen or tablet on it is
-  turned with it.
+- **Rotation.** `transform` turns the picture on the monitor:
+    - `rotate-90`, `rotate-180` and `rotate-270` turn it counter-clockwise (the `wl_output` transforms), which stands it
+      upright on a monitor turned that far clockwise.
+    - `flipped`, `flipped-90`, `flipped-180` and `flipped-270` mirror it first.
+    - Every backend turns an output: the frame is composed upright and the GPU draws it turned into what the monitor scans
+      out. The nested backend asks its host to turn the window's picture.
+    - A quarter turn exchanges the output's width and height, and a touchscreen or tablet on it is turned with it.
 - **A nested session.** When Gnoblin runs as a window of another compositor, each output is a window named `NESTED-1`,
   `NESTED-2` and so on. A setting the file leaves out follows that window:
     - the mode is the window's size in pixels at the rate of the host monitor the window is on, and changes when you move
@@ -129,9 +130,10 @@ The `monitors` section holds the settings for every monitor:
 ### HDR
 
 `hdr true` switches a monitor to HDR. Apps that support HDR, such as video players, games and photo viewers, can then show
-highlights brighter than white and colours richer than an ordinary screen shows. Everything else, which is most windows
-and Gnoblin's own effects, is shown as before at a fixed brightness: `sdr-white-nits`. Raise it if the desktop looks dim
-in HDR, and lower it if white is glaring.
+highlights brighter than white and colours richer than an ordinary screen shows.
+
+Everything else, which is most windows and Gnoblin's own effects, is shown as before at a fixed brightness:
+`sdr-white-nits`. Raise it if the desktop looks dim in HDR, and lower it if white is glaring.
 
 ```kdl
 output "DP-1" {
