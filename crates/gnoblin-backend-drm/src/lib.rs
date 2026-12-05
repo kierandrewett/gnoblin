@@ -338,6 +338,7 @@ impl Drm {
             .map(|output| Screen {
                 id: output.id,
                 logical: output.logical_size(),
+                orientation: output.orientation,
             })
             .collect()
     }
@@ -820,7 +821,9 @@ impl<S: Host + 'static> Backend<S> for Drm {
         mode: gnoblin_output::DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
+        refuse_turn(output, orientation)?;
         let (connector, current, index, crtc) = self.modeset_target(output)?;
         // The buffers leave the map for the length of the call so the kernel adapter can borrow the rest of the
         // backend; a refused change gives them back untouched.
@@ -863,7 +866,9 @@ impl<S: Host + 'static> Backend<S> for Drm {
         mode: gnoblin_output::DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
+        refuse_turn(output, orientation)?;
         let (connector, current, _, crtc) = self.modeset_target(output)?;
         let mut kernel = LiveModeset {
             gpu: &self.gpu,
@@ -943,6 +948,16 @@ fn control_error(output: OutputId, error: gpu::ControlError) -> BackendError {
 /// What a refused mode change tells the person to do. It is a constant because the error that carries it is `Copy`;
 /// the test `a_mode_change_the_process_did_not_opt_in_to_names_the_variable` keeps it in step with [`MODESET_ENV`].
 const DISABLED_HINT: &str = "set GNOBLIN_DRM_MODESET=1 to turn it on";
+
+/// Refuses a turned output: the scan-out copy writes the composed frame into the buffer upright, so a turn would be
+/// reported that the screen does not show.
+fn refuse_turn(output: OutputId, orientation: Orientation) -> Result<(), BackendError> {
+    if orientation == Orientation::Normal {
+        Ok(())
+    } else {
+        Err(BackendError::Unsupported(output))
+    }
+}
 
 /// The backend error a mode or scale change is reported as, using the vocabulary the headless backend has.
 ///

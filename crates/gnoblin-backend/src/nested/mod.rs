@@ -136,7 +136,7 @@ use wayland_protocols::xdg::toplevel_icon::v1::client::xdg_toplevel_icon_manager
 
 use gnoblin_config::NestedDecorations;
 use gnoblin_output::DisplayMode;
-use gnoblin_types::{OutputId, Scale, Size};
+use gnoblin_types::{Orientation, OutputId, Scale, Size};
 
 pub use frame::{
     BORDER as FRAME_BORDER, BUTTON_WIDTH as FRAME_BUTTON_WIDTH, DecorationAnswer, TITLE_HEIGHT as FRAME_TITLE_HEIGHT,
@@ -1036,6 +1036,16 @@ impl Nested {
             .collect();
     }
 
+    /// Refuses any turn but [`Orientation::Normal`]: the output is a window on the parent's desktop, upright on it, so
+    /// a turned output would only show its frame sideways in that window.
+    fn check_orientation(output: OutputId, orientation: Orientation) -> Result<(), BackendError> {
+        if orientation == Orientation::Normal {
+            Ok(())
+        } else {
+            Err(BackendError::Unsupported(output))
+        }
+    }
+
     /// Whether `output` can be driven at `mode`, `scale` and `supersample`, changing nothing.
     ///
     /// The parent's window is the mode and the scale, so nothing here can move them: only the factor is a choice.
@@ -1349,7 +1359,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
+        Self::check_orientation(output, orientation)?;
         self.check_composition(output, mode, scale, supersample)?;
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
@@ -1376,7 +1388,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
+        Self::check_orientation(output, orientation)?;
         self.check_composition(output, mode, scale, supersample)
     }
 

@@ -8,7 +8,7 @@
 //!   [`State::apply_output_changes_following`], the engine a plugin's `screen.apply` uses, so a section is refused by name
 //!   and nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next
 //!   to each other overlap while only one of them has moved. When that transaction is refused, a section its own output
-//!   cannot take whatever the others do (a transform, a mode the backend cannot drive) is refused first, and the rest are
+//!   cannot take whatever the others do (a transform or a mode the backend cannot drive) is refused first, and the rest are
 //!   tried together; when they are refused too, they are taken one at a time in the order of their connectors, and each
 //!   that fits beside those taken before it is kept. So one bad section does not hold back the rest, sections placed
 //!   against each other still move together, and a step tries a few transactions a section, never every group of them.
@@ -16,9 +16,9 @@
 //!   refused, so a global scale the backend refuses holds back no section that does not need it.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
-//!   resolved without the output; it is applied on the connect step that follows. A mode, scale or supersample factor
-//!   the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it holds back
-//!   no later transaction.
+//!   resolved without the output; it is applied on the connect step that follows. A mode, scale, supersample factor or
+//!   transform the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it
+//!   holds back no later transaction.
 //! * A monitor that appears on a connector (a new output, or the same output reporting another EDID identity) has had
 //!   nothing of its section applied by a transaction: what the profile store gave it at connect may be a setting short
 //!   (one it dropped), or nothing (a profile bound to the monitor that was there before). So the connect step applies
@@ -28,8 +28,8 @@
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
 //!   default, in every profile the connector holds (one for each monitor that was on it), so a monitor that returns does
 //!   not bring it back; an output the document never mentioned keeps whatever a person set with `output apply`.
-//! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
-//!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it. A
+//! * A refusal is logged with the connector and the key, and the output keeps what it had. A transform is the backend's
+//!   to take: one that cannot show a turned frame refuses it, and the section is refused whole, as `output apply` is. A
 //!   refused section is tried again by the same steps as a marked connector's.
 //!
 //! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a plugin's
@@ -467,13 +467,6 @@ impl OutputSections {
         if before == after {
             return;
         }
-        if after
-            .and_then(|section| section.transform)
-            .is_some_and(|transform| transform != OutputTransform::Normal)
-        {
-            refused(name, "transform: this compositor draws only `normal`");
-            return;
-        }
         let parked = lines(name, before, after, None, global_scale, false).and_then(|(text, in_force, forgotten)| {
             let change = ProfileChange::parse(&text.join("\n")).map_err(|error| error.to_string())?;
             Ok((change, in_force, forgotten))
@@ -658,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn a_transform_is_written_in_the_engines_spelling_and_the_engine_refuses_all_but_normal() {
+    fn a_transform_is_written_in_the_engines_spelling() {
         let new = Section {
             transform: Some(OutputTransform::Flipped270),
             ..section()
@@ -666,7 +659,7 @@ mod tests {
         let (text, _, _) = lines("DP-2", None, Some(&new), None, None, false).expect("lines");
         assert_eq!(text, ["transform=flipped-270"]);
         let change = ProfileChange::parse(&text.join("\n")).expect("the engine reads it");
-        assert_ne!(change.orientation, Some(gnoblin_types::Orientation::Normal));
+        assert_eq!(change.orientation, Some(gnoblin_types::Orientation::Flipped270));
     }
 
     #[test]

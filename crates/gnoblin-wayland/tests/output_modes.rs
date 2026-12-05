@@ -158,20 +158,27 @@ fn apply_changes_mode_scale_and_position_and_a_refused_modeset_keeps_the_last_go
         plugin.apply(node, "scale=1.5").expect("a scale applies");
         wait_rect(handle, second, Rect::new(0, 768, 533, 400));
         plugin.wait_published(node, "output_scale", &TreeValue::Double(1.5));
+
+        // A quarter turn swaps the output's axes, and the node publishes the transform by name.
+        plugin.apply(node, "transform=90").expect("a headless output turns");
+        wait_rect(handle, second, Rect::new(0, 768, 400, 533));
+        plugin.wait_published(node, "transform", &TreeValue::Text("90".to_owned()));
+        // A headless output has no panel to turn the frame back for: its picture is the frame composed upright in the
+        // turned space, the mode with its axes swapped.
+        let turned = picture(handle, second, |image| image.size().width == 600);
+        assert_eq!(turned.size().height, 800, "the frame is composed at the turned mode");
     });
 }
 
 #[test]
-fn a_request_with_a_bad_value_or_an_unsupported_transform_changes_nothing() {
+fn a_request_with_a_bad_value_changes_nothing() {
     let (session, _outputs, plugin) = start();
     session.run(move |handle| {
         plugin.attach();
         let first = id_of(handle, DEFAULT_CONNECTOR);
         let node = node_of(&plugin, DEFAULT_CONNECTOR);
         let rect = handle.windows().output_rect(first);
-        let transform = plugin
-            .apply(node, "transform=90")
-            .expect_err("the compositor draws only normal");
+        let transform = plugin.apply(node, "transform=sideways").expect_err("not a transform");
         assert!(transform.starts_with("transform: "), "{transform}");
         let mode = plugin.apply(node, "mode=banana").expect_err("not a mode");
         assert!(mode.starts_with("mode: "), "{mode}");

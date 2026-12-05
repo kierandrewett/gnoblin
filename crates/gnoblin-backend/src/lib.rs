@@ -171,7 +171,7 @@ pub mod x11;
 use std::fmt;
 use std::io;
 
-use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::{DisplayMode, OutputDescriptor};
@@ -208,6 +208,9 @@ pub struct Output {
     /// compositing scale `scale * supersample` and shown at `mode`. One is no supersampling. The logical size does
     /// not depend on it.
     pub supersample: Scale,
+    /// How the monitor is turned: the frame is composed upright in the turned space ([`Output::virtual_size`] swaps
+    /// the mode's axes for a quarter turn) and the backend turns it into the mode's buffer when it shows it.
+    pub orientation: Orientation,
     /// The monitor's EDID identity (`MAN:product:serial`), or `None` for an output that reports none. A saved profile
     /// is keyed by the connector and this, so a different panel on the same port does not inherit it.
     pub identity: Option<String>,
@@ -223,6 +226,7 @@ impl Output {
             mode,
             scale,
             supersample: Scale::IDENTITY,
+            orientation: Orientation::Normal,
             identity: None,
         }
     }
@@ -241,6 +245,13 @@ impl Output {
         self
     }
 
+    /// The same output turned by `orientation`.
+    #[must_use]
+    pub fn with_orientation(mut self, orientation: Orientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
     /// The scale the output is composed at: the user's scale times the supersample factor. Clients are told this
     /// scale, and it is what maps a logical rectangle to a pixel of the virtual surface.
     #[must_use]
@@ -248,11 +259,21 @@ impl Output {
         self.scale.product(self.supersample)
     }
 
-    /// The size of the surface the output is composed on: the mode times the supersample factor, which is the mode
-    /// itself when there is no supersampling.
+    /// The size of the surface the output is composed on: the mode turned by the orientation (a quarter turn swaps
+    /// its axes) times the supersample factor, which is the turned mode itself when there is no supersampling.
     #[must_use]
     pub fn virtual_size(&self) -> Size {
-        Self::virtual_extent(self.mode, self.supersample)
+        Self::composed_extent(self.mode, self.orientation, self.supersample)
+    }
+
+    /// The surface an output in `mode`, turned by `orientation` and supersampled by `supersample`, is composed on.
+    #[must_use]
+    pub fn composed_extent(mode: DisplayMode, orientation: Orientation, supersample: Scale) -> Size {
+        let turned = mode.presented_size(orientation);
+        Self::virtual_extent(
+            DisplayMode::new(turned.width, turned.height, mode.refresh_mhz),
+            supersample,
+        )
     }
 
     /// `mode` times `supersample`, in pixels. A factor that does not give a whole size is refused before an output
@@ -270,14 +291,10 @@ impl Output {
         Size::new(axis(mode.width), axis(mode.height))
     }
 
-    /// The logical extent the mode and scale produce.
-    ///
-    /// Rotation is not part of a backend output in this slice: the headless output
-    /// never rotates, and the DRM backend will carry the panel orientation in the
-    /// descriptor it derives from EDID.
+    /// The logical extent the mode, orientation and scale produce.
     #[must_use]
     pub fn logical_size(&self) -> Size {
-        self.mode.logical_size(gnoblin_types::Orientation::Normal, self.scale)
+        self.mode.logical_size(self.orientation, self.scale)
     }
 
     /// The output as the layout engine sees it.
@@ -1133,31 +1150,35 @@ pub trait Backend<S: Host + 'static> {
         Err(BackendError::Unsupported(output))
     }
 
-    /// Drive `output` at `mode`, `scale` and `supersample`. Backends that cannot re-mode a live output
-    /// refuse, which is the default. A backend that can reports [`OutputControls::configure`]. A backend that cannot
-    /// compose larger than the display refuses any factor but one.
+    /// Drive `output` at `mode`, `scale` and `supersample`, turned by `orientation`. Backends that cannot re-mode a
+    /// live output refuse, which is the default. A backend that can reports [`OutputControls::configure`]. A backend
+    /// that cannot compose larger than the display refuses any factor but one, and one that cannot show a turned frame
+    /// refuses any orientation but [`Orientation::Normal`].
     ///
-    /// The change is all or nothing: on `Err` the output keeps the mode, scale, supersample factor and buffers it
-    /// had, and its controls (gamma, power), so the caller can roll a multi-output configuration back by configuring
-    /// the outputs it already changed to what they were.
+    /// The change is all or nothing: on `Err` the output keeps the mode, scale, supersample factor, orientation and
+    /// buffers it had, and its controls (gamma, power), so the caller can roll a multi-output configuration back by
+    /// configuring the outputs it already changed to what they were.
     fn configure_output(
         &mut self,
         output: OutputId,
         _mode: DisplayMode,
         _scale: Scale,
         _supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
         Err(BackendError::Unsupported(output))
     }
 
-    /// Checks that [`Backend::configure_output`] would accept `mode`, `scale` and `supersample` on `output`, without
-    /// changing it. The default refuses, like `configure_output`: a backend that cannot re-mode cannot test a re-mode.
+    /// Checks that [`Backend::configure_output`] would accept `mode`, `scale`, `supersample` and `orientation` on
+    /// `output`, without changing it. The default refuses, like `configure_output`: a backend that cannot re-mode
+    /// cannot test a re-mode.
     fn test_output(
         &mut self,
         output: OutputId,
         _mode: DisplayMode,
         _scale: Scale,
         _supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
         Err(BackendError::Unsupported(output))
     }

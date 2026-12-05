@@ -37,7 +37,7 @@ use gnoblin_backend::{
 };
 use gnoblin_output::DisplayMode;
 use gnoblin_render_frame::frame::Solid;
-use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, Rect, Scale, Size};
 
 use gnoblin_wayland_testkit::stock;
 mod nested_host;
@@ -359,7 +359,14 @@ fn a_nested_output_can_be_supersampled() {
         // A change the parent's window owns is refused, a factor that is not whole is refused, and nothing changed.
         let mode_change = DisplayMode::new(800, 600, output.mode.refresh_mhz);
         assert_eq!(
-            Backend::<Probe>::configure_output(&mut nested, output.id, mode_change, output.scale, Scale::IDENTITY),
+            Backend::<Probe>::configure_output(
+                &mut nested,
+                output.id,
+                mode_change,
+                output.scale,
+                Scale::IDENTITY,
+                Orientation::Normal
+            ),
             Err(gnoblin_backend::BackendError::Unsupported(output.id)),
             "the parent's window is the mode"
         );
@@ -369,7 +376,8 @@ fn a_nested_output_can_be_supersampled() {
                 output.id,
                 output.mode,
                 output.scale,
-                Scale::new(1001, 1000)
+                Scale::new(1001, 1000),
+                Orientation::Normal
             ),
             Err(gnoblin_backend::BackendError::Supersample(output.id)),
             "1.001 of 640 is not a whole width"
@@ -384,8 +392,15 @@ fn a_nested_output_can_be_supersampled() {
             "without a factor a capture is the mode"
         );
 
-        Backend::<Probe>::configure_output(&mut nested, output.id, output.mode, output.scale, Scale::integral(2))
-            .expect("a factor of two on a window of 640x480 is a whole 1280x960");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::integral(2),
+            Orientation::Normal,
+        )
+        .expect("a factor of two on a window of 640x480 is a whole 1280x960");
         let events = nested.dispatch(&mut probe);
         assert!(
             events.iter().any(|event| matches!(
@@ -445,8 +460,15 @@ fn a_nested_output_can_be_supersampled() {
             );
         }
 
-        Backend::<Probe>::configure_output(&mut nested, output.id, output.mode, output.scale, Scale::IDENTITY)
-            .expect("back to no factor");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("back to no factor");
         draw_rendered(&mut nested, &mut probe);
         assert_eq!(
             Backend::<Probe>::capture(&mut nested, output.id, false).map(|image| image.size()),

@@ -9,7 +9,7 @@
 
 use gnoblin_backend::Backend;
 use gnoblin_output::{DisplayMode, ProfileChange};
-use gnoblin_types::{OutputId, Scale};
+use gnoblin_types::{Orientation, OutputId, Scale};
 use gnoblin_wayland_types::output::{HeadInfo, HeadRequest, ModeInfo};
 use smithay::reexports::wayland_server::Resource;
 
@@ -20,9 +20,9 @@ use crate::State;
 /// A field that names what the head already has changes nothing, so a client that sends its whole configuration
 /// back does not turn every output's automatic placement into a stored one. A scale is the exception: a client that
 /// names one makes it the output's own even at the value it has now, as `output apply` and a plugin's `screen.apply` do,
-/// so a later `monitors.global-scale` leaves it alone. A transform other than normal and
-/// adaptive sync are refused as the plugin's `apply` refuses them: nothing draws a rotation and nothing drives
-/// variable refresh.
+/// so a later `monitors.global-scale` leaves it alone. A transform is the `wl_output` transform the output is turned
+/// by (its value is the index in [`Orientation::ALL`]); whether the backend can show it is the backend's answer.
+/// Adaptive sync is refused as the plugin's `apply` refuses it: nothing drives variable refresh.
 ///
 /// # Errors
 ///
@@ -54,8 +54,18 @@ fn request_change(request: &HeadRequest, head: &HeadInfo) -> Result<ProfileChang
     {
         change.position = Some(Some(position));
     }
-    if request.transform.is_some_and(|transform| transform != 0) {
-        return Err(format!("{}: transforms are not supported", head.name));
+    if let Some(transform) = request.transform {
+        let orientation = usize::try_from(transform)
+            .ok()
+            .and_then(|index| Orientation::ALL.get(index).copied())
+            .ok_or_else(|| format!("{}: {transform} is not a wl_output transform", head.name))?;
+        if Some(orientation)
+            != Orientation::ALL
+                .get(usize::try_from(head.transform).unwrap_or(usize::MAX))
+                .copied()
+        {
+            change.orientation = Some(orientation);
+        }
     }
     if request.adaptive_sync == Some(true) {
         return Err(format!("{}: adaptive sync is not supported", head.name));
@@ -121,7 +131,11 @@ impl State {
                         .shadow(output.id)
                         .is_none_or(|shadow| shadow.source.is_some()),
                     position,
-                    transform: 0,
+                    transform: Orientation::ALL
+                        .iter()
+                        .position(|orientation| *orientation == output.orientation)
+                        .and_then(|index| i32::try_from(index).ok())
+                        .unwrap_or(0),
                     scale: output.scale.as_f64(),
                     adaptive_sync: false,
                 }
@@ -210,8 +224,8 @@ impl State {
     }
 }
 
-/// One output change in a configuration: the mode, scale and supersample factor to move it from and to. Rollback
-/// restores what the head had.
+/// One output change in a configuration: the mode, scale, supersample factor and orientation to move it from and to.
+/// Rollback restores what the head had.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct OutputChange {
     /// The head being changed.
@@ -228,6 +242,10 @@ pub(crate) struct OutputChange {
     pub(crate) before_supersample: Scale,
     /// The supersample factor the head moves to.
     pub(crate) supersample: Scale,
+    /// The orientation the head had before the change.
+    pub(crate) before_orientation: Orientation,
+    /// The orientation the head is turned to.
+    pub(crate) orientation: Orientation,
 }
 
 /// A configuration that could not be applied. The output named is the first one refused; the
@@ -264,14 +282,20 @@ impl ApplyFailure {
 /// as stuck rather than hidden, because the client must be told which output kept its change.
 pub(crate) fn apply_in_order(
     steps: &[OutputChange],
-    mut configure: impl FnMut(OutputId, DisplayMode, Scale, Scale) -> Result<(), String>,
+    mut configure: impl FnMut(OutputId, DisplayMode, Scale, Scale, Orientation) -> Result<(), String>,
 ) -> Result<(), ApplyFailure> {
     for (index, step) in steps.iter().enumerate() {
-        if let Err(reason) = configure(step.id, step.mode, step.after, step.supersample) {
+        if let Err(reason) = configure(step.id, step.mode, step.after, step.supersample, step.orientation) {
             let mut restored = Vec::new();
             let mut stuck = Vec::new();
             for done in steps[..index].iter().rev() {
-                match configure(done.id, done.before_mode, done.before, done.before_supersample) {
+                match configure(
+                    done.id,
+                    done.before_mode,
+                    done.before,
+                    done.before_supersample,
+                    done.before_orientation,
+                ) {
                     Ok(()) => restored.push(done.id),
                     Err(_) => stuck.push(done.id),
                 }
@@ -290,7 +314,7 @@ pub(crate) fn apply_in_order(
 #[cfg(test)]
 mod tests {
     use gnoblin_output::DisplayMode;
-    use gnoblin_types::{OutputId, Scale};
+    use gnoblin_types::{Orientation, OutputId, Scale};
 
     use super::{ApplyFailure, OutputChange, apply_in_order};
 
@@ -303,6 +327,8 @@ mod tests {
             after: Scale::from_percent(to),
             before_supersample: Scale::IDENTITY,
             supersample: Scale::IDENTITY,
+            before_orientation: Orientation::Normal,
+            orientation: Orientation::Normal,
         }
     }
 
@@ -313,7 +339,7 @@ mod tests {
         refuse: impl Fn(OutputId, u32) -> bool,
     ) -> (Result<(), ApplyFailure>, Vec<(u64, u32)>) {
         let mut calls = Vec::new();
-        let result = apply_in_order(steps, |id, _mode, scale, _supersample| {
+        let result = apply_in_order(steps, |id, _mode, scale, _supersample, _orientation| {
             let percent = (scale.as_f64() * 100.0).round() as u32;
             calls.push((id.get(), percent));
             if refuse(id, percent) {

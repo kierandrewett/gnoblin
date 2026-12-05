@@ -224,15 +224,16 @@ fn outputs_that_swap_places_still_move_together_beside_a_section_refused_alone()
         let second = id_of(handle, "Virtual-2");
         wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
         // Virtual-3 is placed below the first output, at an edge the first output still covers after the swap.
-        plug(&outputs, "Virtual-3", 320, 240, Scale::integral(1));
+        // 640 across, so supersample 16 (10240 across) is past the renderer's limit: its section is refused alone.
+        plug(&outputs, "Virtual-3", 640, 480, Scale::integral(1));
         let third = id_of(handle, "Virtual-3");
-        let below = Rect::new(640, DEFAULT_MODE.height as i32, 320, 240);
+        let below = Rect::new(640, DEFAULT_MODE.height as i32, 640, 480);
         handle
             .control
             .set_output_sections(sections([("Virtual-3", placed(640, i64::from(DEFAULT_MODE.height)))]));
         wait_rect(handle, third, below);
 
-        // Virtual-3's rotation is refused whatever the other outputs do, so it is left out before the rest are tried; the
+        // Virtual-3's factor is refused whatever the other outputs do, so it is left out before the rest are tried; the
         // two placements that only fit together still move together.
         handle.control.set_output_sections(sections([
             ("Virtual-2", placed(0, 0)),
@@ -241,8 +242,7 @@ fn outputs_that_swap_places_still_move_together_beside_a_section_refused_alone()
                 "Virtual-3",
                 Output {
                     position: at(640, i64::from(DEFAULT_MODE.height)),
-                    transform: Some(OutputTransform::Rotate90),
-                    ..Output::default()
+                    ..undrivable()
                 },
             ),
         ]));
@@ -263,7 +263,8 @@ fn a_step_that_refuses_the_sections_of_many_outputs_ends_promptly() {
     session.run(move |handle| {
         let names: Vec<String> = (2..2 + COUNT).map(|number| format!("Virtual-{number}")).collect();
         for name in &names {
-            plug(&outputs, name, 64, 48, Scale::integral(1));
+            // 520 across: supersample 16 needs 8320, past the renderer's 8192, so every section below is refused.
+            plug(&outputs, name, 520, 48, Scale::integral(1));
         }
         let ids: Vec<OutputId> = names.iter().map(|name| id_of(handle, name)).collect();
         let before: Vec<Rect> = ids
@@ -271,23 +272,14 @@ fn a_step_that_refuses_the_sections_of_many_outputs_ends_promptly() {
             .map(|&id| until("the output's place", || handle.windows().output_rect(id)))
             .collect();
 
-        // Every section is refused alone (the engine draws only `normal`), so every group of them is refused too: a search
-        // through the groups would try all 2^24 of them on the loop's thread.
-        let rotated = Outputs {
-            output: names
-                .iter()
-                .map(|name| {
-                    let section = Output {
-                        transform: Some(OutputTransform::Rotate90),
-                        ..Output::default()
-                    };
-                    (name.clone(), section)
-                })
-                .collect(),
+        // Every section is refused alone (a factor no output can be driven at), so every group of them is refused too: a
+        // search through the groups would try all 2^24 of them on the loop's thread.
+        let undrivable_everywhere = Outputs {
+            output: names.iter().map(|name| (name.clone(), undrivable())).collect(),
         };
         let bound = Duration::from_secs(5);
         let started = Instant::now();
-        handle.control.set_output_sections(Some(rotated));
+        handle.control.set_output_sections(Some(undrivable_everywhere));
         // The loop answers the first sync no earlier than the turn that takes the request, and the second after it.
         let mut answered = 0;
         while answered < 2 {
@@ -351,14 +343,13 @@ fn a_refused_section_does_not_hold_back_the_global_scale_committed_with_it() {
         let second = id_of(handle, "Virtual-2");
         wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480));
 
-        // A commit hands the loop both at once. The section is refused whole (the engine draws only `normal`), so it changed
-        // nothing and pins nothing: the output follows the global scale.
+        // A commit hands the loop both at once. The section is refused whole (supersample 16 is past the renderer's limit
+        // on 640x480), so it changed nothing and pins nothing: the output follows the global scale.
         handle.control.set_output_sections(sections([(
             "Virtual-2",
             Output {
                 scale: Some(1.5),
-                transform: Some(OutputTransform::Rotate90),
-                ..Output::default()
+                ..undrivable()
             },
         )]));
         handle.control.set_global_scale(Some(2));
@@ -367,7 +358,7 @@ fn a_refused_section_does_not_hold_back_the_global_scale_committed_with_it() {
 }
 
 #[test]
-fn a_section_with_a_rotation_is_refused_and_the_output_keeps_what_it_has() {
+fn a_section_with_a_rotation_turns_its_output_and_one_without_turns_it_back() {
     let (session, outputs) = Session::start_detached();
     session.run(move |handle| {
         plug(&outputs, "Virtual-2", 640, 480, Scale::integral(1));
@@ -375,7 +366,7 @@ fn a_section_with_a_rotation_is_refused_and_the_output_keeps_what_it_has() {
         let row = Rect::new(DEFAULT_MODE.width as i32, 0, 640, 480);
         wait_rect(handle, second, row);
 
-        // The engine draws only `normal`: the section is refused whole, scale included, as `output apply` refuses it.
+        // A quarter turn swaps the output's axes: 640x480 at scale 2 is 240 wide and 320 tall.
         handle.control.set_output_sections(sections([(
             "Virtual-2",
             Output {
@@ -384,9 +375,9 @@ fn a_section_with_a_rotation_is_refused_and_the_output_keeps_what_it_has() {
                 ..Output::default()
             },
         )]));
-        stays_at(handle, second, row);
+        wait_rect(handle, second, Rect::new(DEFAULT_MODE.width as i32, 0, 240, 320));
 
-        // The next document is measured from what the output has, so the same section without the rotation applies.
+        // The next document is measured from what the output has, so the same section turned back applies.
         handle.control.set_output_sections(sections([(
             "Virtual-2",
             Output {
@@ -561,9 +552,9 @@ fn a_bad_section_does_not_drop_a_section_placed_against_another_sections_new_sca
         wait_rect(handle, first, Rect::new(960, 0, width, DEFAULT_MODE.height));
 
         // Virtual-2 takes a scale of its own and the first output, which follows the global scale, moves in against its new
-        // edge. Virtual-3's section is refused (a rotation), which refuses the transaction of all three; the two that fit
-        // together still apply together. The first output sorts before Virtual-2, so alone it would be checked against
-        // Virtual-2 at the scale it has now and be refused.
+        // edge. Virtual-3's section is refused (a factor past the renderer's limit), which refuses the transaction of all
+        // three; the two that fit together still apply together. The first output sorts before Virtual-2, so alone it
+        // would be checked against Virtual-2 at the scale it has now and be refused.
         commit(
             handle,
             Some(2),
@@ -577,13 +568,7 @@ fn a_bad_section_does_not_drop_a_section_placed_against_another_sections_new_sca
                     },
                 ),
                 (DEFAULT_CONNECTOR, placed(640, 0)),
-                (
-                    "Virtual-3",
-                    Output {
-                        transform: Some(OutputTransform::Rotate90),
-                        ..Output::default()
-                    },
-                ),
+                ("Virtual-3", undrivable()),
             ]),
         );
         let half = width / 2;
@@ -645,8 +630,9 @@ fn of_two_sections_that_only_conflict_with_each_other_the_earlier_connectors_app
     assert_eq!(refusals, ["Virtual-3"], "only the later section is logged as left out");
 }
 
-/// A section for Virtual-2, parked while it is unplugged, that a 640x480 output cannot take: supersample 16 needs a
-/// 10240x7680 surface, past the renderer's limit, so the connect cannot drive it.
+/// A section no output 520 pixels or more across can take: supersample 16 needs a surface past the renderer's 8192
+/// pixel edge (10240x7680 on a 640x480 output), so a transaction refuses it as that output's own and a connect cannot
+/// drive it.
 fn undrivable() -> Output {
     Output {
         supersample: Some(16),
@@ -718,8 +704,8 @@ fn correcting_an_undrivable_parked_setting_in_the_same_save_as_another_section_a
     session.run(move |handle| {
         let (second, third) = park_undrivable(handle, &outputs);
 
-        // One save corrects Virtual-2, places Virtual-3 and rotates the first output. The rotation is refused, which
-        // refuses the transaction of all three; the other two still apply.
+        // One save corrects Virtual-2, places Virtual-3 and asks the first output for a factor past the renderer's
+        // limit. That factor is refused, which refuses the transaction of all three; the other two still apply.
         commit(
             handle,
             None,
@@ -732,13 +718,7 @@ fn correcting_an_undrivable_parked_setting_in_the_same_save_as_another_section_a
                     },
                 ),
                 ("Virtual-3", placed(0, i64::from(DEFAULT_MODE.height))),
-                (
-                    DEFAULT_CONNECTOR,
-                    Output {
-                        transform: Some(OutputTransform::Rotate90),
-                        ..Output::default()
-                    },
-                ),
+                (DEFAULT_CONNECTOR, undrivable()),
             ]),
         );
         wait_rect(handle, third, Rect::new(0, DEFAULT_MODE.height as i32, 320, 240));

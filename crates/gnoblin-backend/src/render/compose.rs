@@ -102,7 +102,9 @@ use gnoblin_render::{
     Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
     TrackStart, TweenPlayer,
 };
-use gnoblin_types::{Color, NodeId, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId};
+use gnoblin_types::{
+    Color, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
+};
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 
 use gnoblin_render_frame::footprint::Footprint;
@@ -510,6 +512,8 @@ pub struct ScreenInfo {
     pub scale: f64,
     /// The supersample factor: the output is composed at this multiple of its mode.
     pub supersample: f64,
+    /// How the output is turned: published as the screen node's `transform`.
+    pub transform: Orientation,
     /// Whether the layout's primary logical monitor is on this output.
     pub primary: bool,
     /// The connector the backend knows the output by.
@@ -868,7 +872,10 @@ impl Composer {
             (member::screen::MODE, TreeValue::Text(info.mode.clone())),
             (member::screen::OUTPUT_SCALE, TreeValue::Double(info.scale)),
             (member::screen::SUPERSAMPLE, TreeValue::Double(info.supersample)),
-            (member::screen::TRANSFORM, TreeValue::Text("normal".to_owned())),
+            (
+                member::screen::TRANSFORM,
+                TreeValue::Text(info.transform.name().to_owned()),
+            ),
             (member::screen::PRIMARY, TreeValue::Bool(info.primary)),
             (member::screen::ENABLED, TreeValue::Bool(info.enabled)),
             (member::screen::CONNECTOR, TreeValue::Text(info.connector.clone())),

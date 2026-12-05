@@ -214,6 +214,7 @@ fn libinput_events_become_every_input_event_a_seat_applies() {
     mapper.set_screens(vec![Screen {
         id: OutputId::new(1),
         logical: Size::new(1920, 1080),
+        orientation: gnoblin_types::Orientation::Normal,
     }]);
     let device = DeviceId::new(2);
     let events: Vec<InputEvent> = [
@@ -287,6 +288,7 @@ fn a_tablet_stroke_reaches_the_seat_through_the_mapper() {
     mapper.set_screens(vec![Screen {
         id: OutputId::new(1),
         logical: Size::new(1920, 1080),
+        orientation: gnoblin_types::Orientation::Normal,
     }]);
     let tablet = DeviceId::new(4);
     let pen = TabletTool::pen(9);
@@ -353,6 +355,7 @@ fn a_seat_pause_releases_what_the_session_held() {
     mapper.set_screens(vec![Screen {
         id: OutputId::new(1),
         logical: Size::new(1920, 1080),
+        orientation: gnoblin_types::Orientation::Normal,
     }]);
     let device = DeviceId::new(2);
     let _ = mapper.event(
@@ -521,6 +524,8 @@ fn the_status_table_holds_for_the_hardware_backend() {
     measured.declared("lifecycle.shutdown", "unproven on hardware");
     // Refused for a reason in the code: the CPU renderer cannot scan out.
     measured.declared("render.software", "GLES or Vulkan only");
+    // Refused for a reason in the code: `configure_output` and `test_output` refuse any turn (`refuse_turn`).
+    measured.declared("outputs.transform", "does not turn the frame yet");
     // Both GPU renderers compose into a target of their own and only then copy it into the buffer the kernel shows, so
     // the frame can be read back: `a_vulkan_output_reads_its_frame_back_...` and `a_gles_output_reads_its_frame_back_...`
     // draw a frame and read it back, secure layer redacted. The scan-out copy into a GBM buffer needs a device; a virtual

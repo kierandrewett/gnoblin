@@ -80,17 +80,31 @@ fn apply_on_an_output_changes_its_scale_and_its_mode() {
 }
 
 #[test]
-fn a_rotation_is_refused_with_its_reason_and_the_output_is_untouched() {
+fn a_rotation_turns_the_output_and_a_number_past_the_transforms_is_refused() {
     let session = Session::start();
     let id = first_output(&session);
     let text = id.to_string();
-    let before = number(&session, id, "width");
 
+    // 800x600 turned a quarter (Mutter's and wl_output's 1) is 600 wide and 800 tall.
     let arguments = apply_arguments(&text, "1", "1", "800x600@60");
     let command = session.ctl(&arguments.iter().map(String::as_str).collect::<Vec<_>>());
-    assert_ne!(command.code, 0, "no renderer draws a rotation");
-    assert!(command.err.contains("normal"), "the reason is given: {}", command.err);
-    assert!((number(&session, id, "width") - before).abs() < f64::EPSILON);
+    assert_eq!(command.code, 0, "the headless output turns: {}", command.err);
+    wait_for("the turned extent", || {
+        ((number(&session, id, "width") - 600.0).abs() < f64::EPSILON
+            && (number(&session, id, "height") - 800.0).abs() < f64::EPSILON)
+            .then_some(())
+    });
+    assert!((number(&session, id, "transform") - 1.0).abs() < f64::EPSILON);
+
+    let arguments = apply_arguments(&text, "1", "8", "800x600@60");
+    let command = session.ctl(&arguments.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_ne!(command.code, 0, "there is no ninth transform");
+    assert!(command.err.contains("transform"), "the key is named: {}", command.err);
+    assert!(
+        (number(&session, id, "width") - 600.0).abs() < f64::EPSILON,
+        "the output is untouched"
+    );
+    assert!((number(&session, id, "transform") - 1.0).abs() < f64::EPSILON);
     session.stop().expect("the session stops cleanly");
 }
 

@@ -27,9 +27,7 @@ use smithay::reexports::wayland_server::backend::{GlobalId, ObjectId};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
-use smithay::utils::{
-    Logical, Point as SmithayPoint, Rectangle, SERIAL_COUNTER, Serial, Size as SmithaySize, Transform,
-};
+use smithay::utils::{Logical, Point as SmithayPoint, Rectangle, SERIAL_COUNTER, Serial, Size as SmithaySize};
 use smithay::wayland::compositor::{
     CompositorState, SurfaceAttributes, TraversalAction, with_states, with_surface_tree_downward,
 };
@@ -229,6 +227,8 @@ pub(crate) struct OutputEntry {
     pub(crate) scale: gnoblin_types::Scale,
     /// The supersample factor the output composes at. Clients are told `scale * supersample`.
     pub(crate) supersample: gnoblin_types::Scale,
+    /// How the output is turned, as the backend reported it: the `wl_output` transform clients are told.
+    pub(crate) orientation: gnoblin_types::Orientation,
     /// Whether this output carries the layout's primary logical monitor.
     pub(crate) primary: bool,
     /// The Smithay output, which owns the `wl_output` global.
@@ -1410,6 +1410,7 @@ impl State {
                 mode: output.mode,
                 scale: output.scale,
                 supersample: output.supersample,
+                orientation: output.orientation,
             })
             .collect();
         for shadow in &shadows {
@@ -1454,6 +1455,7 @@ impl State {
             mode: mode_text(shadow.mode),
             scale: shadow.scale.as_f64(),
             supersample: shadow.supersample.as_f64(),
+            transform: shadow.orientation,
             primary: false,
             connector,
             identity,
@@ -1536,7 +1538,7 @@ impl State {
         smithay_output.set_preferred(mode);
         smithay_output.change_current_state(
             Some(mode),
-            Some(Transform::Normal),
+            Some(gnoblin_render_frame::geometry::output_transform(output.orientation)),
             Some(Self::smithay_scale(output.effective_scale())),
             Some(SmithayPoint::from((rect.x, rect.y))),
         );
@@ -1555,6 +1557,7 @@ impl State {
             mode: output.mode,
             scale: output.scale,
             supersample: output.supersample,
+            orientation: output.orientation,
             primary: false,
             rect,
         });
@@ -1573,14 +1576,16 @@ impl State {
         entry.mode = output.mode;
         entry.scale = output.scale;
         entry.supersample = output.supersample;
+        entry.orientation = output.orientation;
         let backend = entry.backend;
         let scale_changed =
             (entry.output.current_scale().fractional_scale() - output.effective_scale().as_f64()).abs() > f64::EPSILON;
         // Clients are told the scale the output composes at: the user's scale times the supersample factor. The
-        // logical size does not depend on the factor, so a change of it moves no rectangle.
+        // logical size does not depend on the factor, so a change of it moves no rectangle. The transform is how the
+        // output is turned, which a client may draw its buffers in to spare the compositor the turn.
         entry.output.change_current_state(
             Some(smithay_mode(output)),
-            None,
+            Some(gnoblin_render_frame::geometry::output_transform(output.orientation)),
             Some(Self::smithay_scale(output.effective_scale())),
             None,
         );
@@ -1610,6 +1615,7 @@ impl State {
             mode: mode_text(entry.mode),
             scale: entry.scale.as_f64(),
             supersample: entry.supersample.as_f64(),
+            transform: entry.orientation,
             primary: entry.primary,
             connector: entry.output.name(),
             identity,
@@ -2556,8 +2562,8 @@ impl State {
 
     /// Every output with the properties the `output` object publishes.
     ///
-    /// The backend reports no EDID, so `make` and `model` stay empty and `transform` is
-    /// normal: the headless and DRM paths do not rotate yet, and nothing here guesses.
+    /// The backend reports no EDID, so `make` and `model` stay empty. `transform` is the orientation the backend drives
+    /// the output at, as its index in [`gnoblin_types::Orientation::ALL`] (Mutter's and `wl_output`'s numbering).
     fn observed_outputs(&self) -> Vec<crate::observation::ObservedOutput> {
         self.outputs
             .iter()
@@ -2572,7 +2578,11 @@ impl State {
                     mode,
                     scale: entry.scale,
                     supersample: entry.supersample,
-                    transform: 0,
+                    transform: gnoblin_types::Orientation::ALL
+                        .iter()
+                        .position(|orientation| *orientation == entry.orientation)
+                        .and_then(|index| u32::try_from(index).ok())
+                        .unwrap_or(0),
                     primary: entry.primary,
                     enabled: true,
                     rect: entry.rect,

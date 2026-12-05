@@ -51,7 +51,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gnoblin_types::{DeviceId, OutputId, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::DisplayMode;
@@ -309,12 +309,20 @@ impl HeadlessTarget {
         Rect::new(0, 0, self.size.width, self.size.height)
     }
 
-    /// Replaces the target's extent and buffer after a mode, scale or supersample change.
-    fn resize(&mut self, mode: DisplayMode, scale: Scale, supersample: Scale) -> Result<(), RenderError> {
-        let physical = Output::virtual_extent(mode, supersample);
+    /// Replaces the target's extent and buffer after a mode, scale, supersample or orientation change. A turned
+    /// output is composed upright in its turned space; a headless output has no display to turn it back for, so its
+    /// picture is that composed frame.
+    fn resize(
+        &mut self,
+        mode: DisplayMode,
+        scale: Scale,
+        supersample: Scale,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
+        let physical = Output::composed_extent(mode, orientation, supersample);
         self.renderer.resize(physical)?;
         self.physical = physical;
-        self.size = mode.logical_size(gnoblin_types::Orientation::Normal, scale);
+        self.size = mode.logical_size(orientation, scale);
         self.scale = scale.product(supersample);
         self.damage.clear();
         Ok(())
@@ -794,7 +802,30 @@ impl Headless {
         self.resize_supersampled(output, mode, scale, supersample)
     }
 
-    /// Sets the mode, scale and supersample factor of an output, reporting the change on the next dispatch.
+    /// Sets the mode, scale and supersample factor of an output, keeping its orientation, reporting the change on the
+    /// next dispatch.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::reconfigure`].
+    pub fn resize_supersampled(
+        &mut self,
+        output: OutputId,
+        mode: DisplayMode,
+        scale: Scale,
+        supersample: Scale,
+    ) -> Result<(), BackendError> {
+        let orientation = self
+            .outputs
+            .iter()
+            .find(|entry| entry.id == output)
+            .map(|entry| entry.orientation)
+            .ok_or(BackendError::UnknownOutput(output))?;
+        self.reconfigure(output, mode, scale, supersample, orientation)
+    }
+
+    /// Sets the mode, scale, supersample factor and orientation of an output, reporting the change on the next
+    /// dispatch.
     ///
     /// # Errors
     ///
@@ -802,12 +833,13 @@ impl Headless {
     /// [`BackendError::DegenerateMode`] when the mode covers no pixels,
     /// [`BackendError::Supersample`] when the factor does not give a whole virtual size within the renderer's limit,
     /// and [`BackendError::Render`] when the new buffer cannot be created. The output keeps what it had in each case.
-    pub fn resize_supersampled(
+    pub fn reconfigure(
         &mut self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         let Some(index) = self.index(output) else {
             return Err(BackendError::UnknownOutput(output));
@@ -824,13 +856,16 @@ impl Headless {
         let limit = target.max_virtual_edge();
         gnoblin_output::supersample::virtual_size(mode, supersample, limit)
             .map_err(|_| BackendError::Supersample(output))?;
-        target.resize(mode, scale, supersample).map_err(BackendError::Render)?;
+        target
+            .resize(mode, scale, supersample, orientation)
+            .map_err(BackendError::Render)?;
         let Some(entry) = self.outputs.get_mut(index) else {
             return Err(BackendError::UnknownOutput(output));
         };
         entry.mode = mode;
         entry.scale = scale;
         entry.supersample = supersample;
+        entry.orientation = orientation;
         // One pending change per output, so the latest size wins and a storm of
         // resizes cannot deliver a queue of sizes that are already gone.
         self.pending.retain(|event| {
@@ -1115,6 +1150,7 @@ impl<S: Host + 'static> Backend<S> for Headless {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         {
             let mut control = locked(&self.control);
@@ -1127,7 +1163,7 @@ impl<S: Host + 'static> Backend<S> for Headless {
                 None => {}
             }
         }
-        self.resize_supersampled(output, mode, scale, supersample)
+        self.reconfigure(output, mode, scale, supersample, orientation)
     }
 
     fn test_output(
@@ -1136,9 +1172,10 @@ impl<S: Host + 'static> Backend<S> for Headless {
         mode: DisplayMode,
         _scale: Scale,
         supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
-        // A virtual output has no kernel to ask: it can be given any mode with pixels, which is what `resize` checks
-        // before it touches anything.
+        // A virtual output has no kernel to ask: it can be given any mode with pixels and turned any way, which is what
+        // `reconfigure` checks before it touches anything.
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         if mode.width == 0 || mode.height == 0 {
             return Err(BackendError::DegenerateMode {
@@ -1283,8 +1320,14 @@ mod tests {
         );
         let wanted = DisplayMode::new(800, 600, 60_000);
         driver(&mut backend)
-            .test_output(output, wanted, Scale::integral(2), Scale::IDENTITY)
-            .expect("a mode with pixels would be driven");
+            .test_output(
+                output,
+                wanted,
+                Scale::integral(2),
+                Scale::IDENTITY,
+                Orientation::Rotate90,
+            )
+            .expect("a mode with pixels would be driven, turned or not");
         assert_eq!(
             backend.logical_size(output),
             Some(Size::new(1024, 768)),
@@ -1295,13 +1338,20 @@ mod tests {
                 output,
                 DisplayMode::new(800, 0, 60_000),
                 Scale::integral(1),
-                Scale::IDENTITY
+                Scale::IDENTITY,
+                Orientation::Normal
             ),
             Err(BackendError::DegenerateMode { width: 800, height: 0 })
         );
         let stranger = OutputId::new(99);
         assert_eq!(
-            driver(&mut backend).test_output(stranger, wanted, Scale::integral(1), Scale::IDENTITY),
+            driver(&mut backend).test_output(
+                stranger,
+                wanted,
+                Scale::integral(1),
+                Scale::IDENTITY,
+                Orientation::Normal
+            ),
             Err(BackendError::UnknownOutput(stranger))
         );
         assert_eq!(
