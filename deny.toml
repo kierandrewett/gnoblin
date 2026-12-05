@@ -115,10 +115,11 @@ unused-allowed-license = "allow"
 name = "sqlcipher-src"
 allow = ["blessing", "WTFPL"]
 
-# epaint_default_fonts: the fonts egui bundles behind its `default_fonts` feature,
-# used by the portal dialogs. Its expression is `(MIT OR Apache-2.0) AND OFL-1.1
-# AND Ubuntu-font-1.0`; the font files ship with their own OFL.txt and UFL.txt.
-# Removal: drop when egui no longer bundles these fonts.
+# epaint_default_fonts: the fonts egui bundles behind its `default_fonts` feature, used by
+# the recovery overlay, and the Hack face the `system-dialogs` plugin draws monospace text
+# with. Its expression is `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`; the font
+# files ship with their own OFL.txt and UFL.txt.
+# Removal: drop when neither egui nor the plugin takes these fonts.
 [[licenses.exceptions]]
 name = "epaint_default_fonts"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]

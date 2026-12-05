@@ -39,7 +39,7 @@ outlives each of them.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process plugin link, the plugin host's thread and
   `gnoblin_main`, and owns the SONAME and the link flags.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
-  providers (window manager, portal dialogs, motion defaults) when a plugin first uses it, and keeps everything it holds
+  providers (window manager, configuration observer, motion defaults) when a plugin first uses it, and keeps everything it holds
   for one generation in that generation's record (`generation/`), which ends it in one retire order.
 - `crates/gnoblin-services-impl`: `libgnoblin-services.so.1`, the desktop services a plugin reads: the battery from UPower,
   audio from PipeWire's graph (`audio/`: a pure fold in `graph.rs`, the client thread in `pipewire.rs`), the privacy
@@ -102,8 +102,8 @@ outlives each of them.
   ScreenSaver, idle and notification agents on D-Bus. `gnoblin-service-notifications` owns `org.freedesktop.Notifications`
   (when a plugin serves, or `notifications.server` says so) and the private `org.gnoblin.Notifications1`; one loop keeps the
   open notifications and expires them, so a reload of a plugin loses none.
-- `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal*`, `crates/gnoblin-std-portal`: the portal backend and
-  its dialogs.
+- `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal-core`, `crates/gnoblin-dialog-api`: the portal backend, the
+  dialog models and the seam to whatever draws the dialogs. The bundled `plugins/system-dialogs` draws them.
 - `crates/compat/*`: adapters for GNOME, GTK, Qt and X11 interfaces that applications expect.
 - `crates/gnoblinctl`, `crates/gnoblin-client`, `crates/gnoblin-proto`: the command-line client and the IPC it speaks.
 - `extensions/gnoblin-xr`: the XR program, its own Cargo workspace, run out of process.

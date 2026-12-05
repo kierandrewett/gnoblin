@@ -942,12 +942,29 @@ abi_structs! {
         pub verdict: unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32,
     }
 
+    /// Where the UI provider puts what the user answered in passphrase dialogs: `reply` is called once per reply during the
+    /// `take_replies` call it was passed to, with the reply in the byte form of `gnoblin_portal_core::wire::encode_reply`.
+    /// The bytes hold what the user typed: the core copies them into memory it wipes, and the provider wipes its own.
+    pub struct GnoblinUiReplySink {
+        /// Size of this struct, set by the core.
+        pub size: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// The core's own pointer, handed back to `reply`.
+        pub sink: *mut c_void,
+        /// Takes one reply of an admitted request, whose bytes are copied before it returns.
+        pub reply: unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32,
+    }
+
     /// The portal dialog UI a provider registers with `provider_register(PROVIDER_UI)`: one dialog on screen at a time, a
     /// queue behind it, and the verdict of each request once it settles. The functions are the methods of
-    /// `gnoblin_dialog_api::provider::UiProvider`, driven from the compositor's IPC thread with the time passed in. A dialog,
-    /// a verdict and a key cross as the bytes `gnoblin_portal_core::wire` defines, so neither side names the other's types. A
-    /// function returns `E_OK` or a negative error (`E_PANIC` after a caught panic); a negative `submit` settles the request
-    /// `error(provider-failed)`, and the core closes the provider's open requests with `error(no-ui)` when it ends.
+    /// `gnoblin_dialog_api::provider::UiProvider`. The core never calls them on the compositor's thread: each call is posted to
+    /// the host thread of the plugin that registered the provider, and what the provider hands back reaches the compositor as a
+    /// message, so a provider that hangs leaves its requests unanswered (they are refused at their deadline) and never stops
+    /// the compositor. A dialog, a verdict, a reply and a key cross as the bytes `gnoblin_portal_core::wire` defines, so
+    /// neither side names the other's types. A function returns `E_OK` or a negative error (`E_PANIC` after a caught panic); a
+    /// negative `submit` settles the request `error(provider-failed)`, and the core closes the provider's open requests with
+    /// `error(no-ui)` when it ends.
     pub struct GnoblinUiVtable {
         /// Size of this struct, set by the provider.
         pub size: u32,
@@ -991,6 +1008,11 @@ abi_structs! {
         /// Moves the pointer to frame pixel `(x, y)`, which may lie outside the frame when the pointer left the dialog: the
         /// open dialog hovers what is under it.
         pub pointer_motion: unsafe extern "C" fn(user: *mut c_void, x: f32, y: f32) -> i32,
+        /// Sends an admitted passphrase dialog its next step (its bytes): an open one shows it at once and what was typed for the
+        /// last step is wiped. Returns 1 when the dialog took it, 0 when `request` is not an admitted passphrase dialog.
+        pub update: unsafe extern "C" fn(user: *mut c_void, request: u64, dialog: *const u8, dialog_len: usize) -> i32,
+        /// Gives `sink` what the user answered in passphrase dialogs since the last call, in the order it happened.
+        pub take_replies: unsafe extern "C" fn(user: *mut c_void, sink: *const GnoblinUiReplySink) -> i32,
     }
 
     /// The configuration observer a provider registers with `provider_register(PROVIDER_CONFIG)`. The core calls `apply` with

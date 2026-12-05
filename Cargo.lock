@@ -3,15 +3,6 @@
 version = 4
 
 [[package]]
-name = "accesskit"
-version = "0.25.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be"
-dependencies = [
- "uuid",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -26,18 +17,6 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
-]
-
-[[package]]
-name = "ahash"
-version = "0.8.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
-dependencies = [
- "cfg-if",
- "once_cell",
- "version_check",
- "zerocopy",
 ]
 
 [[package]]
@@ -368,15 +347,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "color"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -429,7 +399,7 @@ checksum = "173852283a9a57a3cbe365d86e74dc428a09c50421477d5ad6fe9d9509e37737"
 dependencies = [
  "bitflags",
  "fontdb",
- "harfrust 0.3.2",
+ "harfrust",
  "linebender_resource_handle",
  "log",
  "rangemap",
@@ -589,44 +559,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ecolor"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2"
-dependencies = [
- "emath",
-]
-
-[[package]]
-name = "egui"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bec9144f49b7a28b5f395d3147e325b4fe3e77ba686eac11d1bdf0a7da3f375f"
-dependencies = [
- "accesskit",
- "ahash",
- "bitflags",
- "emath",
- "epaint",
- "itertools 0.15.0",
- "log",
- "nohash-hasher",
- "profiling",
- "smallvec",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
-name = "emath"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5"
 
 [[package]]
 name = "encoding_rs"
@@ -666,31 +602,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "epaint"
-version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97bac86ae3dde93fc3951e790951caea739ff39a6c89d909cdaf1d9278dbb1bd"
-dependencies = [
- "ahash",
- "ecolor",
- "emath",
- "epaint_default_fonts",
- "font-types 0.12.7",
- "harfrust 0.12.0",
- "log",
- "nohash-hasher",
- "parking_lot",
- "profiling",
- "self_cell",
- "skrifa 0.44.0",
- "smallvec",
- "unicode-general-category",
- "unicode-properties",
- "unicode-segmentation",
- "vello_cpu",
 ]
 
 [[package]]
@@ -750,12 +661,6 @@ checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
 ]
-
-[[package]]
-name = "fearless_simd"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
 
 [[package]]
 name = "find-msvc-tools"
@@ -1016,22 +921,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 
 [[package]]
-name = "glifo"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "282a26c1e23de04bdab3e34a21b6f877a479b96737792516b9b8b8f69b6661be"
-dependencies = [
- "bytemuck",
- "foldhash 0.2.0",
- "hashbrown 0.17.1",
- "log",
- "peniko",
- "skrifa 0.44.0",
- "smallvec",
- "vello_common",
-]
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1130,6 +1019,7 @@ dependencies = [
  "gnoblin-config",
  "gnoblin-core-abi",
  "gnoblin-core-impl",
+ "gnoblin-dialog-api",
  "gnoblin-kdl",
  "gnoblin-lock-auth",
  "gnoblin-log",
@@ -1141,7 +1031,6 @@ dependencies = [
  "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-std-impl",
- "gnoblin-std-portal",
  "gnoblin-std-wm",
  "gnoblin-tree-client",
  "gnoblin-types",
@@ -1350,15 +1239,12 @@ dependencies = [
  "gnoblin-paint",
  "gnoblin-plugin-host",
  "gnoblin-polkit-auth",
- "gnoblin-portal",
  "gnoblin-portal-core",
- "gnoblin-portal-ui",
  "gnoblin-proto",
  "gnoblin-render",
  "gnoblin-render-frame",
  "gnoblin-schema",
  "gnoblin-secret",
- "gnoblin-std-portal",
  "gnoblin-std-wm",
  "gnoblin-tree-client",
  "gnoblin-types",
@@ -1462,7 +1348,9 @@ name = "gnoblin-dialog-api"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-portal-core",
+ "gnoblin-secret",
  "gnoblin-types",
+ "zeroize",
 ]
 
 [[package]]
@@ -1902,8 +1790,8 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "futures-lite",
  "gnoblin-compositor",
+ "gnoblin-dialog-api",
  "gnoblin-input-eis",
- "gnoblin-std-portal",
  "gnoblin-std-wm",
  "gnoblin-wayland",
  "gnoblinctl",
@@ -2011,6 +1899,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-system-dialogs"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "epaint_default_fonts",
+ "gnoblin",
+ "gnoblin-dialog-api",
+ "gnoblin-portal-core",
+ "gnoblin-provider-wire",
+ "gnoblin-types",
+ "iced_core",
+ "iced_graphics",
+ "iced_renderer",
+ "iced_runtime",
+ "iced_widget",
+]
+
+[[package]]
 name = "gnoblin-plugin-window-frames"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2065,67 +1970,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-portal"
-version = "0.2.0-alpha.0"
-dependencies = [
- "egui",
- "gnoblin-dialog-api",
- "gnoblin-portal-appchooser",
- "gnoblin-portal-consent",
- "gnoblin-portal-core",
- "gnoblin-portal-filechooser",
- "gnoblin-portal-ui",
- "gnoblin-types",
- "png",
-]
-
-[[package]]
-name = "gnoblin-portal-appchooser"
-version = "0.2.0-alpha.0"
-dependencies = [
- "egui",
- "gnoblin-portal-core",
- "gnoblin-portal-ui",
- "gnoblin-types",
-]
-
-[[package]]
-name = "gnoblin-portal-consent"
-version = "0.2.0-alpha.0"
-dependencies = [
- "egui",
- "gnoblin-dialog-api",
- "gnoblin-portal-core",
- "gnoblin-portal-ui",
- "gnoblin-secret",
- "gnoblin-types",
-]
-
-[[package]]
 name = "gnoblin-portal-core"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-secret",
  "gnoblin-types",
-]
-
-[[package]]
-name = "gnoblin-portal-filechooser"
-version = "0.2.0-alpha.0"
-dependencies = [
- "egui",
- "gnoblin-portal-core",
- "gnoblin-portal-ui",
- "gnoblin-types",
-]
-
-[[package]]
-name = "gnoblin-portal-ui"
-version = "0.2.0-alpha.0"
-dependencies = [
- "egui",
- "gnoblin-dialog-api",
- "gnoblin-portal-core",
- "gnoblin-types",
+ "zeroize",
 ]
 
 [[package]]
@@ -2477,24 +2327,12 @@ dependencies = [
  "gnoblin-sdkgen",
  "gnoblin-std-abi",
  "gnoblin-std-impl",
- "gnoblin-std-portal",
  "gnoblin-std-wm",
  "gnoblin-testkit",
  "gnoblin-tree-client",
  "gnoblin-wm-api",
  "libc",
  "tempfile",
-]
-
-[[package]]
-name = "gnoblin-std-portal"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-dialog-api",
- "gnoblin-portal",
- "gnoblin-portal-core",
- "gnoblin-portal-ui",
- "gnoblin-types",
 ]
 
 [[package]]
@@ -3297,15 +3135,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "guillotiere"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab"
-dependencies = [
- "euclid",
-]
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3327,18 +3156,6 @@ dependencies = [
  "bytemuck",
  "core_maths",
  "read-fonts 0.35.0",
- "smallvec",
-]
-
-[[package]]
-name = "harfrust"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
-dependencies = [
- "bitflags",
- "bytemuck",
- "read-fonts 0.41.0",
  "smallvec",
 ]
 
@@ -4092,12 +3909,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nohash-hasher"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4325,19 +4136,6 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
-
-[[package]]
-name = "peniko"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6"
-dependencies = [
- "bytemuck",
- "color",
- "kurbo 0.13.1",
- "linebender_resource_handle",
- "smallvec",
-]
 
 [[package]]
 name = "petgraph"
@@ -5529,12 +5327,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
-name = "unicode-general-category"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5545,12 +5337,6 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
-
-[[package]]
-name = "unicode-properties"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-script"
@@ -5611,33 +5397,6 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
-
-[[package]]
-name = "vello_common"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd"
-dependencies = [
- "bytemuck",
- "fearless_simd",
- "guillotiere",
- "log",
- "peniko",
- "smallvec",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "vello_cpu"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ace506ca414548966fcf3c283be94eb1cad8254de488791ee698bf438b0890a9"
-dependencies = [
- "bytemuck",
- "glifo",
- "hashbrown 0.17.1",
- "vello_common",
-]
 
 [[package]]
 name = "version-compare"

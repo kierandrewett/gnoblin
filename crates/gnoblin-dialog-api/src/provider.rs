@@ -6,7 +6,7 @@
 //! implements the dialogs name the one definition. With no provider the session runs `NoUi`, which refuses every request
 //! `no-ui`, so a request the user cannot be asked about is never granted.
 
-use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
+use gnoblin_portal_core::model::{Dialog, Interface, PassphraseReply, ScreenKey};
 use gnoblin_portal_core::{PortalError, Verdict};
 use gnoblin_types::{RequestId, Tick};
 
@@ -109,6 +109,22 @@ pub trait UiProvider: Send {
     /// holds and returns the verdicts the owner has not taken, so no request is left waiting on a dialog nobody draws. A
     /// provider that lives in the owner's own process holds nothing past its drop and keeps this default.
     fn close(&mut self) -> Vec<(RequestId, Verdict)> {
+        Vec::new()
+    }
+
+    /// The owner sends an admitted passphrase dialog again with its next step (the check asks again, says something, or
+    /// failed). The dialog keeps its place in the queue, and an open one shows the new step at once; text typed for the
+    /// last step is wiped. Returns `false` when `request` is not admitted or its dialog is not a passphrase dialog, and a
+    /// provider that shows no passphrase dialogs keeps this default.
+    fn update(&mut self, request: RequestId, dialog: Dialog) -> bool {
+        let _ = (request, dialog);
+        false
+    }
+
+    /// What the user answered in passphrase dialogs since the last call, in the order it happened: a typed passphrase or a
+    /// chosen account. A reply does not settle its request; the owner sends the next step with [`UiProvider::update`] or
+    /// ends the request with [`UiProvider::cancel`].
+    fn take_replies(&mut self) -> Vec<(RequestId, PassphraseReply)> {
         Vec::new()
     }
 }

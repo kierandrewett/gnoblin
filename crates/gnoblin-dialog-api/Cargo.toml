@@ -1,15 +1,21 @@
 [package]
 name = "gnoblin-dialog-api"
-description = "The seam between the compositor and whatever draws its dialogs: the UiProvider trait, the frame it hands over, and the clamped dialog style. No UI library."
+description = "The seam between the compositor and whatever draws its dialogs: the UiProvider trait, the frame it hands over, the dialog rules every provider keeps and the clamped dialog style. No UI library."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A painter that draws plain rectangles, so tests have a provider without a UI library.
+testing = []
+
 [dependencies]
-gnoblin-types.workspace = true
 gnoblin-portal-core.workspace = true
+gnoblin-secret.workspace = true
+gnoblin-types.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

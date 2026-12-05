@@ -5,7 +5,7 @@
 //! convention is std's, registered here as C vtables through the core's `provider_register`:
 //!
 //! - the window manager that places and focuses windows while no plugin host holds the tree, `gnoblin-std-wm`'s `Fallback`;
-//! - the portal dialog UI, `gnoblin-std-portal`'s `PortalUi`;
+//! - not the portal, polkit and keyring dialogs: the bundled `system-dialogs` plugin registers those (Gnoblin draws no UI);
 //! - the window motion: the compositor's fades and placement tween last 200 ms in a session that has std, and are instant in one that
 //!   does not (core's default), as `register_defaults` sets them;
 //! - the configuration observer, which turns the `window-management`, `accessibility` and `compositor` sections of the accepted
@@ -19,14 +19,12 @@
 //! and is left as it is: whoever registered first decides.
 #![allow(unsafe_code)]
 
-use core::ffi::c_void;
-
 use gnoblin_a11y::ColourFilter;
 use gnoblin_config::VisualBellType;
 use gnoblin_config::observer::{ColourMatrix, ObserverSettings, SettingGroup, SettingValue};
 use gnoblin_config::{ColourFilter as ConfigColourFilter, Config, FocusMode as ConfiguredFocusMode, FocusNewWindows};
-use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG, PROVIDER_UI, PROVIDER_WM};
-use gnoblin_provider_wire::{Exported, export_config, export_ui, export_wm};
+use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG, PROVIDER_WM};
+use gnoblin_provider_wire::{Exported, export_config, export_wm};
 use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
 
 /// The zoom used when a document turns the magnifier on without naming a factor. It is the schema's own default, so the two
@@ -36,9 +34,6 @@ const DEFAULT_ZOOM: f64 = 2.0;
 /// How long the desktop's window fades and placement tween take, in milliseconds: the look the compositor played before motion became std's
 /// to set.
 const STOCK_MOTION_MS: u32 = 200;
-
-/// The size of the frame a portal dialog is first drawn into, before the compositor says how large an output is.
-const DIALOG_FRAME: (usize, usize) = (1280, 800);
 
 /// The compositor settings an accepted document means. Every key is sent every time ([`ObserverSettings::encode`]), so a
 /// section the document leaves out puts its settings back to the defaults of the table, [`ObserverSettings::DEFAULT`].
@@ -199,33 +194,7 @@ fn register<V: 'static>(
     what: &str,
     provider: Exported<V>,
 ) -> Result<bool, String> {
-    let Exported {
-        vtable,
-        user,
-        drop_user,
-    } = provider;
-    // SAFETY: `vtable` is a static of the kind and `user` is the provider's state. A registration the core takes owns `user`
-    // and frees it with `drop_user`; one it refuses leaves it with this function, which frees it below.
-    let reg = unsafe {
-        (api.provider_register)(
-            ctx,
-            kind,
-            core::ptr::from_ref(vtable).cast::<c_void>(),
-            user,
-            Some(drop_user),
-        )
-    };
-    if reg != 0 {
-        return Ok(true);
-    }
-    // SAFETY: the core did not adopt `user`, so this is its only owner, and `drop_user` frees what `user` points at.
-    unsafe { drop_user(user) };
-    let text = gnoblin_core::private::last_error();
-    if text.starts_with("E_BUSY") {
-        Ok(false)
-    } else {
-        Err(format!("the {what} provider was not registered: {text}"))
-    }
+    gnoblin_provider_wire::register(api, ctx, kind, what, provider, gnoblin_core::private::last_error)
 }
 
 /// What registering the defaults did.
@@ -237,7 +206,8 @@ pub(crate) struct Registered {
     pub(crate) kept_by_others: Vec<&'static str>,
 }
 
-/// Registers std's window manager, portal dialog UI and configuration observer on `ctx`, and sets the desktop's window motion.
+/// Registers std's window manager and configuration observer on `ctx`, and sets the desktop's window motion. The portal,
+/// polkit and keyring dialogs are not std's: the bundled `system-dialogs` plugin registers them.
 ///
 /// # Errors
 /// A provider the core would not take for a reason other than the kind being held: the text says which and why. The kinds
@@ -254,19 +224,6 @@ pub(crate) fn register_defaults(api: &'static GnoblinApi, ctx: GnoblinCtx) -> Re
             PROVIDER_WM,
             "window manager",
             export_wm(Box::<gnoblin_std_wm::Fallback>::default()),
-        )?,
-    );
-    note(
-        "portal dialogs",
-        register(
-            api,
-            ctx,
-            PROVIDER_UI,
-            "portal dialogs",
-            export_ui(Box::new(gnoblin_std_portal::PortalUi::new(
-                DIALOG_FRAME.0,
-                DIALOG_FRAME.1,
-            ))),
         )?,
     );
     note(

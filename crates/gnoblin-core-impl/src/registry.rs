@@ -386,6 +386,25 @@ pub(crate) fn post(ctx: GnoblinCtx, f: GnoblinPostFn, user: *mut c_void, drop_us
     }
 }
 
+/// Queues `job` for the plugin thread of the generation `owner`, as `post` queues a plugin's own function: how the compositor
+/// reaches a provider a plugin registered without running plugin code on its own thread. The job is timed like a callback, so a
+/// provider that overruns degrades its plugin. `false` when the generation is gone; the job is then dropped without running.
+pub(crate) fn post_job(owner: u64, label: &'static str, job: Box<dyn FnOnce() + Send>) -> bool {
+    let label: Arc<str> = Arc::from(label);
+    let work: Work = Box::new(move || {
+        let _watch = budget::watch(owner, &label);
+        // A provider's functions catch their own panics; this keeps the host thread up if the core's side of the call panics.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+    });
+    match HOST.post(owner, work, Box::new(|| {})) {
+        Ok(()) => {
+            wake::signal();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// `stats`.
 pub(crate) fn stats(ctx: GnoblinCtx) -> Result<GnoblinStats, i32> {
     check_ctx(ctx, "stats", false)?;

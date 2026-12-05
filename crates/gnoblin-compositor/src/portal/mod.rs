@@ -7,13 +7,13 @@
 //! caps and the reply validation are `gnoblin-portal-core`'s (`negotiate`,
 //! `queue`, `outcome`), re-exported here so they can be tested without a
 //! session, and a UI provider that keeps its own queue names the same ones. The
-//! built-in dialogs they hand off to are the models in [`gnoblin_portal`].
+//! dialog models they hand off to are `gnoblin_portal_core::model`'s.
 //!
 //! This module is core logic, not part of the portal relay: the relay
 //! (`xdg-desktop-portal-gnoblin`) stays a removable thin relay.
 //!
-//! What it does not hold is the dialog the user answers. That is a [`UiProvider`]: the built-in screens are std's
-//! (`gnoblin-std-impl`, registered through the C ABI and reached as a [`ForeignUi`](crate::providers::ForeignUi)), and a
+//! What it does not hold is the dialog the user answers. That is a [`UiProvider`]: the bundled `system-dialogs` plugin's,
+//! registered through the C ABI and reached by message on the plugin's own thread ([`crate::providers::SlotUi`]), and a
 //! session with none runs [`NoUi`], which refuses every request `no-ui`, so a consent request that cannot be shown is
 //! never granted.
 

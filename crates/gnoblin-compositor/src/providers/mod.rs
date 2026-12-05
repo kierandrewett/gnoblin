@@ -4,8 +4,9 @@
 //!
 //! - the **window manager** that places and focuses windows while no plugin host holds the tree. With none registered the session
 //!   runs [`NullWm`](gnoblin_wm_api::NullWm): windows at the origin, no focus policy;
-//! - the **portal dialog UI**. With none registered a request that needs a dialog is refused `no-ui`, so a consent that cannot
-//!   be shown is never granted;
+//! - the **portal dialog UI** (and the keyring and polkit prompts). With none registered a request that needs a dialog is
+//!   refused `no-ui`, so a consent that cannot be shown is never granted. The provider is plugin code: it runs on the thread of
+//!   whoever registered it, and the compositor reaches it only by message ([`SlotUi`]);
 //! - the **configuration observer**, which turns the accepted document's `window-management`, `accessibility` and `compositor`
 //!   sections into the compositor's settings (`setting_set`). With none registered those settings keep their defaults.
 //!
@@ -24,4 +25,4 @@ mod ui;
 
 pub use settings::{SettingError, SettingValue};
 pub use slots::{Busy, ConfigObserver, ProviderId, ProviderSlots};
-pub use ui::SlotUi;
+pub use ui::{GRACE_MS, SlotUi, UiHost, UiJob, ui_thread};

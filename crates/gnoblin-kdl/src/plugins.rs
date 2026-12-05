@@ -61,6 +61,7 @@ pub const BUNDLED: &[&str] = &[
     "workspace-slide",
     "launcher",
     "notification-toasts",
+    "system-dialogs",
     "lock-screen",
     "media-keys",
 ];

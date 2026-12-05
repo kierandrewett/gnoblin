@@ -43,12 +43,15 @@ impl Painter {
             },
             mouse::Cursor::Unavailable,
         );
-        drop(ui.into_cache());
+        // The widget state owns the laid-out text and the renderer holds it only weakly, so it must outlive the screenshot:
+        // dropped before it, every label would be left out of the picture.
+        let cache = ui.into_cache();
         let side = |logical: f64| ((logical * scale).ceil() as u32).max(1);
         let (pixel_width, pixel_height) = (side(width), side(height));
         let rows = self
             .renderer
             .screenshot(Size::new(pixel_width, pixel_height), scale as f32, Color::TRANSPARENT);
+        drop(cache);
         node.set_pixels(&Pixels {
             width: pixel_width,
             height: pixel_height,

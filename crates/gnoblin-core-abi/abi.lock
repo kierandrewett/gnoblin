@@ -462,7 +462,14 @@ field | GnoblinUiOutcomeSink.reserved | u32 @4 +4 | 1.0
 field | GnoblinUiOutcomeSink.sink | *mut c_void @8 +8 | 1.0
 field | GnoblinUiOutcomeSink.verdict | unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32 @16 +8 | 1.0
 
-struct | GnoblinUiVtable | size 144 align 8 extensible | 1.0
+struct | GnoblinUiReplySink | size 24 align 8 extensible | 1.0
+
+field | GnoblinUiReplySink.size | u32 @0 +4 | 1.0
+field | GnoblinUiReplySink.reserved | u32 @4 +4 | 1.0
+field | GnoblinUiReplySink.sink | *mut c_void @8 +8 | 1.0
+field | GnoblinUiReplySink.reply | unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32 @16 +8 | 1.0
+
+struct | GnoblinUiVtable | size 160 align 8 extensible | 1.0
 
 field | GnoblinUiVtable.size | u32 @0 +4 | 1.0
 field | GnoblinUiVtable.reserved | u32 @4 +4 | 1.0
@@ -483,6 +490,8 @@ field | GnoblinUiVtable.take_outcomes | unsafe extern "C" fn(user: *mut c_void, 
 field | GnoblinUiVtable.cancel | unsafe extern "C" fn(user: *mut c_void, request: u64) -> i32 @120 +8 | 1.0
 field | GnoblinUiVtable.set_locked | unsafe extern "C" fn(user: *mut c_void, locked: u32) -> i32 @128 +8 | 1.0
 field | GnoblinUiVtable.pointer_motion | unsafe extern "C" fn(user: *mut c_void, x: f32, y: f32) -> i32 @136 +8 | 1.0
+field | GnoblinUiVtable.update | unsafe extern "C" fn(user: *mut c_void, request: u64, dialog: *const u8, dialog_len: usize) -> i32 @144 +8 | 1.0
+field | GnoblinUiVtable.take_replies | unsafe extern "C" fn(user: *mut c_void, sink: *const GnoblinUiReplySink) -> i32 @152 +8 | 1.0
 
 struct | GnoblinConfigVtable | size 16 align 8 extensible | 1.0
 

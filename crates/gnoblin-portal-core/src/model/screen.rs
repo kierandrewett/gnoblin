@@ -4,6 +4,7 @@
 
 use super::dialog::{AppChooser, Consent, FileChooser, FileEntry};
 use super::interface::Grant;
+use super::passphrase::Passphrase;
 
 /// A key as the screens receive it. Keys a dialog does not use are ignored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub enum Dialog {
     Files(FileChooser),
     /// An AppChooser.
     App(AppChooser),
+    /// A passphrase prompt: the keyring's, or polkit's authentication.
+    Passphrase(Passphrase),
 }
 
 /// A directory listing the caller read for a FileChooser. The screen does no

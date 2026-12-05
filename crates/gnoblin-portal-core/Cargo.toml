@@ -8,7 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+gnoblin-secret.workspace = true
 gnoblin-types.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

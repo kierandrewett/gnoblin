@@ -30,15 +30,18 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 pub mod elf;
 pub mod lock_session;
 
-/// The provider slots of the stock desktop, as the core library gets them from `libgnoblin-std`: std's window manager and portal dialogs, here as the
-/// Rust trait the slots take. The in-process sessions of these suites run it, so what they prove is what users get.
+/// The provider slots of the stock desktop, as the core library gets them: std's window manager, and a dialog provider in place
+/// of the bundled `system-dialogs` plugin (the plain test dialogs, served on a thread of their own). The in-process sessions of these
+/// suites run them.
 pub fn stock_providers() -> gnoblin_compositor::providers::ProviderSlots {
     let slots = gnoblin_compositor::providers::ProviderSlots::new();
     slots
         .set_window_manager(|| Box::<gnoblin_std_wm::Fallback>::default())
         .expect("the slot is free");
     slots
-        .set_ui(|| Box::new(gnoblin_std_portal::PortalUi::new(1280, 800)))
+        .set_ui(gnoblin_compositor::providers::ui_thread(), || {
+            Box::new(gnoblin_dialog_api::testing::plain(1280, 800))
+        })
         .expect("the slot is free");
     slots
 }

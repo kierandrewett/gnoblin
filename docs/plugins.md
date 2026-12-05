@@ -19,6 +19,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                     |
 | `launcher`            | `Super+space` opens an entry that starts the command you type                                     |
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                        |
+| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password  |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)               |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
 
