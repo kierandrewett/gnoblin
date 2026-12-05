@@ -113,9 +113,10 @@ fn run_reporting(
     // The compositor and the plugin install no log here: they are the core library's, the log is one copy per library, and
     // the records of those roles are the library's to write.
     let _log = log_role(&role).map(|process| install_log(process, &config));
-    // A compositor or services child of a guardian ends with it, also when the guardian is killed outright.
-    if matches!(role, role::Role::Compositor | role::Role::Services)
-        && let Err(reason) = gnoblin_session::supervisor::tie_to_guardian()
+    // A compositor or services child of a guardian ends with it, also when the guardian is killed outright. A role run by
+    // hand, from a terminal inside a session or a test, is given no pid and ties itself to nothing.
+    if let Some(guardian) = role::guardian_pid_from_matches(&matches)
+        && let Err(reason) = gnoblin_proto::guardian::tie(guardian)
     {
         eprintln!("gnoblin: the {} role does not start: {reason}", role.name());
         return Err(Exit(1));
@@ -124,7 +125,8 @@ fn run_reporting(
 }
 
 /// The flags that belong to one role refused for the others: `--config` is the guardian's, which hands the file to its
-/// children, and `--check-plugin` is the check role's, which needs it.
+/// children, `--check-plugin` is the check role's, which needs it, and `--guardian-pid` is what a guardian starts its
+/// compositor and services roles with.
 fn check_flags(matches: &clap::ArgMatches, role: role::Role) -> Result<(), Exit> {
     if role != role::Role::Guardian && role::config_from_matches(matches).is_some() {
         eprintln!(
@@ -141,6 +143,15 @@ fn check_flags(matches: &clap::ArgMatches, role: role::Role) -> Result<(), Exit>
     if role != role::Role::Check && check_plugin {
         eprintln!(
             "gnoblin: `--check-plugin` is the check role's, not `--role {}`'s",
+            role.name()
+        );
+        return Err(Exit(2));
+    }
+    if !matches!(role, role::Role::Compositor | role::Role::Services)
+        && role::guardian_pid_from_matches(matches).is_some()
+    {
+        eprintln!(
+            "gnoblin: `--guardian-pid` is what a guardian starts the compositor and services roles with, not `--role {}`",
             role.name()
         );
         return Err(Exit(2));

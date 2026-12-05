@@ -66,7 +66,9 @@ the layers. Each crate's README gives its rules.
 ## Starting
 
 The guardian starts this program when the user sets `GNOBLIN_XR=1`; see `docs/guides/xr.md`. It hands the program a Wayland connection with the
-`view` role as `WAYLAND_SOCKET` and restarts it with backoff. `GNOBLIN_XR_PROGRAM` names a build that is not installed.
+`view` role as `WAYLAND_SOCKET` and restarts it with backoff. `GNOBLIN_XR_PROGRAM` names a build that is not installed. It
+also passes its pid as `--guardian-pid PID`: the program asks the kernel for `SIGTERM` when the guardian ends, so it ends
+with the session even when the guardian is killed outright.
 
 ## Build and test
 

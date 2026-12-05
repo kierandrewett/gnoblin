@@ -34,6 +34,13 @@
 //! this process ever has an inheritable descriptor, and the parent's copy of each end is
 //! closed once the child has it.
 //!
+//! Every program of the session's own (the compositor, the services role, the portal backend and the XR extension) is
+//! also started with [`gnoblin_proto::guardian::ARGUMENT`] and the guardian's pid, and ties its life to the guardian
+//! with it ([`gnoblin_proto::guardian::tie`]). It is an argument and not a variable, so nothing those programs start
+//! inherits it. The guardian spawns from the thread that runs its loop for the whole session, so the parent-death signal
+//! comes when the guardian process ends, not when some other thread of it does. An autostart program is not the
+//! session's own and is not told: the stop sequence ends its process group.
+//!
 //! # Why the loop ticks
 //!
 //! The policy is caller-driven: nothing restarts, expires or escalates without an
@@ -59,10 +66,12 @@
 //!    the policy as `Exited(70)`, so its own restart policy decides instead of the session
 //!    waiting for a readiness report that will never come. No test covers this path yet.
 //! 6. **A guardian that dies without its stop sequence (`SIGKILL`) leaves its children running**, the compositor
-//!    still serving the session's sockets, so the next session cannot start. Each role child (compositor, services)
-//!    is told the guardian's pid ([`GUARDIAN_PID_VARIABLE`]) and asks the kernel for a `SIGTERM` when its parent dies,
-//!    and ends at once if the guardian is already gone (`gnoblin-bin`'s `tie_to_guardian`):
-//!    `crates/gnoblin-bin/tests/guardian.rs::a_killed_guardian_takes_its_compositor_and_services_with_it`.
+//!    still serving the session's sockets, so the next session cannot start. Each program of the session's own is
+//!    started with the guardian's pid ([`gnoblin_proto::guardian::ARGUMENT`]) and asks the kernel for a `SIGTERM`
+//!    when its parent dies, and ends at once if the guardian is already gone ([`gnoblin_proto::guardian::tie`]):
+//!    `crates/gnoblin-bin/tests/guardian.rs::a_killed_guardian_takes_its_compositor_and_services_with_it`. An
+//!    autostart program cannot be told to tie itself, so a guardian killed outright leaves it running; a graphical
+//!    one loses its display with the compositor.
 
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd as _, OwnedFd};
@@ -99,10 +108,6 @@ use crate::log;
 /// setting this variable makes the tick, the stop grace and the restart ladders small. It is
 /// read once, in [`SupervisorConfig::from_environment`], and nothing else in the workspace looks at it.
 pub const TEST_FAST_VARIABLE: &str = "GNOBLIN_TEST_FAST";
-
-/// The variable a role child (the compositor, services) is started with: the pid of the guardian that started it, which
-/// the child ties its life to.
-pub const GUARDIAN_PID_VARIABLE: &str = "GNOBLIN_GUARDIAN_PID";
 
 /// Set to `1` to log the raw output of the services role, see [`SupervisorConfig::raw_services`].
 pub const RAW_SERVICES_VARIABLE: &str = "GNOBLIN_LOG_RAW_SERVICES";
@@ -435,12 +440,6 @@ impl Supervisor {
         if let Some(number) = view_number {
             command.env(WAYLAND_SOCKET, number.to_string());
         }
-        if matches!(
-            spec.kind,
-            ChildKind::Compositor | ChildKind::Services | ChildKind::Front
-        ) {
-            command.env(GUARDIAN_PID_VARIABLE, std::process::id().to_string());
-        }
         if spec.kind == ChildKind::Autostart {
             // An autostart program is an ordinary application of the session. Its display is the session's: a display variable
             // the compositor has not published is removed rather than inherited from whatever started the session (a nested
@@ -571,16 +570,19 @@ impl Supervisor {
 
     /// The command that starts one child.
     fn command(&self, spec: &ChildSpec) -> Command {
-        match spec.kind {
-            ChildKind::Autostart => match spec.command.split_first() {
-                Some((program, args)) => {
-                    let mut command = Command::new(program);
-                    command.args(args);
-                    command
-                }
-                // A plan-declared entry without a command runs by name, as it always has.
-                None => Command::new(&spec.name),
-            },
+        let mut command = match spec.kind {
+            ChildKind::Autostart => {
+                // A third-party program: it is started as the configuration says, and is told nothing of the guardian.
+                return match spec.command.split_first() {
+                    Some((program, args)) => {
+                        let mut command = Command::new(program);
+                        command.args(args);
+                        command
+                    }
+                    // A plan-declared entry without a command runs by name, as it always has.
+                    None => Command::new(&spec.name),
+                };
+            }
             ChildKind::Portal => {
                 // The portal is planned only when its binary was found, so the binary is there to run.
                 let program = self
@@ -611,7 +613,12 @@ impl Supervisor {
                 command.arg("--role").arg(role);
                 command
             }
-        }
+        };
+        // A program of the session's own ends with the guardian, also when the guardian is killed outright.
+        command
+            .arg(gnoblin_proto::guardian::ARGUMENT)
+            .arg(std::process::id().to_string());
+        command
     }
 
     /// The role word a planned child is started as.
@@ -1116,34 +1123,6 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
     })
 }
 
-/// Ties a role child's life to the guardian that started it, for a process started with [`GUARDIAN_PID_VARIABLE`]: the
-/// kernel sends it `SIGTERM` when its parent dies, which a guardian killed outright (no stop sequence) does. A process
-/// started without the variable (a role run by hand, a test) is left alone.
-///
-/// The guardian spawns its children from the thread that runs its loop for the whole session, so the signal comes when
-/// the guardian process ends, not when some other thread of it does.
-///
-/// # Errors
-///
-/// Why the role should not run: the guardian died before the tie was made (the kernel sends the signal only for a death
-/// after it), the variable is not a pid, or the kernel refused the tie.
-pub fn tie_to_guardian() -> Result<(), String> {
-    let Some(value) = std::env::var_os(GUARDIAN_PID_VARIABLE) else {
-        return Ok(());
-    };
-    let number = value
-        .to_str()
-        .and_then(|text| text.parse::<i32>().ok())
-        .ok_or_else(|| format!("{GUARDIAN_PID_VARIABLE} is not a pid: {value:?}"))?;
-    let guardian = Pid::from_raw(number).ok_or_else(|| format!("{GUARDIAN_PID_VARIABLE} is not a pid: {number}"))?;
-    rustix::process::set_parent_process_death_signal(Some(ProcessSignal::TERM))
-        .map_err(|error| format!("the end of the guardian (pid {number}) cannot be followed: {error}"))?;
-    if rustix::process::getppid() != Some(guardian) {
-        return Err(format!("the guardian that started this role (pid {number}) is gone"));
-    }
-    Ok(())
-}
-
 /// Turn the session manager's signals into one event.
 fn watch_signals(events: &Sender<LoopWake>) -> Result<(), SupervisorError> {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM as TERM};
@@ -1282,7 +1261,7 @@ mod xr_tests {
     }
 
     #[test]
-    fn the_compositor_is_started_with_its_role_and_nothing_else() {
+    fn the_compositor_is_started_with_its_role_and_the_guardians_pid_and_nothing_else() {
         // The plugins and the configuration file reach the compositor through the session's configuration and environment, not
         // its command line.
         let (supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
@@ -1299,7 +1278,36 @@ mod xr_tests {
             .get_args()
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(arguments, ["--role", "compositor"]);
+        let pid = std::process::id().to_string();
+        assert_eq!(
+            arguments,
+            ["--role", "compositor", gnoblin_proto::guardian::ARGUMENT, pid.as_str()]
+        );
+    }
+
+    /// The XR extension is a program of the session's own and is told the guardian's pid; an autostart program is a
+    /// third party's, started as the configuration wrote it, and is told nothing.
+    #[test]
+    fn the_extension_is_told_the_guardians_pid_and_an_autostart_program_is_not() {
+        let (supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
+        let arguments = |spec: &ChildSpec| {
+            supervisor
+                .command(spec)
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let pid = std::process::id().to_string();
+        assert_eq!(
+            arguments(&ChildSpec::new(ChildId::new(4), ChildKind::Xr, "xr")),
+            [gnoblin_proto::guardian::ARGUMENT, pid.as_str()]
+        );
+        let autostart = ChildSpec::autostart(
+            ChildId::new(5),
+            "bar",
+            vec!["waybar".to_owned(), "--log-level".to_owned(), "info".to_owned()],
+        );
+        assert_eq!(arguments(&autostart), ["--log-level", "info"]);
     }
 
     #[test]
@@ -1466,12 +1474,23 @@ mod xr_tests {
                 .map(|argument| argument.to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
         };
+        let guardian = [
+            gnoblin_proto::guardian::ARGUMENT.to_owned(),
+            std::process::id().to_string(),
+        ];
         supervisor.activation =
             ActivationExport::decided(Ownership::Owned("the session bus was started for this session"));
-        assert_eq!(arguments(&supervisor), [crate::activation::PORTAL_BUS_OWNED_ARGUMENT]);
+        assert_eq!(
+            arguments(&supervisor),
+            [
+                crate::activation::PORTAL_BUS_OWNED_ARGUMENT,
+                guardian[0].as_str(),
+                guardian[1].as_str()
+            ]
+        );
         supervisor.activation =
             ActivationExport::decided(Ownership::Shared("the bus was not started for this session".to_owned()));
-        assert!(arguments(&supervisor).is_empty(), "a shared bus is not the portal's");
+        assert_eq!(arguments(&supervisor), guardian, "a shared bus is not the portal's");
     }
 }
 

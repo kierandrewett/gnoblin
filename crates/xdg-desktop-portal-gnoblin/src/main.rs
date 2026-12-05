@@ -1,9 +1,10 @@
 //! The portal process: one bus name, one privileged IPC connection, one service loop.
 //!
 //! The guardian starts this backend as a session child with a privileged connection, for the
-//! `portal` role. The bus can also start it on demand, through the
+//! `portal` role, and with its pid (`--guardian-pid`, [`gnoblin_proto::guardian`]), so the
+//! backend ends with the guardian. The bus can also start it on demand, through the
 //! `org.freedesktop.impl.portal.desktop.gnoblin` activation file, and then no privileged
-//! connection is passed. This file is the
+//! connection and no pid are passed. This file is the
 //! composition root that does the three things such a process must: own
 //! `org.freedesktop.impl.portal.desktop.gnoblin`, serve the interfaces, and read the
 //! privileged connection for as long as it lives.
@@ -52,6 +53,14 @@ fn main() -> ExitCode {
     let _log = gnoblin_log::init::init(gnoblin_log::ProcessRole::Portal, &options);
     if let Some(problem) = problem {
         log::warn!(area = "logging", "{problem}; the default logging is used");
+    }
+    // The guardian's portal ends with it, also when the guardian is killed outright. A portal the bus started is given
+    // no pid and ties itself to nothing.
+    let tied = gnoblin_proto::guardian::pid_in(std::env::args_os().skip(1))
+        .and_then(|guardian| guardian.map_or(Ok(()), gnoblin_proto::guardian::tie));
+    if let Err(reason) = tied {
+        log::error!("the portal does not start: {reason}");
+        return ExitCode::FAILURE;
     }
     match run() {
         Ok(()) => ExitCode::SUCCESS,

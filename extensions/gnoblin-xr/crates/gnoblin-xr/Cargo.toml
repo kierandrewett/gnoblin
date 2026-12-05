@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 gnoblin-client = { path = "../../../../crates/gnoblin-client" }
+# The guardian's pid argument and the tie that ends the extension with the guardian that started it.
+gnoblin-proto = { path = "../../../../crates/gnoblin-proto" }
 xr-scene = { path = "../xr-scene" }
 xr-capture = { path = "../xr-capture" }
 xr-gpu = { path = "../xr-gpu" }
@@ -19,7 +21,6 @@ xr-session = { path = "../xr-session" }
 xr-tree = { path = "../xr-tree" }
 
 [dev-dependencies]
-gnoblin-proto = { path = "../../../../crates/gnoblin-proto" }
 xr-gpu = { path = "../xr-gpu", features = ["testing"] }
 xr-session = { path = "../xr-session", features = ["testing"] }
 

@@ -111,6 +111,12 @@ impl Session {
 
     /// Start a session that runs `plugin`, with extra environment for the guardian and its children.
     fn start_plugin(plugin: &std::path::Path, extra: &[(&str, &str)]) -> Session {
+        Session::start_configured(plugin, extra, "")
+    }
+
+    /// Start a session that runs `plugin` with `more` after the plugin's block in its configuration, and extra
+    /// environment for the guardian and its children.
+    fn start_configured(plugin: &std::path::Path, extra: &[(&str, &str)], more: &str) -> Session {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
         let log = directory.path().join("session.log");
@@ -118,8 +124,8 @@ impl Session {
         let bus = Bus::start();
         // The session's configuration is a file of its own, given with `--config`: one block, the plugin's.
         let config = directory.path().join("session.kdl");
-        std::fs::write(&config, plugin_block(&plugin_name(plugin), plugin, false))
-            .expect("the session's configuration");
+        let text = format!("{}\n{more}", plugin_block(&plugin_name(plugin), plugin, false));
+        std::fs::write(&config, text).expect("the session's configuration");
         let mut command = Command::new(BIN);
         command
             .arg("--config")
@@ -568,12 +574,47 @@ fn a_hangup_stops_the_session_in_reverse_order() {
     }
 }
 
+/// Whether a process ran and has not ended. An orphan's exit leaves a zombie until whatever adopted it reaps it, which a
+/// container's first process may never do: a process that ran is one whose state is not `Z`.
+fn running(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(") ")
+            .and_then(|(_, rest)| rest.chars().next())
+            .is_some_and(|state| state != 'Z' && state != 'X')
+    })
+}
+
+/// Waits until none of `pids` is running, failing with what the session said if one still is at the deadline.
+#[track_caller]
+fn wait_ended(session: &Session, pids: &[(&str, i32)]) {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let left: Vec<&(&str, i32)> = pids.iter().filter(|(_, pid)| running(*pid)).collect();
+        if left.is_empty() {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "these outlived the guardian: {left:?}\n{}",
+            session.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The programs of the session's own (the compositor, services and, where it is installed, the portal backend) are
+/// started with the guardian's pid and tie their lives to it, so a guardian killed outright takes them with it.
 #[test]
 fn a_killed_guardian_takes_its_compositor_and_services_with_it() {
     let mut session = Session::start();
-    session.wait_for("[guardian] session ready");
-    let compositor = session.pid("compositor");
-    let services = session.pid("services");
+    let log = session.wait_for("[guardian] session ready");
+    let mut children = vec![
+        ("compositor", session.pid("compositor")),
+        ("services", session.pid("services")),
+    ];
+    if !log.contains("xdg-desktop-portal-gnoblin is not installed") {
+        children.push(("portal", session.pid("portal")));
+    }
     let guardian = session.guardian.as_ref().expect("the guardian runs").id();
     // No stop sequence: the guardian is gone before it can signal anything.
     kill(i32::try_from(guardian).expect("the guardian's pid"));
@@ -583,26 +624,165 @@ fn a_killed_guardian_takes_its_compositor_and_services_with_it() {
         Some(9),
         "{status:?}"
     );
-    // An orphan's exit leaves a zombie until whatever adopted it reaps it, which a container's first process may never
-    // do: a process that ran is one whose state is not `Z`.
-    let running = |pid: i32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-            stat.rsplit_once(") ")
-                .and_then(|(_, rest)| rest.chars().next())
-                .is_some_and(|state| state != 'Z' && state != 'X')
-        })
-    };
+    wait_ended(&session, &children);
+}
+
+/// The command line of a process, one argument per entry.
+#[track_caller]
+fn command_line(pid: i32) -> Vec<String> {
+    let path = format!("/proc/{pid}/cmdline");
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path} cannot be read: {error}"));
+    bytes
+        .split(|byte| *byte == 0)
+        .filter(|argument| !argument.is_empty())
+        .map(|argument| String::from_utf8_lossy(argument).into_owned())
+        .collect()
+}
+
+/// The guardian's pid is an argument of the programs of the session's own, never a variable: the compositor's environment
+/// does not carry it, so nothing it starts inherits it, and an autostart program (a third party's) is not told it. The
+/// stop sequence ends an autostart program's whole process group, which is what ends it with the session: it cannot be
+/// tied to a guardian that is killed outright.
+#[test]
+fn the_guardians_pid_is_an_argument_no_program_of_the_session_inherits() {
+    let programs = tempfile::tempdir().expect("a temporary directory");
+    let xr_arguments = programs.path().join("xr-arguments");
+    let program = xr_stand_in(
+        &programs,
+        &format!("echo \"$@\" > '{}'\nexec sleep 600", xr_arguments.display()),
+    );
+    let probe_environment = programs.path().join("probe-environment");
+    let probe_helper = programs.path().join("probe-helper");
+    let autostart = format!(
+        "autostart {{\n    probe {{\n        command \"sh\" \"-c\" \"env > '{}'; sleep 600 & echo $! > '{}'; wait\"\n    }}\n}}\n",
+        probe_environment.display(),
+        probe_helper.display()
+    );
+    let mut session = Session::start_configured(
+        &plugins().minimal,
+        &[
+            ("GNOBLIN_XR", "1"),
+            ("GNOBLIN_XR_PROGRAM", program.to_str().expect("a path")),
+        ],
+        &autostart,
+    );
+    session.wait_for("[guardian] session ready");
+    let guardian = session.guardian.as_ref().expect("the guardian runs").id().to_string();
+    let compositor = session.pid("compositor");
+    let xr = session.pid("xr");
+    wait_for_command(xr, &["sleep", "600"]);
+
+    let arguments = command_line(compositor);
+    assert!(
+        arguments
+            .windows(2)
+            .any(|pair| pair == ["--guardian-pid", guardian.as_str()]),
+        "the compositor is started with the guardian's pid: {arguments:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&xr_arguments)
+            .expect("the extension wrote its arguments")
+            .trim(),
+        format!("--guardian-pid {guardian}"),
+        "the extension is started with the guardian's pid"
+    );
+    let compositor_environment = environment(compositor);
+    assert!(
+        !compositor_environment.contains("GUARDIAN"),
+        "the compositor's environment, which what it starts inherits, names no guardian: {compositor_environment:?}"
+    );
+
     let deadline = Instant::now() + TIMEOUT;
-    while running(compositor) || running(services) {
+    while !probe_helper.exists()
+        || std::fs::read_to_string(&probe_helper)
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+    {
         assert!(
             Instant::now() < deadline,
-            "the guardian's children outlived it (compositor {compositor} running: {}, services {services} running: {}):\n{}",
-            running(compositor),
-            running(services),
+            "the autostart entry never ran:\n{}",
             session.log()
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    let probe = std::fs::read_to_string(&probe_environment).expect("the autostart entry wrote its environment");
+    assert!(
+        !probe.contains("GUARDIAN"),
+        "an autostart program is not told of the guardian: {probe}"
+    );
+    assert!(
+        !command_line(session.pid("probe"))
+            .iter()
+            .any(|argument| argument.contains("guardian")),
+        "nor is its command line"
+    );
+
+    // The stop sequence ends the autostart program and the helper it started: its process group is signalled.
+    let helper: i32 = std::fs::read_to_string(&probe_helper)
+        .expect("the helper's pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    let probe_pid = session.pid("probe");
+    rustix::process::kill_process(
+        Pid::from_raw(guardian.parse().expect("the guardian's pid")).expect("the guardian's pid"),
+        Signal::TERM,
+    )
+    .expect("the signal is delivered");
+    let status = session.wait();
+    assert_eq!(status.code(), Some(0), "an orderly stop is success: {status:?}");
+    wait_ended(&session, &[("probe", probe_pid), ("probe's helper", helper)]);
+}
+
+/// A `gnoblin` run from inside a session (a terminal opened in it has the environment of what launched it, the
+/// compositor's) is not refused for a guardian that is not its parent: the environment names none.
+#[test]
+fn a_role_started_by_hand_inside_a_session_is_not_refused() {
+    let session = Session::start();
+    session.wait_for("[guardian] session ready");
+    let compositor = session.pid("compositor");
+    let inherited = environment(compositor);
+    let elsewhere = tempfile::tempdir().expect("a temporary directory");
+    std::fs::set_permissions(elsewhere.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
+    let mut command = Command::new(BIN);
+    command.args(["--role", "compositor"]).env_clear();
+    for (key, value) in inherited.split('\0').filter_map(|entry| entry.split_once('=')) {
+        // The descriptors the guardian handed the session's compositor are not this process's.
+        if key.ends_with("_FD") || key == "WAYLAND_SOCKET" {
+            continue;
+        }
+        command.env(key, value);
+    }
+    // Its own sockets, so it does not take the session's.
+    command
+        .env("XDG_RUNTIME_DIR", elsewhere.path())
+        .env("GNOBLIN_IPC_SOCKET", elsewhere.path().join("ipc.sock"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut by_hand = command.spawn().expect("the role starts");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let exited = loop {
+        if let Some(status) = by_hand.try_wait().expect("the role's status") {
+            break Some(status);
+        }
+        if Instant::now() >= deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if exited.is_none() {
+        let _ = by_hand.kill();
+    }
+    let output = by_hand.wait_with_output().expect("the role's output");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        exited.is_none(),
+        "a compositor run by hand inside the session ran ({:?}): {stderr}",
+        exited
+    );
+    assert!(!stderr.contains("does not start"), "{stderr}");
 }
 
 #[test]

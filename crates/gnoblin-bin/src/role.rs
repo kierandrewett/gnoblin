@@ -10,9 +10,10 @@
 //! every plugin with a block of its own). The configuration is `$XDG_CONFIG_HOME/gnoblin/config.kdl`, or the file `--config` names
 //! for this session: a developer's `dev.kdl` that includes the user's `config.kdl` and adds `myplugin { path "..."; watch true }`.
 //!
-//! `--role` is what the guardian starts its children with, and `--check-plugin PATH` is the file the `check` role loads
-//! (`gnoblinctl plugin check PATH` runs it). Both are hidden from `--help`: a role is a word a supervisor passes, not a
-//! configuration surface, and every other knob belongs to the configuration a role reads.
+//! `--role` is what the guardian starts its children with, `--guardian-pid PID` is the guardian's pid it adds for the
+//! compositor and services roles to tie their lives to ([`gnoblin_proto::guardian`]), and `--check-plugin PATH` is the
+//! file the `check` role loads (`gnoblinctl plugin check PATH` runs it). All three are hidden from `--help`: a role is a
+//! word a supervisor passes, not a configuration surface, and every other knob belongs to the configuration a role reads.
 //!
 //! A role name this build does not have is a command line error, the same as any other unknown word: the supervisor's exit 2
 //! names the roles that exist.
@@ -64,7 +65,8 @@ the core. Edits to the file apply live; `gnoblinctl plugin list` shows what runs
 
 /// The command line.
 ///
-/// `--version` prints the version the IPC serves. `--role` and `--check-plugin` are the session's own: hidden from `--help`.
+/// `--version` prints the version the IPC serves. `--role`, `--guardian-pid` and `--check-plugin` are the session's own:
+/// hidden from `--help`.
 pub fn command() -> Command {
     Command::new("gnoblin")
         .about("Gnoblin session entry point: starts the compositor and its plugins.")
@@ -91,6 +93,14 @@ pub fn command() -> Command {
                 .help("The role this process plays; the session starts its children with it."),
         )
         .arg(
+            Arg::new("guardian-pid")
+                .long(gnoblin_proto::guardian::ARGUMENT.trim_start_matches('-'))
+                .value_name("PID")
+                .hide(true)
+                .value_parser(value_parser!(u32).range(1..))
+                .help("The pid of the guardian that started this role, which the role ends with."),
+        )
+        .arg(
             Arg::new("check-plugin")
                 .long("check-plugin")
                 .value_name("PATH")
@@ -108,6 +118,11 @@ pub fn config_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
 /// The plugin module `--check-plugin` names, as given.
 pub fn check_plugin_from_matches(matches: &ArgMatches) -> Option<PathBuf> {
     matches.get_one::<PathBuf>("check-plugin").cloned()
+}
+
+/// The guardian's pid `--guardian-pid` names: the compositor or services role a guardian started.
+pub fn guardian_pid_from_matches(matches: &ArgMatches) -> Option<u32> {
+    matches.get_one::<u32>("guardian-pid").copied()
 }
 
 /// The version `--version` prints.
@@ -146,7 +161,10 @@ pub fn from_matches(matches: &ArgMatches) -> Result<Role, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, check_plugin_from_matches, command, config_from_matches, from_matches, version_line};
+    use super::{
+        Role, check_plugin_from_matches, command, config_from_matches, from_matches, guardian_pid_from_matches,
+        version_line,
+    };
 
     #[test]
     fn every_role_round_trips_through_its_name() {
@@ -195,6 +213,35 @@ mod tests {
             check_plugin_from_matches(&matches),
             Some(std::path::PathBuf::from("./liba.so"))
         );
+    }
+
+    #[test]
+    fn a_guardian_names_its_pid_with_the_argument_it_starts_its_children_with() {
+        let matches = command()
+            .try_get_matches_from([
+                "gnoblin",
+                "--role",
+                "compositor",
+                gnoblin_proto::guardian::ARGUMENT,
+                "4242",
+            ])
+            .expect("the argument is accepted");
+        assert_eq!(guardian_pid_from_matches(&matches), Some(4242));
+        let by_hand = command()
+            .try_get_matches_from(["gnoblin", "--role", "compositor"])
+            .expect("a role run by hand");
+        assert_eq!(
+            guardian_pid_from_matches(&by_hand),
+            None,
+            "a role run by hand is tied to nothing"
+        );
+        for words in [
+            &["gnoblin", "--guardian-pid"][..],
+            &["gnoblin", "--guardian-pid", "0"][..],
+            &["gnoblin", "--guardian-pid", "x"][..],
+        ] {
+            assert!(command().try_get_matches_from(words).is_err(), "{words:?} is refused");
+        }
     }
 
     #[test]

@@ -60,6 +60,15 @@ An autostart program is started like any app of the session, and a program start
 
 The program gets its standard input, output and error, and no other open file of the session.
 
+## When the session ends
+
+When the session stops, each autostart program gets `SIGTERM`, and so does every process it started that stayed in its
+process group. Whatever still runs two seconds later gets `SIGKILL`. A process that left the group (with `setsid`, for
+example) is not reached.
+
+If the `gnoblin` process itself is killed (`SIGKILL`), it stops nothing. Gnoblin's own processes end with it. An autostart
+program keeps running unless it ends when the session's display goes away, which Wayland programs do.
+
 ## Commands
 
 Gnoblin runs a command directly, with no shell. `$HOME`, `~`, pipes and redirection are not expanded, so use an absolute path
