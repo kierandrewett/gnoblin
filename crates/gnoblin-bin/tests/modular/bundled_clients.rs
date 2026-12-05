@@ -97,7 +97,9 @@ fn a_window_is_entered_on_its_output_when_it_maps_and_not_before() {
 
 /// A client that leaves with its `xdg_dialog_v1` object alive, as every GTK 4 window's process does when it ends, leaves
 /// nothing open in the compositor. Smithay's dialog object held its toplevel while the toplevel held it, so the surface
-/// and every buffer its state named stayed: gnoblin-guhi, one `memfd:gdk-wayland` pool per GTK 4 window.
+/// and every buffer its state named stayed: gnoblin-guhi, one `memfd:gdk-wayland` icon pool per GTK 4 window. The icon
+/// is the buffer the compositor keeps for as long as the surface lives (the window's own shared-memory buffer it lets
+/// go once it has drawn it).
 #[test]
 fn a_gone_dialogs_window_leaves_no_pool_open() {
     let (_prefix, mut session) = bundled_session();
@@ -105,18 +107,19 @@ fn a_gone_dialogs_window_leaves_no_pool_open() {
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.open_window_without_buffer("leaving", "leaving");
     mapper.dialog(0);
+    let icon = mapper.icon(0);
     mapper.draw_configured(0, (200, 150));
     session.wait_for("the window is in the tree", |session| has_window(session, "leaving"));
-    let pools = mapper.pools().to_vec();
-    assert!(
-        pools.iter().any(|&pool| descriptors_on(compositor, pool) > 0),
-        "while the client is connected the compositor holds its buffer's pool"
+    assert_eq!(
+        descriptors_on(compositor, icon),
+        1,
+        "while the client is connected the compositor holds its icon's pool"
     );
 
     drop(mapper);
     session.wait_for("the window is gone", |session| !has_window(session, "leaving"));
-    session.wait_for("the compositor has closed the gone client's pools", |_| {
-        pools.iter().all(|&pool| descriptors_on(compositor, pool) == 0)
+    session.wait_for("the compositor has closed the gone client's icon pool", |_| {
+        descriptors_on(compositor, icon) == 0
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
