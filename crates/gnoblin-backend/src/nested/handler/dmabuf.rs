@@ -8,7 +8,9 @@
 //! the buffer's identity is remembered here and its `release` is looked up.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::fs::File;
+use std::io;
+use std::os::unix::fs::FileExt;
 
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::wl_buffer;
@@ -22,6 +24,16 @@ use crate::nested::host_dmabuf::HostDmabuf;
 
 /// The largest format table this backend reads: a table is sixteen bytes a pair, and no host has a million of them.
 const MAX_TABLE_BYTES: u32 = 1 << 20;
+
+/// The first `size` bytes of the format table `file` holds (at most [`MAX_TABLE_BYTES`]), read from offset zero.
+///
+/// Never through the file position: a host such as wlroots sends every client the same open file, so a read that moved
+/// its offset left whichever client read later an empty table, and this session no GPU path to present through.
+fn read_format_table(file: &File, size: u32) -> io::Result<Vec<u8>> {
+    let mut bytes = vec![0; usize::try_from(size.min(MAX_TABLE_BYTES)).unwrap_or(0)];
+    file.read_exact_at(&mut bytes, 0)?;
+    Ok(bytes)
+}
 
 /// What the parent answered about a buffer the session asked it to create.
 #[derive(Debug)]
@@ -135,13 +147,14 @@ impl Dispatch<zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1, ()> for Ha
         let offer = &mut state.dmabuf.offer;
         match event {
             Event::MainDevice { device } => offer.main_device(&device),
-            Event::FormatTable { fd, size } => {
-                let mut bytes = Vec::new();
-                let limit = u64::from(size.min(MAX_TABLE_BYTES));
-                if std::fs::File::from(fd).take(limit).read_to_end(&mut bytes).is_ok() {
-                    offer.format_table(&bytes);
-                }
-            }
+            Event::FormatTable { fd, size } => match read_format_table(&std::fs::File::from(fd), size) {
+                Ok(bytes) => offer.format_table(&bytes),
+                Err(error) => crate::log::warn!(
+                    area = "nested",
+                    %error,
+                    "the parent's dmabuf format table could not be read, so frames go through shared memory"
+                ),
+            },
             Event::TrancheTargetDevice { device } => offer.tranche_target(&device),
             Event::TrancheFormats { indices } => offer.tranche_formats(&indices),
             Event::TrancheDone => offer.tranche_done(),
@@ -206,5 +219,30 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for Handler {
         {
             state.table.released(key.index, key.generation, key.slot);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn a_format_table_another_client_read_to_its_end_is_still_read_whole() {
+        let path = std::env::temp_dir().join(format!("gnoblin-format-table-{}", std::process::id()));
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .expect("a scratch file");
+        std::fs::remove_file(&path).expect("the scratch file is unlinked");
+        let table: Vec<u8> = (0..48u8).collect();
+        file.write_all(&table).expect("the table is written");
+        // The shared file position now stands at the end, as it does after another client of the host read the table.
+        assert_eq!(read_format_table(&file, 48).expect("the table is read"), table);
+        assert_eq!(read_format_table(&file, 16).expect("a prefix is read"), table[..16]);
     }
 }
