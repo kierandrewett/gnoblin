@@ -372,8 +372,9 @@ pub(crate) mod tests {
         (TransferFunction::St2084Pq.encode(nits / PQ_PEAK) * 1023.0).round() as u16
     }
 
-    /// Red, green and blue of pixel `(x, y)` of an `XRGB2101010` GBM buffer of `width` pixels across, read through
-    /// GBM's mapping (which detiles): each little-endian word is blue in bits 0-9, green in 10-19 and red in 20-29.
+    /// Red, green and blue of pixel `(x, y)` of a ten-bit (`XRGB2101010` or `ARGB2101010`) GBM buffer of `width` pixels
+    /// across, read through GBM's mapping (which detiles): each little-endian word is blue in bits 0-9, green in 10-19
+    /// and red in 20-29.
     pub(crate) fn ten_bit_at(
         buffer: &smithay::backend::allocator::gbm::GbmBuffer,
         width: u32,
@@ -445,6 +446,19 @@ pub(crate) mod tests {
             }
         };
         let shown = Size::new(16, 16);
+        // An ARGB2101010 buffer, what a GLES output scans out in HDR10, in a modifier EGL renders to: a buffer of an
+        // implicit one (`Invalid`) is imported as an external texture, which no framebuffer takes. A plane lists explicit
+        // modifiers, as these are.
+        let modifiers: Vec<Modifier> = display
+            .dmabuf_render_formats()
+            .iter()
+            .filter(|format| format.code == Fourcc::Argb2101010 && format.modifier != Modifier::Invalid)
+            .map(|format| format.modifier)
+            .collect();
+        if modifiers.is_empty() {
+            eprintln!("SKIPPED: EGL renders to no ARGB2101010 buffer of an explicit modifier");
+            return;
+        }
         let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
         // Upright at the mode, then supersampled twice, which averages the working space before it is encoded.
         for factor in [1, 2] {
@@ -455,7 +469,7 @@ pub(crate) mod tests {
                 2,
             );
             let buffer = allocator
-                .create_buffer(16, 16, Fourcc::Xrgb2101010, &[Modifier::Invalid])
+                .create_buffer(16, 16, Fourcc::Argb2101010, &modifiers)
                 .expect("a ten-bit GBM buffer");
             let dmabuf = buffer.export().expect("the buffer as a dmabuf");
             let mut target = scan.gles.import_scanout(&dmabuf).expect("the ten-bit buffer imported");

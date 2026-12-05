@@ -62,11 +62,23 @@ pub const DOWNSAMPLE: &str = include_str!("wgsl/downsample.wgsl");
 pub const YUV: &str = concat!(include_str!("wgsl/yuv_convert.wgsl"), include_str!("wgsl/yuv.wgsl"));
 
 /// The Vulkan compute pass that makes the RGBA texture of an imported GPU buffer: a two-plane YUV buffer converted with
-/// the same matrix as [`YUV`], or a packed one in any tiling copied, the right way up.
+/// the same matrix as [`YUV`], or a packed one in any tiling copied, the right way up. It writes `rgba8unorm`;
+/// [`yuv_compute`] names another storage format (a ten-bit buffer's texture).
 pub const YUV_COMPUTE: &str = concat!(
     include_str!("wgsl/yuv_convert.wgsl"),
     include_str!("wgsl/yuv_compute.wgsl")
 );
+
+/// The storage image [`YUV_COMPUTE`] declares.
+const YUV_COMPUTE_OUT: &str = "texture_storage_2d<rgba8unorm, write>";
+
+/// [`YUV_COMPUTE`] writing a storage image of the WGSL storage format `format`: `rgb10a2unorm` or `rgba16float` for the
+/// texture of a ten-bit buffer (`abgr2101010`, `argb2101010` and their padded forms, or P010), which eight bits would
+/// round.
+#[must_use]
+pub fn yuv_compute(format: &str) -> String {
+    YUV_COMPUTE.replace(YUV_COMPUTE_OUT, &format!("texture_storage_2d<{format}, write>"))
+}
 
 /// The colour functions of `crate::colour` on the GPU (`GnoblinColour` and `gnoblin_colour_convert`), for a pass to
 /// include.
@@ -108,7 +120,7 @@ mod tests {
 
     #[test]
     fn every_pass_declares_the_entry_point() {
-        let computes: Vec<String> = ["rgba8unorm", "rgba16float", "rgb10a2unorm"]
+        let mut computes: Vec<String> = ["rgba8unorm", "rgba16float", "rgb10a2unorm"]
             .into_iter()
             .map(colour_compute)
             .collect();
@@ -117,6 +129,13 @@ mod tests {
             "the pass declares what is replaced"
         );
         assert!(computes[1].contains("texture_storage_2d<rgba16float, write>"));
+        assert!(
+            YUV_COMPUTE.contains(YUV_COMPUTE_OUT),
+            "the import pass declares what is replaced"
+        );
+        let wide = yuv_compute("rgb10a2unorm");
+        assert!(wide.contains("texture_storage_2d<rgb10a2unorm, write>"));
+        computes.extend([wide, yuv_compute("rgba16float")]);
         let mut passes = vec![
             (YUV, naga::ShaderStage::Fragment),
             (YUV_COMPUTE, naga::ShaderStage::Compute),

@@ -1,7 +1,9 @@
 //! The GBM scan-out buffers of one output and the [`Scanout`] adapter that draws into them.
 //!
-//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888 modifiers, or its
-//! XRGB2101010 ones for an output driven in HDR10, whose buffers carry the renderer's HDR10 signal (`crate::hdr`).
+//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888 modifiers, or ten-bit ones
+//! for an output driven in HDR10, whose buffers carry the renderer's HDR10 signal (`crate::hdr`): XRGB2101010 for
+//! Vulkan, ARGB2101010 for GLES, which renders to `RGB10_A2` and to no ten-bit format without alpha (the plane scans
+//! the primary buffer out opaque either way, and the signal's alpha is one).
 //! Each buffer is exported as a dmabuf and registered as a KMS framebuffer. [`crate::frame::present`]
 //! chooses the slot; this module draws into it and queues its flip. Two renderers draw into a slot:
 //!
@@ -492,7 +494,7 @@ pub(crate) struct Buffers {
     exporter: GbmFramebufferExporter<DrmDeviceFd>,
     drm: DrmDeviceFd,
     modifiers: Vec<Modifier>,
-    /// The format of every buffer: `XRGB8888`, or `XRGB2101010` for an output driven in HDR10.
+    /// The format of every buffer: `XRGB8888`, or a ten-bit one for an output driven in HDR10 ([`ten_bit_format`]).
     fourcc: Fourcc,
     slots: SlotRing<ScanSlot>,
     /// What the last draw wrote into its slot, in the buffer's pixels, which the flip hands the plane as damage clips.
@@ -507,7 +509,7 @@ pub(crate) struct Buffers {
 
 impl Buffers {
     /// Buffers for an output of `size` physical pixels, composed on a virtual surface of `composed` pixels, scanned out
-    /// in a format of `formats`: ten bits a channel (`XRGB2101010`) for an output driven in HDR10 (`ten_bit`), which
+    /// in a format of `formats`: ten bits a channel ([`ten_bit_format`]) for an output driven in HDR10 (`ten_bit`), which
     /// the renderer writes its HDR10 signal into, and eight (`XRGB8888`) otherwise.
     ///
     /// # Errors
@@ -524,7 +526,11 @@ impl Buffers {
         ten_bit: bool,
     ) -> Result<Self, RenderError> {
         let vulkan = device.kind() == RendererKind::Vulkan;
-        let fourcc = if ten_bit { Fourcc::Xrgb2101010 } else { Fourcc::Xrgb8888 };
+        let fourcc = if ten_bit {
+            ten_bit_format(device.kind())
+        } else {
+            Fourcc::Xrgb8888
+        };
         let offered: Vec<Modifier> = formats
             .iter()
             .filter(|format| format.code == fourcc)
@@ -640,7 +646,7 @@ impl Buffers {
 
     /// Whether the buffers are ten bits a channel, the format an HDR10 output scans out.
     fn ten_bit(&self) -> bool {
-        self.fourcc == Fourcc::Xrgb2101010
+        matches!(self.fourcc, Fourcc::Xrgb2101010 | Fourcc::Argb2101010)
     }
 
     /// The size of the buffers, which is what the display shows.
@@ -895,14 +901,24 @@ impl Buffers {
     }
 }
 
+/// The ten-bit format an HDR10 output's buffers are made in for `kind`: XRGB2101010 (`A2R10G10B10`) for Vulkan, whose
+/// blit writes it; ARGB2101010 for GLES, which renders to `RGB10_A2` but to no ten-bit format without alpha (an
+/// XRGB2101010 buffer's framebuffer is incomplete on Mesa, radeonsi and llvmpipe alike).
+fn ten_bit_format(kind: RendererKind) -> Fourcc {
+    match kind {
+        RendererKind::Gles => Fourcc::Argb2101010,
+        _ => Fourcc::Xrgb2101010,
+    }
+}
+
 /// Whether buffers of `allocated` physical pixels suit an output of `wanted` pixels.
 #[must_use]
 fn size_fits(allocated: (i32, i32), wanted: Size) -> bool {
     u32::try_from(allocated.0) == Ok(wanted.width) && u32::try_from(allocated.1) == Ok(wanted.height)
 }
 
-/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. Both formats (XRGB8888 and
-/// XRGB2101010) are four bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the
+/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. Every format (XRGB8888 and the
+/// ten-bit ones) is four bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the
 /// driver holds, as every footprint is.
 #[must_use]
 fn scanout_bytes(allocated: (i32, i32), slots: usize) -> u64 {

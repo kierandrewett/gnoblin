@@ -74,16 +74,60 @@ pub(super) fn layout(fourcc: Fourcc) -> Option<FormatLayout> {
         .map(|(_, layout)| *layout)
 }
 
-/// The layout a scan-out buffer of `fourcc` is written in: an offered layout, or `XRGB2101010` (`A2R10G10B10`), the
-/// ten-bit buffer an HDR output scans out (`scanout.rs`). The ten-bit layout is not offered to clients or captures.
-pub(super) fn scanout_layout(fourcc: Fourcc) -> Option<FormatLayout> {
-    match fourcc {
-        Fourcc::Xrgb2101010 => Some(FormatLayout {
+/// The ten-bit packed formats a client's GPU buffer may have, imported on the GPU only (`import.rs`): `ABGR2101010` is
+/// red in the low bits (`A2B10G10R10`), `ARGB2101010` blue (`A2R10G10B10`). They are not offered to the linear path or
+/// to captures, which are eight bits.
+const TEN_BIT: [(Fourcc, FormatLayout); 4] = [
+    (
+        Fourcc::Abgr2101010,
+        FormatLayout {
+            format: vk::Format::A2B10G10R10_UNORM_PACK32,
+            opaque: false,
+        },
+    ),
+    (
+        Fourcc::Xbgr2101010,
+        FormatLayout {
+            format: vk::Format::A2B10G10R10_UNORM_PACK32,
+            opaque: true,
+        },
+    ),
+    (
+        Fourcc::Argb2101010,
+        FormatLayout {
+            format: vk::Format::A2R10G10B10_UNORM_PACK32,
+            opaque: false,
+        },
+    ),
+    (
+        Fourcc::Xrgb2101010,
+        FormatLayout {
             format: vk::Format::A2R10G10B10_UNORM_PACK32,
             opaque: true,
-        }),
-        _ => layout(fourcc),
-    }
+        },
+    ),
+];
+
+/// The packed formats a client's GPU buffer is imported in: the offered eight-bit ones and the ten-bit ones.
+pub(super) fn import_formats() -> impl Iterator<Item = Fourcc> {
+    OFFERED.iter().chain(&TEN_BIT).map(|(fourcc, _)| *fourcc)
+}
+
+/// The layout of a packed `fourcc` a client's GPU buffer is imported in ([`import_formats`]), which is also how a
+/// scan-out buffer is written (`XRGB2101010` for an HDR output, `scanout.rs`).
+pub(super) fn import_layout(fourcc: Fourcc) -> Option<FormatLayout> {
+    layout(fourcc).or_else(|| {
+        TEN_BIT
+            .iter()
+            .find(|(offered, _)| *offered == fourcc)
+            .map(|(_, layout)| *layout)
+    })
+}
+
+/// Whether a client's buffer of `fourcc` carries more than eight bits a channel (a ten-bit packed format, or P010), so
+/// its texture is made wider than eight bits.
+pub(super) fn wide(fourcc: Fourcc) -> bool {
+    fourcc == Fourcc::P010 || TEN_BIT.iter().any(|(offered, _)| *offered == fourcc)
 }
 
 /// Whether the byte order of `fourcc` is blue first, so a copy to or from the renderer's red-first pixels swaps channels.

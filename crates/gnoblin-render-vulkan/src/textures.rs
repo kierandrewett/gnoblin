@@ -314,8 +314,9 @@ impl TextureCache {
         self.invalidate(&idle, retire);
     }
 
-    /// What a texture takes from its buffer, or `None` when its layer cannot be drawn.
-    fn decide(&self, wanted: &Wanted<'_>, gpu: bool) -> Option<(TextureDecision, TextureShape)> {
+    /// What a texture takes from its buffer, or `None` when its layer cannot be drawn. `gpu` is the format the import
+    /// pass writes a client's GPU buffer's texture in, when the importer takes it.
+    fn decide(&self, wanted: &Wanted<'_>, gpu: Option<vk::Format>) -> Option<(TextureDecision, TextureShape)> {
         let entry = wanted.key.and_then(|key| self.entries.get(&key.surface));
         if let (Some(key), Some(entry)) = (wanted.key, entry)
             && entry.commit == key.commit
@@ -330,12 +331,12 @@ impl TextureCache {
             return Some((TextureDecision::Current, shape));
         }
         let shape = match (gpu, &wanted.source) {
-            (true, TextureSource::Dmabuf(dmabuf)) => {
+            (Some(format), TextureSource::Dmabuf(dmabuf)) => {
                 let size = dmabuf.size();
                 TextureShape {
                     width: size.w.max(1).unsigned_abs(),
                     height: size.h.max(1).unsigned_abs(),
-                    format: TARGET_FORMAT,
+                    format,
                     opaque: false,
                     gpu: true,
                 }
@@ -359,7 +360,7 @@ impl TextureCache {
         }
         // The import pass writes a texture whole; damage only narrows an upload.
         if key.commit == entry.commit + 1
-            && !gpu
+            && gpu.is_none()
             && !wanted.source.inverted()
             && let Some(damage) = &key.damage
         {
@@ -396,8 +397,10 @@ impl TextureCache {
             .into_iter()
             .filter_map(|wanted| {
                 let gpu = match (&wanted.source, frame.importer.as_deref()) {
-                    (TextureSource::Dmabuf(dmabuf), Some(importer)) => importer.takes(dmabuf),
-                    _ => false,
+                    (TextureSource::Dmabuf(dmabuf), Some(importer)) if importer.takes(dmabuf) => {
+                        Some(importer.texture_format(dmabuf.format().code))
+                    }
+                    _ => None,
                 };
                 let (decision, shape) = self.decide(&wanted, gpu)?;
                 Some((wanted, decision, shape))

@@ -716,7 +716,9 @@ impl Gles {
     /// `rects` are in the buffer's pixels, top row first, and are clipped to it. A scan-out buffer holds the picture of
     /// an earlier flip, so the caller names every pixel it has not been written for since (the whole buffer the first
     /// time). The buffer is a dmabuf whose GL row 0 is its first memory row, the top scan line, while the target's row 0
-    /// is the bottom of the picture, so the copy reverses the rows.
+    /// is the bottom of the picture, so the copy reverses the rows. The copy is flushed to the driver before this returns:
+    /// the kernel's flip of the buffer waits only for the GPU work already submitted against it (its implicit fences),
+    /// so a copy left in the context's queue would be scanned out a frame late, or not at all.
     ///
     /// # Errors
     ///
@@ -731,7 +733,8 @@ impl Gles {
             ..
         } = self;
         let source = signal.as_ref().filter(|_| hdr.is_some()).unwrap_or(target);
-        scan_out(device, source, &buffer.framebuffer, rects)
+        scan_out(device, source, &buffer.framebuffer, rects)?;
+        device.end()
     }
 
     /// Draws the target into a target of the scan-out buffer's size the way a panel turned by `orientation` shows it,
@@ -759,7 +762,8 @@ impl Gles {
         let averaged = self.shown_target(buffer.framebuffer.size(), storage)?;
         let outcome = self
             .downsample_into(source, &averaged, orientation)
-            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects));
+            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects))
+            .and_then(|()| self.device.end());
         self.shown = Some(averaged);
         outcome
     }

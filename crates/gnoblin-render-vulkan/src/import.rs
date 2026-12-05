@@ -10,7 +10,10 @@
 //! The texture cache does not sample the client's memory frame after frame. When a surface's commit is new, the import
 //! pass (`shaders::YUV_COMPUTE`, a compute shader) writes the texture the layer passes sample (`R8G8B8A8`, the buffer's
 //! size, the right way up): a packed buffer is copied, a YUV one converted with the matrix of the client's encoding
-//! ([`gnoblin_render_frame::yuv`]). The pass is its own submission, and [`Importer::convert`] waits for it, so the
+//! ([`gnoblin_render_frame::yuv`]). A buffer of more than eight bits a channel (`ABGR2101010`, `ARGB2101010` and their
+//! padded forms, and P010) gets a texture as wide as it is (`A2B10G10R10`, or half floats on a device that cannot
+//! store to that), so its precision reaches the colour pass and an HDR output's working space ([`Importer::texture_format`]).
+//! The pass is its own submission, and [`Importer::convert`] waits for it, so the
 //! client's buffer is free again when the frame that shows the commit is recorded: a client that reuses a buffer after
 //! its `wl_buffer.release` cannot write over pixels the GPU has yet to read, implicit sync or not. The wait costs one
 //! small GPU round trip per new commit of a GPU buffer; the copy or conversion itself is a few microseconds of GPU time.
@@ -38,12 +41,12 @@ use smithay::backend::allocator::{Buffer as _, Format, Fourcc, Modifier};
 
 use gnoblin_render_frame::dmabuf::unmappable;
 use gnoblin_render_frame::frame::ClientDmabuf;
-use gnoblin_render_frame::shader::sources::YUV_COMPUTE;
+use gnoblin_render_frame::shader::sources::{YUV_COMPUTE, yuv_compute};
 use gnoblin_render_frame::yuv::YuvPlanes;
 
-use super::context::{VkContext, WAIT_TIMEOUT};
+use super::context::{TARGET_FORMAT, VkContext, WAIT_TIMEOUT};
 use super::error::VulkanError;
-use super::formats::{layout, linear_formats, plane_format, scanout_layout};
+use super::formats::{import_formats, import_layout, layout, plane_format, wide};
 use super::memory::{RenderCounters, VkBuffer, VkImage, colour_range};
 use super::pipeline::module;
 use super::shader::{StageKind, compile};
@@ -86,15 +89,15 @@ pub(super) struct ImportSupport {
 const SCANOUT_FORMATS: [Fourcc; 3] = [Fourcc::Xrgb8888, Fourcc::Argb8888, Fourcc::Xrgb2101010];
 
 impl ImportSupport {
-    /// Asks the driver, for each packed format the renderer offers and each YUV plane format, which modifiers it lists
-    /// with sampling (and linear filtering, for a plane) and imports from a dma-buf; and for each scan-out format, which
-    /// it lists as a blit destination and imports for one.
+    /// Asks the driver, for each packed format a client's buffer is imported in (the offered eight-bit ones and the
+    /// ten-bit ones) and each YUV plane format, which modifiers it lists with sampling (and linear filtering, for a plane)
+    /// and imports from a dma-buf; and for each scan-out format, which it lists as a blit destination and imports for
+    /// one.
     fn query(context: &VkContext) -> Self {
         let instance = context.instance();
-        let packed = linear_formats().into_iter().map(|format| format.code);
         let mut importable = Vec::new();
-        for fourcc in packed.chain(PLANE_FORMATS) {
-            let Some(format) = layout(fourcc)
+        for fourcc in import_formats().chain(PLANE_FORMATS) {
+            let Some(format) = import_layout(fourcc)
                 .map(|layout| layout.format)
                 .or_else(|| plane_format(fourcc))
             else {
@@ -124,7 +127,7 @@ impl ImportSupport {
         }
         let mut scanout = Vec::new();
         for fourcc in SCANOUT_FORMATS {
-            let Some(format) = scanout_layout(fourcc).map(|layout| layout.format) else {
+            let Some(format) = import_layout(fourcc).map(|layout| layout.format) else {
                 continue;
             };
             for (modifier, planes, features) in modifiers(instance, context.physical, format) {
@@ -188,7 +191,7 @@ impl ImportSupport {
         let mut formats: Vec<Format> = self
             .importable
             .iter()
-            .filter(|entry| layout(entry.fourcc).is_some())
+            .filter(|entry| import_layout(entry.fourcc).is_some())
             .map(|entry| Format {
                 code: entry.fourcc,
                 modifier: Modifier::from(entry.modifier),
@@ -340,7 +343,13 @@ pub(super) struct Importer {
     fence: vk::Fence,
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
+    /// The pass writing an eight-bit texture (`R8G8B8A8`).
     pipeline: vk::Pipeline,
+    /// The pass writing the texture of a buffer of more than eight bits a channel, in [`Importer::wide_format`].
+    wide_pipeline: vk::Pipeline,
+    /// The texture format of a buffer of more than eight bits a channel: `A2B10G10R10` where the device stores to it,
+    /// and half floats (which every device stores to) elsewhere.
+    wide_format: vk::Format,
     descriptors: vk::DescriptorPool,
     sampler: vk::Sampler,
     uniform: VkBuffer,
@@ -371,7 +380,9 @@ impl Importer {
             );
             return Ok(None);
         }
+        let (wide_format, wide_storage) = wide_texture(context);
         let words = compile("import", YUV_COMPUTE, StageKind::Compute)?;
+        let wide_words = compile("import (ten bits)", &yuv_compute(wide_storage), StageKind::Compute)?;
         let device = &context.device;
         let memory_fd = ash::khr::external_memory_fd::Device::new(context.instance(), device);
         let uniform = VkBuffer::new(context, BLOCK_BYTES, vk::BufferUsageFlags::UNIFORM_BUFFER, false)
@@ -386,17 +397,19 @@ impl Importer {
             set_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
+            wide_pipeline: vk::Pipeline::null(),
+            wide_format,
             descriptors: vk::DescriptorPool::null(),
             sampler: vk::Sampler::null(),
             uniform,
             cpu_only: RefCell::new(Vec::new()),
         };
         // Each handle is stored as it is made, so a failure part way is cleaned up by `Drop`.
-        importer.create(&words)?;
+        importer.create(&words, &wide_words)?;
         Ok(Some(importer))
     }
 
-    fn create(&mut self, words: &[u32]) -> Result<(), VulkanError> {
+    fn create(&mut self, words: &[u32], wide_words: &[u32]) -> Result<(), VulkanError> {
         let device = &self.context.device;
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(self.context.family)
@@ -474,18 +487,25 @@ impl Importer {
             self.sampler = device
                 .create_sampler(&sampler, None)
                 .map_err(|result| VulkanError::driver("vkCreateSampler", result))?;
-            let shader = module(&self.context, "import", words)?;
-            let stage = vk::PipelineShaderStageCreateInfo::default()
-                .stage(vk::ShaderStageFlags::COMPUTE)
-                .module(shader)
-                .name(c"gnoblin_entry");
-            let info = vk::ComputePipelineCreateInfo::default()
-                .stage(stage)
-                .layout(self.layout);
-            let made = device.create_compute_pipelines(vk::PipelineCache::null(), &[info], None);
-            // A pipeline keeps what it needs of its module.
-            device.destroy_shader_module(shader, None);
-            self.pipeline = made.map_err(|(_, result)| VulkanError::driver("vkCreateComputePipelines", result))?[0];
+            for (name, words, made_into) in [("import", words, 0), ("import (ten bits)", wide_words, 1)] {
+                let shader = module(&self.context, name, words)?;
+                let stage = vk::PipelineShaderStageCreateInfo::default()
+                    .stage(vk::ShaderStageFlags::COMPUTE)
+                    .module(shader)
+                    .name(c"gnoblin_entry");
+                let info = vk::ComputePipelineCreateInfo::default()
+                    .stage(stage)
+                    .layout(self.layout);
+                let made = device.create_compute_pipelines(vk::PipelineCache::null(), &[info], None);
+                // A pipeline keeps what it needs of its module.
+                device.destroy_shader_module(shader, None);
+                let pipeline = made.map_err(|(_, result)| VulkanError::driver("vkCreateComputePipelines", result))?[0];
+                if made_into == 0 {
+                    self.pipeline = pipeline;
+                } else {
+                    self.wide_pipeline = pipeline;
+                }
+            }
         }
         Ok(())
     }
@@ -540,7 +560,7 @@ impl Importer {
             .zip(dmabuf.strides())
             .map(|((fd, offset), stride)| Layout { fd, offset, stride })
             .collect();
-        if let Some(packed) = layout(format.code) {
+        if let Some(packed) = import_layout(format.code) {
             let entry = self
                 .support
                 .find(format.code, modifier)
@@ -619,7 +639,7 @@ impl Importer {
         if layouts.len() != entry.planes as usize {
             return Err(format!("{} planes for a modifier of {}", layouts.len(), entry.planes));
         }
-        let packed = scanout_layout(format.code).ok_or_else(|| format!("{format:?} has no layout"))?;
+        let packed = import_layout(format.code).ok_or_else(|| format!("{format:?} has no layout"))?;
         let size = dmabuf.size();
         self.import(Wanted {
             format: packed.format,
@@ -778,8 +798,15 @@ impl Importer {
         Ok(memory)
     }
 
-    /// Writes `target`, an `R8G8B8A8` storage image of `dmabuf`'s size that is in `SHADER_READ_ONLY_OPTIMAL` (or holds
-    /// nothing yet, when `fresh`), from `dmabuf` on the GPU, and waits for it. `target` is left ready to sample.
+    /// The format the import pass writes the texture of a buffer of `fourcc` in: as wide as the buffer, eight bits
+    /// ([`TARGET_FORMAT`]) for an eight-bit one.
+    pub(super) fn texture_format(&self, fourcc: Fourcc) -> vk::Format {
+        if wide(fourcc) { self.wide_format } else { TARGET_FORMAT }
+    }
+
+    /// Writes `target`, a storage image of `dmabuf`'s size in [`Importer::texture_format`] that is in
+    /// `SHADER_READ_ONLY_OPTIMAL` (or holds nothing yet, when `fresh`), from `dmabuf` on the GPU, and waits for it.
+    /// `target` is left ready to sample.
     ///
     /// # Errors
     ///
@@ -910,7 +937,13 @@ impl Importer {
                 &[],
                 &acquire,
             );
-            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::COMPUTE, self.pipeline);
+            // A texture as wide as a ten-bit buffer is written by the pass that stores that format.
+            let pipeline = if target.format() == self.wide_format {
+                self.wide_pipeline
+            } else {
+                self.pipeline
+            };
+            device.cmd_bind_pipeline(self.cmd, vk::PipelineBindPoint::COMPUTE, pipeline);
             device.cmd_bind_descriptor_sets(self.cmd, vk::PipelineBindPoint::COMPUTE, self.layout, 0, &[set], &[]);
             device.cmd_dispatch(self.cmd, target.width().div_ceil(8), target.height().div_ceil(8), 1);
             let mut release: Vec<vk::ImageMemoryBarrier<'_>> = Vec::with_capacity(3);
@@ -977,6 +1010,7 @@ impl Drop for Importer {
         // is ignored by the driver.
         unsafe {
             device.destroy_pipeline(self.pipeline, None);
+            device.destroy_pipeline(self.wide_pipeline, None);
             device.destroy_sampler(self.sampler, None);
             device.destroy_descriptor_pool(self.descriptors, None);
             device.destroy_pipeline_layout(self.layout, None);
@@ -984,6 +1018,27 @@ impl Drop for Importer {
             device.destroy_fence(self.fence, None);
             device.destroy_command_pool(self.pool, None);
         }
+    }
+}
+
+/// The texture format of a buffer of more than eight bits a channel on `context`'s device, with its WGSL storage format:
+/// `A2B10G10R10` (`rgb10a2unorm`) where the device samples, filters and stores to it in optimal tiling, and half floats
+/// (`rgba16float`, which every device stores to) elsewhere.
+fn wide_texture(context: &VkContext) -> (vk::Format, &'static str) {
+    let needs = vk::FormatFeatureFlags::SAMPLED_IMAGE
+        | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR
+        | vk::FormatFeatureFlags::STORAGE_IMAGE;
+    // SAFETY: the physical device belongs to this instance.
+    let features = unsafe {
+        context
+            .instance()
+            .get_physical_device_format_properties(context.physical, vk::Format::A2B10G10R10_UNORM_PACK32)
+    }
+    .optimal_tiling_features;
+    if features.contains(needs) {
+        (vk::Format::A2B10G10R10_UNORM_PACK32, "rgb10a2unorm")
+    } else {
+        (vk::Format::R16G16B16A16_SFLOAT, "rgba16float")
     }
 }
 

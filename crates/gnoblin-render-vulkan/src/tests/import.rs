@@ -309,3 +309,88 @@ fn a_yuv_buffer_is_read_in_its_surfaces_encoding() {
     );
     clean(&vulkan);
 }
+
+/// A ten-bit buffer (`ABGR2101010`, red in the low bits, and `ARGB2101010`, blue there) is imported into a texture as
+/// wide as it is: on an SDR output its channels land where they belong, and on an HDR output two codes one ten-bit step
+/// apart stay apart in the half-float target, which an eight-bit texture would have merged.
+#[test]
+fn ten_bit_buffers_are_imported_into_a_texture_as_wide_as_they_are() {
+    let Some((gbm, mut vulkan)) = gpu() else { return };
+    let levels = gnoblin_render_frame::colour::HdrLevels {
+        sdr_white: 203,
+        min: 500,
+        peak: 1000,
+    };
+    for (surface, code) in [(1, Fourcc::Abgr2101010), (2, Fourcc::Argb2101010)] {
+        let modifiers: Vec<Modifier> = vulkan
+            .dmabuf_formats()
+            .iter()
+            .filter(|format| format.code == code)
+            .map(|format| format.modifier)
+            .collect();
+        if modifiers.is_empty() {
+            println!(
+                "SKIPPED: {} imports no {code:?} buffer as an image",
+                vulkan.device().name
+            );
+            continue;
+        }
+        let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING);
+        let mut buffer = match allocator.create_buffer(EDGE, EDGE, code, &modifiers) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                println!("SKIPPED: GBM allocates no {code:?} buffer in {modifiers:?}: {error}");
+                continue;
+            }
+        };
+        buffer
+            .map_mut(0, 0, EDGE, EDGE, |mapping| {
+                let stride = mapping.stride() as usize;
+                let memory = mapping.buffer_mut();
+                for y in 0..EDGE as usize {
+                    for x in 0..EDGE as usize {
+                        // Columns 0 and 1 are grey codes 512 and 513 (both 128 in eight bits); the rest is red.
+                        let (red, green, blue) = match x {
+                            0 => (512_u32, 512, 512),
+                            1 => (513, 513, 513),
+                            _ => (1023, 0, 0),
+                        };
+                        let (low, high) = if code == Fourcc::Abgr2101010 {
+                            (red, blue)
+                        } else {
+                            (blue, red)
+                        };
+                        let word = 3 << 30 | high << 20 | green << 10 | low;
+                        memory[y * stride + x * 4..y * stride + x * 4 + 4].copy_from_slice(&word.to_le_bytes());
+                    }
+                }
+            })
+            .expect("the buffer mapped for writing");
+        let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+        let mut frame = showing(&dmabuf, YuvEncoding::default(), surface, 1);
+        vulkan.draw(&frame, Scale::IDENTITY).expect("the SDR frame");
+        let picture = vulkan.screenshot().expect("a readback");
+        assert_rgb(picture.colour_at(8, 8), [255, 0, 0], &format!("{code:?}: red is red"));
+        assert_rgb(picture.colour_at(0, 8), [128, 128, 128], &format!("{code:?}: code 512"));
+        frame.set_hdr(Some(levels));
+        vulkan.draw(&frame, Scale::IDENTITY).expect("the HDR frame");
+        let target = vulkan.target.image.raw();
+        let halves = vulkan
+            .read_back(
+                target,
+                Size::new(EDGE, EDGE),
+                super::super::frame::Resting::attachment(),
+                8,
+            )
+            .expect("the half-float target read back");
+        let red = |x: usize| u16::from_ne_bytes([halves[x * 8], halves[x * 8 + 1]]);
+        assert_ne!(
+            red(0),
+            red(1),
+            "{code:?}: codes 512 and 513 are one ten-bit step apart in the working space"
+        );
+        frame.set_hdr(None);
+        vulkan.draw(&frame, Scale::IDENTITY).expect("back to SDR");
+    }
+    clean(&vulkan);
+}

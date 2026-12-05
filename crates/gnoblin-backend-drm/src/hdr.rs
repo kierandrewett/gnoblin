@@ -2,8 +2,8 @@
 //! properties that say so to the monitor.
 //!
 //! An HDR output scans out its HDR10 signal (SMPTE ST 2084, PQ, over BT.2020 primaries) in a ten-bit buffer
-//! (`XRGB2101010`, [`crate::scanout`]). The monitor is told what it receives by three connector properties, set in one
-//! atomic commit with `ALLOW_MODESET` (`crate::gpu::Gpu::commit_hdr`):
+//! (`XRGB2101010` for Vulkan, `ARGB2101010` for GLES, [`crate::scanout`]). The monitor is told what it receives by three
+//! connector properties, set in one atomic commit with `ALLOW_MODESET` (`crate::gpu::Gpu::commit_hdr`):
 //!
 //! | Property              | HDR10                                   | SDR                                |
 //! | --------------------- | --------------------------------------- | ---------------------------------- |
@@ -86,7 +86,7 @@ pub(crate) const NO_TEN_BPC: &str = "the connector's max bpc property does not r
 /// Why the output stays SDR: the properties could not be read.
 pub(crate) const UNREADABLE: &str = "the connector's properties could not be read";
 /// Why the output stays SDR: no ten-bit buffer can be scanned out.
-pub(crate) const NO_TEN_BIT_BUFFER: &str = "the plane scans out no XRGB2101010 buffer the renderer writes on the GPU";
+pub(crate) const NO_TEN_BIT_BUFFER: &str = "the plane scans out no ten-bit buffer (XRGB2101010 for Vulkan, ARGB2101010 for GLES) the renderer writes on the GPU";
 /// Why the output stays SDR: the output does not exist on the GPU.
 pub(crate) const NO_CONNECTOR: &str = "the GPU has no connector for the output";
 
