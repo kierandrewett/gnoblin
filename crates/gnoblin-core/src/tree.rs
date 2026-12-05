@@ -620,7 +620,7 @@ impl Host {
         node.insert_into(&root, None)
     }
 
-    /// Makes a node of class `class` (a tree class such as `canvas`) and returns it. It exists in this plugin's reads at once and
+    /// Makes a node of class `class` (a tree class such as `buffer`) and returns it. It exists in this plugin's reads at once and
     /// in the compositor when the tick's transaction is applied; insert it into the tree to show it.
     pub fn create_node(&self, class: &str) -> Result<Node> {
         self.attach()?;
@@ -633,7 +633,7 @@ impl Host {
 
     /// The node of class `class` that this plugin calls `name`: the one an earlier generation made (a reload runs the plugin's
     /// entry again, and it must find its nodes where the last one left them), or a new one when there is none. Its `name`
-    /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a canvas keeps
+    /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a buffer keeps
     /// what it drew and the compositor sees no node come or go.
     ///
     /// The node outlives the generation that made it. For one that should not, see

@@ -937,7 +937,7 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
-            composer: Composer::with_tree(tree.painter.clone(), tree.classes.clone()),
+            composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,
             modal_events: Vec::new(),

@@ -362,9 +362,9 @@ abi_consts! {
     /// `may_take_focus` policy: a new window takes focus only when nothing is focused or it is a transient of the focused one.
     pub const WM_FOCUS_PREVENT: u32 = 1;
 
-    /// `GnoblinUiVtable.set_scheme`: egui's stock dark visuals.
+    /// `GnoblinUiVtable.set_scheme`: the dialogs' dark colours.
     pub const UI_SCHEME_DARK: u32 = 0;
-    /// `GnoblinUiVtable.set_scheme`: egui's stock light visuals.
+    /// `GnoblinUiVtable.set_scheme`: the dialogs' light colours.
     pub const UI_SCHEME_LIGHT: u32 = 1;
     /// `GnoblinUiVtable.submit` result: the dialog is open now.
     pub const UI_STARTED: i32 = 0;

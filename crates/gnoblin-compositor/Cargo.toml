@@ -36,8 +36,6 @@ gnoblin-backend = { path = "../gnoblin-backend", default-features = false, featu
 # The hardware backend `compositor.backend = drm` (and `auto` on a seated login session) starts. Optional: feature `drm`.
 gnoblin-backend-drm = { path = "../gnoblin-backend-drm", optional = true }
 gnoblin-render = { path = "../gnoblin-render" }
-# The Canvas painter: system fonts for text measurement and for drawing `Canvas` nodes.
-gnoblin-paint.workspace = true
 gnoblin-render-frame = { path = "../gnoblin-render-frame" }
 # The window-manager provider contract, and the `NullWm` a session with no provider runs. Core-side by design: the stock
 # window manager is std's.

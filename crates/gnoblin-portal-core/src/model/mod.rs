@@ -4,7 +4,7 @@
 //! result of each interface a dialog renders and fills, and the dialog models
 //! themselves. The models do not draw, read a clock, touch D-Bus or spawn a process.
 //!
-//! Keep egui out of this module: the compositor links it for its negotiation types,
+//! Keep UI libraries out of this module: the compositor links it for its negotiation types,
 //! and the UI crates draw the models. Its only dependencies are `gnoblin-types` and
 //! `gnoblin-schema`.
 

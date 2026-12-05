@@ -138,30 +138,21 @@ const STALL_BOUND: Duration = Duration::from_millis(1_500);
 /// is never dropped for [`STALL_LIMIT`], so this bounds only the test when a change really was lost.
 const HEARING_LIMIT: Duration = Duration::from_secs(30);
 
-/// A paint list of 60 long texts, a little under the 1 MiB a `content` may hold. The first text says which list it is,
-/// so no two are equal and each is a change the compositor publishes to every observer.
-fn large_paint_list(which: u16) -> Vec<u8> {
-    use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-    let text = |first: String| PaintOp::Text {
-        x: 0.0,
-        y: 0.0,
-        size: 13.0,
-        colour: Rgba8::new(10, 20, 30, 255),
-        font: "sans".to_owned(),
-        text: first + &"x".repeat(16_000),
-    };
-    let mut ops = vec![text(format!("{which:05}"))];
-    ops.extend((1..60).map(|_| text(String::new())));
-    gnoblin_paint::encode(&PaintList { ops })
+/// A `tags` list of 60 long texts, about 960 KB, which the compositor publishes whole to every observer. The first text
+/// says which list it is, so no two are equal and each is a change the compositor publishes.
+fn large_tags(which: u16) -> Vec<String> {
+    let mut tags = vec![format!("{which:05}") + &"x".repeat(16_000)];
+    tags.extend((1..60).map(|_| "x".repeat(16_000)));
+    tags
 }
 
-/// What feeding a canvas told: the slowest answer to one change, and the serial each change was applied at.
+/// What feeding a node told: the slowest answer to one change, and the serial each change was applied at.
 struct Fed {
     slowest: Duration,
     serials: Vec<u64>,
 }
 
-/// Changes the canvas `fed` `changes` times (960 KB each) through the holder, each answered before the next, as a plugin
+/// Changes the node `fed` `changes` times (960 KB each) through the holder, each answered before the next, as a plugin
 /// that draws does, while the locker's own observer keeps reading: only a client that does not read may fill. `slow`,
 /// when there is one, takes 64 KB of what is held for it after each change, so that it is never without progress.
 fn feed(holder: &mut Peer, fed: u64, reading: &mut Peer, changes: u16, mut slow: Option<&mut Peer>) -> Fed {
@@ -174,9 +165,9 @@ fn feed(holder: &mut Peer, fed: u64, reading: &mut Peer, changes: u16, mut slow:
         holder.apply(&[op::Properties {
             kind: "set".to_owned(),
             node: fed,
-            key: "content".to_owned(),
-            value_kind: "bytes".to_owned(),
-            value_bytes: large_paint_list(which),
+            key: "tags".to_owned(),
+            value_kind: "list_text".to_owned(),
+            value_texts: large_tags(which),
             ..Default::default()
         }]);
         told.slowest = told.slowest.max(asked.elapsed());
@@ -190,7 +181,7 @@ fn feed(holder: &mut Peer, fed: u64, reading: &mut Peer, changes: u16, mut slow:
 }
 
 /// A locked session with the locker's observer, a second observer that is about to stop reading, and the lock screen, which
-/// holds the tree and has a canvas to feed.
+/// holds the tree and has a node to feed.
 fn session_with_a_client_to_stall() -> (Session, Peer, Peer, Peer, u64) {
     let session = start();
     let observer = lock(&session);
@@ -198,7 +189,7 @@ fn session_with_a_client_to_stall() -> (Session, Peer, Peer, Peer, u64) {
     let stalled = attach(&session, "observer");
     let mut holder = lock_screen(&session);
     let root = holder.root;
-    let fed = holder.canvas_under(root);
+    let fed = holder.input_node_under(root, "buffer");
     (session, observer, stalled, holder, fed)
 }
 

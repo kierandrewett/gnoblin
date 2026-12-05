@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-portal-core"
-description = "Portal dialog models and interface payloads. Plain data: no drawing, no egui, no D-Bus."
+description = "Portal dialog models and interface payloads. Plain data: no drawing, no UI library, no D-Bus."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

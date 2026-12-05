@@ -977,7 +977,6 @@ dependencies = [
  "gnoblin-config",
  "gnoblin-log",
  "gnoblin-output",
- "gnoblin-paint",
  "gnoblin-render",
  "gnoblin-render-frame",
  "gnoblin-render-gles",
@@ -1024,7 +1023,6 @@ dependencies = [
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
- "gnoblin-paint",
  "gnoblin-plugin-host",
  "gnoblin-proto",
  "gnoblin-service-testkit",
@@ -1236,7 +1234,6 @@ dependencies = [
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
- "gnoblin-paint",
  "gnoblin-plugin-host",
  "gnoblin-polkit-auth",
  "gnoblin-portal-core",
@@ -1747,16 +1744,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-paint"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin-log",
- "gnoblin-types",
- "skrifa 0.44.0",
- "tiny-skia 0.12.0",
-]
-
-[[package]]
 name = "gnoblin-parity"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1982,7 +1969,6 @@ dependencies = [
  "gnoblin-animation",
  "gnoblin-core-abi",
  "gnoblin-log",
- "gnoblin-paint",
  "gnoblin-proto",
  "gnoblin-schema",
  "gnoblin-secret",
@@ -2360,7 +2346,6 @@ dependencies = [
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-output",
- "gnoblin-paint",
  "gnoblin-pipewire-export",
  "gnoblin-render",
  "gnoblin-render-frame",

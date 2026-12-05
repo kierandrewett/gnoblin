@@ -1,6 +1,9 @@
 //! A `buffer`'s `pixels` is one picture a plugin rendered: the tree takes one that decodes, at any size up to the core
 //! ABI's cap, refuses one that does not, echoes it without its rows and damages what it says changed.
 
+mod common;
+
+use common::tree_hash;
 use gnoblin_core_abi as abi;
 use gnoblin_render::scene_ids::{Actor, COMPOSITOR_ID_BASE};
 use gnoblin_render::transaction::{
@@ -22,7 +25,7 @@ impl ClassInfo for Table {
         let kind = match (class, key) {
             ("buffer", "pixels") | ("node", "blob") => ValueType::Bytes,
             ("buffer" | "node", "width" | "height") => ValueType::Double,
-            ("buffer", "label") => ValueType::Text,
+            ("buffer", "label" | "placement") => ValueType::Text,
             _ => return None,
         };
         Some(PropertyInfo {
@@ -196,4 +199,57 @@ fn a_picture_of_the_same_size_damages_only_what_it_names() {
         vec![Rect::new(0, 0, 20, 10)],
         "a new size damages the whole buffer"
     );
+}
+
+#[test]
+fn writing_pixels_bumps_the_revision_even_to_the_same_picture() {
+    let mut scene = scene();
+    apply(&mut scene, make(10, 20.0, 10.0)).expect("applies");
+    assert_eq!(scene.content_revision(id(10)), Some(0));
+    apply(
+        &mut scene,
+        vec![set(10, "pixels", TreeValue::Bytes(picture(20, 10, &[], 7)))],
+    )
+    .expect("applies");
+    assert_eq!(scene.content_revision(id(10)), Some(1));
+    assert!(scene.take_dirty().contains(&id(10)), "a view of the buffer must redraw");
+    // The same picture again is a new revision: the compositor does not compare pictures.
+    apply(
+        &mut scene,
+        vec![set(10, "pixels", TreeValue::Bytes(picture(20, 10, &[], 7)))],
+    )
+    .expect("applies");
+    assert_eq!(scene.content_revision(id(10)), Some(2));
+}
+
+#[test]
+fn a_buffer_is_placed_in_the_frame_over_the_window_or_under_it_and_a_word_that_is_none_of_them_is_refused() {
+    let mut scene = scene();
+    apply(&mut scene, make(10, 20.0, 10.0)).expect("applies");
+    assert_eq!(
+        scene.behind(id(10)),
+        Some(false),
+        "a buffer is in front of its parent until it says"
+    );
+    assert_eq!(scene.framed(id(10)), Some(true), "and part of its window's frame");
+
+    for (word, behind, framed) in [("under", true, false), ("over", false, false), ("frame", false, true)] {
+        apply(&mut scene, vec![set(10, "placement", TreeValue::Text(word.into()))]).expect("applies");
+        assert_eq!(scene.behind(id(10)), Some(behind), "{word}");
+        assert_eq!(scene.framed(id(10)), Some(framed), "{word}");
+        assert_eq!(
+            scene.text(id(10), "placement"),
+            Some(word),
+            "the tree keeps what it was told"
+        );
+    }
+
+    let before = tree_hash(&scene);
+    let refusal = apply(
+        &mut scene,
+        vec![set(10, "placement", TreeValue::Text("sideways".into()))],
+    )
+    .expect_err("a placement that is not one of the three is refused");
+    assert_eq!(refusal, Code::BadValue);
+    assert_eq!(tree_hash(&scene), before, "the buffer keeps its placement");
 }

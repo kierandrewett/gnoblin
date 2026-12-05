@@ -66,30 +66,6 @@ member | camera.width | property double rw,animated | 0.2.0
 member | camera.x | property double rw,animated | 0.2.0
 member | camera.y | property double rw,animated | 0.2.0
 member | camera.z | property double rw,animated | 0.2.0
-member | canvas.clip | property bool rw | 0.2.0
-member | canvas.content | property bytes rw | 0.2.0
-member | canvas.corner_radius | property double rw,animated | 0.2.0
-member | canvas.destroyed | signal () | 0.2.0
-member | canvas.effects | property list<object:effect> rw | 0.2.0
-member | canvas.height | property double rw,animated | 0.2.0
-member | canvas.id | property uint ro | 0.2.0
-member | canvas.input | property bool rw | 0.2.0
-member | canvas.input_mode | property string rw | 0.2.0
-member | canvas.measure | method () | 0.2.0
-member | canvas.name | property string rw | 0.2.0
-member | canvas.opacity | property double rw,animated | 0.2.0
-member | canvas.parent | property object:node ro | 0.2.0
-member | canvas.placement | property string rw | 0.2.0
-member | canvas.rotation | property list<double> rw,animated | 0.2.0
-member | canvas.scale | property list<double> rw,animated | 0.2.0
-member | canvas.secure | property bool rw | 0.2.0
-member | canvas.skipped | property list<string> ro | 0.2.0
-member | canvas.tags | property list<string> rw | 0.2.0
-member | canvas.visible | property bool rw | 0.2.0
-member | canvas.width | property double rw,animated | 0.2.0
-member | canvas.x | property double rw,animated | 0.2.0
-member | canvas.y | property double rw,animated | 0.2.0
-member | canvas.z | property double rw,animated | 0.2.0
 member | change.class | property string rw | 0.2.0
 member | change.index | property int rw | 0.2.0
 member | change.key | property string rw | 0.2.0
@@ -504,7 +480,6 @@ member | window.z | property double rw,animated | 0.2.0
 
 object | buffer | base node | 0.2.0
 object | camera | base node | 0.2.0
-object | canvas | base node | 0.2.0
 object | change | base none record | 0.2.0
 object | controller | base node | 0.2.0
 object | effect | base none record | 0.2.0

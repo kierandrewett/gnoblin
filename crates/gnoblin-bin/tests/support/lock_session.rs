@@ -162,15 +162,6 @@ pub fn view(ipc: &Path) -> LockView {
         {
             out.texts.extend(label.value_text.lines().map(str::to_owned));
         }
-        if node.class == "canvas"
-            && let Some(content) = prop(node, "content")
-            && let Ok(list) = gnoblin_paint::decode(&content.value_bytes)
-        {
-            out.texts.extend(list.ops.iter().filter_map(|op| match op {
-                gnoblin_paint::PaintOp::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            }));
-        }
     }
     out
 }

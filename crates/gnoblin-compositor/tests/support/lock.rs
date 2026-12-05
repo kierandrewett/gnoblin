@@ -291,11 +291,6 @@ impl Peer {
         panic!("the compositor kept calling the plugin's base stale");
     }
 
-    /// A canvas node of this connection, under `parent`, that takes input. Returns its id.
-    pub fn canvas_under(&mut self, parent: u64) -> u64 {
-        self.input_node_under(parent, "canvas")
-    }
-
     /// A node of `class` of this connection, under `parent`, that takes input. Returns its id.
     pub fn input_node_under(&mut self, parent: u64, class: &str) -> u64 {
         self.made += 1;

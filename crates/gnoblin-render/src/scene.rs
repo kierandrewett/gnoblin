@@ -191,7 +191,7 @@ pub struct Node {
     /// Property values the tree has accepted, by schema name. Read by the tree and its snapshot;
     /// the scene draws nothing from them.
     values: BTreeMap<String, TreeValue>,
-    /// How many byte values (a `Canvas`'s `content`) the tree has written to this node. A renderer that keeps a
+    /// How many byte values (a `buffer`'s `pixels`) the tree has written to this node. A renderer that keeps a
     /// picture made from the bytes compares it to know the picture is stale.
     content_revision: u64,
     /// A `buffer`'s whole picture (its `pixels`, rows included); `values` holds what the tree echoes of it. Shared, so
@@ -1116,7 +1116,7 @@ impl Scene {
     }
 
     /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value:
-    /// bytes are what a `Canvas` paints, so writing them bumps the node's [`Scene::content_revision`], damages the
+    /// bytes are what a `buffer` shows, so writing them bumps the node's [`Scene::content_revision`], damages the
     /// node's bounds and marks the node dirty for anything drawn from it.
     pub fn set_value(&mut self, id: NodeId, key: &str, value: TreeValue) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
@@ -1203,7 +1203,7 @@ impl Scene {
     }
 
     /// How many byte values the tree has written to a node, or `None` for an unknown node. It changes whenever a
-    /// `Canvas`'s `content` is written, even to the same bytes.
+    /// `buffer`'s `pixels` is written, even to the same bytes.
     #[must_use]
     pub fn content_revision(&self, id: NodeId) -> Option<u64> {
         self.nodes.get(&id).map(|node| node.content_revision)
@@ -2509,7 +2509,7 @@ mod tests {
     fn a_node_that_is_not_a_window_keeps_its_own_padding() {
         let mut scene = scene_with_output();
         let window = decorated_window(&mut scene);
-        scene.set_class(window, Some("canvas".to_owned())).expect("class");
+        scene.set_class(window, Some("buffer".to_owned())).expect("class");
         scene.set_effects(window, shadow_of(true)).expect("effects");
         assert_eq!(scene.absolute_bounds(window), Some(rect(90, 90, 220, 220)));
     }

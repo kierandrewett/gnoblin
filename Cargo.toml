@@ -69,7 +69,6 @@ members = [
     "crates/gnoblin-object",
     "crates/gnoblin-object/fixtures/probe",
     "crates/gnoblin-output",
-    "crates/gnoblin-paint",
     "crates/gnoblin-pipewire-export",
     "crates/gnoblin-polkit-auth",
     "crates/gnoblin-parity",
@@ -228,11 +227,6 @@ gpu-allocator = { version = "0.28.0", default-features = false, features = ["std
 # 0.16 the pinned Smithay revision depends on, so the two cannot resolve to
 # different contexts.
 glow = "0.16"
-# The immediate-mode toolkit of the recovery overlay (`gnoblin-paint`).
-# Default features off: the core is pure math and tessellation, which the
-# headless renderer reads. `default_fonts` bundles the UI font so text renders
-# without a font lookup.
-egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
 # PNG decoding for the tests that read a capture's pixels.
 png = "0.18.1"
 # Private temporary files and directories for tests.
@@ -339,8 +333,6 @@ gnoblin-types = { path = "crates/gnoblin-types", version = "0.2.0-alpha.0" }
 gnoblin-secret = { path = "crates/gnoblin-secret" }
 # The client side of the tree protocol: the mirror, its transaction builder and the socket link. Runtimes build on it.
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
-# The Canvas paint list: its encoding, the deterministic CPU rasteriser with text and icons, and text measurement.
-gnoblin-paint = { path = "crates/gnoblin-paint" }
 # The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,

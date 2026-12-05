@@ -32,7 +32,6 @@ const CLASSES: &[&str] = &[
     "node",
     "surface",
     "window",
-    "canvas",
     "buffer",
     "view",
     "screen",
@@ -50,6 +49,19 @@ fn the_classes_exist_in_the_tree_namespace() {
     }
 }
 
+/// Gnoblin draws no UI: the tree has no class that paints a list of shapes and text. A plugin draws with its own toolkit and hands
+/// the pixels to a `buffer`.
+#[test]
+fn the_tree_has_no_painting_class() {
+    let catalog = stock();
+    for gone in ["canvas", "paint", "text", "label", "widget"] {
+        assert!(
+            tree_objects(&catalog).into_iter().all(|object| object.name != gone),
+            "the tree has no `{gone}` class"
+        );
+    }
+}
+
 #[test]
 fn the_classes_derive_as_node_core_says() {
     let catalog = stock();
@@ -57,7 +69,6 @@ fn the_classes_derive_as_node_core_says() {
         ("node", None),
         ("surface", Some("node")),
         ("window", Some("node")),
-        ("canvas", Some("node")),
         ("buffer", Some("node")),
         ("view", Some("node")),
         ("screen", Some("view")),

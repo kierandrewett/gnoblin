@@ -42,7 +42,6 @@ const FOUNDATION: &[&str] = &[
     "gnoblin-lock",
     "gnoblin-model",
     "gnoblin-output",
-    "gnoblin-paint",
     "gnoblin-plugin-lookup",
     "gnoblin-proto",
     "gnoblin-schema",

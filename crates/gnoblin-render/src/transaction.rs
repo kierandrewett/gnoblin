@@ -66,7 +66,7 @@
 //!
 //! [`Code::as_str`] gives each code's wire spelling.
 //! Codes that belong to other slices (`stale-base`, `invalid-serial`,
-//! `not-privileged`, `plugin-already-attached`, `not-holder`, `bad-paint`) are declared so the
+//! `not-privileged`, `plugin-already-attached`, `not-holder`) are declared so the
 //! spellings live in one place; this module never returns them. A scene refusal
 //! with no table code maps to `bad-value`.
 
@@ -155,8 +155,6 @@ pub enum Code {
     NotHolder,
     /// An observer wrote the head camera's pose faster than the compositor takes it (`ipc::tree::PoseLimiter`).
     RateLimited,
-    /// A `Canvas`'s `content` does not decode as a paint list.
-    BadPaint,
     /// A scene refusal with no table code of its own.
     BadValue,
 }
@@ -190,7 +188,6 @@ impl Code {
             Self::PluginAlreadyAttached => "plugin-already-attached",
             Self::NotHolder => "not-holder",
             Self::RateLimited => "rate-limited",
-            Self::BadPaint => "bad-paint",
             Self::BadValue => "bad-value",
         }
     }
@@ -865,7 +862,6 @@ fn set_value(
     } else {
         check_value(work, classes, value, &info.kind)?;
     }
-    check_paint(work, node, key, value)?;
     // A picture is echoed without its rows (`pixels::echoed`); every other value as it was written.
     let echoed = match value {
         TreeValue::Bytes(bytes) if work.class(node) == Some("buffer") && key == "pixels" => {
@@ -1124,18 +1120,6 @@ fn check_value(work: &Scene, classes: &dyn ClassInfo, value: &TreeValue, kind: &
         },
         _ => Err(Code::WrongType),
     }
-}
-
-/// A `Canvas`'s `content` must decode as a paint list. A value that does not is refused `bad-paint` (F42), the
-/// transaction with it, so the canvas keeps the content it had.
-fn check_paint(work: &Scene, node: NodeId, key: &str, value: &TreeValue) -> Result<(), Code> {
-    if let TreeValue::Bytes(bytes) = value
-        && key == "content"
-        && work.class(node) == Some("canvas")
-    {
-        gnoblin_paint::decode(bytes).map_err(|_| Code::BadPaint)?;
-    }
-    Ok(())
 }
 
 /// A `buffer`'s `pixels` must be empty or decode as one picture (`crate::pixels`). It may be larger than [`MAX_BYTES`],
