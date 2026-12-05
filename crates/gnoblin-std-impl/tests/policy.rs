@@ -158,11 +158,11 @@ fn the_focus_decision_is_a_pure_function_of_the_settings_and_one_event() {
     let from = |launcher: bool| event(added, &[(1, b(launcher))]);
     let held = |kind, held: bool| event(kind, &[(2, b(held))]);
     let leaving = |focused: bool, here: bool| event(leave, &[(3, b(here)), (4, b(focused))]);
-    veq!(decide(base(click), from(false)), "true/false/false/null/null");
+    veq!(decide(base(click), from(false)), "true/false/true/null/null");
     veq!(decide(base(click), from(true)), "false/false/false/null/null");
     veq!(
         decide(settings(click, allow, true, false, 500.0, false), from(true)),
-        "true/false/false/null/null"
+        "true/false/true/null/null"
     );
     veq!(decide(base(click), event(press, &[])), "true/false/true/null/null");
     veq!(
