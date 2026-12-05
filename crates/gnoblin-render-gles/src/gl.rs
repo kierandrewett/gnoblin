@@ -199,6 +199,9 @@ pub(crate) struct GlContext {
     /// Whether a GPU reset lost the context. Sticky: nothing the context made can be used again, so every call
     /// [`GlContext::check_reset`] guards answers [`RenderError::Lost`] until the renderer is made again.
     lost: bool,
+    /// The storage of the output's target and of every picture drawn in its working space: [`Storage::Rgba8`] for an
+    /// SDR output, [`Storage::Rgba16F`] for an HDR one.
+    working: Storage,
 }
 
 /// `glGetGraphicsResetStatus{KHR,EXT}`.
@@ -296,6 +299,7 @@ impl GlContext {
             timer_queries,
             reset_status,
             lost: false,
+            working: Storage::Rgba8,
         })
     }
 
@@ -525,8 +529,10 @@ impl GlContext {
         });
     }
 
-    /// A target of `size` physical pixels, holding no defined pixel.
+    /// A target of `size` physical pixels in the working storage ([`Self::set_working`]), holding no defined pixel.
     pub(crate) fn target(&mut self, size: Size) -> Result<Framebuffer, RenderError> {
+        let storage = self.working;
+        let (internal, format, kind) = storage.gl();
         let (width, height) = (size.width as i32, size.height as i32);
         if width <= 0 || height <= 0 {
             return Err(RenderError::Degenerate {
@@ -547,12 +553,12 @@ impl GlContext {
                 gl.tex_image_2d(
                     glow::TEXTURE_2D,
                     0,
-                    glow::RGBA8 as i32,
+                    internal,
                     width,
                     height,
                     0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
+                    format,
+                    kind,
                     glow::PixelUnpackData::Slice(None),
                 );
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
@@ -565,7 +571,7 @@ impl GlContext {
                 Ok(texture)
             })
             .map_err(context_lost)??;
-        self.framebuffer(texture, width, height)
+        self.framebuffer(texture, width, height, storage)
     }
 
     /// A target that draws into `texture`, an imported dmabuf: the scan-out buffer of an output.
@@ -579,11 +585,17 @@ impl GlContext {
     pub(crate) fn framebuffer_over(&mut self, texture: &GlesTexture) -> Result<Framebuffer, RenderError> {
         let handle = Texture::from_smithay(texture).ok_or(RenderError::Unavailable)?;
         let (width, height) = handle.size;
-        self.framebuffer(handle.handle, width, height)
+        self.framebuffer(handle.handle, width, height, Storage::Rgba8)
     }
 
     /// A depth-backed framebuffer over `texture`, cleared once.
-    fn framebuffer(&mut self, texture: glow::Texture, width: i32, height: i32) -> Result<Framebuffer, RenderError> {
+    fn framebuffer(
+        &mut self,
+        texture: glow::Texture,
+        width: i32,
+        height: i32,
+        storage: Storage,
+    ) -> Result<Framebuffer, RenderError> {
         self.renderer
             .with_context(|gl| unsafe {
                 // SAFETY: every name created here belongs to this context and is stored in the
@@ -632,13 +644,15 @@ impl GlContext {
                     },
                     renderbuffer: Some(depth),
                     attachment_bytes: DEPTH_BYTES_PER_PIXEL,
+                    storage,
                 })
             })
             .map_err(context_lost)?
     }
 
     /// A target for a View's subtree: an `RGBA8` texture the renderer owns, cleared to opaque black, with a stencil
-    /// buffer for the clipping ancestors and no depth buffer, because a View is drawn in painter's order.
+    /// buffer for the clipping ancestors and no depth buffer, because a View is drawn in painter's order. A View is
+    /// SDR on every output: its picture is read back as eight-bit pixels, and HDR highlights in it are clipped.
     ///
     /// Unlike the output's target it is given back with [`Self::release`] when its View goes away, because Views come
     /// and go for as long as the session runs and the context outlives all of them.
@@ -649,21 +663,23 @@ impl GlContext {
     /// texture, the stencil buffer or the framebuffer (a size past the driver's limit is such a refusal), and
     /// [`RenderError::Failed`] when the context is not current.
     pub(crate) fn subtree_target(&mut self, size: Size) -> Result<Framebuffer, RenderError> {
-        self.owned_target(size, true)
+        self.owned_target(size, true, Storage::Rgba8)
     }
 
-    /// A target for a picture the renderer keeps (a YUV buffer's RGBA conversion): an `RGBA8` texture and the
-    /// framebuffer over it, with no depth or stencil buffer. Given back with [`Self::release`].
+    /// A target for a picture the renderer keeps (a YUV buffer's RGBA conversion, a surface's picture in its output's
+    /// working space, an HDR output's signal): a texture of `storage` and the framebuffer over it, with no depth or
+    /// stencil buffer. Given back with [`Self::release`].
     ///
     /// # Errors
     ///
     /// As [`Self::subtree_target`].
-    pub(crate) fn picture_target(&mut self, size: Size) -> Result<Framebuffer, RenderError> {
-        self.owned_target(size, false)
+    pub(crate) fn picture_target(&mut self, size: Size, storage: Storage) -> Result<Framebuffer, RenderError> {
+        self.owned_target(size, false, storage)
     }
 
     /// The body of [`Self::subtree_target`] and [`Self::picture_target`]: the stencil buffer only when `stencil`.
-    fn owned_target(&mut self, size: Size, stencil: bool) -> Result<Framebuffer, RenderError> {
+    fn owned_target(&mut self, size: Size, stencil: bool, storage: Storage) -> Result<Framebuffer, RenderError> {
+        let (internal, format, kind) = storage.gl();
         let (width, height) = (size.width as i32, size.height as i32);
         if width <= 0 || height <= 0 {
             return Err(RenderError::Degenerate {
@@ -684,12 +700,12 @@ impl GlContext {
                 gl.tex_image_2d(
                     glow::TEXTURE_2D,
                     0,
-                    glow::RGBA8 as i32,
+                    internal,
                     width,
                     height,
                     0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
+                    format,
+                    kind,
                     glow::PixelUnpackData::Slice(None),
                 );
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
@@ -748,6 +764,7 @@ impl GlContext {
                     },
                     renderbuffer: attachment,
                     attachment_bytes: if stencil { STENCIL_BYTES_PER_PIXEL } else { 0 },
+                    storage,
                 })
             })
             .map_err(context_lost)?
@@ -802,6 +819,20 @@ impl GlContext {
     pub(crate) fn release_spare(&mut self) {
         for target in std::mem::take(&mut self.spare) {
             self.release(target);
+        }
+    }
+
+    /// The storage the output's target and its working-space pictures are made in.
+    pub(crate) fn working(&self) -> Storage {
+        self.working
+    }
+
+    /// Makes later targets in `storage`. The pool of leased targets is given back, because a target of the old storage
+    /// would hold the wrong values; the caller replaces the output's target and its kept pictures.
+    pub(crate) fn set_working(&mut self, storage: Storage) {
+        if self.working != storage {
+            self.working = storage;
+            self.release_spare();
         }
     }
 
@@ -1380,7 +1411,17 @@ impl GlContext {
     }
 
     /// Reads a whole target back, bottom row first, as RGBA8.
+    ///
+    /// A half-float target (an HDR output's working space, sRGB-encoded with values past 1.0) is read as floats and
+    /// clamped to eight bits: a capture of an HDR output is its SDR picture, with highlights brighter than SDR white
+    /// clipped to it. The HDR10 signal is never read.
     pub(crate) fn read(&mut self, target: &Framebuffer) -> Result<Vec<u8>, RenderError> {
+        if target.storage == Storage::Rgba16F {
+            return self.read_floats(target);
+        }
+        if target.storage != Storage::Rgba8 {
+            return Err(RenderError::Failed);
+        }
         self.waits += 1;
         let (width, height) = target.texture.size;
         let mut bytes = vec![0u8; width as usize * 4 * height as usize];
@@ -1403,6 +1444,71 @@ impl GlContext {
             })
             .map_err(context_lost)?;
         Ok(bytes)
+    }
+
+    /// [`Self::read`] of a half-float target: read as `RGBA`/`FLOAT`, which GLES 3 reads from a float colour buffer,
+    /// then each channel clamped to 0..1 and rounded to eight bits.
+    fn read_floats(&mut self, target: &Framebuffer) -> Result<Vec<u8>, RenderError> {
+        self.waits += 1;
+        let (width, height) = target.texture.size;
+        let mut floats = vec![0u8; width as usize * 16 * height as usize];
+        self.renderer
+            .with_context(|gl| unsafe {
+                // SAFETY: the framebuffer belongs to this context; the buffer is exactly the size an RGBA float read of
+                // it needs, and a 16-byte row of one pixel satisfies the default pack alignment.
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
+                gl.read_pixels(
+                    0,
+                    0,
+                    width,
+                    height,
+                    glow::RGBA,
+                    glow::FLOAT,
+                    glow::PixelPackData::Slice(Some(floats.as_mut_slice())),
+                );
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            })
+            .map_err(context_lost)?;
+        Ok(floats
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|channel| {
+                let value = f32::from_ne_bytes(*channel);
+                (value.clamp(0.0, 1.0) * 255.0).round() as u8
+            })
+            .collect())
+    }
+
+    /// The codes of a ten-bit target's first pixel (bottom-left), red, green, blue and alpha: what a test reads of an
+    /// HDR output's signal.
+    #[cfg(test)]
+    pub(crate) fn read_ten_bit(&mut self, target: &Framebuffer) -> Result<[u16; 4], RenderError> {
+        let mut word = [0u8; 4];
+        self.renderer
+            .with_context(|gl| unsafe {
+                // SAFETY: the framebuffer belongs to this context, and one packed pixel is four bytes, which GLES 3
+                // reads from an `RGB10_A2` colour buffer as `RGBA`/`UNSIGNED_INT_2_10_10_10_REV`.
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
+                gl.read_pixels(
+                    0,
+                    0,
+                    1,
+                    1,
+                    glow::RGBA,
+                    glow::UNSIGNED_INT_2_10_10_10_REV,
+                    glow::PixelPackData::Slice(Some(&mut word)),
+                );
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            })
+            .map_err(context_lost)?;
+        let packed = u32::from_ne_bytes(word);
+        Ok([
+            (packed & 0x3ff) as u16,
+            ((packed >> 10) & 0x3ff) as u16,
+            ((packed >> 20) & 0x3ff) as u16,
+            (packed >> 30) as u16,
+        ])
     }
 
     /// A texture with known pixels, so a test can exercise a sample without a Wayland
@@ -1703,6 +1809,37 @@ impl Texture {
     }
 }
 
+/// The storage of a target's colour texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Storage {
+    /// Eight bits a channel: an SDR output's working space, and every picture of one.
+    Rgba8,
+    /// A half float a channel: an HDR output's working space ([`gnoblin_render_frame::colour::HdrLevels::working`]),
+    /// whose values reach past 1.0 and below 0.0.
+    Rgba16F,
+    /// Ten bits a colour channel: the HDR10 signal an HDR output's scan-out buffers are copied from.
+    Rgb10A2,
+}
+
+impl Storage {
+    /// The internal format, format and type `glTexImage2D` takes for it.
+    fn gl(self) -> (i32, u32, u32) {
+        match self {
+            Self::Rgba8 => (glow::RGBA8 as i32, glow::RGBA, glow::UNSIGNED_BYTE),
+            Self::Rgba16F => (glow::RGBA16F as i32, glow::RGBA, glow::HALF_FLOAT),
+            Self::Rgb10A2 => (glow::RGB10_A2 as i32, glow::RGBA, glow::UNSIGNED_INT_2_10_10_10_REV),
+        }
+    }
+
+    /// The bytes one pixel of it holds.
+    fn bytes_per_pixel(self) -> u64 {
+        match self {
+            Self::Rgba8 | Self::Rgb10A2 => COLOUR_BYTES_PER_PIXEL,
+            Self::Rgba16F => 2 * COLOUR_BYTES_PER_PIXEL,
+        }
+    }
+}
+
 /// An offscreen target: a colour texture, a depth or stencil buffer and the framebuffer that draws into them.
 pub(crate) struct Framebuffer {
     framebuffer: glow::Framebuffer,
@@ -1711,6 +1848,8 @@ pub(crate) struct Framebuffer {
     renderbuffer: Option<glow::Renderbuffer>,
     /// The bytes per pixel the depth or stencil buffer was asked for, so [`Framebuffer::bytes`] counts it.
     attachment_bytes: u64,
+    /// The storage of the colour texture; a scan-out buffer's is counted as eight bits a channel.
+    storage: Storage,
 }
 
 impl Framebuffer {
@@ -1724,12 +1863,17 @@ impl Framebuffer {
         Size::new(self.texture.size.0 as u32, self.texture.size.1 as u32)
     }
 
-    /// The nominal bytes the target holds: the `RGBA8` colour texture and its depth or stencil buffer. A driver may
-    /// pad or tile storage, so this is what was asked for and not a promise about what the driver holds.
+    /// The storage of the colour texture.
+    pub(crate) fn storage(&self) -> Storage {
+        self.storage
+    }
+
+    /// The nominal bytes the target holds: the colour texture and its depth or stencil buffer. A driver may pad or tile
+    /// storage, so this is what was asked for and not a promise about what the driver holds.
     pub(crate) fn bytes(&self) -> u64 {
         let size = self.size();
         u64::from(size.width)
             .saturating_mul(u64::from(size.height))
-            .saturating_mul(COLOUR_BYTES_PER_PIXEL.saturating_add(self.attachment_bytes))
+            .saturating_mul(self.storage.bytes_per_pixel().saturating_add(self.attachment_bytes))
     }
 }

@@ -168,8 +168,9 @@ use effects::EffectLayer;
 use gnoblin_render::{Mat4, Pass, ShaderPass};
 use gnoblin_types::{Color, Orientation, Rect, RectF, Scale, Size};
 
-use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Texture, UserInputs};
+use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Storage, Texture, UserInputs};
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::{HdrLevels, ImageDescription};
 use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
@@ -229,6 +230,15 @@ pub struct Gles {
     backdrop_depth: u8,
     /// The RGBA pictures of the YUV buffers the frames draw, kept while their surfaces show the same commit.
     conversions: dmabuf::Conversions,
+    /// The pictures of surfaces converted into the output's working space (`colour.rs`).
+    colour: colour::ColourPictures,
+    /// How the output is driven in HDR10, `None` for SDR: the frame's [`OutputFrame::hdr`] last drawn.
+    hdr: Option<HdrLevels>,
+    /// The output's working space: [`ImageDescription::SRGB`], or the HDR working space of `hdr`.
+    space: ImageDescription,
+    /// An HDR output's signal: the target encoded into HDR10 (`RGB10_A2`), which the scan-out buffers and a
+    /// supersampled output's average are made from. Kept with the target, encoded where a frame painted.
+    signal: Option<Framebuffer>,
 }
 
 impl std::fmt::Debug for Gles {
@@ -255,6 +265,8 @@ struct Passes {
     downsample: Program,
     /// The conversion of a YUV buffer's planes into an RGBA picture (`dmabuf.rs`).
     yuv: Program,
+    /// The conversion of a picture into another colour space (`colour.rs`).
+    colour: Program,
 }
 
 /// The compiled shader programs of the plugins' user shader passes and the clock they read.
@@ -356,6 +368,10 @@ impl Gles {
             },
             backdrop_depth: 0,
             conversions: dmabuf::Conversions::default(),
+            colour: colour::ColourPictures::default(),
+            hdr: None,
+            space: ImageDescription::SRGB,
+            signal: None,
         })
     }
 
@@ -397,7 +413,8 @@ impl Gles {
             target: self
                 .target
                 .bytes()
-                .saturating_add(self.shown.as_ref().map_or(0, Framebuffer::bytes)),
+                .saturating_add(self.shown.as_ref().map_or(0, Framebuffer::bytes))
+                .saturating_add(self.signal.as_ref().map_or(0, Framebuffer::bytes)),
             scratch,
             staging: 0,
             views: self.subtree_bytes(),
@@ -594,6 +611,8 @@ impl Gles {
 
     /// Draws `frame` into the target, all of it when `whole` and only what the frame damaged otherwise.
     fn compose(&mut self, frame: &OutputFrame, scale: Scale, whole: bool) -> Result<(), RenderError> {
+        // A frame that turns HDR on or off replaces the target, which then holds nothing: it is painted whole.
+        let whole = self.set_hdr(frame.hdr())? || whole;
         if frame.is_empty() && !whole {
             return Ok(());
         }
@@ -632,6 +651,11 @@ impl Gles {
         self.prepare_subtrees(frame);
         let outcome = self.paint(frame, scale, &damage, None);
         self.conversions.frame_painted(&mut self.device);
+        self.colour.frame_painted(&mut self.device);
+        let encoded = match (&outcome, self.hdr) {
+            (Ok(()), Some(_)) => self.encode_signal(&damage),
+            _ => Ok(()),
+        };
         // A target is defined again once a frame has painted all of it, and not before.
         let covered = damage == [Rect::new(0, 0, self.physical.width, self.physical.height)];
         self.damage = damage;
@@ -642,6 +666,7 @@ impl Gles {
         // context made are gone.
         self.device.check_reset()?;
         outcome?;
+        encoded?;
         if covered {
             self.stale = false;
         }
@@ -697,8 +722,16 @@ impl Gles {
     ///
     /// [`RenderError::Failed`] when the driver refuses the copy.
     pub fn scan_out(&mut self, buffer: &mut ScanBuffer, rects: &[Rect]) -> Result<(), RenderError> {
-        let Self { device, target, .. } = self;
-        scan_out(device, target, &buffer.framebuffer, rects)
+        // An HDR output's buffers carry its HDR10 signal, encoded from the target where each frame painted.
+        let Self {
+            device,
+            target,
+            signal,
+            hdr,
+            ..
+        } = self;
+        let source = signal.as_ref().filter(|_| hdr.is_some()).unwrap_or(target);
+        scan_out(device, source, &buffer.framebuffer, rects)
     }
 
     /// Draws the target into a target of the scan-out buffer's size the way a panel turned by `orientation` shows it,
@@ -718,9 +751,14 @@ impl Gles {
         rects: &[Rect],
         orientation: Orientation,
     ) -> Result<(), RenderError> {
-        let averaged = self.shown_target(buffer.framebuffer.size())?;
+        // An HDR output averages its signal into a ten-bit picture; an SDR one its target into an eight-bit one.
+        let (source, storage) = match (&self.signal, self.hdr) {
+            (Some(signal), Some(_)) => (signal.texture(), Storage::Rgb10A2),
+            _ => (self.target.texture(), Storage::Rgba8),
+        };
+        let averaged = self.shown_target(buffer.framebuffer.size(), storage)?;
         let outcome = self
-            .downsample_into(&averaged, orientation)
+            .downsample_into(source, &averaged, orientation)
             .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects));
         self.shown = Some(averaged);
         outcome
@@ -740,8 +778,10 @@ impl Gles {
                 height: shown.height,
             });
         }
-        let framebuffer = self.shown_target(shown)?;
-        let outcome = self.downsample_into(&framebuffer, orientation).and_then(|()| {
+        let storage = self.device.working();
+        let framebuffer = self.shown_target(shown, storage)?;
+        let source = self.target.texture();
+        let outcome = self.downsample_into(source, &framebuffer, orientation).and_then(|()| {
             let mut bytes = self.device.read(&framebuffer)?;
             let stride = shown.width as usize * 4;
             bytes.truncate(stride.saturating_mul(shown.height as usize));
@@ -752,22 +792,28 @@ impl Gles {
         outcome
     }
 
-    /// The target the average of a supersampled output is made in, `shown` pixels: the one kept from the last
-    /// average when it has that size, a new one otherwise. The caller puts it back in `self.shown`.
-    fn shown_target(&mut self, shown: Size) -> Result<Framebuffer, RenderError> {
+    /// The target the average of a supersampled output is made in, `shown` pixels of `storage`: the one kept from the
+    /// last average when it has that size and storage, a new one otherwise. The caller puts it back in `self.shown`.
+    fn shown_target(&mut self, shown: Size, storage: Storage) -> Result<Framebuffer, RenderError> {
         match self.shown.take() {
-            Some(framebuffer) if framebuffer.size() == shown => Ok(framebuffer),
+            Some(framebuffer) if framebuffer.size() == shown && framebuffer.storage() == storage => Ok(framebuffer),
             old => {
                 if let Some(old) = old {
                     self.device.release(old);
                 }
-                self.device.target(shown)
+                self.device.picture_target(shown, storage)
             }
         }
     }
 
-    /// Runs the pass: the target is read whole and written over all of `destination`, turned by `orientation`.
-    fn downsample_into(&mut self, destination: &Framebuffer, orientation: Orientation) -> Result<(), RenderError> {
+    /// Runs the pass: `source` (the target or the signal, the target's size) is read whole and written over all of
+    /// `destination`, turned by `orientation`.
+    fn downsample_into(
+        &mut self,
+        source: Texture,
+        destination: &Framebuffer,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
         let Self {
             device, target, passes, ..
         } = self;
@@ -780,7 +826,7 @@ impl Gles {
             &passes.downsample,
             &bytes,
             Rect::new(0, 0, shown.width, shown.height),
-            Some(target.texture()),
+            Some(source),
             QuadPlacement::FLAT,
         );
         device.blend_premultiplied()?;
@@ -1137,10 +1183,21 @@ impl Gles {
         Ok(())
     }
 
+    /// The texture the surface pass samples for a surface layer: its pixels ([`Self::import_pixels`]) in the output's
+    /// working space, converted once per commit when they mean something else (`colour.rs`). A View's picture is drawn
+    /// in the working space already.
+    fn import(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
+        let texture = self.import_pixels(surface, owned)?;
+        if matches!(surface.source, SurfaceSource::View(_)) {
+            return Some(texture);
+        }
+        Some(self.in_working_space(texture, surface.source.colour(), surface.content.as_deref()))
+    }
+
     /// Imports a surface layer's pixels: its client buffer, or the snapshot a closing window
     /// keeps once the client has let the buffer go. A snapshot's texture is pushed to `owned`,
     /// which keeps its GL name alive until the frame is painted.
-    fn import(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
+    fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
         let buffer = match &surface.source {
             SurfaceSource::Buffer(buffer) => buffer,
             SurfaceSource::Snapshot(image) => {
@@ -1753,6 +1810,7 @@ impl Passes {
             view: program::link(device, shaders::VERTEX, shaders::VIEW)?,
             downsample: program::link(device, shaders::VERTEX, shaders::DOWNSAMPLE)?,
             yuv: program::link_blocks(device, shaders::VERTEX, shaders::YUV, 2)?,
+            colour: program::link_blocks(device, shaders::VERTEX, shaders::COLOUR, 2)?,
         })
     }
 }
@@ -1987,6 +2045,9 @@ fn scan_out(
 }
 
 mod capture;
+mod colour;
+#[cfg(test)]
+mod colour_tests;
 mod dmabuf;
 mod downsample;
 mod effects;

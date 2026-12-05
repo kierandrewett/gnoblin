@@ -335,7 +335,10 @@ impl Gles {
         planes: YuvPlanes,
     ) -> Result<Framebuffer, RenderError> {
         let Self { device, passes, .. } = self;
-        let picture = device.picture_target(size)?;
+        // The working storage: eight bits on an SDR output, as always; half floats on an HDR one, so a ten-bit PQ video
+        // keeps its precision through the colour conversion that follows.
+        let storage = device.working();
+        let picture = device.picture_target(size, storage)?;
         let matrix: Vec<u8> = encoding
             .matrix(planes)
             .iter()

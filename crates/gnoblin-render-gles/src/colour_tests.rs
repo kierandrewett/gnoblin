@@ -1,0 +1,167 @@
+//! Colour management on GLES (`colour.rs`, failure modes 1 to 4), on any GLES context (llvmpipe on the box).
+
+use gnoblin_render_frame::colour::{
+    ColourTransform, HdrLevels, ImageDescription, PQ_PEAK, Primaries, TransferFunction,
+};
+use gnoblin_render_frame::frame::{ContentKey, OutputFrame};
+use gnoblin_types::{Color, Rect, Scale, Size};
+
+use crate::Gles;
+use crate::gl::Storage;
+
+/// HDR10 content mastered to 1000 cd/m².
+fn hdr10() -> ImageDescription {
+    ImageDescription {
+        transfer: TransferFunction::St2084Pq,
+        primaries: Primaries::BT2020,
+        luminances: ImageDescription::default_luminances(TransferFunction::St2084Pq),
+        max_content: Some(1000.0),
+    }
+}
+
+/// A 1000 cd/m² display with SDR white at 203.
+const LEVELS: HdrLevels = HdrLevels {
+    sdr_white: 203,
+    min: 500,
+    peak: 1000,
+};
+
+fn code(value: f64) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// A renderer, or `None` (and SKIPPED printed) on a machine with no GLES context.
+fn renderer() -> Option<Gles> {
+    match Gles::new(Size::new(4, 4)) {
+        Ok(gles) => Some(gles),
+        Err(error) => {
+            eprintln!("SKIPPED: no GLES context on this machine: {error}");
+            None
+        }
+    }
+}
+
+#[test]
+fn the_colour_pass_is_the_cpu_transform() {
+    let Some(mut gles) = renderer() else { return };
+    let pq = |nits: f64| code(TransferFunction::St2084Pq.encode(nits / PQ_PEAK));
+    // Black, a grey below the knee, reference white and a highlight; a saturated BT.2020 green; opaque.
+    let codes: [[u8; 3]; 4] = [
+        [0, 0, 0],
+        [pq(50.0), pq(50.0), pq(50.0)],
+        [pq(203.0), pq(203.0), pq(203.0)],
+        [pq(0.0), pq(600.0), pq(0.0)],
+    ];
+    let pixels: Vec<u8> = codes.iter().flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect();
+    let source = gles.device.texture((4, 1), &pixels).expect("a source texture");
+    let p3 = ImageDescription {
+        primaries: Primaries::DISPLAY_P3,
+        ..ImageDescription::SRGB
+    };
+    for description in [hdr10(), p3] {
+        let transform = ColourTransform::between(&description, &ImageDescription::SRGB).expect("a transform");
+        let picture = gles
+            .convert_colour(source, Size::new(4, 1), &transform, Storage::Rgba8, true)
+            .expect("the picture converted");
+        let bytes = gles
+            .device
+            .read_texture(picture.texture())
+            .expect("the picture read back");
+        gles.device.release(picture);
+        for (index, rgb) in codes.iter().enumerate() {
+            let want = transform.apply(rgb.map(|value| f32::from(value) / 255.0));
+            let got = &bytes[index * 4..index * 4 + 4];
+            for channel in 0..3 {
+                assert!(
+                    got[channel].abs_diff(code(f64::from(want[channel]))) <= 2,
+                    "{description:?} pixel {index}: got {got:?}, the CPU says {want:?}"
+                );
+            }
+            assert_eq!(got[3], 255, "alpha is kept");
+        }
+    }
+}
+
+#[test]
+fn an_srgb_surface_is_not_converted() {
+    let Some(mut gles) = renderer() else { return };
+    let source = gles.device.texture((2, 2), &[200; 16]).expect("a source texture");
+    let key = ContentKey {
+        surface: 7,
+        commit: 1,
+        damage: None,
+    };
+    for description in [None, Some(ImageDescription::SRGB)] {
+        let sampled = gles.in_working_space(source, description.as_ref(), Some(&key));
+        assert_eq!(sampled.size(), source.size());
+        assert_eq!(gles.colour.held(), 0, "{description:?} draws no picture");
+    }
+    gles.set_hdr(Some(LEVELS)).expect("an HDR target");
+    gles.in_working_space(source, None, Some(&key));
+    assert_eq!(gles.colour.held(), 0, "sRGB is the HDR working space's own numbers");
+}
+
+#[test]
+fn a_picture_is_drawn_again_for_a_new_transform() {
+    let Some(mut gles) = renderer() else { return };
+    let white = code(TransferFunction::St2084Pq.encode(203.0 / PQ_PEAK));
+    let source = gles
+        .device
+        .texture((1, 1), &[white, white, white, 255])
+        .expect("a source texture");
+    let key = ContentKey {
+        surface: 3,
+        commit: 1,
+        damage: None,
+    };
+    let description = hdr10();
+    gles.in_working_space(source, Some(&description), Some(&key));
+    assert_eq!(gles.colour.held(), 1);
+    let sdr = gles
+        .device
+        .read(gles.colour.picture_of(3).expect("the kept picture"))
+        .expect("read back");
+    gles.in_working_space(source, Some(&description), Some(&key));
+    assert_eq!(gles.colour.held(), 1, "the same commit and transform reuse the picture");
+    gles.set_hdr(Some(LEVELS)).expect("an HDR target");
+    assert_eq!(gles.colour.held(), 0, "a new working space drops every picture");
+    gles.in_working_space(source, Some(&description), Some(&key));
+    let picture = gles.colour.picture_of(3).expect("the picture drawn again");
+    assert_eq!(picture.storage(), Storage::Rgba16F);
+    let hdr = gles.device.read(picture).expect("read back");
+    // On an SDR output PQ reference white rolls off below white; on an HDR one it is SDR white exactly.
+    assert!((225..245).contains(&sdr[0]), "SDR: {sdr:?}");
+    assert!(hdr[0] >= 254, "HDR: {hdr:?}");
+}
+
+#[test]
+fn an_hdr_output_sends_sdr_white_at_its_level() {
+    let Some(mut gles) = renderer() else { return };
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::WHITE);
+    frame.push_damage(Rect::new(0, 0, 4, 4));
+    frame.set_hdr(Some(LEVELS));
+    gles.draw(&frame, Scale::IDENTITY).expect("an HDR frame");
+    let signal = gles.signal.as_ref().expect("an HDR output has a signal");
+    let codes = gles.device.read_ten_bit(signal).expect("the signal read back");
+    let want = (TransferFunction::St2084Pq.encode(203.0 / PQ_PEAK) * 1023.0).round() as u16;
+    for (channel, got) in codes[..3].iter().enumerate() {
+        assert!(
+            got.abs_diff(want) <= 2,
+            "channel {channel}: got {got}, PQ of 203 cd/m² is {want}"
+        );
+    }
+    let capture = gles.capture(false).expect("a capture of an HDR output");
+    assert_eq!(
+        capture.colour_at(0, 0),
+        Some([255, 255, 255, 255]),
+        "a capture is the SDR picture"
+    );
+    frame.set_hdr(None);
+    gles.draw(&frame, Scale::IDENTITY).expect("back to SDR");
+    assert!(gles.signal.is_none(), "an SDR output has no signal");
+    assert_eq!(
+        gles.capture(false).expect("a capture").colour_at(0, 0),
+        Some([255, 255, 255, 255])
+    );
+}

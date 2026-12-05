@@ -192,7 +192,7 @@ fn the_downsample_flip_flag_reads_the_rows_the_other_way_up() {
             if top_down {
                 block[24..28].copy_from_slice(&1.0_f32.to_ne_bytes());
             }
-            let destination = renderer.shown_target(shown).expect("a target");
+            let destination = renderer.shown_target(shown, gl::Storage::Rgba8).expect("a target");
             let Gles {
                 device, target, passes, ..
             } = &mut renderer;
