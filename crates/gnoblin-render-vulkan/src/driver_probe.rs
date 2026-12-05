@@ -227,7 +227,7 @@ pub(super) fn growth_kib(frames: usize, draw: Draw) -> Option<u64> {
         let mut one_instance = [0.0_f32; 22];
         one_instance[..6].copy_from_slice(&[0.0, 0.0, 16.0, 16.0, 64.0, 48.0]);
         let (instances, instances_memory) = buffer(&one_instance, vk::BufferUsageFlags::VERTEX_BUFFER);
-        // The block of `preamble.wgsl`: rect, src, colour, tint, params, then the corner, the opacity and padding.
+        // The block of `preamble.wgsl`: rect, src, colour, tint, params, then the corner, the opacity and the axes (zero).
         let (block, block_memory) = buffer(
             &[
                 0.0, 0.0, 16.0, 16.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,

@@ -639,6 +639,11 @@ impl SessionSync {
             ("y".to_owned(), Value::Int(i64::from(output.rect.y))),
             ("width".to_owned(), Value::Uint(u64::from(output.rect.width))),
             ("height".to_owned(), Value::Uint(u64::from(output.rect.height))),
+            ("hdr".to_owned(), Value::Bool(output.hdr)),
+            (
+                "hdr_refused".to_owned(),
+                Value::Text(output.hdr_refused.clone().unwrap_or_default()),
+            ),
         ])
     }
 
@@ -890,6 +895,8 @@ mod tests {
             primary: true,
             enabled: true,
             rect,
+            hdr: false,
+            hdr_refused: None,
         }
     }
 
@@ -918,6 +925,46 @@ mod tests {
         assert_eq!(view.property("y"), Some(&Value::Int(0)));
         assert_eq!(view.property("width"), Some(&Value::Uint(1920)));
         assert_eq!(view.property("height"), Some(&Value::Uint(1080)));
+        assert_eq!(view.property("hdr"), Some(&Value::Bool(false)));
+        assert_eq!(view.property("hdr_refused"), Some(&Value::Text(String::new())));
+    }
+
+    /// An output's signal and the reason its section's ask was refused are published, and change as other properties do.
+    #[test]
+    fn an_output_publishes_its_hdr_signal_and_why_it_was_refused() {
+        let mut store = store();
+        let subscription = store.subscribe(Filter::All);
+        let refused = ObservedOutput {
+            hdr_refused: Some("output 1 cannot be driven in HDR10: the monitor's EDID has no HDR static metadata block; it stays in SDR".to_owned()),
+            ..output(1, "DP-1", Rect::new(0, 0, 1920, 1080))
+        };
+        store
+            .apply(&snapshot(Vec::new(), None).with_output_details(vec![refused.clone()]))
+            .expect("applied");
+        let observations = drained(&mut store, &subscription);
+        let view = opened(&observations, "gnoblin.output");
+        assert_eq!(view.property("hdr"), Some(&Value::Bool(false)));
+        assert_eq!(
+            view.property("hdr_refused"),
+            Some(&Value::Text(refused.hdr_refused.clone().unwrap_or_default()))
+        );
+        let driven = ObservedOutput {
+            hdr: true,
+            hdr_refused: None,
+            ..refused
+        };
+        store
+            .apply(&snapshot(Vec::new(), None).with_output_details(vec![driven]))
+            .expect("applied");
+        let mut changed: Vec<String> = drained(&mut store, &subscription)
+            .into_iter()
+            .filter_map(|observation| match observation {
+                Observation::Changed { property, .. } => Some(property),
+                _ => None,
+            })
+            .collect();
+        changed.sort();
+        assert_eq!(changed, vec!["hdr".to_owned(), "hdr_refused".to_owned()]);
     }
 
     #[test]

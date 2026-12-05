@@ -49,7 +49,7 @@ fn with_passes(mut layer: Layer, passes: &[Pass]) -> Layer {
 fn settle(vulkan: &mut Vulkan, frame: &OutputFrame, scale: Scale) {
     for _ in 0..4000 {
         vulkan.draw(frame, scale).expect("the frame");
-        if vulkan.device.shaders.borrow().pending() == 0 {
+        if vulkan.drawing.shaders.borrow().pending() == 0 {
             return;
         }
         frame.shader_timings().take();
@@ -339,7 +339,7 @@ fn a_source_that_does_not_compile_leaves_its_layer_drawn_and_is_reported() {
     // The refusal is kept, so the next frame names it again without compiling.
     draw(&mut vulkan, &frame);
     assert_eq!(frame.shader_timings().take().refused.len(), 1);
-    assert_eq!(vulkan.device.shaders.borrow().len(), 1);
+    assert_eq!(vulkan.drawing.shaders.borrow().len(), 1);
     clean(&vulkan);
 }
 
@@ -409,13 +409,13 @@ fn the_pipelines_are_kept_by_source_and_never_more_than_64() {
     let Some(mut vulkan) = renderer(SIZE) else { return };
     let (frame, keys) = many_sources(70);
     draw(&mut vulkan, &frame);
-    assert_eq!(vulkan.device.shaders.borrow().len(), 64, "the cache is bounded");
+    assert_eq!(vulkan.drawing.shaders.borrow().len(), 64, "the cache is bounded");
     assert!(
-        vulkan.device.shaders.borrow().contains(keys[0]),
+        vulkan.drawing.shaders.borrow().contains(keys[0]),
         "a source the frame used stays"
     );
     assert!(
-        !vulkan.device.shaders.borrow().contains(keys[69]),
+        !vulkan.drawing.shaders.borrow().contains(keys[69]),
         "the extra was never built"
     );
     clean(&vulkan);
@@ -431,7 +431,7 @@ fn a_lost_device_drains_the_pipelines() {
         &[pass(SWAP, &[])],
     ));
     draw(&mut vulkan, &frame);
-    assert_eq!(vulkan.device.shaders.borrow().len(), 1);
+    assert_eq!(vulkan.drawing.shaders.borrow().len(), 1);
     vulkan
         .device
         .context
@@ -440,7 +440,7 @@ fn a_lost_device_drains_the_pipelines() {
         .set(Some(vk::Result::ERROR_DEVICE_LOST));
     assert_eq!(vulkan.draw(&frame, Scale::IDENTITY), Err(RenderError::Lost));
     assert_eq!(
-        vulkan.device.shaders.borrow().len(),
+        vulkan.drawing.shaders.borrow().len(),
         0,
         "a lost device drops every pipeline"
     );
@@ -629,7 +629,7 @@ fn dropping_the_renderer_during_a_build_is_safe() {
         .build_delay
         .set(Some(Duration::from_millis(300)));
     vulkan.draw(&frame, Scale::IDENTITY).expect("the frame");
-    assert_eq!(vulkan.device.shaders.borrow().pending(), 1);
+    assert_eq!(vulkan.drawing.shaders.borrow().pending(), 1);
     clean(&vulkan);
     // The worker is still in its build: the drop joins it before the device goes.
     drop(vulkan);
@@ -658,8 +658,8 @@ fn a_device_lost_during_a_build_is_safe_and_drains_the_worker() {
         .submit
         .set(Some(vk::Result::ERROR_DEVICE_LOST));
     assert_eq!(vulkan.draw(&frame, Scale::IDENTITY), Err(RenderError::Lost));
-    assert_eq!(vulkan.device.shaders.borrow().pending(), 0);
-    assert_eq!(vulkan.device.shaders.borrow().len(), 0);
+    assert_eq!(vulkan.drawing.shaders.borrow().pending(), 0);
+    assert_eq!(vulkan.drawing.shaders.borrow().len(), 0);
 }
 
 #[test]
@@ -683,11 +683,11 @@ fn a_frame_with_more_sources_than_the_cache_holds_refuses_the_extras_and_builds_
         .map(|(key, _)| *key)
         .collect();
     assert_eq!(full, keys[64..], "the extras, and only they, are cache-full");
-    assert_eq!(vulkan.device.shaders.borrow().len(), 64);
-    assert!(vulkan.device.shaders.borrow().contains(keys[0]) && !vulkan.device.shaders.borrow().contains(keys[69]));
+    assert_eq!(vulkan.drawing.shaders.borrow().len(), 64);
+    assert!(vulkan.drawing.shaders.borrow().contains(keys[0]) && !vulkan.drawing.shaders.borrow().contains(keys[69]));
     // Steady frames build nothing: no build is asked of the worker, the same 64 stay, and the 6 refused sources are refused
     // again each frame (they are not built and not remembered as built). Nothing here depends on how long a frame takes.
-    let asked = vulkan.device.shaders.borrow().requested();
+    let asked = vulkan.drawing.shaders.borrow().requested();
     assert_eq!(
         asked, 64,
         "the first frame asked for the 64 sources the cache holds and no more"
@@ -695,13 +695,15 @@ fn a_frame_with_more_sources_than_the_cache_holds_refuses_the_extras_and_builds_
     for _ in 0..3 {
         vulkan.draw(&frame, Scale::IDENTITY).expect("the frame");
         assert_eq!(
-            vulkan.device.shaders.borrow().requested(),
+            vulkan.drawing.shaders.borrow().requested(),
             asked,
             "no build is asked for again"
         );
-        assert_eq!(vulkan.device.shaders.borrow().pending(), 0, "nothing is built again");
-        assert_eq!(vulkan.device.shaders.borrow().len(), 64);
-        assert!(vulkan.device.shaders.borrow().contains(keys[0]) && !vulkan.device.shaders.borrow().contains(keys[69]));
+        assert_eq!(vulkan.drawing.shaders.borrow().pending(), 0, "nothing is built again");
+        assert_eq!(vulkan.drawing.shaders.borrow().len(), 64);
+        assert!(
+            vulkan.drawing.shaders.borrow().contains(keys[0]) && !vulkan.drawing.shaders.borrow().contains(keys[69])
+        );
         let refused: Vec<ShaderKey> = frame
             .shader_timings()
             .take()

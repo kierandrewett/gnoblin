@@ -32,6 +32,11 @@
 //! - **A chosen refresh rate holds frames back.** An output whose refresh rate the
 //!   session chose presents no faster than that rate ([`NestedTarget::due`]); the
 //!   parent's frame callbacks still bound it from above.
+//! - **A turned output turns in the parent.** The window stands upright on the parent's desktop the way a turned
+//!   panel stands on its desk; the frame is composed upright in the turned space and attached with the
+//!   `wl_surface.set_buffer_transform` that has the parent show it as that panel would
+//!   ([`frame_buffer_transform`]), so the buffer is the frame with its axes exchanged under a quarter turn
+//!   ([`turned_buffer`]) and the parent does the turning. Input on the window is turned back in `nested::input`.
 //!
 //! # Failure modes
 //!
@@ -62,6 +67,16 @@
 //!    before the slot is written. A factor the buffer cannot honour (the parent has no
 //!    viewport and rounded a fractional scale, so the buffer is not the mode) is refused
 //!    by [`NestedTarget::check_supersample`] before the renderer is touched.
+//! 7. **A turned frame reaches the parent sideways or at the wrong size.** The buffer is planned from the window
+//!    (upright on the parent) and its axes exchanged, the viewport states the window's logical size, and the transform
+//!    is stated whenever it changes: `tests::a_turned_output_plans_the_window_upright_and_the_buffer_turned`. A parent
+//!    surface too old to state a transform (version 1) is refused a turn ([`NestedTarget::can_turn`]).
+//! 8. **The GPU device is lost and the output never draws again.** A target whose draw returns [`RenderError::Lost`]
+//!    is lost; the backend's `render` rebuilds its renderer on a new device ([`NestedTarget::rebuild`], paced by
+//!    [`crate::render::recovery::RebuildPacing`]), its dmabuf buffers are made again on the next frame, and the host
+//!    is asked for the whole output. The rule is tested in `crate::render::recovery` and through the headless backend
+//!    (`a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again`), which share it; a nested session against a
+//!    real parent has no way to lose its device on demand.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -73,11 +88,13 @@ use std::time::{Duration, Instant};
 
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::virtual_size;
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_render_frame::geometry::frame_buffer_transform;
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Format};
+use smithay::utils::Transform;
 use wayland_client::protocol::wl_buffer;
-use wayland_client::protocol::{wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_output, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -88,6 +105,7 @@ use super::host_dmabuf::HostDmabuf;
 use super::present_dmabuf::{DmabufPresenter, GpuSlots, presentable};
 use crate::Present;
 use crate::gpu::{GpuTarget, TargetParts};
+use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{Output, Target};
 use gnoblin_render_frame::error::RenderError;
@@ -223,6 +241,32 @@ pub(crate) fn plan(size: Size, scale: Scale, viewport: bool, buffer_scale: bool)
         physical: Size::new(size.width.saturating_mul(steps), size.height.saturating_mul(steps)),
         buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
         destination: None,
+    }
+}
+
+/// The size of the buffer that holds the frame of an output turned by `orientation` whose window is shown as `plan`
+/// says. The window stands upright on the parent's desktop and the frame is composed upright in the turned space, so a
+/// quarter turn exchanges the axes of the window's physical size. The parent turns the buffer back with
+/// [`frame_buffer_transform`].
+pub(crate) fn turned_buffer(plan: &BufferPlan, orientation: Orientation) -> Size {
+    if orientation.swaps_axes() {
+        plan.physical.swapped()
+    } else {
+        plan.physical
+    }
+}
+
+/// The wire's value of a Smithay transform.
+fn wire_transform(transform: Transform) -> wl_output::Transform {
+    match transform {
+        Transform::Normal => wl_output::Transform::Normal,
+        Transform::_90 => wl_output::Transform::_90,
+        Transform::_180 => wl_output::Transform::_180,
+        Transform::_270 => wl_output::Transform::_270,
+        Transform::Flipped => wl_output::Transform::Flipped,
+        Transform::Flipped90 => wl_output::Transform::Flipped90,
+        Transform::Flipped180 => wl_output::Transform::Flipped180,
+        Transform::Flipped270 => wl_output::Transform::Flipped270,
     }
 }
 
@@ -451,7 +495,11 @@ pub struct NestedTarget {
     format: wl_shm::Format,
     /// The buffer scale last stated to the parent, so a steady frame repeats nothing.
     buffer_scale: BufferScaleState,
-    /// How the buffers are shown on the parent's surface: their size, the buffer scale and the viewport destination.
+    /// The turn the parent was last told the buffers carry (`wl_surface.set_buffer_transform`); a new surface carries
+    /// none, so an upright output never states one.
+    stated_turn: Orientation,
+    /// How the buffers are shown on the parent's surface: the window's physical size, the buffer scale and the viewport
+    /// destination. A turned output's buffers are [`turned_buffer`] of it.
     plan: BufferPlan,
     /// The shortest time between two presents, when the session chose the output's refresh rate; [`None`] paces the
     /// output by the parent's frame callbacks alone.
@@ -462,6 +510,8 @@ pub struct NestedTarget {
     scratch: Vec<u8>,
     /// Presentation through the parent's dmabuf import, where the parent offers one.
     gpu: GpuPath,
+    /// Whether the renderer's device was lost, and when it is rebuilt.
+    pub(crate) recovery: Recovery,
 }
 
 /// A shared handle on what allocates the buffers frames are presented in, so every output of a session uses one device.
@@ -552,12 +602,13 @@ impl NestedTarget {
         if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
-        let composed = composed_size(plan.physical, output.supersample);
+        let buffer = turned_buffer(&plan, output.orientation);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         let renderer = AnyRenderer::new_sharing(kind, composed, share).map_err(NestedError::Render)?;
-        let pool = Pool::new(shm, qh, index, 1, plan.physical, format)?;
+        let pool = Pool::new(shm, qh, index, 1, buffer, format)?;
         let mut target = Self {
             output,
             renderer,
@@ -573,10 +624,12 @@ impl NestedTarget {
             damage: Vec::new(),
             unpresented: false,
             presents: 0,
+            recovery: Recovery::default(),
             format,
             buffer_scale: plan
                 .buffer_scale
                 .map_or(BufferScaleState::Unstated, BufferScaleState::Stated),
+            stated_turn: Orientation::Normal,
             plan,
             interval: None,
             presented_at: None,
@@ -669,7 +722,8 @@ impl NestedTarget {
         if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
-        let composed = composed_size(plan.physical, output.supersample);
+        let buffer = turned_buffer(&plan, output.orientation);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
@@ -677,7 +731,10 @@ impl NestedTarget {
         if !output.supersample.is_identity() {
             Self::check_composition(&output, plan.physical, output.supersample)?;
         }
-        if plan == self.plan && output.supersample == self.output.supersample {
+        if plan == self.plan
+            && output.supersample == self.output.supersample
+            && output.orientation == self.output.orientation
+        {
             // The buffers stay as they are: only the refresh rate, or the scale the session composes at inside them,
             // changed. A new scale moves every logical pixel, so the whole output is drawn again.
             let rescaled = output.scale != self.output.scale;
@@ -694,7 +751,7 @@ impl NestedTarget {
             &self.qh,
             self.index,
             self.pool.generation.wrapping_add(1),
-            plan.physical,
+            buffer,
             self.format,
         )?;
         if let Err(error) = self.renderer.resize(composed) {
@@ -730,6 +787,13 @@ impl NestedTarget {
         Self::check_composition(&self.output, self.plan.physical, supersample)
     }
 
+    /// Whether the output can be turned by `orientation`: upright always, and turned when the parent's surface can be
+    /// told a buffer transform (`wl_surface` version 2 and later).
+    #[must_use]
+    pub(crate) fn can_turn(&self, orientation: Orientation) -> bool {
+        orientation == Orientation::Normal || self.surface.version() >= 2
+    }
+
     /// The rule of [`Self::check_supersample`] for an output and the buffer a parent's configure planned for it.
     pub(crate) fn check_composition(output: &Output, buffer: Size, supersample: Scale) -> Result<(), NestedError> {
         if supersample.is_identity() {
@@ -760,6 +824,24 @@ impl NestedTarget {
         let composed = composed_size(Size::new(self.pool.width, self.pool.height), supersample);
         self.renderer.resize(composed).map_err(NestedError::Render)?;
         self.output.supersample = supersample;
+        self.damage_whole();
+        Ok(())
+    }
+
+    /// Puts a renderer of the same kind and size on the GPU `share` holds in place of one whose device was lost (a new
+    /// device, since a lost one is dropped from the share). The dmabuf buffers, made for the old device's frames, are
+    /// given back and made again on the next frame; the new target holds no pixels, so the whole output is damaged.
+    ///
+    /// # Errors
+    ///
+    /// The new renderer's [`RenderError`]; the lost renderer is kept.
+    pub(crate) fn rebuild(&mut self, share: &mut GpuShare) -> Result<(), RenderError> {
+        let composed = composed_size(Size::new(self.pool.width, self.pool.height), self.output.supersample);
+        self.renderer = AnyRenderer::new_sharing(self.renderer.kind(), composed, share)?;
+        self.display = None;
+        if let DmabufPath::Ring(ring) = std::mem::replace(&mut self.gpu.state, DmabufPath::Unbuilt) {
+            ring.destroy();
+        }
         self.damage_whole();
         Ok(())
     }
@@ -1001,7 +1083,9 @@ impl NestedTarget {
         let averaged = if self.output.supersample == gnoblin_types::Scale::IDENTITY {
             None
         } else {
-            self.renderer.downsampled(shown).ok()
+            self.renderer
+                .downsampled(shown, gnoblin_types::Orientation::Normal)
+                .ok()
         };
         let captured = match averaged {
             Some(image) => Ok(image),
@@ -1106,15 +1190,19 @@ impl Target for NestedTarget {
     }
 
     fn take_redraw(&mut self) -> bool {
-        self.renderer.take_redraw()
+        let rebuilt = self.recovery.take_redraw();
+        self.renderer.take_redraw() || rebuilt
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
+        self.recovery.set_waker(std::sync::Arc::clone(&waker));
         self.renderer.set_redraw_waker(waker);
     }
 
     fn draw(&mut self, frame: &OutputFrame) -> Result<(), RenderError> {
-        self.renderer.draw(frame, self.output.effective_scale())?;
+        let drawn = self.renderer.draw(frame, self.output.effective_scale());
+        self.recovery.note(&drawn);
+        drawn?;
         self.display = frame.has_secure().then(|| frame.clone());
         self.unpresented = true;
         Ok(())
@@ -1147,6 +1235,12 @@ impl Target for NestedTarget {
             self.surface.set_buffer_scale(buffer_scale);
             self.buffer_scale = BufferScaleState::Stated(buffer_scale);
         }
+        let turn = self.output.orientation;
+        if turn != self.stated_turn && self.surface.version() >= 2 {
+            self.surface
+                .set_buffer_transform(wire_transform(frame_buffer_transform(turn)));
+            self.stated_turn = turn;
+        }
         if let (Some(destination), Some(viewport)) = (planned.destination, self.viewport.as_ref()) {
             viewport.set_destination(
                 i32::try_from(destination.width).unwrap_or(i32::MAX),
@@ -1159,8 +1253,12 @@ impl Target for NestedTarget {
             let height = i32::try_from(rect.height).unwrap_or(i32::MAX);
             if self.surface.version() >= 4 {
                 self.surface.damage_buffer(rect.x, rect.y, width, height);
-            } else {
+            } else if turn == Orientation::Normal {
                 self.surface.damage(rect.x, rect.y, width, height);
+            } else {
+                // Surface damage is stated on the turned window, which the frame's rectangles are not: the whole
+                // surface is named instead.
+                self.surface.damage(0, 0, i32::MAX, i32::MAX);
             }
         }
         // The callback is what asks the parent for the next frame; losing the handle
@@ -1374,6 +1472,47 @@ mod tests {
         let planned = plan(LOGICAL, Scale::IDENTITY, false, true);
         assert_eq!(planned.physical, LOGICAL);
         assert_eq!(planned.buffer_scale, Some(1));
+    }
+
+    #[test]
+    fn a_turned_output_keeps_the_window_upright_and_turns_the_buffer() {
+        // A window of 800x600 logical pixels at 1.5: the output turned a quarter composes 600x800 logical pixels.
+        let output = Output::new(
+            gnoblin_types::OutputId::new(1),
+            "NESTED-1",
+            DisplayMode::new(1200, 900, 60_000),
+            Scale::new(3, 2),
+        );
+        let turned = output.clone().with_orientation(Orientation::Rotate90);
+        assert_eq!(turned.logical_size(), Size::new(600, 800));
+        let window = plan(LOGICAL, Scale::new(3, 2), true, true);
+        assert_eq!(
+            window.destination,
+            Some(LOGICAL),
+            "the viewport states the window, upright on the parent"
+        );
+        assert_eq!(window.physical, Size::new(1200, 900));
+        assert_eq!(
+            turned_buffer(&window, turned.orientation),
+            Size::new(900, 1200),
+            "the buffer is the frame, its axes exchanged"
+        );
+        assert_eq!(turned_buffer(&window, output.orientation), Size::new(1200, 900));
+        assert_eq!(
+            turned_buffer(&window, Orientation::Rotate180),
+            Size::new(1200, 900),
+            "a half turn keeps the axes"
+        );
+        // The parent shows the buffer turned back: the transform it is told is the inverse turn of a quarter turn,
+        // and a reflection is its own.
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Rotate90)),
+            wl_output::Transform::_270
+        );
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Flipped90)),
+            wl_output::Transform::Flipped90
+        );
     }
 
     #[test]

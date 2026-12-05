@@ -2318,7 +2318,7 @@ kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
 
 [[allow]]
-left = "gnoblin-render-vulkan::App"
+left = "gnoblin-render-frame::App"
 right = "gnoblin-wayland-testkit::App"
 kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
@@ -3062,6 +3062,138 @@ kind = "same-shape"
 reason = "Committed is what a client is told after a configuration commit or reload; Accepted is what the compositor's dispatcher records after accepting a document; they share a revision and notices by coincidence, and the client never links the compositor"
 
 [[allow]]
+left = "gnoblin-backend::Recovery"
+right = "gnoblin-session::Recovery"
+kind = "same-name"
+reason = "the backend one is an output renderer's loss state and rebuild; the session one is the session's restart of a crashed child"
+
+[[allow]]
+left = "gnoblin-core::Host"
+right = "gnoblin-render-gles::Host"
+kind = "same-name"
+reason = "the gles one is a test-only stand-in for Smithay's renderer host; core's is the plugin-facing host"
+
+[[allow]]
+left = "gnoblin-render-gles::Host"
+right = "gnoblin-service-core::Host"
+kind = "same-name"
+reason = "the gles one is a test-only stand-in for Smithay's renderer host; service-core's hosts a service"
+
+[[allow]]
+left = "gnoblin-core::Signal"
+right = "gnoblin-render-vulkan::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; core's is a process signal"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Signal"
+right = "gnoblin-schema::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; the schema one is a declared object signal"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Signal"
+right = "gnoblin-session::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; the session one is a process signal"
+
+[[allow]]
+left = "gnoblin-output::Layout"
+right = "gnoblin-render-vulkan::Layout"
+kind = "same-name"
+reason = "the vulkan one is a private description of one dmabuf memory plane; the output one is the output arrangement"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Layout"
+right = "gnoblin-std-impl::Layout"
+kind = "same-name"
+reason = "the vulkan one is a private description of one dmabuf memory plane; std's is a table layout"
+
+[[allow]]
+left = "gnoblin-pipewire-export::Plane"
+right = "gnoblin-render-vulkan::Plane"
+kind = "same-name"
+reason = "the vulkan one is an imported image's memory plane on the device; the pipewire one is a plane of a buffer handed to PipeWire; neither crate links the other"
+
+[[allow]]
+left = "gnoblin-render-frame::Range"
+right = "gnoblin-schema::Range"
+kind = "same-name"
+reason = "the render-frame one is a YUV quantisation range (full or limited); the schema one is a numeric bound of a declared value"
+
+[[allow]]
+left = "gnoblin-wayland::Cached"
+right = "gnoblin-wayland-wp-color-representation-v1::Cached"
+kind = "same-name"
+reason = "each is the double-buffered state its own protocol keeps in a surface's cached state; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-core-impl::Told"
+right = "gnoblin-wayland-testkit::Told"
+kind = "same-name"
+reason = "the core-impl one is what a settled operation tells its callbacks; the testkit one is what one presentation feedback told a test client; neither crate links the other"
+
+[[allow]]
+left = "gnoblin-render-frame::Luminances"
+right = "gnoblin-wayland-wp-color-management-v1::Luminances"
+kind = "same-name"
+reason = "the render-frame one is a description's luminances in cd/m² as floats for the conversion; the protocol one is the wire's whole numbers (minimum in 1/10000 cd/m²); the glue converts one into the other"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::Cached"
+right = "gnoblin-wayland-wp-color-representation-v1::Cached"
+kind = "same-name"
+reason = "each is the double-buffered state its own protocol keeps in a surface's cached state; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland::Cached"
+right = "gnoblin-wayland-wp-color-management-v1::Cached"
+kind = "same-name"
+reason = "the gnoblin-wayland one is a capture's cached state; the protocol one is a surface's double-buffered image description"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::ManagerUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::ManagerUserData"
+kind = "same-name"
+reason = "each is the user data of its own protocol's manager global; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceRecord"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceRecord"
+kind = "same-name"
+reason = "each records whether a surface already has its own protocol's per-surface object; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+kind = "same-name"
+reason = "each holds a weak reference to the surface its own protocol's per-surface object extends; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::FeedbackUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::FeedbackUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
 left = "gnoblin-plugin-alerts::Painter"
 right = "gnoblin-plugin-launcher::Painter"
 kind = "same-name"
@@ -3198,3 +3330,69 @@ left = "gnoblin-plugin-lock-screen::StatusLine"
 right = "gnoblin-portal-core::PassphraseNotice"
 kind = "same-shape"
 reason = "the lock-screen plugin vendors its own UI and does not link portal-core; its StatusLine is the line under its own entry, while PassphraseNotice is the dialog model's notice sent to providers; both are a text and an error flag by coincidence"
+
+[[allow]]
+left = "gnoblin-backend-drm::Wanted"
+right = "gnoblin-render-vulkan::Wanted"
+kind = "same-name"
+reason = "the drm one is the connector property values an HDR switch asks for; each vulkan one is a private request of its own module (an import, a colour picture, a texture); none leaves its crate"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-gles::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-software::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-render-gles::Kept"
+right = "gnoblin-render-software::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (GL framebuffer, CPU bytes); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-gles::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (GL framebuffer, Vulkan image); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-software::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (CPU bytes, Vulkan image); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-gles::ColourPictures"
+right = "gnoblin-render-vulkan::ColourPictures"
+kind = "same-name"
+reason = "each renderer's private cache of converted pictures holds its own API's objects and releases them through its own device"
+
+[[allow]]
+left = "gnoblin-render-gles::Conversions"
+right = "gnoblin-render-software::Conversions"
+kind = "same-name"
+reason = "the gles one keeps YUV buffers' RGB pictures (dmabuf.rs); the software one keeps colour-converted pixel copies; different conversions in different storage"
+
+[[allow]]
+left = "gnoblin-render::Picture"
+right = "gnoblin-render-vulkan::Picture"
+kind = "same-name"
+reason = "gnoblin-render's is a plugin buffer node's pixels; the vulkan one is a private converted image of a surface in the working space"
+
+[[allow]]
+left = "gnoblin-render-software::Conversions"
+right = "gnoblin-render-vulkan::ColourPictures"
+kind = "same-shape"
+reason = "both are a per-surface map of converted pictures and a list of the surfaces a frame read, which is every such cache's shape; the pictures are CPU bytes and Vulkan images"

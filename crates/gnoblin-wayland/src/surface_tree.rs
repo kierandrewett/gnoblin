@@ -41,8 +41,8 @@ use smithay::wayland::compositor::{
     SubsurfaceCachedState, TraversalAction, get_children, get_parent, is_sync_subsurface, with_surface_tree_upward,
 };
 
+use crate::glue::wp_color_representation_v1::source_of;
 use gnoblin_backend::render::compose::{TreeOwner, TreeSurface, TreeSurfaceRole};
-use gnoblin_render_frame::frame::SurfaceSource;
 use gnoblin_types::NodeId;
 
 use crate::State;
@@ -209,7 +209,7 @@ fn surfaces_of(root: &WlSurface, committed: &BTreeSet<u64>) -> Vec<TreeSurface> 
             offset: gnoblin_types::Point::new(origin.x - parent_origin.x, origin.y - parent_origin.y),
             alpha: committed_factor(surface),
             content,
-            source: SurfaceSource::of_buffer(buffer),
+            source: source_of(surface, buffer),
             damaged: committed.contains(&key),
             buffer_damage: Some(committed_damage(surface)),
         });
@@ -264,7 +264,7 @@ fn push_children(
             offset: gnoblin_types::Point::new(location.x, location.y),
             alpha: committed_factor(surface),
             content,
-            source: SurfaceSource::of_buffer(buffer),
+            source: source_of(surface, buffer),
             damaged: committed.contains(&key),
             buffer_damage: Some(committed_damage(surface)),
         });

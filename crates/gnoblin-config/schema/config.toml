@@ -1542,6 +1542,22 @@ accepted = "another connector name, or an empty string to stop mirroring"
 doc = "Show the picture of another output."
 since = "0.2.0"
 
+[[record.field]]
+key = "hdr"
+kind = "bool"
+accepted = "a boolean"
+doc = "Drive the output in HDR10 (PQ over BT.2020 primaries, ten bits a channel) when its monitor, connector and renderer can. False, or left out, drives it in SDR."
+since = "0.2.0"
+
+[[record.field]]
+key = "sdr-white-nits"
+kind = "int"
+min = 80
+max = 1000
+accepted = "a whole number of cd/m² from 80 to 1000"
+doc = "How bright SDR white (every window that does not describe its colours, and every effect) is shown on an HDR output, in cd/m². Left out it is 203, the reference white of ITU-R BT.2408. It has no effect on an SDR output."
+since = "0.2.0"
+
 # --- Sections ---------------------------------------------------------------
 # A section is a top-level document key. `spread` means the section's own keys
 # are the map (`protocols`) rather than settings.

@@ -12,26 +12,34 @@
 //! plane, which is the render path that comes after this slice. A power-off is committed at
 //! once, because [`DrmSurface::clear`] is itself a commit.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use gnoblin_backend::Presentation;
 
 use gnoblin_output::{DisplayMode, Edid, VrrSupport};
-use gnoblin_types::{Orientation, OutputId, Rect};
+use gnoblin_render_frame::colour::HdrLevels;
+use gnoblin_types::{OutputId, Rect};
 use smithay::backend::drm::{
-    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmSurface, PlaneConfig, PlaneDamageClips, PlaneState,
-    VrrSupport as KernelVrr,
+    DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime, DrmSurface, PlaneConfig,
+    PlaneDamageClips, PlaneState, VrrSupport as KernelVrr,
 };
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::drm::control::{
-    Device as ControlDevice, Mode, ModeTypeFlags, ResourceHandles, connector, crtc, framebuffer,
+    AtomicCommitFlags, Device as ControlDevice, Mode, ModeTypeFlags, ResourceHandles, atomic::AtomicModeReq, connector,
+    crtc, framebuffer, property,
 };
 use smithay::utils::{Buffer, DeviceFd, Physical, Rectangle, Size, Transform};
 
 use crate::DrmError;
 use crate::gamma::{GammaError, GammaRamp, crtc_length};
+use crate::hdr::{self, ConnectorProperties, Wanted};
 use crate::plan::{
     Applied, Change, Connector, Hotplug, LayoutPlan, Op, OutputState, PhysicalExtent, Power, Seen, hotplug,
 };
@@ -271,6 +279,8 @@ struct Port {
     state: PortState,
     /// Each timing the connector offers, with the kernel mode it is and the plan's view of it.
     modes: Vec<(DisplayMode, Mode)>,
+    /// What `max bpc` held before the connector was driven in HDR10, which SDR puts back; `None` while it is SDR.
+    sdr_bpc: Cell<Option<u64>>,
 }
 
 /// What a connector is bound to on the GPU. A bound connector has its CRTC and the surface that
@@ -278,8 +288,13 @@ struct Port {
 enum PortState {
     /// Nothing drives the connector.
     Unbound,
-    /// The connector is driven on `crtc` through `surface`.
-    Bound { crtc: crtc::Handle, surface: DrmSurface },
+    /// The connector is driven on `crtc` through `surface`; `takes_fence` says whether its primary plane is handed a
+    /// GPU write's `sync_file` as `IN_FENCE_FD` ([`plane_takes_fence`], asked once when it is bound).
+    Bound {
+        crtc: crtc::Handle,
+        surface: DrmSurface,
+        takes_fence: bool,
+    },
 }
 
 impl PortState {
@@ -306,6 +321,11 @@ impl Port {
 
     fn surface(&self) -> Result<&DrmSurface, String> {
         self.state.surface(&self.connector.name)
+    }
+
+    /// Whether a flip hands the plane a GPU write's `sync_file` instead of waiting for it on the CPU.
+    fn takes_fence(&self) -> bool {
+        matches!(self.state, PortState::Bound { takes_fence: true, .. })
     }
 }
 
@@ -360,10 +380,10 @@ impl Kms for Hardware {
                     .ok_or_else(|| format!("{name} does not offer the mode {mode:?}"))?;
                 port.surface()?.use_mode(*kernel).map_err(|error| error.to_string())
             }
-            Op::Orientation(Orientation::Normal) => Ok(()),
-            Op::Orientation(other) => Err(format!(
-                "rotation to {other:?} is not built yet: outputs are not rotated until the frame path lands"
-            )),
+            // The frame path turns the picture (the scan-out pass draws the upright frame into the buffer the way the
+            // panel shows it), so the plane is never asked to rotate: many planes cannot, and the ones that can
+            // rotate only by some of the eight transforms.
+            Op::Orientation(_) => Ok(()),
             Op::Vrr(enabled) => port.surface()?.use_vrr(*enabled).map_err(|error| error.to_string()),
             Op::Gamma(ramp) => {
                 self.write_gamma(name, ramp)?;
@@ -447,9 +467,9 @@ pub struct Gpu {
     /// The device's file descriptor, handed out by [`Gpu::device_fd`] whatever the state.
     device_fd: DrmDeviceFd,
     notifier: Option<DrmDeviceNotifier>,
-    /// The CRTCs whose page flips completed, oldest first. The notifier fills it and
-    /// [`Gpu::take_flips`] drains it.
-    flips: Arc<Mutex<VecDeque<crtc::Handle>>>,
+    /// The CRTCs whose page flips completed, oldest first, each with when the kernel says it was shown. The notifier
+    /// fills it and [`Gpu::take_flips`] drains it.
+    flips: Arc<Mutex<VecDeque<(crtc::Handle, Presentation)>>>,
     applied: Applied,
     /// The udev monitor that reports the device and its connectors changing. Drained by
     /// [`Gpu::sync_hardware`].
@@ -604,6 +624,12 @@ impl Gpu {
                     let Some(port) = ports.iter_mut().find(|port| port.connector.name == name) else {
                         continue;
                     };
+                    // The next monitor on this connector must not be sent an HDR10 signal it was never asked about.
+                    if port.sdr_bpc.get().is_some()
+                        && let Err(reason) = write_hdr(device, port, None, false)
+                    {
+                        log::warn!(area = "drm", connector = %name, %reason, "the unplugged connector could not be put back in SDR");
+                    }
                     port.connector.connected = false;
                     port.connector.vrr = VrrSupport::Unsupported;
                     port.connector.gamma_length = 0;
@@ -660,10 +686,13 @@ impl Gpu {
         };
         let flips = Arc::clone(&self.flips);
         loop_handle
-            .insert_source(notifier, move |event, _, _data| match event {
+            .insert_source(notifier, move |event, metadata, _data| match event {
                 DrmEvent::VBlank(crtc) => {
+                    // Read as the event arrives: a kernel stamp on the realtime clock is moved to the monotonic one
+                    // against the two clocks read now, and a flip with no stamp is read now.
+                    let shown = flip_presentation(metadata.take(), monotonic_now(), SystemTime::now());
                     let mut queue = flips.lock().unwrap_or_else(|error| error.into_inner());
-                    queue.push_back(crtc);
+                    queue.push_back((crtc, shown));
                 }
                 DrmEvent::Error(error) => {
                     log::warn!(area = "drm", %error, "the device reported an error on its event queue");
@@ -696,8 +725,8 @@ impl Gpu {
             .map_err(|error| DrmError::Device(error.to_string()))
     }
 
-    /// The CRTCs whose page flips completed since the last call, oldest first.
-    pub fn take_flips(&self) -> Vec<crtc::Handle> {
+    /// The CRTCs whose page flips completed since the last call, oldest first, each with when it was shown.
+    pub fn take_flips(&self) -> Vec<(crtc::Handle, Presentation)> {
         let mut queue = self.flips.lock().unwrap_or_else(|error| error.into_inner());
         queue.drain(..).collect()
     }
@@ -738,15 +767,21 @@ impl Gpu {
     /// It is a superset when a slot missed more than the last frame. Empty means the whole buffer, which is what a
     /// renderer that does not track damage says; a blob the kernel refuses is taken the same way.
     ///
+    /// `fence` is the `sync_file` of a GPU write into the buffer that may still be running: an atomic plane with
+    /// `IN_FENCE_FD` is handed it, so the kernel waits for it and the CPU does not; anything else waits for it here
+    /// before the flip is queued ([`wait_for_fence`]).
+    ///
     /// # Errors
     ///
-    /// The reason the kernel refused the flip, or that no output is scanned out by `crtc`.
+    /// The reason the kernel refused the flip, that no output is scanned out by `crtc`, or that the fence did not
+    /// signal in time.
     pub fn queue_flip(
         &self,
         crtc: crtc::Handle,
         framebuffer: framebuffer::Handle,
         size: Size<i32, Physical>,
         damage: &[Rect],
+        fence: Option<&OwnedFd>,
     ) -> Result<(), String> {
         let hardware = self
             .state
@@ -759,7 +794,15 @@ impl Gpu {
             .ok_or_else(|| format!("no output is scanned out by CRTC {crtc:?}"))?;
         let surface = port.surface()?;
         let clips = damage_clips(surface, size, damage);
-        let planes = [scanout_plane(surface, framebuffer, size, clips.as_ref())];
+        let fence = match fence {
+            Some(fence) if port.takes_fence() => Some(fence.as_fd()),
+            Some(fence) => {
+                wait_for_fence(fence)?;
+                None
+            }
+            None => None,
+        };
+        let planes = [scanout_plane(surface, framebuffer, size, clips.as_ref(), fence)];
         if surface.commit_pending() {
             surface.commit(planes, true)
         } else {
@@ -812,7 +855,7 @@ impl Gpu {
         // Staging the mode runs the kernel's own test with a scratch buffer of that size.
         surface.use_mode(kernel).map_err(|error| error.to_string())?;
         let tested = surface
-            .test_state([scanout_plane(surface, framebuffer, size, None)], true)
+            .test_state([scanout_plane(surface, framebuffer, size, None, None)], true)
             .map_err(|error| error.to_string());
         let restored = surface
             .use_mode(committed)
@@ -838,7 +881,7 @@ impl Gpu {
         let surface = port.surface()?;
         surface.use_mode(kernel).map_err(|error| error.to_string())?;
         surface
-            .commit([scanout_plane(surface, framebuffer, size, None)], false)
+            .commit([scanout_plane(surface, framebuffer, size, None, None)], false)
             .map_err(|error| error.to_string())
     }
 
@@ -875,6 +918,48 @@ impl Gpu {
             Some(ramp) => hardware.write_gamma(&port.connector.name, ramp),
             None => Ok(()),
         }
+    }
+
+    /// Whether `output`'s connector can be driven in HDR10: an atomic device, and a connector with
+    /// `HDR_OUTPUT_METADATA`, a `BT2020_RGB` colour space and a `max bpc` that reaches ten. The monitor's side (its
+    /// EDID) is [`hdr::levels`]'s.
+    ///
+    /// # Errors
+    ///
+    /// The fixed sentence naming what is missing.
+    pub fn hdr_support(&self, output: OutputId) -> Result<(), &'static str> {
+        let hardware = self.hardware().map_err(|_| hdr::NO_CONNECTOR)?;
+        let port = hardware
+            .ports
+            .iter()
+            .find(|port| port.connector.id == output)
+            .ok_or(hdr::NO_CONNECTOR)?;
+        if !hardware.device.is_atomic() {
+            return Err(hdr::LEGACY);
+        }
+        hdr_properties(&hardware.device, port.handle)
+            .map_err(|reason| {
+                log::warn!(area = "drm", connector = %port.connector.name, %reason, "the HDR properties could not be read");
+                hdr::UNREADABLE
+            })?
+            .support()
+    }
+
+    /// One atomic commit with `ALLOW_MODESET` of `output`'s connector properties for HDR10 at `levels`, or for SDR
+    /// with `None` ([`hdr`]'s table), or only its test with `test_only`. The commit blocks, ordered after any flip in
+    /// flight. The planes are not part of it: the buffer the output shows is replaced by the commit that follows.
+    ///
+    /// # Errors
+    ///
+    /// What is missing ([`Gpu::hdr_support`]), or the reason the kernel refused; the connector is then as it was.
+    pub fn commit_hdr(&self, output: OutputId, levels: Option<HdrLevels>, test_only: bool) -> Result<(), String> {
+        let hardware = self.hardware()?;
+        let port = hardware
+            .ports
+            .iter()
+            .find(|port| port.connector.id == output)
+            .ok_or_else(|| format!("the GPU has no output {output}"))?;
+        write_hdr(&hardware.device, port, levels, test_only)
     }
 
     /// Applies a plan to the hardware, rolling back on the first refusal.
@@ -981,12 +1066,13 @@ fn damage_clips(surface: &DrmSurface, size: Size<i32, Physical>, damage: &[Rect]
 }
 
 /// The primary plane of `surface` scanning `framebuffer` out over the whole of a mode of `size`, with the damage `clips`
-/// say when there are any.
+/// say when there are any, after `fence` signals when there is one.
 fn scanout_plane<'a>(
     surface: &DrmSurface,
     framebuffer: framebuffer::Handle,
     size: Size<i32, Physical>,
     clips: Option<&'a PlaneDamageClips>,
+    fence: Option<BorrowedFd<'a>>,
 ) -> PlaneState<'a> {
     PlaneState {
         handle: surface.plane(),
@@ -997,9 +1083,60 @@ fn scanout_plane<'a>(
             alpha: 1.0,
             damage_clips: clips.map(PlaneDamageClips::blob),
             fb: framebuffer,
-            fence: None,
+            fence,
         }),
     }
+}
+
+/// How long a flip waits on the CPU for a GPU write the plane cannot wait for itself: the renderer's own frame
+/// timeout, past which the device is taken as hung.
+pub(crate) const FENCE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Waits for `fence`, a `sync_file`, to signal.
+///
+/// # Errors
+///
+/// It did not signal within [`FENCE_TIMEOUT`], or the wait failed.
+pub(crate) fn wait_for_fence(fence: &OwnedFd) -> Result<(), String> {
+    gnoblin_render_vulkan::wait_for_writer(fence, FENCE_TIMEOUT)
+        .map_err(|error| format!("the scan-out write did not finish: {error}"))
+}
+
+/// Whether the primary plane of `surface` is handed a GPU write's `sync_file` as `IN_FENCE_FD`: an atomic surface on a
+/// driver with syncobjs whose plane has the property, except on NVIDIA before 560.35.03, where a commit with it fails
+/// (NVIDIA open-gpu-kernel-modules issue 622). The rule is Smithay's `DrmCompositor`'s.
+fn plane_takes_fence(surface: &DrmSurface) -> bool {
+    use smithay::reexports::drm::{Device as _, DriverCapability};
+    if surface.is_legacy()
+        || !surface
+            .get_driver_capability(DriverCapability::SyncObj)
+            .is_ok_and(|value| value != 0)
+    {
+        return false;
+    }
+    let has_property = surface.get_properties(surface.plane()).is_ok_and(|properties| {
+        let (ids, _) = properties.as_props_and_values();
+        ids.iter().any(|id| {
+            surface
+                .get_property(*id)
+                .is_ok_and(|info| info.name().to_str() == Ok("IN_FENCE_FD"))
+        })
+    });
+    if !has_property {
+        return false;
+    }
+    let nvidia = surface.get_driver().is_ok_and(|driver| {
+        driver.name().to_string_lossy().to_lowercase().contains("nvidia")
+            || driver.description().to_string_lossy().to_lowercase().contains("nvidia")
+    });
+    !nvidia || nvidia_drm_version().is_some_and(|version| version >= (560, 35, 3))
+}
+
+/// The loaded `nvidia_drm` module's version, as `major.minor.patch`.
+fn nvidia_drm_version() -> Option<(u32, u32, u32)> {
+    let text = std::fs::read_to_string("/sys/module/nvidia_drm/version").ok()?;
+    let mut parts = text.trim().split('.').map(str::parse::<u32>);
+    Some((parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?))
 }
 
 /// The refusal for a plan applied after the primary GPU was removed: nothing is driven any more.
@@ -1042,6 +1179,7 @@ fn port_of(device: &DrmDevice, handle: connector::Handle, info: &connector::Info
         },
         state: PortState::Unbound,
         modes: offered,
+        sdr_bpc: Cell::new(None),
     }
 }
 
@@ -1059,8 +1197,115 @@ fn bring_up_port(
     port.connector.gamma_length = up.gamma_length;
     port.state = PortState::Bound {
         crtc: up.crtc,
+        takes_fence: plane_takes_fence(&up.surface),
         surface: up.surface,
     };
+    // A session before this one (one that crashed, or another compositor) may have left the connector in HDR10: this
+    // session sends SDR until the output's configuration asks otherwise.
+    if hdr_properties(device, port.handle).is_ok_and(|properties| properties.holds_metadata()) {
+        match write_hdr(device, port, None, false) {
+            Ok(()) => {
+                log::info!(area = "drm", connector = %port.connector.name, "the connector was left in HDR10 and is put back in SDR")
+            }
+            Err(reason) => {
+                log::warn!(area = "drm", connector = %port.connector.name, %reason, "the connector was left in HDR10 and could not be put back in SDR")
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The HDR properties of the connector `handle` with the values they hold.
+///
+/// # Errors
+///
+/// The kernel could not list or describe them.
+fn hdr_properties(
+    device: &DrmDevice,
+    handle: connector::Handle,
+) -> Result<ConnectorProperties<property::Handle>, String> {
+    let listed = device
+        .get_properties(handle)
+        .map_err(|error| format!("the connector's properties could not be listed: {error}"))?;
+    let mut found = ConnectorProperties::default();
+    for (property, value) in listed {
+        let info = device
+            .get_property(property)
+            .map_err(|error| format!("a connector property could not be described: {error}"))?;
+        match (info.name().to_str(), info.value_type()) {
+            (Ok(hdr::METADATA_PROPERTY), _) => found.metadata = Some((property, value)),
+            (Ok(hdr::COLORSPACE_PROPERTY), property::ValueType::Enum(entries)) => {
+                let (_, entries) = entries.values();
+                let entries = entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.name().to_str().ok()?.to_owned(), entry.value())))
+                    .collect();
+                found.colorspace = Some((property, entries));
+            }
+            (Ok(hdr::MAX_BPC_PROPERTY), property::ValueType::UnsignedRange(_, max)) => {
+                found.max_bpc = Some((property, value, max));
+            }
+            _ => {}
+        }
+    }
+    Ok(found)
+}
+
+/// Commits `port`'s connector properties for HDR10 at `levels`, or SDR with `None` (only tests them with
+/// `test_only`), and remembers what `max bpc` held before HDR so SDR puts it back.
+///
+/// # Errors
+///
+/// What the connector lacks, that the blob could not be made, or the reason the kernel refused.
+fn write_hdr(device: &DrmDevice, port: &Port, levels: Option<HdrLevels>, test_only: bool) -> Result<(), String> {
+    if !device.is_atomic() {
+        return Err(hdr::LEGACY.to_owned());
+    }
+    let properties = hdr_properties(device, port.handle)?;
+    let blob = match levels {
+        Some(levels) => {
+            let bytes = hdr::metadata(port.connector.edid.as_ref(), levels);
+            match device
+                .create_property_blob(&bytes)
+                .map_err(|error| format!("the HDR metadata blob could not be made: {error}"))?
+            {
+                property::Value::Blob(id) => Some(id),
+                _ => return Err("the kernel made no blob for the HDR metadata".to_owned()),
+            }
+        }
+        None => None,
+    };
+    let wanted = match blob {
+        Some(blob) => Wanted::Hdr { blob },
+        None => Wanted::Sdr {
+            restore_bpc: port.sdr_bpc.get(),
+        },
+    };
+    let committed = properties.values(wanted).map_err(str::to_owned).and_then(|values| {
+        let mut request = AtomicModeReq::new();
+        for (property, value) in values {
+            request.add_raw_property(port.handle.into(), property, value);
+        }
+        let flags = if test_only {
+            AtomicCommitFlags::ALLOW_MODESET | AtomicCommitFlags::TEST_ONLY
+        } else {
+            AtomicCommitFlags::ALLOW_MODESET
+        };
+        device
+            .atomic_commit(flags, request)
+            .map_err(|error| format!("the kernel refused the connector's HDR properties: {error}"))
+    });
+    // The connector's state holds its own reference to a committed blob; this one is only the process's.
+    if let Some(blob) = blob
+        && let Err(error) = device.destroy_property_blob(blob)
+    {
+        log::debug!(area = "drm", %error, "the HDR metadata blob could not be released");
+    }
+    committed?;
+    if !test_only {
+        let before = port.sdr_bpc.get().or(properties.bpc());
+        port.sdr_bpc.set(levels.and(before));
+    }
     Ok(())
 }
 
@@ -1174,12 +1419,100 @@ fn read_edid(device: &DrmDevice, handle: connector::Handle) -> Option<Edid> {
     None
 }
 
+/// The compositor's own reading of `CLOCK_MONOTONIC`, the clock `wp_presentation` names.
+fn monotonic_now() -> Duration {
+    smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into()
+}
+
+/// When a page flip's frame was shown, from the kernel's event: its timestamp and the CRTC's vblank sequence.
+///
+/// The kernel stamps the flip on `CLOCK_MONOTONIC` unless the driver says otherwise; a stamp on the realtime clock is
+/// the same instant as far before `monotonic_now` as it is before `realtime_now`. An event with no stamp is read now,
+/// and is not the display's own clock.
+fn flip_presentation(
+    metadata: Option<DrmEventMetadata>,
+    monotonic_now: Duration,
+    realtime_now: SystemTime,
+) -> Presentation {
+    match metadata {
+        Some(DrmEventMetadata {
+            time: DrmEventTime::Monotonic(time),
+            sequence,
+        }) => Presentation {
+            time,
+            sequence: u64::from(sequence),
+            hardware_clock: true,
+        },
+        Some(DrmEventMetadata {
+            time: DrmEventTime::Realtime(at),
+            sequence,
+        }) => Presentation {
+            time: monotonic_now.saturating_sub(realtime_now.duration_since(at).unwrap_or_default()),
+            sequence: u64::from(sequence),
+            hardware_clock: true,
+        },
+        None => Presentation {
+            time: monotonic_now,
+            sequence: 0,
+            hardware_clock: false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gnoblin_types::Scale;
 
     use super::*;
     use crate::plan;
+
+    #[test]
+    fn a_flip_is_presented_at_the_kernels_timestamp_and_sequence() {
+        let now = Duration::from_secs(500);
+        let shown = flip_presentation(
+            Some(DrmEventMetadata {
+                time: DrmEventTime::Monotonic(Duration::from_millis(499_990)),
+                sequence: 4242,
+            }),
+            now,
+            SystemTime::now(),
+        );
+        assert_eq!(
+            shown,
+            Presentation {
+                time: Duration::from_millis(499_990),
+                sequence: 4242,
+                hardware_clock: true,
+            },
+            "the kernel's stamp, not the time the compositor heard of the flip"
+        );
+    }
+
+    #[test]
+    fn a_realtime_stamp_is_moved_to_the_monotonic_clock() {
+        let realtime_now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let shown = flip_presentation(
+            Some(DrmEventMetadata {
+                time: DrmEventTime::Realtime(realtime_now - Duration::from_millis(7)),
+                sequence: 9,
+            }),
+            Duration::from_secs(500),
+            realtime_now,
+        );
+        assert_eq!(
+            shown.time,
+            Duration::from_millis(499_993),
+            "seven milliseconds ago on either clock"
+        );
+        assert_eq!((shown.sequence, shown.hardware_clock), (9, true));
+    }
+
+    #[test]
+    fn a_flip_without_a_stamp_is_read_now_and_not_called_the_displays_clock() {
+        let shown = flip_presentation(None, Duration::from_secs(3), SystemTime::now());
+        assert_eq!(shown.time, Duration::from_secs(3));
+        assert!(!shown.hardware_clock);
+    }
 
     #[test]
     fn a_lost_gpu_has_no_live_hardware_and_names_its_node() {
@@ -1256,7 +1589,7 @@ mod tests {
     }
 
     fn state(mode: DisplayMode, vrr: bool) -> OutputState {
-        let mut state = OutputState::lit(mode, Scale::integral(1), Orientation::Normal);
+        let mut state = OutputState::lit(mode, Scale::integral(1), gnoblin_types::Orientation::Normal);
         state.vrr = vrr;
         state
     }

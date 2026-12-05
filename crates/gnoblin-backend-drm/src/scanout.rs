@@ -1,28 +1,41 @@
 //! The GBM scan-out buffers of one output and the [`Scanout`] adapter that draws into them.
 //!
-//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888
-//! modifiers. Each buffer is exported as a dmabuf and registered as a KMS framebuffer. [`crate::frame::present`]
+//! An output owns two buffers, allocated on the device's GBM node with the plane's XRGB8888 modifiers, or ten-bit ones
+//! for an output driven in HDR10, whose buffers carry the renderer's HDR10 signal (`crate::hdr`): XRGB2101010 for
+//! Vulkan, ARGB2101010 for GLES, which renders to `RGB10_A2` and to no ten-bit format without alpha (the plane scans
+//! the primary buffer out opaque either way, and the signal's alpha is one).
+//! Each buffer is exported as a dmabuf and registered as a KMS framebuffer. [`crate::frame::present`]
 //! chooses the slot; this module draws into it and queues its flip. Two renderers draw into a slot:
 //!
 //! - **GLES.** The buffer is imported into the output's GLES renderer, which composes each frame into its own
 //!   persistent target and copies that over the buffer with the rows reversed, because a dmabuf's first memory row is
-//!   the top scan line ([`Gles::draw_scanout`]).
-//! - **Vulkan.** The buffer is allocated LINEAR and the Vulkan renderer composes into its persistent target; the
-//!   copy over the buffer is the renderer's mapped LINEAR write, of only what the slot missed ([`crate::vulkan`]).
-//!   The target is the composed frame before the copy, so it can be read back: the Vulkan output answers
-//!   [`Buffers::capture`], which the GLES output, whose frame is only ever in the buffer, does not.
+//!   the top scan line ([`crate::gles`], [`Gles::scan_out`]).
+//! - **Vulkan.** The Vulkan renderer composes into its persistent target. On a device that writes dmabufs as images
+//!   the buffer is allocated in a modifier the plane scans out and the device writes (tiled where both take one),
+//!   imported once as an image, and a flip blits what the slot missed into it on the GPU, handing the kernel the
+//!   write's `sync_file` as `IN_FENCE_FD`; elsewhere (lavapipe 22) it is allocated LINEAR and written through a
+//!   mapping from a readback ([`crate::vulkan`]).
 //!
-//! # Supersampling
+//! With either renderer the target is the composed frame before the copy, so it can be read back: every output
+//! answers [`Buffers::capture`] and [`Buffers::copy_frame_into_dmabuf`], so screenshots and screen casts work on the
+//! hardware backend whichever renderer draws it.
+//!
+//! # Supersampling and turned outputs
 //!
 //! An output composed at `mode * s` keeps one persistent virtual target in its renderer, `composed` pixels across,
 //! beside the scan-out buffers, which stay at the mode: a frame's damage is drawn into the virtual target at the
 //! compositing scale, and the whole target is then averaged down at the mode and copied into the buffer being flipped
-//! ([`Gles::draw_scanout_downsampled`], and `downsampled` on the Vulkan renderer). The scan-out buffer is the only
-//! thing the kernel sees, so a modeset, a flip and the plane's format checks are the ones of an output with no
-//! supersampling. Client buffers are never scanned out directly on this backend (there is no overlay or primary-plane
-//! path for them: every frame is composed), so there is no direct scan-out to turn off while a factor is set.
+//! ([`Gles::scan_out_downsampled`], and `downsampled` on the Vulkan renderer). An output turned by its transform is
+//! composed upright at the turned size (`Output::composed_extent`), and the same GPU pass draws it into the buffer the
+//! way the panel shows it; the plane is never asked to rotate. The scan-out buffer is the only thing the kernel sees,
+//! so a modeset, a flip and the plane's format checks are the ones of an output with no supersampling and no turn.
+//! Client buffers are never scanned out directly on this backend (there is no overlay or primary-plane path for them:
+//! every frame is composed), so there is no direct scan-out to turn off while a factor or a turn is set.
 
-use gnoblin_types::{Rect, Scale, Size};
+use std::os::fd::OwnedFd;
+
+use gnoblin_render_vulkan::ScanoutBuffer;
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::{AsDmabuf, Dmabuf, DmabufFlags};
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice};
@@ -36,15 +49,17 @@ use smithay::reexports::drm::control::{Device as ControlDevice, crtc};
 use smithay::utils::{Physical, Size as PhysicalSize};
 
 use crate::frame::Scanout;
+use crate::gles::GlesScan;
 use crate::gpu::Gpu;
 use crate::modeset::{COMMITTED_SLOT, ModesetKernel, RealModeset};
 use crate::present::SLOTS;
 use crate::vulkan::VulkanScan;
 use gnoblin_backend::render::renderer::{AnyRenderer, GpuShare, RendererKind};
-use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupport};
+use gnoblin_backend::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufSupport, ExplicitSync, Retirement};
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
@@ -79,6 +94,8 @@ pub(crate) struct Device {
     api: DeviceApi,
     /// What clients were offered, so each import checks a buffer against it.
     support: Option<DmabufSupport>,
+    /// What a capture or a View's picture was offered to be written into, so each copy checks a buffer against it.
+    capture: Option<DmabufSupport>,
 }
 
 impl Device {
@@ -117,6 +134,7 @@ impl Device {
             drm,
             api,
             support: None,
+            capture: None,
         })
     }
 
@@ -142,26 +160,76 @@ impl Device {
         }
     }
 
-    /// What the device imports of a client's GPU buffers: the pairs it can sample as a 2D texture, and the render node
-    /// it sits on. `None` when it imports none.
+    /// What the device imports of a client's GPU buffers: the pairs it can sample as a 2D texture (GLES: the display's
+    /// render set plus the YUV formats whose planes it samples, [`gnoblin_render_gles::client_formats`]), and the render
+    /// node it sits on. `None` when it imports none.
     pub(crate) fn dmabuf_support(&mut self) -> Option<DmabufSupport> {
         let support = match &mut self.api {
             DeviceApi::Gles { display, .. } => {
-                let formats = display.dmabuf_render_formats();
-                if formats.iter().next().is_none() {
+                let formats = gnoblin_render_gles::client_formats(display);
+                if formats.is_empty() {
                     log::info!(area = "render", "the GPU's EGL display imports no dmabuf format");
                     return None;
                 }
-                let node = EGLDevice::device_for_display(display)
-                    .ok()
-                    .and_then(|device| device.try_get_render_node().ok().flatten())
-                    .map(|node| node.dev_id());
-                DmabufSupport::new(node, formats.iter().copied())
+                DmabufSupport::new(gles_render_node(display), formats)
             }
             DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.dmabuf_support()?,
         };
         self.support = Some(support.clone());
         Some(support)
+    }
+
+    /// What a capture or a View's picture may be written into: for GLES the packed pairs of [`Device::dmabuf_support`]
+    /// (a YUV buffer is only ever sampled), for Vulkan its probe's [`AnyRenderer::capture_support`] (the linear packed
+    /// formats its capture writes through the CPU). `None` when the device writes into no client buffer.
+    pub(crate) fn capture_support(&mut self) -> Option<DmabufSupport> {
+        let capture = match &self.api {
+            DeviceApi::Gles { .. } => self.dmabuf_support().map(|support| support.for_capture()),
+            DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.capture_support(),
+        };
+        self.capture.clone_from(&capture);
+        capture
+    }
+
+    /// The device explicit sync may be served on, when the device's renderer can say when the GPU has finished each
+    /// frame ([`Device::buffers_retired`]): Vulkan through its probe on the shared device, GLES on a display that makes
+    /// fences (`EGL_KHR_fence_sync`). Either needs a render node whose kernel waits on a timeline point through an
+    /// eventfd ([`ExplicitSync::on_node`]); `None` otherwise, and a client keeps implicit sync.
+    pub(crate) fn explicit_sync(&mut self) -> Option<ExplicitSync> {
+        match &mut self.api {
+            DeviceApi::Gles { display, .. } => {
+                if !display
+                    .extensions()
+                    .iter()
+                    .any(|extension| extension == "EGL_KHR_fence_sync")
+                {
+                    log::info!(
+                        area = "explicit-sync",
+                        "explicit sync is not offered: the GPU's EGL display makes no fences"
+                    );
+                    return None;
+                }
+                ExplicitSync::on_node(gles_render_node(display))
+                    .map_err(|refusal| {
+                        log::info!(area = "explicit-sync", %refusal, renderer = "GLES", "explicit sync is not offered on this device");
+                    })
+                    .ok()
+            }
+            DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.explicit_sync(),
+        }
+    }
+
+    /// How far the GPU has got through the frames every output of the device drew: the shared Vulkan device's timeline,
+    /// or the GLES frame log every context of the process numbers its frames in (`gnoblin_render_gles::retire`). A
+    /// Vulkan device whose probe cannot be made answers nothing submitted, which the compositor reads as every earlier
+    /// frame being over: no renderer is left that could read a client's buffer.
+    pub(crate) fn buffers_retired(&mut self) -> Retirement {
+        match self.api {
+            DeviceApi::Gles { .. } => gnoblin_render_gles::retire::frames_retired(),
+            DeviceApi::Vulkan { .. } => self
+                .vulkan_probe()
+                .map_or_else(|_| Retirement::default(), |probe| probe.buffers_retired()),
+        }
     }
 
     /// The GLES probe context, made on first use.
@@ -282,15 +350,15 @@ impl Device {
 
     /// Writes a picture the CPU holds into a client's GPU buffer, on the probe.
     ///
-    /// The frame an output last drew is not copied here: it is read from the output's own renderer, which only a Vulkan
-    /// output keeps readable (see [`Buffers::copy_frame_into_dmabuf`]).
+    /// The frame an output last drew is not copied here: it is read from the output's own renderer (see
+    /// [`Buffers::copy_frame_into_dmabuf`]).
     pub(crate) fn copy_picture(
         &mut self,
         dmabuf: &Dmabuf,
         picture: &Image,
         copy: DmabufCopy,
     ) -> Result<(), DmabufCopyError> {
-        self.support
+        self.capture
             .as_ref()
             .ok_or(DmabufCopyError::Unsupported)?
             .check(dmabuf)?;
@@ -304,35 +372,50 @@ impl Device {
         }
     }
 
-    /// Checks a client's capture buffer against what the device offered, before a frame is copied into it.
+    /// Checks a client's capture buffer against what the device offered a capture ([`Device::capture_support`]), before
+    /// a frame is copied into it.
     pub(crate) fn check_capture(&self, dmabuf: &Dmabuf) -> Result<(), DmabufCopyError> {
-        self.support
+        self.capture
             .as_ref()
             .ok_or(DmabufCopyError::Unsupported)?
             .check(dmabuf)?;
         Ok(())
     }
 
-    /// Forgets the probe renderer of a device that was lost, so the next question builds one on the new device.
+    /// Forgets the probe renderer of a device that was lost, so the next question builds one on the new device (a GPU
+    /// reset loses the GLES probe's context as well).
     pub(crate) fn forget_lost_probe(&mut self) {
-        if let DeviceApi::Vulkan { probe, .. } = &mut self.api {
-            *probe = None;
+        match &mut self.api {
+            DeviceApi::Vulkan { probe, .. } => *probe = None,
+            DeviceApi::Gles { probe, .. } => *probe = None,
         }
     }
+}
+
+/// The render node of the device an EGL display is on, as a `dev_t`; `None` for a display that names none.
+fn gles_render_node(display: &EGLDisplay) -> Option<u64> {
+    EGLDevice::device_for_display(display)
+        .ok()
+        .and_then(|device| device.try_get_render_node().ok().flatten())
+        .map(|node| node.dev_id())
 }
 
 /// What a scan-out buffer is drawn through.
 enum SlotTarget {
     /// The buffer as a GL render target.
     Gles(ScanBuffer),
-    /// The buffer as a LINEAR dmabuf the Vulkan renderer writes through a mapping.
+    /// The buffer as an image the Vulkan renderer writes on the GPU, and the dmabuf it was imported from, which a
+    /// renderer rebuilt after a lost device imports again.
+    VulkanGpu(Dmabuf, ScanoutBuffer),
+    /// The buffer as a LINEAR dmabuf the Vulkan renderer writes through a mapping (a device that writes no dmabuf as
+    /// an image).
     Vulkan(Dmabuf),
 }
 
 /// One scan-out buffer: the allocation, what its renderer draws it through and its KMS framebuffer.
 struct ScanSlot {
     /// Owns the allocation the dmabuf, the target and the framebuffer all refer to.
-    _buffer: GbmBuffer,
+    buffer: GbmBuffer,
     target: SlotTarget,
     framebuffer: <GbmFramebufferExporter<DrmDeviceFd> as ExportFramebuffer<GbmBuffer>>::Framebuffer,
 }
@@ -397,7 +480,7 @@ impl<T> SlotRing<T> {
 
 /// The renderer of one output.
 enum ScanRenderer {
-    Gles(Box<Gles>),
+    Gles(Box<GlesScan>),
     Vulkan(Box<VulkanScan>),
 }
 
@@ -411,56 +494,48 @@ pub(crate) struct Buffers {
     exporter: GbmFramebufferExporter<DrmDeviceFd>,
     drm: DrmDeviceFd,
     modifiers: Vec<Modifier>,
+    /// The format of every buffer: `XRGB8888`, or a ten-bit one for an output driven in HDR10 ([`ten_bit_format`]).
+    fourcc: Fourcc,
     slots: SlotRing<ScanSlot>,
     /// What the last draw wrote into its slot, in the buffer's pixels, which the flip hands the plane as damage clips.
-    /// Empty for GLES, which writes whole buffers and names no damage, and for a frame that changed nothing the slot
-    /// missed.
+    /// Empty for a frame that changed nothing the slot missed.
     written: Vec<Rect>,
+    /// The `sync_file` of the last draw's GPU write, which the flip hands the plane as `IN_FENCE_FD`; `None` when the
+    /// write has finished already.
+    fence: Option<OwnedFd>,
+    /// Whether the Vulkan renderer writes the buffers on the GPU (imported as images) rather than through a mapping.
+    gpu_writes: bool,
 }
 
 impl Buffers {
     /// Buffers for an output of `size` physical pixels, composed on a virtual surface of `composed` pixels, scanned out
-    /// in a format of `formats`.
+    /// in a format of `formats`: ten bits a channel ([`ten_bit_format`]) for an output driven in HDR10 (`ten_bit`), which
+    /// the renderer writes its HDR10 signal into, and eight (`XRGB8888`) otherwise.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unavailable`] when the plane offers no XRGB8888 format the renderer draws into (Vulkan writes only
-    /// LINEAR ones), or when the renderer cannot be made on the device, which includes a virtual surface past its
-    /// texture limit.
+    /// [`RenderError::Unavailable`] when the plane offers no buffer of that format the renderer draws into (Vulkan
+    /// writes a modifier its device imports as an image, or LINEAR for eight bits; a ten-bit buffer is only written on
+    /// the GPU), or when the renderer cannot be made on the device, which includes a virtual surface past its texture
+    /// limit.
     pub(crate) fn new(
         device: &mut Device,
         size: Size,
         composed: Size,
         formats: &FormatSet,
+        ten_bit: bool,
     ) -> Result<Self, RenderError> {
         let vulkan = device.kind() == RendererKind::Vulkan;
+        let fourcc = if ten_bit {
+            ten_bit_format(device.kind())
+        } else {
+            Fourcc::Xrgb8888
+        };
         let offered: Vec<Modifier> = formats
             .iter()
-            .filter(|format| format.code == Fourcc::Xrgb8888)
+            .filter(|format| format.code == fourcc)
             .map(|format| format.modifier)
             .collect();
-        // The Vulkan renderer writes the buffer through a mapping, which is the LINEAR layout: a plane that lists it gets
-        // it, and one that lists only implicit modifiers (a virtual GPU's) gets a LINEAR buffer GBM makes without one.
-        let modifiers: Vec<Modifier> = if !vulkan {
-            offered
-        } else if offered.contains(&Modifier::Linear) {
-            vec![Modifier::Linear]
-        } else if offered.contains(&Modifier::Invalid) {
-            vec![Modifier::Invalid]
-        } else {
-            Vec::new()
-        };
-        if modifiers.is_empty() {
-            if vulkan {
-                log::warn!(
-                    area = "drm",
-                    "the plane scans out no LINEAR XRGB8888 buffer, which the Vulkan renderer writes"
-                );
-            } else {
-                log::warn!(area = "drm", "the plane scans out no XRGB8888 format");
-            }
-            return Err(RenderError::Unavailable);
-        }
         let degenerate = || RenderError::Degenerate {
             width: size.width,
             height: size.height,
@@ -469,12 +544,75 @@ impl Buffers {
             i32::try_from(size.width).map_err(|_| degenerate())?,
             i32::try_from(size.height).map_err(|_| degenerate())?,
         ));
-        let renderer = match &mut device.api {
-            DeviceApi::Gles { display, .. } => ScanRenderer::Gles(Box::new(Gles::on_display(display, composed)?)),
+        let mut renderer = match &mut device.api {
+            DeviceApi::Gles { display, .. } => ScanRenderer::Gles(Box::new(GlesScan::new(
+                Gles::on_display(display, composed)?,
+                size,
+                SLOTS,
+            ))),
             DeviceApi::Vulkan { share, .. } => {
                 ScanRenderer::Vulkan(Box::new(VulkanScan::new(share, composed, size, SLOTS)?))
             }
         };
+        // The Vulkan renderer writes a buffer the plane scans out in a modifier its device writes as an image, on the
+        // GPU; a device that writes none writes through a mapping, which is the LINEAR layout: a plane that lists it gets
+        // it, and one that lists only implicit modifiers (a virtual GPU's) gets a LINEAR buffer GBM makes without one.
+        let on_gpu: Vec<Modifier> = match &mut renderer {
+            ScanRenderer::Vulkan(scan) => {
+                let writable = scan.scanout_modifiers(fourcc);
+                offered
+                    .iter()
+                    .copied()
+                    .filter(|modifier| writable.contains(modifier))
+                    .collect()
+            }
+            ScanRenderer::Gles(_) => Vec::new(),
+        };
+        let gpu_writes = vulkan && !on_gpu.is_empty();
+        let modifiers: Vec<Modifier> = if !vulkan {
+            offered
+        } else if gpu_writes {
+            on_gpu
+        } else if ten_bit {
+            // The mapping path reads the frame back in eight bits: an HDR10 signal is only written on the GPU.
+            Vec::new()
+        } else if offered.contains(&Modifier::Linear) {
+            vec![Modifier::Linear]
+        } else if offered.contains(&Modifier::Invalid) {
+            vec![Modifier::Invalid]
+        } else {
+            Vec::new()
+        };
+        if modifiers.is_empty() {
+            if vulkan && ten_bit {
+                log::warn!(
+                    area = "drm",
+                    "the plane scans out no XRGB2101010 buffer in a modifier the Vulkan device writes as an image"
+                );
+            } else if vulkan {
+                log::warn!(
+                    area = "drm",
+                    "the plane scans out no XRGB8888 buffer the Vulkan renderer writes: none in a modifier its device writes as an image, and no LINEAR one"
+                );
+            } else {
+                log::warn!(area = "drm", format = ?fourcc, "the plane scans out no buffer of the format");
+            }
+            return Err(RenderError::Unavailable);
+        }
+        if vulkan {
+            if gpu_writes {
+                log::info!(
+                    area = "drm",
+                    ?modifiers,
+                    "the Vulkan output writes its scan-out buffers on the GPU"
+                );
+            } else {
+                log::warn!(
+                    area = "drm",
+                    "the Vulkan device writes no scan-out buffer as an image, so each flip reads the frame back and copies it through a mapping"
+                );
+            }
+        }
         Ok(Self {
             renderer,
             composed,
@@ -482,7 +620,7 @@ impl Buffers {
             // A plane that lists no modifier (a virtual GPU's) takes the buffer GBM makes for the LINEAR flag.
             allocator: GbmAllocator::new(
                 device.gbm.clone(),
-                if vulkan && !modifiers.contains(&Modifier::Linear) {
+                if vulkan && !gpu_writes && !modifiers.contains(&Modifier::Linear) {
                     GbmBufferFlags::SCANOUT | GbmBufferFlags::LINEAR
                 } else {
                     GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT
@@ -491,26 +629,29 @@ impl Buffers {
             exporter: GbmFramebufferExporter::new(device.gbm.clone(), NodeFilter::None),
             drm: device.drm.clone(),
             modifiers,
+            fourcc,
             slots: SlotRing::new(SLOTS),
             written: Vec::new(),
+            fence: None,
+            gpu_writes,
         })
     }
 
-    /// Whether these buffers were allocated for an output of `size` physical pixels composed on `composed`.
+    /// Whether these buffers were allocated for an output of `size` physical pixels composed on `composed`, in ten bits
+    /// when `ten_bit` (an output driven in HDR10) and eight otherwise.
     #[must_use]
-    pub(crate) fn fits(&self, size: Size, composed: Size) -> bool {
-        size_fits((self.size.w, self.size.h), size) && self.composed == composed
+    pub(crate) fn fits(&self, size: Size, composed: Size, ten_bit: bool) -> bool {
+        size_fits((self.size.w, self.size.h), size) && self.composed == composed && self.ten_bit() == ten_bit
+    }
+
+    /// Whether the buffers are ten bits a channel, the format an HDR10 output scans out.
+    fn ten_bit(&self) -> bool {
+        matches!(self.fourcc, Fourcc::Xrgb2101010 | Fourcc::Argb2101010)
     }
 
     /// The size of the buffers, which is what the display shows.
     fn shown(&self) -> Size {
         Size::new(self.size.w.unsigned_abs(), self.size.h.unsigned_abs())
-    }
-
-    /// Whether the output is composed on a surface other than the scan-out buffer, so every frame is averaged down.
-    #[must_use]
-    fn averaged(&self) -> bool {
-        !size_fits((self.size.w, self.size.h), self.composed)
     }
 
     /// Gives the output a virtual surface of `composed` pixels, keeping the scan-out buffers.
@@ -537,7 +678,7 @@ impl Buffers {
             ..Footprint::default()
         };
         match &self.renderer {
-            ScanRenderer::Gles(gles) => gles.footprint(),
+            ScanRenderer::Gles(gles) => gles.gles_ref().footprint(),
             ScanRenderer::Vulkan(vulkan) => vulkan.footprint(),
         }
         .plus(scan_out)
@@ -546,7 +687,7 @@ impl Buffers {
     /// Gives back the renderer's blur scratch, which the next frame that blurs makes again.
     pub(crate) fn release_scratch(&mut self) {
         match &mut self.renderer {
-            ScanRenderer::Gles(gles) => gles.release_scratch(),
+            ScanRenderer::Gles(gles) => gles.gles().release_scratch(),
             ScanRenderer::Vulkan(vulkan) => vulkan.renderer().release_scratch(),
         }
     }
@@ -554,31 +695,76 @@ impl Buffers {
     /// Gives back the textures of every View this output draws; the next frame that names a View draws it again.
     pub(crate) fn release_views(&mut self) {
         match &mut self.renderer {
-            ScanRenderer::Gles(gles) => gles.retire_views(&[]),
+            ScanRenderer::Gles(gles) => gles.gles().retire_views(&[]),
             ScanRenderer::Vulkan(vulkan) => vulkan.renderer().release_views(),
         }
     }
 
-    /// Whether the output's renderer lost its device: it draws nothing until [`Buffers::rebuild`].
+    /// Whether the output's renderer lost its device (Vulkan) or its context (GLES, after a GPU reset): it draws
+    /// nothing until [`Buffers::rebuild`].
     #[must_use]
     pub(crate) fn is_lost(&self) -> bool {
-        matches!(&self.renderer, ScanRenderer::Vulkan(vulkan) if vulkan.is_lost())
+        match &self.renderer {
+            ScanRenderer::Vulkan(vulkan) => vulkan.is_lost(),
+            ScanRenderer::Gles(gles) => gles.is_lost(),
+        }
     }
 
-    /// Gives the output a renderer on a new device after a loss. The scan-out buffers and their framebuffers stay,
-    /// because the one the CRTC shows must not be taken from it: the screen keeps the last frame while the renderer
-    /// comes back, and the host draws the output whole afterwards.
+    /// Gives the output a renderer on a new device (Vulkan) or a new context (GLES) after a loss. The scan-out buffers
+    /// and their framebuffers stay, because the one the CRTC shows must not be taken from it: the screen keeps the last
+    /// frame while the renderer comes back, and the host draws the output whole afterwards.
     ///
     /// # Errors
     ///
     /// [`RenderError`] when no renderer can be made yet; the lost one is kept and the caller tries again later.
     pub(crate) fn rebuild(&mut self, device: &mut Device) -> Result<(), RenderError> {
         device.forget_lost_probe();
-        let (ScanRenderer::Vulkan(vulkan), DeviceApi::Vulkan { share, .. }) = (&mut self.renderer, &mut device.api)
-        else {
-            return Err(RenderError::Unsupported);
-        };
-        vulkan.rebuild(share, self.composed)
+        match (&mut self.renderer, &mut device.api) {
+            (ScanRenderer::Vulkan(vulkan), DeviceApi::Vulkan { share, .. }) => {
+                vulkan.rebuild(share, self.composed)?;
+                // The images of a buffer written on the GPU were made on the lost device: the new one imports the same
+                // memory.
+                self.fence = None;
+                for slot in self.slots.slots.iter_mut().flatten() {
+                    if let SlotTarget::VulkanGpu(dmabuf, image) = &mut slot.target {
+                        *image = vulkan.import_scanout(dmabuf)?;
+                    }
+                }
+                Ok(())
+            }
+            (ScanRenderer::Gles(gles), DeviceApi::Gles { display, .. }) => {
+                // Every framebuffer of the lost context is gone: the new context imports each scan-out buffer again
+                // before it replaces the lost one, so a failed import keeps the output lost and the next turn retries.
+                let mut fresh = Gles::on_display(display, self.composed)?;
+                let mut imported = Vec::new();
+                for slot in self.slots.slots.iter().flatten() {
+                    let dmabuf = slot.buffer.export().map_err(|error| {
+                        log::warn!(area = "render", %error, "a scan-out buffer cannot be exported again after a GPU reset");
+                        RenderError::Failed
+                    })?;
+                    imported.push(fresh.import_scanout(&dmabuf)?);
+                }
+                gles.replace(fresh);
+                for (slot, scan) in self.slots.slots.iter_mut().flatten().zip(imported) {
+                    slot.target = SlotTarget::Gles(scan);
+                }
+                Ok(())
+            }
+            _ => Err(RenderError::Unsupported),
+        }
+    }
+
+    /// Waits on the CPU for the last draw's GPU write, for a commit that hands the kernel no fence (a modeset's first
+    /// frame).
+    ///
+    /// # Errors
+    ///
+    /// The write did not finish within [`crate::gpu::FENCE_TIMEOUT`].
+    pub(crate) fn settle(&mut self) -> Result<(), String> {
+        match self.fence.take() {
+            Some(fence) => crate::gpu::wait_for_fence(&fence),
+            None => Ok(()),
+        }
     }
 
     /// Reads the output's frame back, with the cursor composed in when `with_cursor` and each secure layer replaced as
@@ -587,8 +773,7 @@ impl Buffers {
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unsupported`] for a GLES output, whose frame is only ever in the buffer the kernel shows, and the
-    /// renderer's own error otherwise.
+    /// The renderer's [`RenderError`].
     pub(crate) fn capture(
         &mut self,
         with_cursor: bool,
@@ -597,7 +782,7 @@ impl Buffers {
     ) -> Result<Image, RenderError> {
         let bounds = self.logical_bounds(scale);
         match &mut self.renderer {
-            ScanRenderer::Gles(_) => Err(RenderError::Unsupported),
+            ScanRenderer::Gles(gles) => gles.capture(with_cursor, bounds, scale, treatment),
             ScanRenderer::Vulkan(vulkan) => vulkan.capture(with_cursor, bounds, scale, treatment),
         }
     }
@@ -607,7 +792,7 @@ impl Buffers {
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unsupported`] for a GLES output, and the renderer's own error otherwise.
+    /// The renderer's [`RenderError`].
     pub(crate) fn copy_frame_into_dmabuf(
         &mut self,
         dmabuf: &Dmabuf,
@@ -618,7 +803,9 @@ impl Buffers {
     ) -> Result<(), RenderError> {
         let bounds = self.logical_bounds(scale);
         match &mut self.renderer {
-            ScanRenderer::Gles(_) => Err(RenderError::Unsupported),
+            ScanRenderer::Gles(gles) => {
+                gles.copy_frame_into_dmabuf(dmabuf, copy, with_cursor, bounds, scale, treatment)
+            }
             ScanRenderer::Vulkan(vulkan) => {
                 vulkan.copy_frame_into_dmabuf(dmabuf, copy, with_cursor, bounds, scale, treatment)
             }
@@ -639,39 +826,46 @@ impl Buffers {
         Rect::new(0, 0, across(self.composed.width), across(self.composed.height))
     }
 
-    /// Draws `frame` into the scan-out buffer of `slot`: straight into it when the output is not supersampled, and
-    /// otherwise into the virtual surface, averaged down into the buffer.
-    fn draw(&mut self, slot: usize, frame: &OutputFrame, scale: Scale) -> Result<(), String> {
+    /// Draws `frame` into the output's target and writes into the scan-out buffer of `slot` every pixel the slot
+    /// missed: straight from the target when the output is neither supersampled nor turned, and otherwise averaged
+    /// down and turned by `orientation` from it.
+    fn draw(&mut self, slot: usize, frame: &OutputFrame, scale: Scale, orientation: Orientation) -> Result<(), String> {
         self.ensure(slot)?;
-        let averaged = self.averaged();
         let (shown, composed) = (self.shown(), self.composed);
         let Buffers {
             renderer,
             slots,
             written,
+            fence,
             ..
         } = self;
+        // A fence the last flip did not take is for a write that is in the queue before this one.
+        *fence = None;
         let entry = slots.get_mut(slot)?;
         match (renderer, &mut entry.target) {
             (ScanRenderer::Gles(gles), SlotTarget::Gles(scan)) => {
-                written.clear();
-                if averaged {
-                    gles.draw_scanout_downsampled(scan, frame, scale)
-                } else {
-                    gles.draw_scanout(scan, frame, scale)
-                }
-                .map_err(|error| {
-                    if error == RenderError::Lost {
-                        // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
-                        frame.shader_timings().record_loss();
-                    }
-                    format!("the frame cannot be drawn: {error}")
-                })
+                *written = gles
+                    .draw(slot, scan, frame, scale, composed, shown, orientation)
+                    .map_err(|error| {
+                        if error == RenderError::Lost {
+                            // The frame that was in flight when the device went held the shaders that may have hung it: the host strikes them.
+                            frame.shader_timings().record_loss();
+                        }
+                        format!("the frame cannot be drawn: {error}")
+                    })?;
+                Ok(())
             }
-            (ScanRenderer::Vulkan(vulkan), SlotTarget::Vulkan(dmabuf)) => vulkan
-                .compose(frame, scale, composed, shown)
+            (ScanRenderer::Vulkan(vulkan), SlotTarget::VulkanGpu(_, image)) => vulkan
+                .compose(frame, scale, composed, orientation)
                 .and_then(|()| {
-                    *written = vulkan.write_slot(slot, dmabuf, composed, shown)?;
+                    (*written, *fence) = vulkan.write_slot_on_gpu(slot, image, orientation)?;
+                    Ok(())
+                })
+                .map_err(|error| format!("the frame cannot be drawn: {error}")),
+            (ScanRenderer::Vulkan(vulkan), SlotTarget::Vulkan(dmabuf)) => vulkan
+                .compose(frame, scale, composed, orientation)
+                .and_then(|()| {
+                    *written = vulkan.write_slot(slot, dmabuf, composed, shown, orientation)?;
                     Ok(())
                 })
                 .map_err(|error| format!("the frame cannot be drawn: {error}")),
@@ -688,10 +882,32 @@ impl Buffers {
             exporter,
             drm,
             modifiers,
+            fourcc,
             slots,
+            gpu_writes,
             ..
         } = self;
-        slots.ensure_with(index, || allocate(renderer, allocator, exporter, drm, *size, modifiers))
+        slots.ensure_with(index, || {
+            allocate(
+                renderer,
+                allocator,
+                exporter,
+                drm,
+                (*size, *fourcc),
+                modifiers,
+                *gpu_writes,
+            )
+        })
+    }
+}
+
+/// The ten-bit format an HDR10 output's buffers are made in for `kind`: XRGB2101010 (`A2R10G10B10`) for Vulkan, whose
+/// blit writes it; ARGB2101010 for GLES, which renders to `RGB10_A2` but to no ten-bit format without alpha (an
+/// XRGB2101010 buffer's framebuffer is incomplete on Mesa, radeonsi and llvmpipe alike).
+fn ten_bit_format(kind: RendererKind) -> Fourcc {
+    match kind {
+        RendererKind::Gles => Fourcc::Argb2101010,
+        _ => Fourcc::Xrgb2101010,
     }
 }
 
@@ -701,16 +917,17 @@ fn size_fits(allocated: (i32, i32), wanted: Size) -> bool {
     u32::try_from(allocated.0) == Ok(wanted.width) && u32::try_from(allocated.1) == Ok(wanted.height)
 }
 
-/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. The format is XRGB8888, four
-/// bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the driver holds, as every
-/// footprint is.
+/// The nominal bytes of `slots` scan-out buffers of `allocated` physical pixels each. Every format (XRGB8888 and the
+/// ten-bit ones) is four bytes a pixel; the allocator may pad a row or tile the buffer, so this is a floor on what the
+/// driver holds, as every footprint is.
 #[must_use]
 fn scanout_bytes(allocated: (i32, i32), slots: usize) -> u64 {
     let edge = Size::new(allocated.0.unsigned_abs(), allocated.1.unsigned_abs());
     image_bytes(edge, COLOUR_BYTES_PER_PIXEL).saturating_mul(u64::try_from(slots).unwrap_or(u64::MAX))
 }
 
-/// Allocates one scan-out buffer of `size` and brings it up as a render target of `renderer` and a KMS framebuffer.
+/// Allocates one scan-out buffer of `size` in `fourcc` and brings it up as a render target of `renderer` and a KMS
+/// framebuffer.
 ///
 /// # Errors
 ///
@@ -720,16 +937,12 @@ fn allocate(
     allocator: &mut GbmAllocator<DrmDeviceFd>,
     exporter: &GbmFramebufferExporter<DrmDeviceFd>,
     drm: &DrmDeviceFd,
-    size: PhysicalSize<i32, Physical>,
+    (size, fourcc): (PhysicalSize<i32, Physical>, Fourcc),
     modifiers: &[Modifier],
+    gpu_writes: bool,
 ) -> Result<ScanSlot, String> {
     let buffer = allocator
-        .create_buffer(
-            size.w.unsigned_abs(),
-            size.h.unsigned_abs(),
-            Fourcc::Xrgb8888,
-            modifiers,
-        )
+        .create_buffer(size.w.unsigned_abs(), size.h.unsigned_abs(), fourcc, modifiers)
         .map_err(|error| format!("the scan-out buffer cannot be allocated: {error}"))?;
     let target = match renderer {
         ScanRenderer::Gles(gles) => {
@@ -737,9 +950,20 @@ fn allocate(
                 .export()
                 .map_err(|error| format!("the scan-out buffer cannot be exported: {error}"))?;
             SlotTarget::Gles(
-                gles.import_scanout(&dmabuf)
+                gles.gles()
+                    .import_scanout(&dmabuf)
                     .map_err(|error| format!("the scan-out buffer cannot be imported: {error}"))?,
             )
+        }
+        ScanRenderer::Vulkan(vulkan) if gpu_writes => {
+            let dmabuf = buffer
+                .export()
+                .map_err(|error| format!("the scan-out buffer cannot be exported: {error}"))?;
+            // A buffer the device cannot write is refused here, with its format, and not at the first flip.
+            let image = vulkan
+                .import_scanout(&dmabuf)
+                .map_err(|error| format!("the Vulkan renderer cannot write the scan-out buffer: {error:?}"))?;
+            SlotTarget::VulkanGpu(dmabuf, image)
         }
         ScanRenderer::Vulkan(vulkan) => {
             // A buffer the renderer cannot write is refused here, with its format, and not at the first flip.
@@ -756,7 +980,7 @@ fn allocate(
         .map_err(|error| format!("the scan-out buffer has no KMS framebuffer: {error}"))?
         .ok_or_else(|| "the scan-out buffer has no KMS framebuffer".to_string())?;
     Ok(ScanSlot {
-        _buffer: buffer,
+        buffer,
         target,
         framebuffer,
     })
@@ -813,19 +1037,23 @@ pub(crate) struct Flip<'a> {
     pub(crate) crtc: crtc::Handle,
     /// The output's compositing scale, applied when the frame is drawn: the scale times the supersample factor.
     pub(crate) scale: Scale,
+    /// How the panel is turned from the frame, which the scan-out pass turns the frame by.
+    pub(crate) orientation: Orientation,
 }
 
 impl Scanout for Flip<'_> {
     type Frame = OutputFrame;
 
     fn draw(&mut self, slot: usize, frame: &OutputFrame) -> Result<(), String> {
-        self.buffers.draw(slot, frame, self.scale)
+        self.buffers.draw(slot, frame, self.scale, self.orientation)
     }
 
     fn flip(&mut self, slot: usize) -> Result<(), String> {
         let size = self.buffers.size;
         let framebuffer = *self.buffers.slots.get(slot)?.framebuffer.as_ref();
-        self.gpu.queue_flip(self.crtc, framebuffer, size, &self.buffers.written)
+        let fence = self.buffers.fence.take();
+        self.gpu
+            .queue_flip(self.crtc, framebuffer, size, &self.buffers.written, fence.as_ref())
     }
 }
 
@@ -843,6 +1071,11 @@ pub(crate) struct LiveModeset<'a> {
     pub(crate) crtc: crtc::Handle,
     /// What the process opted in to: a mode change on this kernel is refused unless it is on.
     pub(crate) real_modeset: RealModeset,
+    /// How the panel is turned from the frame after the change, which the first (black) frame is drawn with.
+    pub(crate) orientation: Orientation,
+    /// The signal the output is driven in after the change: new buffers are ten bits for HDR10, and the first (black)
+    /// frame is drawn in it.
+    pub(crate) hdr: Option<HdrLevels>,
 }
 
 impl ModesetKernel for LiveModeset<'_> {
@@ -854,15 +1087,18 @@ impl ModesetKernel for LiveModeset<'_> {
 
     fn allocate(&mut self, shown: Size, composed: Size) -> Result<Buffers, RenderError> {
         let formats = self.gpu.plane_formats(self.crtc).ok_or(RenderError::Unavailable)?;
-        let mut buffers = Buffers::new(self.device, shown, composed, &formats)?;
+        let mut buffers = Buffers::new(self.device, shown, composed, &formats, self.hdr.is_some())?;
         buffers.ensure(COMMITTED_SLOT).map_err(|error| {
             log::warn!(area = "drm", output = %self.output, %error, "the buffer for the new mode could not be made");
             RenderError::Unavailable
         })?;
         // The memory a buffer is made from is not defined. An empty frame is opaque black, so the first thing on the
         // new mode is a black screen and never what the memory held before.
+        let mut black = OutputFrame::new();
+        black.set_hdr(self.hdr);
         buffers
-            .draw(COMMITTED_SLOT, &OutputFrame::new(), Scale::integral(1))
+            .draw(COMMITTED_SLOT, &black, Scale::integral(1), self.orientation)
+            .and_then(|()| buffers.settle())
             .map_err(|error| {
                 log::warn!(area = "drm", output = %self.output, %error, "the buffer for the new mode could not be cleared");
                 RenderError::Unavailable
@@ -894,6 +1130,14 @@ impl ModesetKernel for LiveModeset<'_> {
 
     fn reapply_gamma(&mut self) -> Result<(), String> {
         self.gpu.reapply_gamma(self.output)
+    }
+
+    fn test_hdr(&mut self, hdr: Option<HdrLevels>) -> Result<(), String> {
+        self.gpu.commit_hdr(self.output, hdr, true)
+    }
+
+    fn commit_hdr(&mut self, hdr: Option<HdrLevels>) -> Result<(), String> {
+        self.gpu.commit_hdr(self.output, hdr, false)
     }
 }
 

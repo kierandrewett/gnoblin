@@ -24,18 +24,21 @@ use gnoblin_render::Effects;
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 use smithay::utils::Transform;
 
-use super::harness::{BufferSpec, ShmClient};
 use super::pipeline::ShaderSources;
 use super::*;
 use gnoblin_render_frame::frame::{Layer, Overlay, Solid, Surface, SurfaceSource};
 use gnoblin_render_frame::image::Image;
+use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
 use gnoblin_render_software::Software;
 
 mod blur;
+mod colour;
 mod device;
 mod dmabuf;
 mod effects;
+mod import;
 mod parallel;
+mod scanout;
 mod shader;
 mod views;
 
@@ -101,7 +104,7 @@ fn solid(frame: &mut OutputFrame, rect: Rect, colour: Color) {
 /// A surface layer drawing `src` of `buffer` at `dst`.
 fn surface(buffer: &ShmClient, index: usize, src: RectF, dst: Rect, opacity: f32, tint: Color) -> Layer {
     Layer::Surface(Surface {
-        source: SurfaceSource::Buffer(buffer.buffer(index)),
+        source: SurfaceSource::Buffer(buffer.buffer(index).into()),
         src,
         dst,
         transform: Transform::Normal,

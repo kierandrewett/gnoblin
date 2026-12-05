@@ -27,6 +27,8 @@ gnoblin-output = { path = "../gnoblin-output" }
 gnoblin-render-frame = { path = "../gnoblin-render-frame" }
 # The GLES renderer the scan-out path draws through; its calls are `unsafe` and confined there.
 gnoblin-render-gles = { path = "../gnoblin-render-gles" }
+# The Vulkan renderer's scan-out images (a GBM buffer written on the GPU) and the `sync_file` wait a flip falls back to.
+gnoblin-render-vulkan = { path = "../gnoblin-render-vulkan" }
 # The `input` section the libinput devices are configured from. The types are the generated
 # document's, so a key the configuration accepts and the driver does not know cannot exist.
 gnoblin-config = { path = "../gnoblin-config" }
@@ -40,3 +42,5 @@ gnoblin-backend = { path = "../gnoblin-backend" }
 [dev-dependencies]
 # The conformance test reads the committed status table and measures this backend's column against it.
 gnoblin-testkit = { path = "../gnoblin-testkit" }
+# `Gles::pretend_reset`, for the test of a GLES output rebuilt after a GPU reset.
+gnoblin-render-gles = { path = "../gnoblin-render-gles", features = ["test-support"] }

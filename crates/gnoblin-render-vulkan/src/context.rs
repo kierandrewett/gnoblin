@@ -238,6 +238,8 @@ pub(super) struct VkContext {
     /// The `dev_t` of the render node of the device, when the driver names one (`VK_EXT_physical_device_drm`): what a client
     /// is told to allocate on, and what a host's dmabuf `main_device` is matched with.
     pub(super) render_node: Option<u64>,
+    /// The physical device the context was made on, for the format queries of dmabuf import (`import.rs`).
+    pub(super) physical: vk::PhysicalDevice,
     #[cfg(test)]
     pub(super) faults: Faults,
     /// The validation seat this context holds while the layer is on, released after everything above is gone: the last
@@ -447,7 +449,8 @@ impl VkContext {
         }
     }
 
-    /// Submits one command buffer and returns the timeline value it signals when it has finished.
+    /// Submits one command buffer and returns the timeline value it signals when it has finished; it also signals the
+    /// binary semaphore `extra` then, when there is one (a scan-out write's, whose payload leaves as a `sync_file`).
     ///
     /// Nothing waits: the caller keeps what the buffer uses alive until [`VkContext::completed`] reaches the value, and
     /// waits for it ([`VkContext::wait`]) only when it must read what the buffer wrote.
@@ -455,15 +458,24 @@ impl VkContext {
     /// # Errors
     ///
     /// The driver's result: a lost device, or out of memory.
-    pub(super) fn submit(&self, cmd: vk::CommandBuffer) -> Result<u64, vk::Result> {
+    pub(super) fn submit_signalling(
+        &self,
+        cmd: vk::CommandBuffer,
+        extra: Option<vk::Semaphore>,
+    ) -> Result<u64, vk::Result> {
         #[cfg(test)]
         if let Some(result) = self.faults.submit.take() {
             return Err(result);
         }
         let value = self.timeline.submitted() + 1;
         let buffers = [cmd];
-        let signals = [self.timeline.semaphore()];
-        let signal_values = [value];
+        let mut signals = vec![self.timeline.semaphore()];
+        // A binary semaphore's value is ignored, but the list is as long as the semaphores.
+        let mut signal_values = vec![value];
+        if let Some(extra) = extra {
+            signals.push(extra);
+            signal_values.push(0);
+        }
         #[cfg(test)]
         let gate = self.faults.gate.take();
         #[cfg(not(test))]
@@ -521,6 +533,16 @@ impl VkContext {
     /// What the validation layer has reported since the last call.
     pub(super) fn take_messages(&self) -> Vec<String> {
         std::mem::take(&mut *self.messages.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The instance the device was made from, for the physical-device queries of dmabuf import.
+    pub(super) fn instance(&self) -> &Instance {
+        &self.instance
+    }
+
+    /// Whether the context enabled the device extension `name` (one of [`DMABUF_EXTENSIONS`]).
+    pub(super) fn has_extension(&self, name: &CStr) -> bool {
+        self.extensions.contains(&name)
     }
 }
 
@@ -686,6 +708,7 @@ fn build(
         extensions,
         depth_format,
         render_node: candidate.render_node,
+        physical: candidate.device,
         #[cfg(test)]
         faults: Faults::default(),
         _seat: None,

@@ -42,7 +42,7 @@ use gnoblin_render_frame::shader::sources::{SOLID, SURFACE};
 use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_types::{Rect, Scale, Size};
 
-use super::context::{TARGET_FORMAT, VkContext};
+use super::context::VkContext;
 use super::error::VulkanError;
 use super::memory::VkImage;
 use super::pipeline::{DepthState, PipelineVariant, Pipelines, module};
@@ -140,25 +140,34 @@ pub(super) enum Replace {
     Downsample,
 }
 
-/// The depth-stencil render pass and the pipelines made for it and for the whole-target passes.
+/// The depth-stencil render pass and the pipelines made for it and for the whole-target passes, for one target format.
 pub(super) struct DepthExtras {
     context: Rc<VkContext>,
     pub(super) render_pass: vk::RenderPass,
+    /// The depth-stencil format.
     pub(super) format: vk::Format,
+    /// The plain colour pass of the same target format, which the whole-target passes draw in.
+    colour_pass: vk::RenderPass,
     placed: RefCell<HashMap<(QuadBase, DepthClass), vk::Pipeline>>,
     replace: RefCell<HashMap<u8, vk::Pipeline>>,
 }
 
 impl DepthExtras {
-    /// The render pass for `format`, which the device has chosen.
+    /// The render pass for the depth-stencil `format`, which the device has chosen, over a colour image of `colour`, whose
+    /// plain pass is `colour_pass` (which outlives this).
     ///
     /// # Errors
     ///
     /// [`VulkanError::Driver`] when the driver refuses the pass.
-    pub(super) fn new(context: &Rc<VkContext>, format: vk::Format) -> Result<Self, VulkanError> {
+    pub(super) fn new(
+        context: &Rc<VkContext>,
+        format: vk::Format,
+        colour: vk::Format,
+        colour_pass: vk::RenderPass,
+    ) -> Result<Self, VulkanError> {
         let attachments = [
             vk::AttachmentDescription::default()
-                .format(TARGET_FORMAT)
+                .format(colour)
                 .samples(vk::SampleCountFlags::TYPE_1)
                 .load_op(vk::AttachmentLoadOp::LOAD)
                 .store_op(vk::AttachmentStoreOp::STORE)
@@ -226,6 +235,7 @@ impl DepthExtras {
             context: Rc::clone(context),
             render_pass,
             format,
+            colour_pass,
             placed: RefCell::new(HashMap::new()),
             replace: RefCell::new(HashMap::new()),
         })
@@ -322,7 +332,7 @@ impl DepthExtras {
         };
         let variant = PipelineVariant {
             blend: false,
-            ..PipelineVariant::colour(pipelines.render_pass)
+            ..PipelineVariant::colour(self.colour_pass)
         };
         let pipeline = self.build(pipelines, name, source, &variant)?;
         self.replace.borrow_mut().insert(key, pipeline);
@@ -338,7 +348,9 @@ impl DepthExtras {
     ) -> Result<vk::Pipeline, VulkanError> {
         let words = compile(name, source, StageKind::Fragment)?;
         let fragment = module(&self.context, name, &words)?;
-        let made = pipelines.graphics_context().build_with(&[fragment], variant);
+        let made = pipelines
+            .graphics_context(variant.render_pass)
+            .build_with(&[fragment], variant);
         // SAFETY: a pipeline keeps what it needs of its modules, so the module may go once the call has returned.
         unsafe { self.context.device.destroy_shader_module(fragment, None) };
         made.map(|pipelines| pipelines[0])

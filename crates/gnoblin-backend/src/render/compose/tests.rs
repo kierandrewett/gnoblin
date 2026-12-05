@@ -2467,6 +2467,7 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
         mode: "800x600@60".to_owned(),
         scale: 1.0,
         supersample: 1.0,
+        transform: gnoblin_types::Orientation::Normal,
         primary: true,
         connector: "HEADLESS-1".to_owned(),
         identity: String::new(),
@@ -2488,6 +2489,7 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
     assert_eq!(composer.scene.number(node, "output_scale"), Some(1.0));
     assert_eq!(composer.scene.number(node, "supersample"), Some(1.0));
     assert_eq!(composer.scene.value(node, "primary"), Some(&TreeValue::Bool(true)));
+    assert_eq!(composer.scene.text(node, "transform"), Some("normal"));
     composer.take_tree_changes();
     composer.set_output_info(output, &info);
     assert!(composer.take_tree_changes().is_empty());
@@ -2515,6 +2517,21 @@ fn an_output_publishes_its_identity_mode_scale_and_primary_flag_only_when_they_c
             value: TreeValue::Double(2.0),
         }],
         "the factor is published on the screen node when it changes"
+    );
+
+    let turned = ScreenInfo {
+        transform: gnoblin_types::Orientation::Rotate90,
+        ..supersampled
+    };
+    composer.set_output_info(output, &turned);
+    assert_eq!(
+        composer.take_tree_changes(),
+        vec![TreeChange::Set {
+            node,
+            key: "transform".to_owned(),
+            value: TreeValue::Text("90".to_owned()),
+        }],
+        "the transform is published by its name when the output is turned"
     );
 }
 

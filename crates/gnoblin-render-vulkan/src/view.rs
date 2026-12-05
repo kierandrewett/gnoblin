@@ -149,7 +149,7 @@ impl Vulkan {
         let cmd = slot.cmd;
         let (framebuffer, size) = target;
         let begin = vk::RenderPassBeginInfo::default()
-            .render_pass(pipelines.render_pass)
+            .render_pass(self.drawing.passes.render_pass)
             .framebuffer(framebuffer)
             .render_area(vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },

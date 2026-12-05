@@ -37,7 +37,7 @@ use gnoblin_backend::{
 };
 use gnoblin_output::DisplayMode;
 use gnoblin_render_frame::frame::Solid;
-use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, Rect, Scale, Size};
 
 use gnoblin_wayland_testkit::stock;
 mod nested_host;
@@ -360,7 +360,14 @@ fn a_nested_output_can_be_supersampled() {
         // a factor that is not whole is refused, and nothing changed.
         let mode_change = DisplayMode::new(800, 600, output.mode.refresh_mhz);
         assert_eq!(
-            Backend::<Probe>::test_output(&mut nested, output.id, mode_change, output.scale, Scale::IDENTITY),
+            Backend::<Probe>::test_output(
+                &mut nested,
+                output.id,
+                mode_change,
+                output.scale,
+                Scale::IDENTITY,
+                Orientation::Normal
+            ),
             Ok(()),
             "a mode of the session's own is the window's pixels whatever the host configured"
         );
@@ -370,7 +377,8 @@ fn a_nested_output_can_be_supersampled() {
                 output.id,
                 output.mode,
                 output.scale,
-                Scale::new(1001, 1000)
+                Scale::new(1001, 1000),
+                Orientation::Normal
             ),
             Err(gnoblin_backend::BackendError::Supersample(output.id)),
             "1.001 of 640 is not a whole width"
@@ -385,8 +393,15 @@ fn a_nested_output_can_be_supersampled() {
             "without a factor a capture is the mode"
         );
 
-        Backend::<Probe>::configure_output(&mut nested, output.id, output.mode, output.scale, Scale::integral(2))
-            .expect("a factor of two on a window of 640x480 is a whole 1280x960");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::integral(2),
+            Orientation::Normal,
+        )
+        .expect("a factor of two on a window of 640x480 is a whole 1280x960");
         let events = nested.dispatch(&mut probe);
         assert!(
             events.iter().any(|event| matches!(
@@ -446,14 +461,142 @@ fn a_nested_output_can_be_supersampled() {
             );
         }
 
-        Backend::<Probe>::configure_output(&mut nested, output.id, output.mode, output.scale, Scale::IDENTITY)
-            .expect("back to no factor");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("back to no factor");
         draw_rendered(&mut nested, &mut probe);
         assert_eq!(
             Backend::<Probe>::capture(&mut nested, output.id, false).map(|image| image.size()),
             Some(Size::new(640, 480)),
             "a capture is the mode again"
         );
+    });
+}
+
+/// The nested output can be turned: the frame is composed upright in the turned space, attached with the buffer
+/// transform that has the host show it as the turned panel would, and the host's input on the window is turned back.
+/// The window keeps its size on the host's desktop.
+#[test]
+fn a_nested_output_can_be_turned() {
+    let session = Session::start();
+    session.run(|host| {
+        let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
+        // A red block at the top-right of the frame the session composes once it is turned (480x640).
+        let mut probe = Probe::drawing_shape(Solid::new(Rect::new(430, 0, 50, 40), RED));
+        draw_rendered(&mut nested, &mut probe);
+        let observation = host.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+        let window = observation.only().expect("one mapped window").clone();
+        host.control
+            .move_window(window.id, Rect::new(window.geometry.x, window.geometry.y, 640, 480));
+        let deadline = Instant::now() + TIMEOUT;
+        while only_output(&nested).logical_size() != Size::new(640, 480) {
+            assert!(
+                Instant::now() < deadline,
+                "the session never followed the host's resize"
+            );
+            nested.roundtrip().expect("the host answers a round trip");
+            let _ = nested.dispatch(&mut probe);
+        }
+        let output = only_output(&nested);
+        let window = host
+            .wait_for(|observation| observation.only().is_some_and(|window| window.geometry.width == 640))
+            .only()
+            .expect("the window")
+            .clone();
+        let host_output = window_owner(host);
+
+        Backend::<Probe>::test_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Rotate90,
+        )
+        .expect("the host's surface takes a buffer transform");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Rotate90,
+        )
+        .expect("a quarter turn");
+        let _ = nested.dispatch(&mut probe);
+        let turned = only_output(&nested);
+        assert_eq!(turned.orientation, Orientation::Rotate90);
+        assert_eq!(
+            turned.logical_size(),
+            Size::new(480, 640),
+            "the frame is composed upright in the turned space"
+        );
+        assert_eq!(turned.mode, output.mode, "the host's window is still the mode");
+        draw_rendered(&mut nested, &mut probe);
+        assert_eq!(
+            Backend::<Probe>::capture(&mut nested, output.id, false).map(|image| image.size()),
+            Some(Size::new(480, 640)),
+            "a capture is the upright frame"
+        );
+
+        // The frame's top-right is the window's top-left: 40 across and 50 down, red, and black beyond it.
+        let at = |x: i32, y: i32| Point::new(window.geometry.x + x, window.geometry.y + y);
+        host.wait_for_colour(host_output, at(10, 10), RED_PIXEL);
+        host.wait_for_colour(host_output, at(35, 45), RED_PIXEL);
+        host.wait_for_colour(host_output, at(100, 10), BLACK_PIXEL);
+        host.wait_for_colour(host_output, at(10, 100), BLACK_PIXEL);
+        host.wait_for_colour(host_output, at(450, 20), BLACK_PIXEL);
+        let shown = host
+            .wait_for(|observation| observation.only().is_some_and(|window| window.mapped))
+            .only()
+            .expect("the window")
+            .clone();
+        assert_eq!(
+            (shown.geometry.width, shown.geometry.height),
+            (640, 480),
+            "the window keeps its size"
+        );
+
+        // A position on the window is the frame's pixel it shows.
+        host.control.inject_input(InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output: host_output,
+            position: at(10, 20),
+        });
+        let expected = Point::new(459, 10);
+        let _ = pump_until(&mut nested, &mut probe, |probe| {
+            probe.motions().iter().any(|(_, position)| *position == expected)
+        });
+        assert!(
+            probe
+                .motions()
+                .iter()
+                .any(|(id, position)| *id == output.id && *position == expected),
+            "the window's (10, 20) is the frame's {expected:?}: {:?}",
+            probe.motions()
+        );
+
+        // Upright again.
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("upright again");
+        let _ = nested.dispatch(&mut probe);
+        assert_eq!(only_output(&nested).logical_size(), Size::new(640, 480));
+        draw_rendered(&mut nested, &mut probe);
+        host.wait_for_colour(host_output, at(450, 20), RED_PIXEL);
+        host.wait_for_colour(host_output, at(10, 10), BLACK_PIXEL);
     });
 }
 
@@ -1129,8 +1272,15 @@ fn the_configuration_wins_over_the_hosts_mode_and_scale() {
 
         // The configuration sets scale 2 over the host's 1: the window keeps its pixels, and the session lays out half
         // as many logical pixels on them.
-        Backend::<Probe>::configure_output(&mut nested, output.id, host_mode, Scale::integral(2), Scale::IDENTITY)
-            .expect("a scale of the session's own");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            host_mode,
+            Scale::integral(2),
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("a scale of the session's own");
         let doubled = only_output(&nested);
         assert_eq!((doubled.mode, doubled.scale), (host_mode, Scale::integral(2)));
         assert_eq!(
@@ -1167,8 +1317,15 @@ fn the_configuration_wins_over_the_hosts_mode_and_scale() {
         // A mode of the configuration's own: 800x600 pixels at 30 Hz. The host is asked for a window of exactly those
         // pixels at its scale, so 533x400 logical pixels at 1.5, and the rate is the configuration's.
         let chosen = DisplayMode::new(800, 600, 30_000);
-        Backend::<Probe>::configure_output(&mut nested, moved.id, chosen, Scale::integral(2), Scale::IDENTITY)
-            .expect("a mode of the session's own");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            moved.id,
+            chosen,
+            Scale::integral(2),
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("a mode of the session's own");
         assert_eq!(only_output(&nested).mode, chosen);
         draw_rendered(&mut nested, &mut probe);
         let window = host.wait_for(|observation| {
@@ -1190,8 +1347,15 @@ fn the_configuration_wins_over_the_hosts_mode_and_scale() {
 
         // Back to the host's own rate and scale: the output follows the host again for both.
         let host_rate = DisplayMode::new(800, 600, 144_000);
-        Backend::<Probe>::configure_output(&mut nested, moved.id, host_rate, Scale::new(3, 2), Scale::IDENTITY)
-            .expect("the host's own values");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            moved.id,
+            host_rate,
+            Scale::new(3, 2),
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("the host's own values");
         host.control
             .output_apply(window_owner(host), "scale=2")
             .expect("the host answers")

@@ -45,7 +45,10 @@ fn dmabuf(edge: u32, fourcc: Fourcc) -> Option<Dmabuf> {
 /// A frame drawing the whole of `dmabuf` at the origin as commit 1 of surface 1.
 fn showing(dmabuf: &Dmabuf, edge: u32) -> OutputFrame {
     let mut layer = Surface {
-        source: SurfaceSource::Dmabuf(dmabuf.clone()),
+        source: SurfaceSource::Dmabuf(gnoblin_render_frame::frame::ClientDmabuf::new(
+            dmabuf.clone(),
+            Default::default(),
+        )),
         src: RectF::new(0.0, 0.0, f64::from(edge), f64::from(edge)),
         dst: Rect::new(0, 0, edge, edge),
         transform: Transform::Normal,

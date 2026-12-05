@@ -17,6 +17,10 @@
 //! `wp_alpha_modifier_v1`: `a_surface_has_one_alpha_modifier`; the factor's effect on pixels is
 //! `a_surface_alpha_factor_blends_with_the_background` in `render.rs`.
 //!
+//! `wp_color_representation_v1`: `a_surface_has_one_representation`, `the_manager_advertises_what_it_converts`,
+//! `an_unadvertised_pair_is_refused`, `yuv_coefficients_on_an_shm_buffer_are_refused`; the matrix's effect on pixels
+//! is `yuv_tests` in `gnoblin-render-gles` and `tests/import.rs` in `gnoblin-render-vulkan`.
+//!
 //! Smithay posts a protocol error by closing the offending connection. The refusal test
 //! reads the error code the client receives and checks a second client still connects.
 
@@ -37,6 +41,9 @@ use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, DispatchError, EventQueue, QueueHandle};
 use wayland_protocols::wp::alpha_modifier::v1::client::{wp_alpha_modifier_surface_v1, wp_alpha_modifier_v1};
+use wayland_protocols::wp::color_representation::v1::client::{
+    wp_color_representation_manager_v1, wp_color_representation_surface_v1,
+};
 use wayland_protocols::wp::fifo::v1::client::{wp_fifo_manager_v1, wp_fifo_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
 use wayland_protocols::xdg::foreign::zv2::client::{
@@ -163,6 +170,12 @@ struct App {
     imported_destroyed: u32,
     /// The tags of the frame callbacks that were answered, in the order they arrived.
     callbacks_done: Vec<u32>,
+    /// The `supported_coefficients_and_ranges` events, as raw enum values, in the order they arrived.
+    representation_pairs: Vec<(u32, u32)>,
+    /// The `supported_alpha_mode` events, as raw enum values.
+    representation_alpha_modes: Vec<u32>,
+    /// Whether the manager's `done` arrived.
+    representation_done: bool,
 }
 
 /// A real Wayland client for one connection.
@@ -560,6 +573,41 @@ impl Dispatch<wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1, ()> for Ap
         _: &mut Self,
         _: &wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1,
         _: wp_alpha_modifier_surface_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wp_color_representation_manager_v1::WpColorRepresentationManagerV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &wp_color_representation_manager_v1::WpColorRepresentationManagerV1,
+        event: wp_color_representation_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wp_color_representation_manager_v1::Event::SupportedAlphaMode { alpha_mode } => {
+                app.representation_alpha_modes.push(u32::from(alpha_mode));
+            }
+            wp_color_representation_manager_v1::Event::SupportedCoefficientsAndRanges { coefficients, range } => {
+                app.representation_pairs
+                    .push((u32::from(coefficients), u32::from(range)));
+            }
+            wp_color_representation_manager_v1::Event::Done => app.representation_done = true,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wp_color_representation_surface_v1::WpColorRepresentationSurfaceV1, ()> for App {
+    fn event(
+        _: &mut Self,
+        _: &wp_color_representation_surface_v1::WpColorRepresentationSurfaceV1,
+        _: wp_color_representation_surface_v1::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
@@ -1358,6 +1406,118 @@ fn an_exported_handle_resolves_to_its_window_until_revoked() {
             session.control.exported_window(&handle),
             Some(None),
             "a revoked handle names no window"
+        );
+    });
+}
+
+impl Client {
+    fn representation_manager(&self) -> wp_color_representation_manager_v1::WpColorRepresentationManagerV1 {
+        self.globals
+            .bind(&self.qh, 1..=1, ())
+            .expect("the session advertises wp_color_representation_manager_v1")
+    }
+}
+
+#[test]
+fn the_manager_advertises_what_it_converts() {
+    use wp_color_representation_surface_v1::{AlphaMode, Coefficients, Range};
+    Session::start().run(|session| {
+        let mut client = Client::connect(session.socket());
+        let _manager = client.representation_manager();
+        client.wait_until(|app| app.representation_done);
+        assert_eq!(
+            client.state.representation_alpha_modes,
+            vec![AlphaMode::PremultipliedElectrical as u32],
+            "the one alpha mode is the one the compositor composes in"
+        );
+        let pairs = [
+            (Coefficients::Identity, Range::Full),
+            (Coefficients::Bt601, Range::Limited),
+            (Coefficients::Bt601, Range::Full),
+            (Coefficients::Bt709, Range::Limited),
+            (Coefficients::Bt709, Range::Full),
+            (Coefficients::Bt2020, Range::Limited),
+            (Coefficients::Bt2020, Range::Full),
+        ];
+        let mut expected: Vec<(u32, u32)> = pairs.iter().map(|(c, r)| (*c as u32, *r as u32)).collect();
+        let mut advertised = client.state.representation_pairs.clone();
+        expected.sort_unstable();
+        advertised.sort_unstable();
+        assert_eq!(
+            advertised, expected,
+            "identity in the full range and the three YUV matrices in either range"
+        );
+    });
+}
+
+#[test]
+fn a_surface_has_one_representation() {
+    Session::start().run(|session| {
+        let mut client = Client::connect(session.socket());
+        let manager = client.representation_manager();
+        let surface = client.compositor().create_surface(&client.qh, ());
+        let _first = manager.get_surface(&surface, &client.qh, ());
+        client.roundtrip();
+        let _second = manager.get_surface(&surface, &client.qh, ());
+        let (interface, code) = client
+            .roundtrip_protocol_error()
+            .expect("the server closes a connection that asks twice for one surface");
+        assert_eq!(interface, "wp_color_representation_manager_v1");
+        assert_eq!(
+            code,
+            wp_color_representation_manager_v1::Error::SurfaceExists as u32,
+            "the error is surface_exists"
+        );
+        let mut fresh = Client::connect(session.socket());
+        fresh.roundtrip();
+    });
+}
+
+#[test]
+fn an_unadvertised_pair_is_refused() {
+    use wp_color_representation_surface_v1::{Coefficients, Range};
+    Session::start().run(|session| {
+        let mut client = Client::connect(session.socket());
+        let manager = client.representation_manager();
+        let surface = client.compositor().create_surface(&client.qh, ());
+        let representation = manager.get_surface(&surface, &client.qh, ());
+        // Identity describes RGB samples, which are never in the narrow range.
+        representation.set_coefficients_and_range(Coefficients::Identity, Range::Limited);
+        let (interface, code) = client
+            .roundtrip_protocol_error()
+            .expect("the server closes a connection that sets an unadvertised pair");
+        assert_eq!(interface, "wp_color_representation_surface_v1");
+        assert_eq!(
+            code,
+            wp_color_representation_surface_v1::Error::Coefficients as u32,
+            "the error is coefficients"
+        );
+    });
+}
+
+#[test]
+fn yuv_coefficients_on_an_shm_buffer_are_refused() {
+    use wp_color_representation_surface_v1::{Coefficients, Range};
+    Session::start().run(|session| {
+        let mut client = Client::connect(session.socket());
+        let manager = client.representation_manager();
+        let (surface, _, _) = client.mapped_toplevel();
+        let representation = manager.get_surface(&surface, &client.qh, ());
+        // Identity on the RGB buffer the surface shows is accepted at the commit.
+        representation.set_coefficients_and_range(Coefficients::Identity, Range::Full);
+        surface.commit();
+        client.roundtrip();
+        // BT.709 cannot describe it: the commit is refused with pixel_format.
+        representation.set_coefficients_and_range(Coefficients::Bt709, Range::Limited);
+        surface.commit();
+        let (interface, code) = client
+            .roundtrip_protocol_error()
+            .expect("the server closes a connection that commits YUV coefficients on an RGB buffer");
+        assert_eq!(interface, "wp_color_representation_surface_v1");
+        assert_eq!(
+            code,
+            wp_color_representation_surface_v1::Error::PixelFormat as u32,
+            "the error is pixel_format"
         );
     });
 }

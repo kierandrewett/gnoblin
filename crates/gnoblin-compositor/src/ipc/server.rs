@@ -3371,8 +3371,9 @@ fn object_argument(arguments: &gnoblin_model::Fields, name: &str) -> Option<gnob
 /// output has now (`position`), so `apply x=100` moves the output sideways. A value of the wrong type is refused by
 /// name, as the graph refuses it, and so is a key `apply` does not declare (the graph refuses that before an operation
 /// exists). `primary` is refused by name too: the layout derives the primary output, so an `apply` that carried one
-/// would be told it worked while nothing changed. A transform other than `0` (normal) is refused here with the reason,
-/// as the engine refuses it: nothing draws a rotation.
+/// would be told it worked while nothing changed. `transform` is Mutter's number for it (`0` normal to `7` flipped-270,
+/// the order of [`gnoblin_types::Orientation::ALL`]); a number past that is refused by name, and whether the output can
+/// be turned is the backend's answer.
 fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) -> Result<String, String> {
     if arguments.contains_key("primary") {
         return Err("primary: `apply` cannot set it, because the layout derives the primary output".to_owned());
@@ -3384,9 +3385,14 @@ fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) ->
     let enabled = present(arguments, "enabled", bool_argument)?;
     let mode = present(arguments, "mode", text_argument)?;
     let supersample = present(arguments, "supersample", double_argument)?;
-    if transform.is_some_and(|transform| transform != 0) {
-        return Err("transform: this compositor draws only `normal` (0)".to_owned());
-    }
+    let orientation = transform
+        .map(|transform| {
+            usize::try_from(transform)
+                .ok()
+                .and_then(|index| gnoblin_types::Orientation::ALL.get(index).copied())
+                .ok_or_else(|| format!("transform: {transform} is not a transform (0 normal to 7 flipped-270)"))
+        })
+        .transpose()?;
     let mut text = String::new();
     if x.is_some() || y.is_some() {
         text.push_str(&format!(
@@ -3398,8 +3404,8 @@ fn output_apply_text(arguments: &gnoblin_model::Fields, position: (i64, i64)) ->
     if let Some(scale) = scale {
         text.push_str(&format!("scale={scale}\n"));
     }
-    if transform.is_some() {
-        text.push_str("transform=normal\n");
+    if let Some(orientation) = orientation {
+        text.push_str(&format!("transform={}\n", orientation.name()));
     }
     if let Some(enabled) = enabled {
         text.push_str(&format!("enabled={enabled}\n"));

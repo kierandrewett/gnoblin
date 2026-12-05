@@ -248,9 +248,18 @@ impl InFlightFrame {
     ///
     /// The driver's result.
     pub(super) fn submit(&mut self) -> Result<u64, vk::Result> {
+        self.submit_signalling(None)
+    }
+
+    /// [`InFlightFrame::submit`], also signalling the binary semaphore `extra` ([`VkContext::submit_signalling`]).
+    ///
+    /// # Errors
+    ///
+    /// The driver's result.
+    pub(super) fn submit_signalling(&mut self, extra: Option<vk::Semaphore>) -> Result<u64, vk::Result> {
         // SAFETY: the buffer is in the recording state and holds complete commands.
         unsafe { self.context.device.end_command_buffer(self.cmd) }?;
-        let value = self.context.submit(self.cmd)?;
+        let value = self.context.submit_signalling(self.cmd, extra)?;
         self.value = value;
         Ok(value)
     }

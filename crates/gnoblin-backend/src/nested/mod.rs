@@ -141,7 +141,7 @@ use wayland_protocols::xdg::shell::client::xdg_wm_base;
 use wayland_protocols::xdg::toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1;
 
 use gnoblin_output::DisplayMode;
-use gnoblin_types::{OutputId, Scale, Size};
+use gnoblin_types::{Orientation, OutputId, Scale, Size};
 
 pub use handler::DecorationAnswer;
 pub use input::AXIS_STEP;
@@ -1014,12 +1014,15 @@ impl Nested {
             self.handler.choose_content(index, Some(plan.logical()));
         }
         self.note_rate(index, &connector, parent, chosen);
-        // The parent never says anything about supersampling, so a configure keeps the factor the output has.
-        let supersample = match self.targets.get(index) {
-            Some(Some(target)) => target.output().supersample,
-            _ => Scale::IDENTITY,
+        // The parent never says anything about supersampling or turning, so a configure keeps the factor and the turn
+        // the output has.
+        let (supersample, orientation) = match self.targets.get(index) {
+            Some(Some(target)) => (target.output().supersample, target.output().orientation),
+            _ => (Scale::IDENTITY, Orientation::Normal),
         };
-        let output = Output::new(id, connector, mode, scale).with_supersample(supersample);
+        let output = Output::new(id, connector, mode, scale)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         let existing = match self.targets.get_mut(index) {
             Some(Some(target)) => Some(target.resize(output.clone(), plan)),
             _ => None,
@@ -1212,17 +1215,20 @@ impl Nested {
             .collect();
     }
 
-    /// What the session would have chosen of `output` to drive it at `mode` and `scale`, and how it would then be driven,
-    /// changing nothing.
+    /// What the session would have chosen of `output` to drive it at `mode`, `scale` and `orientation`, and how it would
+    /// then be driven, changing nothing.
     ///
     /// Each of the size, the refresh rate and the scale is chosen when it differs from what the output has, and given
-    /// back to the parent when it is the parent's own; one that the call leaves as it is keeps whatever was chosen.
+    /// back to the parent when it is the parent's own; one that the call leaves as it is keeps whatever was chosen. A
+    /// turn is the parent's to draw (the frame is attached with a buffer transform), which a parent surface of version 1
+    /// cannot be told.
     fn choose(
         &self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(usize, Chosen, Output, BufferPlan), BackendError> {
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
@@ -1231,7 +1237,7 @@ impl Nested {
             .and_then(Option::as_ref)
             .ok_or(BackendError::UnknownOutput(output))?;
         let parent = self.parent_of(index).ok_or(BackendError::UnknownOutput(output))?;
-        if mode.width == 0 || mode.height == 0 || mode.refresh_mhz == 0 {
+        if mode.width == 0 || mode.height == 0 || mode.refresh_mhz == 0 || !target.can_turn(orientation) {
             return Err(BackendError::Unsupported(output));
         }
         let now = target.output();
@@ -1251,7 +1257,9 @@ impl Nested {
             );
             return Err(BackendError::Unsupported(output));
         };
-        let changed = Output::new(output, now.connector.clone(), driven, composed).with_supersample(supersample);
+        let changed = Output::new(output, now.connector.clone(), driven, composed)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         NestedTarget::check_composition(&changed, plan.physical, supersample).map_err(|error| {
             log::warn!(area = "nested", %error, "a supersample factor cannot be used");
             BackendError::Supersample(output)
@@ -1486,11 +1494,34 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.settle();
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let Self {
-            targets, frame, pacer, ..
+            targets,
+            frame,
+            share,
+            pacer,
+            ..
         } = self;
         let Some(target) = targets.get_mut(index).and_then(Option::as_mut) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        if target.recovery.is_lost() {
+            // The device went away under this output: the parent keeps the last frame it was sent until a renderer
+            // is made on a device again. The turn of the rebuild draws nothing, since the new target holds no
+            // pixels: the target asks the host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = std::time::Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(share) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost; the output keeps its last frame");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if target.awaiting_frame() {
             // The parent has not finished the last frame, so it has not asked for this one: nothing is described and
             // nothing is presented, and the host keeps this output's damage until it is asked about it. Describing
@@ -1562,8 +1593,8 @@ impl<S: Host + 'static> Backend<S> for Nested {
     }
 
     fn output_controls(&self) -> crate::OutputControls {
-        // The configuration's mode and scale win over what the parent gives the window, and the supersample factor is
-        // the session's alone, so all three are configured here.
+        // The configuration's mode and scale win over what the parent gives the window, and the supersample factor and
+        // the turn are the session's alone, so all four are configured here.
         crate::OutputControls {
             configure: true,
             ..crate::OutputControls::default()
@@ -1576,20 +1607,24 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        let (index, chosen, changed, plan) = self.choose(output, mode, scale, supersample)?;
+        let (index, chosen, changed, plan) = self.choose(output, mode, scale, supersample, orientation)?;
         let interval = self.interval_of(chosen);
         let target = self
             .targets
             .get_mut(index)
             .and_then(Option::as_mut)
             .ok_or(BackendError::UnknownOutput(output))?;
-        let applied = if changed.mode == target.output().mode && changed.scale == target.output().scale {
-            // Only the factor changes: the buffers stay, and the renderer composes at the new factor.
-            target.set_supersample(supersample)
-        } else {
-            target.resize(changed, plan)
-        };
+        let now = target.output();
+        let applied =
+            if changed.mode == now.mode && changed.scale == now.scale && changed.orientation == now.orientation {
+                // Only the factor changes: the buffers stay, and the renderer composes at the new factor.
+                target.set_supersample(supersample)
+            } else {
+                // A new size, scale or turn: new buffers (a quarter turn exchanges their axes), composed at the factor.
+                target.resize(changed, plan)
+            };
         if let Err(error) = applied {
             log::warn!(area = "nested", %error, "an output change was refused");
             return Err(match error {
@@ -1631,8 +1666,9 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        self.choose(output, mode, scale, supersample).map(|_| ())
+        self.choose(output, mode, scale, supersample, orientation).map(|_| ())
     }
 
     fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
@@ -1674,8 +1710,11 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.apply_requests();
         self.pump();
         self.settle();
+        let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
-            host.input(event);
+            // The parent states positions on the window, which shows a turned output's frame turned: they are turned
+            // back into the frame the session composes.
+            host.input(input::turned_back(event, &self.outputs, pointer));
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)

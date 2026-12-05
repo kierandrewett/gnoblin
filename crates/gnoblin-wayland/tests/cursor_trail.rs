@@ -25,7 +25,7 @@ use gnoblin_backend::render::renderer::RendererKind;
 use gnoblin_backend::{Backend, Host, InputEvent, Output, Present};
 use gnoblin_render_frame::frame::{OutputFrame, Overlay};
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::{OutputId, Point, Rect, Scale, Size};
+use gnoblin_types::{Orientation, OutputId, Point, Rect, Scale, Size};
 
 mod nested_host;
 use nested_host::{HEADLESS_SCREEN, Session, TIMEOUT, only_output, window_owner};
@@ -231,8 +231,15 @@ fn headless_walk(kind: RendererKind, scale: Scale, supersample: Scale) {
     };
     let mut scene = SceneHost::new();
     let output = Backend::<SceneHost>::outputs(&backend)[0].clone();
-    Backend::<SceneHost>::configure_output(&mut backend, output.id, output.mode, scale, supersample)
-        .expect("the output takes the scale and the supersample factor");
+    Backend::<SceneHost>::configure_output(
+        &mut backend,
+        output.id,
+        output.mode,
+        scale,
+        supersample,
+        Orientation::Normal,
+    )
+    .expect("the output takes the scale and the supersample factor");
     let backend: &mut dyn Backend<SceneHost> = &mut backend;
     let output = backend.outputs()[0].clone();
     let _ = iterate(backend, &mut scene);
@@ -386,8 +393,15 @@ fn nested_walk_with_a_slow_parent(
         }
         if supersample != Scale::IDENTITY {
             let current = only_output(&nested);
-            Backend::<SceneHost>::configure_output(&mut nested, current.id, current.mode, current.scale, supersample)
-                .expect("the host window takes the supersample factor");
+            Backend::<SceneHost>::configure_output(
+                &mut nested,
+                current.id,
+                current.mode,
+                current.scale,
+                supersample,
+                Orientation::Normal,
+            )
+            .expect("the host window takes the supersample factor");
         }
         let output = only_output(&nested);
 

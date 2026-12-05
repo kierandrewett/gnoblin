@@ -115,8 +115,9 @@ mod profile;
 pub mod supersample;
 mod transaction;
 
-/// EDID parsing: what a monitor reports about itself, and why a bad block is refused.
-pub use edid::{Edid, EdidError};
+/// EDID parsing: what a monitor reports about itself (its HDR static metadata and primaries included), and why a bad
+/// block is refused.
+pub use edid::{Chromaticity, Edid, EdidError, HdrStatic};
 /// Effects the compositor applies and the reasons a request or proposal is refused or abandoned.
 pub use effect::{Effect, Rejection, RollbackReason};
 /// The layout engine: resolves a configuration against the connected outputs.

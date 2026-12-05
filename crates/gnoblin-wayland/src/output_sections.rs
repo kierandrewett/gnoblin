@@ -8,7 +8,7 @@
 //!   [`State::apply_output_changes_following`], the engine a plugin's `screen.apply` uses, so a section is refused by name
 //!   and nothing is half applied. All the sections of one step are tried as one transaction, because outputs placed next
 //!   to each other overlap while only one of them has moved. When that transaction is refused, a section its own output
-//!   cannot take whatever the others do (a transform, a mode the backend cannot drive) is refused first, and the rest are
+//!   cannot take whatever the others do (a transform or a mode the backend cannot drive) is refused first, and the rest are
 //!   tried together; when they are refused too, they are taken one at a time in the order of their connectors, and each
 //!   that fits beside those taken before it is kept. So one bad section does not hold back the rest, sections placed
 //!   against each other still move together, and a step tries a few transactions a section, never every group of them.
@@ -16,9 +16,9 @@
 //!   refused, so a global scale the backend refuses holds back no section that does not need it.
 //! * A section for an output that is not connected is written into the profile store, which applies it the moment that
 //!   connector appears. A mode that needs the output's mode list (`preferred`, or a size with no rate) cannot be
-//!   resolved without the output; it is applied on the connect step that follows. A mode, scale or supersample factor
-//!   the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it holds back
-//!   no later transaction.
+//!   resolved without the output; it is applied on the connect step that follows. A mode, scale, supersample factor or
+//!   transform the connected output cannot take is dropped from its profile and logged (`State::settle_outputs`), so it
+//!   holds back no later transaction.
 //! * A monitor that appears on a connector (a new output, or the same output reporting another EDID identity) has had
 //!   nothing of its section applied by a transaction: what the profile store gave it at connect may be a setting short
 //!   (one it dropped), or nothing (a profile bound to the monitor that was there before). So the connect step applies
@@ -28,9 +28,16 @@
 //! * Only what changed is applied. A setting that was in the previous document and is gone from this one goes back to the
 //!   default, in every profile the connector holds (one for each monitor that was on it), so a monitor that returns does
 //!   not bring it back; an output the document never mentioned keeps whatever a person set with `output apply`.
-//! * A refusal is logged with the connector and the key, and the output keeps what it had. The engine draws only the
-//!   `normal` transform, so a section with any other transform is refused whole, as `output apply` refuses it. A
+//! * A refusal is logged with the connector and the key, and the output keeps what it had. A transform is the backend's
+//!   to take: one that cannot show a turned frame refuses it, and the section is refused whole, as `output apply` is. A
 //!   refused section is tried again by the same steps as a marked connector's.
+//! * `hdr` and `sdr-white-nits` are no profile settings: they are the backend's to drive ([`Backend::set_hdr`]). After the
+//!   sections of a step are applied, each connected output is driven in HDR10 when its section says `hdr true` (with SDR
+//!   white at `sdr-white-nits`, 203 cd/m² when left out) and in SDR otherwise, including an output no section names. A
+//!   refusal (a monitor without PQ, a connector without the HDR properties, a renderer that composes in SDR) is logged
+//!   and becomes the `output` object's `hdr_refused`; the output stays as it was, and the next step that plans tries
+//!   again, as it does a refused section. A monitor connected later is driven as its section says by the step its connect
+//!   runs.
 //!
 //! An output with a scale of its own, one its profile names (a section's scale, or one set with `output apply`, a plugin's
 //! `screen.apply` or a `zwlr_output_management_v1` client), is left alone by `monitors.global-scale`
@@ -48,6 +55,21 @@ use gnoblin_types::{Orientation, OutputId};
 
 use crate::output_policy::TransactionRefusal;
 use crate::{State, log};
+
+/// SDR white on an HDR output whose section leaves out `sdr-white-nits`, in cd/m²: the reference white of ITU-R BT.2408.
+const DEFAULT_SDR_WHITE: u32 = 203;
+
+/// The signal `section` asks for, as [`Backend::set_hdr`] takes it: SDR white in cd/m² for HDR10 (`hdr true`), `None`
+/// for SDR, which is also what an output with no section is driven in.
+fn hdr_of(section: Option<&Section>) -> Option<u32> {
+    let section = section.filter(|section| section.hdr == Some(true))?;
+    Some(
+        section
+            .sdr_white_nits
+            .and_then(|nits| u32::try_from(nits).ok())
+            .unwrap_or(DEFAULT_SDR_WHITE),
+    )
+}
 
 /// The sections the document holds, and what has been done about them.
 #[derive(Default)]
@@ -384,7 +406,7 @@ impl OutputSections {
             if output.scale == scale || state.has_own_scale(output) {
                 continue;
             }
-            match backend.configure_output(output.id, output.mode, scale, output.supersample) {
+            match backend.configure_output(output.id, output.mode, scale, output.supersample, output.orientation) {
                 Ok(()) => changed = true,
                 Err(error) => log::warn!(
                     area = "monitors",
@@ -429,7 +451,8 @@ impl OutputSections {
         if !self.dirty && unchanged && from == to {
             return false;
         }
-        let planned = if self.dirty || !unchanged {
+        let planning = self.dirty || !unchanged;
+        let planned = if planning {
             self.dirty = false;
             let outputs = backend.outputs();
             for output in outputs.iter().filter(|output| arrived(&self.seen, output)) {
@@ -504,6 +527,46 @@ impl OutputSections {
                 Err(refusal) => refused(&entry.connector, &refusal.reason),
             }
         }
+        // The signal follows the profile settings, so a section that also changes the mode is driven in its new mode.
+        if planning {
+            changed |= self.apply_hdr(state, backend);
+        }
+        changed
+    }
+
+    /// Drives each connected output in HDR10 or SDR as its section says, where it is not already: see the module's
+    /// documentation. Returns whether an output was changed.
+    fn apply_hdr(&self, state: &mut State, backend: &mut dyn Backend<State>) -> bool {
+        let outputs: Vec<(OutputId, String, Option<u32>)> = backend
+            .outputs()
+            .iter()
+            .map(|output| {
+                (
+                    output.id,
+                    output.connector.clone(),
+                    output.hdr.map(|levels| levels.sdr_white),
+                )
+            })
+            .collect();
+        let mut changed = false;
+        for (id, connector, driven) in outputs {
+            let wanted = hdr_of(self.wanted.get(&connector));
+            if wanted == driven {
+                state.set_hdr_refused(id, None);
+                continue;
+            }
+            match backend.set_hdr(id, wanted) {
+                Ok(()) => {
+                    changed = true;
+                    state.set_hdr_refused(id, None);
+                }
+                Err(error) => {
+                    let reason = error.to_string();
+                    refused(&connector, &format!("hdr: {reason}"));
+                    state.set_hdr_refused(id, Some(reason));
+                }
+            }
+        }
         changed
     }
 
@@ -567,13 +630,6 @@ impl OutputSections {
         let after = self.wanted.get(name);
         let before = self.done.get(name);
         if before == after {
-            return;
-        }
-        if after
-            .and_then(|section| section.transform)
-            .is_some_and(|transform| transform != OutputTransform::Normal)
-        {
-            refused(name, "transform: this compositor draws only `normal`");
             return;
         }
         let parked =
@@ -669,6 +725,33 @@ mod tests {
         assert!(none.is_empty());
     }
 
+    /// `hdr` asks for HDR10 at the section's SDR white, or at BT.2408's 203 cd/m²; anything else is SDR. Neither key is
+    /// a profile setting, so a section that changes only them writes no profile line.
+    #[test]
+    fn hdr_is_asked_at_the_sections_sdr_white_and_writes_no_profile_line() {
+        let hdr = |hdr, sdr_white_nits| Section {
+            hdr,
+            sdr_white_nits,
+            ..section()
+        };
+        assert_eq!(hdr_of(None), None, "an output no section names is SDR");
+        assert_eq!(hdr_of(Some(&section())), None);
+        assert_eq!(hdr_of(Some(&hdr(Some(false), Some(300)))), None);
+        assert_eq!(hdr_of(Some(&hdr(Some(true), None))), Some(203));
+        assert_eq!(hdr_of(Some(&hdr(Some(true), Some(300)))), Some(300));
+        let (text, _, _) = lines(
+            "DP-2",
+            Some(&section()),
+            Some(&hdr(Some(true), Some(300))),
+            Some(&modes()),
+            None,
+            false,
+            false,
+        )
+        .expect("lines");
+        assert!(text.is_empty(), "{text:?}");
+    }
+
     #[test]
     fn a_setting_that_left_the_document_goes_back_to_its_default() {
         let old = Section {
@@ -679,6 +762,9 @@ mod tests {
             position: Some(OutputPosition { x: Some(0), y: Some(0) }),
             enabled: Some(false),
             mirror_of: Some("DP-1".to_owned()),
+            // The signal is the backend's, not the profile's: leaving it writes no profile line.
+            hdr: Some(true),
+            sdr_white_nits: Some(300),
         };
         let (text, _, forgotten) =
             lines("DP-2", Some(&old), None, Some(&modes()), Some(2), false, false).expect("lines");
@@ -817,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn a_transform_is_written_in_the_engines_spelling_and_the_engine_refuses_all_but_normal() {
+    fn a_transform_is_written_in_the_engines_spelling() {
         let new = Section {
             transform: Some(OutputTransform::Flipped270),
             ..section()
@@ -825,7 +911,7 @@ mod tests {
         let (text, _, _) = lines("DP-2", None, Some(&new), None, None, false, false).expect("lines");
         assert_eq!(text, ["transform=flipped-270"]);
         let change = ProfileChange::parse(&text.join("\n")).expect("the engine reads it");
-        assert_ne!(change.orientation, Some(gnoblin_types::Orientation::Normal));
+        assert_eq!(change.orientation, Some(gnoblin_types::Orientation::Flipped270));
     }
 
     #[test]

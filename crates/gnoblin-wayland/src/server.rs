@@ -387,11 +387,12 @@ pub(crate) fn apply_global_scale(
                 output.mode,
                 to,
                 output.supersample,
+                output.orientation,
             ))
         })
         .collect();
-    for (id, mode, to, supersample) in targets {
-        if let Err(error) = backend.configure_output(id, mode, to, supersample) {
+    for (id, mode, to, supersample, orientation) in targets {
+        if let Err(error) = backend.configure_output(id, mode, to, supersample, orientation) {
             log::warn!(area = "monitors", %error, scale = to.as_f64(), "global-scale refused; the output keeps its scale");
         }
     }
@@ -1371,10 +1372,9 @@ impl ControlHandle {
     /// Each section is applied to its connector through the engine a plugin's `screen.apply` uses, so a section the
     /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
     /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
-    /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
-    /// transform, so a section with another transform is refused, as `output apply` refuses it. A refused section is
-    /// tried again with the next document, at [`ControlHandle::retry_output_sections`], and whenever an output is
-    /// connected or removed.
+    /// scale in a section wins over `monitors.global-scale` for that output. A transform the backend cannot show refuses
+    /// the section, as it refuses `output apply`. A refused section is tried again with the next document, at
+    /// [`ControlHandle::retry_output_sections`], and whenever an output is connected or removed.
     ///
     /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
     pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {

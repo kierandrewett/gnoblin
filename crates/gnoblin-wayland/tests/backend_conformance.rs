@@ -34,7 +34,7 @@ use gnoblin_backend::{
 use gnoblin_output::DisplayMode;
 use gnoblin_render_frame::frame::Solid;
 use gnoblin_testkit::backend_status::{CellStatus, ColumnCheck, StatusTable};
-use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, Rect, Scale, Size};
 
 use gnoblin_wayland_testkit::stock;
 mod nested_host;
@@ -356,41 +356,94 @@ fn outputs(rig: &mut dyn Rig, m: &mut ColumnCheck, probe: &mut Probe) {
     let smaller = DisplayMode::new(800, 600, first.mode.refresh_mhz);
     let remode = rig
         .backend()
-        .configure_output(first.id, smaller, first.scale, Scale::IDENTITY);
+        .configure_output(first.id, smaller, first.scale, Scale::IDENTITY, Orientation::Normal);
     m.is("outputs.remode", status_of(remode));
     assert!(
         rig.backend()
-            .configure_output(first.id, DisplayMode::new(0, 600, 60_000), first.scale, Scale::IDENTITY)
+            .configure_output(
+                first.id,
+                DisplayMode::new(0, 600, 60_000),
+                first.scale,
+                Scale::IDENTITY,
+                Orientation::Normal
+            )
             .is_err(),
         "a mode with no pixels is refused"
     );
     let _ = rig.pump(probe);
     let now = rig.first();
-    let scale = rig
-        .backend()
-        .configure_output(first.id, now.mode, Scale::integral(2), Scale::IDENTITY);
+    let scale = rig.backend().configure_output(
+        first.id,
+        now.mode,
+        Scale::integral(2),
+        Scale::IDENTITY,
+        Orientation::Normal,
+    );
     m.is("outputs.scale", status_of(scale));
     // Put back what a backend that accepted changed, so the scenarios after this one see the output they expect.
     let _ = rig
         .backend()
-        .configure_output(first.id, first.mode, first.scale, Scale::IDENTITY);
+        .configure_output(first.id, first.mode, first.scale, Scale::IDENTITY, Orientation::Normal);
     let _ = rig.pump(probe);
 
     // Composing larger than the display and averaging down is the one change every backend can make.
     let back = rig.first();
     let supersample = rig
         .backend()
-        .test_output(first.id, back.mode, back.scale, Scale::integral(2))
+        .test_output(first.id, back.mode, back.scale, Scale::integral(2), Orientation::Normal)
         .and_then(|()| {
             rig.backend()
-                .configure_output(first.id, back.mode, back.scale, Scale::integral(2))
+                .configure_output(first.id, back.mode, back.scale, Scale::integral(2), Orientation::Normal)
         });
     m.is("outputs.supersample", status_of(supersample));
     let _ = rig.pump(probe);
     rig.backend()
-        .configure_output(first.id, back.mode, back.scale, Scale::IDENTITY)
+        .configure_output(first.id, back.mode, back.scale, Scale::IDENTITY, Orientation::Normal)
         .expect("a backend that supersamples can stop");
     let _ = rig.pump(probe);
+
+    // Turning the output a quarter: the frame is composed upright in the turned space, so the output's logical extent
+    // and the surface it is composed on swap their axes, and the output reports the turn.
+    let upright = rig.first();
+    let turn = rig
+        .backend()
+        .test_output(
+            first.id,
+            upright.mode,
+            upright.scale,
+            Scale::IDENTITY,
+            Orientation::Rotate90,
+        )
+        .and_then(|()| {
+            rig.backend().configure_output(
+                first.id,
+                upright.mode,
+                upright.scale,
+                Scale::IDENTITY,
+                Orientation::Rotate90,
+            )
+        });
+    let turned_ok = turn.is_ok();
+    m.is("outputs.transform", status_of(turn));
+    let _ = rig.pump(probe);
+    if turned_ok {
+        let turned = rig.first();
+        assert_eq!(turned.orientation, Orientation::Rotate90);
+        let logical = upright.logical_size();
+        assert_eq!(turned.logical_size(), Size::new(logical.height, logical.width));
+        let composed = upright.virtual_size();
+        assert_eq!(turned.virtual_size(), Size::new(composed.height, composed.width));
+        rig.backend()
+            .configure_output(
+                first.id,
+                upright.mode,
+                upright.scale,
+                Scale::IDENTITY,
+                Orientation::Normal,
+            )
+            .expect("a backend that turns can turn back");
+        let _ = rig.pump(probe);
+    }
 }
 
 /// The scene every backend draws: a red rectangle on black, with points on both sides of each edge.

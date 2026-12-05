@@ -27,6 +27,7 @@ use std::sync::Mutex;
 use smithay::backend::allocator::gbm::GbmDevice;
 use smithay::backend::drm::DrmDeviceFd;
 use smithay::backend::egl::context::{GlAttributes, PixelFormatRequirements};
+use smithay::backend::egl::ffi;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::renderer::glow::GlowRenderer;
@@ -98,13 +99,44 @@ pub fn gbm_display(device: &GbmDevice<DrmDeviceFd>) -> Result<EGLDisplay, Render
 
 /// A GLES 3 context on `display`, wrapped in Smithay's Glow renderer.
 ///
+/// The context reports a GPU reset (`EGL_EXT_create_context_robustness`, lose the context on reset) where the display
+/// can make one that does; see [`robust_context`].
+///
 /// # Errors
 ///
 /// [`RenderError::Unavailable`] when the display offers no GLES 3 context. The reason is
 /// logged.
 pub(super) fn context_on(display: &EGLDisplay) -> Result<GlowRenderer, RenderError> {
-    let context = match EGLContext::new_with_config(display, gl_attributes(), requirements()) {
+    let context = match robust_context(display) {
         Ok(context) => context,
+        Err(reason) => {
+            log::debug!(
+                area = "render",
+                reason,
+                "no GLES 3 context that reports a GPU reset; making one that does not"
+            );
+            plain_context(display)?
+        }
+    };
+    log::info!(
+        area = "render",
+        resets_reported = is_robust(&context),
+        "the GLES context is ready"
+    );
+    // SAFETY: `GlowRenderer::new` is unsafe because a context active on another thread
+    // would be undefined behaviour. This context was created by this call on this thread,
+    // is shared with nothing, and nothing else in the process makes a context current.
+    unsafe { GlowRenderer::new(context) }.map_err(|error| {
+        log::debug!(area = "render", ?error, "the GLES renderer could not be created");
+        RenderError::Unavailable
+    })
+}
+
+/// A GLES 3 context made the way Smithay makes one. It never reports a GPU reset: `glGetGraphicsResetStatus` of a
+/// context made without a reset notification strategy answers "no reset" whatever happened.
+fn plain_context(display: &EGLDisplay) -> Result<EGLContext, RenderError> {
+    match EGLContext::new_with_config(display, gl_attributes(), requirements()) {
+        Ok(context) => Ok(context),
         Err(error) => {
             // A driver without a renderable RGBA8 config may still offer a configless
             // context, which is enough here: every draw goes into a framebuffer object,
@@ -117,17 +149,123 @@ pub(super) fn context_on(display: &EGLDisplay) -> Result<GlowRenderer, RenderErr
             EGLContext::new(display).map_err(|error| {
                 log::debug!(area = "render", ?error, "no GLES 3 context");
                 RenderError::Unavailable
-            })?
+            })
         }
+    }
+}
+
+/// A GLES 3 context that loses itself on a GPU reset and says so through `glGetGraphicsResetStatus`, or why the display
+/// cannot make one (no `EGL_EXT_create_context_robustness`, no RGBA8 config, or a driver without robustness refusing
+/// the attribute). The caller then makes a plain context.
+///
+/// Smithay's `EGLContext` constructors take no robustness attributes, so the context is made here with
+/// `eglCreateContext` and handed to Smithay with [`EGLContext::from_raw`], which does not destroy what it did not
+/// make: the context's [`RobustContext`], kept in its user data, destroys it when the last handle to it drops,
+/// after Smithay's renderer has deleted its objects on it.
+pub(crate) fn robust_context(display: &EGLDisplay) -> Result<EGLContext, String> {
+    if !display
+        .extensions()
+        .iter()
+        .any(|extension| extension == "EGL_EXT_create_context_robustness")
+    {
+        return Err("the display has no EGL_EXT_create_context_robustness".to_owned());
+    }
+    let handle = display.get_display_handle();
+    // Smithay's choice wants a window-capable RGBA8 config, which a surfaceless display (llvmpipe in CI) does not have;
+    // every draw here goes into a framebuffer object, so any config of a GLES 3 context will do.
+    let config = match display.choose_config(gl_attributes(), requirements()) {
+        Ok((_, config)) => config,
+        Err(error) => any_gles3_config(&handle).ok_or_else(|| format!("no GLES 3 config: {error}"))?,
     };
-    log::info!(area = "render", "the GLES context is ready");
-    // SAFETY: `GlowRenderer::new` is unsafe because a context active on another thread
-    // would be undefined behaviour. This context was created by this call on this thread,
-    // is shared with nothing, and nothing else in the process makes a context current.
-    unsafe { GlowRenderer::new(context) }.map_err(|error| {
-        log::debug!(area = "render", ?error, "the GLES renderer could not be created");
-        RenderError::Unavailable
-    })
+    let attributes = [
+        ffi::egl::CONTEXT_CLIENT_VERSION as i32,
+        3,
+        ffi::egl::CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT as i32,
+        ffi::egl::LOSE_CONTEXT_ON_RESET_EXT as i32,
+        ffi::egl::NONE as i32,
+    ];
+    // SAFETY: the display handle and the config come from `display`, which is initialised and outlives the call; the
+    // attribute list is a NONE-terminated array that lives across it; no context is shared.
+    let raw = unsafe { ffi::egl::CreateContext(**handle, config, ffi::egl::NO_CONTEXT, attributes.as_ptr()) };
+    if raw.is_null() {
+        // SAFETY: reading the calling thread's EGL error takes no arguments.
+        let error = unsafe { ffi::egl::GetError() };
+        return Err(format!(
+            "eglCreateContext refused the reset strategy: EGL error {error:#x}"
+        ));
+    }
+    let owner = RobustContext {
+        display: handle.clone(),
+        context: raw,
+    };
+    // SAFETY: Smithay loaded the system's libEGL to make `display`, and this context was made through the same
+    // library; the display, the config and the context are valid for as long as the returned context lives, because
+    // `owner` (moved into its user data below, or dropped here on failure) holds the display handle and destroys the
+    // context only after the last handle to it is gone.
+    let context = unsafe { EGLContext::from_raw(**handle, config, raw) }
+        .map_err(|error| format!("Smithay refused the context: {error}"))?;
+    context.user_data().insert_if_missing_threadsafe(move || owner);
+    Ok(context)
+}
+
+/// The first config of `display` that makes a GLES 3 context, whatever surfaces it draws to.
+fn any_gles3_config(display: &smithay::backend::egl::display::EGLDisplayHandle) -> Option<ffi::egl::types::EGLConfig> {
+    let attributes = [
+        ffi::egl::RENDERABLE_TYPE as i32,
+        ffi::egl::OPENGL_ES3_BIT as i32,
+        // A mask of no surface types matches every config: no surface is ever made on it.
+        ffi::egl::SURFACE_TYPE as i32,
+        0,
+        ffi::egl::NONE as i32,
+    ];
+    let mut config: ffi::egl::types::EGLConfig = std::ptr::null();
+    let mut found = 0;
+    // SAFETY: the display is initialised, the attribute list is NONE-terminated, and the call writes at most one config
+    // and its count into the two locals it is given.
+    let chosen = unsafe { ffi::egl::ChooseConfig(**display, attributes.as_ptr(), &mut config, 1, &mut found) };
+    (chosen == ffi::egl::TRUE && found > 0 && !config.is_null()).then_some(config)
+}
+
+/// Whether `context` reports a GPU reset: made by [`robust_context`].
+pub(crate) fn is_robust(context: &EGLContext) -> bool {
+    context.user_data().get::<RobustContext>().is_some()
+}
+
+/// The address of the GL entry point `name` (NUL-terminated), or `None` when the driver has none.
+pub(crate) fn gl_entry_point(name: &std::ffi::CStr) -> Option<*const std::ffi::c_void> {
+    // SAFETY: `eglGetProcAddress` reads a NUL-terminated name, which a `CStr` is, and has no other requirement.
+    let address = unsafe { ffi::egl::GetProcAddress(name.as_ptr()) };
+    (!address.is_null()).then_some(address.cast())
+}
+
+/// The owner of a context [`robust_context`] made: destroys it when Smithay's last handle to it drops.
+struct RobustContext {
+    display: std::sync::Arc<smithay::backend::egl::display::EGLDisplayHandle>,
+    context: ffi::egl::types::EGLContext,
+}
+
+// SAFETY: the two pointers are handles EGL accepts from any thread; the context is destroyed once, by `drop`, after
+// every user of it is gone (it lives in the context's own user data).
+unsafe impl Send for RobustContext {}
+// SAFETY: as for `Send`: nothing reads through the pointers but EGL, in `drop`.
+unsafe impl Sync for RobustContext {}
+
+impl Drop for RobustContext {
+    fn drop(&mut self) {
+        // SAFETY: the display is alive (`self.display` holds it) and the context was made on it and not destroyed yet.
+        // A context current on this thread is released first, because EGL defers the destroy of a current context.
+        unsafe {
+            if ffi::egl::GetCurrentContext() == self.context {
+                ffi::egl::MakeCurrent(
+                    **self.display,
+                    ffi::egl::NO_SURFACE,
+                    ffi::egl::NO_SURFACE,
+                    ffi::egl::NO_CONTEXT,
+                );
+            }
+            ffi::egl::DestroyContext(**self.display, self.context);
+        }
+    }
 }
 
 /// The context attributes: GLES 3.0 and nothing else.

@@ -30,6 +30,7 @@ use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::{Format, Modifier};
 
+use gnoblin_render_frame::dmabuf::colour_planes;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{OutputId, Point, Rect};
@@ -71,17 +72,38 @@ impl DmabufSupport {
         self.offers(dmabuf.format())
     }
 
-    /// Whether a buffer's plane count is possible for its modifier.
+    /// The part of this support a capture may be written into: the packed colour formats. A YUV buffer is imported to be
+    /// sampled (converted to RGBA by the renderer) and no renderer draws into one, so the capture protocols never offer
+    /// it.
+    #[must_use]
+    pub fn for_capture(&self) -> Self {
+        Self {
+            main_device: self.main_device,
+            formats: self
+                .formats
+                .iter()
+                .filter(|format| colour_planes(format.code) == 1)
+                .copied()
+                .collect(),
+        }
+    }
+
+    /// Whether a buffer's plane count is possible for its format and modifier.
     ///
-    /// A linear or implicit-modifier buffer of a packed colour format is one plane; extra planes
-    /// belong to compression or tiling metadata a vendor modifier names, and only the driver can
-    /// judge those. Checking the case the compositor can decide spares the driver a malformed
-    /// buffer and gives the client a clear failure.
+    /// A linear or implicit-modifier buffer has exactly the planes of its colour format: one for a packed format, two
+    /// for NV12 and P010 ([`colour_planes`]). A vendor modifier may add planes of compression or tiling metadata, which
+    /// only the driver can judge, so it needs at least the colour planes. Checking the case the compositor can decide
+    /// spares the driver a malformed buffer and gives the client a clear failure.
     #[must_use]
     pub fn plane_count_fits(dmabuf: &Dmabuf) -> bool {
         use smithay::backend::allocator::Buffer as _;
         let plain = matches!(dmabuf.format().modifier, Modifier::Linear | Modifier::Invalid);
-        !plain || dmabuf.num_planes() == 1
+        let planes = colour_planes(dmabuf.format().code);
+        if plain {
+            dmabuf.num_planes() == planes
+        } else {
+            dmabuf.num_planes() >= planes
+        }
     }
 
     /// The checks that need no driver, in the order a backend runs them before it asks the driver.

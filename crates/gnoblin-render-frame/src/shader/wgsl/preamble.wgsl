@@ -3,7 +3,7 @@
 // One uniform block serves every pass, so a pass uploads one small buffer.
 //
 // Layout rule: every member is a `vec4` except the trailing `corner` and `opacity`
-// scalars and the `vec2` padding. The struct is therefore 112 bytes, a multiple of 16,
+// scalars and the `vec2` of `axes`. The struct is therefore 112 bytes, a multiple of 16,
 // which is the alignment that WGSL's uniform layout and GLSL's `std140` both give it.
 // `Uniforms::pack` in `uniforms.rs` is the CPU side of that agreement.
 //
@@ -15,7 +15,7 @@ struct Gnoblin {
     rect: vec4<f32>,
     // The texture coordinate mapping: origin x, origin y, scale x, scale y. A pass
     // that samples a texture maps its local 0..1 onto it, which is also how a
-    // vertically flipped source is stated: a negative scale and a shifted origin.
+    // flipped source is stated: a negative scale and a shifted origin.
     src: vec4<f32>,
     // The pass's straight colour (a solid's fill, a shadow's colour).
     colour: vec4<f32>,
@@ -35,8 +35,10 @@ struct Gnoblin {
     corner: f32,
     // Group opacity, 0 to 1.
     opacity: f32,
-    // Keeps the block a multiple of 16 bytes.
-    padding: vec2<f32>,
+    // `axes.x` is 1 when the quad's axes are exchanged before `src` maps them (a buffer
+    // turned a quarter, `wl_surface.set_buffer_transform`), else 0. `axes.y` is zero and
+    // keeps the block a multiple of 16 bytes. `TextureMap` in `geometry.rs` is the CPU side.
+    axes: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> gnoblin: Gnoblin;
@@ -45,7 +47,8 @@ struct Gnoblin {
 
 // The texture coordinate of a point of the quad.
 fn gnoblin_uv(local: vec2<f32>) -> vec2<f32> {
-    return gnoblin.src.xy + local * gnoblin.src.zw;
+    let along = select(local, local.yx, gnoblin.axes.x > 0.5);
+    return gnoblin.src.xy + along * gnoblin.src.zw;
 }
 
 // The coverage of a rounded rectangle at a point of the quad, 0 outside and 1 inside.

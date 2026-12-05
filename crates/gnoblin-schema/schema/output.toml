@@ -114,6 +114,21 @@ name = "height"
 type = "uint"
 since = "0.2.0"
 
+# Whether the output is driven in HDR10 (PQ over BT.2020 primaries, ten bits a channel), as the `hdr` key of its
+# configuration section asks. False for SDR, which is also what an output no section names is driven in.
+[[object.property]]
+name = "hdr"
+type = "bool"
+since = "0.2.0"
+
+# Why the compositor could not drive the output as its configuration section asks (`hdr true` on a monitor without
+# PQ, a connector without the HDR properties, or a renderer that composes in SDR), as the sentence its log carries.
+# Empty when the output is driven as asked. The output keeps the signal it had.
+[[object.property]]
+name = "hdr_refused"
+type = "string"
+since = "0.2.0"
+
 # Apply a new configuration to this output. This is the write half of the
 # `DisplayConfig` mapping: one logical monitor is one output in this slice, so the
 # position, scale, transform and mode arrive here rather than in a separate

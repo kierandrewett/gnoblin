@@ -1,10 +1,11 @@
-//! A real client's `wl_shm` buffers, in process, for the tests that draw a client surface.
+//! A real client's `wl_shm` buffers, in process, for the renderers' tests that draw a client surface (the
+//! `test-support` feature).
 //!
 //! A surface layer holds a `wl_buffer` that only a Wayland server can hold, so the tests start
 //! one: a `wayland-server` display with Smithay's `ShmState`, and a `wayland-client` connection
 //! to it over a socket pair. The client lives on a worker thread because binding a global and
 //! creating a pool are round trips that the test's own thread answers by pumping the display.
-//! Both renderers then read the same buffers through the same Smithay mapping a session uses.
+//! Every renderer then reads the same buffers through the same Smithay mapping a session uses.
 
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -24,7 +25,7 @@ use wayland_client::protocol::{wl_buffer, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 
 /// One buffer the client creates, with the bytes in its pool.
-pub(super) struct BufferSpec {
+pub struct BufferSpec {
     /// Width in pixels.
     pub width: i32,
     /// Height in pixels.
@@ -41,13 +42,40 @@ impl BufferSpec {
     /// A packed `argb8888` buffer from straight-order `[r, g, b, a]` pixels, rows top first.
     ///
     /// The pixels are stored as a client stores them on a little-endian machine, blue first.
-    pub(super) fn argb(width: i32, height: i32, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
+    #[must_use]
+    pub fn argb(width: i32, height: i32, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
         Self::packed(width, height, wl_shm::Format::Argb8888, pixel)
     }
 
     /// The same for `xrgb8888`, whose fourth byte is padding.
-    pub(super) fn xrgb(width: i32, height: i32, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
+    #[must_use]
+    pub fn xrgb(width: i32, height: i32, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
         Self::packed(width, height, wl_shm::Format::Xrgb8888, pixel)
+    }
+
+    /// A packed `abgr2101010` buffer from ten-bit `[r, g, b]` codes (0..=1023) and a two-bit alpha (0..=3), rows top
+    /// first: each pixel is the native-endian word with red in its lowest bits.
+    #[must_use]
+    pub fn abgr2101010(width: i32, height: i32, pixel: impl Fn(i32, i32) -> ([u16; 3], u8)) -> Self {
+        let stride = width * 4;
+        let mut bytes = Vec::with_capacity((stride * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let ([red, green, blue], alpha) = pixel(x, y);
+                let word = u32::from(alpha & 3) << 30
+                    | u32::from(blue & 0x3ff) << 20
+                    | u32::from(green & 0x3ff) << 10
+                    | u32::from(red & 0x3ff);
+                bytes.extend_from_slice(&word.to_ne_bytes());
+            }
+        }
+        Self {
+            width,
+            height,
+            stride,
+            format: wl_shm::Format::Abgr2101010,
+            bytes,
+        }
     }
 
     fn packed(width: i32, height: i32, format: wl_shm::Format, pixel: impl Fn(i32, i32) -> [u8; 4]) -> Self {
@@ -95,7 +123,7 @@ enum ClientAction {
 }
 
 /// The server, the client and the buffers the client made.
-pub(super) struct ShmClient {
+pub struct ShmClient {
     display: Display<ServerState>,
     state: ServerState,
     buffers: Vec<WlBuffer>,
@@ -105,10 +133,15 @@ pub(super) struct ShmClient {
 
 impl ShmClient {
     /// Starts a server and a client that creates one buffer per spec.
-    pub(super) fn new(specs: Vec<BufferSpec>) -> Self {
+    ///
+    /// # Panics
+    ///
+    /// When the server or the client cannot be started or the client never makes its buffers.
+    #[must_use]
+    pub fn new(specs: Vec<BufferSpec>) -> Self {
         let display = Display::<ServerState>::new().expect("a wayland display");
         let state = ServerState {
-            shm: ShmState::new::<ServerState>(&display.handle(), Vec::new()),
+            shm: ShmState::new::<ServerState>(&display.handle(), crate::shm::EXTRA_FORMATS),
         };
         let (server_stream, client_stream) = UnixStream::pair().expect("a socket pair");
         let client: Client = display
@@ -150,7 +183,8 @@ impl ShmClient {
     }
 
     /// The server's handle to the `index`th buffer.
-    pub(super) fn buffer(&self, index: usize) -> WlBuffer {
+    #[must_use]
+    pub fn buffer(&self, index: usize) -> WlBuffer {
         self.buffers[index].clone()
     }
 
@@ -161,7 +195,11 @@ impl ShmClient {
     }
 
     /// Has the client destroy a buffer and its pool, and waits until the server has seen it.
-    pub(super) fn destroy(&mut self, index: usize) {
+    ///
+    /// # Panics
+    ///
+    /// When the client is gone or never destroys it.
+    pub fn destroy(&mut self, index: usize) {
         self.commands
             .send(ClientAction::Destroy(index))
             .expect("the client is listening");
