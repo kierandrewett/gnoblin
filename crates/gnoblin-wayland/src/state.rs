@@ -50,7 +50,7 @@ use smithay::wayland::selection::wlr_data_control::DataControlState as WlrDataCo
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::WlrLayerShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
-use smithay::wayland::shell::xdg::dialog::{ToplevelDialogHint, XdgDialogState};
+use smithay::wayland::shell::xdg::dialog::ToplevelDialogHint;
 use smithay::wayland::shell::xdg::{ToplevelStateSet, ToplevelSurface, XdgShellState, XdgToplevelSurfaceData};
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
@@ -497,10 +497,9 @@ pub struct State {
     /// The handle table for `zxdg_exporter_v2` and `zxdg_importer_v2`; the protocol is in
     /// `gnoblin-wayland-xdg-foreign`.
     pub(crate) xdg_foreign: gnoblin_wayland_protocols::xdg_foreign::XdgForeign,
-    /// Kept alive so `xdg_wm_dialog_v1` stays registered; the handler is in
-    /// `gnoblin-wayland-xdg-dialog-v1`.
+    /// Kept alive so `xdg_wm_dialog_v1` stays registered; the protocol is in `gnoblin-wayland-xdg-dialog-v1`.
     #[allow(dead_code)]
-    pub(crate) xdg_dialog_state: XdgDialogState,
+    pub(crate) xdg_dialog_global: GlobalId,
     /// Kept alive so `xdg_toplevel_icon_manager_v1` stays registered; the handler is in
     /// `gnoblin-wayland-xdg-toplevel-icon-v1`.
     #[allow(dead_code)]
@@ -897,7 +896,7 @@ impl State {
         let color_management_global = gnoblin_wayland_protocols::wp_color_management_v1::register::<Self>(&registrar);
         let idle_notify_global = gnoblin_wayland_protocols::ext_idle_notify_v1::register::<Self>(&registrar);
         let xdg_foreign_globals = gnoblin_wayland_protocols::xdg_foreign::register::<Self>(&registrar);
-        let xdg_dialog_state = gnoblin_wayland_protocols::xdg_dialog_v1::register::<Self>(&registrar);
+        let xdg_dialog_global = gnoblin_wayland_protocols::xdg_dialog_v1::register::<Self>(&registrar);
         let xdg_toplevel_icon_manager = gnoblin_wayland_protocols::xdg_toplevel_icon_v1::register::<Self>(&registrar);
         let xdg_toplevel_tag_manager = gnoblin_wayland_protocols::xdg_toplevel_tag_v1::register::<Self>(&registrar);
         let xdg_system_bell_state = gnoblin_wayland_protocols::xdg_system_bell_v1::register::<Self>(&registrar);
@@ -981,7 +980,7 @@ impl State {
             background_effect_global,
             xdg_foreign_globals,
             xdg_foreign: Default::default(),
-            xdg_dialog_state,
+            xdg_dialog_global,
             xdg_toplevel_icon_manager,
             xdg_toplevel_tag_manager,
             xdg_system_bell_state,
@@ -1962,8 +1961,8 @@ impl State {
     ///
     /// The state is written to the surface's pending state either way; a toplevel that has not had its initial
     /// configure yet carries this state into that configure, which the client's first commit triggers. A window the
-    /// record places is untiled: its first configure carries the work area of its output as bounds, so the size its
-    /// client picks for itself fits the output, and its later ones carry none.
+    /// record places is untiled and is sent no bounds here; its first configure carries its output's work area
+    /// (`toplevel_committed`).
     fn configure(&mut self, window: WindowId, geometry: Rect, state: WindowState) {
         let state = self.effective_state(window, state);
         let Some(entry) = self.windows.get(&window) else {
@@ -1977,14 +1976,8 @@ impl State {
                 // own, and the record adopts it at the commit that maps the window. A window that is maximised or
                 // fullscreen, even before that, is sent the size the policy decided.
                 let sized = state.maximised || state.fullscreen || surface.is_initial_configure_sent();
-                // GTK 4 keeps the size it restores inside these: with none, gnome-text-editor opened at a saved
-                // 1714 by 1304 on a 1704 by 941 output.
-                let bounds = (!surface.is_initial_configure_sent())
-                    .then(|| self.work_area_of(window))
-                    .flatten()
-                    .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
                 surface.with_pending_state(|pending| {
-                    pending.bounds = bounds;
+                    pending.bounds = None;
                     pending.size = sized.then(|| SmithaySize::from((geometry.width as i32, geometry.height as i32)));
                     set_flag(&mut pending.states, xdg_toplevel::State::Maximized, state.maximised);
                     set_flag(&mut pending.states, xdg_toplevel::State::Fullscreen, state.fullscreen);
@@ -2027,12 +2020,19 @@ impl State {
     ///
     /// A hidden window is minimised or sits on another workspace, so the client is told it is
     /// `suspended` and may stop drawing it. That is the same signal that drives output enter and
-    /// leave, so the two never disagree.
+    /// leave, so the two never disagree. A Wayland toplevel is on an output only while it has content: until its first
+    /// buffer it is entered nowhere, and the commit that maps it enters it ([`Self::toplevel_committed`]).
     pub(crate) fn set_visible(&mut self, window: WindowId, visible: bool) {
         let Some(entry) = self.windows.get(&window) else {
             return;
         };
-        if let Some(surface) = entry.surface.wl_surface() {
+        // GTK 3 sizes a window that has had no configure yet afresh at each output enter, and loses its frame's margins
+        // doing so: entered before its first configure, Firefox's first window asked for 1148 by 1040 and opened at its
+        // 500 by 200 minimum. sway and mutter enter a surface once it maps.
+        let unmapped_toplevel = entry.surface.toplevel().is_some() && !entry.mapped;
+        if let Some(surface) = entry.surface.wl_surface()
+            && !unmapped_toplevel
+        {
             for output in &self.outputs {
                 if visible {
                     output.output.enter(&surface);
@@ -2049,6 +2049,22 @@ impl State {
             hidden: !visible,
             ..flags
         });
+    }
+
+    /// A toplevel mapped or unmapped: one that is shown is entered on the outputs as its first buffer arrives, and taken
+    /// off them as it loses its buffer. A hidden one (suspended) was left by [`Self::set_visible`] and stays off them.
+    fn follow_mapping(&self, toplevel: &ToplevelSurface, mapped: bool) {
+        let hidden = toplevel.with_pending_state(|pending| pending.states.contains(xdg_toplevel::State::Suspended));
+        if hidden {
+            return;
+        }
+        for output in &self.outputs {
+            if mapped {
+                output.output.enter(toplevel.wl_surface());
+            } else {
+                output.output.leave(toplevel.wl_surface());
+            }
+        }
     }
 
     /// Moves keyboard focus to a window, or to nothing.
@@ -2608,18 +2624,22 @@ impl State {
         self.composer.set_window_text(window, &title, &app_id);
         self.publish_window_state(window);
         let mut newly_mapped = false;
+        let mut mapping_changed = None;
         let mut initial_configure = None;
         if let Some(entry) = self.windows.get_mut(&window) {
             entry.app_id = app_id;
             entry.title = title;
             let mapped = has_buffer(surface);
             newly_mapped = mapped && !entry.mapped;
-            entry.mapped = mapped;
-            if let Some(toplevel) = entry.surface.toplevel()
-                && !toplevel.is_initial_configure_sent()
-            {
-                initial_configure = Some(toplevel.clone());
+            if let Some(toplevel) = entry.surface.toplevel() {
+                if mapped != entry.mapped {
+                    mapping_changed = Some((toplevel.clone(), mapped));
+                }
+                if !toplevel.is_initial_configure_sent() {
+                    initial_configure = Some(toplevel.clone());
+                }
             }
+            entry.mapped = mapped;
         }
         // The icon and tag are read from the surface on each commit: a client sets them
         // as cached surface state, so the commit is where a change becomes visible.
@@ -2644,7 +2664,22 @@ impl State {
             // wrote to the pending state. A toplevel that unmapped is configured afresh too, and its decoration
             // answer goes in again: Smithay's reset dropped it.
             self.pend_decoration(window);
+            // Its bounds are the work area of the output the record put it on, whoever places it: a plugin places a
+            // window from its node, after this configure, and with no bounds GTK 4 restored a saved size larger than
+            // the output (gnome-text-editor at 1714 by 1304 on a 1278 by 706 output). A tiled window's bounds, which
+            // the plugin's node already wrote, stand.
+            let bounds = self
+                .work_area_of(window)
+                .map(|area| SmithaySize::from((area.width as i32, area.height as i32)));
+            surface.with_pending_state(|pending| {
+                if pending.bounds.is_none() {
+                    pending.bounds = bounds;
+                }
+            });
             surface.send_configure();
+        }
+        if let Some((toplevel, mapped)) = mapping_changed {
+            self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
             // A new window takes focus only as `window_management.focus_new_windows` allows. With no plugin the

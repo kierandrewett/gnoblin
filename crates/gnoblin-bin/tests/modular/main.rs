@@ -12,6 +12,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod bundled_clients;
 mod bundled_plugins;
 mod default_desktop;
 mod desktop_windows;

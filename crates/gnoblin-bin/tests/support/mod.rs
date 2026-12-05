@@ -20,11 +20,12 @@ use gnoblin_proto::tree::tree::{AttachArgs, AttachedPayload, ChangesPayload, Sna
 use gnoblin_proto::{Envelope, Kind, Version, read_frame, write_frame};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
+use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 pub mod elf;
@@ -574,6 +575,8 @@ pub struct App {
     keyboard: Option<wl_keyboard::WlKeyboard>,
     /// What the keyboard has been told.
     keys: KeyLog,
+    /// How many `wl_surface.enter` events each surface was sent, by the surface's protocol id.
+    surface_enters: BTreeMap<u32, u32>,
 }
 
 /// A Wayland client that maps toplevels with a buffer, as an application does.
@@ -603,6 +606,12 @@ pub struct Mapper {
     )>,
     /// The decoration object of each window, in the order they were mapped; none for a window mapped without one.
     decorations: Vec<Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>>,
+    /// The outputs the client bound, so it is told which of them its surfaces are on.
+    outputs: Vec<wl_output::WlOutput>,
+    /// The `xdg_dialog_v1` objects the client made, kept so they live until the client goes.
+    dialogs: Vec<xdg_dialog_v1::XdgDialogV1>,
+    /// The file behind each shared-memory pool the client made, as (device, inode).
+    pools: Vec<(u64, u64)>,
 }
 
 impl Mapper {
@@ -633,6 +642,9 @@ impl Mapper {
             geometry: None,
             margin: (0, 0),
             decorations: Vec::new(),
+            outputs: Vec::new(),
+            dialogs: Vec::new(),
+            pools: Vec::new(),
         }
     }
 
@@ -659,6 +671,42 @@ impl Mapper {
     pub fn with_window_geometry(mut self, geometry: (i32, i32, i32, i32)) -> Self {
         self.geometry = Some(geometry);
         self
+    }
+
+    /// Binds the session's first `wl_output`, so that the compositor tells this client which output each of its surfaces
+    /// is on (`wl_surface.enter`): a client that has bound no output is told nothing.
+    #[must_use]
+    pub fn listening_to_outputs(mut self) -> Self {
+        let output = self
+            .globals
+            .bind(&self.qh, 1..=4, ())
+            .expect("the session advertises wl_output");
+        self.outputs.push(output);
+        self.roundtrip();
+        self
+    }
+
+    /// How many `wl_surface.enter` events window number `window`'s surface has been sent.
+    pub fn entered(&self, window: usize) -> u32 {
+        let id = self.windows[window].0.id().protocol_id();
+        self.app.surface_enters.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Makes window number `window` a dialog (`xdg_wm_dialog_v1.get_xdg_dialog`), as GTK 4 does for every window it
+    /// opens. The dialog object lives until the client goes.
+    pub fn dialog(&mut self, window: usize) {
+        let manager: xdg_wm_dialog_v1::XdgWmDialogV1 = self
+            .globals
+            .bind(&self.qh, 1..=1, ())
+            .expect("the session advertises xdg_wm_dialog_v1");
+        let dialog = manager.get_xdg_dialog(&self.windows[window].2, &self.qh, ());
+        self.dialogs.push(dialog);
+        self.roundtrip();
+    }
+
+    /// The file behind each shared-memory pool the client made, as (device, inode), oldest first.
+    pub fn pools(&self) -> &[(u64, u64)] {
+        &self.pools
     }
 
     /// The modes the compositor told window number `window`'s decoration object, in order: empty for a window that was
@@ -898,13 +946,16 @@ impl Mapper {
         self.roundtrip();
     }
 
-    /// A shared-memory buffer of `width` by `height`.
-    fn buffer(&self, width: i32, height: i32) -> wl_buffer::WlBuffer {
+    /// A shared-memory buffer of `width` by `height`, from a pool of its own whose file [`Self::pools`] lists.
+    fn buffer(&mut self, width: i32, height: i32) -> wl_buffer::WlBuffer {
+        use std::os::unix::fs::MetadataExt as _;
         let stride = width * 4;
         let length = stride * height;
         let file = tempfile::tempfile().expect("a shared memory file");
         file.set_len(u64::try_from(length).expect("a length"))
             .expect("a buffer that big");
+        let meta = file.metadata().expect("the pool file's metadata");
+        self.pools.push((meta.dev(), meta.ino()));
         let pool = self.shm.create_pool(file.as_fd(), length, &self.qh, ());
         pool.create_buffer(0, width, height, stride, wl_shm::Format::Argb8888, &self.qh, ())
     }
@@ -996,13 +1047,30 @@ macro_rules! ignore_events {
 
 ignore_events!(
     wl_compositor::WlCompositor,
-    wl_surface::WlSurface,
+    wl_output::WlOutput,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
     xdg_activation_v1::XdgActivationV1,
+    xdg_dialog_v1::XdgDialogV1,
+    xdg_wm_dialog_v1::XdgWmDialogV1,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
 );
+
+impl Dispatch<wl_surface::WlSurface, ()> for App {
+    fn event(
+        app: &mut Self,
+        surface: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_surface::Event::Enter { .. } = event {
+            *app.surface_enters.entry(surface.id().protocol_id()).or_default() += 1;
+        }
+    }
+}
 
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for App {
     fn event(
