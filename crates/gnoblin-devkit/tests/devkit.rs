@@ -41,7 +41,13 @@ const CLIENT_SIZE: (i32, i32) = (200, 150);
 
 /// The private prefix every test's session runs from, laid out once, before any test starts a process (a copy still open
 /// for writing in a forked child would make its exec fail with "text file busy").
+///
+/// It is a directory in the target directory, of hard links to the staged files: the launcher finds the libraries beside
+/// its own file (`$ORIGIN/../lib`) and the core the bundled plugins beside the file it is mapped from
+/// (`<libdir>/gnoblin/plugins`), so a symbolic link, which resolves to the target directory, would find neither. A static
+/// is never dropped, so the prefixes earlier runs left are removed first; their links would keep old builds on disk.
 static PREFIX: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+    const NAME: &str = "gnoblin-devkit-prefix-";
     let launcher = std::env::var_os("GNOBLIN_LAUNCHER").map_or_else(
         || PathBuf::from(env!("CARGO_BIN_EXE_gnoblin-devkit")).with_file_name("gnoblin"),
         PathBuf::from,
@@ -52,22 +58,34 @@ static PREFIX: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
         launcher.display()
     );
     let built = launcher.parent().expect("the launcher's directory");
+    for entry in std::fs::read_dir(built)
+        .expect("the launcher's directory lists")
+        .flatten()
+    {
+        if entry.file_name().to_string_lossy().starts_with(NAME) {
+            std::fs::remove_dir_all(entry.path()).expect("an earlier run's prefix is removed");
+        }
+    }
     let root = tempfile::Builder::new()
-        .prefix("gnoblin-devkit-prefix-")
-        .tempdir()
+        .prefix(NAME)
+        .tempdir_in(built)
         .expect("a prefix");
     let plugins = root.path().join("lib/gnoblin/plugins");
     std::fs::create_dir_all(root.path().join("bin")).expect("bin");
     std::fs::create_dir_all(&plugins).expect("lib/gnoblin/plugins");
-    // A copy, not a link: the launcher finds the libraries beside its own file, and the bundled plugins beside the core.
-    std::fs::copy(&launcher, root.path().join("bin/gnoblin")).expect("the launcher, copied");
+    // The staged names are symbolic links to Cargo's files; the prefix links those files under the staged names.
+    let link = |from: PathBuf, to: PathBuf| {
+        let file = std::fs::canonicalize(&from).unwrap_or_else(|error| panic!("{}: {error}", from.display()));
+        std::fs::hard_link(&file, &to)
+            .unwrap_or_else(|error| panic!("{} -> {}: {error}", file.display(), to.display()));
+    };
+    link(launcher.clone(), root.path().join("bin/gnoblin"));
     for library in [
         "libgnoblin-core.so.1",
         "libgnoblin-std.so.1",
         "libgnoblin-services.so.1",
     ] {
-        std::os::unix::fs::symlink(built.join(library), root.path().join("lib").join(library))
-            .expect("the library, linked");
+        link(built.join(library), root.path().join("lib").join(library));
     }
     for name in gnoblin_kdl::BUNDLED {
         let file = format!("lib{}.so", name.replace('-', "_"));
@@ -76,7 +94,7 @@ static PREFIX: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
             "{} is missing: `cargo xtask stage` builds the bundled plugins",
             built.join(&file).display()
         );
-        std::fs::copy(built.join(&file), plugins.join(&file)).expect("the bundled plugin, installed");
+        link(built.join(&file), plugins.join(&file));
     }
     root
 });
@@ -110,7 +128,12 @@ impl Fixture {
         ]
         .into_iter()
         .map(|(key, value)| (key.into(), value.into_os_string()))
-        .chain([("GNOBLIN_LOG".into(), "info".into())])
+        // `cargo test` puts the target directory on `LD_LIBRARY_PATH`, which the loader searches before the launcher's
+        // `$ORIGIN/../lib`: the session would map the core from there and miss the prefix's bundled plugins.
+        .chain([
+            ("GNOBLIN_LOG".into(), "info".into()),
+            ("LD_LIBRARY_PATH".into(), "".into()),
+        ])
         .collect();
         let session = NestedSession::start(&LaunchOptions {
             gnoblin,
@@ -202,8 +225,9 @@ fn a_click_sent_through_the_devkits_input_reaches_a_client() {
         sender.pump();
         assert!(
             sender.ended().is_none(),
-            "the EI connection ended: {:?}",
-            sender.ended()
+            "the EI connection ended: {:?}\n{}",
+            sender.ended(),
+            fixture.log()
         );
         assert!(Instant::now() < deadline, "no EI device resumed\n{}", fixture.log());
         std::thread::sleep(POLL);

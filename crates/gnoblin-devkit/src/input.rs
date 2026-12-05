@@ -94,21 +94,20 @@ impl EiSender {
 
     /// Reads and answers everything the session sent: the seat and its capabilities (bound as they are complete), the
     /// devices and their resumes, pings, and the end of the connection.
+    ///
+    /// One read drains the socket: reis answers the bytes it read, 0 when nothing was waiting, and `UnexpectedEof` when
+    /// the session closed the socket. A `disconnected` event read before that names the reason and replaces the bare end.
     pub fn pump(&mut self) {
-        loop {
-            match self.context.read() {
-                Ok(0) => {
-                    if self.ended.is_none() {
-                        self.ended = Some("the session closed the EI connection".to_owned());
-                    }
-                    break;
+        match self.context.read() {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                if self.ended.is_none() {
+                    self.ended = Some("the session closed the EI connection".to_owned());
                 }
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                Err(error) => {
-                    self.ended = Some(format!("the EI connection failed: {error}"));
-                    break;
-                }
+            }
+            Err(error) => {
+                self.ended = Some(format!("the EI connection failed: {error}"));
             }
         }
         while let Some(pending) = self.context.pending_event() {
