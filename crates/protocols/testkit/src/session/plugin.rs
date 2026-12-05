@@ -317,6 +317,7 @@ impl Plugin {
             .filter_map(|event| match &event.event {
                 TreeFrameInput::Request(request) => Some(request.name()),
                 TreeFrameInput::Menu { .. } => Some("menu"),
+                TreeFrameInput::Workspace { .. } => Some("workspace"),
                 _ => None,
             })
             .collect()

@@ -78,30 +78,38 @@ fn adopt(ui: &Ui, order: &[u64], skip: u64) {
 }
 
 /// Puts `client` on top of every other window, and puts each fullscreen window of its workspace back over it. A window that is on top
-/// already is left alone.
+/// already, last under the root, is left alone.
 pub(super) fn raise(ui: &Ui, client: u64) {
-    let order = stack(ui);
-    if order.last() != Some(&client) {
-        adopt(ui, &order, client);
-        if let Ok(root) = ui.g.root() {
-            let _ = ui.node(client).insert_into(&root, None);
-        }
-    }
+    to_top(ui, client);
     if nodes::flag(&ui.g, client, "fullscreen") {
         return;
     }
     let own = workspace_of(ui, client);
     for other in stack(ui) {
         if other != client && nodes::flag(&ui.g, other, "fullscreen") && workspace_of(ui, other) == own {
-            let order = stack(ui);
-            if order.last() != Some(&other) {
-                adopt(ui, &order, other);
-                if let Ok(root) = ui.g.root() {
-                    let _ = ui.node(other).insert_into(&root, None);
-                }
-            }
+            to_top(ui, other);
         }
     }
+}
+
+/// Makes `client` the last window under the root. A parentless window that stacks last is put there too, so it keeps its place when the
+/// next parentless window maps over it and a later raise compares it with the others under one parent.
+fn to_top(ui: &Ui, client: u64) {
+    let Ok(root) = ui.g.root() else {
+        return;
+    };
+    let order = stack(ui);
+    let node = ui.node(client);
+    let under_root = node
+        .parent()
+        .ok()
+        .flatten()
+        .is_some_and(|parent| parent.id() == root.id());
+    if order.last() == Some(&client) && under_root {
+        return;
+    }
+    adopt(ui, &order, client);
+    let _ = node.insert_into(&root, None);
 }
 
 /// Puts `client` under every other window. A window that is at the bottom already is left alone.

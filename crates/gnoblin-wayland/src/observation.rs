@@ -109,11 +109,19 @@ impl Default for LockObservation {
     }
 }
 
-/// One workspace at one instant: its identity.
+/// One workspace at one instant: its identity, and what the desktop that holds the tree says of it.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct ObservedWorkspace {
     /// The workspace's policy identity.
     pub id: WorkspaceId,
+    /// The id the desktop knows it by (`main`), empty for the compositor's implicit workspace.
+    pub desktop_id: String,
+    /// The name shown for it, empty for the implicit workspace.
+    pub name: String,
+    /// The connector of the output that shows it, empty when none does.
+    pub output: String,
+    /// Whether it is the active workspace, as a client of `ext-workspace-v1` is told.
+    pub active: bool,
 }
 
 /// One output at one instant: every property the `gnoblin.output` object publishes.

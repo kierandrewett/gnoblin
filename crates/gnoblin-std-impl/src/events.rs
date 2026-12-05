@@ -77,6 +77,7 @@ impl State {
             last_focus: None,
             active_written: None,
             list_written: None,
+            shown_written: None,
             publish_active: false,
             counters: Counters::default(),
             placements_written: false,

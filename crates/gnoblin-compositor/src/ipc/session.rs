@@ -104,8 +104,14 @@ mod member {
     pub const MODAL: &str = "modal";
     /// The `window` object's unresponsive property.
     pub const UNRESPONSIVE: &str = "unresponsive";
-    /// The name of an `output` object, as the compositor reports it.
+    /// The name of an `output` object, as the compositor reports it, and of a `workspace` object, as the desktop shows it.
     pub const NAME: &str = "name";
+    /// The `workspace` object's desktop_id property: the id the desktop knows the workspace by.
+    pub const DESKTOP_ID: &str = "desktop_id";
+    /// The `workspace` object's output property: the connector of the output that shows it.
+    pub const OUTPUT: &str = "output";
+    /// The `workspace` object's active property.
+    pub const ACTIVE: &str = "active";
     /// The `idle` object's idle_ms property: milliseconds since the last input event.
     pub const IDLE_MS: &str = "idle_ms";
     /// The `idle` object's inhibitors property: how many holds keep the session awake.
@@ -129,6 +135,8 @@ mod member {
 struct PublishedWorkspace {
     /// The `workspace` object's identity.
     object: ObjectId,
+    /// The property values last published for this workspace, keyed by schema name.
+    fields: Fields,
 }
 
 /// What the graph last published for one output.
@@ -659,14 +667,28 @@ impl SessionSync {
         }
     }
 
-    /// Creates the `workspace` object the first time the snapshot names its workspace.
+    /// Creates the `workspace` object the first time the snapshot names its workspace, with every property the schema declares,
+    /// and afterwards publishes only the properties whose values moved.
     fn publish_workspace(&mut self, workspace: &ObservedWorkspace) -> Result<(), ModelError> {
-        if self.workspaces.contains_key(&workspace.id) {
+        let fields = Fields::from([
+            (member::ID.to_owned(), Value::Uint(workspace.id.get())),
+            (member::DESKTOP_ID.to_owned(), Value::Text(workspace.desktop_id.clone())),
+            (member::NAME.to_owned(), Value::Text(workspace.name.clone())),
+            (member::OUTPUT.to_owned(), Value::Text(workspace.output.clone())),
+            (member::ACTIVE.to_owned(), Value::Bool(workspace.active)),
+        ]);
+        let Some(previous) = self.workspaces.get_mut(&workspace.id) else {
+            let object = self.graph.create(TypeKey::gnoblin("workspace"), fields.clone())?;
+            self.workspaces
+                .insert(workspace.id, PublishedWorkspace { object, fields });
             return Ok(());
+        };
+        for (name, value) in &fields {
+            if previous.fields.get(name) != Some(value) {
+                self.graph.set(previous.object, name, value.clone())?;
+            }
         }
-        let properties = Fields::from([(member::ID.to_owned(), Value::Uint(workspace.id.get()))]);
-        let object = self.graph.create(TypeKey::gnoblin("workspace"), properties)?;
-        self.workspaces.insert(workspace.id, PublishedWorkspace { object });
+        previous.fields = fields;
         Ok(())
     }
 
