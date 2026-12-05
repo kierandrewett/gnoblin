@@ -192,9 +192,9 @@ pub struct Gles {
     /// The frame's damage in physical pixels, reused across frames so a steady frame
     /// allocates nothing.
     damage: Vec<Rect>,
-    /// The pixels under the cursor, top first over the whole output, so a capture can
-    /// leave the cursor out.
-    cursor_under: Vec<u8>,
+    /// The pixels under the cursor before it was drawn, in a target the output's size, so a capture can leave the
+    /// cursor out. Made when a cursor is first drawn.
+    cursor_under: Option<Framebuffer>,
     /// The cursor's visible rectangle in the last frame, or `None` when it had none.
     cursor_under_rect: Option<Rectangle<i32, Physical>>,
     /// Whether the last frame left magnified or tinted pixels in the target.
@@ -325,7 +325,7 @@ impl Gles {
             physical,
             draws: 0,
             damage: Vec::new(),
-            cursor_under: Vec::new(),
+            cursor_under: None,
             cursor_under_rect: None,
             filtered: false,
             subtrees: subtree::Subtrees::default(),
@@ -373,7 +373,7 @@ impl Gles {
             .map(Framebuffer::bytes)
             .fold(0, u64::saturating_add)
             .saturating_add(self.device.spare_bytes());
-        let scratch = blur.saturating_add(self.cursor_under.capacity() as u64);
+        let scratch = blur.saturating_add(self.cursor_under.as_ref().map_or(0, Framebuffer::bytes));
         Footprint {
             target: self
                 .target
@@ -472,10 +472,13 @@ impl Gles {
         self.device.release(old);
         self.physical = physical;
         self.stale = true;
-        // The scratch targets are as big as the output they copy, so a resize invalidates
-        // them; they are rebuilt on the first blur of the new size.
+        // The scratch targets and the pixels kept under the cursor are as big as the output they copy, so a resize
+        // invalidates them; they are rebuilt on the first frame of the new size that needs them.
         for scratch in self.scratch.take().into_iter().flatten() {
             self.device.release(scratch);
+        }
+        if let Some(under) = self.cursor_under.take() {
+            self.device.release(under);
         }
         Ok(())
     }
@@ -732,12 +735,23 @@ impl Gles {
         // `glReadPixels` starts at the framebuffer's bottom-left corner, so the rows arrive
         // bottom first. An `Image` is top-left first.
         flip_rows(&mut bytes, stride);
-        if let Some(rect) = self.cursor_under_rect.filter(|_| !with_cursor) {
+        if let (Some(rect), Some(under)) = (
+            self.cursor_under_rect.filter(|_| !with_cursor),
+            self.cursor_under.as_ref(),
+        ) {
+            // The pixels the cursor covers, kept on the GPU before it was drawn: read back here, where a capture reads
+            // the frame back anyway, and not on every frame.
+            let mut kept = self.device.read(under)?;
+            if kept.len() < expected {
+                return Err(RenderError::Failed);
+            }
+            kept.truncate(expected);
+            flip_rows(&mut kept, stride);
             let x = rect.loc.x as usize * 4;
             let width = rect.size.w as usize * 4;
             for y in rect.loc.y as usize..(rect.loc.y + rect.size.h) as usize {
                 let start = y * stride + x;
-                bytes[start..start + width].copy_from_slice(&self.cursor_under[start..start + width]);
+                bytes[start..start + width].copy_from_slice(&kept[start..start + width]);
             }
         }
         Image::new(size, stride, bytes).ok_or(RenderError::Failed)
@@ -946,8 +960,13 @@ impl Gles {
             .cursor()
             .and_then(|cursor| physical_rect(cursor.dst(), scale).intersection(output));
         *cursor_under_rect = cursor_rect;
-        if cursor_rect.is_some() {
-            cursor_under.resize(physical.width as usize * 4 * physical.height as usize, 0);
+        // The kept pixels are the output's size, so they sit where they sat in the target and a capture copies them as
+        // it copies the frame. Made when a cursor is first drawn, and again after a resize.
+        if cursor_rect.is_some() && cursor_under.as_ref().is_none_or(|under| under.size() != *physical) {
+            if let Some(old) = cursor_under.take() {
+                device.release(old);
+            }
+            *cursor_under = Some(device.target(*physical)?);
         }
         let order = spatial_order(frame.layers(), *physical, scale);
         device.begin(target)?;
@@ -965,7 +984,7 @@ impl Gles {
             background,
             bytes: Vec::new(),
             clip: Rect::new(0, 0, 0, 0),
-            cursor_under,
+            cursor_under: cursor_under.as_ref(),
             canvas: None,
         };
         for rect in damage {
@@ -1152,8 +1171,9 @@ struct Painter<'a> {
     bytes: Vec<u8>,
     /// The damage rectangle every pass is scissored to.
     clip: Rect,
-    /// The pixels under the cursor before it was drawn, kept for a capture without it.
-    cursor_under: &'a mut Vec<u8>,
+    /// The target the pixels under the cursor are kept in before it is drawn, for a capture without it; `None` where no
+    /// cursor is drawn.
+    cursor_under: Option<&'a Framebuffer>,
     /// The picture of a filtered layer while its pieces are drawn into it, in place of the frame's target.
     canvas: Option<Framebuffer>,
 }
@@ -1504,25 +1524,21 @@ impl Painter<'_> {
         drawn
     }
 
-    /// Keeps the pixels of `rect` before the cursor is drawn over them, read back from the
-    /// target and stored top first in `cursor_under`.
+    /// Keeps the pixels of `rect` before the cursor is drawn over them: copied on the GPU from the target into the same
+    /// rectangle of `cursor_under`, so the frame never waits for the GPU. A capture without the cursor reads them there.
     fn capture_under(&mut self, rect: Rectangle<i32, Physical>) -> Result<(), RenderError> {
-        let stride = self.physical.width as usize * 4;
-        let rows = self.physical.height as usize;
-        let full = self.device.read(self.target)?;
-        // The read leaves the default framebuffer bound; the cursor is drawn next, into the target.
-        self.device.bind(self.target)?;
-        if full.len() < stride * rows {
-            return Err(RenderError::Failed);
-        }
-        let x = rect.loc.x as usize * 4;
-        let width = rect.size.w as usize * 4;
-        for y in rect.loc.y as usize..(rect.loc.y + rect.size.h) as usize {
-            let source = (rows - 1 - y) * stride + x;
-            let start = y * stride + x;
-            self.cursor_under[start..start + width].copy_from_slice(&full[source..source + width]);
-        }
-        Ok(())
+        let Some(under) = self.cursor_under else {
+            return Ok(());
+        };
+        let rect = Rect::new(
+            rect.loc.x,
+            rect.loc.y,
+            rect.size.w.max(0) as u32,
+            rect.size.h.max(0) as u32,
+        );
+        self.device.copy(self.target, under, rect)?;
+        // The copy leaves no framebuffer bound; the cursor is drawn next, into the target.
+        self.device.bind(self.target)
     }
 
     /// The overlay, above every layer and below the cursor.

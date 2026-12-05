@@ -278,7 +278,6 @@ impl Gles {
         device.begin(target)?;
         device.clear_subtree(target)?;
         let size = scene.size();
-        let mut cursor_under = Vec::new();
         let mut painter = Painter {
             device,
             target,
@@ -292,7 +291,7 @@ impl Gles {
             background: Color::BLACK,
             bytes: Vec::new(),
             clip: Rect::from_size(size),
-            cursor_under: &mut cursor_under,
+            cursor_under: None,
             canvas: None,
         };
         for (eye, textures) in eyes.iter().zip(&textures) {

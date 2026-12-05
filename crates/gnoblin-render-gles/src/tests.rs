@@ -1413,6 +1413,35 @@ fn a_capture_without_the_cursor_puts_back_what_it_covers() {
     );
 }
 
+/// The failure this prevents (2026-12-04 smoothness run): the pixels under the cursor were read back to the CPU on every
+/// frame that drew it, a whole-output `glReadPixels` that waits for the GPU, so a nested session on GLES dropped to 20-30
+/// frames a second while the pointer moved. They are kept on the GPU now, and a frame that draws the cursor waits for
+/// nothing; a capture without the cursor still leaves it out.
+#[test]
+fn a_frame_that_draws_the_cursor_waits_for_nothing() {
+    let Some(mut renderer) = gles(Size::new(32, 32)) else {
+        return;
+    };
+    let size = Size::new(32, 32);
+    let green = Color::from_rgba8(0, 255, 0, 255);
+    let white = Image::new(Size::new(4, 4), 16, vec![255; 64]).expect("a white 4x4");
+    let before = renderer.device.blocking_waits();
+    for x in 2..6 {
+        let mut frame = frame_with(green, size, Rect::new(0, 0, 1, 1), green);
+        frame.set_cursor_image(Overlay::new(Rect::new(x, 2, 4, 4), &white));
+        renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
+    }
+    assert_eq!(
+        renderer.device.blocking_waits(),
+        before,
+        "drawing a moving cursor read nothing back"
+    );
+    let plain = renderer.capture(false).expect("a readback without the cursor");
+    assert_eq!(probe(&plain, 6, 3), [0, 255, 0, 255], "the last cursor is left out");
+    let shown = renderer.capture(true).expect("a readback with the cursor");
+    assert_eq!(probe(&shown, 6, 3), [255, 255, 255, 255], "and drawn where it was");
+}
+
 #[test]
 fn an_image_copied_into_a_buffer_is_top_first() {
     let Some(mut renderer) = gles(Size::new(8, 8)) else {
