@@ -40,8 +40,8 @@
 //! - **Supersampling**: [`Vulkan::downsampled`] averages a target composed at `mode * s` down to the mode and reads it
 //!   back (`downsample.rs`).
 //!
-//! A buffer's `set_buffer_transform` is not drawn, which is what the GLES renderer does too. The
-//! `shader` pass is drawn (below).
+//! A buffer's `set_buffer_transform` is drawn: the layer's texture mapping turns the crop back (`TextureMap::oriented`
+//! in `gnoblin-render-frame`), as the GLES and the software renderer do. The `shader` pass is drawn (below).
 //!
 //! # Frames in flight, textures and memory
 //!

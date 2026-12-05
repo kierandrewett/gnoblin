@@ -959,7 +959,7 @@ fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8, downscale: f32) -> Optio
         colour: Some(Color::from_rgba8(200, 100, 50, alpha)),
         tint: Color::WHITE,
         opacity,
-        src: [0.0, 0.0, 1.0, 1.0],
+        src: TextureMap::WHOLE,
         backdrop: None,
     };
     renderer

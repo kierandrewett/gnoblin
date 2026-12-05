@@ -80,10 +80,7 @@ mod tests {
     #[test]
     fn the_preamble_block_is_the_packed_size() {
         let preamble = include_str!("wgsl/preamble.wgsl");
-        assert!(
-            preamble.contains("padding: vec2<f32>,"),
-            "the fixed members are declared"
-        );
+        assert!(preamble.contains("axes: vec2<f32>,"), "the fixed members are declared");
         assert!(
             preamble.contains("grade: vec4<f32>,"),
             "the grade is declared before the scalars"

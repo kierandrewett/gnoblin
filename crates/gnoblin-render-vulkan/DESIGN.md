@@ -55,7 +55,8 @@ The design fixes these for both GPU renderers, because "parity with GLES" means 
 - A client `wl_shm` buffer is uploaded whole every frame (`import_shm_buffer(buffer, None, &[])`, `gles/src/lib.rs:1042-1045`).
 - On DRM the frame is never read back, so screenshots and screen casts of a hardware output are refused
   (`contributing/backend-status.md`, row "A frame read back as pixels").
-- `wl_surface.set_buffer_transform` is not drawn by any renderer. It stays out of scope here.
+- `wl_surface.set_buffer_transform` was not drawn by the GPU renderers. It is now: every renderer maps a layer with
+  `gnoblin_render_frame::geometry::TextureMap::oriented`, and the golden case `transform` checks all three.
 
 ### 2.3 Stale docs found on the way
 

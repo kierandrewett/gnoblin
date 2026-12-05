@@ -30,8 +30,10 @@ use std::sync::Arc;
 
 use gnoblin_render::{BlurParams, Border, Effects, FilterParams, Pass, Shadow, Vec3};
 use gnoblin_types::{Color, Rect, RectF, Size};
+use smithay::utils::Transform;
 
 use crate::frame::{Layer, OutputFrame, Solid, Surface, SurfaceSource};
+use crate::geometry::TextureMap;
 use crate::grade::{self, Grade};
 use crate::image::Image;
 
@@ -227,7 +229,7 @@ pub struct Case {
 }
 
 /// The scenes every renderer is held to.
-pub const CASES: [Case; 14] = [
+pub const CASES: [Case; 15] = [
     Case {
         name: "shadow",
         layers: || vec![window(one(shadow()), Color::WHITE, 1.0)],
@@ -663,7 +665,99 @@ pub const CASES: [Case; 14] = [
             assert_eq!(rgb(image, 30, 1), PALE, "far from both nothing changes");
         },
     },
+    Case {
+        // A buffer of six colours under each of the eight `wl_surface.set_buffer_transform` values, drawn at 1:1 so every
+        // pixel is one texel: a renderer that ignores the transform, or turns the wrong way, shows the colours in the
+        // wrong places.
+        name: "transform",
+        layers: || TRANSFORMS.iter().map(|&transform| turned(transform)).collect(),
+        software: true,
+        tolerance: SHAPE_TOLERANCE,
+        probes: |image| {
+            for transform in TRANSFORMS {
+                let dst = turned_dst(transform);
+                let map = TextureMap::oriented([0.0, 0.0, 1.0, 1.0], transform);
+                for y in 0..dst.height {
+                    for x in 0..dst.width {
+                        let local = [
+                            (x as f32 + 0.5) / dst.width as f32,
+                            (y as f32 + 0.5) / dst.height as f32,
+                        ];
+                        let [u, v] = map.sample(local);
+                        let texel = ((v * 2.0) as usize) * 3 + (u * 3.0) as usize;
+                        assert_eq!(
+                            rgb(image, dst.x + x as i32, dst.y + y as i32),
+                            SIX[texel],
+                            "{transform:?}: the pixel ({x}, {y}) of the turned buffer shows its texel {texel}"
+                        );
+                    }
+                }
+            }
+        },
+    },
 ];
+
+/// The eight buffer transforms, in the order the `transform` case lays them out: the turns on the top row, the flipped
+/// ones below.
+const TRANSFORMS: [Transform; 8] = [
+    Transform::Normal,
+    Transform::_90,
+    Transform::_180,
+    Transform::_270,
+    Transform::Flipped,
+    Transform::Flipped90,
+    Transform::Flipped180,
+    Transform::Flipped270,
+];
+
+/// The pixels of the turned buffer, three across and two down, as it is stored.
+const SIX: [[u8; 3]; 6] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+    [0, 255, 255],
+    [255, 0, 255],
+];
+
+/// Where the buffer under `transform` is shown: its own cell, three pixels by two, or two by three after a quarter turn.
+fn turned_dst(transform: Transform) -> Rect {
+    let index = TRANSFORMS
+        .iter()
+        .position(|&each| each == transform)
+        .expect("one of the eight") as i32;
+    let (width, height) = if TextureMap::oriented([0.0, 0.0, 1.0, 1.0], transform).swap {
+        (2, 3)
+    } else {
+        (3, 2)
+    };
+    Rect::new(3 + 7 * (index % 4), 4 + 10 * (index / 4), width, height)
+}
+
+/// The six-colour buffer shown under `transform`.
+fn turned(transform: Transform) -> Layer {
+    let data = SIX.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect();
+    let picture = Image::new(Size::new(3, 2), 12, data).expect("an image that holds its rows");
+    Layer::Surface(Surface {
+        source: SurfaceSource::Snapshot(Arc::new(picture)),
+        src: RectF {
+            x: 0.0,
+            y: 0.0,
+            width: 3.0,
+            height: 2.0,
+        },
+        dst: turned_dst(transform),
+        transform,
+        opacity: 1.0,
+        tint: Color::WHITE,
+        corner_radius: 0.0,
+        silhouette: None,
+        effects: Effects::new(),
+        model: None,
+        secure: false,
+        content: None,
+    })
+}
 
 fn rgb(image: &Image, x: i32, y: i32) -> [u8; 3] {
     let [r, g, b, _] = image.colour_at(x, y).expect("a pixel of the picture");

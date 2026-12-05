@@ -163,7 +163,7 @@ use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, Model, OutputFrame, Overlay, Surface, SurfaceSource, View};
-use gnoblin_render_frame::geometry::physical_rect;
+use gnoblin_render_frame::geometry::{TextureMap, physical_rect};
 use gnoblin_render_frame::grade::Grade;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::image::READBACK_FORMAT;
@@ -1163,7 +1163,7 @@ struct LayerParts<'a> {
     colour: Option<Color>,
     tint: Color,
     opacity: f32,
-    src: [f32; 4],
+    src: TextureMap,
     /// The picture a shader on the layer reads with `backdrop(uv)`, built by [`Gles::build_backdrops`].
     backdrop: Option<Texture>,
 }
@@ -1230,7 +1230,7 @@ impl Painter<'_> {
                 Some(solid.colour),
                 solid.tint,
                 1.0,
-                [0.0, 0.0, 1.0, 1.0],
+                TextureMap::WHOLE,
             ),
             Layer::Surface(surface) => (
                 surface.dst,
@@ -1240,7 +1240,7 @@ impl Painter<'_> {
                 None,
                 surface.tint,
                 surface.opacity,
-                texture.map_or([0.0, 0.0, 1.0, 1.0], |texture| texture_mapping(surface, texture)),
+                texture.map_or(TextureMap::WHOLE, |texture| texture_mapping(surface, texture)),
             ),
             // The overlay has its own pass, so no layer loop draws it.
             Layer::Overlay(_) => return Ok(()),
@@ -1443,7 +1443,7 @@ impl Painter<'_> {
         };
         // The node's own colour is a texture: the layer's pixels, or for a solid the one pixel of its colour.
         let (mut input, mut src) = match (node.colour, node.texture) {
-            (Some(colour), _) => (self.device.swatch(premultiplied_bytes(colour))?, [0.0, 0.0, 1.0, 1.0]),
+            (Some(colour), _) => (self.device.swatch(premultiplied_bytes(colour))?, TextureMap::WHOLE),
             (None, Some(texture)) => (texture, node.src),
             (None, None) => return Ok(()),
         };
@@ -1478,7 +1478,7 @@ impl Painter<'_> {
         earlier: &[&ShaderPass],
         node: &Shaded,
         input: &mut Texture,
-        src: &mut [f32; 4],
+        src: &mut TextureMap,
         leased: &mut Vec<Framebuffer>,
     ) -> Result<(), RenderError> {
         let size = Size::new(node.quad.width, node.quad.height);
@@ -1495,8 +1495,8 @@ impl Painter<'_> {
             self.device.blend_premultiplied()?;
             drawn?;
             *input = picture.texture();
-            // A target's texture starts at its bottom row.
-            *src = flipped_mapping(local, size);
+            // A target's texture starts at its bottom row, and the picture is upright: the earlier pass turned it.
+            *src = flipped_mapping(local, size).into();
         }
         Ok(())
     }
@@ -1706,7 +1706,7 @@ struct Shaded {
     /// The solid's colour, straight; `None` for a layer of pixels.
     colour: Option<Color>,
     texture: Option<Texture>,
-    src: [f32; 4],
+    src: TextureMap,
     tint: Color,
     /// The opacity the draw carries: the group's 1 when the layer is drawn into a group, else the layer's own.
     opacity: f32,
@@ -1861,20 +1861,22 @@ fn intersects(layer: &Layer, damage: Rect, scale: Scale) -> bool {
 ///
 /// A client's shared-memory texture starts at its own top row, and the vertex stage's `local`
 /// coordinate also starts at the top, so the mapping is the source rectangle divided by the
-/// texture's size with no flip.
-fn texture_mapping(surface: &Surface, texture: Texture) -> [f32; 4] {
+/// texture's size with no flip, turned back by the buffer's transform ([`TextureMap::oriented`]).
+fn texture_mapping(surface: &Surface, texture: Texture) -> TextureMap {
     if let SurfaceSource::View(_) = &surface.source {
         return subtree::picture_mapping(
             [surface.src.x, surface.src.y, surface.src.width, surface.src.height],
             texture,
-        );
+        )
+        .into();
     }
     let y_inverted = matches!(&surface.source, SurfaceSource::Dmabuf(dmabuf) if dmabuf.y_inverted());
-    dmabuf::mapping(
+    let crop = dmabuf::mapping(
         [surface.src.x, surface.src.y, surface.src.width, surface.src.height],
         texture.size(),
         y_inverted,
-    )
+    );
+    TextureMap::oriented(crop, surface.transform)
 }
 
 /// The mapping of a rectangle of the renderer's own target, whose texture starts at the
