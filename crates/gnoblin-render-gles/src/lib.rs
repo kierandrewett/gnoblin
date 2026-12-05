@@ -1963,6 +1963,8 @@ mod shader_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
+mod smithay_transform_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod yuv_tests;

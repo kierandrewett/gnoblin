@@ -478,6 +478,127 @@ fn a_nested_output_can_be_supersampled() {
     });
 }
 
+/// The nested output can be turned: the frame is composed upright in the turned space, attached with the buffer
+/// transform that has the host show it as the turned panel would, and the host's input on the window is turned back.
+/// The window keeps its size on the host's desktop.
+#[test]
+fn a_nested_output_can_be_turned() {
+    let session = Session::start();
+    session.run(|host| {
+        let mut nested = Nested::connect(&NestedConfig::new(host.socket())).expect("the session connects");
+        // A red block at the top-right of the frame the session composes once it is turned (480x640).
+        let mut probe = Probe::drawing_shape(Solid::new(Rect::new(430, 0, 50, 40), RED));
+        draw_rendered(&mut nested, &mut probe);
+        let observation = host.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
+        let window = observation.only().expect("one mapped window").clone();
+        host.control
+            .move_window(window.id, Rect::new(window.geometry.x, window.geometry.y, 640, 480));
+        let deadline = Instant::now() + TIMEOUT;
+        while only_output(&nested).logical_size() != Size::new(640, 480) {
+            assert!(
+                Instant::now() < deadline,
+                "the session never followed the host's resize"
+            );
+            nested.roundtrip().expect("the host answers a round trip");
+            let _ = nested.dispatch(&mut probe);
+        }
+        let output = only_output(&nested);
+        let window = host
+            .wait_for(|observation| observation.only().is_some_and(|window| window.geometry.width == 640))
+            .only()
+            .expect("the window")
+            .clone();
+        let host_output = window_owner(host);
+
+        Backend::<Probe>::test_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Rotate90,
+        )
+        .expect("the host's surface takes a buffer transform");
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Rotate90,
+        )
+        .expect("a quarter turn");
+        let _ = nested.dispatch(&mut probe);
+        let turned = only_output(&nested);
+        assert_eq!(turned.orientation, Orientation::Rotate90);
+        assert_eq!(
+            turned.logical_size(),
+            Size::new(480, 640),
+            "the frame is composed upright in the turned space"
+        );
+        assert_eq!(turned.mode, output.mode, "the host's window is still the mode");
+        draw_rendered(&mut nested, &mut probe);
+        assert_eq!(
+            Backend::<Probe>::capture(&mut nested, output.id, false).map(|image| image.size()),
+            Some(Size::new(480, 640)),
+            "a capture is the upright frame"
+        );
+
+        // The frame's top-right is the window's top-left: 40 across and 50 down, red, and black beyond it.
+        let at = |x: i32, y: i32| Point::new(window.geometry.x + x, window.geometry.y + y);
+        host.wait_for_colour(host_output, at(10, 10), RED_PIXEL);
+        host.wait_for_colour(host_output, at(35, 45), RED_PIXEL);
+        host.wait_for_colour(host_output, at(100, 10), BLACK_PIXEL);
+        host.wait_for_colour(host_output, at(10, 100), BLACK_PIXEL);
+        host.wait_for_colour(host_output, at(450, 20), BLACK_PIXEL);
+        let shown = host
+            .wait_for(|observation| observation.only().is_some_and(|window| window.mapped))
+            .only()
+            .expect("the window")
+            .clone();
+        assert_eq!(
+            (shown.geometry.width, shown.geometry.height),
+            (640, 480),
+            "the window keeps its size"
+        );
+
+        // A position on the window is the frame's pixel it shows.
+        host.control.inject_input(InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output: host_output,
+            position: at(10, 20),
+        });
+        let expected = Point::new(459, 10);
+        let _ = pump_until(&mut nested, &mut probe, |probe| {
+            probe.motions().iter().any(|(_, position)| *position == expected)
+        });
+        assert!(
+            probe
+                .motions()
+                .iter()
+                .any(|(id, position)| *id == output.id && *position == expected),
+            "the window's (10, 20) is the frame's {expected:?}: {:?}",
+            probe.motions()
+        );
+
+        // Upright again.
+        Backend::<Probe>::configure_output(
+            &mut nested,
+            output.id,
+            output.mode,
+            output.scale,
+            Scale::IDENTITY,
+            Orientation::Normal,
+        )
+        .expect("upright again");
+        let _ = nested.dispatch(&mut probe);
+        assert_eq!(only_output(&nested).logical_size(), Size::new(640, 480));
+        draw_rendered(&mut nested, &mut probe);
+        host.wait_for_colour(host_output, at(450, 20), RED_PIXEL);
+        host.wait_for_colour(host_output, at(10, 10), BLACK_PIXEL);
+    });
+}
+
 /// The renderer's own answers a nested session must give exactly as the headless backend does for the same renderer:
 /// one trait, one answer, whichever backend carries the renderer.
 fn assert_answers_like_headless(nested: &mut Nested, kind: gnoblin_backend::render::renderer::RendererKind) {

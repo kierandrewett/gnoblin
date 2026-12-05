@@ -3979,15 +3979,21 @@ pub(crate) fn committed_content(surface: &WlSurface) -> Option<(WlBuffer, Conten
     with_renderer_surface_state(surface, |state| {
         let buffer = state.buffer()?.clone();
         let view = state.view()?;
+        // The surface's size (the buffer's turned and scaled), which the viewport's source rectangle is stated on.
         let size = state.buffer_size()?;
         let scale = f64::from(state.buffer_scale());
         let transform = state.buffer_transform();
-        let buffer_size = SmithaySize::from((f64::from(size.w), f64::from(size.h)));
-        let src = view.src.to_buffer(scale, transform, &buffer_size);
+        // The protocol's mapping, not Smithay's `Rectangle::to_buffer`, which crops the other side of a buffer under a
+        // quarter turn (`gnoblin_render_frame::geometry::surface_to_buffer`).
+        let [x, y, width, height] = gnoblin_render_frame::geometry::surface_rect_in_buffer(
+            transform,
+            [view.src.loc.x, view.src.loc.y, view.src.size.w, view.src.size.h],
+            [f64::from(size.w), f64::from(size.h)],
+        );
         Some((
             (*buffer).clone(),
             Content {
-                src: RectF::new(src.loc.x, src.loc.y, src.size.w, src.size.h),
+                src: RectF::new(x * scale, y * scale, width * scale, height * scale),
                 size: Size::new(view.dst.w.max(0).unsigned_abs(), view.dst.h.max(0).unsigned_abs()),
                 transform,
             },

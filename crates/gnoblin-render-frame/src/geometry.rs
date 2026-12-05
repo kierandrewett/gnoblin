@@ -21,9 +21,50 @@ pub const fn output_transform(orientation: Orientation) -> Transform {
     }
 }
 
-/// The transform that undoes `transform` under `Transform::transform_point_in`: a quarter turn the other way, and every
-/// other transform itself (a half turn and the four reflections are their own inverses). Smithay's
-/// `Transform::invert` does not give this for `Flipped90` and `Flipped270`.
+/// Where a point of a surface is stored in its buffer under `wl_surface.set_buffer_transform(transform)`.
+///
+/// This is the protocol's definition: the client has already applied `transform` to the surface's content to make the
+/// buffer (`wl_output.transform`: a turn is counter-clockwise, and a flipped value flips about the vertical axis
+/// before it turns), and the compositor applies the inverse when it uses the buffer. `surface` is the surface's size
+/// and the answer is in the buffer, whose axes are exchanged under a quarter turn. Weston's
+/// `weston_matrix_init_transform`, Mutter's `mtk_monitor_transform_transform_point` and the texture matrix of
+/// Smithay's GLES renderer (`build_texture_mat`) each compute exactly this; a test holds the table to Weston's and
+/// Mutter's formulas and `smithay_transform_tests` in `gnoblin-render-gles` holds it to Smithay's drawn pixels.
+///
+/// Smithay's geometry helpers turn the other way under a quarter turn (`Point::to_buffer` is
+/// `Transform::transform_point_in`, which takes a surface point under `_90` to `(h - y, x)`, and `to_logical` uses its
+/// inverse), so a buffer transform is never converted with them here.
+#[must_use]
+pub fn surface_to_buffer(transform: Transform, point: [f64; 2], surface: [f64; 2]) -> [f64; 2] {
+    let [x, y] = point;
+    let [width, height] = surface;
+    match transform {
+        Transform::Normal => [x, y],
+        Transform::_90 => [y, width - x],
+        Transform::_180 => [width - x, height - y],
+        Transform::_270 => [height - y, x],
+        Transform::Flipped => [width - x, y],
+        Transform::Flipped90 => [y, x],
+        Transform::Flipped180 => [x, height - y],
+        Transform::Flipped270 => [height - y, width - x],
+    }
+}
+
+/// The rectangle of the buffer that holds `rect`, a rectangle of a surface of size `surface`, under
+/// `wl_surface.set_buffer_transform(transform)` ([`surface_to_buffer`] of its corners). A `wp_viewport` source
+/// rectangle is stated on the surface after the buffer transform, and this is the part of the buffer it crops.
+/// `[x, y, width, height]` in and out.
+#[must_use]
+pub fn surface_rect_in_buffer(transform: Transform, rect: [f64; 4], surface: [f64; 2]) -> [f64; 4] {
+    let [x, y, width, height] = rect;
+    let [ax, ay] = surface_to_buffer(transform, [x, y], surface);
+    let [bx, by] = surface_to_buffer(transform, [x + width, y + height], surface);
+    [ax.min(bx), ay.min(by), (ax - bx).abs(), (ay - by).abs()]
+}
+
+/// The transform that undoes `transform`: a quarter turn the other way, and every other transform itself (a half turn
+/// and the four reflections are their own inverses under [`surface_to_buffer`]). Smithay's `Transform::invert`
+/// exchanges `Flipped90` and `Flipped270`, which is not this.
 const fn undoing(transform: Transform) -> Transform {
     match transform {
         Transform::_90 => Transform::_270,
@@ -32,20 +73,25 @@ const fn undoing(transform: Transform) -> Transform {
     }
 }
 
+/// The `wl_surface.set_buffer_transform` that has a compositor show a frame composed upright the way a panel turned by
+/// `orientation` shows it: the buffer is the frame and the surface the panel, so a point of the surface is stored at
+/// [`panel_to_frame`] of it. The nested backend attaches its frame with it, and the scan-out pass samples with the
+/// same transform ([`TextureMap::scanout`]).
+#[must_use]
+pub const fn frame_buffer_transform(orientation: Orientation) -> Transform {
+    undoing(output_transform(orientation))
+}
+
 /// Where a point of a turned output's panel shows in the frame the output composes upright.
 ///
-/// The panel holds the frame as a buffer with the output's transform holds its surface (`wl_output.transform`: a
-/// client that draws its buffer with that transform needs no conversion), so this is Smithay's
-/// `Transform::transform_point_in`. `point` is a fraction of the panel (0 to 1 across the mode, as a touchscreen or a
-/// tablet mapped to the output reports it) and the answer is the same fraction of the composed frame.
+/// The panel holds the frame as a client's buffer with the output's `wl_output.transform` holds its surface (a client
+/// that draws for that output needs no conversion), so a frame point is stored on the panel at
+/// [`surface_to_buffer`] of it, and this is the inverse: [`surface_to_buffer`] with [`frame_buffer_transform`]. `point`
+/// is a fraction of the panel (0 to 1 across the mode, as a touchscreen or a tablet mapped to the output reports it)
+/// and the answer is the same fraction of the composed frame.
 #[must_use]
 pub fn panel_to_frame(orientation: Orientation, point: [f64; 2]) -> [f64; 2] {
-    let area = smithay::utils::Size::<f64, smithay::utils::Buffer>::from((1.0, 1.0));
-    let shown = output_transform(orientation).transform_point_in(
-        smithay::utils::Point::<f64, smithay::utils::Buffer>::from((point[0], point[1])),
-        &area,
-    );
-    [shown.x, shown.y]
+    surface_to_buffer(frame_buffer_transform(orientation), point, [1.0, 1.0])
 }
 
 /// The pixels of a turned output's panel that show `rect`, a rectangle of the frame composed upright at `frame`
@@ -103,14 +149,14 @@ impl TextureMap {
     /// The mapping of a crop drawn under a buffer's `wl_surface.set_buffer_transform`.
     ///
     /// `crop` maps the quad onto the crop as the buffer stores it (origin and scale in texture coordinates, already
-    /// flipped for a buffer stored bottom row first). `transform` is how the surface's content was turned to make the
-    /// buffer, with Smithay's meaning (`Transform::transform_point_in` takes a point of the buffer to the surface), so
-    /// the quad shows the buffer turned back. The software renderer draws the same transform through Pixman, and the
-    /// `transform` golden holds the three renderers to one picture.
+    /// flipped for a buffer stored bottom row first). `transform` is the buffer's `wl_surface.set_buffer_transform`:
+    /// the quad is the surface, and a point of it samples [`surface_to_buffer`] of it, so the quad shows the buffer
+    /// turned back. The software renderer draws the same transform through Pixman, and the `transform` golden holds
+    /// the three renderers to one picture.
     #[must_use]
     pub fn oriented(crop: [f32; 4], transform: Transform) -> Self {
         // For each transform: whether the quad's axes are exchanged, then whether the crop is read backwards along its
-        // own x and y. `Transform::matrix` and the translation Smithay's GLES renderer adds to it give the same table.
+        // own x and y: [`surface_to_buffer`] on the unit square.
         let (swap, backwards_x, backwards_y) = match transform {
             Transform::Normal => (false, false, false),
             Transform::_90 => (true, false, true),
@@ -142,7 +188,7 @@ impl TextureMap {
     /// whole texture read bottom row first).
     #[must_use]
     pub fn scanout(frame: [f32; 4], orientation: Orientation) -> Self {
-        Self::oriented(frame, undoing(output_transform(orientation)))
+        Self::oriented(frame, frame_buffer_transform(orientation))
     }
 
     /// The texture coordinate `local` samples, as the preamble computes it.
@@ -184,7 +230,7 @@ pub fn physical_rect(rect: Rect, scale: Scale) -> Rectangle<i32, Physical> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smithay::utils::{Buffer, Point, Size};
+    use smithay::utils::{Logical, Point, Size};
 
     const TRANSFORMS: [Transform; 8] = [
         Transform::Normal,
@@ -197,21 +243,110 @@ mod tests {
         Transform::Flipped270,
     ];
 
+    /// Weston's `weston_matrix_init_transform` (libweston, `shared/matrix.c`), step for step: a flipped value scales x
+    /// by -1 and moves it back by the width, then the turn is `weston_matrix_rotate_xy(cos, sin)` and a translation.
+    /// Mutter's `mtk_monitor_transform_transform_point` lists the same table as [`surface_to_buffer`] case by case.
+    fn weston(transform: Transform, point: [f64; 2], surface: [f64; 2]) -> [f64; 2] {
+        let [mut x, y] = point;
+        let [width, height] = surface;
+        if transform.flipped() {
+            x = width - x;
+        }
+        let rotate = |cos: f64, sin: f64, (dx, dy): (f64, f64)| [cos * x - sin * y + dx, sin * x + cos * y + dy];
+        match transform {
+            Transform::Normal | Transform::Flipped => [x, y],
+            Transform::_90 | Transform::Flipped90 => rotate(0.0, -1.0, (0.0, width)),
+            Transform::_180 | Transform::Flipped180 => rotate(-1.0, 0.0, (width, height)),
+            Transform::_270 | Transform::Flipped270 => rotate(0.0, 1.0, (height, 0.0)),
+        }
+    }
+
     #[test]
-    fn each_corner_of_the_buffer_shows_where_smithay_puts_it() {
-        // `transform_point_in` takes a corner of the (unit) buffer to the corner of the surface it shows at; the quad's
-        // corner there must sample that buffer corner.
-        let area = Size::<f64, Buffer>::from((1.0, 1.0));
+    fn a_surface_point_is_stored_where_weston_stores_it() {
+        let surface = [6.0, 4.0];
+        for transform in TRANSFORMS {
+            for point in [[0.0, 0.0], [6.0, 0.0], [0.0, 4.0], [6.0, 4.0], [1.5, 2.5]] {
+                assert_eq!(
+                    surface_to_buffer(transform, point, surface),
+                    weston(transform, point, surface),
+                    "{transform:?} at {point:?}"
+                );
+            }
+        }
+        // wl_output 90 is a quarter turn counter-clockwise: the surface's top-right corner is the buffer's top-left,
+        // and its top-left the buffer's bottom-left (the buffer is 4 wide and 6 tall).
+        assert_eq!(surface_to_buffer(Transform::_90, [6.0, 0.0], surface), [0.0, 0.0]);
+        assert_eq!(surface_to_buffer(Transform::_90, [0.0, 0.0], surface), [0.0, 6.0]);
+    }
+
+    #[test]
+    fn smithays_point_helper_turns_a_quarter_turn_the_other_way() {
+        // Why `surface_to_buffer` exists: `Point::to_buffer` (`transform_point_in`) stores the surface's top-left
+        // under `_90` at the buffer's top-right, where Weston, Mutter and Smithay's own GLES renderer read the
+        // surface's bottom-left.
+        let area = Size::<f64, Logical>::from((6.0, 4.0));
+        let helper = Transform::_90.transform_point_in(Point::<f64, Logical>::from((0.0, 0.0)), &area);
+        assert_eq!([helper.x, helper.y], [4.0, 0.0]);
+        assert_ne!(
+            [helper.x, helper.y],
+            surface_to_buffer(Transform::_90, [0.0, 0.0], [6.0, 4.0])
+        );
+    }
+
+    #[test]
+    fn each_point_of_the_quad_samples_where_the_protocol_stores_it() {
         for transform in TRANSFORMS {
             let map = TextureMap::oriented([0.0, 0.0, 1.0, 1.0], transform);
-            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                let shown = transform.transform_point_in(Point::<f64, Buffer>::from((x, y)), &area);
+            for point in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.25, 0.5]] {
+                let [u, v] = surface_to_buffer(transform, point, [1.0, 1.0]);
                 assert_eq!(
-                    map.sample([shown.x as f32, shown.y as f32]),
-                    [x as f32, y as f32],
-                    "{transform:?}: the buffer's corner ({x}, {y}) shows at ({}, {})",
-                    shown.x,
-                    shown.y
+                    map.sample([point[0] as f32, point[1] as f32]),
+                    [u as f32, v as f32],
+                    "{transform:?}: the surface's {point:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_viewport_crop_is_the_buffer_rectangle_that_holds_it() {
+        // A 40x80 surface from an 80x40 buffer under `_90`: the surface's bottom-left 20x40 is the buffer's
+        // bottom-right 40x20 (Smithay's `Rectangle::to_buffer` would name the top-left).
+        assert_eq!(
+            surface_rect_in_buffer(Transform::_90, [0.0, 40.0, 20.0, 40.0], [40.0, 80.0]),
+            [40.0, 20.0, 40.0, 20.0]
+        );
+        for transform in TRANSFORMS {
+            let rect = [1.0, 0.5, 2.0, 3.0];
+            let [x, y, width, height] = surface_rect_in_buffer(transform, rect, [6.0, 4.0]);
+            // Every corner of the crop is stored at a corner of the answer.
+            for corner in [[1.0, 0.5], [3.0, 0.5], [1.0, 3.5], [3.0, 3.5]] {
+                let [bx, by] = surface_to_buffer(transform, corner, [6.0, 4.0]);
+                assert!(
+                    (bx == x || bx == x + width) && (by == y || by == y + height),
+                    "{transform:?}: {corner:?} at ({bx}, {by}) in {x} {y} {width} {height}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_nested_frame_attached_with_its_transform_shows_as_the_panel_does() {
+        // The nested backend's buffer is the frame and the parent's surface is the panel: each panel point must be
+        // stored at the frame point the panel shows there, and a frame point must be stored on the panel where a
+        // client's buffer for that output would store it.
+        for orientation in Orientation::ALL {
+            for panel in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.25, 0.5]] {
+                assert_eq!(
+                    surface_to_buffer(frame_buffer_transform(orientation), panel, [1.0, 1.0]),
+                    panel_to_frame(orientation, panel),
+                    "{orientation}"
+                );
+                let frame = panel_to_frame(orientation, panel);
+                assert_eq!(
+                    surface_to_buffer(output_transform(orientation), frame, [1.0, 1.0]),
+                    panel,
+                    "{orientation}: the frame's {frame:?}"
                 );
             }
         }

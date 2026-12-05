@@ -55,7 +55,7 @@ monitors {
 | `mode`        | `preferred`, `WIDTHxHEIGHT`, or `WIDTHxHEIGHT@HERTZ` such as `3440x1440@144` | the monitor's preferred |
 | `scale`       | 0.5 to 4                                                                     | the backend's           |
 | `supersample` | 1 to 16; 1, 2 and 4 are recommended                                          | 1                       |
-| `transform`   | `normal` is the only one drawn; the other seven names are refused, see below | `normal`                |
+| `transform`   | `normal`, or one of the seven turns, see below                               | `normal`                |
 | `position`    | `x=` and `y=`, whole numbers; give both or neither                           | follows the row         |
 | `enabled`     | `true`, `false`                                                              | `true`                  |
 | `mirror-of`   | Another connector's name; an empty string stops mirroring                    | none                    |
@@ -80,7 +80,7 @@ The `monitors` section holds the settings for every monitor:
       goes up or down.
 - **When the compositor refuses.** If the compositor refuses a mode or a layout, no output moves in that transaction. The
   sections are then tried in these steps:
-    1. A section its own monitor cannot take, such as a rotation or a mode the monitor cannot drive, is left out.
+    1. A section its own monitor cannot take, such as a mode the monitor cannot drive, is left out.
     2. The other sections are tried together with the global scale, so sections placed against each other still move
        together.
     3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
@@ -101,8 +101,12 @@ The `monitors` section holds the settings for every monitor:
 - **Going back.** A setting you delete from `config.kdl`, or a whole section, goes back to its default on the next reload,
   for every monitor that has been on that connector, including one plugged in again later. An output the file never names
   keeps what you set with `gnoblinctl output call ID apply`.
-- **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
-  whole, scale and position included, and `gnoblinctl config validate` warns at the line that wrote it.
+- **Rotation.** `transform` turns the picture on the monitor: `rotate-90`, `rotate-180` and `rotate-270` turn it
+  counter-clockwise (the `wl_output` transforms), which stands it upright on a monitor turned that far clockwise, and
+  `flipped`, `flipped-90`, `flipped-180` and `flipped-270` mirror it first. Every backend turns an output: the frame is
+  composed upright and the GPU draws it turned into what the monitor scans out (the nested backend asks its host to turn
+  the window's picture). A quarter turn exchanges the output's width and height, and a touchscreen or tablet on it is
+  turned with it.
 
 ## Set up a monitor in a plugin
 

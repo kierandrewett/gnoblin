@@ -25,6 +25,11 @@
 //!   the parent, and [`plan`] decides the physical buffer size, the `wl_surface`
 //!   buffer scale and whether a viewport destination is needed to state the logical
 //!   size a fractional scale produces.
+//! - **A turned output turns in the parent.** The window stands upright on the parent's desktop the way a turned
+//!   panel stands on its desk; the frame is composed upright in the turned space and attached with the
+//!   `wl_surface.set_buffer_transform` that has the parent show it as that panel would
+//!   ([`frame_buffer_transform`]), so the buffer is the frame with its axes exchanged under a quarter turn
+//!   ([`planned`]) and the parent does the turning. Input on the window is turned back in `nested::input`.
 //!
 //! # Failure modes
 //!
@@ -52,6 +57,10 @@
 //!    before the slot is written. A factor the buffer cannot honour (the parent has no
 //!    viewport and rounded a fractional scale, so the buffer is not the mode) is refused
 //!    by [`NestedTarget::check_supersample`] before the renderer is touched.
+//! 7. **A turned frame reaches the parent sideways or at the wrong size.** The buffer is planned from the window
+//!    (upright on the parent) and its axes exchanged, the viewport states the window's logical size, and the transform
+//!    is stated whenever it changes: `tests::a_turned_output_plans_the_window_upright_and_the_buffer_turned`. A parent
+//!    surface too old to state a transform (version 1) is refused a turn ([`NestedTarget::can_turn`]).
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -62,11 +71,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::virtual_size;
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_render_frame::geometry::frame_buffer_transform;
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Format};
+use smithay::utils::Transform;
 use wayland_client::protocol::wl_buffer;
-use wayland_client::protocol::{wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_output, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -212,6 +223,36 @@ pub(crate) fn plan(size: Size, scale: Scale, viewport: bool, buffer_scale: bool)
         physical: Size::new(size.width.saturating_mul(steps), size.height.saturating_mul(steps)),
         buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
         destination: None,
+    }
+}
+
+/// What `output` becomes on the wire: the plan of its window, which stands upright on the parent's desktop, and the
+/// size of the buffer, which holds the frame composed upright: the window's physical size with its axes exchanged
+/// under a quarter turn. The parent turns the buffer back with [`frame_buffer_transform`].
+pub(crate) fn planned(output: &Output, viewport: bool, buffer_scale: bool) -> (BufferPlan, Size) {
+    let quarter = output.orientation.swaps_axes();
+    let logical = output.logical_size();
+    let window = if quarter { logical.swapped() } else { logical };
+    let planned = plan(window, output.scale, viewport, buffer_scale);
+    let buffer = if quarter {
+        planned.physical.swapped()
+    } else {
+        planned.physical
+    };
+    (planned, buffer)
+}
+
+/// The wire's value of a Smithay transform.
+fn wire_transform(transform: Transform) -> wl_output::Transform {
+    match transform {
+        Transform::Normal => wl_output::Transform::Normal,
+        Transform::_90 => wl_output::Transform::_90,
+        Transform::_180 => wl_output::Transform::_180,
+        Transform::_270 => wl_output::Transform::_270,
+        Transform::Flipped => wl_output::Transform::Flipped,
+        Transform::Flipped90 => wl_output::Transform::Flipped90,
+        Transform::Flipped180 => wl_output::Transform::Flipped180,
+        Transform::Flipped270 => wl_output::Transform::Flipped270,
     }
 }
 
@@ -391,6 +432,9 @@ pub struct NestedTarget {
     format: wl_shm::Format,
     /// The buffer scale last stated to the parent, so a steady frame repeats nothing.
     buffer_scale: BufferScaleState,
+    /// The turn the parent was last told the buffers carry (`wl_surface.set_buffer_transform`); a new surface carries
+    /// none, so an upright output never states one.
+    stated_turn: Orientation,
     /// One row of packed slot pixels, so a frame with damage allocates nothing.
     scratch: Vec<u8>,
     /// Presentation through the parent's dmabuf import, where the parent offers one.
@@ -481,21 +525,16 @@ impl NestedTarget {
         share: &mut GpuShare,
         gpu: Option<(zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, HostDmabuf, SharedPresenter)>,
     ) -> Result<Self, NestedError> {
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            viewport.is_some(),
-            surface.version() >= 3,
-        );
-        if planned.physical.width > MAX_EXTENT || planned.physical.height > MAX_EXTENT {
+        let (planned, buffer) = planned(&output, viewport.is_some(), surface.version() >= 3);
+        if buffer.width > MAX_EXTENT || buffer.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
-        let composed = composed_size(planned.physical, output.supersample);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         let renderer = AnyRenderer::new_sharing(kind, composed, share).map_err(NestedError::Render)?;
-        let pool = Pool::new(shm, qh, index, 1, planned.physical, format)?;
+        let pool = Pool::new(shm, qh, index, 1, buffer, format)?;
         let mut target = Self {
             output,
             renderer,
@@ -515,6 +554,7 @@ impl NestedTarget {
             buffer_scale: planned
                 .buffer_scale
                 .map_or(BufferScaleState::Unstated, BufferScaleState::Stated),
+            stated_turn: Orientation::Normal,
             scratch: Vec::new(),
             gpu: match gpu {
                 Some((global, host, presenter)) => GpuPath {
@@ -600,13 +640,8 @@ impl NestedTarget {
         if output.mode.width == 0 || output.mode.height == 0 {
             return Err(NestedError::NoFormat);
         }
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
-        let composed = composed_size(planned.physical, output.supersample);
+        let (planned, buffer) = planned(&output, self.viewport.is_some(), self.surface.version() >= 3);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
@@ -621,7 +656,7 @@ impl NestedTarget {
             &self.qh,
             self.index,
             self.pool.generation.wrapping_add(1),
-            planned.physical,
+            buffer,
             self.format,
         )?;
         if let Err(error) = self.renderer.resize(composed) {
@@ -653,13 +688,29 @@ impl NestedTarget {
     ///
     /// [`NestedError::Supersample`] naming which of the three failed.
     pub(crate) fn check_supersample(&self, supersample: Scale) -> Result<(), NestedError> {
-        let planned = plan(
-            self.output.logical_size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
+        let (planned, _) = planned(&self.output, self.viewport.is_some(), self.surface.version() >= 3);
         Self::check_composition(&self.output, planned.physical, supersample)
+    }
+
+    /// Whether the output can be turned by `orientation`: upright always, and turned when the parent's surface can be
+    /// told a buffer transform (`wl_surface` version 2 and later).
+    #[must_use]
+    pub(crate) fn can_turn(&self, orientation: Orientation) -> bool {
+        orientation == Orientation::Normal || self.surface.version() >= 2
+    }
+
+    /// Composes the output turned by `orientation` from now on: the frame is composed upright in the turned space and
+    /// the parent turns it, so the buffers and the renderer's surface take the turned size and the whole output is
+    /// damaged.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resize`]; the target is left as it was. The caller checks [`Self::can_turn`] first.
+    pub(crate) fn set_orientation(&mut self, orientation: Orientation) -> Result<(), NestedError> {
+        if orientation == self.output.orientation {
+            return Ok(());
+        }
+        self.resize(self.output.clone().with_orientation(orientation))
     }
 
     /// The rule of [`Self::check_supersample`] for an output and the buffer a parent's configure planned for it.
@@ -1062,17 +1113,18 @@ impl Target for NestedTarget {
             self.damage.push(bounds);
         }
         self.surface.attach(Some(&buffer), 0, 0);
-        let planned = plan(
-            self.size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
+        let (planned, _) = planned(&self.output, self.viewport.is_some(), self.surface.version() >= 3);
         if let Some(buffer_scale) = planned.buffer_scale
             && self.buffer_scale != BufferScaleState::Stated(buffer_scale)
         {
             self.surface.set_buffer_scale(buffer_scale);
             self.buffer_scale = BufferScaleState::Stated(buffer_scale);
+        }
+        let turn = self.output.orientation;
+        if turn != self.stated_turn && self.surface.version() >= 2 {
+            self.surface
+                .set_buffer_transform(wire_transform(frame_buffer_transform(turn)));
+            self.stated_turn = turn;
         }
         if let (Some(destination), Some(viewport)) = (planned.destination, self.viewport.as_ref()) {
             viewport.set_destination(
@@ -1086,8 +1138,12 @@ impl Target for NestedTarget {
             let height = i32::try_from(rect.height).unwrap_or(i32::MAX);
             if self.surface.version() >= 4 {
                 self.surface.damage_buffer(rect.x, rect.y, width, height);
-            } else {
+            } else if turn == Orientation::Normal {
                 self.surface.damage(rect.x, rect.y, width, height);
+            } else {
+                // Surface damage is stated on the turned window, which the frame's rectangles are not: the whole
+                // surface is named instead.
+                self.surface.damage(0, 0, i32::MAX, i32::MAX);
             }
         }
         // The callback is what asks the parent for the next frame; losing the handle
@@ -1300,6 +1356,49 @@ mod tests {
         let planned = plan(LOGICAL, Scale::IDENTITY, false, true);
         assert_eq!(planned.physical, LOGICAL);
         assert_eq!(planned.buffer_scale, Some(1));
+    }
+
+    #[test]
+    fn a_turned_output_plans_the_window_upright_and_the_buffer_turned() {
+        // A window of 800x600 logical pixels at 1.5: the output turned a quarter composes 600x800 logical pixels.
+        let output = Output::new(
+            gnoblin_types::OutputId::new(1),
+            "NESTED-1",
+            DisplayMode::new(1200, 900, 60_000),
+            Scale::new(3, 2),
+        );
+        let turned = output.clone().with_orientation(Orientation::Rotate90);
+        assert_eq!(turned.logical_size(), Size::new(600, 800));
+        let (window, buffer) = planned(&turned, true, true);
+        assert_eq!(
+            window.destination,
+            Some(LOGICAL),
+            "the viewport states the window, upright on the parent"
+        );
+        assert_eq!(window.physical, Size::new(1200, 900));
+        assert_eq!(
+            buffer,
+            Size::new(900, 1200),
+            "the buffer is the frame, its axes exchanged"
+        );
+        let (upright, same) = planned(&output, true, true);
+        assert_eq!((upright, same), (window, Size::new(1200, 900)));
+        let half = output.with_orientation(Orientation::Rotate180);
+        assert_eq!(
+            planned(&half, true, true).1,
+            Size::new(1200, 900),
+            "a half turn keeps the axes"
+        );
+        // The parent shows the buffer turned back: the transform it is told is the inverse turn of a quarter turn,
+        // and a reflection is its own.
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Rotate90)),
+            wl_output::Transform::_270
+        );
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Flipped90)),
+            wl_output::Transform::Flipped90
+        );
     }
 
     #[test]

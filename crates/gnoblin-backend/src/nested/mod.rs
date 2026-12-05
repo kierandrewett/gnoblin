@@ -875,13 +875,15 @@ impl Nested {
             physical_extent(size.height, scale),
             refresh,
         );
-        // The parent decides the mode and the scale and never says anything about supersampling, so a configure keeps
-        // the factor the output has.
-        let supersample = match self.targets.get(index) {
-            Some(Some(target)) => target.output().supersample,
-            _ => Scale::IDENTITY,
+        // The parent decides the mode and the scale and never says anything about supersampling or turning, so a
+        // configure keeps the factor and the turn the output has.
+        let (supersample, orientation) = match self.targets.get(index) {
+            Some(Some(target)) => (target.output().supersample, target.output().orientation),
+            _ => (Scale::IDENTITY, Orientation::Normal),
         };
-        let output = Output::new(id, connector, mode, scale).with_supersample(supersample);
+        let output = Output::new(id, connector, mode, scale)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         let existing = match self.targets.get_mut(index) {
             Some(Some(target)) => Some(target.resize(output.clone())),
             _ => None,
@@ -1036,25 +1038,18 @@ impl Nested {
             .collect();
     }
 
-    /// Refuses any turn but [`Orientation::Normal`]: the output is a window on the parent's desktop, upright on it, so
-    /// a turned output would only show its frame sideways in that window.
-    fn check_orientation(output: OutputId, orientation: Orientation) -> Result<(), BackendError> {
-        if orientation == Orientation::Normal {
-            Ok(())
-        } else {
-            Err(BackendError::Unsupported(output))
-        }
-    }
-
-    /// Whether `output` can be driven at `mode`, `scale` and `supersample`, changing nothing.
+    /// Whether `output` can be driven at `mode`, `scale`, `supersample` and `orientation`, changing nothing.
     ///
-    /// The parent's window is the mode and the scale, so nothing here can move them: only the factor is a choice.
+    /// The parent's window is the mode and the scale, so nothing here can move them: only the factor and the turn are
+    /// a choice. A turn is the parent's to draw (the frame is attached with a buffer transform), which a parent
+    /// surface of version 1 cannot be told.
     fn check_composition(
         &self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
@@ -1063,7 +1058,7 @@ impl Nested {
             .and_then(Option::as_ref)
             .ok_or(BackendError::UnknownOutput(output))?;
         let now = target.output();
-        if now.mode != mode || now.scale != scale {
+        if now.mode != mode || now.scale != scale || !target.can_turn(orientation) {
             return Err(BackendError::Unsupported(output));
         }
         target.check_supersample(supersample).map_err(|error| {
@@ -1345,8 +1340,8 @@ impl<S: Host + 'static> Backend<S> for Nested {
     }
 
     fn output_controls(&self) -> crate::OutputControls {
-        // The parent's window decides the mode and the scale, so the only thing a nested output is configured with
-        // is its supersample factor: `configure_output` refuses a different mode or scale.
+        // The parent's window decides the mode and the scale, so the only things a nested output is configured with
+        // are its supersample factor and its turn: `configure_output` refuses a different mode or scale.
         crate::OutputControls {
             configure: true,
             ..crate::OutputControls::default()
@@ -1361,16 +1356,27 @@ impl<S: Host + 'static> Backend<S> for Nested {
         supersample: Scale,
         orientation: Orientation,
     ) -> Result<(), BackendError> {
-        Self::check_orientation(output, orientation)?;
-        self.check_composition(output, mode, scale, supersample)?;
+        self.check_composition(output, mode, scale, supersample, orientation)?;
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
             .targets
             .get_mut(index)
             .and_then(Option::as_mut)
             .ok_or(BackendError::UnknownOutput(output))?;
+        let before = target.output().orientation;
+        if let Err(error) = target.set_orientation(orientation) {
+            log::warn!(area = "nested", %error, "a turn was refused");
+            return Err(match error {
+                NestedError::Render(error) => BackendError::Render(error),
+                _ => BackendError::Unsupported(output),
+            });
+        }
         if let Err(error) = target.set_supersample(supersample) {
             log::warn!(area = "nested", %error, "a supersample factor was refused");
+            // The turn is put back, so a refused change leaves the output as it was.
+            if let Err(error) = target.set_orientation(before) {
+                log::warn!(area = "nested", %error, "the turn could not be put back after a refused factor");
+            }
             return Err(match error {
                 NestedError::Render(error) => BackendError::Render(error),
                 _ => BackendError::Supersample(output),
@@ -1390,8 +1396,7 @@ impl<S: Host + 'static> Backend<S> for Nested {
         supersample: Scale,
         orientation: Orientation,
     ) -> Result<(), BackendError> {
-        Self::check_orientation(output, orientation)?;
-        self.check_composition(output, mode, scale, supersample)
+        self.check_composition(output, mode, scale, supersample, orientation)
     }
 
     fn max_virtual_edge(&mut self, output: OutputId) -> u32 {
@@ -1410,8 +1415,11 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.apply_requests();
         self.pump();
         self.settle();
+        let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
-            host.input(event);
+            // The parent states positions on the window, which shows a turned output's frame turned: they are turned
+            // back into the frame the session composes.
+            host.input(input::turned_back(event, &self.outputs, pointer));
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)

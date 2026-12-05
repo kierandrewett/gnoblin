@@ -51,6 +51,7 @@ use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_ini
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::alpha_modifier::v1::client::{wp_alpha_modifier_surface_v1, wp_alpha_modifier_v1};
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 /// How long a test waits for the session to reach a state before failing.
@@ -548,6 +549,122 @@ fn red_window_centre(session: &Handle) -> gnoblin_types::Point {
     ))
 }
 
+/// Green, white and the other two quadrant colours of the turned buffer below.
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+/// Waits for the pixel at `(x, y)` to be `want`, or fails naming what it was.
+fn wait_for_pixel(session: &Handle, x: i32, y: i32, want: [u8; 4], what: &str) {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let got = session.probe(x, y);
+        if got == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: ({x}, {y}) is {got:?}, want {want:?}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A buffer turned a quarter (`wl_surface.set_buffer_transform(90)`) is drawn turned back as the protocol defines it
+/// (the client turned its content a quarter counter-clockwise; Weston, Mutter and Smithay's renderer agree), and a
+/// `wp_viewport` source rectangle, which is stated on the surface after the turn, crops the part of the buffer that
+/// holds it. The buffer is 80x40 in four 40x20 quadrants (red, green / blue, white), so the surface is 40x80: its
+/// top-left quarter shows the buffer's bottom-left (blue), its top-right the top-left (red), its bottom-left the
+/// bottom-right (white) and its bottom-right the top-right (green).
+#[test]
+fn a_turned_buffer_and_its_viewport_crop_are_drawn_as_the_protocol_defines_them() {
+    for_each_renderer(|backend| {
+        let session = Session::start(backend);
+        session.run(|session| {
+            let mut client = Client::connect(session.socket());
+            let compositor: wl_compositor::WlCompositor = client
+                .globals
+                .bind(&client.qh, 2..=4, ())
+                .expect("wl_compositor at version 2 or later, for set_buffer_transform");
+            let viewporter: wp_viewporter::WpViewporter = client
+                .globals
+                .bind(&client.qh, 1..=1, ())
+                .expect("the session advertises wp_viewporter");
+            let surface = compositor.create_surface(&client.qh, ());
+            let xdg_surface = client.wm_base.get_xdg_surface(&surface, &client.qh, ());
+            let toplevel = xdg_surface.get_toplevel(&client.qh, ());
+            toplevel.set_title("Turned".to_owned());
+            surface.commit();
+            client.roundtrip();
+            let viewport = viewporter.get_viewport(&surface, &client.qh, ());
+
+            let (width, height) = (80usize, 40usize);
+            let mut pixels = vec![0u8; width * height * 4];
+            for row in 0..height {
+                for column in 0..width {
+                    let [red, green, blue, alpha] = match (column < 40, row < 20) {
+                        (true, true) => RED,
+                        (false, true) => GREEN,
+                        (true, false) => BLUE,
+                        (false, false) => WHITE,
+                    };
+                    let start = (row * width + column) * 4;
+                    pixels[start..start + 4].copy_from_slice(&[blue, green, red, alpha]);
+                }
+            }
+            let mut file = tempfile::tempfile().expect("a shared memory file");
+            file.write_all(&pixels).expect("the buffer's pixels");
+            let length = i32::try_from(pixels.len()).expect("a small buffer");
+            let pool = client.shm.create_pool(file.as_fd(), length, &client.qh, ());
+            let buffer = pool.create_buffer(0, 80, 40, 80 * 4, wl_shm::Format::Argb8888, &client.qh, ());
+            surface.set_buffer_transform(wayland_client::protocol::wl_output::Transform::_90);
+            surface.attach(Some(&buffer), 0, 0);
+            surface.damage(0, 0, i32::MAX, i32::MAX);
+            surface.commit();
+            client.roundtrip();
+
+            let observation = session.wait_for(|observation| {
+                observation
+                    .titled("Turned")
+                    .is_some_and(|window| window.mapped && window.geometry.width >= 40 && window.geometry.height >= 80)
+            });
+            let origin = observation.titled("Turned").expect("the window").geometry;
+            let at = |x: i32, y: i32| (origin.x + x, origin.y + y);
+            for ((x, y), want, what) in [
+                (at(10, 20), BLUE, "the surface's top-left shows the buffer's bottom-left"),
+                (at(30, 20), RED, "its top-right the buffer's top-left"),
+                (at(10, 60), WHITE, "its bottom-left the buffer's bottom-right"),
+                (at(30, 60), GREEN, "its bottom-right the buffer's top-right"),
+            ] {
+                wait_for_pixel(session, x, y, want, what);
+            }
+
+            // The surface's bottom-left 20x40 alone: white, the buffer's bottom-right (Smithay's `to_buffer` would
+            // crop the buffer's top-left, red).
+            viewport.set_source(0.0, 40.0, 20.0, 40.0);
+            surface.commit();
+            client.roundtrip();
+            // The window's content starts at its origin, which a new size may move: it is read again each time.
+            let deadline = Instant::now() + TIMEOUT;
+            loop {
+                let origin = session.windows().titled("Turned").expect("the window").geometry;
+                let probes: Vec<[u8; 4]> = [(2, 2), (17, 2), (2, 37), (17, 37), (10, 20)]
+                    .into_iter()
+                    .map(|(x, y)| session.probe(origin.x + x, origin.y + y))
+                    .collect();
+                if probes.iter().all(|pixel| *pixel == WHITE) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "the crop of the surface's bottom-left is the buffer's bottom-right (white): {probes:?} at {origin:?}"
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+            client.buffers.push((buffer, pool));
+        });
+    });
+}
+
 /// The magnifier is drawn into the frame the output shows. With the pointer at the output's
 /// origin the magnifier centres on the output's quarter point, so at zoom 2 a display point
 /// `p` shows the source at `p / 2`: the red window, which is drawn at its own place in the
@@ -999,6 +1116,8 @@ wayland_client::delegate_noop!(App: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(App: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(App: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
 wayland_client::delegate_noop!(App: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
+wayland_client::delegate_noop!(App: ignore wp_viewporter::WpViewporter);
+wayland_client::delegate_noop!(App: ignore wp_viewport::WpViewport);
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
     fn event(

@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_client::wire::NoticeKind;
 use gnoblin_client::{Client, ClientError, Event, SessionLock, Transport};
-use gnoblin_config::document::Config;
 use gnoblin_model::{Filter, ObjectView, Snapshot, TypeKey, Value};
 use serde_json::{Value as Json, json};
 
@@ -432,10 +431,7 @@ fn validate_kdl(path: &Path) -> Result<(Vec<String>, gnoblin_kdl::PluginSet), Fa
         });
     }
     let document = gnoblin_config::kdl::read(path, &gnoblin_kdl::Options::default());
-    let mut messages = document.messages();
-    if let Some(config) = document.accepted() {
-        messages.extend(output_findings(&document, config));
-    }
+    let messages = document.messages();
     if document.has_errors() || messages.iter().any(|message| message.starts_with("error: ")) {
         return Err(Failure::Refusal {
             code: "invalid-config".to_owned(),
@@ -443,38 +439,6 @@ fn validate_kdl(path: &Path) -> Result<(Vec<String>, gnoblin_kdl::PluginSet), Fa
         });
     }
     Ok((messages, document.plugin_set()))
-}
-
-/// What the compositor will do with the `output` sections that the schema cannot say: a section the engine refuses is
-/// reported where it was written, so it is not found out only in the log.
-fn output_findings(document: &gnoblin_config::kdl::Document, config: &Config) -> Vec<String> {
-    use gnoblin_config::{OutputTransform, Path};
-    let Some(outputs) = &config.output else {
-        return Vec::new();
-    };
-    let place = |path: &Path| {
-        document
-            .spans
-            .nearest(path)
-            .map(|span| format!("{}: ", document.loaded.sources.locate(span)))
-            .unwrap_or_default()
-    };
-    let mut findings = Vec::new();
-    for (connector, section) in &outputs.output {
-        let base = Path::root().key("output").key(connector);
-        if section
-            .transform
-            .is_some_and(|transform| transform != OutputTransform::Normal)
-        {
-            let path = base.key("transform");
-            findings.push(format!(
-                "warning: {}output.{connector}.transform: this compositor draws only `normal`, so it refuses the whole \
-                 `output \"{connector}\"` section and applies none of it",
-                place(&path)
-            ));
-        }
-    }
-    findings
 }
 
 /// The first live object of a schema type, by its command name.
@@ -575,18 +539,19 @@ mod tests {
     }
 
     #[test]
-    fn an_output_section_the_engine_refuses_is_reported_where_it_was_written() {
+    fn a_turned_output_section_is_valid_and_a_half_position_is_refused_where_it_was_written() {
         let (result, out) = validate_text(
             "transform",
             "output \"DP-1\" {\n    scale 1.5\n    transform \"rotate-90\"\n}\n",
         );
         assert_eq!(
-            result.expect("a refused transform is a warning, the document is valid"),
+            result.expect("every backend turns an output, so the document is valid"),
             0
         );
-        assert!(out.contains("config.kdl:3:"), "{out}");
-        assert!(out.contains("output.DP-1.transform"), "{out}");
-        assert!(out.contains("draws only `normal`"), "{out}");
+        assert!(
+            !out.contains("warning: "),
+            "a turn is no longer refused, so nothing warns: {out}"
+        );
 
         let (result, _) = validate_text("half-position", "output \"DP-1\" {\n    position x=10\n}\n");
         let (code, message) = refusal_message(result);
