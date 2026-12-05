@@ -43,6 +43,15 @@ pub(super) struct Held {
     pub(super) placed: RectF,
 }
 
+/// What a frame part was last written as through the tree (its content and where it sits against its window's node),
+/// and the size the window's node had when that transaction left the scene: the size the part was written for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Written {
+    revision: u64,
+    offset: RectF,
+    window_size: Size,
+}
+
 /// What one frame part keeps, and what it was last drawn as.
 #[derive(Debug, Default)]
 pub(super) struct FramePart {
@@ -51,6 +60,8 @@ pub(super) struct FramePart {
     pub(super) held: Option<Held>,
     /// The pixels it was last drawn with and where, so a change between its own picture and a kept one is damaged.
     drawn: Option<(Arc<ContentKey>, Rect)>,
+    /// What the tree last wrote it as, noted when the transaction applied ([`Composer::note_frame_part_writes`]).
+    written: Option<Written>,
 }
 
 /// The window node `node` hangs from, and the size of that window's content, or `None` for a node under no window.
@@ -74,9 +85,52 @@ fn shifted(rect: RectF, dx: f64, dy: f64) -> RectF {
 }
 
 impl Composer {
-    /// Keeps each frame part's picture at its window node's size, chooses what it shows this frame, and damages where a
-    /// part changes between its own picture and a kept one, which nothing else in the scene damages. Called once the
-    /// canvases are painted and before the frame's damage is taken.
+    /// Notes, for each frame part a scene edit changed, the size its window's node has now: the size the part was
+    /// written for. The host calls it once the tree's transactions have applied, before a client's commit can give the
+    /// node its own size (the node is the client's window geometry): a picture painted later in the frame is then kept
+    /// under the size the plugin wrote it for, and not under the client's size the commit set in between, which drew
+    /// the plugin's newest frame over the client's older content.
+    pub fn note_frame_part_writes(&mut self) {
+        let windows: BTreeMap<NodeId, Size> = self
+            .windows
+            .values()
+            .filter(|entry| entry.closing.is_none())
+            .filter_map(|entry| {
+                let node = entry.node?;
+                Some((node, self.scene.bounds(node)?.size()))
+            })
+            .collect();
+        if windows.is_empty() {
+            return;
+        }
+        for canvas in self.canvas_nodes() {
+            let noted = (|| {
+                let (window, window_size) = window_above(&self.scene, &windows, canvas)?;
+                let revision = self.scene.content_revision(canvas)?;
+                let origin = self.scene.content_bounds(window)?;
+                let placed = self.scene.content_bounds(canvas)?;
+                Some(Written {
+                    revision,
+                    offset: shifted(placed, -origin.x, -origin.y),
+                    window_size,
+                })
+            })();
+            let Some(noted) = noted else {
+                continue;
+            };
+            let part = self.frame_parts.entry(canvas).or_default();
+            if part
+                .written
+                .is_none_or(|written| written.revision != noted.revision || written.offset != noted.offset)
+            {
+                part.written = Some(noted);
+            }
+        }
+    }
+
+    /// Keeps each frame part's picture at the size of its window's node it was written for, chooses what it shows this
+    /// frame, and damages where a part changes between its own picture and a kept one, which nothing else in the scene
+    /// damages. Called once the canvases are painted and before the frame's damage is taken.
     pub(super) fn hold_frame_parts(&mut self) {
         // The windows with content, by node, with the size of what the client drew.
         let windows: BTreeMap<NodeId, Size> = self
@@ -103,17 +157,22 @@ impl Composer {
             };
             let part = self.frame_parts.entry(*canvas).or_default();
             let offset = shifted(placed, -origin.x, -origin.y);
-            // A picture belongs to the node size it was written at. A size the compositor gives the node when the
-            // client commits one (the node is the client's window geometry) changes the node and not the part, so the
-            // part's picture keeps the size the plugin drew it for.
+            // A picture belongs to the node size it was written at: the size the transaction that wrote it left the
+            // node at, as noted then, else the node's size now. A size the compositor gives the node when the client
+            // commits one (the node is the client's window geometry) changes the node and not the part, so the part's
+            // picture keeps the size the plugin drew it for.
             let written = part
                 .kept
                 .back()
                 .is_none_or(|last| !Arc::ptr_eq(&last.image, &image) || last.offset != offset);
             if written {
-                part.kept.retain(|kept| kept.window_size != node_size);
+                let window_size = part
+                    .written
+                    .filter(|written| written.revision == picture.revision && written.offset == offset)
+                    .map_or(node_size, |written| written.window_size);
+                part.kept.retain(|kept| kept.window_size != window_size);
                 part.kept.push_back(Kept {
-                    window_size: node_size,
+                    window_size,
                     image,
                     key: picture.track.key(),
                     offset,

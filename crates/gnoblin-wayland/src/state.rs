@@ -2898,6 +2898,9 @@ impl State {
     fn drain_tree(&mut self) {
         let tree = &mut self.tree;
         let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
+        // client's commit gives the node before the frame is drawn.
+        self.composer.note_frame_part_writes();
         // The plugin's timed writes play as tracks, or land at once under reduced motion.
         let motion = self.tree.take_motion();
         self.composer.apply_plugin_motion(motion);

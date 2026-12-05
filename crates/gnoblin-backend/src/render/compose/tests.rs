@@ -5598,7 +5598,8 @@ fn window_with_titlebar(composer: &mut Composer) -> (WindowId, NodeId, NodeId) {
     (window, node, titlebar)
 }
 
-/// The plugin resizes the window's node to `width` and paints the titlebar that wide in `red`, as one transaction.
+/// The plugin resizes the window's node to `width` and paints the titlebar that wide in `red`, as one transaction, and
+/// the host notes what it wrote, as it does after every drain of the tree.
 fn plugin_resizes(composer: &mut Composer, node: NodeId, titlebar: NodeId, width: u32, red: u8) {
     composer.with_scene(|scene| {
         scene
@@ -5615,6 +5616,7 @@ fn plugin_resizes(composer: &mut Composer, node: NodeId, titlebar: NodeId, width
             )
             .expect("the titlebar's content");
     });
+    composer.note_frame_part_writes();
 }
 
 /// The client draws its content `width` wide.
@@ -5708,4 +5710,32 @@ fn a_titlebar_is_drawn_as_written_when_the_client_draws_a_size_the_node_never_ha
     client_draws(&mut composer, window, 56);
     let ((dst, red), _) = titlebar_layer(&mut composer, output);
     assert_eq!((dst, red), (Rect::new(20, 20, 60, 10), 100));
+}
+
+/// A client's commit gives the window's node the client's size (the node is its window geometry). A commit of an older
+/// size that came after the plugin's resize, before the frame was drawn, left the node at the client's size while the
+/// titlebar was painted for the plugin's: the picture was kept under the client's size, and the titlebar was drawn
+/// ahead of the content (foot edge resizes, 26 of 90 frames, up to 10 px).
+#[test]
+fn a_titlebar_painted_after_a_commit_of_an_older_size_keeps_the_size_it_was_written_for() {
+    let (mut composer, output) = screen();
+    let (window, node, titlebar) = window_with_titlebar(&mut composer);
+    titlebar_layer(&mut composer, output);
+    plugin_resizes(&mut composer, node, titlebar, 60, 100);
+    titlebar_layer(&mut composer, output);
+
+    // In one frame: the plugin resizes again, then the client commits the size before it.
+    plugin_resizes(&mut composer, node, titlebar, 70, 90);
+    client_draws(&mut composer, window, 60);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!(
+        (dst, red),
+        (Rect::new(20, 20, 60, 10), 100),
+        "the titlebar painted for the size the content has"
+    );
+
+    // The client catches up: the titlebar as written.
+    client_draws(&mut composer, window, 70);
+    let ((dst, red), _) = titlebar_layer(&mut composer, output);
+    assert_eq!((dst, red), (Rect::new(20, 20, 70, 10), 90), "in step again");
 }
