@@ -292,16 +292,15 @@ fn keep_above(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     if above.is_empty() {
         return Ok(());
     }
-    let root = host.root()?;
     let open = shared.borrow().open.as_ref().map(|open| open.layer.clone());
     for id in above {
         if let Ok(window) = host.window(id) {
-            window.insert_into(&root, None)?;
+            host.insert_on_top(&window)?;
         }
     }
     // The open menu stays over everything.
     if let Some(layer) = open {
-        layer.insert_into(&root, None)?;
+        host.insert_on_top(&layer)?;
     }
     Ok(())
 }
@@ -450,7 +449,6 @@ fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnobli
         return Ok(());
     }
     let items = items(shared, window)?;
-    let root = host.root()?;
     let screen = output_at(host, x, y).unwrap_or((0.0, 0.0, 1.0e5, 1.0e5));
     let (sx, sy, sw, sh) = screen;
     let height = card_height(&items);
@@ -468,7 +466,7 @@ fn show(shared: &Shared, host: &Host, window: &Window, x: f64, y: f64) -> gnobli
     if window.get_bool("secure").unwrap_or(false) {
         layer.set("secure", true)?;
     }
-    layer.insert_into(&root, None)?;
+    host.insert_on_top(&layer)?;
     let mut listening = Vec::new();
     {
         let shared = Rc::clone(shared);
@@ -958,7 +956,7 @@ fn reposition(shared: &Shared, host: &Host, client: &Client, resize: bool) -> gn
     hint.set("y", at.1 + HINT_AT)?;
     hint.set("width", HINT_WIDTH)?;
     hint.set("height", HINT_HEIGHT)?;
-    hint.insert_into(&host.root()?, None)?;
+    host.insert_on_top(&hint)?;
     let scale = hint.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     {
         let mut menu = shared.borrow_mut();

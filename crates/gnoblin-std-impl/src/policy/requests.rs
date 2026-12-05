@@ -527,28 +527,49 @@ fn resize_grip(bounds: &Rect, at: Pt) -> u32 {
 
 /// Starts the drag of `rule` for `client`, following the seat's pointer. False when none starts.
 fn begin(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> bool {
-    if !alive(ui, client)
-        || ["tiled", "fullscreen", "maximised"]
-            .iter()
-            .any(|flag| nodes::flag(&ui.g, client, flag))
-    {
+    if !draggable(ui, client) {
         return false;
     }
-    start_drag(ui, client, make, false)
+    start_drag(ui, client, make, false, None)
 }
 
-/// Starts the drag of `rule` for `client` from where the seat's pointer is. A drag `by_frame` (the titlebar's) ends at the frame's release
-/// and has no time limit. False when none starts.
-fn start_drag(ui: &Rc<Ui>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule, by_frame: bool) -> bool {
-    let Some((x, y)) = ui.pointer_place() else {
-        return false;
+/// Whether `client` is a window a move or resize drag takes: alive, and neither tiled, fullscreen nor maximised.
+fn draggable(ui: &Rc<Ui>, client: u64) -> bool {
+    alive(ui, client)
+        && !["tiled", "fullscreen", "maximised"]
+            .iter()
+            .any(|flag| nodes::flag(&ui.g, client, flag))
+}
+
+/// Starts the drag of `rule` for `client` from `pressed`, or from where the seat's pointer is when that is `None`. A drag `by_frame` (one
+/// a press on a frame started) ends at the frame's release and has no time limit. False when none starts.
+///
+/// A plugin hears its press after the pointer has gone on: a drag that starts from the press's place takes the pointer's whole way.
+fn start_drag(
+    ui: &Rc<Ui>,
+    client: u64,
+    make: impl FnOnce(&Rect, Pt) -> DragRule,
+    by_frame: bool,
+    pressed: Option<Pt>,
+) -> bool {
+    let pointer = match pressed {
+        Some(at) => at,
+        None => {
+            let Some((x, y)) = ui.pointer_place() else {
+                return false;
+            };
+            Pt { x, y }
+        }
     };
-    let pointer = Pt { x, y };
     let Ok(std) = lookup_quiet(ui.ctx) else {
         return false;
     };
     if ui.policy.borrow().requests.drag.is_some() {
         end(ui);
+    }
+    // A toolkit that did not start the stock answers still follows the pointer for the drags it starts.
+    if listen_to_pointer(ui).is_err() {
+        return false;
     }
     let rule = make(&nodes::rect_of(&ui.g, client), pointer);
     let mut held = RuleDrag::new(rule);
@@ -582,17 +603,42 @@ pub(super) fn begin_resize(ui: &Rc<Ui>, client: u64) -> bool {
     })
 }
 
+/// Starts the stock resize drag for `client` from a press on a frame's resize handle at `pressed` (the root's coordinates): the corner or
+/// the side is chosen from there, and the window takes the pointer's whole way from there. It has no time limit; the frame ends it at the
+/// press's release. False when none starts.
+pub(super) fn begin_frame_resize(ui: &Rc<Ui>, client: u64, pressed: Pt) -> bool {
+    if !draggable(ui, client) {
+        return false;
+    }
+    start_drag(
+        ui,
+        client,
+        |bounds, at| DragRule::Resize {
+            grip: GripChoice::from_member(resize_grip(bounds, at)),
+        },
+        true,
+        Some(pressed),
+    )
+}
+
 /// Starts the stock move drag for `client` from its titlebar, as a `move` request does: the window follows the seat's pointer, and a drop
-/// at a screen edge tiles it when the seat's `edge_tiling` is on. `travelled` is how far the pointer went from the press before the press
-/// became a drag: the window goes that far first, so the titlebar stays where it was taken. A maximised or snapped window first goes back
-/// to the size it floated at, under the pointer at the same place across its width. False when none starts: the window is gone or
-/// fullscreen, or a tiling layout places it.
-pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) -> bool {
+/// at a screen edge tiles it when the seat's `edge_tiling` is on. `from` is where the drag starts: `Travelled` how far the pointer went
+/// from the press before the press became a drag (the window goes that far first, so the titlebar stays where it was taken, and the drag
+/// follows from where the pointer is), `Pressed` where the press went down (the drag follows from there). A maximised or snapped window
+/// first goes back to the size it floated at, under the pointer at the same place across its width. False when none starts: the window is
+/// gone or fullscreen, or a tiling layout places it.
+pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, from: FrameMoveFrom) -> bool {
     if !alive(ui, client) || nodes::flag(&ui.g, client, "fullscreen") {
         return false;
     }
-    let Some((x, _)) = ui.pointer_place() else {
-        return false;
+    let (x, travelled, pressed) = match from {
+        FrameMoveFrom::Travelled(dx, dy) => {
+            let Some((x, _)) = ui.pointer_place() else {
+                return false;
+            };
+            (x, (dx, dy), None)
+        }
+        FrameMoveFrom::Pressed(at) => (at.x, (0.0, 0.0), Some(at)),
     };
     let at = nodes::rect_of(&ui.g, client);
     let floated = if nodes::flag(&ui.g, client, "maximised") {
@@ -632,7 +678,16 @@ pub(crate) fn begin_frame_move(ui: &Rc<Ui>, client: u64, travelled: (f64, f64)) 
             snap: Some(SNAP_MARGIN),
         },
         true,
+        pressed,
     )
+}
+
+/// Where a titlebar's move drag starts from (see [`begin_frame_move`]).
+pub(crate) enum FrameMoveFrom {
+    /// How far the pointer went from the press before the press became a drag.
+    Travelled(f64, f64),
+    /// Where the press went down, in the root's coordinates.
+    Pressed(Pt),
 }
 
 /// The titlebar's drag follows the pointer to where it is now.
@@ -710,9 +765,21 @@ fn end(ui: &Rc<Ui>) {
     }
 }
 
-/// The pointer's button edges on a window: a press or a release ends the drag a request started.
+/// The pointer's button edges on a window: a press or a release ends the drag a request started. A drag a press on a frame started
+/// (`by_frame`) is not ended by a press: the window's edge for the very press that started it can arrive after the frame's plugin
+/// started it, and the frame ends it at the release.
 pub(crate) fn pointer_edge(ui: &Rc<Ui>, kind: &str) {
-    if started(ui) && (kind == "press" || kind == "release") {
+    if !started(ui) {
+        return;
+    }
+    let by_frame = ui
+        .policy
+        .borrow()
+        .requests
+        .drag
+        .as_ref()
+        .is_some_and(|drag| drag.by_frame);
+    if kind == "release" || (kind == "press" && !by_frame) {
         end(ui);
     }
 }
@@ -811,23 +878,10 @@ pub(super) fn register(builder: &mut Builder) {
             if ui.policy.borrow().requests.started {
                 return Ok(Val::None);
             }
-            // The seat reports the pointer; a drag a request started follows it, so each move asks for a turn while one runs.
-            let mut listening = Vec::new();
-            for property in ["pointer_x", "pointer_y"] {
-                let weak = Rc::downgrade(&ui);
-                listening.push(
-                    ui.g.on_class_property_changed("seat", property, move |_, _node, _value| {
-                        if let Some(ui) = weak.upgrade() {
-                            pointer_moved(&ui);
-                        }
-                    })
-                    .map_err(crate::ui::tree::core_fail)?,
-                );
-            }
+            listen_to_pointer(&ui).map_err(crate::ui::tree::core_fail)?;
             let mut policy = ui.policy.borrow_mut();
             policy.requests.started = true;
             policy.requests.owner = Some(cx.me());
-            policy.requests.listening = listening;
             drop(policy);
             ui.schedule();
             Ok(Val::None)
@@ -957,5 +1011,50 @@ pub(super) fn register(builder: &mut Builder) {
                 }
             });
             Ok(Val::None)
+        })
+        .method("begin_frame_move", |_, cx, args| {
+            let client = client_node(cx.ctx(), "begin_frame_move", &args[0])?;
+            let pressed = Pt {
+                x: args[1].double()?,
+                y: args[2].double()?,
+            };
+            Ok(Val::Bool(begin_frame_move(
+                &ui_of(cx)?,
+                client,
+                FrameMoveFrom::Pressed(pressed),
+            )))
+        })
+        .method("begin_frame_resize", |_, cx, args| {
+            let client = client_node(cx.ctx(), "begin_frame_resize", &args[0])?;
+            let pressed = Pt {
+                x: args[1].double()?,
+                y: args[2].double()?,
+            };
+            Ok(Val::Bool(begin_frame_resize(&ui_of(cx)?, client, pressed)))
+        })
+        .method("end_drag", |_, cx, _| {
+            end(&ui_of(cx)?);
+            Ok(Val::None)
         });
+}
+
+/// The seat reports the pointer; a drag a request started follows it, so each move asks the toolkit for a turn while one runs. The
+/// toolkit listens once, from its first drag or from `start`, whichever comes first.
+fn listen_to_pointer(ui: &Rc<Ui>) -> Result<(), gnoblin_core::host::CoreError> {
+    if !ui.policy.borrow().requests.listening.is_empty() {
+        return Ok(());
+    }
+    let mut listening = Vec::new();
+    for property in ["pointer_x", "pointer_y"] {
+        let weak = Rc::downgrade(ui);
+        listening.push(
+            ui.g.on_class_property_changed("seat", property, move |_, _node, _value| {
+                if let Some(ui) = weak.upgrade() {
+                    pointer_moved(&ui);
+                }
+            })?,
+        );
+    }
+    ui.policy.borrow_mut().requests.listening = listening;
+    Ok(())
 }

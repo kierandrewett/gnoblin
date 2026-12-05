@@ -109,7 +109,7 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     node.set("width", WIDTH)?;
     node.set("height", HEIGHT)?;
     node.set("corner_radius", 12.0)?;
-    node.insert_into(&host.root()?, None)?;
+    host.insert_on_top(&node)?;
     let listening = {
         let shared = Rc::clone(shared);
         host.on_node_event(&node, move |host, event| on_key(&shared, host, event))?

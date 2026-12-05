@@ -44,6 +44,8 @@ const CLOSE_RESTORE_MS: u32 = 1500;
 const RESTORE_SECONDS: f64 = 0.12;
 /// Two presses on the bar this close together are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// How far the pointer goes from a press on the bar before the press becomes a move, in logical pixels.
+const DRAG_THRESHOLD: f64 = 4.0;
 
 /// The evdev codes of the pointer's buttons.
 const BTN_LEFT: u64 = 0x110;
@@ -139,6 +141,20 @@ impl Handle {
             Handle::BottomRight => (width, height, reach, reach),
         }
     }
+
+    /// The cursor-spec name of the resize cursor the pointer shows over the handle.
+    fn cursor(self) -> &'static str {
+        match self {
+            Handle::Top => "n-resize",
+            Handle::Bottom => "s-resize",
+            Handle::Left => "w-resize",
+            Handle::Right => "e-resize",
+            Handle::TopLeft => "nw-resize",
+            Handle::TopRight => "ne-resize",
+            Handle::BottomLeft => "sw-resize",
+            Handle::BottomRight => "se-resize",
+        }
+    }
 }
 
 /// What the bar shows: it is drawn again only when this changes.
@@ -163,6 +179,11 @@ struct Frame {
     handles: Vec<(Handle, Node)>,
     drawn: Option<BarLook>,
     last_press: Option<Instant>,
+    /// Where the left button went down on the bar, while it is held and the press has not become a move: in the bar's coordinates, and
+    /// in the root's (where the move starts from).
+    pressed_at: Option<((f64, f64), (f64, f64))>,
+    /// Whether the held press on the bar has become a move of the window.
+    moving: bool,
     closing: bool,
     inset: Option<f64>,
     listening: Vec<Subscription>,
@@ -323,7 +344,7 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Frame
         node.set("input_mode", "capture")?;
         node.insert_into(window, None)?;
         let shared = Rc::clone(shared);
-        listening.push(host.on_node_event(&node, move |_, event| on_handle(&shared, id, event))?);
+        listening.push(host.on_node_event(&node, move |host, event| on_handle(&shared, host, id, handle, event))?);
         handles.push((handle, node));
     }
     Ok(Frame {
@@ -333,6 +354,8 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Frame
         handles,
         drawn: None,
         last_press: None,
+        pressed_at: None,
+        moving: false,
         closing: false,
         inset: None,
         listening,
@@ -474,14 +497,21 @@ fn button_view(button: Button, hovered: bool) -> Element<'static, (), Theme, Ren
         .into()
 }
 
-/// A press on the bar: a move, or the click the seat names.
+/// The pointer on the bar. A press of any button takes the window as a press on it does (it gets the keyboard, and comes to the
+/// top when the seat's `raise_on_click` is on); a left press held and moved `DRAG_THRESHOLD` becomes the std move drag; a double,
+/// middle or right click does what the seat names.
 fn on_bar(shared: &Shared, host: &Host, id: NodeId, event: &NodeEvent) -> gnoblin::Result<()> {
-    if event.kind != "press" {
-        return Ok(());
+    match event.kind.as_str() {
+        "press" => {}
+        "motion" => return bar_motion(shared, id, event),
+        "release" if event.button == BTN_LEFT => return bar_release(shared, id),
+        _ => return Ok(()),
     }
+    take_press(shared, host, id)?;
     let gesture = match event.button {
         BTN_LEFT => {
             let now = Instant::now();
+            let pressed = root_point(host, id, 0.0, -BAR_HEIGHT, event)?;
             let double = {
                 let mut frames = shared.borrow_mut();
                 let Some(frame) = frames.frames.get_mut(&id) else {
@@ -489,14 +519,11 @@ fn on_bar(shared: &Shared, host: &Host, id: NodeId, event: &NodeEvent) -> gnobli
                 };
                 let double = frame.last_press.is_some_and(|at| now - at < DOUBLE_CLICK);
                 frame.last_press = (!double).then_some(now);
+                frame.pressed_at = (!double).then_some(((event.x, event.y), pressed));
+                frame.moving = false;
                 double
             };
             if !double {
-                host.window(id)?.focus()?;
-                let (g, std) = handles(shared);
-                if let Some(client) = client_of(&g, id)? {
-                    WindowState::get(&std)?.begin_move(&client)?;
-                }
                 return Ok(());
             }
             ("double_click", "toggle-maximize")
@@ -510,6 +537,72 @@ fn on_bar(shared: &Shared, host: &Host, id: NodeId, event: &NodeEvent) -> gnobli
         .and_then(|seat| seat.get_text(property).ok())
         .unwrap_or_else(|| stock.to_owned());
     run_action(shared, host, id, &action)
+}
+
+/// A press on the frame is a press on the window: the stock focus policy's answer to one (focus, and raise unless the seat's
+/// `raise_on_click` is off).
+fn take_press(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
+    let window = host.window(id)?;
+    window.focus()?;
+    let raise = seat(host).is_none_or(|seat| seat.get_bool("raise_on_click").unwrap_or(true));
+    if raise {
+        let (g, std) = handles(shared);
+        if let Some(client) = client_of(&g, id)? {
+            WindowState::get(&std)?.raise(&client)?;
+        }
+    }
+    Ok(())
+}
+
+/// The pointer moved while the left button is held on the bar: once it has gone `DRAG_THRESHOLD` the press is the std move drag,
+/// which carries the window from there (a maximised or snapped one floats again first, and a drop on a screen edge tiles it).
+fn bar_motion(shared: &Shared, id: NodeId, event: &NodeEvent) -> gnoblin::Result<()> {
+    let travelled = {
+        let frames = shared.borrow();
+        let Some(frame) = frames.frames.get(&id) else {
+            return Ok(());
+        };
+        match frame.pressed_at {
+            Some(((x, y), pressed)) if !frame.moving => ((event.x - x, event.y - y), pressed),
+            _ => return Ok(()),
+        }
+    };
+    let (travelled, pressed) = travelled;
+    if travelled.0.hypot(travelled.1) < DRAG_THRESHOLD {
+        return Ok(());
+    }
+    let (g, std) = handles(shared);
+    let started = match client_of(&g, id)? {
+        Some(client) => WindowState::get(&std)?.begin_frame_move(&client, pressed.0, pressed.1)?,
+        None => false,
+    };
+    if let Some(frame) = shared.borrow_mut().frames.get_mut(&id) {
+        if started {
+            // A press that became a drag is not the first click of a double click.
+            frame.moving = true;
+            frame.last_press = None;
+        } else {
+            // A window the drag does not take (one a tiling layout places) stays put until the next press.
+            frame.pressed_at = None;
+        }
+    }
+    Ok(())
+}
+
+/// The left button came up after a press on the bar: a move it started ends, and a drop on a screen edge tiles the window.
+fn bar_release(shared: &Shared, id: NodeId) -> gnoblin::Result<()> {
+    let moving = match shared.borrow_mut().frames.get_mut(&id) {
+        Some(frame) => {
+            frame.pressed_at = None;
+            std::mem::take(&mut frame.moving)
+        }
+        None => false,
+    };
+    if moving {
+        let (_, std) = handles(shared);
+        WindowState::get(&std)?.end_drag()?;
+    }
+    Ok(())
 }
 
 /// The window actions a click names.
@@ -575,16 +668,48 @@ fn on_button(shared: &Shared, host: &Host, id: NodeId, button: Button, event: &N
     }
 }
 
-/// A press on a resize handle starts a resize from the corner or side under the pointer.
-fn on_handle(shared: &Shared, id: NodeId, event: &NodeEvent) -> gnoblin::Result<()> {
-    if event.kind != "press" || event.button != BTN_LEFT {
-        return Ok(());
+/// The pointer on a resize handle: over it the pointer shows the resize cursor of its side (off it, the client's cursor again); a
+/// left press starts the std resize drag from the corner or side under the pointer, and the release ends it.
+fn on_handle(shared: &Shared, host: &Host, id: NodeId, handle: Handle, event: &NodeEvent) -> gnoblin::Result<()> {
+    match event.kind.as_str() {
+        "enter" => show_cursor(host, handle.cursor()),
+        "leave" => show_cursor(host, ""),
+        "press" if event.button == BTN_LEFT => {
+            let (width, height) = {
+                let window = host.window(id)?;
+                (window.get_f64("width")?, window.get_f64("height")?)
+            };
+            let (x, y, _, _) = handle.rect(width, height, -BAR_HEIGHT);
+            let pressed = root_point(host, id, x, y, event)?;
+            let (g, std) = handles(shared);
+            if let Some(client) = client_of(&g, id)? {
+                WindowState::get(&std)?.begin_frame_resize(&client, pressed.0, pressed.1)?;
+            }
+            Ok(())
+        }
+        "release" if event.button == BTN_LEFT => {
+            let (_, std) = handles(shared);
+            WindowState::get(&std)?.end_drag()
+        }
+        _ => Ok(()),
     }
-    let (g, std) = handles(shared);
-    if let Some(client) = client_of(&g, id)? {
-        WindowState::get(&std)?.begin_resize(&client)?;
+}
+
+/// Shows the theme cursor `name` over the desktop, or, when it is empty, the one the client under the pointer asked for.
+fn show_cursor(host: &Host, name: &str) -> gnoblin::Result<()> {
+    match seat(host) {
+        Some(seat) => Ok(seat.set("cursor_shape", name)?),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Where a pointer event on a frame node at `left`, `top` in the window's coordinates is, in the root's: where a drag starts from.
+fn root_point(host: &Host, id: NodeId, left: f64, top: f64, event: &NodeEvent) -> gnoblin::Result<(f64, f64)> {
+    let window = host.window(id)?;
+    Ok((
+        window.get_f64("x")? + left + event.x,
+        window.get_f64("y")? + top + event.y,
+    ))
 }
 
 /// Fades the window out and asks it to close after the fade; a window still there later fades back in. A second close while it

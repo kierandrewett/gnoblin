@@ -47,7 +47,7 @@ pub(crate) struct PolicyWorld {
 
 pub(crate) use requests::RestRect;
 /// The titlebar's drag: the move drag of a `move` request, from the frame's press to its release.
-pub(crate) use requests::{begin_frame_move, end_frame_move, follow_frame_move};
+pub(crate) use requests::{FrameMoveFrom, begin_frame_move, end_frame_move, follow_frame_move};
 /// The stock answers to maximise, unmaximise and minimise, which the titlebar's buttons and the window menu give as well, so a window
 /// maximised one way is restored the other way to the rectangle it had.
 pub(crate) use requests::{maximise, minimise, unmaximise};

@@ -107,7 +107,11 @@ pub(crate) fn motion(ui: &Rc<Ui>, drag: u64, x: f64, y: f64) -> bool {
     if travelled.0.hypot(travelled.1) < DRAG_THRESHOLD {
         return true;
     }
-    if crate::policy::begin_frame_move(ui, node, travelled) {
+    if crate::policy::begin_frame_move(
+        ui,
+        node,
+        crate::policy::FrameMoveFrom::Travelled(travelled.0, travelled.1),
+    ) {
         // A press that became a drag is not the first click of a double click: a quick press after the drop takes the window again.
         ui.drag_edit(drag, |held| {
             held.moving = true;

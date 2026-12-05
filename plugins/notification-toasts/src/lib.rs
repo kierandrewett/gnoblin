@@ -134,7 +134,7 @@ fn show(toasts: &Rc<RefCell<Toasts>>, host: &Host, message: &str) -> gnoblin::Re
     node.set("height", HEIGHT)?;
     node.set("input", false)?;
     node.set("opacity", 0.0)?;
-    node.insert_into(&host.root()?, None)?;
+    host.insert_on_top(&node)?;
     let scale = node.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     {
         let mut held = toasts.borrow_mut();

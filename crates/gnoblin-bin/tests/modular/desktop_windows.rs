@@ -84,6 +84,25 @@ fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
         .collect()
 }
 
+/// The windows' app ids in the order the tree draws them, back to front: the windows that have a parent by their place among its
+/// siblings, then the parentless windows, which the tree draws above everything under the root, in the order they were made.
+fn draw_order(session: &Gnoblin) -> Vec<String> {
+    let mut windows: Vec<_> = snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "window")
+        .map(|node| {
+            let place = if node.parent == 0 {
+                (1, node.id as i64)
+            } else {
+                (0, node.index)
+            };
+            (place, node.app_id)
+        })
+        .collect();
+    windows.sort();
+    windows.into_iter().map(|(_, app)| app).collect()
+}
+
 #[test]
 fn new_windows_do_not_land_on_one_another() {
     // gnoblin-sn3p: ten terminals opened one after another all landed on one rectangle. A window is placed before its titlebar exists,
@@ -130,14 +149,7 @@ fn a_window_that_opens_focused_is_on_top() {
     let _third = open(&mut session, "third", (600, 450));
     wait_focused(&mut session, "third");
     session.wait_for("the window that opened focused is on top of the others", |session| {
-        let order = stacking(session);
-        let Some((_, parent, index)) = order.iter().find(|(app, _, _)| app == "third").cloned() else {
-            return false;
-        };
-        order
-            .iter()
-            .filter(|(app, _, _)| app != "third")
-            .all(|(_, other_parent, other_index)| *other_parent == parent && *other_index < index)
+        draw_order(session).last().map(String::as_str) == Some("third")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

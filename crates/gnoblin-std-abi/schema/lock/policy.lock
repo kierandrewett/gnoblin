@@ -186,10 +186,13 @@ member | swipe_action_binding.uninstall | method () | 0.2.0
 member | swipe_direction.way | property enum:swipe_way rw | 0.2.0
 member | window_state.add_listener | method (listener:object:request_listener, client?:object:gnoblin.model.client) | 0.2.0
 member | window_state.answer | method (client:object:gnoblin.model.client, kind:enum:client_request_kind) | 0.2.0
+member | window_state.begin_frame_move | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
+member | window_state.begin_frame_resize | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
 member | window_state.begin_move | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.begin_resize | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.drag_limit_ms | property double ro | 0.2.0
 member | window_state.dragging | property bool ro | 0.2.0
+member | window_state.end_drag | method () | 0.2.0
 member | window_state.enter_fullscreen | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.keep | method (client:object:gnoblin.model.client, rects:object:kept_rects) | 0.2.0
 member | window_state.kept | method (client:object:gnoblin.model.client) -> object:kept_rects | 0.2.0

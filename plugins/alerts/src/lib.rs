@@ -198,7 +198,6 @@ fn open(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     let Some((sx, sy, sw, sh)) = screen else {
         return Ok(());
     };
-    let root = host.root()?;
     let layer = host.create_node("node")?;
     layer.set("name", "not-responding-alert")?;
     layer.set("input_mode", "capture")?;
@@ -207,7 +206,7 @@ fn open(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     layer.set("width", sw)?;
     layer.set("height", sh)?;
     layer.set("secure", window.get_bool("secure").unwrap_or(false))?;
-    layer.insert_into(&root, None)?;
+    host.insert_on_top(&layer)?;
     let card = host.create_node("buffer")?;
     card.set("name", "alert-card")?;
     card.set("label", heading.as_str())?;

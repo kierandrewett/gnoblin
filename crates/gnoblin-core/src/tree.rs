@@ -603,6 +603,23 @@ impl Host {
         Window::new(self.clone(), id)
     }
 
+    /// Puts `node` under the root above every window: an overlay, a menu or a toast. The tree stacks a window with no parent
+    /// after everything under the root, so the windows that have none are given the root first, in the order they opened,
+    /// and `node` goes last.
+    ///
+    /// # Errors
+    ///
+    /// The tree refuses a move (the node is gone, or it is one this plugin may not place).
+    pub fn insert_on_top(&self, node: &Node) -> Result<()> {
+        let root = self.root()?;
+        for window in self.windows()? {
+            if window.parent()?.is_none() {
+                window.insert_into(&root, None)?;
+            }
+        }
+        node.insert_into(&root, None)
+    }
+
     /// Makes a node of class `class` (a tree class such as `canvas`) and returns it. It exists in this plugin's reads at once and
     /// in the compositor when the tick's transaction is applied; insert it into the tree to show it.
     pub fn create_node(&self, class: &str) -> Result<Node> {
