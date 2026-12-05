@@ -1,9 +1,9 @@
 //! Example 36: a window as the core's `Client`, passed to the classes of `libgnoblin-std` that take one.
 //!
-//! When a window appears this plugin asks `Decorations` for the room of the window's frame (`inset_of`), opens the window menu on it
-//! (`WindowMenus::show`), closes the menu, and adds the window to a workspace (`clients.add`). Every one of those takes the window's
-//! `Client`, which the core made, and not its node number as text: the library asks the core what the handle is before it uses it. A window
-//! that has closed is still a `Client` whose last values can be read, and the library says it is gone.
+//! When a window appears this plugin asks `ClientState` for the room of the window's frame (`inset`), checks that the state it was given
+//! is the window's (`node`), and adds the window to a workspace (`clients.add`). Every one of those takes the window's `Client`, which the
+//! core made, and not its node number as text: the library asks the core what the handle is before it uses it. A window that has closed
+//! is still a `Client` whose last values can be read, and the library says it is gone (`WindowState::kept`).
 //!
 //! The Rust types make the other two refusals a build error: text where a `Client` is taken, and an object of another class.
 //!
@@ -18,26 +18,25 @@
 use std::cell::Cell;
 
 use gnoblin::std::prelude::*;
-use gnoblin::std::{Decorations, LayoutRect, WindowMenus, Workspace, Workspaces};
+use gnoblin::std::{ClientState, LayoutRect, WindowState, Workspace, Workspaces};
 use gnoblin::{Client, ClientQuery, Gnoblin};
 
 /// What the plugin does with a window that appeared: each member takes the `Client` as it is.
-fn arrived(g: &Gnoblin, decorations: &Decorations, menus: &WindowMenus, client: &Client) -> gnoblin::Result<()> {
+fn arrived(g: &Gnoblin, client: &Client) -> gnoblin::Result<()> {
     let title = client.title()?;
-    let inset = decorations.inset_of(client)?;
+    let state = ClientState::of(&g.objects()?.std()?, client)?;
+    let inset = state.inset()?.unwrap_or_default();
     g.log(&format!(
         "clients: {title}: the frame takes {} {} {} {}",
         inset.top, inset.right, inset.bottom, inset.left
     ));
-    let menu = menus.show_with(client, 10.0, 10.0)?;
-    let for_the_window = match menu {
-        Some(menu) => menu.client()? == client.id()?,
+    let for_the_window = match state.node()? {
+        Some(node) => node.id()? == client.id()?,
         None => false,
     };
     g.log(&format!(
-        "clients: {title}: the menu is for the window: {for_the_window}"
+        "clients: {title}: the state is for the window: {for_the_window}"
     ));
-    menus.close()?;
     Ok(())
 }
 
@@ -172,9 +171,7 @@ fn check_members(g: &Gnoblin, workspaces: &Workspaces, client: &Client) -> gnobl
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let objects = g.objects()?.std()?;
-    let decorations = Decorations::get(&objects)?;
-    let menus = WindowMenus::get(&objects)?;
-    menus.start()?;
+    let state = WindowState::get(&objects)?;
     let main = Workspace::new(&objects, "main")?;
     let side = Workspace::new(&objects, "side")?;
     Workspaces::get(&objects)?.add(&main)?;
@@ -214,18 +211,17 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         .keep();
     model
         .on_client_created(move |g, client, _| {
-            if let Err(error) = arrived(g, &decorations, &menus, &client) {
+            if let Err(error) = arrived(g, &client) {
                 g.log(&format!("clients: cannot use a window: {error}"));
             }
         })?
         .keep();
 
     // A window that has closed is still a `Client`, and its last values can be read; the library says it is gone.
-    let closing = Decorations::get(&objects)?;
     model
         .on_client_closed(move |g, client| {
             let title = client.title().unwrap_or_default();
-            match closing.inset_of(&client) {
+            match state.kept(&client) {
                 Ok(_) => g.log(&format!("clients: {title}: a closed window was answered")),
                 Err(error) => g.log(&format!("clients: {title}: a closed window is refused: {error}")),
             }

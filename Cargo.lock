@@ -1389,13 +1389,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-example-native-frame"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
 name = "gnoblin-example-native-input"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1404,13 +1397,6 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-native-linked"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-example-native-menus"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1439,13 +1425,6 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-native-options"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-example-native-plugin-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1495,13 +1474,6 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-example-native-style"
-version = "0.2.0-alpha.0"
-dependencies = [
- "gnoblin",
-]
-
-[[package]]
-name = "gnoblin-example-native-ui"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -2321,7 +2293,6 @@ dependencies = [
  "gnoblin-core-impl",
  "gnoblin-model",
  "gnoblin-object",
- "gnoblin-paint",
  "gnoblin-plugin-host",
  "gnoblin-provider-wire",
  "gnoblin-sdkgen",

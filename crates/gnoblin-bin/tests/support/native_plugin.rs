@@ -290,21 +290,15 @@ pub struct StdPlugins {
     pub linked: PathBuf,
     /// Example 19: a custom shader on the style of every window; `<Super>w` logs the style warnings of the windows.
     pub shader_tint: PathBuf,
-    /// Example 20: the typed object API of std: an entry model edited and listened to, and a focus decision; `<Super>e` types into it.
+    /// Example 20: the typed object API of std: an output profile made, edited and listed, its profiles heard, and a focus decision;
+    /// `<Super>e` moves it out of the profiles and back.
     pub object: PathBuf,
-    /// Example 22: the toolkit: a text and a focused entry over the windows; Return logs what was typed.
-    pub ui: PathBuf,
     /// Example 24: a view and a camera placed in the scene; the placement is read back and logged.
     pub scene: PathBuf,
     /// Example 25: a style on every window, and a transition the plugin aborts; the library's rollback is read back and logged.
     pub style: PathBuf,
     /// Example 26: a workspace with the library's layout, then one of the plugin's own, then the library's again with its divider moved.
     pub objects: PathBuf,
-    pub frame: PathBuf,
-    /// Example 29: the window menu, started with entries of the plugin's own that log what they run.
-    pub menus: PathBuf,
-    /// Example 31: the not-responding alert, the lock screen, the launcher and the overview.
-    pub plugin_ui: PathBuf,
     /// Example 34: two workspaces, a layout for each of the library's kinds and one of the plugin's own, and a divider dragged with a pointer.
     pub workspaces: PathBuf,
     /// Example 32: the window policy: focus, the requests of windows, the keyboard move and resize, the drags and the workspace slide.
@@ -349,19 +343,11 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
             "-p",
             "gnoblin-example-native-object",
             "-p",
-            "gnoblin-example-native-ui",
-            "-p",
             "gnoblin-example-native-scene",
             "-p",
             "gnoblin-example-native-style",
             "-p",
             "gnoblin-example-native-objects",
-            "-p",
-            "gnoblin-example-native-frame",
-            "-p",
-            "gnoblin-example-native-menus",
-            "-p",
-            "gnoblin-example-native-plugin-ui",
             "-p",
             "gnoblin-example-native-workspaces",
             "-p",
@@ -391,13 +377,9 @@ fn build_std_plugins() -> Result<StdPlugins, String> {
         linked: debug.join("libnative_linked.so"),
         shader_tint: debug.join("libshader_tint.so"),
         object: debug.join("libnative_object.so"),
-        ui: debug.join("libnative_ui.so"),
         scene: debug.join("libnative_scene.so"),
         style: debug.join("libnative_style.so"),
         objects: debug.join("libnative_objects.so"),
-        frame: debug.join("libnative_frame.so"),
-        menus: debug.join("libnative_menus.so"),
-        plugin_ui: debug.join("libnative_plugin_ui.so"),
         workspaces: debug.join("libnative_workspaces.so"),
         policy: debug.join("libnative_policy.so"),
         displays: debug.join("libnative_displays.so"),

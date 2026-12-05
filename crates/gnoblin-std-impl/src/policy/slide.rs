@@ -20,8 +20,8 @@ use crate::animation::engine::motion;
 use crate::animation::transaction;
 use crate::nodes;
 use crate::object::record::look;
+use crate::runtime::Runtime;
 use crate::state::{Id, lookup_quiet};
-use crate::ui::Ui;
 
 /// Milliseconds the slide back takes, whatever `duration` is: a fixed 200 against the forward slide's 250.
 const SETTLE_BACK_DURATION: f64 = 200.0;
@@ -49,8 +49,8 @@ struct SlideFollow {
 // ---- what the slide reads of the desktop ------------------------------------------------------------------------------------------
 
 /// The workspace the output under the pointer shows, which a slide starts from.
-fn active(ui: &Ui) -> Option<Id> {
-    look(ui.ctx, |st| {
+fn active(rt: &Runtime) -> Option<Id> {
+    look(rt.ctx, |st| {
         Ok(st
             .current_desk()
             .and_then(|desk| st.desk(desk))
@@ -61,8 +61,8 @@ fn active(ui: &Ui) -> Option<Id> {
 }
 
 /// The area windows are laid out in on the output the slide is on, or none while there is no screen.
-fn area_width(ui: &Ui) -> Option<f64> {
-    look(ui.ctx, |st| {
+fn area_width(rt: &Runtime) -> Option<f64> {
+    look(rt.ctx, |st| {
         Ok(st
             .current_desk()
             .and_then(|desk| st.area_of_desk(desk))
@@ -74,8 +74,8 @@ fn area_width(ui: &Ui) -> Option<f64> {
 }
 
 /// The workspace `at` places from the start of the list.
-fn at(ui: &Ui, index: i64) -> Option<Id> {
-    look(ui.ctx, |st| {
+fn at(rt: &Runtime, index: i64) -> Option<Id> {
+    look(rt.ctx, |st| {
         Ok(usize::try_from(index)
             .ok()
             .and_then(|index| st.workspaces.get(index).copied()))
@@ -84,8 +84,8 @@ fn at(ui: &Ui, index: i64) -> Option<Id> {
     .flatten()
 }
 
-fn index_of(ui: &Ui, workspace: Id) -> Option<i64> {
-    look(ui.ctx, |st| {
+fn index_of(rt: &Runtime, workspace: Id) -> Option<i64> {
+    look(rt.ctx, |st| {
         Ok(st
             .workspaces
             .iter()
@@ -96,37 +96,37 @@ fn index_of(ui: &Ui, workspace: Id) -> Option<i64> {
     .flatten()
 }
 
-fn clients_of(ui: &Ui, workspace: Id) -> Vec<u64> {
-    look(ui.ctx, |st| Ok(st.workspace_clients(workspace))).unwrap_or_default()
+fn clients_of(rt: &Runtime, workspace: Id) -> Vec<u64> {
+    look(rt.ctx, |st| Ok(st.workspace_clients(workspace))).unwrap_or_default()
 }
 
-fn x_of(ui: &Ui, client: u64) -> f64 {
-    nodes::number(&ui.g, client, "x")
+fn x_of(rt: &Runtime, client: u64) -> f64 {
+    nodes::number(&rt.g, client, "x")
 }
 
 // ---- the slide --------------------------------------------------------------------------------------------------------------------------
 
 impl Slide {
     /// The handlers the core's matcher calls for a swipe of this slide.
-    pub(super) fn handlers(self, ui: &Rc<Ui>) -> GestureBindingHandlers {
+    pub(super) fn handlers(self, rt: &Rc<Runtime>) -> GestureBindingHandlers {
         let held: Rc<RefCell<Option<SlideFollow>>> = Rc::new(RefCell::new(None));
-        let weak = Rc::downgrade(ui);
+        let weak = Rc::downgrade(rt);
         let for_begin = (Rc::clone(&held), weak.clone());
         gesture_handlers(
             move |_| {
                 let (held, weak) = &for_begin;
-                let Some(ui) = weak.upgrade() else {
+                let Some(rt) = weak.upgrade() else {
                     return Ok(false);
                 };
-                let Some(from) = active(&ui) else {
+                let Some(from) = active(&rt) else {
                     return Ok(false);
                 };
-                if area_width(&ui).is_none() {
+                if area_width(&rt).is_none() {
                     return Ok(false);
                 }
-                let rest = clients_of(&ui, from)
+                let rest = clients_of(&rt, from)
                     .into_iter()
-                    .map(|client| (client, x_of(&ui, client)))
+                    .map(|client| (client, x_of(&rt, client)))
                     .collect();
                 *held.borrow_mut() = Some(SlideFollow {
                     from,
@@ -139,7 +139,7 @@ impl Slide {
                 Ok(true)
             },
             move |phase, event| {
-                let Some(ui) = weak.upgrade() else {
+                let Some(rt) = weak.upgrade() else {
                     return;
                 };
                 let mut slot = held.borrow_mut();
@@ -147,9 +147,9 @@ impl Slide {
                     return;
                 };
                 match phase {
-                    BindStep::Update => self.update(&ui, run, event),
-                    BindStep::End => self.end(&ui, run, event),
-                    BindStep::Cancel => self.cancel(&ui, run),
+                    BindStep::Update => self.update(&rt, run, event),
+                    BindStep::End => self.end(&rt, run, event),
+                    BindStep::Cancel => self.cancel(&rt, run),
                 }
                 if phase != BindStep::Update {
                     *slot = None;
@@ -159,14 +159,14 @@ impl Slide {
     }
 
     /// Follows the fingers: picks the target workspace on the first horizontal move and places every window again.
-    fn update(self, ui: &Rc<Ui>, run: &mut SlideFollow, event: &BindingEvent) {
+    fn update(self, rt: &Rc<Runtime>, run: &mut SlideFollow, event: &BindingEvent) {
         if run.over {
             return;
         }
-        let now = active(ui);
+        let now = active(rt);
         if now != Some(run.from) {
             if now != run.to {
-                reset(ui, run);
+                reset(rt, run);
             }
             run.over = true;
             return;
@@ -182,93 +182,93 @@ impl Slide {
             return;
         }
         if sign != run.sign {
-            reset(ui, run);
-            let target = index_of(ui, run.from).and_then(|index| {
+            reset(rt, run);
+            let target = index_of(rt, run.from).and_then(|index| {
                 let index = index - i64::from(sign);
-                (index >= 0).then(|| at(ui, index)).flatten()
+                (index >= 0).then(|| at(rt, index)).flatten()
             });
             if let Some(target) = target {
                 run.sign = sign;
                 run.to = Some(target);
-                for client in clients_of(ui, target) {
-                    run.rest.insert(client, x_of(ui, client));
-                    nodes::write_flag(&ui.g, client, "visible", true);
+                for client in clients_of(rt, target) {
+                    run.rest.insert(client, x_of(rt, client));
+                    nodes::write_flag(&rt.g, client, "visible", true);
                 }
             }
         }
         if run.to.is_some() {
-            place(ui, run, (dx.abs() / self.travel).min(1.0));
+            place(rt, run, (dx.abs() / self.travel).min(1.0));
         }
     }
 
     /// Finishes the slide through the plugin's `show` when it passed `commit` and went mostly sideways. Otherwise it settles back.
-    fn end(self, ui: &Rc<Ui>, run: &mut SlideFollow, event: &BindingEvent) {
+    fn end(self, rt: &Rc<Runtime>, run: &mut SlideFollow, event: &BindingEvent) {
         let Some(to) = run.to else {
             return;
         };
-        if run.over || active(ui) != Some(run.from) {
+        if run.over || active(rt) != Some(run.from) {
             return;
         }
         let (dx, dy) = (event.dx.unwrap_or(0.0), event.dy.unwrap_or(0.0));
         let committed = run.progress >= self.commit && dx.abs() >= dy.abs();
         if !committed {
-            settle_back(ui, run, to);
+            settle_back(rt, run, to);
             return;
         }
         // Back to rest at once, so the slide that starts from the positions the layout made carries on from `progress` for the rest of
         // its time.
         for (client, rest) in &run.rest {
-            if nodes::alive(&ui.g, *client) {
-                nodes::write_num(&ui.g, *client, "x", *rest);
+            if nodes::alive(&rt.g, *client) {
+                nodes::write_num(&rt.g, *client, "x", *rest);
             }
         }
         let (duration, progress) = (self.duration * (1.0 - run.progress), run.progress);
-        let shown = crate::object::record::edit(ui.ctx, |st| st.show_workspace(to, None, duration, progress));
+        let shown = crate::object::record::edit(rt.ctx, |st| st.show_workspace(to, None, duration, progress));
         if let Err(fail) = shown {
-            ui.warn(&format!("the workspace slide could not show the workspace: {fail}"));
+            rt.warn(&format!("the workspace slide could not show the workspace: {fail}"));
         }
     }
 
     /// A cancelled gesture slides back like a short one.
-    fn cancel(self, ui: &Rc<Ui>, run: &mut SlideFollow) {
+    fn cancel(self, rt: &Rc<Runtime>, run: &mut SlideFollow) {
         let Some(to) = run.to else {
             return;
         };
-        if run.over || active(ui) != Some(run.from) {
+        if run.over || active(rt) != Some(run.from) {
             return;
         }
-        settle_back(ui, run, to);
+        settle_back(rt, run, to);
     }
 }
 
 /// Puts the windows where a slide of `progress` (0 to 1) in the direction of `run.sign` has them.
-fn place(ui: &Ui, run: &mut SlideFollow, progress: f64) {
-    let width = area_width(ui).unwrap_or(0.0);
+fn place(rt: &Runtime, run: &mut SlideFollow, progress: f64) {
+    let width = area_width(rt).unwrap_or(0.0);
     let sign = f64::from(run.sign);
     run.progress = progress;
-    for client in clients_of(ui, run.from) {
-        let rest = run.rest.get(&client).copied().unwrap_or_else(|| x_of(ui, client));
-        nodes::write_num(&ui.g, client, "x", rest + sign * progress * width);
+    for client in clients_of(rt, run.from) {
+        let rest = run.rest.get(&client).copied().unwrap_or_else(|| x_of(rt, client));
+        nodes::write_num(&rt.g, client, "x", rest + sign * progress * width);
     }
-    for client in run.to.map(|to| clients_of(ui, to)).unwrap_or_default() {
-        let rest = run.rest.get(&client).copied().unwrap_or_else(|| x_of(ui, client));
-        nodes::write_num(&ui.g, client, "x", rest + sign * (progress - 1.0) * width);
+    for client in run.to.map(|to| clients_of(rt, to)).unwrap_or_default() {
+        let rest = run.rest.get(&client).copied().unwrap_or_else(|| x_of(rt, client));
+        nodes::write_num(&rt.g, client, "x", rest + sign * (progress - 1.0) * width);
     }
 }
 
 /// Hides the workspace a slide had brought in and puts every window it moved back.
-fn reset(ui: &Ui, run: &mut SlideFollow) {
+fn reset(rt: &Runtime, run: &mut SlideFollow) {
     let Some(to) = run.to else {
         return;
     };
-    for client in clients_of(ui, to) {
-        if nodes::alive(&ui.g, client) {
-            nodes::write_flag(&ui.g, client, "visible", false);
+    for client in clients_of(rt, to) {
+        if nodes::alive(&rt.g, client) {
+            nodes::write_flag(&rt.g, client, "visible", false);
         }
     }
     for (client, rest) in &run.rest {
-        if nodes::alive(&ui.g, *client) {
-            nodes::write_num(&ui.g, *client, "x", *rest);
+        if nodes::alive(&rt.g, *client) {
+            nodes::write_num(&rt.g, *client, "x", *rest);
         }
     }
     run.to = None;
@@ -277,77 +277,77 @@ fn reset(ui: &Ui, run: &mut SlideFollow) {
 
 /// Plays the windows back to rest. The incoming workspace's windows are hidden again when the slide back ends, unless the plugin showed that
 /// workspace meanwhile.
-fn settle_back(ui: &Rc<Ui>, run: &SlideFollow, to: Id) {
-    let width = area_width(ui).unwrap_or(0.0);
-    let duration = motion(&ui.g, SETTLE_BACK_DURATION);
+fn settle_back(rt: &Rc<Runtime>, run: &SlideFollow, to: Id) {
+    let width = area_width(rt).unwrap_or(0.0);
+    let duration = motion(&rt.g, SETTLE_BACK_DURATION);
     let sign = f64::from(run.sign);
-    let incoming = clients_of(ui, to);
-    let from: Vec<u64> = clients_of(ui, run.from);
-    let rest = |client: u64| run.rest.get(&client).copied().unwrap_or_else(|| x_of(ui, client));
+    let incoming = clients_of(rt, to);
+    let from: Vec<u64> = clients_of(rt, run.from);
+    let rest = |client: u64| run.rest.get(&client).copied().unwrap_or_else(|| x_of(rt, client));
     let outgoing: Vec<(u64, f64)> = from.iter().map(|client| (*client, rest(*client))).collect();
     let arriving: Vec<(u64, f64)> = incoming.iter().map(|client| (*client, rest(*client))).collect();
-    let write = |ui: &Ui| {
+    let write = |rt: &Runtime| {
         for (client, at) in &outgoing {
-            nodes::write_num(&ui.g, *client, "x", *at);
+            nodes::write_num(&rt.g, *client, "x", *at);
         }
         for (client, at) in &arriving {
-            nodes::write_num(&ui.g, *client, "x", *at - sign * width);
+            nodes::write_num(&rt.g, *client, "x", *at - sign * width);
         }
     };
     // Nothing plays under reduced motion: the windows are back where they rest and the incoming workspace is hidden at once.
     if duration <= 0.0 {
         for (client, at) in &outgoing {
-            if nodes::alive(&ui.g, *client) {
-                nodes::write_num(&ui.g, *client, "x", *at);
+            if nodes::alive(&rt.g, *client) {
+                nodes::write_num(&rt.g, *client, "x", *at);
             }
         }
         for (client, at) in &arriving {
-            if nodes::alive(&ui.g, *client) {
-                nodes::write_flag(&ui.g, *client, "visible", false);
-                nodes::write_num(&ui.g, *client, "x", *at);
+            if nodes::alive(&rt.g, *client) {
+                nodes::write_flag(&rt.g, *client, "visible", false);
+                nodes::write_num(&rt.g, *client, "x", *at);
             }
         }
         return;
     }
-    request_transition(ui, duration, write);
-    let weak = Rc::downgrade(ui);
-    let timer = ui.g.after(duration.max(1.0) as u32, move |_| {
-        let Some(ui) = weak.upgrade() else {
+    request_transition(rt, duration, write);
+    let weak = Rc::downgrade(rt);
+    let timer = rt.g.after(duration.max(1.0) as u32, move |_| {
+        let Some(rt) = weak.upgrade() else {
             return;
         };
         // The workspace came in for good meanwhile.
-        if active(&ui) == Some(to) {
+        if active(&rt) == Some(to) {
             return;
         }
         for (client, at) in &arriving {
-            if nodes::alive(&ui.g, *client) {
-                nodes::write_flag(&ui.g, *client, "visible", false);
-                nodes::write_num(&ui.g, *client, "x", *at);
+            if nodes::alive(&rt.g, *client) {
+                nodes::write_flag(&rt.g, *client, "visible", false);
+                nodes::write_num(&rt.g, *client, "x", *at);
             }
         }
     });
     if let Err(error) = timer {
-        ui.warn(&format!("the workspace slide could not set its timer: {error}"));
+        rt.warn(&format!("the workspace slide could not set its timer: {error}"));
     }
 }
 
 /// Runs `change` and plays what it wrote over `duration` milliseconds along the ease-out curve.
-fn request_transition(ui: &Ui, duration: f64, change: impl FnOnce(&Ui)) {
-    let Ok(std) = lookup_quiet(ui.ctx) else {
-        change(ui);
+fn request_transition(rt: &Runtime, duration: f64, change: impl FnOnce(&Runtime)) {
+    let Ok(std) = lookup_quiet(rt.ctx) else {
+        change(rt);
         return;
     };
     if let Err(fail) = transaction::begin(&std, &transaction::options(duration, STD_EASING_EASE_OUT), None) {
-        ui.warn(&format!(
+        rt.warn(&format!(
             "the workspace slide could not begin a transition: {}",
             fail.message
         ));
-        change(ui);
+        change(rt);
         return;
     }
-    change(ui);
+    change(rt);
     if let Err(fail) = transaction::commit(&std) {
-        ui.warn(&format!("the workspace slide's transition failed: {}", fail.message));
+        rt.warn(&format!("the workspace slide's transition failed: {}", fail.message));
     }
 }
 

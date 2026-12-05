@@ -370,7 +370,7 @@ impl XrWorld {
     /// Says a sentence the plugin's author must read: a notice, once per site (see `LogLevel::Notice`).
     pub(crate) fn warn(&self, message: &str) {
         #[cfg(any(test, feature = "testing"))]
-        crate::ui::testing::note(message);
+        crate::runtime::testing::note(message);
         self.g.log_at(LogLevel::Notice, &format!("gnoblin-std: {message}"));
     }
 
@@ -396,10 +396,10 @@ impl XrWorld {
                     *self.clock.borrow_mut() = Some(Rc::clone(&timers));
                     timers
                 }
-                None => return crate::ui::update::now_ms(),
+                None => return crate::runtime::turn::now_ms(),
             },
         };
-        timers.now().unwrap_or_else(|_| crate::ui::update::now_ms())
+        timers.now().unwrap_or_else(|_| crate::runtime::turn::now_ms())
     }
 
     /// The object every turn runs as: the `extensions` service, made on the first turn.

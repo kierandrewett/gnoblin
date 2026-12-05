@@ -763,12 +763,12 @@ values = [
     "resize",
 ]
 
-# The line that holds the keyboard while a window is moved or resized with it. It draws what the keys do. Return, Enter or Space keeps the new
-# place; Escape puts the window back; every other key is taken and does nothing.
+# A keyboard move or resize: the mode holds the keyboard with a tree node that draws nothing, and the plugin that began it shows what
+# the keys do. Return, Enter or Space keeps the new place; Escape puts the window back; every other key is taken and does nothing. What
+# the mode kept stays readable after it ends.
 [[object]]
 name = "reposition_grab"
 since = "0.2.0"
-base = "box"
 
 # Whether the arrow keys move or resize the window.
 [[object.property]]
