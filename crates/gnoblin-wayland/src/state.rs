@@ -310,16 +310,17 @@ pub struct State {
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
-    /// Whether this iteration's frame callbacks were answered already, when the first frame was described and before it
-    /// was drawn ([`Host::frame`]), so the frame hook does not answer them again at its end.
+    /// Whether this iteration's frame callbacks were answered already, before the frame was drawn: before the wait for
+    /// configured clients' commits ([`State::await_configured_commits`]) or when the first frame was described
+    /// ([`Host::frame`]), so neither answers them twice and the frame hook does not answer them again at its end.
     pub(crate) frame_answered: bool,
     /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
     /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
     pub(crate) frame_due: bool,
     /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
     drag_answer: DragAnswer,
-    /// The windows sent a configure since the last frame began, with its serial: the frame waits for them to commit it
-    /// ([`State::await_configured_commits`]).
+    /// The windows sent a configure since the last drawn frame, with its serial, the newest per window: that frame waits
+    /// for them to commit it ([`State::await_configured_commits`]).
     pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; at [`COMMIT_MISSES`] no frame waits for it.
     commit_misses: HashMap<WindowId, u8>,
@@ -2966,21 +2967,24 @@ impl State {
         }
     }
 
-    /// Waits for the clients sent a configure this frame to commit it, so the frame draws the size the plugin wrote with
-    /// the content at that size, and the edge of a resized window keeps up with the pointer.
+    /// Waits for the clients sent a configure since the last drawn frame to commit it, so the frame draws the size the
+    /// plugin wrote with the content at that size, and the edge of a resized window keeps up with the pointer.
     ///
-    /// The configures were flushed just before. The wait dispatches the clients' requests as they arrive, until every
-    /// configured window committed its configure (or a newer one) or [`COMMIT_WAIT`] passed. Only when a backend draws
-    /// this frame; a window that misses the wait [`COMMIT_MISSES`] frames in a row is not waited for again while the
-    /// pointer stays in its drag.
+    /// The configures were flushed before. A turn whose frame is not drawn (a nested parent that has not finished the
+    /// last one) keeps the configures it sent for the frame that is. Most clients (foot, GTK) draw for a configure only
+    /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
+    /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
+    /// requests as they arrive, until every configured window committed its configure (or a newer one) or
+    /// [`COMMIT_WAIT`] passed. Only when a backend draws this frame; a window that misses the wait [`COMMIT_MISSES`]
+    /// frames in a row is not waited for again while the pointer stays in its drag.
     fn await_configured_commits(&mut self) {
-        let mut waiting = std::mem::take(&mut self.configured);
         if !self.pointer_dragging() {
             self.commit_misses.clear();
         }
         if !self.frame_due {
             return;
         }
+        let mut waiting = std::mem::take(&mut self.configured);
         waiting.retain(|(window, toplevel, _)| {
             toplevel.alive() && self.commit_misses.get(window).copied().unwrap_or(0) < COMMIT_MISSES
         });
@@ -2996,6 +3000,12 @@ impl State {
             });
             if waiting.is_empty() {
                 return;
+            }
+            // A client that draws on its frame callback commits only once it has one: this frame's go out now, once.
+            if !self.frame_answered {
+                self.frame_answered = true;
+                self.send_frame_callbacks(crate::frame::frame_time());
+                self.flush();
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() || !self.display_readable(left) {

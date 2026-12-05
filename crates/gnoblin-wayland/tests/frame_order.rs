@@ -7,15 +7,18 @@
 //! before the draw.
 //!
 //! A client that answers the configure at once is waited for, briefly, before the frame is drawn, so the frame that sent
-//! the configure draws the client at its new size.
+//! the configure draws the client at its new size. A client that draws only when a frame callback tells it to (foot,
+//! GTK) is sent the frame's callbacks before that wait, and a configure sent in a turn whose frame was not drawn (a
+//! nested parent still busy with the last one) is waited for by the next frame that is.
 //!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
-//! that has received it by then was sent it before the draw ended.
+//! that has received it by then was sent it before the draw ended. [`Gated`] can also play a backend whose frame is
+//! not due, which draws nothing, as the nested backend does while its parent has not finished the last frame.
 
 use gnoblin_wayland_testkit::session;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -51,6 +54,8 @@ struct Held {
 struct Gate {
     held: Mutex<Held>,
     changed: Condvar,
+    /// The backend's frame is not due: it draws nothing, and describes nothing.
+    not_due: AtomicBool,
 }
 
 impl Gate {
@@ -70,6 +75,11 @@ impl Gate {
     fn signal(&self) {
         self.lock().signalled = true;
         self.changed.notify_all();
+    }
+
+    /// Whether the backend's frame is due: while it is not, nothing is described or drawn.
+    fn set_due(&self, due: bool) {
+        self.not_due.store(!due, Ordering::SeqCst);
     }
 
     /// Whether the client had received it when the held frame let the loop go.
@@ -146,6 +156,10 @@ impl Backend<State> for Gated {
     }
 
     fn render(&mut self, host: &mut State, output: OutputId) -> Result<Present, BackendError> {
+        // As the nested backend while its parent has not finished the last frame: the host keeps the damage.
+        if self.gate.not_due.load(Ordering::SeqCst) {
+            return Ok(Present::Nothing);
+        }
         let before = self.presents(output);
         let rendered = Backend::<State>::render(&mut self.inner, host, output);
         if self.presents(output) > before {
@@ -165,6 +179,10 @@ impl Backend<State> for Gated {
 
     fn footprint(&self, output: OutputId) -> gnoblin_render_frame::footprint::Footprint {
         Backend::<State>::footprint(&self.inner, output)
+    }
+
+    fn frame_due(&mut self, _output: OutputId) -> bool {
+        !self.gate.not_due.load(Ordering::SeqCst)
     }
 
     fn dispatch(&mut self, host: &mut State) -> Vec<BackendEvent> {
@@ -318,6 +336,77 @@ fn a_client_that_commits_its_configure_at_once_is_drawn_at_the_new_size_in_the_f
         assert!(
             caught_in_time > 0,
             "no frame that sent a configure drew the client's answer to it, in {ATTEMPTS} resizes"
+        );
+    });
+}
+
+#[test]
+fn a_client_that_draws_on_its_frame_callback_is_drawn_at_the_new_size_in_the_next_frame_that_is_drawn() {
+    // foot and GTK draw for a configure only once a frame callback tells them to, and on a nested session the configure
+    // mostly goes out in a turn whose frame is not drawn. The next frame that is drawn waited for nothing (the configure
+    // was forgotten) and answered the callbacks only when it was described, after any wait, so the client's commit
+    // always reached the frame after it: foot's edge trailed the pointer by a frame more than a client that answers
+    // the configure at once. As in the test above, a debug test client can miss the wait by chance, hence the attempts.
+    const ATTEMPTS: i32 = 8;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let mut caught_in_time = 0;
+        for attempt in 1..=ATTEMPTS {
+            let (width, height) = (200 + 20 * attempt, 150 + 20 * attempt);
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+
+            // The client asks for its next frame callback with a commit that changes nothing, as it does with each
+            // frame it draws. No frame is drawn while the backend's frame is not due, so the callback is not answered.
+            gate.set_due(false);
+            let answers: Answers = Arc::default();
+            window.surface.frame(&client.qh, Arc::clone(&answers));
+            window.surface.commit();
+            client.roundtrip();
+            plugin.write(
+                node,
+                &[
+                    ("x", TreeValue::Double(40.0)),
+                    ("y", TreeValue::Double(30.0 + f64::from(attempt))),
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            client.roundtrip();
+            assert_eq!(
+                answers.load(Ordering::SeqCst),
+                0,
+                "a frame callback was answered while no frame was drawn"
+            );
+
+            // The frame is due again. The geometry the client will commit is a request that wakes the loop.
+            gate.arm();
+            gate.set_due(true);
+            window.xdg_surface.set_window_geometry(0, 0, width, height);
+            receive_until(&mut client, "the frame callback", |_| {
+                answers.load(Ordering::SeqCst) > 0
+            });
+            window.surface.attach(Some(&red), 0, 0);
+            window.surface.damage(0, 0, width, height);
+            window.surface.commit();
+            client.queue.flush().expect("the commit is sent");
+            gate.signal();
+            assert!(gate.caught(), "the frame after the write held the loop");
+            let corner = gnoblin_types::Point::new(40 + width - 3, 30 + attempt + height - 3);
+            if gate.drawn().pixel(corner) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            client.roundtrip();
+        }
+        assert!(
+            caught_in_time > 0,
+            "no drawn frame drew the answer of a client that draws on its frame callback, in {ATTEMPTS} resizes"
         );
     });
 }
