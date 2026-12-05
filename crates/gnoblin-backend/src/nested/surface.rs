@@ -661,6 +661,12 @@ impl NestedTarget {
         &self.output
     }
 
+    /// The logical size the parent shows this target's window at: the size its input positions are stated in.
+    #[must_use]
+    pub(crate) fn window(&self) -> Size {
+        self.plan.logical()
+    }
+
     /// Whether a frame is on the wire and the parent has not finished it.
     #[must_use]
     pub fn awaiting_frame(&self) -> bool {

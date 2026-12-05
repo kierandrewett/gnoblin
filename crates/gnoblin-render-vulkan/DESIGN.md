@@ -255,7 +255,9 @@ pitch go into the explicit plane layouts, and disjoint planes get `VK_IMAGE_CREA
 
 Feedback:
 
-- `main_device` is the device's render node, read from `VK_EXT_physical_device_drm` as a `dev_t`.
+- `main_device` is the device's render node, read from `VK_EXT_physical_device_drm` as a `dev_t`. A driver without that
+  extension, or a layer that hides it (RenderDoc's capture layer does), still names its PCI address
+  (`VK_EXT_pci_bus_info`), and the render node is the one sysfs lists under that PCI device.
 - There is one tranche, the main device's, because Gnoblin has no direct scan-out of client buffers.
 - The table feeds the existing `DmabufSupport` (`crates/gnoblin-backend/src/dmabuf.rs:34-130`), so the protocol layer
   is unchanged.
