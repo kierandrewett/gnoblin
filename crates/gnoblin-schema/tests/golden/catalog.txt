@@ -316,6 +316,10 @@ object window since 0.2.0 secret false
     field seat type string since 0.2.0 secret false
 object workspace since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
+  property desktop_id type string since 0.2.0 secret false
+  property name type string since 0.2.0 secret false
+  property output type string since 0.2.0 secret false
+  property active type bool since 0.2.0 secret false
   signal created since 0.2.0 secret false
     field workspace type object:workspace since 0.2.0 secret false
   signal removed since 0.2.0 secret false
@@ -731,6 +735,7 @@ object seat since 0.2.0 secret false
   property cursor_hotspot_y type int since 0.2.0 secret false
   property cursor_hidden type bool since 0.2.0 secret false
   property desktop_workspaces type list<string> since 0.2.0 secret false
+  property shown_workspaces type list<string> since 0.2.0 secret false
   method warp since 0.2.0 secret false function false
   method claim since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
@@ -1701,6 +1706,14 @@ message Workspace {
   message Properties {
     // since 0.2.0
     uint64 id = 1;
+    // since 0.2.0
+    string desktop_id = 2;
+    // since 0.2.0
+    string name = 3;
+    // since 0.2.0
+    string output = 4;
+    // since 0.2.0
+    bool active = 5;
   }
 
   // Signal `created`, since 0.2.0.
@@ -2674,6 +2687,8 @@ message Seat {
     bool cursor_hidden = 49;
     // since 0.2.0; list
     repeated string desktop_workspaces = 50;
+    // since 0.2.0; list
+    repeated string shown_workspaces = 51;
   }
 
   // Method `warp`, since 0.2.0.

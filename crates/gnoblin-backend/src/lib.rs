@@ -1163,6 +1163,13 @@ pub trait Backend<S: Host + 'static> {
     fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
         self.output(output).map(|known| vec![known.mode]).unwrap_or_default()
     }
+
+    /// The scale `output` takes when nothing in the session sets one, or [`None`] when that is the identity scale. A
+    /// nested output's window has the scale its host prefers for it, so `monitors.global-scale` left unset, or an
+    /// `output` section's scale removed, gives the output back to its host's scale and not to one.
+    fn natural_scale(&self, _output: OutputId) -> Option<Scale> {
+        None
+    }
 }
 
 /// What the session's clients ask of the pointer, as a backend whose pointer belongs to another compositor has to

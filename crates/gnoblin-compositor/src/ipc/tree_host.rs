@@ -486,6 +486,13 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
             y: f64::from(y),
             ..base
         },
+        // The workspace a `window.set_workspace` named, by the id the desktop knows it by, as the event's `text`.
+        TreeFrameInput::Workspace { ref workspace } => EventPayload {
+            kind: "request".to_owned(),
+            request: "workspace".to_owned(),
+            text: workspace.clone(),
+            ..base
+        },
         TreeFrameInput::Ready => EventPayload {
             kind: "ready".to_owned(),
             ..base

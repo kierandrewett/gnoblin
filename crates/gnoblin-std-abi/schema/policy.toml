@@ -664,8 +664,8 @@ returns = "bool"
 name = "client"
 type = "object:gnoblin.model.client"
 
-# The rectangles `client` returns to when it leaves maximised or fullscreen. They live here, so a plugin that reloads reads them before it goes
-# and keeps them in the next generation.
+# The rectangles `client` returns to when it leaves maximised or fullscreen. They are kept in the library's record of the window, which every
+# plugin shares and a reload keeps: a window one plugin maximised is restored to them by another.
 [[object.method]]
 name = "kept"
 since = "0.2.0"

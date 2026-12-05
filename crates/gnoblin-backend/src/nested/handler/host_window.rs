@@ -1,4 +1,4 @@
-//! The window an output is on the host: who draws its frame, and the size the host configured.
+//! The window an output is on the host: who draws its frame, and the size the output takes.
 //!
 //! Gnoblin draws no window frame of its own. Each toplevel asks the host to draw the frame (`xdg-decoration`,
 //! server-side) and the session uses it when it is offered:
@@ -9,7 +9,8 @@
 //! | answers client-side (GNOME)                | has no frame                                        |
 //! | has no `xdg-decoration`                    | has no frame                                        |
 //!
-//! The session's output is the size of the whole window, as the host configured it ([`content_size`]).
+//! The session's output is the size of the whole window: the size the host configured ([`content_size`]), or the size the
+//! session chose for it ([`Handler::choose_content`]), which the host is then told is the window's smallest and largest.
 //!
 //! 1. **A configure is collected, then decided.** `xdg_toplevel.configure` states the window's size and the
 //!    `xdg_surface.configure` that ends the batch is when it is read ([`Handler::close_configure`]).
@@ -34,14 +35,35 @@ pub enum DecorationAnswer {
     Client,
 }
 
-/// One output's window on the host: the host's answer and the configure being read.
-#[derive(Debug, Default)]
+/// One output's window on the host: the host's answer, the configure being read and the size the output takes.
+#[derive(Debug)]
 pub(super) struct HostWindow {
     /// What the host answered when asked for a server-side frame. [`None`] while it has not, and for a host that has no
     /// `xdg-decoration`.
     answer: Option<DecorationAnswer>,
     /// The window's size from the configure being collected.
     pending: Option<(i32, i32)>,
+    /// The size of the session's output the last configure asked for.
+    asked: Size,
+    /// The size the session chose for its output over the host's ([`Handler::choose_content`]), or [`None`] while it
+    /// follows the host's configure.
+    chosen: Option<Size>,
+    /// The window size the host was last told as both the smallest and the largest, so it does not resize a window
+    /// whose size the session chose; [`None`] while it was told no limit.
+    limits: Option<Size>,
+}
+
+impl HostWindow {
+    /// A window that has had no configure: its output starts at `initial`.
+    pub(super) fn new(initial: Size) -> Self {
+        Self {
+            answer: None,
+            pending: None,
+            asked: initial,
+            chosen: None,
+            limits: None,
+        }
+    }
 }
 
 /// The size the session's output takes for a configure of `width` by `height`, or `fallback` when the host leaves the
@@ -77,14 +99,59 @@ impl Handler {
         }
     }
 
-    /// An `xdg_surface.configure` ended a batch: tells the table the size the session's output takes.
+    /// An `xdg_surface.configure` ended a batch: the size it asked for is kept and the window is laid out.
     pub(super) fn close_configure(&mut self, index: usize) {
         let initial = self.initial_size;
         let Some(Some(objects)) = self.objects.get_mut(index) else {
             return;
         };
         let (width, height) = objects.window.pending.take().unwrap_or((0, 0));
-        self.table.configure(index, content_size(width, height, initial));
+        objects.window.asked = content_size(width, height, initial);
+        self.lay_out(index);
+    }
+
+    /// The size of `index`'s output the host's last configure asked for, in the host's logical pixels.
+    pub(crate) fn asked_content(&self, index: usize) -> Option<Size> {
+        Some(self.objects.get(index)?.as_ref()?.window.asked)
+    }
+
+    /// Has `index`'s output take `chosen` (in the host's logical pixels) whatever size the host's configures ask for,
+    /// or follow them again with [`None`]. The host is told the window's size is fixed, so it does not offer to resize
+    /// it; the table hears the size as it hears a configure's.
+    pub(crate) fn choose_content(&mut self, index: usize, chosen: Option<Size>) {
+        let Some(Some(objects)) = self.objects.get_mut(index) else {
+            return;
+        };
+        if objects.window.chosen == chosen {
+            return;
+        }
+        objects.window.chosen = chosen;
+        self.lay_out(index);
+    }
+
+    /// Lays out `index`'s window from what the host asked for and what the session chose: the content, and the size
+    /// limits the host is told. The table hears the content.
+    fn lay_out(&mut self, index: usize) {
+        let Some(Some(objects)) = self.objects.get_mut(index) else {
+            return;
+        };
+        let window = &mut objects.window;
+        let content = window.chosen.unwrap_or(window.asked);
+        // The limits are the window's whole size, as `xdg_toplevel.set_min_size` states it: the content, since the
+        // session draws no frame round it.
+        let limits = window.chosen.map(|_| content);
+        if window.limits != limits {
+            let (width, height) = limits.map_or((0, 0), |size| {
+                (
+                    i32::try_from(size.width).unwrap_or(i32::MAX),
+                    i32::try_from(size.height).unwrap_or(i32::MAX),
+                )
+            });
+            objects.toplevel.set_min_size(width, height);
+            objects.toplevel.set_max_size(width, height);
+            window.limits = limits;
+        }
+        self.table.configure(index, content);
     }
 }
 

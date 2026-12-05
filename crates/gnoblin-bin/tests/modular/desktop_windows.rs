@@ -1090,3 +1090,62 @@ fn super_right_drag_holds_the_far_corner_whatever_size_the_client_draws_and_supe
     keys.release_super();
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+#[test]
+fn a_window_one_plugin_maximised_is_restored_by_another_to_the_size_it_had() {
+    // gnoblin-rse1: each plugin's policy kept its own copy of the rectangle a window goes back to from maximised, so a window one
+    // plugin maximised was restored by another to whatever that one had kept. The rectangle is the library's record of the window, which
+    // every plugin shares. The window menu is plugin `window-menu`, Super+drag is plugin `pointer-drags` and a client's maximise is
+    // answered by plugin `window-state`.
+    let (_prefix, mut session) = start();
+    let _other = open(&mut session, "other", (300, 200));
+    let mut client = open(&mut session, "rest", (400, 300));
+    wait_focused(&mut session, "rest");
+    session.wait_for("rest is placed under its titlebar", |session| {
+        titlebar_of(session, "rest").is_some() && rect_of(session, "rest").is_some_and(|rect| rect.1 > 0.0)
+    });
+    let floating = rect_of(&session, "rest").expect("the window");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+
+    // The window menu maximises it, and a Super+drag takes it out of maximised at the size it had.
+    open_menu(&mut session, &mut pointer, "rest", "the window's menu opens");
+    choose(&mut session, &mut pointer, "Maximise");
+    session.wait_for("the menu's Maximise fills the work area", |session| {
+        flag_of(&session.ipc(), "rest", "maximised") && fills(session, "rest")
+    });
+    let press = (500_u32, 400_u32);
+    pointer.move_to(press.0, press.1);
+    keys.hold_super();
+    pointer.button(BUTTON_LEFT, true);
+    for step in 1..=10 {
+        pointer.move_to(press.0 - 10 * step, press.1 - 5 * step);
+    }
+    session.wait_for(
+        "the Super+drag takes the window out of maximised at the size it had before the menu maximised it",
+        |session| {
+            !flag_of(&session.ipc(), "rest", "maximised")
+                && rect_of(session, "rest").is_some_and(|rect| (rect.2, rect.3) == (floating.2, floating.3))
+        },
+    );
+    pointer.button(BUTTON_LEFT, false);
+    keys.release_super();
+
+    // The client maximises it, and the window menu's Restore gives it back the rectangle it had.
+    let floated = rect_of(&session, "rest").expect("the window");
+    client.maximize(0);
+    session.wait_for("the client's maximise fills the work area", |session| {
+        flag_of(&session.ipc(), "rest", "maximised") && fills(session, "rest")
+    });
+    open_menu(
+        &mut session,
+        &mut pointer,
+        "rest",
+        "the menu opens on the maximised window",
+    );
+    choose(&mut session, &mut pointer, "Restore");
+    session.wait_for("the menu's Restore gives the window its rectangle back", |session| {
+        !flag_of(&session.ipc(), "rest", "maximised") && rect_of(session, "rest") == Some(floated)
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}

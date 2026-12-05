@@ -344,6 +344,7 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
+member | seat.shown_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0
 member | seat.unclaim | method (id:int) | 0.2.0

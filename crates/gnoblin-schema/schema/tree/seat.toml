@@ -288,6 +288,16 @@ name = "desktop_workspaces"
 type = "list<string>"
 since = "0.2.0"
 
+# Which workspace each output shows, one `connector:id` item per output that shows a workspace of its own, in the order of the
+# outputs: the output's `connector` (as its screen node names it), then the id of the workspace, as `desktop_workspaces` lists it.
+# An output that shows no workspace, or that another output's workspace spans over, is not listed. The desktop writes it when it
+# changes. The compositor publishes it as each `gnoblin.workspace` object's `output`, which `gnoblinctl workspace list` shows. It
+# is read only while a module holds the tree, like `desktop_workspaces`.
+[[object.property]]
+name = "shown_workspaces"
+type = "list<string>"
+since = "0.2.0"
+
 # Move the pointer.
 [[object.method]]
 name = "warp"

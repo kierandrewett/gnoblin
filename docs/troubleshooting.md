@@ -116,7 +116,8 @@ Read the log in one of these ways:
 
 - `gnoblinctl log --follow` (see [Logging](/guides/logging)).
 - `gnoblinctl log --plugin NAME` shows only the records about that plugin, its own lines included.
-- Run `gnoblin --plugin ./target/debug/libmyplugin.so` in a terminal: `println!` shows there.
+- Start a session from a terminal with a file that turns the plugin on (`GNOBLIN_BACKEND=nested gnoblin --config ./dev.kdl`;
+  see [Run it](/write-a-plugin#run-it)): `println!` shows there.
 
 `g.log(&str)` writes a line to the log, and `GNOBLIN_LOG=debug` shows each generation's life.
 

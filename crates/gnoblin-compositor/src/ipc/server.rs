@@ -102,7 +102,7 @@ use super::tree::{AttachMode, TreeReply};
 use super::tree_host::{self, TreeDelivery, TreeHostHandle, TreeMessage};
 use super::{IpcError, Privileged, SessionSync, SocketPath};
 
-use crate::config_source::layer;
+use crate::config_source::{beneath, layer};
 use crate::log;
 
 /// How long a new connection gets to send its handshake.
@@ -876,7 +876,8 @@ struct FileConfig {
     /// and stops being one when it is deleted. The directory is watched all the while.
     active: bool,
     /// The plugin settings layer: what the plugin host last committed of the settings every plugin wrote (one layer for
-    /// all plugins, written by the plugin host). config.kdl's sections lie over it, section by section.
+    /// all plugins, written by the plugin host), else what was kept of it in earlier sessions. config.kdl's sections lie
+    /// over it, section by section.
     plugin_settings: Option<gnoblin_config::Value>,
     /// What tells the dispatcher a file changed; [`None`] when the operating system's watcher cannot be started.
     watcher: Option<ConfigWatcher>,
@@ -887,12 +888,14 @@ struct FileConfig {
 impl FileConfig {
     fn start(source: crate::ConfigSource, events: &Sender<IpcEvent>) -> Self {
         let watcher = ConfigWatcher::start(events.clone(), source.watch());
+        // What the plugins wrote in earlier sessions lies under the file until the plugin host commits.
+        let plugin_settings = source.plugin_settings().cloned();
         Self {
             // A file that was never read (broken at the first start) is no `config.kdl` session yet: deleting it goes back to
             // nothing, and the plugin settings layer is not laid under it.
             active: source.accepted().is_some(),
             source,
-            plugin_settings: None,
+            plugin_settings,
             watcher,
             // An edit made between the read the session started from and the watcher being in place was not seen, so the
             // files are read once more as soon as the dispatcher runs; an unchanged document applies nothing.
@@ -1477,9 +1480,17 @@ impl Dispatcher {
         };
         let decoded = gnoblin_config::Config::from_json_bytes(&document);
         let (config, document) = self.layered(decoded, document);
+        // What lies under the file is kept for the next login once the commit is accepted.
+        let settings = config
+            .is_ok()
+            .then(|| self.plugin_settings_beneath_the_file())
+            .flatten();
         let keep = self.last_good.clone();
         match self.accept(config, document, keep.as_ref()) {
             Ok(Accepted { revision, notices }) => {
+                if let (Some(home), Some(settings)) = (keep.as_ref(), settings) {
+                    Self::persist_plugin_settings(home, &settings);
+                }
                 if let Some(connection) = self.connections.get_mut(&client) {
                     connection.send(&Envelope::reply(
                         wire::NAMESPACE,
@@ -1521,6 +1532,30 @@ impl Dispatcher {
                 (Ok(layered), bytes)
             }
             Err(report) => (Err(report.to_string()), document),
+        }
+    }
+
+    /// The plugin settings layer the plugin host committed last, without the sections `config.kdl` names while the session
+    /// reads it: what the next login lays the file over. [`None`] in a session that reads no `config.kdl`, before the plugin
+    /// host has committed, and when what is left does not validate by itself (said with a warning).
+    fn plugin_settings_beneath_the_file(&self) -> Option<gnoblin_config::Config> {
+        let file = self.file_config.as_ref()?;
+        let settings = file.plugin_settings.as_ref()?;
+        let over = if file.active { file.source.accepted() } else { None };
+        match beneath(settings, over) {
+            Ok(config) => Some(config),
+            Err(report) => {
+                log::warn!(area = "ipc", %report, "the plugin settings under config.kdl do not validate by themselves; the next login does not keep them");
+                None
+            }
+        }
+    }
+
+    /// Keeps `settings` as the plugin settings layer in `home`, for the next login to lay `config.kdl` over. A failed save only
+    /// means the next login starts without what the plugins wrote; the session keeps running on it.
+    fn persist_plugin_settings(home: &crate::DocumentHome, settings: &gnoblin_config::Config) {
+        if let Err(error) = home.save_plugin_settings(settings) {
+            log::warn!(area = "ipc", %error, source = %home.source().display(), "the plugin settings could not be kept for the next login");
         }
     }
 

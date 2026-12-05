@@ -3,10 +3,11 @@
 //! The workspaces are the library's and a reload makes new ones, so the library hands over what the old generation knew that the compositor
 //! does not: which window is on which workspace, which workspace each output shows, the rectangles a window goes back to, where the user
 //! left it, where it is snapped and the room its frame had when it was last fitted. The retiring generation's record collects it
-//! ([`collect`]) before its toolkit ends, and gives it ([`give`]) to the generations that are open: a reload stages the new generation and
-//! runs its `init` before the old one's shutdown hooks run, so the new one is open in the library by then (`generation/`).
+//! ([`collect`]), and gives it ([`give`]) to the generations that are open: a reload stages the new generation and runs its `init` before
+//! the old one's shutdown hooks run, so the new one is open in the library by then (`generation/`).
 //!
-//! - what belongs to a window (its floating bounds, its snap, its fitted frame, the rectangles `window_state` keeps) is given at once;
+//! - what belongs to a window (its floating bounds, its snap, its fitted frame, the rectangles it goes back to from maximised and
+//!   fullscreen) is given at once;
 //! - where the windows are and what the outputs show are given by workspace id once the successor's desktop has begun (`begin_desktop`),
 //!   because the workspaces they name are the ones the new plugin declares. A window on the workspace of the same id stays there and is
 //!   not an arrival, so a floating window keeps its place; a workspace the new plugin does not declare sends its windows to the first one,
@@ -19,9 +20,7 @@ use std::rc::Rc;
 
 use crate::nodes;
 use crate::plugin_state::ClientProps;
-use crate::policy::RestRect;
 use crate::state::{Id, NodeId, State, Std};
-use crate::ui::Ui;
 
 /// Where the windows were and what each output showed, by workspace id.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -36,44 +35,20 @@ pub(crate) struct Places {
 
 /// Everything a generation hands to the next: where the windows are, and what the library kept about each window beyond that (the
 /// part of its [`ClientProps`] that [`ClientProps::carried`] says goes on).
-struct Carry {
+pub(crate) struct Carry {
     places: Places,
     windows: Vec<(NodeId, ClientProps)>,
 }
 
-/// What a retiring generation hands on: what it kept, and the rectangles its toolkit's policy holds.
-pub(crate) struct HandOver {
-    carry: Carry,
-    rests: Vec<RestRect>,
-}
-
-/// What the generation `retiring` hands on, read while its toolkit `ui` still holds the policy: `None` when it never began its desktop
-/// and holds nothing an earlier one handed it.
-pub(crate) fn collect(retiring: &Std, ui: Option<&Ui>) -> Option<HandOver> {
-    let carry = retiring.st.borrow_mut().carry_out()?;
-    let rests = ui.map(|ui| ui.policy.borrow().rests()).unwrap_or_default();
-    Some(HandOver { carry, rests })
+/// What the generation `retiring` hands on: `None` when it never began its desktop and holds nothing an earlier one handed it.
+pub(crate) fn collect(retiring: &Std) -> Option<Carry> {
+    retiring.st.borrow_mut().carry_out()
 }
 
 /// Gives `handed` to `successors` (the generations still open).
-pub(crate) fn give(handed: &HandOver, successors: &[Rc<Std>]) {
+pub(crate) fn give(handed: &Carry, successors: &[Rc<Std>]) {
     for next in successors {
-        let (ctx, g) = {
-            let mut st = next.st.borrow_mut();
-            st.take_carry(&handed.carry);
-            (st.ctx, st.g.clone())
-        };
-        if let Some(ui) = crate::ui::find(ctx) {
-            let live: Vec<RestRect> = handed
-                .rests
-                .iter()
-                .filter(|(client, ..)| nodes::alive(&g, *client))
-                .copied()
-                .collect();
-            if !live.is_empty() {
-                ui.policy.borrow_mut().restore_rests(&live);
-            }
-        }
+        next.st.borrow_mut().take_carry(handed);
         crate::turn::schedule(next);
     }
 }

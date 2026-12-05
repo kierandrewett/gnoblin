@@ -2303,13 +2303,25 @@ impl Composer {
     /// Empty while nothing holds the tree or the holder has written none, so a stale list never outlives its writer.
     #[must_use]
     pub fn desktop_workspaces(&self) -> Vec<String> {
+        self.desktop_list(member::seat::DESKTOP_WORKSPACES)
+    }
+
+    /// Which workspace each output shows, one `connector:id` item per output that shows one of its own, from the main seat's
+    /// `shown_workspaces`. Empty while nothing holds the tree or the holder has written none, like [`Self::desktop_workspaces`].
+    #[must_use]
+    pub fn shown_workspaces(&self) -> Vec<String> {
+        self.desktop_list(member::seat::SHOWN_WORKSPACES)
+    }
+
+    /// A list of text the desktop writes on the main seat, read only while the desktop holds the tree.
+    fn desktop_list(&self, key: &str) -> Vec<String> {
         if !self.scene.holder_attached() {
             return Vec::new();
         }
         let Some(seat) = self.main_seat else {
             return Vec::new();
         };
-        match self.scene.value(seat, member::seat::DESKTOP_WORKSPACES) {
+        match self.scene.value(seat, key) {
             Some(TreeValue::ListText(items)) => items.clone(),
             _ => Vec::new(),
         }

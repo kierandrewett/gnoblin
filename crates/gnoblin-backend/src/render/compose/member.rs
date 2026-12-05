@@ -234,6 +234,8 @@ pub mod seat {
         CURSOR_HIDDEN = "cursor_hidden";
         /// The workspaces the desktop has.
         DESKTOP_WORKSPACES = "desktop_workspaces";
+        /// Which workspace each output shows.
+        SHOWN_WORKSPACES = "shown_workspaces";
     }
 }
 

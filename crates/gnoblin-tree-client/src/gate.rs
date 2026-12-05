@@ -325,7 +325,7 @@ impl TxGate {
             _ => false,
         };
         if !reply.applied && cured_by_a_newer_base {
-            self.send_again(tick, reply, ops, effects);
+            self.send_again(mirror, tick, reply, ops, effects);
             return;
         }
         if reply.applied {
@@ -434,20 +434,33 @@ impl TxGate {
     /// An op that is given up is not silently gone: a call is answered `failed`, and a property write is reported in
     /// [`GateEffects::lost_writes`] and forgotten by the builder, so a read shows what the compositor holds and the
     /// writer writes the place again.
-    fn send_again(&mut self, tick: &mut TxBuilder, reply: &TxReply, ops: Vec<SentOp>, effects: &mut GateEffects) {
+    fn send_again(
+        &mut self,
+        mirror: &TreeMirror,
+        tick: &mut TxBuilder,
+        reply: &TxReply,
+        ops: Vec<SentOp>,
+        effects: &mut GateEffects,
+    ) {
         let named = usize::try_from(reply.failed_op).ok();
         let stale = reply.code == "stale-base";
         let spent = self.stale_refusals >= STALE_RETRIES;
         self.stale_refusals = self.stale_refusals.saturating_add(1);
         let mut kept: Vec<TxOp> = Vec::new();
         let mut given_up: Vec<TxOp> = Vec::new();
+        let mut named_op = None;
         for (index, op) in ops.into_iter().enumerate() {
             let give_up = match named {
                 Some(failed) => failed == index && (!stale || spent),
                 None => spent,
             };
             match op {
-                SentOp::Keep(op) if give_up => given_up.push(op),
+                SentOp::Keep(op) if give_up => {
+                    if named == Some(index) {
+                        named_op = Some(describe_op(index, &op, mirror));
+                    }
+                    given_up.push(op);
+                }
                 SentOp::Keep(op) => kept.push(op),
                 SentOp::Secret { method, token } => {
                     effects.fail_call(token, &reply.code);
@@ -459,12 +472,18 @@ impl TxGate {
             }
         }
         if stale && !given_up.is_empty() {
-            effects.diagnostics.push(match named {
-                Some(index) => format!(
+            // The diagnostic names the op that was given up, as a refusal of another code does, so the write that keeps meeting a
+            // changed node is traceable to its writer.
+            effects.diagnostics.push(match (named, named_op) {
+                (Some(index), Some(op)) => format!(
+                    "transaction {} stale at op {index}: dropped after {STALE_RETRIES} resends; {op}",
+                    reply.serial
+                ),
+                (Some(index), None) => format!(
                     "transaction {} stale at op {index}: dropped after {STALE_RETRIES} resends",
                     reply.serial
                 ),
-                None => format!(
+                (None, _) => format!(
                     "transaction {} stale with no op named: the frame was dropped after {STALE_RETRIES} resends",
                     reply.serial
                 ),
@@ -895,11 +914,13 @@ mod tests {
             }
         }
         assert_eq!(effects.lost_writes, [4]);
+        // The diagnostic names the write given up, so a write that keeps meeting a changed node is traceable to its writer.
         assert!(
             effects
                 .diagnostics
                 .iter()
-                .any(|line| line.contains("dropped after 3 resends")),
+                .any(|line| line.contains("dropped after 3 resends")
+                    && line.contains("op 0: set node 4 (Window) property x value kind double")),
             "{:?}",
             effects.diagnostics
         );
