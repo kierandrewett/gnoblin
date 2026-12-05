@@ -15,6 +15,7 @@
 //! on it in `tree_core`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use std::fmt::Write as _;
 
@@ -58,7 +59,9 @@ pub enum MirrorValue {
     List(Vec<f64>),
     Texts(Vec<String>),
     Effects(Vec<effect::Properties>),
-    Bytes(Vec<u8>),
+    /// Shared, not owned: a transaction's first write to a node copies the node's properties into its overlay, and a picture's
+    /// bytes (a `buffer`'s `pixels`) are shared by that copy, the mirror and the queued op instead of copied each time.
+    Bytes(Arc<[u8]>),
 }
 
 impl MirrorValue {
@@ -96,7 +99,7 @@ impl From<WireValue> for MirrorValue {
             WireValue::ListDouble(value) => Self::List(value),
             WireValue::ListText(value) => Self::Texts(value),
             WireValue::ListEffect(value) => Self::Effects(value),
-            WireValue::Bytes(value) => Self::Bytes(value),
+            WireValue::Bytes(value) => Self::Bytes(value.into()),
         }
     }
 }
@@ -113,7 +116,7 @@ impl From<MirrorValue> for WireValue {
             MirrorValue::List(value) => Self::ListDouble(value),
             MirrorValue::Texts(value) => Self::ListText(value),
             MirrorValue::Effects(value) => Self::ListEffect(value),
-            MirrorValue::Bytes(value) => Self::Bytes(value),
+            MirrorValue::Bytes(value) => Self::Bytes(value.to_vec()),
         }
     }
 }

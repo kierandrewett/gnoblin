@@ -615,6 +615,57 @@ fn a_move_request_drag_writes_the_window_in_the_turn_that_hears_the_pointer() {
 }
 
 #[test]
+fn a_move_request_a_press_holds_the_pointer_for_drags_the_window_the_pointers_whole_way_from_the_press() {
+    // GTK asks for the move only once the pointer has left its drag threshold: a drag from where the pointer was then left GTK4 10 px
+    // behind the pointer for the whole move (2026-12-05 smoothness run, `gte move`: 10 px "overshoot" on the way back, lag 2.2
+    // frames out). The request names the press, and the window keeps the point pressed under the pointer.
+    let mut rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    set(&mut rig, 3, "x", MirrorValue::Double(100.0));
+    set(&mut rig, 3, "y", MirrorValue::Double(100.0));
+    // Pressed at (150, 150); the pointer is 10 px on when the client asks.
+    rig.comp.set_pointer(SEAT, 160.0, 150.0);
+    rig.settle();
+    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.settle();
+    veq!(state.get("dragging"), b(true));
+    rig.comp.set_pointer(SEAT, 250.0, 200.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (200.0, 150.0));
+    // A request with no press still starts from where the pointer is.
+    edge(&mut rig, 3, "release");
+    veq!(state.get("dragging"), b(false));
+    request(&mut rig, 3, "move");
+    rig.comp.set_pointer(SEAT, 260.0, 230.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (210.0, 180.0));
+}
+
+#[test]
+fn a_second_move_request_for_the_same_press_keeps_the_drag_it_started() {
+    // GTK4 sends `xdg_toplevel.move` twice for one press (WAYLAND_DEBUG, gnome-text-editor 2026-12-05). Starting the drag again from
+    // the press moved the window the way it had already gone a second time: 10 px ahead of the pointer at the 125 Hz drag, and the
+    // titlebar drags of the measurement run landed off target.
+    let mut rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    set(&mut rig, 3, "x", MirrorValue::Double(100.0));
+    set(&mut rig, 3, "y", MirrorValue::Double(100.0));
+    rig.comp.set_pointer(SEAT, 160.0, 150.0);
+    rig.settle();
+    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 190.0, 150.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (140.0, 100.0));
+    rig.comp.drag_request(3, "move", 150.0, 150.0, LEFT);
+    rig.settle();
+    veq!(state.get("dragging"), b(true));
+    rig.comp.set_pointer(SEAT, 150.0, 150.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (100.0, 100.0));
+}
+
+#[test]
 fn a_move_or_resize_request_leaves_a_maximised_or_fullscreen_window_alone() {
     let mut rig = Rig::scratch_policy(1);
     let state = started_state(&rig);

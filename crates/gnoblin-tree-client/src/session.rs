@@ -320,6 +320,12 @@ impl TreeSession {
             .map(|record| wire_class(&record.class))
     }
 
+    /// The class of `node` as the mirror spells it (`Window`), borrowed: for a caller that looks the class up on every write and
+    /// caches what it finds by this name instead of lowercasing it each time ([`TreeSession::class_of`]).
+    pub fn mirror_class_of(&self, node: NodeId) -> Option<&str> {
+        self.tick.node(&self.mirror, node).map(|record| record.class.as_str())
+    }
+
     /// The parent of `node`, nil for the root and for a node not inserted yet.
     pub fn parent_of(&self, node: NodeId) -> Option<NodeId> {
         self.tick.node(&self.mirror, node).map(|record| record.parent)

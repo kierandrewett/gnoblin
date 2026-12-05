@@ -56,15 +56,36 @@ pub(crate) fn attach(ctx: GnoblinCtx, mode: u32) -> i32 {
     }
 }
 
+thread_local! {
+    /// The catalog id of each class name the mirror has shown this thread (`Window`), zero for a name the catalog lacks. Every
+    /// node write looks its node's class up; the catalog is fixed for the process, so each name is lowercased and searched once.
+    static CLASS_IDS: std::cell::RefCell<std::collections::HashMap<String, u32>> = std::cell::RefCell::default();
+}
+
+/// The catalog id of the class the mirror calls `name`, zero when the catalog has none.
+fn mirror_class_id(name: &str) -> u32 {
+    CLASS_IDS.with(|ids| {
+        if let Some(id) = ids.borrow().get(name) {
+            return *id;
+        }
+        let id = catalog::tree_class_id(&gnoblin_tree_client::tree_mirror::wire_class(name));
+        ids.borrow_mut().insert(name.to_owned(), id);
+        id
+    })
+}
+
 /// The class id of `node`, as the catalog knows it.
 fn class_of(tree: &gnoblin_tree_client::session::TreeSession, node: u64) -> Result<u32, (i32, String)> {
     let name = tree
-        .class_of(node)
+        .mirror_class_of(node)
         .ok_or_else(|| (abi::E_NO_SUCH_NODE, format!("no node {node}")))?;
-    match catalog::tree_class_id(&name) {
+    match mirror_class_id(name) {
         0 => Err((
             abi::E_NO_SUCH_MEMBER,
-            format!("node {node} is of class `{name}`, which is not in the catalog"),
+            format!(
+                "node {node} is of class `{}`, which is not in the catalog",
+                gnoblin_tree_client::tree_mirror::wire_class(name)
+            ),
         )),
         id => Ok(id),
     }
@@ -625,5 +646,26 @@ pub(crate) fn cancel(pending: GnoblinPending) -> i32 {
     match registry::remove_pending(id) {
         Ok(()) => abi::E_OK,
         Err(code) => code,
+    }
+}
+
+#[cfg(test)]
+mod class_id_tests {
+    use super::{CLASS_IDS, mirror_class_id};
+    use crate::catalog;
+
+    #[test]
+    fn a_mirror_class_is_looked_up_by_its_schema_name_once() {
+        let window = catalog::tree_class_id("window");
+        assert_ne!(window, 0);
+        assert_eq!(mirror_class_id("Window"), window);
+        assert_eq!(mirror_class_id("Window"), window);
+        assert_eq!(mirror_class_id("Nosuchclass"), 0);
+        CLASS_IDS.with(|ids| {
+            let ids = ids.borrow();
+            assert_eq!(ids.get("Window"), Some(&window));
+            assert_eq!(ids.get("Nosuchclass"), Some(&0));
+            assert_eq!(ids.len(), 2);
+        });
     }
 }

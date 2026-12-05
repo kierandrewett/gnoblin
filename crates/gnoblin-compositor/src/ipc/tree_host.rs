@@ -458,7 +458,8 @@ pub fn track_ended_payload(end: &PluginTrackEnd) -> TrackEndedPayload {
 }
 
 /// One tree event as its wire payload: the node it is for, its `kind`, and the fields that kind
-/// carries. A `request` names the request; a pointer kind carries node-local `x` and `y`, plus
+/// carries. A `request` names the request (a `move` or `resize` a press holds the pointer for adds the
+/// press's global `x`, `y` and its `button`); a pointer kind carries node-local `x` and `y`, plus
 /// `button` for press and release and `dx`, `dy` for scroll.
 #[must_use]
 pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
@@ -472,6 +473,15 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
         TreeFrameInput::Request(request) => EventPayload {
             kind: "request".to_owned(),
             request: request.name().to_owned(),
+            ..base
+        },
+        // A move or resize a press holds the pointer for carries where the press went down (global logical) and its button.
+        TreeFrameInput::Drag { request, x, y, button } => EventPayload {
+            kind: "request".to_owned(),
+            request: request.name().to_owned(),
+            x,
+            y,
+            button: button.into(),
             ..base
         },
         TreeFrameInput::Menu { x, y } => EventPayload {

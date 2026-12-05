@@ -18,12 +18,12 @@ use smithay::xwayland::xwm::X11Surface;
 
 use gnoblin_backend::x11::WindowAsk;
 use gnoblin_render::transaction::TreeCall;
-use gnoblin_types::{NodeId, OutputId, Rect, WindowId};
+use gnoblin_types::{NodeId, OutputId, Rect, Size, WindowId};
 use gnoblin_wayland_types::window::WindowRequest;
 use gnoblin_wm_api::WindowState;
 
 use crate::observation::{MenuAnchor, MenuSource, WindowChangeRefusal};
-use crate::state::{Managed, set_flag, x11_geometry};
+use crate::state::{Managed, PendingConfigure, committed_content, set_flag, x11_geometry};
 use crate::tree_frame::TreeRequest;
 use crate::{State, log};
 
@@ -273,8 +273,9 @@ impl State {
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
             let serial = toplevel.send_configure();
             // The next drawn frame waits, briefly, for the client to commit it; a newer configure replaces an older one.
-            self.configured.retain(|(configured, ..)| *configured != window);
-            self.configured.push((window, toplevel.clone(), serial));
+            self.configured.retain(|(configured, _)| *configured != window);
+            self.configured
+                .push((window, PendingConfigure::Toplevel(toplevel.clone(), serial)));
         }
         log::debug!(
             area = "toplevel",
@@ -289,7 +290,9 @@ impl State {
     }
 
     /// Brings an X11 window in line with its node: the three flags become its `_NET_WM_STATE`, and the frame
-    /// the plugin placed it in becomes its configure, so the client hears where it is and how big.
+    /// the plugin placed it in becomes its configure, so the client hears where it is and how big. A new size is
+    /// waited for as a toplevel's configure is: the frame that sent it draws the client's commit of it, and the frame
+    /// parts the plugin lays out for it, rather than the content of the new size under a titlebar of the old one.
     fn configure_x11_from_node(&mut self, window: WindowId, state: WindowState, size: Option<(u32, u32)>) {
         let answer = x11_answer(state, self.composer.window_frame(window), size);
         // `_NET_WM_STATE_HIDDEN` follows the window's visibility, which `set_visible` owns below.
@@ -301,10 +304,23 @@ impl State {
         let Some(Managed::X11(surface)) = self.windows.get(&window).map(|entry| &entry.surface) else {
             return;
         };
-        if let Some(rect) = answer.frame
-            && let Err(error) = surface.configure(Some(x11_geometry(rect)))
-        {
-            log::debug!(area = "toplevel", %error, %window, "the X11 configure failed");
+        if let Some(rect) = answer.frame {
+            match surface.configure(Some(x11_geometry(rect))) {
+                Ok(()) => {
+                    let sent = Size::new(rect.width, rect.height);
+                    // A window with content of another size draws this one next; a move leaves nothing to wait for.
+                    let resized = surface
+                        .wl_surface()
+                        .and_then(|surface| committed_content(&surface))
+                        .is_some_and(|(_, content)| content.size != sent);
+                    let pending = resized.then(|| PendingConfigure::X11(surface.clone(), sent));
+                    self.configured.retain(|(configured, _)| *configured != window);
+                    if let Some(pending) = pending {
+                        self.configured.push((window, pending));
+                    }
+                }
+                Err(error) => log::debug!(area = "toplevel", %error, %window, "the X11 configure failed"),
+            }
         }
         self.set_visible(window, !answer.hidden);
         log::debug!(

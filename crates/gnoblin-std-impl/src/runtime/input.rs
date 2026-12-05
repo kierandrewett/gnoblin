@@ -96,6 +96,6 @@ impl Runtime {
             });
             return;
         }
-        crate::policy::on_request(self, raw.node, &raw.request, raw.x, raw.y);
+        crate::policy::on_request(self, raw);
     }
 }

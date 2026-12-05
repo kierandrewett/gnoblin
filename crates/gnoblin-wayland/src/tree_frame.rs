@@ -236,6 +236,16 @@ pub fn keysym_text(keysym: Keysym) -> String {
 pub enum TreeFrameInput {
     /// A client request the plugin decides on.
     Request(TreeRequest),
+    /// A `move` or `resize` request a client made while its press holds the pointer, with where that press went down (global
+    /// logical coordinates) and its button. A client asks for the move only once the pointer has gone some way from the press
+    /// (GTK waits for its drag threshold), so the plugin's drag starts from the press and the window takes the pointer's
+    /// whole way, as it does for a drag the compositor starts.
+    Drag {
+        request: TreeRequest,
+        x: f64,
+        y: f64,
+        button: u32,
+    },
     /// A request for the window's menu, anchored at a point in global logical coordinates: the pointer's place on the
     /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The plugin
     /// decides whether to draw one.
@@ -771,6 +781,12 @@ impl TreeFrame {
     /// Records a request event for `node`, delivered to the plugin in the next batch.
     pub fn event(&mut self, node: NodeId, request: TreeRequest) {
         self.push_event(node, TreeFrameInput::Request(request));
+    }
+
+    /// Records a `move` or `resize` request for `node` made while a press of `button` at `(x, y)` (global logical) holds the
+    /// pointer, delivered to the plugin in the next batch.
+    pub fn drag_request(&mut self, node: NodeId, request: TreeRequest, (x, y): (f64, f64), button: u32) {
+        self.push_event(node, TreeFrameInput::Drag { request, x, y, button });
     }
 
     /// Records a window-menu request for `node` at the anchor `(x, y)`, delivered to the plugin in the next batch.

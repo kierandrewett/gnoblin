@@ -268,7 +268,7 @@ fn get_value(r: &mut Decoder<'_>) -> Result<MirrorValue> {
         8 => MirrorValue::Effects(r.list(|r| {
             effect::Properties::decode(r.bytes()?).map_err(|error| RelayError(format!("an effect: {error}")))
         })?),
-        9 => MirrorValue::Bytes(r.bytes()?.to_vec()),
+        9 => MirrorValue::Bytes(r.bytes()?.into()),
         other => return Err(RelayError(format!("{other} is not a value tag"))),
     })
 }
@@ -682,7 +682,7 @@ mod tests {
             MirrorValue::List(vec![0.0, -0.0, 3.25]),
             MirrorValue::Texts(vec!["a".to_owned(), String::new()]),
             MirrorValue::Effects(vec![effect::Properties::default()]),
-            MirrorValue::Bytes(vec![0, 255, 7]),
+            MirrorValue::Bytes(vec![0, 255, 7].into()),
         ]
     }
 

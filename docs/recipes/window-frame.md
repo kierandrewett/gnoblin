@@ -22,12 +22,18 @@ The plugin in `plugins/window-frames` is the starting point. It does four things
 
 1. It sets the room the window's layout leaves round the content with std `ClientState.inset`. A 28-pixel titlebar leaves
    28 pixels above the content of every window.
-2. It renders the titlebar into a picture and shows it as a `buffer` node under the window node. A buffer under a window is
-   part of the window's frame, so the window's rounded corners, border and shadow include it. Set its `label` to the title, so
-   a screen reader or a test finds it.
+2. It shows the titlebar as `buffer` nodes under the window node. A buffer under a window is part of the window's frame, so
+   the window's rounded corners, border and shadow include it.
+   - The bar is one buffer whose picture is one pixel wide. The compositor stretches a buffer's picture over its node, so
+     a wider window needs no new picture. Set the bar's `label` to the title, so a screen reader or a test finds it.
+   - The title is a buffer of its own, as wide as the title text. Its `input` is false, so a press on it is a press on
+     the bar.
+   - Each window button is a buffer too.
 3. It answers input on its buffers: a press on the bar starts a move with std `WindowState.begin_move`, and a press on a
    handle starts a resize with `WindowState.begin_resize`.
-4. It renders the picture again when the window's title, focus or `buffer_scale` changes.
+4. On a resize it writes only the places of its buffers that changed, and paints nothing. It paints a picture again only
+   when what that picture shows changes: the title's text, the window's focus, the `buffer_scale`, or a button's hover. A
+   title wider than the room left of the buttons is painted at the width it shows.
 
 A border or a glow that should not count as frame is a buffer with `placement` `over` or `under`.
 

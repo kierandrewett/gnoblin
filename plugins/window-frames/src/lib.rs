@@ -2,8 +2,10 @@
 //! leaves to the plugin (`decoration` `server`).
 //!
 //! Gnoblin draws no UI: this plugin renders its titlebar with iced (the tiny-skia renderer, on the CPU) and hands the pictures
-//! to the compositor as `buffer` nodes under the window. The bar is one buffer (its `label` is the window's title) and each
-//! window button is a buffer of its own (its `label` is the button's icon name), so a screen reader or a test finds them.
+//! to the compositor as `buffer` nodes under the window. The bar is one buffer (its `label` is the window's title) whose
+//! picture is its fill, one pixel wide, which the compositor stretches over the bar; the title is a buffer of its own, as wide
+//! as the title, and each window button is a buffer of its own (its `label` is the button's icon name), so a screen reader
+//! or a test finds them. A resize only moves them: no picture is painted again while the window's size changes (see `look`).
 //!
 //! - A press on the bar moves the window (std `WindowState.begin_move`); a double, middle or right click does what the seat's
 //!   `double_click`, `middle_click` and `right_click` say (maximise, lower, minimise or the window menu).
@@ -14,6 +16,7 @@
 //!
 //! Turn it off with `window-frames false` in `config.kdl`.
 
+mod look;
 mod picture;
 
 use std::cell::RefCell;
@@ -26,14 +29,17 @@ use gnoblin::host::{Host, Node, NodeEvent, NodeId, Subscription, Window};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ClientState, FrameInset, WindowState};
 use iced_core::alignment::{Horizontal, Vertical};
+use iced_core::text::{Shaping, Wrapping};
 use iced_core::{Background, Border, Color, Element, Length, Theme};
 use iced_renderer::Renderer;
-use iced_widget::{container, text};
+use iced_widget::{Space, container, text};
 
+use look::{BAR_HEIGHT, BUTTONS, FILL_WIDTH, Painted, TITLE_LEFT, TitleLook, button_left, title_width};
 use picture::Painter;
 
-/// The titlebar's height, in logical pixels: the room above the window's content.
-const BAR_HEIGHT: f64 = 28.0;
+/// The title's text size, in logical pixels, and how its glyphs are shaped: the picture and the measure of its width agree.
+const TITLE_SIZE: f32 = 13.0;
+const TITLE_SHAPING: Shaping = Shaping::Auto;
 /// How far outside a window's edges its resize handles reach, in logical pixels.
 const RESIZE_REACH: f64 = 6.0;
 /// The fade on close: out over 0.18 s, as the window shrinks to 0.92 of its size.
@@ -126,19 +132,20 @@ impl ResizeHandle {
         ResizeHandle::BottomRight,
     ];
 
-    /// The handle's rectangle in the window's coordinates: `top` is where the frame starts above the content.
-    fn rect(self, width: f64, height: f64, top: f64) -> (f64, f64, f64, f64) {
+    /// The handle's rectangle in the window's coordinates, `[x, y, width, height]`: `top` is where the frame starts above the
+    /// content.
+    fn rect(self, width: f64, height: f64, top: f64) -> [f64; 4] {
         let reach = RESIZE_REACH;
         let tall = height - top;
         match self {
-            ResizeHandle::Top => (0.0, top - reach, width, reach),
-            ResizeHandle::Bottom => (0.0, height, width, reach),
-            ResizeHandle::Left => (-reach, top, reach, tall),
-            ResizeHandle::Right => (width, top, reach, tall),
-            ResizeHandle::TopLeft => (-reach, top - reach, reach, reach),
-            ResizeHandle::TopRight => (width, top - reach, reach, reach),
-            ResizeHandle::BottomLeft => (-reach, height, reach, reach),
-            ResizeHandle::BottomRight => (width, height, reach, reach),
+            ResizeHandle::Top => [0.0, top - reach, width, reach],
+            ResizeHandle::Bottom => [0.0, height, width, reach],
+            ResizeHandle::Left => [-reach, top, reach, tall],
+            ResizeHandle::Right => [width, top, reach, tall],
+            ResizeHandle::TopLeft => [-reach, top - reach, reach, reach],
+            ResizeHandle::TopRight => [width, top - reach, reach, reach],
+            ResizeHandle::BottomLeft => [-reach, height, reach, reach],
+            ResizeHandle::BottomRight => [width, height, reach, reach],
         }
     }
 
@@ -157,27 +164,38 @@ impl ResizeHandle {
     }
 }
 
-/// What the bar shows: it is drawn again only when this changes.
-#[derive(Clone, PartialEq)]
-struct BarLook {
-    title: String,
-    focused: bool,
+/// The window's size and state, as a frame's places are written for them: a place writes the frame's nodes again only when
+/// this changed, and then only the properties that did.
+#[derive(Clone, Copy, PartialEq)]
+struct Geometry {
     width: f64,
-    scale: f64,
+    height: f64,
+    fullscreen: bool,
+    /// Neither fullscreen, maximised nor tiled: the handles resize it.
+    sized: bool,
 }
-
-/// The scale and hover a button was last drawn with.
-type Drawn = Option<(f64, bool)>;
 
 /// One window's frame.
 struct WindowFrame {
+    /// The bar: its picture is its fill, stretched over it.
     bar: Node,
-    /// Each button, its node, and how it was last drawn.
-    buttons: Vec<(Button, Node, Drawn)>,
+    /// The title, on the bar, as wide as it shows.
+    title: Node,
+    /// Each button and its node.
+    buttons: Vec<(Button, Node)>,
     /// The button the pointer is over.
     hovered: Option<Button>,
     handles: Vec<(ResizeHandle, Node)>,
-    drawn: Option<BarLook>,
+    /// What the nodes' places were last written for.
+    placed: Option<Geometry>,
+    /// The bar's `label`, as last written.
+    label: Option<String>,
+    /// The title the width was measured for, and how wide all of it is.
+    title_natural: Option<(String, f64)>,
+    /// How wide the title node was last written: 0 is hidden.
+    title_shown: Option<f64>,
+    /// What the pictures were last painted with.
+    painted: Painted,
     last_press: Option<Instant>,
     /// Where the left button went down on the bar, while it is held and the press has not become a move: in the bar's coordinates, and
     /// in the root's (where the move starts from).
@@ -188,6 +206,8 @@ struct WindowFrame {
     inset: Option<f64>,
     listening: Vec<Subscription>,
 }
+
+const _: () = assert!(Button::ALL.len() == BUTTONS, "look::BUTTONS counts the window buttons");
 
 /// Every frame of the plugin, by window.
 struct Frames {
@@ -308,12 +328,15 @@ fn sync(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     place(shared, &window)
 }
 
-/// Makes the nodes of a frame and listens to their input.
+/// Makes the nodes of a frame and listens to their input. What never changes with the window's size is written here once.
 fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<WindowFrame> {
     let id = window.id();
     let bar = host.create_node("buffer")?;
     bar.set("name", "titlebar")?;
     bar.set("placement", "frame")?;
+    bar.set("x", 0.0)?;
+    bar.set("y", -BAR_HEIGHT)?;
+    bar.set("height", BAR_HEIGHT)?;
     bar.insert_into(window, None)?;
     let mut listening = Vec::new();
     {
@@ -327,15 +350,26 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
             place(&shared, &window)
         })?);
     }
+    // The title shows the bar's `label`; it takes no input, so a press on it is a press on the bar.
+    let title = host.create_node("buffer")?;
+    title.set("name", "title")?;
+    title.set("input", false)?;
+    title.set("x", TITLE_LEFT)?;
+    title.set("y", 0.0)?;
+    title.set("height", BAR_HEIGHT)?;
+    title.insert_into(&bar, None)?;
     let mut buttons = Vec::new();
     for button in Button::ALL {
         let node = host.create_node("buffer")?;
         node.set("name", "window-button")?;
         node.set("label", button.icon())?;
+        node.set("y", 0.0)?;
+        node.set("width", BAR_HEIGHT)?;
+        node.set("height", BAR_HEIGHT)?;
         node.insert_into(&bar, None)?;
         let shared = Rc::clone(shared);
         listening.push(host.on_node_event(&node, move |host, event| on_button(&shared, host, id, button, event))?);
-        buttons.push((button, node, None));
+        buttons.push((button, node));
     }
     let mut handles = Vec::new();
     for handle in ResizeHandle::ALL {
@@ -349,10 +383,15 @@ fn build(shared: &Shared, host: &Host, window: &Window) -> gnoblin::Result<Windo
     }
     Ok(WindowFrame {
         bar,
+        title,
         buttons,
         hovered: None,
         handles,
-        drawn: None,
+        placed: None,
+        label: None,
+        title_natural: None,
+        title_shown: None,
+        painted: Painted::default(),
         last_press: None,
         pressed_at: None,
         moving: false,
@@ -375,9 +414,10 @@ fn forget(shared: &Shared, id: NodeId) {
     for (_, node) in frame.handles {
         let _ = node.destroy();
     }
-    for (_, node, _) in frame.buttons {
+    for (_, node) in frame.buttons {
         let _ = node.destroy();
     }
+    let _ = frame.title.destroy();
     let _ = frame.bar.destroy();
 }
 
@@ -405,78 +445,130 @@ fn write_inset(shared: &Shared, id: NodeId, top: f64) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Places the frame's nodes from the window's size and state, and draws what changed.
+/// Places the frame's nodes from the window's size and state, and paints the pictures whose look changed (see `look`: a resize
+/// paints none). Only what changed is written: a drag writes the bar's width, the buttons' and the handles' places.
 fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
     let id = window.id();
-    let (width, height) = (window.get_f64("width")?, window.get_f64("height")?);
     let fullscreen = window.is_fullscreen()?;
-    let sized = !fullscreen && !window.is_maximised()? && !window.is_tiled()?;
-    let look = BarLook {
-        title: window.title()?,
-        focused: window.is_focused()?,
-        width,
-        scale: 1.0,
+    let geometry = Geometry {
+        width: window.get_f64("width")?,
+        height: window.get_f64("height")?,
+        fullscreen,
+        sized: !fullscreen && !window.is_maximised()? && !window.is_tiled()?,
     };
+    let title = window.title()?;
+    let focused = window.is_focused()?;
     let mut guard = shared.borrow_mut();
     let frames = &mut *guard;
     let Some(frame) = frames.frames.get_mut(&id) else {
         return Ok(());
     };
+    let painter = &mut frames.painter;
     let scale = frame.bar.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
-    let look = BarLook { scale, ..look };
-    let bar = &frame.bar;
-    bar.set("x", 0.0)?;
-    bar.set("y", -BAR_HEIGHT)?;
-    bar.set("width", width)?;
-    bar.set("height", BAR_HEIGHT)?;
-    bar.set("visible", !fullscreen)?;
-    bar.set("label", look.title.as_str())?;
-    let count = frame.buttons.len() as f64;
-    for (at, (button, node, drawn)) in frame.buttons.iter_mut().enumerate() {
-        node.set("x", width - (count - at as f64) * BAR_HEIGHT)?;
-        node.set("y", 0.0)?;
-        node.set("width", BAR_HEIGHT)?;
-        node.set("height", BAR_HEIGHT)?;
-        let want = (scale, frame.hovered == Some(*button));
-        if *drawn != Some(want) {
-            frames
-                .painter
-                .paint(node, button_view(*button, want.1), BAR_HEIGHT, BAR_HEIGHT, scale)?;
-            // The hover is state a test or a screen reader can read, as the label is.
-            let tags: Vec<String> = if want.1 { vec!["hover".to_owned()] } else { Vec::new() };
-            node.set("tags", gnoblin::host::Value::Texts(tags))?;
-            *drawn = Some(want);
+    if frame.placed != Some(geometry) {
+        write_places(frame, geometry)?;
+        frame.placed = Some(geometry);
+    }
+    if frame.label.as_deref() != Some(title.as_str()) {
+        frame.bar.set("label", title.as_str())?;
+        frame.label = Some(title.clone());
+    }
+    if frame.painted.wants_fill(focused, scale) {
+        painter.paint(&frame.bar, fill_view(focused), FILL_WIDTH, BAR_HEIGHT, scale)?;
+        frame.painted.painted_fill(focused, scale);
+    }
+    let natural = match &frame.title_natural {
+        Some((measured, width)) if *measured == title => *width,
+        _ => {
+            let width = painter.text_width(&title, TITLE_SIZE, TITLE_SHAPING);
+            frame.title_natural = Some((title.clone(), width));
+            width
+        }
+    };
+    let shown = title_width(geometry.width, natural);
+    if frame.title_shown != Some(shown) {
+        frame.title.set("width", shown)?;
+        frame.title.set("visible", shown > 0.0)?;
+        frame.title_shown = Some(shown);
+    }
+    if shown > 0.0 {
+        let look = TitleLook {
+            text: title,
+            width: shown,
+            scale,
+        };
+        if frame.painted.wants_title(&look) {
+            painter.paint(&frame.title, title_view(&look.text), look.width, BAR_HEIGHT, scale)?;
+            frame.painted.painted_title(look);
         }
     }
-    for (handle, node) in &frame.handles {
-        let (x, y, w, h) = handle.rect(width, height, -BAR_HEIGHT);
-        node.set("x", x)?;
-        node.set("y", y)?;
-        node.set("width", w)?;
-        node.set("height", h)?;
-        node.set("visible", sized)?;
-    }
-    if width > 0.0 && frame.drawn.as_ref() != Some(&look) {
-        frames.painter.paint(bar, bar_view(&look), width, BAR_HEIGHT, scale)?;
-        frame.drawn = Some(look);
+    for (at, (button, node)) in frame.buttons.iter().enumerate() {
+        let hovered = frame.hovered == Some(*button);
+        if frame.painted.wants_button(at, scale, hovered) {
+            painter.paint(node, button_view(*button, hovered), BAR_HEIGHT, BAR_HEIGHT, scale)?;
+            // The hover is state a test or a screen reader can read, as the label is.
+            let tags: Vec<String> = if hovered { vec!["hover".to_owned()] } else { Vec::new() };
+            node.set("tags", gnoblin::host::Value::Texts(tags))?;
+            frame.painted.painted_button(at, scale, hovered);
+        }
     }
     drop(guard);
     write_inset(shared, id, if fullscreen { 0.0 } else { BAR_HEIGHT })
 }
 
-/// The bar: its fill, which follows focus, and the title.
-fn bar_view(look: &BarLook) -> Element<'static, (), Theme, Renderer> {
-    let fill = if look.focused { BAR_FOCUSED } else { BAR_UNFOCUSED };
-    container(text(look.title.clone()).size(13).color(TITLE_COLOR))
-        .padding([0, 8])
+/// Writes the places of a frame's nodes that differ between what they were last written for and `now`.
+fn write_places(frame: &WindowFrame, now: Geometry) -> gnoblin::Result<()> {
+    let before = frame.placed;
+    if before.is_none_or(|before| before.width != now.width) {
+        frame.bar.set("width", now.width)?;
+        for (at, (_, node)) in frame.buttons.iter().enumerate() {
+            node.set("x", button_left(now.width, at))?;
+        }
+    }
+    if before.is_none_or(|before| before.fullscreen != now.fullscreen) {
+        frame.bar.set("visible", !now.fullscreen)?;
+    }
+    for (handle, node) in &frame.handles {
+        let rect = handle.rect(now.width, now.height, -BAR_HEIGHT);
+        let was = before.map(|before| handle.rect(before.width, before.height, -BAR_HEIGHT));
+        for (at, property) in ["x", "y", "width", "height"].into_iter().enumerate() {
+            if was.is_none_or(|was| was[at] != rect[at]) {
+                node.set(property, rect[at])?;
+            }
+        }
+        if before.is_none_or(|before| before.sized != now.sized) {
+            node.set("visible", now.sized)?;
+        }
+    }
+    Ok(())
+}
+
+/// The bar's fill, which follows focus: one pixel wide, stretched over the bar.
+fn fill_view(focused: bool) -> Element<'static, (), Theme, Renderer> {
+    let fill = if focused { BAR_FOCUSED } else { BAR_UNFOCUSED };
+    container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
-        .align_y(Vertical::Center)
         .style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             ..container::Style::default()
         })
         .into()
+}
+
+/// The title, on one line, centred in the bar's height over a clear background: the bar's fill shows round it.
+fn title_view(title: &str) -> Element<'static, (), Theme, Renderer> {
+    container(
+        text(title.to_owned())
+            .size(TITLE_SIZE)
+            .color(TITLE_COLOR)
+            .shaping(TITLE_SHAPING)
+            .wrapping(Wrapping::None),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_y(Vertical::Center)
+    .into()
 }
 
 /// A window button: its glyph, centred, on a round fill while the pointer is over it.
@@ -679,7 +771,7 @@ fn on_handle(shared: &Shared, host: &Host, id: NodeId, handle: ResizeHandle, eve
                 let window = host.window(id)?;
                 (window.get_f64("width")?, window.get_f64("height")?)
             };
-            let (x, y, _, _) = handle.rect(width, height, -BAR_HEIGHT);
+            let [x, y, ..] = handle.rect(width, height, -BAR_HEIGHT);
             let pressed = root_point(host, id, x, y, event)?;
             let (g, std) = handles(shared);
             if let Some(client) = client_of(&g, id)? {

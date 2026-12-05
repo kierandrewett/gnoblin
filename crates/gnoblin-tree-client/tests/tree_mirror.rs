@@ -195,6 +195,29 @@ fn a_refused_transaction_leaves_the_mirror_unchanged() {
 }
 
 #[test]
+fn a_first_write_to_a_node_shares_its_pictures_bytes_with_the_mirror_instead_of_copying_them() {
+    let pixels: std::sync::Arc<[u8]> = vec![7; 4096].into();
+    let mut picture = snap(2, 1, 0, "buffer");
+    picture
+        .props
+        .push(("pixels".to_owned(), MirrorValue::Bytes(pixels.clone())));
+    let mirror = TreeMirror::from_snapshot(7, 1, 5, &[snap(1, NIL, 0, "node"), picture]).expect("snapshot builds");
+    let mut tx = TxBuilder::new();
+
+    tx.set(&mirror, 2, "x", MirrorValue::Double(3.0), None, None)
+        .expect("set on the picture");
+
+    let Some(MirrorValue::Bytes(seen)) = tx.get(&mirror, 2, "pixels") else {
+        panic!("the tick reads the picture's pixels");
+    };
+    assert!(
+        std::sync::Arc::ptr_eq(seen, &pixels),
+        "the overlay's copy of the node shares the pixels"
+    );
+    assert_eq!(tx.get(&mirror, 2, "x"), Some(&MirrorValue::Double(3.0)));
+}
+
+#[test]
 fn a_transactions_own_writes_are_visible_to_its_reads() {
     // F23/F24 of node-core.md: reads inside a tick see the writes of that tick.
     let mirror = base_mirror();

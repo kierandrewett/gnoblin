@@ -348,9 +348,9 @@ pub struct State {
     pub(crate) frame_due: bool,
     /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
     drag_answer: DragAnswer,
-    /// The windows sent a configure since the last drawn frame, with its serial, the newest per window: that frame waits
-    /// for them to commit it ([`State::await_configured_commits`]).
-    pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
+    /// The windows sent a configure since the last drawn frame, the newest per window: that frame waits for them to
+    /// commit it ([`State::await_configured_commits`]).
+    pub(crate) configured: Vec<(WindowId, PendingConfigure)>,
     /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
     /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
     commit_misses: HashMap<WindowId, u8>,
@@ -2996,7 +2996,9 @@ impl State {
     /// the policy authority, so the window manager does not act on the request. Otherwise
     /// returns false and the request takes its usual path. A `move` or `resize` asked for while the client's press
     /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
-    /// ([`State::pointer_dragging`]).
+    /// ([`State::pointer_dragging`]), and carries where that press went down: a client asks for a move only once the
+    /// pointer has left its drag threshold (GTK's is 8 px), and a drag started from where the pointer is then would
+    /// leave the window that far behind it for the whole drag.
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
@@ -3004,10 +3006,17 @@ impl State {
         else {
             return false;
         };
-        if matches!(request, TreeRequest::Move | TreeRequest::Resize) && self.pointer.is_grabbed() {
-            self.request_drag = true;
+        let press = matches!(request, TreeRequest::Move | TreeRequest::Resize)
+            .then(|| self.pointer.grab_start_data())
+            .flatten();
+        match press {
+            Some(press) => {
+                self.request_drag = true;
+                self.tree
+                    .drag_request(node, request, (press.location.x, press.location.y), press.button);
+            }
+            None => self.tree.event(node, request),
         }
-        self.tree.event(node, request);
         true
     }
 
@@ -3182,7 +3191,8 @@ impl State {
     /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
     /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
     /// requests as they arrive, until every configured window committed its configure (or a newer one) or
-    /// [`COMMIT_WAIT`] passed. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
+    /// [`COMMIT_WAIT`] passed; an X11 window has committed its configure once Xwayland commits its surface at the size
+    /// it was sent. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
     /// frames in a row is then waited for only once in [`COMMIT_SKIPS`] frames while the pointer stays in its drag, and
     /// a commit in time makes every frame wait for it again.
     fn await_configured_commits(&mut self) {
@@ -3194,8 +3204,8 @@ impl State {
         }
         let mut waiting = std::mem::take(&mut self.configured);
         let skipping = &mut self.commit_misses;
-        waiting.retain(|(window, toplevel, _)| {
-            if !toplevel.alive() {
+        waiting.retain(|(window, configure)| {
+            if !configure.alive() {
                 return false;
             }
             let Some(misses) = skipping.get_mut(window).filter(|misses| **misses >= COMMIT_MISSES) else {
@@ -3207,8 +3217,8 @@ impl State {
         let deadline = Instant::now() + COMMIT_WAIT;
         loop {
             let misses = &mut self.commit_misses;
-            waiting.retain(|(window, toplevel, serial)| {
-                let committed = !toplevel.alive() || committed_configure(toplevel, *serial);
+            waiting.retain(|(window, configure)| {
+                let committed = !configure.alive() || configure.committed();
                 if committed {
                     misses.remove(window);
                 }
@@ -4471,14 +4481,41 @@ pub(crate) fn has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
-/// Whether the toplevel's current commit carries the configure `serial` acknowledged, or a newer one.
-fn committed_configure(toplevel: &ToplevelSurface, serial: smithay::utils::Serial) -> bool {
-    toplevel.with_cached_state(|state| {
-        state
-            .last_acked
-            .as_ref()
-            .is_some_and(|acked| acked.serial.is_no_older_than(&serial))
-    })
+/// A configure a drawn frame waits for its client to commit ([`State::await_configured_commits`]).
+#[derive(Debug)]
+pub(crate) enum PendingConfigure {
+    /// An `xdg_toplevel` configure, by its serial.
+    Toplevel(ToplevelSurface, Serial),
+    /// An X11 window's new size. X11 has no serial for a configure: the window has drawn it once Xwayland commits its
+    /// surface at that size.
+    X11(Box<X11Surface>, Size),
+}
+
+impl PendingConfigure {
+    /// Whether the window is still there to commit.
+    fn alive(&self) -> bool {
+        match self {
+            Self::Toplevel(toplevel, _) => toplevel.alive(),
+            Self::X11(surface, _) => surface.alive(),
+        }
+    }
+
+    /// Whether the window's current commit carries the configure: a toplevel's acknowledges its serial or a newer one,
+    /// an X11 window's surface has the size it was sent.
+    fn committed(&self) -> bool {
+        match self {
+            Self::Toplevel(toplevel, serial) => toplevel.with_cached_state(|state| {
+                state
+                    .last_acked
+                    .as_ref()
+                    .is_some_and(|acked| acked.serial.is_no_older_than(serial))
+            }),
+            Self::X11(surface, size) => surface
+                .wl_surface()
+                .and_then(|surface| committed_content(&surface))
+                .is_some_and(|(_, content)| content.size == *size),
+        }
+    }
 }
 
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.
