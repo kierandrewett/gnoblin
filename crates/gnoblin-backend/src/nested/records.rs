@@ -66,7 +66,7 @@ use super::input::Seat;
 /// What the parent gives one output's window: the logical size its configure asked for, the scale it prefers the
 /// surface drawn at, and the refresh rate of the parent output the surface is on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct ParentWindow {
+pub(crate) struct ParentGrant {
     /// The window's content, in the parent's logical pixels.
     pub size: Size,
     /// The scale the parent prefers the surface drawn at.
@@ -79,7 +79,7 @@ pub(crate) struct ParentWindow {
 #[derive(Debug, Default)]
 pub(crate) struct Changes {
     /// Outputs whose window changed size, scale or refresh rate: index and what the parent gives the window now.
-    pub configured: Vec<(usize, ParentWindow)>,
+    pub configured: Vec<(usize, ParentGrant)>,
     /// Outputs the parent asked to close.
     pub closed: Vec<usize>,
     /// Outputs the parent finished a frame on.
@@ -120,7 +120,7 @@ struct Record {
     /// The connector name the output is reported under, such as `NESTED-1`.
     connector: String,
     /// What the backend has been told the parent gives the window.
-    applied: Option<ParentWindow>,
+    applied: Option<ParentGrant>,
     /// The size of the latest configure the backend has not been told about yet.
     size: Option<Size>,
     /// The scale the parent last preferred, from `wp_fractional_scale_v1`, when the parent offers the protocol.
@@ -198,7 +198,7 @@ impl Table {
     }
 
     /// What the backend has been told the parent gives the window, if it has been told.
-    pub fn applied(&self, index: usize) -> Option<ParentWindow> {
+    pub fn applied(&self, index: usize) -> Option<ParentGrant> {
         self.records.get(index).and_then(|record| record.applied)
     }
 
@@ -299,7 +299,7 @@ impl Table {
         for (index, record) in self.records.iter_mut().enumerate() {
             let size = record.size.or_else(|| record.applied.map(|applied| applied.size));
             if let Some(size) = size {
-                let wanted = ParentWindow {
+                let wanted = ParentGrant {
                     size,
                     scale: record.scale(),
                     refresh_mhz: record.refresh_mhz,
@@ -341,8 +341,8 @@ mod tests {
     }
 
     /// A window of `size` at `scale` on a parent output that states no refresh rate.
-    fn at(size: Size, scale: Scale) -> ParentWindow {
-        ParentWindow {
+    fn at(size: Size, scale: Scale) -> ParentGrant {
+        ParentGrant {
             size,
             scale,
             refresh_mhz: 0,
@@ -359,7 +359,7 @@ mod tests {
             table.take_changes().configured,
             vec![(
                 index,
-                ParentWindow {
+                ParentGrant {
                     size: Size::new(800, 600),
                     scale: Scale::IDENTITY,
                     refresh_mhz: 144_000,
