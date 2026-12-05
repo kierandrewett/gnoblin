@@ -5,6 +5,7 @@
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{Mapper, Window, flag_of, scene, snapshot};
 use gnoblin_proto::tree::snapshot_node::Properties;
+use std::time::{Duration, Instant};
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
@@ -58,13 +59,42 @@ pub(super) fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
     scene(&session.ipc()).into_iter().find(|window| window.app_id == app)
 }
 
+/// How long a framed window's rectangle holds before [`open`] takes it as placed.
+const PLACED_HOLDS: Duration = Duration::from_millis(300);
+/// How long it holds at 0,0, where the window policy puts the first window of a session and where every new window is before it is placed.
+const PLACED_AT_ORIGIN_HOLDS: Duration = Duration::from_millis(1500);
+
 /// Maps one window of `app` from a client of its own that asks for the desktop's titlebar, and waits until the tree holds it placed.
+///
+/// A new window is in the tree at 0,0 with the size it committed before the window policy places it, a turn or more later, and its
+/// titlebar is drawn in a turn of its own: a test that read the window as soon as it had a size could aim at a titlebar that then moved
+/// 200 pixels away. The window is placed once it has its titlebar and its rectangle has held for [`PLACED_HOLDS`], or for
+/// [`PLACED_AT_ORIGIN_HOLDS`] at 0,0.
 pub(super) fn open(session: &mut Gnoblin, app: &str, size: (i32, i32)) -> Mapper {
     let mut client = Mapper::connect(&session.wayland()).requesting_server_side();
     client.map_window_sized(app, app, size.0, size.1);
-    session.wait_for(&format!("{app} is in the tree"), |session| {
-        window_of(session, app).is_some_and(|window| window.width > 0.0)
-    });
+    let mut held: Option<(Rect4, Instant)> = None;
+    session.wait_for(
+        &format!("{app} is placed: framed, at a rectangle that holds"),
+        |session| {
+            let Some(window) = window_of(session, app).filter(|window| window.width > 0.0) else {
+                held = None;
+                return false;
+            };
+            let rect = (window.x, window.y, window.width, window.height);
+            let since = match held {
+                Some((before, since)) if before == rect => since,
+                _ => Instant::now(),
+            };
+            held = Some((rect, since));
+            let holds = if (window.x, window.y) == (0.0, 0.0) {
+                PLACED_AT_ORIGIN_HOLDS
+            } else {
+                PLACED_HOLDS
+            };
+            since.elapsed() >= holds && titlebar_of(session, app).is_some()
+        },
+    );
     client
 }
 
