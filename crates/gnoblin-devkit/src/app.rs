@@ -31,8 +31,10 @@ use gnoblin_devkit::stream::{CastFrame, CastPixels, CastReceiver};
 use crate::host::{HostFlags, HostInput};
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
 
-/// The application id of the devkit's windows.
-const APP_ID: &str = "gnoblin-devkit";
+/// The application id of every devkit window (the Wayland `xdg_toplevel` app id): the one the old nested session's
+/// windows had, so the desktop groups them under the `org.gnoblin.Session.desktop` entry
+/// (`packaging/session/org.gnoblin.Session.desktop`). eframe is built without X11, so there is no `WM_CLASS` to set.
+const APP_ID: &str = "org.gnoblin.Session";
 
 /// The height of the title bar, in points: the old nested session window's bar.
 const TITLE_BAR: f32 = 32.0;
@@ -1393,5 +1395,23 @@ mod tests {
         ));
         assert_eq!(cut.rows.len(), 1, "a long title stays on one row");
         assert!(cut.size().x <= 120.5, "and is cut to the room: {}", cut.size().x);
+    }
+
+    #[test]
+    fn every_window_carries_the_nested_sessions_app_id_and_the_desktop_entry_matches_it() {
+        assert_eq!(APP_ID, "org.gnoblin.Session");
+        for builder in [
+            window_builder(&title_for("NESTED-2"), Vec2::new(1288.0, 756.0)),
+            window_builder(label::LOG_TITLE, Vec2::new(720.0, 360.0)),
+        ] {
+            assert_eq!(builder.app_id.as_deref(), Some(APP_ID));
+        }
+        // GNOME matches the app id to a desktop entry of that name; its StartupWMClass says the same.
+        let entry =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../packaging/session/{APP_ID}.desktop"));
+        let text = std::fs::read_to_string(&entry).unwrap_or_else(|error| panic!("{}: {error}", entry.display()));
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(&format!("StartupWMClass={APP_ID}").as_str()), "{text}");
+        assert!(lines.contains(&"Exec=@PREFIX@/bin/gnoblin-devkit"), "{text}");
     }
 }

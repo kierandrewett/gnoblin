@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gnoblin session
+Comment=The windows of a nested Gnoblin session
+Exec=@PREFIX@/bin/gnoblin-devkit
+Icon=video-display
+NoDisplay=true
+StartupWMClass=org.gnoblin.Session

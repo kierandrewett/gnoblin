@@ -106,12 +106,13 @@ into one of these directories; a plugin there with a bundled plugin's name repla
 
 ## Session files
 
-| Path                                                                        | What it is                                    |
-| --------------------------------------------------------------------------- | --------------------------------------------- |
-| `share/wayland-sessions/gnoblin.desktop`                                    | The login-manager entry.                      |
-| `lib/systemd/user/gnoblin-session.target`                                   | The systemd user target.                      |
-| `share/dbus-1/services/org.freedesktop.impl.portal.desktop.gnoblin.service` | Starts the portal backend.                    |
-| `share/xdg-desktop-portal/portals/gnoblin.portal`, `gnoblin-portals.conf`   | Portal routing.                               |
-| `lib/security/pam_gnoblin_keyring.so`, `lib/pam.d/gnoblin-lock`             | PAM module and the lock screen's PAM service. |
+| Path                                                                        | What it is                                                                                 |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `share/wayland-sessions/gnoblin.desktop`                                    | The login-manager entry.                                                                   |
+| `share/applications/org.gnoblin.Session.desktop`                            | The hidden entry GNOME groups nested session windows (app id `org.gnoblin.Session`) under. |
+| `lib/systemd/user/gnoblin-session.target`                                   | The systemd user target.                                                                   |
+| `share/dbus-1/services/org.freedesktop.impl.portal.desktop.gnoblin.service` | Starts the portal backend.                                                                 |
+| `share/xdg-desktop-portal/portals/gnoblin.portal`, `gnoblin-portals.conf`   | Portal routing.                                                                            |
+| `lib/security/pam_gnoblin_keyring.so`, `lib/pam.d/gnoblin-lock`             | PAM module and the lock screen's PAM service.                                              |
 
 See [package repositories](package-repositories.md) for the packages Gnoblin publishes.

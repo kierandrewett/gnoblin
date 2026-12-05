@@ -6,6 +6,9 @@ The files a distribution package of Gnoblin puts into the system, and the list o
 
 - `session/gnoblin.desktop` registers Gnoblin as a Wayland session. The installer writes the selected prefix into its `Exec`
   entry.
+- `session/org.gnoblin.Session.desktop` is the hidden application entry of a nested session's windows (`gnoblin-devkit`'s
+  and a nested `gnoblin`'s), whose app id is `org.gnoblin.Session`: GNOME groups the windows under it. The installer writes
+  the selected prefix into its `Exec` entry.
 - `session/systemd-user/gnoblin-session.target` groups Gnoblin's user services.
 - `pam.d/gnoblin-lock` is the PAM service the session lock checks passwords through. It includes the system `login` stack
   for `auth` and `account`, and the install puts it at `lib/pam.d/gnoblin-lock`.

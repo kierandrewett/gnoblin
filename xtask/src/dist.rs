@@ -209,6 +209,14 @@ const ITEMS: &[InstallItem] = &[
         mode: FileMode::Data,
         template: true,
     },
+    // The application entry of the nested session's windows (the devkit's, and a nested `gnoblin`'s): their app id is
+    // `org.gnoblin.Session`, and GNOME groups a toplevel under the entry of that name.
+    InstallItem::File {
+        from: InstallSource::Repo("packaging/session/org.gnoblin.Session.desktop"),
+        to: "share/applications/org.gnoblin.Session.desktop",
+        mode: FileMode::Data,
+        template: true,
+    },
     InstallItem::File {
         from: InstallSource::Repo("packaging/session/systemd-user/gnoblin-session.target"),
         to: "lib/systemd/user/gnoblin-session.target",
@@ -1206,6 +1214,7 @@ mod tests {
             "lib/security/pam_gnoblin_keyring.so",
             "lib/pam.d/gnoblin-lock",
             "share/xdg-desktop-portal/gnoblin-portals.conf",
+            "share/applications/org.gnoblin.Session.desktop",
         ] {
             assert!(seen.contains(expected), "missing {expected}");
         }
