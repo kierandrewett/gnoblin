@@ -20,6 +20,11 @@
 //! compositor settings. The document the session applies is that layer with every top-level section of `config.kdl` laid
 //! over it: a section is the unit a merge replaces, so a section `config.kdl` names is `config.kdl`'s whole, and a section
 //! it leaves out is the plugin settings layer's. [`layer`] is that rule.
+//!
+//! The layer lasts from one login to the next. Each commit the session accepts keeps [`beneath`] of it (the plugin settings
+//! layer without the sections `config.kdl` names) beside the last accepted document, and the next login lays the file over
+//! that: a setting a plugin wrote is in force from the start, and a section deleted from the file is not brought back from
+//! the last session.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,6 +55,9 @@ pub struct ConfigSource {
     /// Where the plugin settings layer is kept when there is no `config.kdl`: one layer for every plugin, written by the
     /// plugin host (what plugins write to device and compositor settings); `config.kdl`'s sections lie over it.
     plugin_settings_home: Option<DocumentHome>,
+    /// The plugin settings layer the session started with under the file: what the plugins wrote in earlier sessions, kept
+    /// beside the last accepted document. A reload lays the file over it until the plugin host commits.
+    plugin_settings: Option<Value>,
     /// The last-good store of the session, when it has one: a `config.kdl` that appears in a session that kept nothing for a
     /// plugin is filed in it.
     store: Option<Store>,
@@ -80,6 +88,7 @@ impl ConfigSource {
             accepted: None,
             watch: WatchSet::default(),
             plugin_settings_home: None,
+            plugin_settings: None,
             store: None,
             #[cfg(test)]
             pause: None,
@@ -117,6 +126,18 @@ impl ConfigSource {
     pub fn with_plugin_settings_home(mut self, home: Option<DocumentHome>) -> Self {
         self.plugin_settings_home = home;
         self
+    }
+
+    /// Says what plugin settings layer the session started with under the file.
+    #[must_use]
+    pub(crate) fn with_plugin_settings(mut self, settings: Option<Value>) -> Self {
+        self.plugin_settings = settings;
+        self
+    }
+
+    /// The plugin settings layer the session started with under the file, when one was kept.
+    pub(crate) fn plugin_settings(&self) -> Option<&Value> {
+        self.plugin_settings.as_ref()
     }
 
     /// Says which last-good store the session keeps its documents in, for a `config.kdl` that appears later.
@@ -304,6 +325,20 @@ pub(crate) fn layer(plugin: Option<&Value>, file: Option<&Value>) -> Result<Conf
         for (name, value) in file {
             sections.insert(name.clone(), value.clone());
         }
+    }
+    Config::from_value(Value::Map(sections))
+}
+
+/// What of `plugin` lies under `file`: its sections that `file` does not name. The file's sections are the file's whole in the
+/// layered document, so this is all of `plugin` that the document holds, and nothing of what the file said.
+///
+/// # Errors
+///
+/// The report of validation, when what is left is refused.
+pub(crate) fn beneath(plugin: &Value, file: Option<&Value>) -> Result<Config, Report> {
+    let mut sections: BTreeMap<String, Value> = plugin.as_table().cloned().unwrap_or_default();
+    if let Some(file) = file.and_then(Value::as_table) {
+        sections.retain(|name, _| !file.contains_key(name));
     }
     Config::from_value(Value::Map(sections))
 }

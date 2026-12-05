@@ -1,9 +1,9 @@
 //! A Rust plugin writes a setting of the compositor, and the next login reads it.
 //!
 //! The plugin calls nothing but the setter (`gnoblin.compositor.user_shaders = false`). The core's plugin host commits what it wrote, the
-//! compositor keeps it as its last accepted document, and the next session of the same home starts with the setting. What is asserted is
-//! what the compositor holds (its revision and document, read over the socket) and what the second login's plugin reads back, and not what
-//! the first plugin believes.
+//! compositor keeps it as the plugin settings layer beside its last accepted document, and the next session of the same home lays its
+//! `config.kdl` (which enables the plugin) over that layer and starts with the setting. What is asserted is what the compositor holds (its
+//! revision and document, read over the socket) and what the second login's plugin reads back, and not what the first plugin believes.
 //!
 //! A headless session has no input device, so the setting written here is the compositor's own and not a device's: the one a plugin can write
 //! without one. The settings of the devices take the same path (`gnoblin.input.document` holds both), and the tests of the core hold that
@@ -37,8 +37,8 @@ fn switched_off(ipc: &Path) -> bool {
     accepted_document(ipc).is_some_and(|document| document["compositor"]["user-shaders"] == false)
 }
 
-/// A home whose last accepted document is `document`, kept for the `config.kdl` of its configuration directory, which does not exist: the
-/// file is nobody's, as on a first login, so a plugin run by path may write it.
+/// A home whose plugin settings layer (what an earlier login's plugins committed) is `document`, kept for the `config.kdl` of its
+/// configuration directory, which does not exist yet: the session writes it with the plugin's block and lays it over the layer.
 fn home_with_stored(document: &serde_json::Value) -> Home {
     let home = Home::new();
     let state = home.root().join("state");
@@ -46,8 +46,9 @@ fn home_with_stored(document: &serde_json::Value) -> Home {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).expect("the state mode");
     let config = Config::from_value(Value::from_json(document).expect("a document")).expect("a valid document");
     Store::new(&state)
+        .plugin_settings()
         .save(&home.root().join("config/gnoblin/config.kdl"), &config)
-        .expect("the stored document");
+        .expect("the stored plugin settings layer");
     home
 }
 

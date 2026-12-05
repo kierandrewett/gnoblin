@@ -386,6 +386,46 @@ fn a_config_kdl_that_cannot_be_read_starts_from_the_last_accepted_document() {
     wait_for_settings(&tap, MOUSE, &[Setting::Speed(0.5)]);
 }
 
+/// What the plugin host committed lies under `config.kdl` at the next login: a section the file leaves out is what the plugins wrote,
+/// and a section the file named when they wrote is not kept for them, so deleting it from the file between logins puts it back to its
+/// default.
+#[test]
+fn the_next_login_lays_config_kdl_over_what_the_plugins_wrote_and_a_deleted_section_stays_deleted() {
+    let files = Files::new();
+    files.write("config.kdl", MOUSE_FAST);
+    let tap = OutputTap::new();
+    let (first, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
+    let mut plugin_host = runtime(&mut ends);
+    // A touchpad setting under the file's `input`, which is not in force, and a keyring setting the file leaves to the plugins.
+    plugin_host
+        .commit_config(PLUGIN_DOCUMENT)
+        .expect("the plugin host commits");
+    let document = document_of(&mut plugin_host);
+    assert!(document.contains(r#""keyring":{"enabled":false}"#), "{document}");
+    drop(plugin_host);
+    first.stop().expect("the first session stops");
+
+    // The next login's file names no section.
+    files.write("config.kdl", "");
+    let tap = OutputTap::new();
+    let (_second, mut ends) =
+        Session::start_privileged_configured(&["plugin-host"], |config| files.configure(config, &tap));
+    let mut plugin_host = runtime(&mut ends);
+    add_devices(&tap);
+    let document = document_of(&mut plugin_host);
+    assert!(
+        document.contains(r#""keyring":{"enabled":false}"#),
+        "what the plugins wrote is in force from the start: {document}"
+    );
+    assert!(
+        !document.contains(r#""input":"#),
+        "neither the file's old `input` nor the plugins' value under it comes back: {document}"
+    );
+    wait_for_settings(&tap, MOUSE, &[]);
+    wait_for_settings(&tap, TOUCHPAD, &[]);
+}
+
 /// A numeric property of an output, as `output get` prints it.
 #[track_caller]
 fn number(session: &Session, id: u64, property: &str) -> f64 {
