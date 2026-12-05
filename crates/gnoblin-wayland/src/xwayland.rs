@@ -107,6 +107,7 @@ use smithay::xwayland::xwm::settings::Value as SettingValue;
 use smithay::xwayland::xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Surface, X11Wm, XwmId};
 use smithay::xwayland::{XWayland, XWaylandClientData, XwmHandler};
 
+use gnoblin_backend::x11::output::{OutputLevel, OutputLevels};
 use gnoblin_backend::x11::scale::{OutputScale, client_scale, with_scale};
 use gnoblin_backend::x11::{
     self, Launch, NodeChange, Opened, Restart, Session, Start, WindowAsk, WindowEvent, WindowMeta, X11Request,
@@ -317,20 +318,21 @@ impl Running {
 
     /// Starts the server with the policy's parameters.
     ///
-    /// Xwayland's stdout and stderr are inherited, so the reason a server exits (an
-    /// unknown switch, a missing display) reaches the compositor's log. Discarding them
-    /// left a failed start with only "did not become ready" and no cause.
+    /// Xwayland's stdout and stderr are read and logged line by line ([`output_streams`]), so the reason a server
+    /// exits (an unknown switch, a missing display) reaches the compositor's log. Discarding them left a failed start
+    /// with only "did not become ready" and no cause.
     fn spawn(&mut self, state: &mut State, launch: Launch, now: Instant) {
         let args = launch.args.clone();
         let env = launch.env.clone();
+        let (stdout, stderr) = output_streams();
         let result = XWayland::spawn(
             &state.display_handle,
             launch.display,
             env,
             args,
             launch.open_abstract_socket,
-            Stdio::inherit(),
-            Stdio::inherit(),
+            stdout,
+            stderr,
             |_| {},
         );
         match result {
@@ -956,6 +958,52 @@ impl State {
         self.x11 = Some(running);
         self.publish();
         known
+    }
+}
+
+/// The streams Xwayland writes to: both ends of one pipe, which a thread of its own reads until Xwayland and the
+/// programs it runs (the keymap compiler) have closed it, logging each line at the level its X server mark calls for
+/// ([`gnoblin_backend::x11::output`]). Inherited instead, the lines reached the log through the guardian's raw capture,
+/// every one a warning. When the pipe or the thread cannot be made, the compositor's own streams are passed on as
+/// before, so the output is never lost.
+fn output_streams() -> (Stdio, Stdio) {
+    let piped = std::io::pipe().and_then(|(reader, writer)| {
+        let second = writer.try_clone()?;
+        std::thread::Builder::new()
+            .name("xwayland-output".to_owned())
+            .spawn(move || log_output(reader))?;
+        Ok((Stdio::from(writer), Stdio::from(second)))
+    });
+    piped.unwrap_or_else(|error| {
+        log::warn!(area = "xwayland", %error, "Xwayland's output is not read here; it goes to the compositor's streams");
+        (Stdio::inherit(), Stdio::inherit())
+    })
+}
+
+/// Logs each line read from `reader` at the level [`OutputLevels`] gives it, until every writer is gone.
+fn log_output(reader: std::io::PipeReader) {
+    use std::io::BufRead as _;
+    let mut reader = std::io::BufReader::new(reader);
+    let mut levels = OutputLevels::default();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        match reader.read_until(b'\n', &mut bytes) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) => {
+                log::warn!(area = "xwayland", %error, "Xwayland's output could not be read any further");
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let line = text.trim_end_matches(['\n', '\r']);
+        match levels.level(line) {
+            OutputLevel::Debug => log::debug!(area = "xwayland", "{line}"),
+            OutputLevel::Info => log::info!(area = "xwayland", "{line}"),
+            OutputLevel::Warn => log::warn!(area = "xwayland", "{line}"),
+            OutputLevel::Error => log::error!(area = "xwayland", "{line}"),
+        }
     }
 }
 

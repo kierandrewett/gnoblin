@@ -49,9 +49,14 @@
 //! 7. **A supersampled output leaves X11 clients blurry or the wrong size.** [`scale`] decides the
 //!    scale Xwayland's client is given from the outputs' scales and factors, and the XSETTINGS a toolkit
 //!    reads to draw that many pixels per logical one; its tests name each rule.
+//! 8. **Xwayland's information logged as warnings, and its errors lost among them.** [`output`] decides the level each
+//!    line Xwayland and its keymap compiler print is logged at; its tests name each rule.
 
 /// The client scale the outputs call for and the XSETTINGS that go with it.
 pub mod scale;
+
+/// The level each line of Xwayland's output is logged at.
+pub mod output;
 
 use std::time::{Duration, Instant};
 

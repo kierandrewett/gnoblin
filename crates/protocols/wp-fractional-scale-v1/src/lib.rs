@@ -25,6 +25,10 @@
 //! 5. **A client whose output was re-scaled keeps drawing at the old scale.** An object is told again when its
 //!    output's scale changes (`refresh_preferred_scales`), and only then: a refresh that finds the same value
 //!    sends nothing.
+//! 6. **A gone client's surfaces stay alive here.** The surfaces are kept as weak handles and the dead ones are dropped
+//!    whenever another surface asks, so a surface's data goes with its client. A strong handle kept the data, and with
+//!    it the buffers its cached state still names (an `xdg_toplevel_icon_v1`'s pool, one fd per GTK 4 window), until
+//!    the next output re-scale: `a_gone_clients_icon_pool_is_closed` in `gnoblin-wayland`'s `tests/new_globals.rs`.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -56,8 +60,9 @@ pub trait Host {
     /// The scale `surface` is drawn at: the scale of the output it is shown on.
     fn surface_scale(&self, surface: &WlSurface) -> f64;
 
-    /// The surfaces that have a `wp_fractional_scale_v1` object, kept as they come.
-    fn fractional_surfaces(&mut self) -> &mut Vec<WlSurface>;
+    /// The surfaces that have had a `wp_fractional_scale_v1` object, kept weakly: a handle here must not keep a
+    /// destroyed surface's data alive.
+    fn fractional_surfaces(&mut self) -> &mut Vec<Weak<WlSurface>>;
 }
 
 /// Creates the `wp_fractional_scale_manager_v1` global.
@@ -145,8 +150,11 @@ where
                     }
                 });
                 tell(&surface, state.surface_scale(&surface));
-                if !state.fractional_surfaces().contains(&surface) {
-                    state.fractional_surfaces().push(surface);
+                // The dead are dropped as the list grows, so it holds no more than the live surfaces and one each.
+                let surfaces = state.fractional_surfaces();
+                surfaces.retain(Weak::is_alive);
+                if !surfaces.iter().any(|held| *held == surface) {
+                    surfaces.push(surface.downgrade());
                 }
             }
             wp_fractional_scale_manager_v1::Request::Destroy => {}
@@ -207,10 +215,15 @@ pub trait FractionalScaleExt: Host {
     ///
     /// An object is told its surface's scale when it is created and never asked again, so a client whose output was
     /// re-scaled (a new scale, or a supersample factor, which changes the scale clients are told) would keep drawing
-    /// at the old one. The surfaces are the ones that asked, kept as they come, and the dead ones are dropped here.
+    /// at the old one. The surfaces are the ones that asked, kept weakly, and the dead ones are dropped here.
     fn refresh_preferred_scales(&mut self) {
-        self.fractional_surfaces().retain(|surface| surface.is_alive());
-        for surface in self.fractional_surfaces().clone() {
+        self.fractional_surfaces().retain(Weak::is_alive);
+        let surfaces: Vec<WlSurface> = self
+            .fractional_surfaces()
+            .iter()
+            .filter_map(|held| held.upgrade().ok())
+            .collect();
+        for surface in surfaces {
             let scale = self.surface_scale(&surface);
             tell(&surface, scale);
         }

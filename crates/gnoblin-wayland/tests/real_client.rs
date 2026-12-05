@@ -824,6 +824,31 @@ fn a_window_with_no_output_to_land_on_is_not_managed() {
     });
 }
 
+/// The first configure suggests no size, so a toolkit picks its own, and GTK 4 keeps the size it picks (a saved one
+/// included) inside the bounds that configure carries. With none, gnome-text-editor opened at a saved 1714 by 1304 on
+/// a 1704 by 941 output. The first configure carries the work area of the window's output; once the client has its
+/// size, a floating window's configures carry none, as before.
+#[test]
+fn a_new_toplevel_is_told_its_outputs_work_area_as_bounds() {
+    let session = Session::start(Headless::new());
+    session.run(|session| {
+        let mut client = Client::connect(session.socket());
+        let window = client.create_window("org.gnoblin.Bounded", "Bounded");
+        client.wait_until("the first configure", |client| client.state.toplevel_configures >= 1);
+        assert_eq!(
+            (client.state.width, client.state.height),
+            (0, 0),
+            "the client picks its own size"
+        );
+        assert_eq!(
+            client.state.bounds,
+            Some(headless_screen()),
+            "the first configure names the output's work area as the bounds"
+        );
+        client.destroy(window);
+    });
+}
+
 #[test]
 fn a_popup_grab_on_a_tracked_parent_keeps_the_popup() {
     let session = Session::start(Headless::new());

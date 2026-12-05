@@ -40,6 +40,9 @@
 //! 5. **A refused request is answered without end**: with no plugin, a client that asks for `client` again and again
 //!    is told `server` once: `with_no_plugin_drawing_every_client_is_told_server_side`.
 //! 6. **A request made before the toplevel exists is lost**: `a_request_made_before_the_toplevel_is_applied_to_it`.
+//! 7. **An ask reconfigures the toplevel**: the answer is this object's `mode` only, never a change to the toplevel's
+//!    state, so a client that asks while it maps (GTK 3 does, twice) is configured once for its first commit:
+//!    `an_ask_after_the_first_commit_sends_the_toplevel_no_configure`.
 
 use smithay::reexports::wayland_server::backend::{ClientId, GlobalId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;

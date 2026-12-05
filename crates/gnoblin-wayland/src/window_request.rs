@@ -267,7 +267,8 @@ impl State {
             self.set_visible(window, !state.minimised);
         }
         // A tiled window is told all four edges and is sent the work area as its bounds, so its client drops the
-        // border and rounding it draws for itself and fits the area.
+        // border and rounding it draws for itself and fits the area. Every window's first configure carries the work
+        // area too, from `State::toplevel_committed`.
         let tiled = self.composer.plugin_window_tiled(window);
         let bounds = if tiled { self.work_area_of(window) } else { None };
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {

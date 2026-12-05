@@ -184,6 +184,35 @@ fn a_request_for_client_side_is_honoured_and_acknowledged() {
     });
 }
 
+/// GTK 3 makes the decoration object after the toplevel's first commit and asks for its own frame at once. The answer
+/// is the object's `mode` alone. Written into the toplevel's state as well, each ask sent the toplevel a configure it
+/// did not need: three before its first buffer, which is how Firefox's first window opened at its minimum size.
+#[test]
+fn an_ask_after_the_first_commit_sends_the_toplevel_no_configure() {
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        plugin.declare_decorations(true);
+        let mut client = Client::connect(session.socket());
+        let (manager, _) = bind(&mut client);
+        let surface = client.compositor.create_surface(&client.qh, ());
+        let xdg_surface = client.wm_base.get_xdg_surface(&surface, &client.qh, ());
+        let toplevel = xdg_surface.get_toplevel(&client.qh, ());
+        toplevel.set_app_id("org.example.gtk3".to_owned());
+        surface.commit();
+        let object = manager.create(&surface, &client.qh, ());
+        object.request_mode(CLIENT);
+        assert_eq!(modes(&mut client, 2), [SERVER, CLIENT], "the object hears its answers");
+        client.wait_until("the initial configure", |app| app.configures >= 1);
+        client.roundtrip();
+        client.roundtrip();
+        assert_eq!(
+            client.state.configures, 1,
+            "the toplevel is configured once, for its first commit"
+        );
+    });
+}
+
 #[test]
 fn a_request_made_before_the_toplevel_is_applied_to_it() {
     let (plugin, hooks) = Plugin::new();
