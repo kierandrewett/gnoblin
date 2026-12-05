@@ -323,7 +323,7 @@ impl Plugin {
             .flat_map(|batch| &batch.events)
             .filter(|event| event.node == node)
             .filter_map(|event| match &event.event {
-                TreeFrameInput::Request(request) => Some(request.name()),
+                TreeFrameInput::Request(request) | TreeFrameInput::Drag { request, .. } => Some(request.name()),
                 TreeFrameInput::Menu { .. } => Some("menu"),
                 TreeFrameInput::Workspace { .. } => Some("workspace"),
                 _ => None,

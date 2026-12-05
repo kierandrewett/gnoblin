@@ -1521,6 +1521,24 @@ impl FakeCompositor {
         }));
     }
 
+    /// The compositor's `move` or `resize` request of a window made while a press of `button` at `x`, `y` (the root's coordinates) holds
+    /// the pointer.
+    pub fn drag_request(&self, node: u64, name: &str, x: f64, y: f64, button: u64) {
+        self.0.borrow_mut().queue.push(TreeIncoming::Event(TreeEvent {
+            frame: 0,
+            seq: 0,
+            node,
+            kind: "request".to_owned(),
+            fields: EventFields {
+                x,
+                y,
+                button,
+                request: name.to_owned(),
+                ..EventFields::default()
+            },
+        }));
+    }
+
     /// The value of a property of a node, as the compositor holds it.
     pub fn value(&self, node: u64, key: &str) -> Option<MirrorValue> {
         self.0

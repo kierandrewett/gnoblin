@@ -123,6 +123,9 @@ pub(crate) struct WindowRequests {
     drag: Option<RequestDrag>,
     /// The seat's pointer subscriptions, which wake the runtime for a drag a request started.
     listening: Vec<Subscription>,
+    /// The window whose `move` or `resize` request the listeners hear now, and where the press that holds the pointer went down: a
+    /// listener's `answer` starts the stock drag from there.
+    asking: Option<(u64, Pt)>,
 }
 
 /// The state of a `client_request`.
@@ -156,8 +159,10 @@ fn listener_member() -> Option<u32> {
 
 // ---- the compositor's requests --------------------------------------------------------------------------------------------------------
 
-/// A request a window made. Answers whether a listener handled it (the stock answer ran when none did).
-pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: f64) -> bool {
+/// A request a window made. Answers whether a listener handled it (the stock answer ran when none did). A `move` or `resize` the client's
+/// press holds the pointer for names that press's `button` (else 0) and where it went down, `x` and `y` in the root's coordinates: the
+/// stock drag starts from there.
+pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: f64, button: u64) -> bool {
     let owner = {
         let policy = rt.policy.borrow();
         if !policy.requests.started {
@@ -182,6 +187,11 @@ pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: 
             .chain(policy.requests.all.iter().cloned())
             .collect()
     };
+    // The press goes to the stock drag; a listener reads `x` and `y` only for a `menu` anchor, 0 for every other kind (the schema's
+    // `client_request`).
+    let pressed = (button != 0).then_some(Pt { x, y });
+    let (x, y) = if pressed.is_some() { (0.0, 0.0) } else { (x, y) };
+    rt.policy.borrow_mut().requests.asking = pressed.map(|pressed| (node, pressed));
     let handled = rt
         .with_cx(owner, |cx| -> Res<bool> {
             let made = cx.spawn(
@@ -219,14 +229,16 @@ pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: 
         })
         .and_then(Result::ok)
         .unwrap_or(false);
+    rt.policy.borrow_mut().requests.asking = None;
     if !handled {
-        answer(rt, node, kind);
+        answer(rt, node, kind, pressed);
     }
     handled
 }
 
-/// Answers `kind` for `client` as the stock policy does.
-fn answer(rt: &Rc<Runtime>, client: u64, kind: u32) {
+/// Answers `kind` for `client` as the stock policy does. A move or resize starts from `pressed`, the press that holds the pointer, when
+/// the request named one: the client asked once the pointer had left its drag threshold, and the window takes the pointer's whole way.
+fn answer(rt: &Rc<Runtime>, client: u64, kind: u32, pressed: Option<Pt>) {
     match kind {
         MAXIMIZE => drop(maximise(rt, client)),
         UNMAXIMIZE => drop(unmaximise(rt, client)),
@@ -238,8 +250,8 @@ fn answer(rt: &Rc<Runtime>, client: u64, kind: u32) {
         RAISE => stack::raise(rt, client),
         LOWER => stack::lower(rt, client),
         ACTIVATE => drop(present(rt, client)),
-        MOVE => drop(begin_move(rt, client)),
-        RESIZE => drop(begin_resize(rt, client)),
+        MOVE => drop(begin_move(rt, client, pressed)),
+        RESIZE => drop(begin_resize(rt, client, pressed)),
         _ => {}
     }
 }
@@ -470,12 +482,13 @@ fn resize_grip(bounds: &Rect, at: Pt) -> u32 {
     1
 }
 
-/// Starts the drag of `rule` for `client`, following the seat's pointer. False when none starts.
-fn begin(rt: &Rc<Runtime>, client: u64, make: impl FnOnce(&Rect, Pt) -> DragRule) -> bool {
+/// Starts the drag of `rule` for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
+/// is when that is `None`. False when none starts.
+fn begin(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>, make: impl FnOnce(&Rect, Pt) -> DragRule) -> bool {
     if !draggable(rt, client) {
         return false;
     }
-    start_drag(rt, client, make, false, None)
+    start_drag(rt, client, make, false, pressed)
 }
 
 /// Whether `client` is a window a move or resize drag takes: alive, and neither tiled, fullscreen nor maximised.
@@ -534,16 +547,18 @@ fn start_drag(
     true
 }
 
-/// Starts the stock move drag for `client`, following the seat's pointer. False when none starts.
-pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64) -> bool {
-    begin(rt, client, |_, _| DragRule::Move {
+/// Starts the stock move drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the pointer
+/// is when that is `None`. False when none starts.
+pub(super) fn begin_move(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
+    begin(rt, client, pressed, |_, _| DragRule::Move {
         snap: Some(SNAP_MARGIN),
     })
 }
 
-/// Starts the stock resize drag for `client`. The corner or the side is chosen from where the pointer is.
-pub(super) fn begin_resize(rt: &Rc<Runtime>, client: u64) -> bool {
-    begin(rt, client, |bounds, at| DragRule::Resize {
+/// Starts the stock resize drag for `client`, following the seat's pointer from `pressed` (the root's coordinates), or from where the
+/// pointer is when that is `None`. The corner or the side is chosen from there.
+pub(super) fn begin_resize(rt: &Rc<Runtime>, client: u64, pressed: Option<Pt>) -> bool {
+    begin(rt, client, pressed, |bounds, at| DragRule::Resize {
         grip: GripChoice::from_member(resize_grip(bounds, at)),
     })
 }
@@ -810,7 +825,16 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .method("answer", |_, cx, args| {
             let rt = runtime_of(cx)?;
-            answer(&rt, client_node(cx.ctx(), "answer", &args[0])?, args[1].enum_value()?);
+            let client = client_node(cx.ctx(), "answer", &args[0])?;
+            // A listener that answers the request in flight with the stock answer starts its drag from the press it named.
+            let pressed = rt
+                .policy
+                .borrow()
+                .requests
+                .asking
+                .filter(|(asking, _)| *asking == client)
+                .map(|(_, pressed)| pressed);
+            answer(&rt, client, args[1].enum_value()?, pressed);
             Ok(Val::None)
         })
         .method("maximise", |_, cx, args| {
@@ -867,12 +891,14 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::Bool(begin_move(
                 &runtime_of(cx)?,
                 client_node(cx.ctx(), "begin_move", &args[0])?,
+                None,
             )))
         })
         .method("begin_resize", |_, cx, args| {
             Ok(Val::Bool(begin_resize(
                 &runtime_of(cx)?,
                 client_node(cx.ctx(), "begin_resize", &args[0])?,
+                None,
             )))
         })
         .method("kept", |_, cx, args| {

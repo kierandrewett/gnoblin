@@ -70,8 +70,8 @@ pub(crate) fn stop_focus(rt: &Rc<Runtime>) {
 }
 
 /// A request a window made. Answers whether a listener handled it.
-pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: f64) -> bool {
-    requests::on_request(rt, node, request, x, y)
+pub(crate) fn on_request(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
+    requests::on_request(rt, raw.node, &raw.request, raw.x, raw.y, raw.button)
 }
 
 /// A pointer edge on a window (`enter`, `motion`, `leave`, `press`, `release`).

@@ -725,7 +725,7 @@ fn pointer_edges_reach_the_plugin_in_the_order_they_arrive_in_one_batch() {
         .iter()
         .map(|event| match &event.event {
             TreeFrameInput::Input(input) => input.name(),
-            TreeFrameInput::Request(_) => "request",
+            TreeFrameInput::Request(_) | TreeFrameInput::Drag { .. } => "request",
             TreeFrameInput::Menu { .. } => "menu",
             TreeFrameInput::Workspace { .. } => "workspace",
             TreeFrameInput::Ready => "ready",
