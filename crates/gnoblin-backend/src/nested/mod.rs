@@ -1773,9 +1773,17 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.settle();
         let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
-            // The parent states positions on the window, which shows a turned output's frame turned: they are turned
-            // back into the frame the session composes.
-            host.input(input::turned_back(event, &self.outputs, pointer));
+            // The parent states positions on the window, which shows a turned output's frame turned and a scaled
+            // output's frame at another logical size: they are carried into the frame the session composes.
+            let targets = &self.targets;
+            let window = |id: OutputId| {
+                targets
+                    .iter()
+                    .flatten()
+                    .find(|target| target.output().id == id)
+                    .map(NestedTarget::window)
+            };
+            host.input(input::window_to_frame(event, &self.outputs, window, pointer));
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)

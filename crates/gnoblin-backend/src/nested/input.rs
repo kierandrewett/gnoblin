@@ -26,8 +26,13 @@
 //!    remembers the output and the last position, so `Up` carries both:
 //!    `a_touch_up_keeps_its_output_and_position`.
 //! 5. **Input on a turned output lands where the window does not show it.** The parent states positions on the
-//!    window, which shows the frame turned; [`turned_back`] turns every position (pointer, touch, tablet tool) and a
+//!    window, which shows the frame turned; [`window_to_frame`] turns every position (pointer, touch, tablet tool) and a
 //!    relative motion's axes back into the frame: `a_turned_outputs_input_lands_where_the_window_shows_it`.
+//! 6. **Input on an output the session scales lands where the window does not show it.** An output whose scale the
+//!    configuration chose composes a logical frame of another size than the window the parent shows it in (a
+//!    2556-pixel window at scale 1.5 shows a 1704-pixel frame), so a position on the window is scaled into the frame
+//!    too. Before, it was taken as a frame position, and a click hit what is drawn at one and a half times its
+//!    distance from the corner: `a_scaled_outputs_input_lands_where_the_window_shows_it`.
 
 use std::collections::VecDeque;
 
@@ -536,34 +541,43 @@ fn axis_coordinate(value: f64) -> i32 {
     }
 }
 
-/// `event` as the session sees it. A turned output's window stands upright on the parent's desktop the way the turned
-/// panel would stand on a desk, so a position the parent states on it is turned back into the frame the output
-/// composes upright ([`panel_to_frame`], the mapping the DRM backend turns a touchscreen with), and a relative motion's
-/// axes with it. `pointer` is the output the pointer is on, which a relative motion belongs to. Everything else, and
-/// every event of an upright output, is passed on as it is.
-pub(crate) fn turned_back(event: InputEvent, outputs: &[Output], pointer: Option<OutputId>) -> InputEvent {
-    let turned = |id: OutputId| {
-        outputs
-            .iter()
-            .find(|output| output.id == id && output.orientation != Orientation::Normal)
+/// `event` as the session sees it. The parent states positions on the output's window, in the window's logical size
+/// (`window` names it per output; an output it does not know is taken to fill a window of its own logical size). A
+/// turned output's window stands upright on the parent's desktop the way the turned panel would stand on a desk, and
+/// an output whose scale the session chose shows a frame of another logical size than the window, so a position is
+/// carried into the frame the output composes by its fraction of the window ([`panel_to_frame`], the mapping the DRM
+/// backend turns a touchscreen with), and a relative motion's axes with it. `pointer` is the output the pointer is on,
+/// which a relative motion belongs to. An upright output whose window is its frame passes everything on as it is.
+pub(crate) fn window_to_frame(
+    event: InputEvent,
+    outputs: &[Output],
+    window: impl Fn(OutputId) -> Option<Size>,
+    pointer: Option<OutputId>,
+) -> InputEvent {
+    let mapped = |id: OutputId| {
+        let output = outputs.iter().find(|output| output.id == id)?;
+        let shown = window(id)
+            .filter(|size| size.width > 0 && size.height > 0)
+            .unwrap_or_else(|| window_of(output));
+        (output.orientation != Orientation::Normal || shown != output.logical_size()).then_some((output, shown))
     };
     let mut event = event;
     match &mut event {
         InputEvent::PointerMotion { output, position, .. } | InputEvent::Touch { output, position, .. } => {
-            if let Some(turned) = turned(*output) {
-                *position = pixel_back(turned, *position);
+            if let Some((output, shown)) = mapped(*output) {
+                *position = pixel_back(output, shown, *position);
             }
         }
         InputEvent::Tablet(
             TabletEvent::ToolIn { output, position, .. } | TabletEvent::ToolMotion { output, position, .. },
         ) => {
-            if let Some(turned) = turned(*output) {
-                *position = point_back(turned, *position);
+            if let Some((output, shown)) = mapped(*output) {
+                *position = point_back(output, shown, *position);
             }
         }
         InputEvent::PointerMotionRelative { dx, dy, .. } => {
-            if let Some(turned) = pointer.and_then(turned) {
-                (*dx, *dy) = delta_back(turned, *dx, *dy);
+            if let Some((output, shown)) = pointer.and_then(mapped) {
+                (*dx, *dy) = delta_back(output, shown, *dx, *dy);
             }
         }
         _ => {}
@@ -571,7 +585,7 @@ pub(crate) fn turned_back(event: InputEvent, outputs: &[Output], pointer: Option
     event
 }
 
-/// The window of `output`: its logical size with the axes the parent's window has.
+/// The window an output fills when nothing else is known of it: its logical size with the axes the parent's window has.
 fn window_of(output: &Output) -> Size {
     let logical = output.logical_size();
     if output.orientation.swaps_axes() {
@@ -581,19 +595,18 @@ fn window_of(output: &Output) -> Size {
     }
 }
 
-/// A point of the window, as a fraction of it, as the fraction of the frame it shows.
-fn frame_fraction(output: &Output, x: f64, y: f64) -> [f64; 2] {
-    let window = window_of(output);
+/// A point of the window `shown`, as a fraction of it, as the fraction of the frame it shows.
+fn frame_fraction(output: &Output, shown: Size, x: f64, y: f64) -> [f64; 2] {
     panel_to_frame(
         output.orientation,
-        [x / f64::from(window.width.max(1)), y / f64::from(window.height.max(1))],
+        [x / f64::from(shown.width.max(1)), y / f64::from(shown.height.max(1))],
     )
 }
 
 /// A whole logical pixel of the window, as the pixel of the frame its centre shows.
-fn pixel_back(output: &Output, at: Point) -> Point {
+fn pixel_back(output: &Output, shown: Size, at: Point) -> Point {
     let frame = output.logical_size();
-    let [x, y] = frame_fraction(output, f64::from(at.x) + 0.5, f64::from(at.y) + 0.5);
+    let [x, y] = frame_fraction(output, shown, f64::from(at.x) + 0.5, f64::from(at.y) + 0.5);
     Point::new(
         axis_coordinate((x * f64::from(frame.width)).floor()),
         axis_coordinate((y * f64::from(frame.height)).floor()),
@@ -601,17 +614,17 @@ fn pixel_back(output: &Output, at: Point) -> Point {
 }
 
 /// A point of the window, as the point of the frame it shows.
-fn point_back(output: &Output, at: PointF) -> PointF {
+fn point_back(output: &Output, shown: Size, at: PointF) -> PointF {
     let frame = output.logical_size();
-    let [x, y] = frame_fraction(output, at.x, at.y);
+    let [x, y] = frame_fraction(output, shown, at.x, at.y);
     PointF::new(x * f64::from(frame.width), y * f64::from(frame.height))
 }
 
 /// A movement across the window, as the movement across the frame.
-fn delta_back(output: &Output, dx: i32, dy: i32) -> (i32, i32) {
+fn delta_back(output: &Output, shown: Size, dx: i32, dy: i32) -> (i32, i32) {
     let frame = output.logical_size();
-    let [ox, oy] = frame_fraction(output, 0.0, 0.0);
-    let [x, y] = frame_fraction(output, f64::from(dx), f64::from(dy));
+    let [ox, oy] = frame_fraction(output, shown, 0.0, 0.0);
+    let [x, y] = frame_fraction(output, shown, f64::from(dx), f64::from(dy));
     (
         axis_coordinate((x - ox) * f64::from(frame.width)),
         axis_coordinate((y - oy) * f64::from(frame.height)),
@@ -1104,16 +1117,23 @@ mod tests {
             output,
             position: Point::new(x, y),
         };
+        // The window of a turned output at scale one is its frame with the axes exchanged, whether the backend names
+        // it or not.
+        let named = |id: OutputId| (id == OUTPUT).then_some(Size::new(640, 480));
         assert_eq!(
-            turned_back(motion(OUTPUT, 0, 0), &outputs, None),
+            window_to_frame(motion(OUTPUT, 0, 0), &outputs, |_| None, None),
             motion(OUTPUT, 479, 0)
         );
         assert_eq!(
-            turned_back(motion(OUTPUT, 639, 479), &outputs, None),
+            window_to_frame(motion(OUTPUT, 0, 0), &outputs, named, None),
+            motion(OUTPUT, 479, 0)
+        );
+        assert_eq!(
+            window_to_frame(motion(OUTPUT, 639, 479), &outputs, named, None),
             motion(OUTPUT, 0, 639)
         );
         assert_eq!(
-            turned_back(motion(OutputId::new(4), 7, 9), &outputs, None),
+            window_to_frame(motion(OutputId::new(4), 7, 9), &outputs, |_| None, None),
             motion(OutputId::new(4), 7, 9),
             "an upright output's input is as the parent stated it"
         );
@@ -1125,11 +1145,11 @@ mod tests {
             phase: TouchPhase::Down,
         };
         assert!(matches!(
-            turned_back(touch, &outputs, None),
+            window_to_frame(touch, &outputs, named, None),
             InputEvent::Touch { position, .. } if position == Point::new(459, 100)
         ));
         assert_eq!(
-            point_back(&turned, PointF::new(0.0, 0.0)),
+            point_back(&turned, Size::new(640, 480), PointF::new(0.0, 0.0)),
             PointF::new(480.0, 0.0),
             "a tablet's point is turned without rounding"
         );
@@ -1139,14 +1159,82 @@ mod tests {
             dy,
         };
         assert_eq!(
-            turned_back(moved(10, 0), &outputs, Some(OUTPUT)),
+            window_to_frame(moved(10, 0), &outputs, named, Some(OUTPUT)),
             moved(0, 10),
             "across the window is down the frame"
         );
-        assert_eq!(turned_back(moved(0, 10), &outputs, Some(OUTPUT)), moved(-10, 0));
         assert_eq!(
-            turned_back(moved(0, 10), &outputs, Some(OutputId::new(4))),
+            window_to_frame(moved(0, 10), &outputs, named, Some(OUTPUT)),
+            moved(-10, 0)
+        );
+        assert_eq!(
+            window_to_frame(moved(0, 10), &outputs, named, Some(OutputId::new(4))),
             moved(0, 10)
+        );
+    }
+
+    #[test]
+    fn a_scaled_outputs_input_lands_where_the_window_shows_it() {
+        // The configuration gives an output scale 1.5: its 1200x900 window (the parent at scale one) shows a frame of
+        // 800x600 logical pixels, so the window's centre is the frame's centre, not a point one and a half times as far
+        // from the corner.
+        let scaled = Output::new(
+            OUTPUT,
+            "NESTED-1",
+            gnoblin_output::DisplayMode::new(1200, 900, 60_000),
+            gnoblin_types::Scale::new(3, 2),
+        );
+        // A parent at scale two shows 2400x1800 pixels at scale 1.5 in a window of 1200x900: a frame of 1600x1200.
+        let hidpi = Output::new(
+            OutputId::new(4),
+            "NESTED-2",
+            gnoblin_output::DisplayMode::new(2400, 1800, 60_000),
+            gnoblin_types::Scale::new(3, 2),
+        );
+        let plain = Output::new(
+            OutputId::new(5),
+            "NESTED-3",
+            gnoblin_output::DisplayMode::new(1200, 900, 60_000),
+            gnoblin_types::Scale::IDENTITY,
+        );
+        let outputs = [scaled, hidpi, plain];
+        let window = |_: OutputId| Some(Size::new(1200, 900));
+        let motion = |output: OutputId, x: i32, y: i32| InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output,
+            position: Point::new(x, y),
+        };
+        assert_eq!(
+            window_to_frame(motion(OUTPUT, 600, 450), &outputs, window, None),
+            motion(OUTPUT, 400, 300)
+        );
+        assert_eq!(
+            window_to_frame(motion(OUTPUT, 1199, 899), &outputs, window, None),
+            motion(OUTPUT, 799, 599),
+            "the window's last pixel is the frame's last pixel"
+        );
+        assert_eq!(
+            window_to_frame(motion(OutputId::new(4), 600, 450), &outputs, window, None),
+            motion(OutputId::new(4), 800, 600)
+        );
+        assert_eq!(
+            window_to_frame(motion(OutputId::new(5), 600, 450), &outputs, window, None),
+            motion(OutputId::new(5), 600, 450),
+            "an output whose window is its frame is passed on as it is"
+        );
+        assert_eq!(
+            point_back(&outputs[0], Size::new(1200, 900), PointF::new(600.0, 450.0)),
+            PointF::new(400.0, 300.0),
+            "a tablet's point is scaled without rounding"
+        );
+        let moved = |dx, dy| InputEvent::PointerMotionRelative {
+            device: DeviceId::VIRTUAL,
+            dx,
+            dy,
+        };
+        assert_eq!(
+            window_to_frame(moved(30, -15), &outputs, window, Some(OUTPUT)),
+            moved(20, -10)
         );
     }
 }

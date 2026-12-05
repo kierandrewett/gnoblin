@@ -41,7 +41,7 @@
 #[cfg(test)]
 use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_void};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::ThreadId;
 use std::time::Duration;
@@ -235,8 +235,9 @@ pub(super) struct VkContext {
     /// The depth-stencil format a View's picture and a 3D layer's depth test use: `D24S8` where the device draws into it,
     /// else `D32S8`, and `None` on a device with neither (which then draws no View and no 3D layer).
     pub(super) depth_format: Option<vk::Format>,
-    /// The `dev_t` of the render node of the device, when the driver names one (`VK_EXT_physical_device_drm`): what a client
-    /// is told to allocate on, and what a host's dmabuf `main_device` is matched with.
+    /// The `dev_t` of the render node of the device, when the driver names one (`VK_EXT_physical_device_drm`, or the
+    /// PCI address of `VK_EXT_pci_bus_info` looked up in sysfs): what a client is told to allocate on, and what a host's
+    /// dmabuf `main_device` is matched with.
     pub(super) render_node: Option<u64>,
     /// The physical device the context was made on, for the format queries of dmabuf import (`import.rs`).
     pub(super) physical: vk::PhysicalDevice,
@@ -631,7 +632,7 @@ struct Candidate {
     family: u32,
     timestamp_bits: u32,
     info: DeviceInfo,
-    /// The `dev_t` of the device's render node, when `VK_EXT_physical_device_drm` names one.
+    /// The `dev_t` of the device's render node, when [`drm_nodes`] finds one.
     render_node: Option<u64>,
     cache_identity: CacheIdentity,
 }
@@ -842,32 +843,94 @@ fn formats_supported(instance: &Instance, device: vk::PhysicalDevice) -> Result<
     Ok(())
 }
 
-/// The `dev_t` of a device's render node and then its primary node, for those `VK_EXT_physical_device_drm` names.
+/// The `dev_t` of a device's render node and then its primary node.
+///
+/// `VK_EXT_physical_device_drm` names them. A driver without it, or a layer that hides it (RenderDoc's capture layer, which
+/// `ENABLE_VULKAN_RENDERDOC_CAPTURE=1` turns on for every Vulkan program), leaves the device with no node: clients would be
+/// served the dmabuf protocol with no main device, which Xwayland's glamor refuses, and explicit sync would not be offered.
+/// Such a device still names its PCI address (`VK_EXT_pci_bus_info`), and sysfs lists the DRM nodes of that PCI device.
 fn drm_nodes(instance: &Instance, device: vk::PhysicalDevice) -> Vec<u64> {
     // SAFETY: a plain query of a device this instance listed.
     let present = unsafe { instance.enumerate_device_extension_properties(device) }.unwrap_or_default();
-    let has_drm = present.iter().any(|extension| {
-        // SAFETY: the driver NUL-terminates `extension_name` within its 256 bytes.
-        unsafe { CStr::from_ptr(extension.extension_name.as_ptr()) == c"VK_EXT_physical_device_drm" }
-    });
-    if !has_drm {
+    let has = |wanted: &CStr| {
+        present.iter().any(|extension| {
+            // SAFETY: the driver NUL-terminates `extension_name` within its 256 bytes.
+            unsafe { CStr::from_ptr(extension.extension_name.as_ptr()) == wanted }
+        })
+    };
+    if has(c"VK_EXT_physical_device_drm") {
+        let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
+        {
+            let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut drm);
+            // SAFETY: the extension is present, so the structure may be chained; the device is one this instance listed.
+            unsafe { instance.get_physical_device_properties2(device, &mut properties) };
+        }
+        let node = |major: i64, minor: i64| rustix::fs::makedev(major as u32, minor as u32);
+        let mut nodes = Vec::new();
+        if drm.has_render == vk::TRUE {
+            nodes.push(node(drm.render_major, drm.render_minor));
+        }
+        if drm.has_primary == vk::TRUE {
+            nodes.push(node(drm.primary_major, drm.primary_minor));
+        }
+        return nodes;
+    }
+    if !has(c"VK_EXT_pci_bus_info") {
         return Vec::new();
     }
-    let mut drm = vk::PhysicalDeviceDrmPropertiesEXT::default();
+    let mut pci = vk::PhysicalDevicePCIBusInfoPropertiesEXT::default();
     {
-        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut drm);
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut pci);
         // SAFETY: the extension is present, so the structure may be chained; the device is one this instance listed.
         unsafe { instance.get_physical_device_properties2(device, &mut properties) };
     }
-    let node = |major: i64, minor: i64| rustix::fs::makedev(major as u32, minor as u32);
-    let mut nodes = Vec::new();
-    if drm.has_render == vk::TRUE {
-        nodes.push(node(drm.render_major, drm.render_minor));
-    }
-    if drm.has_primary == vk::TRUE {
-        nodes.push(node(drm.primary_major, drm.primary_minor));
+    let address = format!(
+        "{:04x}:{:02x}:{:02x}.{:x}",
+        pci.pci_domain, pci.pci_bus, pci.pci_device, pci.pci_function
+    );
+    let nodes = pci_drm_nodes(Path::new("/sys/bus/pci/devices"), &address);
+    if !nodes.is_empty() {
+        log::info!(
+            area = "render",
+            pci = %address,
+            "the driver names no DRM node (VK_EXT_physical_device_drm is missing or hidden by a layer); the nodes of its PCI device are used"
+        );
     }
     nodes
+}
+
+/// The `dev_t` of the render node and then the primary node sysfs lists for the PCI device at `address`
+/// (`domain:bus:device.function`) under `devices` (`/sys/bus/pci/devices`): its `drm/renderD*/dev` and `drm/card*/dev`,
+/// each `major:minor`.
+fn pci_drm_nodes(devices: &Path, address: &str) -> Vec<u64> {
+    let Ok(entries) = std::fs::read_dir(devices.join(address).join("drm")) else {
+        return Vec::new();
+    };
+    let mut render = None;
+    let mut primary = None;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let slot = if name.starts_with("renderD") {
+            &mut render
+        } else if name
+            .strip_prefix("card")
+            .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            &mut primary
+        } else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(entry.path().join("dev")) else {
+            continue;
+        };
+        if let Some((major, minor)) = text.trim().split_once(':')
+            && let (Ok(major), Ok(minor)) = (major.parse::<u32>(), minor.parse::<u32>())
+        {
+            slot.get_or_insert(rustix::fs::makedev(major, minor));
+        }
+    }
+    render.into_iter().chain(primary).collect()
 }
 
 /// The depth-stencil format the device can draw into, `D24S8` first.
@@ -902,4 +965,37 @@ fn dmabuf_extensions(instance: &Instance, device: vk::PhysicalDevice) -> Vec<&'s
         .filter(|name| has(name))
         .filter(|name| *name != c"VK_EXT_external_memory_dma_buf" || has(c"VK_KHR_external_memory_fd"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pci_drm_nodes;
+
+    /// Writes `dev` files the way sysfs lists a PCI GPU's DRM nodes under `0000:2d:00.0/drm`.
+    fn sysfs(nodes: &[(&str, &str)]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().expect("temporary directory");
+        for (name, dev) in nodes {
+            let dir = root.path().join("0000:2d:00.0/drm").join(name);
+            std::fs::create_dir_all(&dir).expect("node directory");
+            std::fs::write(dir.join("dev"), format!("{dev}\n")).expect("dev file");
+        }
+        root
+    }
+
+    #[test]
+    fn a_pci_device_names_its_render_node_first_then_its_card() {
+        let root = sysfs(&[("card1", "226:1"), ("controlD65", "226:65"), ("renderD128", "226:128")]);
+        assert_eq!(
+            pci_drm_nodes(root.path(), "0000:2d:00.0"),
+            [rustix::fs::makedev(226, 128), rustix::fs::makedev(226, 1)]
+        );
+    }
+
+    #[test]
+    fn a_pci_device_without_drm_nodes_names_none() {
+        let root = sysfs(&[("renderD128", "226:128")]);
+        assert!(pci_drm_nodes(root.path(), "0000:01:00.0").is_empty());
+        let unreadable = sysfs(&[("renderD128", "not a number")]);
+        assert!(pci_drm_nodes(unreadable.path(), "0000:2d:00.0").is_empty());
+    }
 }
