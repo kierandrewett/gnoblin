@@ -9,7 +9,9 @@
 //! A client that answers the configure at once is waited for, briefly, before the frame is drawn, so the frame that sent
 //! the configure draws the client at its new size. A client that draws only when a frame callback tells it to (foot,
 //! GTK) is sent the frame's callbacks before that wait, and a configure sent in a turn whose frame was not drawn (a
-//! nested parent still busy with the last one) is waited for by the next frame that is.
+//! nested parent still busy with the last one) is waited for by the next frame that is. A client that missed the wait
+//! at the start of a drag is waited for again later in it, and a drag the plugin runs for a client's own `move` request
+//! has its answer to the pointer drawn in the frame that told it of the motion, as a drag of the plugin's own does.
 //!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
@@ -23,14 +25,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::{Headless, HeadlessTarget};
-use gnoblin_backend::{Backend, BackendError, BackendEvent, InputSource, Present, Target};
-use gnoblin_render::transaction::TreeValue;
+use gnoblin_backend::{Backend, BackendError, BackendEvent, InputEvent, InputSource, Present, Target};
+use gnoblin_render::transaction::{TreeChange, TreeValue};
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::OutputId;
-use gnoblin_wayland::State;
+use gnoblin_types::{DeviceId, NodeId, OutputId, Point};
+use gnoblin_wayland::{State, TreeBatch, TreeHooks};
 use gnoblin_wayland_testkit::session::frame::Answers;
 use session::plugin::Plugin;
-use session::{App, Client, Session};
+use session::{App, BTN_LEFT, Client, Session};
 use smithay::reexports::calloop::LoopHandle;
 
 /// How long the loop is held after a drawn frame before it goes on without the client's word.
@@ -122,6 +124,10 @@ impl Gate {
 struct Gated {
     inner: Headless,
     gate: Arc<Gate>,
+    /// Whether the turn's frame is due, as `frame_due` answered at the start of the turn. The test may make the frame due
+    /// while a turn that found it not due is running; that turn still draws nothing, as a nested backend's would, rather
+    /// than drawing a frame the host decided, without waiting for anything, was not one.
+    due: bool,
 }
 
 impl Gated {
@@ -157,7 +163,7 @@ impl Backend<State> for Gated {
 
     fn render(&mut self, host: &mut State, output: OutputId) -> Result<Present, BackendError> {
         // As the nested backend while its parent has not finished the last frame: the host keeps the damage.
-        if self.gate.not_due.load(Ordering::SeqCst) {
+        if !self.due {
             return Ok(Present::Nothing);
         }
         let before = self.presents(output);
@@ -182,7 +188,8 @@ impl Backend<State> for Gated {
     }
 
     fn frame_due(&mut self, _output: OutputId) -> bool {
-        !self.gate.not_due.load(Ordering::SeqCst)
+        self.due = !self.gate.not_due.load(Ordering::SeqCst);
+        self.due
     }
 
     fn dispatch(&mut self, host: &mut State) -> Vec<BackendEvent> {
@@ -215,10 +222,16 @@ fn receive_until(client: &mut Client, what: &str, done: impl Fn(&App) -> bool) {
 /// A session on the gated backend, with motion off so a mapped window draws no frames of its own after it settles.
 fn start() -> (Session, Plugin, Arc<Gate>) {
     let (plugin, hooks) = Plugin::new();
+    start_with(plugin, hooks)
+}
+
+/// [`start`] with the plugin's hooks as the test made them.
+fn start_with(plugin: Plugin, hooks: TreeHooks) -> (Session, Plugin, Arc<Gate>) {
     let gate = Arc::new(Gate::default());
     let backend = Gated {
         inner: Headless::new(),
         gate: Arc::clone(&gate),
+        due: true,
     };
     (Session::start_on_backend(Box::new(backend), hooks), plugin, gate)
 }
@@ -470,6 +483,203 @@ fn a_plugin_write_that_follows_the_clients_commit_of_a_size_it_wrote_is_drawn_in
             caught_in_time > 0,
             "no frame that drew the client's commit of a size the plugin wrote drew the plugin's next transaction, in \
              {ATTEMPTS} resizes"
+        );
+    });
+}
+
+/// Moves the pointer to a global position, as a device would.
+fn motion(session: &session::Handle, at: Point) {
+    let output = session.windows().outputs().first().copied().expect("an output");
+    session.control.inject_input(InputEvent::PointerMotion {
+        device: DeviceId::VIRTUAL,
+        output,
+        position: at,
+    });
+}
+
+/// Presses or releases the left button where the pointer is.
+fn button(session: &session::Handle, pressed: bool) {
+    session.control.inject_input(InputEvent::PointerButton {
+        device: DeviceId::VIRTUAL,
+        button: BTN_LEFT,
+        pressed,
+    });
+}
+
+/// Puts the window's node at `(x, y)` with the size `(width, height)` and has the client show a red buffer of that size.
+fn show_red(client: &mut Client, window: &session::Window, plugin: &Plugin, node: NodeId, rect: (i32, i32, i32, i32)) {
+    let (x, y, width, height) = rect;
+    plugin.write(
+        node,
+        &[
+            ("x", TreeValue::Double(f64::from(x))),
+            ("y", TreeValue::Double(f64::from(y))),
+            ("width", TreeValue::Double(f64::from(width))),
+            ("height", TreeValue::Double(f64::from(height))),
+        ],
+    );
+    let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+    window.xdg_surface.set_window_geometry(0, 0, width, height);
+    window.surface.attach(Some(&red), 0, 0);
+    window.surface.damage(0, 0, width, height);
+    window.surface.commit();
+    client.roundtrip();
+}
+
+#[test]
+fn a_client_that_missed_the_commit_wait_at_the_start_of_a_drag_is_waited_for_again_later_in_the_drag() {
+    // GTK draws the first sizes of a drag late and then answers each configure in 1-2 ms. After two misses no frame of
+    // the drag waited for it again, so it was drawn a frame late for the rest of the drag (2.3 frames behind the pointer
+    // where foot was 1.4). Here a plugin node's press holds the drag, the client lets the first two sizes go by, then
+    // answers every size at once: a later frame of the same drag draws its answer.
+    const HANDLE: NodeId = NodeId::new(0x7201);
+    const STEPS: i32 = 14;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        show_red(&mut client, &window, &plugin, node, (40, 30, 200, 150));
+        // A plugin node away from the window; a press on it holds the pointer for the plugin's drag.
+        plugin.create(
+            "view",
+            HANDLE,
+            None,
+            &[
+                ("x", TreeValue::Double(900.0)),
+                ("y", TreeValue::Double(600.0)),
+                ("width", TreeValue::Double(40.0)),
+                ("height", TreeValue::Double(40.0)),
+            ],
+        );
+        motion(session, Point::new(920, 620));
+        client.roundtrip();
+        button(session, true);
+        plugin.wait_input(HANDLE, "press", 1);
+        client.roundtrip();
+
+        let mut caught_in_time = 0;
+        for step in 1..=STEPS {
+            let (width, height) = (200 + 20 * step, 150 + 20 * step);
+            let answers = step > 2;
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+            gate.arm();
+            plugin.write(
+                node,
+                &[
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            if answers {
+                window.xdg_surface.set_window_geometry(0, 0, width, height);
+                window.surface.attach(Some(&red), 0, 0);
+                window.surface.damage(0, 0, width, height);
+                window.surface.commit();
+                client.queue.flush().expect("the commit is sent");
+            }
+            gate.signal();
+            assert!(gate.caught(), "the frame that applied the write held the loop");
+            let corner = Point::new(40 + width - 3, 30 + height - 3);
+            if answers && gate.drawn().pixel(corner) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            client.roundtrip();
+        }
+        button(session, false);
+        client.roundtrip();
+        assert!(
+            caught_in_time > 0,
+            "after missing the first two sizes of a drag, no frame of it drew the client's answer to a size, in {} \
+             resizes it answered at once",
+            STEPS - 2
+        );
+    });
+}
+
+#[test]
+fn a_plugin_answer_to_the_pointer_in_a_move_the_client_asked_for_is_drawn_in_the_frame_that_told_it_of_the_motion() {
+    // A client with its own titlebar (GTK) asks for `move` with its press, and the plugin drags the window after the
+    // seat's pointer. The frames did not take that for a drag, so none waited for the plugin's answer to the motion it
+    // published: the window trailed the pointer by a frame more (2.4 frames) than in a move of the plugin's own (1.3).
+    // As in the tests above, a debug build can miss the wait by chance, hence the attempts.
+    const ATTEMPTS: i32 = 8;
+    let published: Arc<(Mutex<u64>, Condvar)> = Arc::default();
+    let (plugin, mut hooks) = Plugin::new();
+    let publish = Arc::clone(&hooks.publish);
+    hooks.publish = {
+        let published = Arc::clone(&published);
+        Arc::new(move |batch: TreeBatch| {
+            let moved = batch
+                .changes
+                .iter()
+                .any(|change| matches!(change, TreeChange::Set { key, .. } if key == "pointer_x"));
+            publish(batch);
+            if moved {
+                *published.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+                published.1.notify_all();
+            }
+        })
+    };
+    let (session, plugin, gate) = start_with(plugin, hooks);
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let (_keyboard, pointer) = client.seat_devices();
+        assert!(pointer.is_some(), "the seat offers a pointer");
+        let (width, height) = (200, 150);
+        let mut x = 40;
+        show_red(&mut client, &window, &plugin, node, (x, 30, width, height));
+        let mut caught_in_time = 0;
+        for attempt in 1..=ATTEMPTS {
+            motion(session, Point::new(x + 100, 100));
+            client.roundtrip();
+            let buttons = client.state.pointer_buttons.len();
+            button(session, true);
+            client.wait_until("the press on the window", |app| app.pointer_buttons.len() > buttons);
+            let serial = client.state.button_serial.expect("the press carried a serial");
+            window.toplevel._move(&client.seat, serial);
+            client.roundtrip();
+            plugin.wait_request(node, "move", usize::try_from(attempt).expect("a small count"));
+
+            // The plugin answers the motion as soon as it is published, as std's toolkit does.
+            let to = x + 30;
+            let seen = *published.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let answer = {
+                let plugin = plugin.clone();
+                let published = Arc::clone(&published);
+                std::thread::spawn(move || {
+                    let (count, _) = published
+                        .1
+                        .wait_timeout_while(
+                            published.0.lock().unwrap_or_else(PoisonError::into_inner),
+                            session::TIMEOUT,
+                            |count| *count == seen,
+                        )
+                        .unwrap_or_else(PoisonError::into_inner);
+                    assert!(*count > seen, "the motion was published");
+                    drop(count);
+                    plugin.write(node, &[("x", TreeValue::Double(f64::from(to)))]);
+                })
+            };
+            gate.arm();
+            motion(session, Point::new(to + 100, 100));
+            gate.signal();
+            assert!(gate.caught(), "the frame that published the motion held the loop");
+            if gate.drawn().pixel(Point::new(to + width - 3, 100)) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            answer.join().expect("the plugin answered the motion");
+            button(session, false);
+            client.roundtrip();
+            x = to;
+        }
+        assert!(
+            caught_in_time > 0,
+            "no frame that told the plugin of the pointer in a client's move drew its answer, in {ATTEMPTS} moves"
         );
     });
 }

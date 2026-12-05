@@ -163,10 +163,16 @@ enum DragAnswer {
 /// rather than one frame later; a client that misses it costs a frame this much of its 16 ms.
 const COMMIT_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
 
-/// How many frames in a row a window may miss [`COMMIT_WAIT`] before frames stop waiting for it until the pointer's drag
-/// ends: a client that draws slower than the wait (or allocates a new GPU buffer per size, whose creation is answered on
-/// the next turn) costs at most this many waits per drag.
+/// How many frames in a row a window may miss [`COMMIT_WAIT`] before frames stop waiting for it: a client that draws
+/// slower than the wait (or allocates a new GPU buffer per size, whose creation is answered on the next turn) costs at
+/// most this many waits in a row.
 const COMMIT_MISSES: u8 = 2;
+
+/// Once a window has missed [`COMMIT_MISSES`] waits in a row, one frame in this many of those that sent it a configure
+/// waits for it again, and the others are drawn without waiting. A client that is slow only at the start of a drag (GTK
+/// draws its first sizes late, then answers in 1-2 ms) is caught up again within this many frames rather than drawn a
+/// frame late for the rest of the drag; one that stays slow costs one wait in this many frames.
+const COMMIT_SKIPS: u8 = 4;
 
 /// How long, from the start of the commit wait, a frame that sent a window a size the plugin wrote waits for the plugin's
 /// next transaction: the one that lays the window's frame out for that size. std's toolkit lays its frames out in a turn
@@ -333,8 +339,12 @@ pub struct State {
     /// The windows sent a configure since the last drawn frame, with its serial, the newest per window: that frame waits
     /// for them to commit it ([`State::await_configured_commits`]).
     pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
-    /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; at [`COMMIT_MISSES`] no frame waits for it.
+    /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
+    /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
     commit_misses: HashMap<WindowId, u8>,
+    /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
+    /// the plugin drags the window after the seat's pointer until that press is released.
+    request_drag: bool,
     /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; at [`FRAME_PARTS_MISSES`] no frame waits for it.
     frame_parts_misses: u8,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
@@ -889,6 +899,7 @@ impl State {
             drag_answer: DragAnswer::Prompt,
             configured: Vec::new(),
             commit_misses: HashMap::new(),
+            request_drag: false,
             frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
@@ -2903,7 +2914,9 @@ impl State {
     /// Routes a client's window request to the plugin as an event on the window's node, and
     /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
     /// the policy authority, so the window manager does not act on the request. Otherwise
-    /// returns false and the request takes its usual path.
+    /// returns false and the request takes its usual path. A `move` or `resize` asked for while the client's press
+    /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
+    /// ([`State::pointer_dragging`]).
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
@@ -2911,6 +2924,9 @@ impl State {
         else {
             return false;
         };
+        if matches!(request, TreeRequest::Move | TreeRequest::Resize) && self.pointer.is_grabbed() {
+            self.request_drag = true;
+        }
         self.tree.event(node, request);
         true
     }
@@ -3025,9 +3041,13 @@ impl State {
     }
 
     /// Whether the pointer is in a drag the plugin follows: a claimed pointer chord is held, a button pressed on one of
-    /// the plugin's nodes is held, or the plugin grabs the pointer.
+    /// the plugin's nodes is held, the plugin grabs the pointer, or the press a client asked to move or resize its window
+    /// with is held.
     fn pointer_dragging(&self) -> bool {
-        !self.keyboard_tables.captures.is_empty() || self.plugin_grab.is_some() || self.pointer_grabbed()
+        !self.keyboard_tables.captures.is_empty()
+            || self.plugin_grab.is_some()
+            || self.pointer_grabbed()
+            || (self.request_drag && self.pointer.is_grabbed())
     }
 
     /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
@@ -3072,8 +3092,9 @@ impl State {
     /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
     /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
     /// requests as they arrive, until every configured window committed its configure (or a newer one) or
-    /// [`COMMIT_WAIT`] passed. Only when a backend draws this frame; a window that misses the wait [`COMMIT_MISSES`]
-    /// frames in a row is not waited for again while the pointer stays in its drag.
+    /// [`COMMIT_WAIT`] passed. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
+    /// frames in a row is then waited for only once in [`COMMIT_SKIPS`] frames while the pointer stays in its drag, and
+    /// a commit in time makes every frame wait for it again.
     fn await_configured_commits(&mut self) {
         if !self.pointer_dragging() {
             self.commit_misses.clear();
@@ -3082,8 +3103,16 @@ impl State {
             return;
         }
         let mut waiting = std::mem::take(&mut self.configured);
+        let skipping = &mut self.commit_misses;
         waiting.retain(|(window, toplevel, _)| {
-            toplevel.alive() && self.commit_misses.get(window).copied().unwrap_or(0) < COMMIT_MISSES
+            if !toplevel.alive() {
+                return false;
+            }
+            let Some(misses) = skipping.get_mut(window).filter(|misses| **misses >= COMMIT_MISSES) else {
+                return true;
+            };
+            *misses = misses.saturating_add(1);
+            *misses >= COMMIT_MISSES.saturating_add(COMMIT_SKIPS)
         });
         let deadline = Instant::now() + COMMIT_WAIT;
         loop {
@@ -3114,8 +3143,9 @@ impl State {
             }
         }
         for (window, ..) in waiting {
+            // A miss of the frame that tried again starts the skipped frames over.
             let misses = self.commit_misses.entry(window).or_default();
-            *misses = misses.saturating_add(1);
+            *misses = misses.saturating_add(1).min(COMMIT_MISSES);
             log::debug!(
                 area = "toplevel",
                 %window,
@@ -4778,6 +4808,10 @@ impl Host for State {
                 button,
                 pressed,
             } => {
+                // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
+                if pressed {
+                    self.request_drag = false;
+                }
                 // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
                 // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {
