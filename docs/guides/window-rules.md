@@ -127,9 +127,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 The library's focus policy runs only when a plugin starts it with `FocusPolicy::get(&objects)?.start()?`. The bundled
 `window-state` plugin starts it. With no plugin starting it, no window takes the keyboard: a new window is not focused and
-a click does not move the focus. The policy follows the
-[window-management section](/guides/window-management#focus) of `config.kdl`: by default a click focuses and raises a
-window, and a window that a launcher started does not take focus from the one you are using.
+a click does not move the focus.
+
+The policy follows the [window-management section](/guides/window-management#focus) of `config.kdl`: by default a click
+focuses and raises a window, and a window that a launcher started does not take focus from the one you are using.
 
 The [FocusPolicy](/reference/std/focus-policy) page lists the focus modes:
 

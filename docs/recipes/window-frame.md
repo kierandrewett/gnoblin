@@ -6,9 +6,10 @@ instead, with any UI library.
 
 With no plugin drawing frames, windows have none. Gnoblin tells every client that asks (through `xdg-decoration` or
 KDE's server-decoration protocol) that the server draws the frame, so foot, Qt and other clients that honour the
-protocol draw no frame of their own, and the window's `decoration` is `none`. GTK 3 and GTK 4 apps ask for their own
-frame and draw their header bar whatever they are told; that is the app's content. Turning a frames plugin on or off
-sends every window the new answer.
+protocol draw no frame of their own, and the window's `decoration` is `none`.
+
+GTK 3 and GTK 4 apps draw their header bar whatever they are told; that is the app's content. Turning a frames plugin on
+or off sends every window the new answer.
 
 Turn the bundled plugin off and load yours. With `watch true` in its block, rebuilding the plugin reloads it:
 
@@ -30,11 +31,11 @@ The plugin in `plugins/window-frames` is the starting point. It does four things
    28 pixels above the content of every window.
 2. It shows the titlebar as `buffer` nodes under the window node. A buffer under a window is part of the window's frame, so
    the window's rounded corners, border and shadow include it.
-   - The bar is one buffer whose picture is one pixel wide. The compositor stretches a buffer's picture over its node, so
-     a wider window needs no new picture. Set the bar's `label` to the title, so a screen reader or a test finds it.
-   - The title is a buffer of its own, as wide as the title text. Its `input` is false, so a press on it is a press on
-     the bar.
-   - Each window button is a buffer too.
+    - The bar is one buffer whose picture is one pixel wide. The compositor stretches a buffer's picture over its node, so
+      a wider window needs no new picture. Set the bar's `label` to the title, so a screen reader or a test finds it.
+    - The title is a buffer of its own, as wide as the title text. Its `input` is false, so a press on it is a press on
+      the bar.
+    - Each window button is a buffer too.
 3. It answers input on its buffers: a press on the bar starts a move with std `WindowState.begin_move`, and a press on a
    handle starts a resize with `WindowState.begin_resize`.
 4. On a resize it writes only the places of its buffers that changed, and paints nothing. It paints a picture again only
