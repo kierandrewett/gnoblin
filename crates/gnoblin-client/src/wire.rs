@@ -139,6 +139,15 @@ pub mod member {
     /// Portal client to compositor: a screen cast session ended, so its stream ends.
     /// Privileged.
     pub const CAST_END: &str = "cast.end";
+    /// Privileged client to compositor: connect a new virtual output of a width and height in pixels at a scale. The reply
+    /// names its output number and connector; the output object appears in the graph on the session's next turn. Only a
+    /// backend of virtual outputs (headless) has them to add.
+    pub const OUTPUT_ADD: &str = "output.add";
+    /// Privileged client to compositor: disconnect a virtual output by its number.
+    pub const OUTPUT_REMOVE: &str = "output.remove";
+    /// Privileged client to compositor: every output the session publishes, with its number (the one `cast.grant` and the
+    /// EIS region mapping ids name), its connector and the identity of its `output` object.
+    pub const OUTPUT_LIST: &str = "output.list";
 }
 
 /// The error codes this layer reports in an error frame.
@@ -203,6 +212,10 @@ pub mod code {
     pub const CAPTURE_NO_VIEW: &str = "no-view";
     /// The window a screen cast or its consent question names is not a window the compositor shows.
     pub const CAPTURE_NO_WINDOW: &str = "no-window";
+    /// The session's backend drives displays or host windows, so it has no virtual output to add or remove.
+    pub const NO_VIRTUAL_OUTPUTS: &str = "no-virtual-outputs";
+    /// No output of the session has that number.
+    pub const OUTPUT_UNKNOWN: &str = "output-unknown";
 }
 
 /// The output `cast.grant` names when the user chose none: the first output the compositor has
@@ -662,6 +675,112 @@ pub fn cast_start(request_id: u64, session: &str) -> Envelope {
 /// A screen cast session ended: its stream ends with it. Privileged.
 pub fn cast_end(request_id: u64, session: &str) -> Envelope {
     session_request(member::CAST_END, request_id, session)
+}
+
+/// Connect a new virtual output of `width` by `height` pixels at `scale_percent` (100 is a scale of 1, 150 is 1.5).
+/// Privileged.
+pub fn output_add(request_id: u64, width: u32, height: u32, scale_percent: u32) -> Envelope {
+    let mut writer = Writer::new();
+    writer.u32(width);
+    writer.u32(height);
+    writer.u32(scale_percent);
+    Envelope::request(NAMESPACE, member::OUTPUT_ADD, request_id, writer.finish())
+}
+
+/// Disconnect the virtual output `output`. Privileged.
+pub fn output_remove(request_id: u64, output: u64) -> Envelope {
+    let mut writer = Writer::new();
+    writer.u64(output);
+    Envelope::request(NAMESPACE, member::OUTPUT_REMOVE, request_id, writer.finish())
+}
+
+/// Ask for every output the session publishes. Privileged.
+pub fn output_list(request_id: u64) -> Envelope {
+    Envelope::request(NAMESPACE, member::OUTPUT_LIST, request_id, Vec::new())
+}
+
+/// Decode an `output.add` request: the width and height in pixels and the scale in percent.
+pub fn read_output_add(payload: &[u8]) -> Result<(u32, u32, u32), WireError> {
+    let mut reader = FrameReader::new(payload);
+    let width = reader.u32()?;
+    let height = reader.u32()?;
+    let scale_percent = reader.u32()?;
+    reader.done()?;
+    Ok((width, height, scale_percent))
+}
+
+/// Decode an `output.remove` request: the output's number.
+pub fn read_output_remove(payload: &[u8]) -> Result<u64, WireError> {
+    let mut reader = FrameReader::new(payload);
+    let output = reader.u64()?;
+    reader.done()?;
+    Ok(output)
+}
+
+/// One output of the session, as `output.list` answers it and `output.add` names a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputRow {
+    /// The output's number: what `cast.grant` takes as [`CastSource::Output`], `output.remove` takes, and an EIS region's
+    /// mapping id names (`gnoblin-output-<number>`).
+    pub number: u64,
+    /// The connector name, the `name` property of the output's object.
+    pub connector: String,
+    /// The identity of the output's `output` object, 0 for an output `output.add` just made, whose object is published on
+    /// the session's next turn.
+    pub object: u64,
+}
+
+/// Encode the answer to `output.add` (one row) the way the compositor does.
+#[must_use]
+pub fn output_added_payload(row: &OutputRow) -> Vec<u8> {
+    let mut writer = Writer::new();
+    write_output_row(&mut writer, row);
+    writer.finish()
+}
+
+/// Decode the answer to `output.add`.
+pub fn read_output_added(payload: &[u8]) -> Result<OutputRow, WireError> {
+    let mut reader = FrameReader::new(payload);
+    let row = read_output_row(&mut reader)?;
+    reader.done()?;
+    Ok(row)
+}
+
+/// Encode the answer to `output.list` the way the compositor does.
+#[must_use]
+pub fn output_list_payload(rows: &[OutputRow]) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.u64(rows.len() as u64);
+    for row in rows {
+        write_output_row(&mut writer, row);
+    }
+    writer.finish()
+}
+
+/// Decode the answer to `output.list`.
+pub fn read_output_list(payload: &[u8]) -> Result<Vec<OutputRow>, WireError> {
+    let mut reader = FrameReader::new(payload);
+    let count = reader.u64()?;
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        rows.push(read_output_row(&mut reader)?);
+    }
+    reader.done()?;
+    Ok(rows)
+}
+
+fn write_output_row(writer: &mut Writer, row: &OutputRow) {
+    writer.u64(row.number);
+    writer.text(&row.connector);
+    writer.u64(row.object);
+}
+
+fn read_output_row(reader: &mut FrameReader<'_>) -> Result<OutputRow, WireError> {
+    Ok(OutputRow {
+        number: reader.u64()?,
+        connector: reader.text()?,
+        object: reader.u64()?,
+    })
 }
 
 /// A request routing one key to the open portal dialog. The key is named `escape`,
@@ -2157,6 +2276,51 @@ mod tests {
         assert!(
             read_cast_stream(&short).is_err(),
             "a reply short of its last field is refused"
+        );
+    }
+
+    /// `output.add` carries the size and scale, its answer one row; `output.list` answers every row in order; a short
+    /// payload is refused rather than read as zeros.
+    #[test]
+    fn the_output_members_carry_their_numbers_and_rows() {
+        let add = output_add(3, 1280, 800, 150);
+        assert_eq!(add.member, member::OUTPUT_ADD);
+        assert_eq!(
+            read_output_add(add.payload().expect("a payload")).expect("decodes"),
+            (1280, 800, 150)
+        );
+        let remove = output_remove(4, 7);
+        assert_eq!(
+            read_output_remove(remove.payload().expect("a payload")).expect("decodes"),
+            7
+        );
+        let added = OutputRow {
+            number: 2,
+            connector: "HEADLESS-3".to_owned(),
+            object: 0,
+        };
+        assert_eq!(read_output_added(&output_added_payload(&added)), Ok(added.clone()));
+        let rows = vec![
+            OutputRow {
+                number: 0,
+                connector: "HEADLESS-1".to_owned(),
+                object: 12,
+            },
+            added,
+        ];
+        assert_eq!(read_output_list(&output_list_payload(&rows)), Ok(rows.clone()));
+        assert_eq!(read_output_list(&output_list_payload(&[])), Ok(Vec::new()));
+        let mut short = output_list_payload(&rows);
+        short.truncate(short.len() - 8);
+        assert!(
+            read_output_list(&short).is_err(),
+            "a row short of its object is refused"
+        );
+        let mut writer = Writer::new();
+        writer.u32(1280);
+        assert!(
+            read_output_add(&writer.finish()).is_err(),
+            "a size with no height is refused"
         );
     }
 

@@ -111,6 +111,31 @@ jobs:
       - name: Run the extension workspace gate
         run: just ext-ci
 
+  # The developer viewer is a workspace of its own (`crates/gnoblin-devkit`, own lockfile), so that its window stack's
+  # `wayland-backend` feature `client_system` is not unified into the session's crates; the workspace job does not
+  # build, lint or test it. Its integration tests build and start the session binary from the root workspace.
+  devkit:
+    name: Devkit workspace format, lint, test, licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Install just and cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-deny
+      - name: Install system libraries
+        run: scripts/ci-install-system-libraries.sh
+      - name: Install and show the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - name: Run the devkit workspace gate
+        run: just devkit-ci
+
   # The PipeWire export (`gnoblin-pipewire-export`) and the capture end-to-end tests start a private `pipewire` daemon
   # in a runtime directory of their own, link a producer to a consumer the way a session manager would, and read the
   # frames that arrive. The workspace job runs them too, among everything else; this

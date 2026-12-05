@@ -1,0 +1,560 @@
+//! Starting a nested Gnoblin session for the devkit, or attaching to a running one.
+//!
+//! A started session is the whole session a user logs into (the guardian, its plugin host, services and portal) on the
+//! headless backend, kept apart from the desktop the devkit runs on:
+//!
+//! - its own `0700` runtime directory (`$XDG_RUNTIME_DIR/gnoblin-devkit-<pid>-<n>`), which holds its IPC, Wayland and EIS
+//!   sockets, and its own state and cache directories under it, so its log, output profiles and caches are its own;
+//! - its own `dbus-daemon`, so its services own their names on a bus of their own and not on the desktop's;
+//! - the desktop's PipeWire daemon (`PIPEWIRE_REMOTE`), where its screen casts are published for the devkit to read;
+//! - the user's configuration and data directories, so the user's plugins load, and the `config.kdl` the devkit names
+//!   with `--config`.
+//!
+//! What it writes to its standard output and error is the session's log, kept in a [`SessionLog`]. Dropping the
+//! [`NestedSession`] ends the session (TERM, then KILL after [`STOP_PATIENCE`]), its bus, and removes its directory.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::DirBuilderExt as _;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// The file name of the session's Wayland socket in its runtime directory: the compositor's default socket name.
+pub const WAYLAND_SOCKET_NAME: &str = "gnoblin-wayland.sock";
+
+/// The file name of the IPC socket the devkit gives a session it starts, in its runtime directory.
+pub const IPC_SOCKET_NAME: &str = "ipc.sock";
+
+/// How long a started session may take to serve its IPC and Wayland sockets.
+pub const START_PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long a session has to end after TERM before it is killed.
+pub const STOP_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How many lines of the session's output the log keeps.
+pub const LOG_LINES: usize = 5000;
+
+/// How often a wait looks again.
+const POLL: Duration = Duration::from_millis(25);
+
+/// The variable the session reads its `config.kdl` path from, which must not leak in from the devkit's own session.
+const CONFIG_VARIABLE: &str = gnoblin_plugin_lookup::CONFIG_VARIABLE;
+
+/// Numbers the runtime directories of the sessions one devkit process starts.
+static NEXT_SESSION: AtomicUsize = AtomicUsize::new(0);
+
+/// How to start a session.
+#[derive(Clone, Debug)]
+pub struct LaunchOptions {
+    /// The `gnoblin` launcher to run.
+    pub gnoblin: PathBuf,
+    /// The `config.kdl` the session reads (`--config`), and the file plugin switches edit.
+    pub config: PathBuf,
+    /// The PipeWire daemon's socket the session publishes its casts on; `None` for the desktop's (`PIPEWIRE_REMOTE`, else
+    /// `$XDG_RUNTIME_DIR/pipewire-0`).
+    pub pipewire: Option<PathBuf>,
+    /// More environment for the session, applied last (a test points the configuration and data directories at a
+    /// private home with it).
+    pub env: Vec<(OsString, OsString)>,
+}
+
+/// Why a session did not start.
+#[derive(Debug)]
+pub enum LaunchError {
+    /// The runtime directory could not be made.
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// The error.
+        error: std::io::Error,
+    },
+    /// The private bus did not start.
+    Bus(String),
+    /// The launcher could not be run.
+    Spawn {
+        /// The launcher.
+        program: PathBuf,
+        /// The error.
+        error: std::io::Error,
+    },
+    /// The session ended before it served.
+    Exited {
+        /// How it ended.
+        status: ExitStatus,
+        /// The last lines it wrote.
+        log: String,
+    },
+    /// The session did not serve within [`START_PATIENCE`].
+    Timeout {
+        /// What it did not reach.
+        what: String,
+        /// The last lines it wrote.
+        log: String,
+    },
+}
+
+impl std::fmt::Display for LaunchError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Directory { path, error } => {
+                write!(
+                    formatter,
+                    "the session directory {} could not be made: {error}",
+                    path.display()
+                )
+            }
+            Self::Bus(reason) => write!(formatter, "the session's D-Bus bus did not start: {reason}"),
+            Self::Spawn { program, error } => write!(formatter, "{} could not be run: {error}", program.display()),
+            Self::Exited { status, log } => write!(formatter, "the session ended before it served ({status}):\n{log}"),
+            Self::Timeout { what, log } => write!(
+                formatter,
+                "the session did not reach {what} within {} s:\n{log}",
+                START_PATIENCE.as_secs()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LaunchError {}
+
+/// The last [`LOG_LINES`] lines a session (and the commands launched in it) wrote, shared with the threads that read
+/// them. Clones share one log.
+#[derive(Clone, Debug, Default)]
+pub struct SessionLog {
+    inner: Arc<Mutex<LogLines>>,
+}
+
+#[derive(Debug, Default)]
+struct LogLines {
+    lines: VecDeque<String>,
+    /// Every line ever pushed, so a reader can tell that new lines arrived.
+    total: u64,
+}
+
+impl SessionLog {
+    /// Adds a line, dropping the oldest past [`LOG_LINES`].
+    pub fn push(&self, line: String) {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if inner.lines.len() == LOG_LINES {
+            inner.lines.pop_front();
+        }
+        inner.lines.push_back(line);
+        inner.total = inner.total.saturating_add(1);
+    }
+
+    /// The lines kept, oldest first.
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.lines.iter().cloned().collect()
+    }
+
+    /// How many lines were ever pushed.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).total
+    }
+
+    /// The lines pushed after the first `seen` (a [`Self::total`] read earlier) that are still kept, oldest first, and
+    /// the total now: a reader that keeps its own copy takes only what is new.
+    #[must_use]
+    pub fn since(&self, seen: u64) -> (Vec<String>, u64) {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let new = usize::try_from(inner.total.saturating_sub(seen)).unwrap_or(usize::MAX);
+        let skip = inner.lines.len().saturating_sub(new);
+        (inner.lines.iter().skip(skip).cloned().collect(), inner.total)
+    }
+
+    /// The kept lines as one text, for an error.
+    #[must_use]
+    pub fn tail(&self, count: usize) -> String {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let skip = inner.lines.len().saturating_sub(count);
+        inner.lines.iter().skip(skip).cloned().collect::<Vec<_>>().join("\n")
+    }
+
+    /// Reads `stream` line by line into the log on a thread of its own, each line after `prefix`.
+    pub fn follow(&self, stream: impl Read + Send + 'static, prefix: &'static str) {
+        let log = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("devkit-log".to_owned())
+            .spawn(move || {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    log.push(format!("{prefix}{line}"));
+                }
+            });
+        if let Err(error) = spawned {
+            self.push(format!("[devkit] the log reader could not start: {error}"));
+        }
+    }
+}
+
+/// What the devkit owns of a session it started.
+#[derive(Debug)]
+struct OwnedSession {
+    child: Child,
+    bus: Child,
+    directory: PathBuf,
+}
+
+/// The session the devkit shows: one it started, or one it attached to.
+#[derive(Debug)]
+pub struct NestedSession {
+    ipc: PathBuf,
+    wayland: PathBuf,
+    config: PathBuf,
+    bus_address: Option<String>,
+    log: SessionLog,
+    owned: Option<OwnedSession>,
+}
+
+impl NestedSession {
+    /// Starts a session as [`LaunchOptions`] says and waits until it serves its IPC and Wayland sockets.
+    ///
+    /// # Errors
+    ///
+    /// [`LaunchError`] when the directory, the bus or the launcher fails, or the session ends or does not serve in time.
+    pub fn start(options: &LaunchOptions) -> Result<Self, LaunchError> {
+        let host_runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(std::env::temp_dir, PathBuf::from);
+        let directory = host_runtime.join(format!(
+            "gnoblin-devkit-{}-{}",
+            std::process::id(),
+            NEXT_SESSION.fetch_add(1, Ordering::Relaxed)
+        ));
+        if directory.exists() {
+            let _ = std::fs::remove_dir_all(&directory);
+        }
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .map_err(|error| LaunchError::Directory {
+                path: directory.clone(),
+                error,
+            })?;
+        let (bus, bus_address) = match start_bus() {
+            Ok(bus) => bus,
+            Err(reason) => {
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(LaunchError::Bus(reason));
+            }
+        };
+        let pipewire = options.pipewire.clone().unwrap_or_else(|| host_pipewire(&host_runtime));
+        let ipc = directory.join(IPC_SOCKET_NAME);
+        let wayland = directory.join(WAYLAND_SOCKET_NAME);
+        let mut command = Command::new(&options.gnoblin);
+        command
+            .arg("--config")
+            .arg(&options.config)
+            .env("XDG_RUNTIME_DIR", &directory)
+            .env("XDG_STATE_HOME", directory.join("state"))
+            .env("XDG_CACHE_HOME", directory.join("cache"))
+            .env("GNOBLIN_IPC_SOCKET", &ipc)
+            .env("GNOBLIN_BACKEND", "headless")
+            .env("GNOBLIN_LOG_FORMAT", "plain")
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus_address)
+            .env("PIPEWIRE_REMOTE", &pipewire)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env_remove("DISPLAY")
+            .env_remove(CONFIG_VARIABLE)
+            .envs(options.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                stop_child(bus, Duration::ZERO);
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(LaunchError::Spawn {
+                    program: options.gnoblin.clone(),
+                    error,
+                });
+            }
+        };
+        let log = SessionLog::default();
+        if let Some(stdout) = child.stdout.take() {
+            log.follow(stdout, "");
+        }
+        if let Some(stderr) = child.stderr.take() {
+            log.follow(stderr, "");
+        }
+        let mut session = Self {
+            ipc,
+            wayland,
+            config: options.config.clone(),
+            bus_address: Some(bus_address),
+            log,
+            owned: Some(OwnedSession { child, bus, directory }),
+        };
+        session.wait_serving()?;
+        Ok(session)
+    }
+
+    /// A session that is already running, served at `ipc` (its IPC socket) and `wayland` (its Wayland socket), whose
+    /// plugin switches edit `config`. Nothing is started and nothing is stopped.
+    #[must_use]
+    pub fn attach(ipc: PathBuf, wayland: PathBuf, config: PathBuf) -> Self {
+        Self {
+            ipc,
+            wayland,
+            config,
+            bus_address: None,
+            log: SessionLog::default(),
+            owned: None,
+        }
+    }
+
+    /// The session's IPC socket.
+    #[must_use]
+    pub fn ipc(&self) -> &Path {
+        &self.ipc
+    }
+
+    /// The session's Wayland socket.
+    #[must_use]
+    pub fn wayland(&self) -> &Path {
+        &self.wayland
+    }
+
+    /// The `config.kdl` the session reads.
+    #[must_use]
+    pub fn config(&self) -> &Path {
+        &self.config
+    }
+
+    /// What the session and the commands launched in it wrote.
+    #[must_use]
+    pub fn log(&self) -> &SessionLog {
+        &self.log
+    }
+
+    /// Whether the devkit started this session (and ends it when dropped).
+    #[must_use]
+    pub fn is_owned(&self) -> bool {
+        self.owned.is_some()
+    }
+
+    /// How the started session ended, once it has; `None` while it runs, and for an attached one.
+    pub fn exited(&mut self) -> Option<ExitStatus> {
+        self.owned
+            .as_mut()
+            .and_then(|owned| owned.child.try_wait().ok().flatten())
+    }
+
+    /// The environment a program run in the session gets: its Wayland socket, its bus and its IPC socket. `DISPLAY` is
+    /// removed so an X11 program does not reach the desktop the devkit runs on.
+    #[must_use]
+    pub fn client_env(&self) -> Vec<(OsString, OsString)> {
+        let mut env = vec![
+            (OsString::from("WAYLAND_DISPLAY"), self.wayland.clone().into_os_string()),
+            (OsString::from("GNOBLIN_IPC_SOCKET"), self.ipc.clone().into_os_string()),
+            (OsString::from("XDG_SESSION_TYPE"), OsString::from("wayland")),
+        ];
+        if let Some(address) = &self.bus_address {
+            env.push((OsString::from("DBUS_SESSION_BUS_ADDRESS"), OsString::from(address)));
+        }
+        env
+    }
+
+    /// Runs `command_line` with `sh -c` in the session ([`Self::client_env`]); what it writes goes to the log, and its
+    /// end is logged.
+    ///
+    /// # Errors
+    ///
+    /// The error of starting the shell.
+    pub fn launch(&self, command_line: &str) -> std::io::Result<u32> {
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(command_line)
+            .envs(self.client_env())
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn()?;
+        let pid = child.id();
+        if let Some(stdout) = child.stdout.take() {
+            self.log.follow(stdout, "[launch] ");
+        }
+        if let Some(stderr) = child.stderr.take() {
+            self.log.follow(stderr, "[launch] ");
+        }
+        self.log.push(format!("[devkit] launched `{command_line}` (pid {pid})"));
+        let log = self.log.clone();
+        let line = command_line.to_owned();
+        let reaper = std::thread::Builder::new()
+            .name("devkit-launch".to_owned())
+            .spawn(move || match child.wait() {
+                Ok(status) => log.push(format!("[devkit] `{line}` ended ({status})")),
+                Err(error) => log.push(format!("[devkit] `{line}` could not be waited for: {error}")),
+            });
+        if let Err(error) = reaper {
+            self.log
+                .push(format!("[devkit] the launch reaper could not start: {error}"));
+        }
+        Ok(pid)
+    }
+
+    /// Ends a session the devkit started: TERM, then KILL after [`STOP_PATIENCE`]; then its bus, and its directory.
+    /// Nothing happens for an attached session.
+    pub fn stop(&mut self) {
+        if let Some(owned) = self.owned.take() {
+            stop_child(owned.child, STOP_PATIENCE);
+            stop_child(owned.bus, Duration::ZERO);
+            let _ = std::fs::remove_dir_all(&owned.directory);
+        }
+    }
+
+    /// Waits until the IPC socket accepts a connection and the Wayland socket is there.
+    fn wait_serving(&mut self) -> Result<(), LaunchError> {
+        let deadline = Instant::now() + START_PATIENCE;
+        let mut what = "its IPC socket";
+        loop {
+            let serving = UnixStream::connect(&self.ipc).is_ok();
+            if serving {
+                what = "its Wayland socket";
+                if self.wayland.exists() {
+                    return Ok(());
+                }
+            }
+            if let Some(status) = self.exited() {
+                let log = self.log.tail(40);
+                self.stop();
+                return Err(LaunchError::Exited { status, log });
+            }
+            if Instant::now() >= deadline {
+                let log = self.log.tail(40);
+                self.stop();
+                return Err(LaunchError::Timeout {
+                    what: what.to_owned(),
+                    log,
+                });
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
+impl Drop for NestedSession {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Starts a private `dbus-daemon` and answers it with its address.
+fn start_bus() -> Result<(Child, String), String> {
+    let mut bus = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| {
+            format!("dbus-daemon could not be run ({error}); the session's services need a bus of their own")
+        })?;
+    let Some(stdout) = bus.stdout.take() else {
+        stop_child(bus, Duration::ZERO);
+        return Err("dbus-daemon's output could not be read".to_owned());
+    };
+    let address = BufReader::new(stdout)
+        .lines()
+        .map_while(Result::ok)
+        .find(|line| line.starts_with("unix:"));
+    match address {
+        Some(address) => Ok((bus, address)),
+        None => {
+            stop_child(bus, Duration::ZERO);
+            Err("dbus-daemon printed no bus address".to_owned())
+        }
+    }
+}
+
+/// The desktop's PipeWire socket: `PIPEWIRE_REMOTE` when it names a path, else `pipewire-0` in the runtime directory.
+fn host_pipewire(host_runtime: &Path) -> PathBuf {
+    match std::env::var_os("PIPEWIRE_REMOTE").map(PathBuf::from) {
+        Some(remote) if remote.is_absolute() => remote,
+        Some(remote) if !remote.as_os_str().is_empty() => host_runtime.join(remote),
+        _ => host_runtime.join("pipewire-0"),
+    }
+}
+
+/// Ends `child`: TERM, then KILL when it is still there after `patience`.
+fn stop_child(mut child: Child, patience: Duration) {
+    if let Ok(Some(_)) = child.try_wait() {
+        return;
+    }
+    if let Some(pid) = i32::try_from(child.id()).ok().and_then(rustix::process::Pid::from_raw) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
+    let deadline = Instant::now() + patience;
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(POLL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_keeps_the_newest_lines_and_counts_every_one() {
+        let log = SessionLog::default();
+        for line in 0..(LOG_LINES + 3) {
+            log.push(line.to_string());
+        }
+        let lines = log.lines();
+        assert_eq!(lines.len(), LOG_LINES);
+        assert_eq!(lines.first().map(String::as_str), Some("3"));
+        assert_eq!(log.total(), (LOG_LINES + 3) as u64);
+        assert_eq!(log.tail(2), format!("{}\n{}", LOG_LINES + 1, LOG_LINES + 2));
+        let total = (LOG_LINES + 3) as u64;
+        assert_eq!(
+            log.since(total - 2),
+            (vec![(LOG_LINES + 1).to_string(), (LOG_LINES + 2).to_string()], total)
+        );
+        assert_eq!(log.since(0).0.len(), LOG_LINES, "lines no longer kept are not answered");
+        assert_eq!(log.since(total), (Vec::new(), total));
+    }
+
+    #[test]
+    fn the_pipewire_socket_is_the_remote_or_the_runtime_default() {
+        let runtime = Path::new("/run/user/7");
+        // The environment of the test process is not changed; only the fallback is checked here.
+        if std::env::var_os("PIPEWIRE_REMOTE").is_none() {
+            assert_eq!(host_pipewire(runtime), runtime.join("pipewire-0"));
+        }
+    }
+
+    #[test]
+    fn an_attached_session_names_its_sockets_and_owns_nothing() {
+        let mut session = NestedSession::attach(
+            PathBuf::from("/run/x/ipc.sock"),
+            PathBuf::from("/run/x/gnoblin-wayland.sock"),
+            PathBuf::from("/home/x/.config/gnoblin/config.kdl"),
+        );
+        assert!(!session.is_owned());
+        assert!(session.exited().is_none());
+        let env = session.client_env();
+        assert!(env.contains(&(
+            OsString::from("WAYLAND_DISPLAY"),
+            OsString::from("/run/x/gnoblin-wayland.sock")
+        )));
+        assert!(env.iter().all(|(key, _)| key != "DBUS_SESSION_BUS_ADDRESS"));
+        session.stop();
+    }
+}

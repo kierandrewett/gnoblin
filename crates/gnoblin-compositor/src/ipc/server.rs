@@ -1048,6 +1048,9 @@ impl Dispatcher {
             wire::member::CAST_GRANT => self.cast_grant(client, envelope),
             wire::member::CAST_START => self.cast_start(client, envelope),
             wire::member::CAST_END => self.cast_end(client, envelope),
+            wire::member::OUTPUT_ADD => self.output_add(client, envelope),
+            wire::member::OUTPUT_REMOVE => self.output_remove(client, envelope),
+            wire::member::OUTPUT_LIST => self.output_list(client, envelope),
             _ => self.refuse(
                 client,
                 envelope,
@@ -2345,6 +2348,93 @@ impl Dispatcher {
         self.consent_answer(client, envelope, outcome.map(|()| Vec::new()));
     }
 
+    /// `output.add`: a new virtual output of the size and scale the payload names. The reply names its number and
+    /// connector; the backend connects it and the graph publishes its object on the loop's next turn.
+    fn output_add(&mut self, client: ClientId, envelope: &Envelope) {
+        let (width, height, percent) = match wire::read_output_add(envelope.payload().unwrap_or(&[])) {
+            Ok(request) => request,
+            Err(reason) => {
+                self.refuse(
+                    client,
+                    envelope,
+                    MALFORMED,
+                    &format!("the output.add payload did not decode: {reason}"),
+                );
+                return;
+            }
+        };
+        if let Err(message) = virtual_output_request(width, height, percent) {
+            self.refuse(client, envelope, MALFORMED, &message);
+            return;
+        }
+        let mode = gnoblin_output::DisplayMode::new(width, height, VIRTUAL_OUTPUT_REFRESH);
+        match self
+            .control
+            .add_virtual_output(mode, gnoblin_types::Scale::from_percent(percent))
+        {
+            Some(Ok((output, connector))) => {
+                let row = wire::OutputRow {
+                    number: output.get(),
+                    connector,
+                    object: 0,
+                };
+                if let Some(connection) = self.connections.get_mut(&client) {
+                    connection.send(&Envelope::reply(
+                        wire::NAMESPACE,
+                        envelope.member.clone(),
+                        envelope.request_id,
+                        wire::output_added_payload(&row),
+                    ));
+                }
+            }
+            Some(Err(error)) => self.refuse(client, envelope, virtual_output_code(&error), &error.to_string()),
+            None => self.refuse(client, envelope, wire::code::CAPTURE_UNAVAILABLE, LOOP_SILENT),
+        }
+    }
+
+    /// `output.remove`: the virtual output the payload numbers is disconnected; the graph closes its object on the loop's
+    /// next turn.
+    fn output_remove(&mut self, client: ClientId, envelope: &Envelope) {
+        let number = match wire::read_output_remove(envelope.payload().unwrap_or(&[])) {
+            Ok(number) => number,
+            Err(reason) => {
+                self.refuse(
+                    client,
+                    envelope,
+                    MALFORMED,
+                    &format!("the output.remove payload did not decode: {reason}"),
+                );
+                return;
+            }
+        };
+        match self.control.remove_virtual_output(gnoblin_types::OutputId::new(number)) {
+            Some(Ok(())) => self.reply(client, envelope),
+            Some(Err(error)) => self.refuse(client, envelope, virtual_output_code(&error), &error.to_string()),
+            None => self.refuse(client, envelope, wire::code::CAPTURE_UNAVAILABLE, LOOP_SILENT),
+        }
+    }
+
+    /// `output.list`: every output the graph publishes, with its number, connector and object.
+    fn output_list(&mut self, client: ClientId, envelope: &Envelope) {
+        let rows: Vec<wire::OutputRow> = self
+            .store
+            .published_outputs()
+            .map(|(output, connector, object)| wire::OutputRow {
+                number: output.get(),
+                connector: connector.to_owned(),
+                object: object.get(),
+            })
+            .collect();
+        if let Some(connection) = self.connections.get_mut(&client) {
+            connection.send(&Envelope::reply(
+                wire::NAMESPACE,
+                envelope.member.clone(),
+                envelope.request_id,
+                wire::output_list_payload(&rows),
+            ));
+        }
+    }
+
     /// Answer a member that succeeded and has nothing to carry.
     fn reply(&mut self, client: ClientId, envelope: &Envelope) {
         if let Some(connection) = self.connections.get_mut(&client) {
@@ -3314,6 +3404,9 @@ fn requires_owner(member: &str) -> bool {
             | wire::member::CAST_GRANT
             | wire::member::CAST_START
             | wire::member::CAST_END
+            | wire::member::OUTPUT_ADD
+            | wire::member::OUTPUT_REMOVE
+            | wire::member::OUTPUT_LIST
     )
 }
 
@@ -3326,6 +3419,44 @@ fn capture_refusal(refusal: Refusal) -> (&'static str, &'static str) {
         Refusal::Unavailable => (wire::code::CAPTURE_UNAVAILABLE, "the output has no frame yet"),
         Refusal::TooLarge => (wire::code::CAPTURE_TOO_LARGE, "the picture is too large for one frame"),
         Refusal::Encode => (wire::code::CAPTURE_ENCODE_FAILED, "the frame could not be encoded"),
+    }
+}
+
+/// The refresh rate, in millihertz, of a virtual output `output.add` makes.
+const VIRTUAL_OUTPUT_REFRESH: u32 = 60_000;
+
+/// The scales `output.add` takes, in percent: one half to four.
+const VIRTUAL_OUTPUT_SCALES: std::ops::RangeInclusive<u32> = 50..=400;
+
+/// What a virtual output member answers when the loop did not answer it in time.
+const LOOP_SILENT: &str = "the session's loop did not answer in time; it may be stopping";
+
+/// Checks the size and scale of an `output.add`: each side is 1 to the largest edge the compositor composes, and the
+/// scale is in [`VIRTUAL_OUTPUT_SCALES`]. The error names the numbers and the limits.
+fn virtual_output_request(width: u32, height: u32, percent: u32) -> Result<(), String> {
+    let limit = gnoblin_output::supersample::MAX_VIRTUAL_EDGE;
+    if width == 0 || height == 0 || width > limit || height > limit {
+        return Err(format!(
+            "an output of {width}x{height} pixels cannot be made: each side is 1 to {limit} pixels"
+        ));
+    }
+    if !VIRTUAL_OUTPUT_SCALES.contains(&percent) {
+        return Err(format!(
+            "a scale of {percent}% cannot be given: the scale is {}% to {}%",
+            VIRTUAL_OUTPUT_SCALES.start(),
+            VIRTUAL_OUTPUT_SCALES.end()
+        ));
+    }
+    Ok(())
+}
+
+/// The wire code of a backend's refusal to add or remove a virtual output.
+fn virtual_output_code(error: &gnoblin_backend::BackendError) -> &'static str {
+    match error {
+        gnoblin_backend::BackendError::NoVirtualOutputs => wire::code::NO_VIRTUAL_OUTPUTS,
+        gnoblin_backend::BackendError::UnknownOutput(_) => wire::code::OUTPUT_UNKNOWN,
+        gnoblin_backend::BackendError::DegenerateMode { .. } => MALFORMED,
+        _ => wire::code::CAPTURE_UNAVAILABLE,
     }
 }
 
@@ -3572,7 +3703,10 @@ mod tests {
 
     use gnoblin_client::wire;
 
-    use super::{DEADLINE_TICK, DeadlineClock, IpcEvent, capture_refusal, events, requires_owner, wake};
+    use super::{
+        DEADLINE_TICK, DeadlineClock, IpcEvent, capture_refusal, events, requires_owner, virtual_output_code,
+        virtual_output_request, wake,
+    };
     use gnoblin_capture::still::Refusal;
 
     /// The regression: deadlines were swept only on a quiet `recv_timeout`, so a client that
@@ -3662,6 +3796,46 @@ mod tests {
                 "`{member}` asserts the user's consent, which only the owner's connection may"
             );
         }
+    }
+
+    #[test]
+    fn the_virtual_output_members_are_gated_on_the_owner_connection() {
+        // Failure mode: a connection that is not the owner's must not change the session's outputs.
+        for member in [
+            wire::member::OUTPUT_ADD,
+            wire::member::OUTPUT_REMOVE,
+            wire::member::OUTPUT_LIST,
+        ] {
+            assert!(
+                requires_owner(member),
+                "`{member}` changes or names the session's outputs"
+            );
+        }
+    }
+
+    #[test]
+    fn a_virtual_output_request_names_its_numbers_and_the_limits() {
+        assert_eq!(virtual_output_request(1280, 800, 100), Ok(()));
+        assert_eq!(virtual_output_request(8192, 8192, 400), Ok(()));
+        let zero = virtual_output_request(0, 800, 100).expect_err("no pixels");
+        assert!(zero.contains("0x800") && zero.contains("8192"), "{zero}");
+        let huge = virtual_output_request(8193, 800, 100).expect_err("above the edge");
+        assert!(huge.contains("8193x800"), "{huge}");
+        let scale = virtual_output_request(800, 600, 25).expect_err("below a half");
+        assert!(
+            scale.contains("25%") && scale.contains("50%") && scale.contains("400%"),
+            "{scale}"
+        );
+        assert_eq!(
+            virtual_output_code(&gnoblin_backend::BackendError::NoVirtualOutputs),
+            wire::code::NO_VIRTUAL_OUTPUTS
+        );
+        assert_eq!(
+            virtual_output_code(&gnoblin_backend::BackendError::UnknownOutput(
+                gnoblin_types::OutputId::new(3)
+            )),
+            wire::code::OUTPUT_UNKNOWN
+        );
     }
 
     #[test]

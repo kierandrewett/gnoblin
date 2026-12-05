@@ -1235,6 +1235,7 @@ dependencies = [
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
+ "gnoblin-output",
  "gnoblin-plugin-host",
  "gnoblin-polkit-auth",
  "gnoblin-portal-core",

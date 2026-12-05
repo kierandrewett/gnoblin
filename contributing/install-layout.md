@@ -41,11 +41,16 @@ library links against, and that no library is missing.
 
 ## Programs
 
-| Path                                 | What it is                                     |
-| ------------------------------------ | ---------------------------------------------- |
-| `bin/gnoblin`                        | The session entry point. Starts the session.   |
-| `bin/gnoblinctl`                     | The command-line client for a running session. |
-| `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                            |
+| Path                                 | What it is                                                                        |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `bin/gnoblin`                        | The session entry point. Starts the session.                                      |
+| `bin/gnoblinctl`                     | The command-line client for a running session.                                    |
+| `bin/gnoblin-devkit`                 | The developer viewer: a nested headless session shown in windows on your desktop. |
+| `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                                                               |
+
+`gnoblin-devkit` is a Cargo workspace of its own, so `cargo build --release` at the root does not build it and
+`dist install` installs it only when it is in the target directory. `just dist` builds it; by hand, run
+`cargo build --release --manifest-path crates/gnoblin-devkit/Cargo.toml --target-dir target` before `dist install`.
 
 ## Libraries
 

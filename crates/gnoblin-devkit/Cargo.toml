@@ -1,0 +1,74 @@
+# The developer viewer is a Cargo workspace of its own, with its own `Cargo.lock`, and the root workspace excludes it.
+# Its window stack (eframe on winit) turns on `wayland-backend`'s `client_system` feature; as a member of the root
+# workspace, Cargo's feature unification switched every crate's `wayland-client` to libwayland in a `--workspace`
+# build, the nested backend's among them. Here the feature reaches only this binary and the client crates it builds.
+#
+# It names the Gnoblin crates it uses by path and takes the toolchain and `rustfmt.toml` at the repository root. Build
+# it into the root target directory, where its tests and `cargo xtask dist install` find `gnoblin` beside it:
+# `cargo build --release --manifest-path crates/gnoblin-devkit/Cargo.toml --target-dir target` (`just dist` does).
+# `cargo xtask deps` reads this manifest too, for the `devkit-isolation` rule.
+[workspace]
+resolver = "3"
+
+[package]
+name = "gnoblin-devkit"
+description = "Developer viewer for a nested Gnoblin session: a window per output, input through EIS, a menu of session actions."
+# The root workspace's `[workspace.package]` values, which a separate workspace cannot inherit; keep them equal.
+version = "0.2.0-alpha.0"
+edition = "2024"
+rust-version = "1.97.0"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/kierandrewett/gnoblin"
+publish = false
+
+# The library (`src/lib.rs`) is the devkit without its window: the session, the IPC link, the EI sender, the cast
+# receiver and the plugin switch, which `tests/devkit.rs` drives headless. The binary (`src/main.rs`) is the window.
+
+[dependencies]
+# The client half of the IPC: outputs, casts, the remote desktop grant, plugins, reload and the still picture. The devkit
+# is a client of the session like `gnoblinctl`; it names no compositor crate.
+gnoblin-client = { path = "../gnoblin-client" }
+# The IPC version this build speaks, for the handshake.
+gnoblin-proto = { path = "../gnoblin-proto" }
+# The object graph's vocabulary: snapshots, observations and values of the `output` and `window` objects.
+gnoblin-model = { path = "../gnoblin-model" }
+# Plugin switches are edits of `config.kdl`, read with the session's own parser so a switch lands where the session
+# reads it, and the bundled plugin list says which plugins are on without a section.
+gnoblin-kdl = { path = "../gnoblin-kdl" }
+# The configuration directory and the `GNOBLIN_CONFIG` variable, as the session finds them.
+gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
+# The EI protocol, client side: pointer, buttons, scroll, keys and touch sent to the session's EIS socket.
+reis = { version = "0.7.1", default-features = false }
+# The PipeWire client library: one consumer stream per output cast. The same version and feature as the export.
+pipewire = { version = "0.10", features = ["v0_3_34"] }
+# `poll` over sockets, the monotonic clock EI frames carry, and signals for the session's process. This and the entries
+# below that the root workspace also pins (`clap`, `wayland-client`, `wayland-backend`, `tempfile`) carry the root's
+# version and features; `Cargo.lock` here resolves them to the same releases as the root lock.
+rustix = { version = "1.1.6", features = ["event", "process", "time"] }
+# The command line of the binary.
+clap = { version = "4.6.7", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+# The window: a third-party UI framework with its own window and renderer (`src/main.rs` says why this one). egui
+# on winit, drawn with OpenGL through glow and glutin's EGL, which is loaded at run time. Wayland only (the devkit
+# runs on a Wayland desktop); no accessibility bridge, no clipboard integration, no persistence. `default_fonts`
+# bundles egui's fonts (Ubuntu Light, Hack, emoji): egui has no font without it and draws every text as empty boxes.
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland"] }
+# The window's display handle: the host's `wl_display` the grab and the key reader share with winit.
+raw-window-handle = "0.6.2"
+# The host side of the grab and the key reader: a second queue on winit's own `wl_display` (libwayland, loaded at run
+# time, which winit already uses), `wl_seat`/`wl_keyboard` for evdev key codes and
+# `zwp_keyboard_shortcuts_inhibit_manager_v1` for the grab.
+wayland-client = "0.31.15"
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
+
+[dev-dependencies]
+# The tests' private homes and prefixes.
+tempfile = "3.23.0"
+
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, so the crate states the
+# root workspace's lint table with `unsafe_code = "deny"` and that module alone allows it (Cargo.toml at the root says how).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

@@ -1223,6 +1223,19 @@ pub trait Backend<S: Host + 'static> {
         gnoblin_output::supersample::MAX_VIRTUAL_EDGE
     }
 
+    /// Connects a new virtual output at `mode` and `scale`, and answers its identity and connector name. The output is
+    /// reported as [`BackendEvent::OutputConnected`] on the next dispatch, like a hotplug. A backend whose outputs are
+    /// displays or host windows has none to make, which is the default: [`BackendError::NoVirtualOutputs`].
+    fn add_virtual_output(&mut self, _mode: DisplayMode, _scale: Scale) -> Result<(OutputId, String), BackendError> {
+        Err(BackendError::NoVirtualOutputs)
+    }
+
+    /// Disconnects the virtual output `output`, reported as [`BackendEvent::OutputDisconnected`] on the next dispatch.
+    /// The default, a backend with no virtual outputs, refuses with [`BackendError::NoVirtualOutputs`].
+    fn remove_virtual_output(&mut self, _output: OutputId) -> Result<(), BackendError> {
+        Err(BackendError::NoVirtualOutputs)
+    }
+
     /// The last frame drawn on `output` as the display shows it: [`Backend::capture`] shown at the output's mode.
     ///
     /// An output with no supersampling shows the frame it composed, so this is the same image. A supersampled output
@@ -1329,6 +1342,8 @@ pub enum BackendError {
     /// The output cannot be composed at that supersample factor: the backend renders no larger than its display, or
     /// the virtual surface it needs is above what its renderer can hold. The output keeps what it had.
     Supersample(OutputId),
+    /// The backend has no virtual outputs to add or remove: its outputs are displays or host windows.
+    NoVirtualOutputs,
     /// The output cannot be driven in HDR10; the text says why (its monitor, its connector, its plane or its renderer).
     /// The output stays in SDR.
     Hdr(OutputId, &'static str),
@@ -1376,6 +1391,12 @@ impl fmt::Display for BackendError {
                 write!(
                     formatter,
                     "the gamma ramp for output {output} does not match its table size"
+                )
+            }
+            Self::NoVirtualOutputs => {
+                write!(
+                    formatter,
+                    "this backend drives displays or host windows, not virtual outputs, so it cannot add or remove one"
                 )
             }
             Self::Hdr(output, reason) => {

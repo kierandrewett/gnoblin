@@ -699,6 +699,39 @@ impl<T: Transport> Client<T> {
         self.await_reply(correlation).map(drop)
     }
 
+    /// Connect a new virtual output of `width` by `height` pixels at `scale_percent` (100 is a scale of 1). The answer
+    /// names its number and connector; its `output` object is published on the session's next turn, so the row's
+    /// `object` is 0. The compositor refuses a backend with no virtual outputs ([`crate::code::NO_VIRTUAL_OUTPUTS`]) and
+    /// a size or scale out of range (`malformed`). Privileged.
+    pub fn output_add(&mut self, width: u32, height: u32, scale_percent: u32) -> Result<wire::OutputRow, ClientError> {
+        let correlation = self.next_id();
+        self.send(&wire::output_add(correlation, width, height, scale_percent))?;
+        let payload = self.await_reply(correlation)?;
+        wire::read_output_added(&payload).map_err(|reason| ClientError::Protocol {
+            member: wire::member::OUTPUT_ADD.to_owned(),
+            reason,
+        })
+    }
+
+    /// Disconnect the virtual output numbered `output`. Refused with [`crate::code::OUTPUT_UNKNOWN`] for a number the
+    /// session does not have. Privileged.
+    pub fn output_remove(&mut self, output: u64) -> Result<(), ClientError> {
+        let correlation = self.next_id();
+        self.send(&wire::output_remove(correlation, output))?;
+        self.await_reply(correlation).map(drop)
+    }
+
+    /// Every output the session publishes: its number, connector and `output` object. Privileged.
+    pub fn output_list(&mut self) -> Result<Vec<wire::OutputRow>, ClientError> {
+        let correlation = self.next_id();
+        self.send(&wire::output_list(correlation))?;
+        let payload = self.await_reply(correlation)?;
+        wire::read_output_list(&payload).map_err(|reason| ClientError::Protocol {
+            member: wire::member::OUTPUT_LIST.to_owned(),
+            reason,
+        })
+    }
+
     /// Ask the transport for a read deadline, where it has one.
     ///
     /// A role pumps on a clock: it wants a read that returns when nothing has arrived yet

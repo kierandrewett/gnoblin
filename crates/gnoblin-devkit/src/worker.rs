@@ -1,0 +1,507 @@
+//! The session thread: the one owner of the IPC link and of the EI sender.
+//!
+//! Every [`DevkitLink`] call blocks until the session answers, so none runs on the window's thread. The window sends
+//! [`SessionCommand`]s (actions and input) and reads [`Update`]s; the thread keeps, for each output, a screen cast and its
+//! PipeWire receiver, and one EIS connection for all of them:
+//!
+//! - a cast is (re)started when its output appears or changes shape (mode, scale or logical size: a stream keeps the
+//!   shape it was started with), and again a few seconds after its receiver failed;
+//! - the EIS connection is made again whenever the layout changes, because its absolute regions are the outputs it was
+//!   connected with, and again a second after the session ended it.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use gnoblin_client::wire::PluginRow;
+use gnoblin_devkit::input::EiSender;
+use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
+use gnoblin_devkit::stream::CastReceiver;
+
+/// How long one turn waits for a command before it looks at the session again.
+const TURN: Duration = Duration::from_millis(8);
+
+/// How long after a failure a cast or the EIS connection is tried again.
+const RETRY: Duration = Duration::from_secs(3);
+
+/// How long the plugin list is read again after a switch, waiting for the session to apply it.
+const PLUGIN_WATCH: Duration = Duration::from_secs(10);
+
+/// How often the plugin list is read while it is watched.
+const PLUGIN_POLL: Duration = Duration::from_millis(250);
+
+/// One input event for the session, in its layout's logical coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SessionInput {
+    /// The pointer moved to `(x, y)`.
+    Motion { x: f64, y: f64 },
+    /// The evdev button `code` was pressed or released.
+    Button { code: u32, pressed: bool },
+    /// A smooth scroll by `(dx, dy)` logical pixels.
+    Scroll { dx: f64, dy: f64 },
+    /// A wheel scroll by `(dx, dy)` 120ths of a detent.
+    ScrollDiscrete { dx: i32, dy: i32 },
+    /// The end of a smooth scroll.
+    ScrollStop,
+    /// The evdev key `code` was pressed or released.
+    Key { code: u32, pressed: bool },
+    /// The emulated touch point went down at `(x, y)`.
+    TouchDown { x: f64, y: f64 },
+    /// The emulated touch point moved to `(x, y)`.
+    TouchMotion { x: f64, y: f64 },
+    /// The emulated touch point was lifted.
+    TouchUp,
+}
+
+/// What the window asks of the session.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionCommand {
+    /// Add a virtual output of `width` by `height` pixels at `scale_percent`.
+    AddOutput {
+        width: u32,
+        height: u32,
+        scale_percent: u32,
+    },
+    /// Remove output `number`.
+    RemoveOutput(u64),
+    /// Drive output `number` at `width` by `height` pixels and `scale_percent`.
+    Resize {
+        number: u64,
+        width: u32,
+        height: u32,
+        scale_percent: u32,
+    },
+    /// Send input.
+    Input(SessionInput),
+    /// Turn a plugin on or off in `config.kdl`.
+    SetPlugin { name: String, enabled: bool },
+    /// Read the plugin list.
+    RefreshPlugins,
+    /// Reload the session's configuration.
+    Reload,
+    /// Write a screenshot of the session.
+    Screenshot,
+}
+
+/// What the session thread tells the window.
+pub enum Update {
+    /// The session's outputs changed.
+    Outputs(Vec<DevkitOutput>),
+    /// Output `number` has a new cast; the window shows this receiver's frames from now on.
+    Cast { number: u64, receiver: Arc<CastReceiver> },
+    /// The plugin list, as the session reports it.
+    Plugins(Vec<PluginRow>),
+    /// Whether input reaches the session.
+    InputReady(bool),
+    /// A line for the status bar (and the log).
+    Message(String),
+    /// The connection to the session broke; nothing more will come.
+    Ended(String),
+}
+
+/// The handle the window keeps: commands go in, and dropping it ends the thread.
+pub struct SessionWorker {
+    commands: Option<Sender<SessionCommand>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SessionWorker {
+    /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update.
+    pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>) -> std::io::Result<Self> {
+        let (commands, received) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("devkit-session".to_owned())
+            .spawn(move || {
+                let mut state = SessionThread {
+                    link,
+                    ctx,
+                    updates,
+                    casts: BTreeMap::new(),
+                    input: None,
+                    input_retry: None,
+                    input_ready: false,
+                    layout: Vec::new(),
+                    outputs: Vec::new(),
+                    plugin_watch: None,
+                    next_plugin_poll: Instant::now(),
+                };
+                state.run(&received);
+            })?;
+        Ok(Self {
+            commands: Some(commands),
+            thread: Some(thread),
+        })
+    }
+
+    /// A sender for commands, for the host keyboard's thread.
+    pub fn sender(&self) -> Option<Sender<SessionCommand>> {
+        self.commands.clone()
+    }
+
+    /// Queues `command`; answers whether the thread still runs.
+    pub fn send(&self, command: SessionCommand) -> bool {
+        self.commands
+            .as_ref()
+            .is_some_and(|commands| commands.send(command).is_ok())
+    }
+}
+
+impl Drop for SessionWorker {
+    fn drop(&mut self) {
+        // Every sender gone ends the thread's loop: the window's here, the key reader's when its thread ended first.
+        self.commands = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// One output's cast.
+struct OutputCast {
+    session: String,
+    shape: CastShape,
+    receiver: Arc<CastReceiver>,
+    failed_at: Option<Instant>,
+}
+
+/// What a cast's stream is shaped by: it is started again when any of it changes.
+#[derive(Clone, Debug, PartialEq)]
+struct CastShape {
+    mode: String,
+    scale_percent: u32,
+    width: u32,
+    height: u32,
+}
+
+impl CastShape {
+    fn of(output: &DevkitOutput) -> Self {
+        Self {
+            mode: output.mode.clone(),
+            scale_percent: output.scale_percent(),
+            width: output.width,
+            height: output.height,
+        }
+    }
+}
+
+/// The layout as the EIS regions see it: an output's number, place and logical size.
+type Region = (u64, i64, i64, u32, u32);
+
+struct SessionThread {
+    link: DevkitLink,
+    ctx: egui::Context,
+    updates: Sender<Update>,
+    casts: BTreeMap<u64, OutputCast>,
+    input: Option<(String, EiSender)>,
+    input_retry: Option<Instant>,
+    input_ready: bool,
+    layout: Vec<Region>,
+    outputs: Vec<DevkitOutput>,
+    plugin_watch: Option<Instant>,
+    next_plugin_poll: Instant,
+}
+
+impl SessionThread {
+    fn run(&mut self, commands: &Receiver<SessionCommand>) {
+        self.reconcile();
+        self.refresh_plugins();
+        loop {
+            match commands.recv_timeout(TURN) {
+                Ok(command) => {
+                    self.handle(command);
+                    while let Ok(command) = commands.try_recv() {
+                        self.handle(command);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            match self.link.pump() {
+                Ok(true) => self.reconcile(),
+                Ok(false) => self.retry_failed(),
+                Err(error) => {
+                    self.send(Update::Ended(error.to_string()));
+                    return;
+                }
+            }
+            self.pump_input();
+            self.watch_plugins();
+        }
+        self.shut_down();
+    }
+
+    fn handle(&mut self, command: SessionCommand) {
+        match command {
+            SessionCommand::AddOutput {
+                width,
+                height,
+                scale_percent,
+            } => match self
+                .link
+                .add_output(width, height, scale_percent, Duration::from_secs(10))
+            {
+                Ok(output) => {
+                    self.message(format!("added {} ({width}x{height})", output.connector));
+                    self.reconcile();
+                }
+                Err(error) => self.message(error.to_string()),
+            },
+            SessionCommand::RemoveOutput(number) => {
+                if let Err(error) = self.link.remove_output(number) {
+                    self.message(error.to_string());
+                }
+            }
+            SessionCommand::Resize {
+                number,
+                width,
+                height,
+                scale_percent,
+            } => {
+                let Some(object) = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.number == number)
+                    .map(|output| output.object)
+                else {
+                    return;
+                };
+                if let Err(error) = self.link.resize_output(object, width, height, scale_percent) {
+                    self.message(error.to_string());
+                }
+            }
+            SessionCommand::Input(input) => self.send_input(input),
+            SessionCommand::SetPlugin { name, enabled } => match self.link.set_plugin(&name, enabled) {
+                Ok(()) => {
+                    self.message(format!("{name} {enabled} written to {}", self.link.config().display()));
+                    self.plugin_watch = Some(Instant::now() + PLUGIN_WATCH);
+                    self.next_plugin_poll = Instant::now();
+                }
+                Err(error) => self.message(error.to_string()),
+            },
+            SessionCommand::RefreshPlugins => self.refresh_plugins(),
+            SessionCommand::Reload => match self.link.reload() {
+                Ok(revision) => {
+                    self.message(format!("configuration reloaded (revision {revision})"));
+                    self.plugin_watch = Some(Instant::now() + PLUGIN_WATCH);
+                }
+                Err(error) => self.message(error.to_string()),
+            },
+            SessionCommand::Screenshot => {
+                let path: PathBuf = screenshot_path();
+                match self.link.screenshot(&path) {
+                    Ok(()) => self.message(format!("screenshot written to {}", path.display())),
+                    Err(error) => self.message(error.to_string()),
+                }
+            }
+        }
+    }
+
+    /// Brings the casts and the EIS connection in line with the session's outputs.
+    fn reconcile(&mut self) {
+        let outputs = self.link.outputs();
+        if outputs != self.outputs {
+            self.outputs.clone_from(&outputs);
+            self.send(Update::Outputs(outputs.clone()));
+        }
+        let gone: Vec<u64> = self
+            .casts
+            .keys()
+            .copied()
+            .filter(|number| !outputs.iter().any(|output| output.number == *number))
+            .collect();
+        for number in gone {
+            if let Some(cast) = self.casts.remove(&number) {
+                let _ = self.link.end_cast(&cast.session);
+            }
+        }
+        for output in &outputs {
+            let shape = CastShape::of(output);
+            let current = self.casts.get(&output.number).map(|cast| &cast.shape);
+            if output.width > 0 && current != Some(&shape) {
+                self.start_cast(output.number, shape);
+            }
+        }
+        let layout: Vec<Region> = outputs
+            .iter()
+            .map(|output| (output.number, output.x, output.y, output.width, output.height))
+            .collect();
+        if layout != self.layout {
+            self.layout = layout;
+            self.connect_input();
+        }
+    }
+
+    /// Starts output `number`'s cast again: ends the old one, starts a new one and hands its receiver to the window.
+    fn start_cast(&mut self, number: u64, shape: CastShape) {
+        if let Some(old) = self.casts.remove(&number) {
+            let _ = self.link.end_cast(&old.session);
+        }
+        let (session, stream) = match self.link.start_cast(number) {
+            Ok(started) => started,
+            Err(error) => {
+                self.message(format!("output {number}: {error}"));
+                return;
+            }
+        };
+        let ctx = self.ctx.clone();
+        let wake = move || ctx.request_repaint_of(egui::ViewportId::ROOT);
+        match CastReceiver::connect(None, stream.node, wake) {
+            Ok(receiver) => {
+                let receiver = Arc::new(receiver);
+                self.casts.insert(
+                    number,
+                    OutputCast {
+                        session,
+                        shape,
+                        receiver: Arc::clone(&receiver),
+                        failed_at: None,
+                    },
+                );
+                self.send(Update::Cast { number, receiver });
+            }
+            Err(error) => {
+                let _ = self.link.end_cast(&session);
+                self.message(format!("output {number}: the cast receiver could not start: {error}"));
+            }
+        }
+    }
+
+    /// Starts again a cast whose receiver failed [`RETRY`] ago, and the EIS connection when its retry is due.
+    fn retry_failed(&mut self) {
+        let now = Instant::now();
+        let mut restart = Vec::new();
+        for (number, cast) in &mut self.casts {
+            let Some(failure) = cast.receiver.failure() else {
+                continue;
+            };
+            match cast.failed_at {
+                None => {
+                    cast.failed_at = Some(now);
+                    restart.push((*number, None, Some(failure)));
+                }
+                Some(at) if now.duration_since(at) >= RETRY => restart.push((*number, Some(cast.shape.clone()), None)),
+                Some(_) => {}
+            }
+        }
+        for (number, shape, failure) in restart {
+            if let Some(failure) = failure {
+                self.message(format!(
+                    "output {number}: {failure}; trying again in {} s",
+                    RETRY.as_secs()
+                ));
+            }
+            if let Some(shape) = shape {
+                self.start_cast(number, shape);
+            }
+        }
+        if self.input_retry.is_some_and(|at| now >= at) {
+            self.connect_input();
+        }
+    }
+
+    /// Makes the EIS connection again, for the layout as it is now.
+    fn connect_input(&mut self) {
+        if let Some((session, _)) = self.input.take() {
+            let _ = self.link.end_input(&session);
+        }
+        self.input_retry = None;
+        self.set_input_ready(false);
+        match self.link.connect_input() {
+            Ok(connected) => self.input = Some(connected),
+            Err(error) => {
+                self.message(format!("{error}; trying again in {} s", RETRY.as_secs()));
+                self.input_retry = Some(Instant::now() + RETRY);
+            }
+        }
+    }
+
+    fn pump_input(&mut self) {
+        let Some((_, sender)) = &mut self.input else {
+            return;
+        };
+        sender.pump();
+        let ready = sender.is_ready();
+        if let Some(ended) = sender.ended().map(str::to_owned) {
+            if let Some((session, _)) = self.input.take() {
+                let _ = self.link.end_input(&session);
+            }
+            self.set_input_ready(false);
+            self.message(format!("{ended}; connecting again in {} s", RETRY.as_secs()));
+            self.input_retry = Some(Instant::now() + RETRY);
+            return;
+        }
+        self.set_input_ready(ready);
+    }
+
+    fn send_input(&mut self, input: SessionInput) {
+        let Some((_, sender)) = &mut self.input else {
+            return;
+        };
+        match input {
+            SessionInput::Motion { x, y } => sender.motion_absolute(x, y),
+            SessionInput::Button { code, pressed } => sender.button(code, pressed),
+            SessionInput::Scroll { dx, dy } => sender.scroll(dx, dy),
+            SessionInput::ScrollDiscrete { dx, dy } => sender.scroll_discrete(dx, dy),
+            SessionInput::ScrollStop => sender.scroll_stop(true, true),
+            SessionInput::Key { code, pressed } => sender.key(code, pressed),
+            SessionInput::TouchDown { x, y } => sender.touch_down(0, x, y),
+            SessionInput::TouchMotion { x, y } => sender.touch_motion(0, x, y),
+            SessionInput::TouchUp => sender.touch_up(0),
+        };
+    }
+
+    fn set_input_ready(&mut self, ready: bool) {
+        if ready != self.input_ready {
+            self.input_ready = ready;
+            self.send(Update::InputReady(ready));
+        }
+    }
+
+    fn refresh_plugins(&mut self) {
+        match self.link.plugins() {
+            Ok(rows) => self.send(Update::Plugins(rows)),
+            Err(error) => self.message(error.to_string()),
+        }
+    }
+
+    /// Reads the plugin list every [`PLUGIN_POLL`] while a switch or a reload is being applied.
+    fn watch_plugins(&mut self) {
+        let Some(until) = self.plugin_watch else {
+            return;
+        };
+        let now = Instant::now();
+        if now >= until {
+            self.plugin_watch = None;
+        }
+        if now >= self.next_plugin_poll {
+            self.next_plugin_poll = now + PLUGIN_POLL;
+            if let Ok(rows) = self.link.plugins() {
+                self.send(Update::Plugins(rows));
+            }
+        }
+    }
+
+    fn message(&self, text: String) {
+        self.send(Update::Message(text));
+    }
+
+    fn send(&self, update: Update) {
+        if self.updates.send(update).is_ok() {
+            self.ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+
+    /// Ends every cast and the EIS connection, so the session drops their grants.
+    fn shut_down(&mut self) {
+        for (_, cast) in std::mem::take(&mut self.casts) {
+            let _ = self.link.end_cast(&cast.session);
+        }
+        if let Some((session, _)) = self.input.take() {
+            let _ = self.link.end_input(&session);
+        }
+    }
+}

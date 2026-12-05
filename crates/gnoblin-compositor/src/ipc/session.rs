@@ -732,6 +732,13 @@ impl SessionSync {
             .map(|(output, published)| (*output, published.name.clone()))
     }
 
+    /// Every output this graph publishes, in output-number order: its number, connector and the identity of its object.
+    pub fn published_outputs(&self) -> impl Iterator<Item = (OutputId, &str, ObjectId)> {
+        self.outputs
+            .iter()
+            .map(|(output, published)| (*output, published.name.as_str(), published.object))
+    }
+
     /// The window an object stands for, if it is one this graph publishes.
     ///
     /// It is how a method call finds the window it is about: the wire carries an

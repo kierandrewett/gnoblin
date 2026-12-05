@@ -25,8 +25,9 @@ infra/site/.svelte-kit/
 .ruff_cache/
 .omp/
 
-# Cargo build output
+# Cargo build output, of the root workspace and of the devkit's own workspace when it is built without `--target-dir`
 /target/
+/crates/gnoblin-devkit/target/
 
 # Generated source. Nothing generated is checked in: `crates/gnoblin-proto`'s
 # build script renders the namespace `.proto` documents and the sensitive table

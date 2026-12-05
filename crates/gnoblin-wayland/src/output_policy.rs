@@ -76,6 +76,25 @@ struct PendingApply {
     text: String,
 }
 
+/// The answer to a virtual output being added: its identity and connector, or why the backend refused.
+pub(crate) type VirtualOutputAdded = Result<(OutputId, String), gnoblin_backend::BackendError>;
+
+/// A virtual output change from the IPC, waiting for the loop, which holds the backend.
+#[derive(Debug)]
+enum PendingVirtual {
+    /// Connect a new virtual output at a mode and scale.
+    Add {
+        mode: DisplayMode,
+        scale: gnoblin_types::Scale,
+        reply: std::sync::mpsc::SyncSender<VirtualOutputAdded>,
+    },
+    /// Disconnect one virtual output.
+    Remove {
+        output: OutputId,
+        reply: std::sync::mpsc::SyncSender<Result<(), gnoblin_backend::BackendError>>,
+    },
+}
+
 /// What the session remembers about outputs between layouts.
 #[derive(Default)]
 pub(crate) struct OutputPolicy {
@@ -87,6 +106,8 @@ pub(crate) struct OutputPolicy {
     names: BTreeMap<OutputId, (String, String)>,
     /// Calls the loop has not run yet.
     applies: Vec<PendingApply>,
+    /// Virtual outputs to add or remove, from the IPC, that the loop has not run yet.
+    virtuals: Vec<PendingVirtual>,
     /// The picture a mirror shows in its next frame.
     pictures: BTreeMap<OutputId, Image>,
     /// Shadows whose next frame must be drawn whatever their source did, because they are new or changed.
@@ -368,6 +389,69 @@ impl State {
                     }
                     // The caller may have stopped waiting; its answer is then of no use to anyone.
                     let _ = reply.send(result);
+                }
+            }
+        }
+    }
+
+    /// Takes a virtual output to add from the IPC, to be run by the loop once it holds the backend. The answer is sent on
+    /// `reply`: the new output's identity and connector, or the backend's refusal.
+    pub(crate) fn queue_virtual_output_add(
+        &mut self,
+        mode: DisplayMode,
+        scale: gnoblin_types::Scale,
+        reply: std::sync::mpsc::SyncSender<VirtualOutputAdded>,
+    ) {
+        self.output_policy
+            .virtuals
+            .push(PendingVirtual::Add { mode, scale, reply });
+    }
+
+    /// Takes a virtual output to remove from the IPC, to be run by the loop once it holds the backend.
+    pub(crate) fn queue_virtual_output_remove(
+        &mut self,
+        output: OutputId,
+        reply: std::sync::mpsc::SyncSender<Result<(), gnoblin_backend::BackendError>>,
+    ) {
+        self.output_policy
+            .virtuals
+            .push(PendingVirtual::Remove { output, reply });
+    }
+
+    /// Runs the queued virtual output changes against the backend and answers each. The backend reports an added or
+    /// removed output on its next dispatch, so the layout settles on the next turn as it does for a hotplug.
+    pub(crate) fn run_virtual_outputs(&mut self, backend: &mut dyn Backend<State>) {
+        for pending in std::mem::take(&mut self.output_policy.virtuals) {
+            match pending {
+                PendingVirtual::Add { mode, scale, reply } => {
+                    let added = backend.add_virtual_output(mode, scale);
+                    match &added {
+                        Ok((output, connector)) => log::info!(
+                            area = "output",
+                            output = output.get(),
+                            connector = %connector,
+                            width = mode.width,
+                            height = mode.height,
+                            scale = scale.as_f64(),
+                            "a virtual output was added"
+                        ),
+                        Err(error) => log::info!(area = "output", %error, "a virtual output was not added"),
+                    }
+                    // The caller may have stopped waiting; its answer is then of no use to anyone.
+                    let _ = reply.send(added);
+                }
+                PendingVirtual::Remove { output, reply } => {
+                    let removed = backend.remove_virtual_output(output);
+                    match &removed {
+                        Ok(()) => log::info!(area = "output", output = output.get(), "a virtual output was removed"),
+                        Err(error) => log::info!(
+                            area = "output",
+                            output = output.get(),
+                            %error,
+                            "a virtual output was not removed"
+                        ),
+                    }
+                    let _ = reply.send(removed);
                 }
             }
         }
