@@ -42,6 +42,7 @@
 
 #### Configuration
 
+- **Breaking:** `compositor.nested-decorations` is gone, and a nested session no longer draws a window frame of its own. Each nested window still asks the host for a server-side frame (`xdg-decoration`) and has the host's frame when the host offers one, as Sway does; a host that answers client-side or has no `xdg-decoration`, as GNOME, shows the window with no frame. A `config.kdl` that still sets `nested-decorations` has an unknown key, so at login the whole `compositor` section is dropped and the rest is used: delete the line.
 - Custom shaders are now enabled by default; set `compositor.user-shaders = false` to switch them off, which takes effect at the next login.
 - `Output.apply` and `Output.mirror` now return an `Operation<Output>` that succeeds with the output or fails with the compositor's error message and code, replacing the polled `OutputApplication` with `done` and `error`.
 - Sets `client.frameInset` to a four-sided `FrameInset` (`top`, `right`, `bottom`, `left`) instead of a titlebar height, so layout, placement, drags and snaps keep room on all sides.
@@ -122,7 +123,7 @@
 - A Rust plugin reaches the std library's `Objects` from the core's: `g.objects()?.std()?` or `g.std_objects()?`, both in `gnoblin_std::prelude`.
 - Workspaces, desks and window placement are now handled by the native library, so window membership events and layout arrive one to two frames after the engine sees a window, and floating windows keep their own bounds.
 - `DwindleLayout` now follows Hyprland's dwindle layout, with its `dwindle` section options (`forceSplit`, `preserveSplit`, `smartSplit`, `smartResizing`, `splitBias` and others) and `ratio` from 0.1 to 0.9.
-- Nested session windows now get a frame on any host: the host draws it if it can, otherwise the session draws a minimal title bar and resize border, controlled by `compositor.nested-decorations` (`auto` or `off`).
+- Nested session windows ask the host to draw their frame (`xdg-decoration`, server-side) and have the host's frame when it offers one.
 - Tiling layouts can now be rearranged with the pointer: `Super+MouseLeft+Drag` swaps two tiles on release and `Super+MouseRight+Drag` resizes the nearest divider live, with `triggers` to disable either per layout.
 - Tiled windows now get the four tiled edge states and their output's work area as bounds in their configure, while untiled windows get neither.
 - While a plugin holds the tree, window requests such as `maximize`, `fullscreen`, `minimize`, `close` and `activate` go to the plugin, which answers by setting the window's maximised, fullscreen, minimised and size fields.
