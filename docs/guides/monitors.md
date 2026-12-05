@@ -85,9 +85,8 @@ The `monitors` section holds the settings for every monitor:
        together.
     3. If they are refused too, they are taken one at a time in connector order. Each one that fits beside the ones taken
        before it is applied.
-    4. A section left out in step 3 is tried once more on its own, at the scale each output really has. A global scale the
-       monitor refuses, as a nested session's window keeps the scale its host gives it, does not hold back a position. A
-       section left out in step 1 stays out.
+    4. A section left out in step 3 is tried once more on its own, at the scale each output really has, so a global scale
+       the monitor refuses does not hold back a position. A section left out in step 1 stays out.
 
     Each section still left out is logged with the connector and the setting. If no section applies, the global scale is
     applied on its own.
@@ -103,6 +102,22 @@ The `monitors` section holds the settings for every monitor:
   keeps what you set with `gnoblinctl output call ID apply`.
 - **Rotation.** The renderers draw an output upright only. A section with `transform` set to anything but `normal` is refused
   whole, scale and position included, and `gnoblinctl config validate` warns at the line that wrote it.
+- **A nested session.** When Gnoblin runs as a window of another compositor, each output is a window named `NESTED-1`,
+  `NESTED-2` and so on. A setting the file leaves out follows that window:
+    - the mode is the window's size in pixels at the rate of the host monitor the window is on, and changes when you move
+      the window to a monitor with another rate;
+    - the scale is the one the host gives the window, a fraction such as 1.5 included;
+    - `gnoblinctl output list` shows both, for example `mode="1600x900@144.000"` and `scale=1.5`.
+
+    A setting the file gives wins over the host:
+
+    - a `mode` gives the window that many pixels and the output that rate, and frames are sent no faster than the rate;
+    - a `scale` or `monitors.global-scale` is the scale the session lays out at, and the host still shows the window at its
+      own scale;
+    - `position` places the output as it places any other;
+    - a setting you delete gives the output back to the host.
+
+    The output reports 60 Hz only when the host states no refresh rate for any of its monitors, and the log says so.
 
 ## Set up a monitor in a plugin
 

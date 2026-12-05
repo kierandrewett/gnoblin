@@ -234,4 +234,16 @@ mod tests {
             serde_json::Value::String("NaN".to_owned())
         );
     }
+
+    #[test]
+    fn an_output_scale_is_shown_as_the_decimal_it_is() {
+        // `output list` shows an output's `scale` property this way. A host's `wp_fractional_scale_v1` states its scale
+        // in 120ths, and the session publishes the ratio, never the count of 120ths.
+        let scale = |hundred_twentieths: u32| Value::Double(f64::from(hundred_twentieths) / 120.0);
+        assert_eq!(display(&scale(120)), "1", "scale one, not 120");
+        assert_eq!(display(&scale(180)), "1.5");
+        assert_eq!(display(&scale(150)), "1.25");
+        assert_eq!(display(&scale(240)), "2");
+        assert_eq!(to_json(&scale(180)), serde_json::json!(1.5));
+    }
 }

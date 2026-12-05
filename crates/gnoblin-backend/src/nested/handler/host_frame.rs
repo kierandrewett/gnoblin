@@ -106,8 +106,16 @@ pub(super) struct HostFrame {
     pending: Option<(i32, i32, HostWindowState)>,
     /// The states of the last configure.
     state: HostWindowState,
-    /// The size of the session's output, from the last configure.
+    /// The size of the session's output: the one the session chose, or the one the last configure asked for.
     content: Size,
+    /// The size of the session's output the last configure asked for.
+    asked: Size,
+    /// The size the session chose for its output over the host's ([`Handler::choose_content`]), or [`None`] while it
+    /// follows the host's configure.
+    chosen: Option<Size>,
+    /// The window size the host was last told as both the smallest and the largest, so it does not resize a window
+    /// whose size the session chose; [`None`] while it was told no limit.
+    limits: Option<Size>,
     /// The frame the session draws now, or [`None`] when it draws none.
     wanted: Option<FrameLayout>,
     /// The four strips, by [`Part::index`].
@@ -133,6 +141,9 @@ impl HostFrame {
             pending: None,
             state: HostWindowState::default(),
             content: initial,
+            asked: initial,
+            chosen: None,
+            limits: None,
             wanted: None,
             strips: [None, None, None, None],
             geometry: None,
@@ -235,8 +246,6 @@ impl Handler {
         let frame = &mut objects.frame;
         let (width, height, state) = frame.pending.take().unwrap_or((0, 0, frame.state));
         let wanted = can_draw && wants_frame(setting, frame.answer, state);
-        let inset = if wanted { Inset::of(state) } else { Inset::NONE };
-        let content = content_size(width, height, inset, initial);
         if wanted != frame.wanted.is_some() {
             log::debug!(
                 area = "nested",
@@ -245,9 +254,62 @@ impl Handler {
                 "the session's window frame changed"
             );
         }
+        let inset = if wanted { Inset::of(state) } else { Inset::NONE };
+        frame.asked = content_size(width, height, inset, initial);
         frame.state = state;
+        self.lay_out(index, wanted);
+    }
+
+    /// The size of `index`'s output the host's last configure asked for, in the host's logical pixels.
+    pub(crate) fn asked_content(&self, index: usize) -> Option<Size> {
+        Some(self.objects.get(index)?.as_ref()?.frame.asked)
+    }
+
+    /// Has `index`'s output take `chosen` (in the host's logical pixels) whatever size the host's configures ask for,
+    /// or follow them again with [`None`]. The host is told the window's size is fixed, so it does not offer to resize
+    /// it; the table hears the size as it hears a configure's.
+    pub(crate) fn choose_content(&mut self, index: usize, chosen: Option<Size>) {
+        let Some(Some(objects)) = self.objects.get_mut(index) else {
+            return;
+        };
+        if objects.frame.chosen == chosen {
+            return;
+        }
+        objects.frame.chosen = chosen;
+        let wanted = objects.frame.wanted.is_some();
+        self.lay_out(index, wanted);
+    }
+
+    /// Lays out `index`'s window from what the host asked for and what the session chose: the content, the frame around
+    /// it when `wanted`, and the size limits the host is told. The table hears the content.
+    fn lay_out(&mut self, index: usize, wanted: bool) {
+        let Some(Some(objects)) = self.objects.get_mut(index) else {
+            return;
+        };
+        let frame = &mut objects.frame;
+        let inset = if wanted { Inset::of(frame.state) } else { Inset::NONE };
+        let content = frame.chosen.unwrap_or(frame.asked);
         frame.content = content;
         frame.wanted = wanted.then_some(FrameLayout { content, inset });
+        // The limits are the window's whole size, frame and all, as `xdg_toplevel.set_min_size` states it.
+        let limits = frame.chosen.map(|_| match frame.wanted {
+            Some(layout) => {
+                let window = layout.window();
+                Size::new(window.width, window.height)
+            }
+            None => content,
+        });
+        if frame.limits != limits {
+            let (width, height) = limits.map_or((0, 0), |size| {
+                (
+                    i32::try_from(size.width).unwrap_or(i32::MAX),
+                    i32::try_from(size.height).unwrap_or(i32::MAX),
+                )
+            });
+            objects.toplevel.set_min_size(width, height);
+            objects.toplevel.set_max_size(width, height);
+            frame.limits = limits;
+        }
         self.table.configure(index, content);
     }
 
@@ -258,7 +320,7 @@ impl Handler {
             return Vec::new();
         };
         let scales: Vec<Option<Scale>> = (0..self.objects.len())
-            .map(|index| self.table.applied(index).map(|(_, scale)| scale))
+            .map(|index| self.table.applied(index).map(|applied| applied.scale))
             .collect();
         let Some(subcompositor) = self.subcompositor.as_ref() else {
             // No subsurfaces: a frame was never wanted, and there is nothing to give back.
