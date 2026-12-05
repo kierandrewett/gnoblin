@@ -208,10 +208,11 @@ impl ActivationExport {
         let ownership = decide(&Signals::of_this_process());
         match &ownership {
             Ownership::Owned(why) => {
-                log::info!("[guardian] the D-Bus activation environment is exported: {why}");
+                log::info!(area = "guardian", "the D-Bus activation environment is exported: {why}");
             }
             Ownership::Shared(why) => log::info!(
-                "[guardian] the D-Bus activation environment is left alone, because the bus may be another desktop's: {why}; services the bus starts (xdg-desktop-portal) keep that desktop's"
+                area = "guardian",
+                "the D-Bus activation environment is left alone, because the bus may be another desktop's: {why}; services the bus starts (xdg-desktop-portal) keep that desktop's"
             ),
         }
         ActivationExport {
@@ -246,7 +247,10 @@ impl ActivationExport {
             return Ok(false);
         }
         for name in &environment.unset {
-            log::debug!("[guardian] {name} cannot be removed from the activation environment; the bus keeps it");
+            log::debug!(
+                area = "guardian",
+                "{name} cannot be removed from the activation environment; the bus keeps it"
+            );
         }
         if environment.set.is_empty() {
             return Ok(true);
@@ -280,7 +284,10 @@ fn start_worker() -> Sender<Job> {
         .name("activation-env".to_owned())
         .spawn(move || run_worker(&jobs));
     if let Err(error) = spawned {
-        log::warn!("[guardian] the activation environment worker could not start: {error}");
+        log::warn!(
+            area = "guardian",
+            "the activation environment worker could not start: {error}"
+        );
     }
     sender
 }
