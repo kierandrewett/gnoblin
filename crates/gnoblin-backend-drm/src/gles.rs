@@ -62,6 +62,20 @@ impl GlesScan {
         &self.gles
     }
 
+    /// Whether a GPU reset lost the renderer's context, so the output draws nothing until [`GlesScan::rebuild`].
+    pub(crate) fn is_lost(&self) -> bool {
+        self.gles.is_lost()
+    }
+
+    /// Replaces the renderer with `gles`, made on a new context after a GPU reset, and every slot misses everything:
+    /// the new target holds no pixels, and the host draws the output whole. The caller has imported the scan-out
+    /// buffers into `gles` already.
+    pub(crate) fn replace(&mut self, gles: Gles) {
+        self.gles = gles;
+        self.damage.add_everything();
+        self.display = None;
+    }
+
     /// Gives the output a target of `composed` pixels, which holds no pixels until the next frame paints it whole.
     ///
     /// # Errors
@@ -343,6 +357,127 @@ pub(crate) mod tests {
         );
         assert_eq!(rgb(&picture, 11, 11), [0, 255, 0]);
         assert_eq!(rgb(&picture, 0, 15), [0, 0, 255]);
+    }
+
+    #[test]
+    fn a_reset_marks_the_output_lost_until_its_renderer_is_replaced() {
+        let Some(mut scan) = scan(16) else { return };
+        let one = Scale::integral(1);
+        let size = Size::new(16, 16);
+        scan.compose(&damaged(Rect::new(0, 0, 4, 4)), one, size, Orientation::Normal)
+            .expect("composed");
+        assert!(!scan.is_lost());
+        scan.gles.pretend_reset();
+        assert_eq!(
+            scan.compose(&damaged(Rect::new(8, 8, 2, 2)), one, size, Orientation::Normal),
+            Err(RenderError::Lost)
+        );
+        assert!(
+            scan.is_lost(),
+            "the output draws nothing until its renderer is made again"
+        );
+        scan.damage.written(0);
+        scan.replace(Gles::new(size).expect("a new context"));
+        assert!(!scan.is_lost());
+        assert_eq!(
+            scan.damage.missed(0),
+            [Rect::new(0, 0, 16, 16)],
+            "the new target holds nothing, so every slot misses everything"
+        );
+    }
+
+    #[test]
+    fn a_gbm_buffer_is_written_whole_by_the_context_made_after_a_reset() {
+        use smithay::backend::allocator::dmabuf::AsDmabuf as _;
+        use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+        use smithay::backend::allocator::{Allocator as _, Fourcc, Modifier};
+
+        let Some((node, _)) = render_node() else {
+            eprintln!("SKIPPED: no DRM render node on this machine");
+            return;
+        };
+        let gbm = GbmDevice::new(node).expect("a GBM device on the render node");
+        let display = match gnoblin_render_gles::egl::gbm_display(&gbm) {
+            Ok(display) => display,
+            Err(error) => {
+                eprintln!("SKIPPED: no EGL display on the GBM device: {error}");
+                return;
+            }
+        };
+        let size = Size::new(16, 16);
+        let mut scan = GlesScan::new(
+            Gles::on_display(&display, size).expect("a GLES context on the GPU"),
+            size,
+            1,
+        );
+        println!(
+            "{}: the context reports resets: {}",
+            scan.gles.driver(),
+            scan.gles.reports_resets()
+        );
+        let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let buffer = allocator
+            .create_buffer(16, 16, Fourcc::Xrgb8888, &[Modifier::Invalid])
+            .expect("a GBM buffer");
+        let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+        let mut target = scan.gles.import_scanout(&dmabuf).expect("the buffer imported");
+        let one = Scale::integral(1);
+        let whole = Rect::new(0, 0, 16, 16);
+        scan.draw(
+            0,
+            &mut target,
+            &scene(whole, true, false),
+            one,
+            size,
+            size,
+            Orientation::Normal,
+        )
+        .expect("drawn before the reset");
+
+        scan.gles.pretend_reset();
+        assert_eq!(
+            scan.draw(
+                0,
+                &mut target,
+                &scene(Rect::new(10, 10, 3, 3), true, true),
+                one,
+                size,
+                size,
+                Orientation::Normal
+            ),
+            Err(RenderError::Lost)
+        );
+        assert!(scan.is_lost());
+
+        // What `Buffers::rebuild` does: a new context on the same display imports the buffer the CRTC would still be
+        // showing, then replaces the lost one.
+        let mut fresh = Gles::on_display(&display, size).expect("a new GLES context after the reset");
+        let mut target = fresh.import_scanout(&dmabuf).expect("the same buffer imported into it");
+        scan.replace(fresh);
+        let written = scan
+            .draw(
+                0,
+                &mut target,
+                &scene(Rect::new(10, 10, 3, 3), true, true),
+                one,
+                size,
+                size,
+                Orientation::Normal,
+            )
+            .expect("drawn by the new context");
+        assert_eq!(
+            written,
+            [whole],
+            "the first frame after the reset writes the whole buffer"
+        );
+        let picture = scan.gles.read_dmabuf(&dmabuf).expect("the buffer read back");
+        let rgb = |x: i32, y: i32| {
+            let [r, g, b, _] = picture.colour_at(x, y).expect("a pixel");
+            [r, g, b]
+        };
+        assert_eq!(rgb(3, 3), [255, 0, 0]);
+        assert_eq!(rgb(11, 11), [0, 255, 0]);
+        assert_eq!(rgb(0, 15), [0, 0, 255]);
     }
 
     #[test]

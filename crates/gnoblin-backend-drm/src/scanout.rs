@@ -384,10 +384,12 @@ impl Device {
         Ok(())
     }
 
-    /// Forgets the probe renderer of a device that was lost, so the next question builds one on the new device.
+    /// Forgets the probe renderer of a device that was lost, so the next question builds one on the new device (a GPU
+    /// reset loses the GLES probe's context as well).
     pub(crate) fn forget_lost_probe(&mut self) {
-        if let DeviceApi::Vulkan { probe, .. } = &mut self.api {
-            *probe = None;
+        match &mut self.api {
+            DeviceApi::Vulkan { probe, .. } => *probe = None,
+            DeviceApi::Gles { probe, .. } => *probe = None,
         }
     }
 }
@@ -415,7 +417,7 @@ enum SlotTarget {
 /// One scan-out buffer: the allocation, what its renderer draws it through and its KMS framebuffer.
 struct ScanSlot {
     /// Owns the allocation the dmabuf, the target and the framebuffer all refer to.
-    _buffer: GbmBuffer,
+    buffer: GbmBuffer,
     target: SlotTarget,
     framebuffer: <GbmFramebufferExporter<DrmDeviceFd> as ExportFramebuffer<GbmBuffer>>::Framebuffer,
 }
@@ -675,34 +677,58 @@ impl Buffers {
         }
     }
 
-    /// Whether the output's renderer lost its device: it draws nothing until [`Buffers::rebuild`].
+    /// Whether the output's renderer lost its device (Vulkan) or its context (GLES, after a GPU reset): it draws
+    /// nothing until [`Buffers::rebuild`].
     #[must_use]
     pub(crate) fn is_lost(&self) -> bool {
-        matches!(&self.renderer, ScanRenderer::Vulkan(vulkan) if vulkan.is_lost())
+        match &self.renderer {
+            ScanRenderer::Vulkan(vulkan) => vulkan.is_lost(),
+            ScanRenderer::Gles(gles) => gles.is_lost(),
+        }
     }
 
-    /// Gives the output a renderer on a new device after a loss. The scan-out buffers and their framebuffers stay,
-    /// because the one the CRTC shows must not be taken from it: the screen keeps the last frame while the renderer
-    /// comes back, and the host draws the output whole afterwards.
+    /// Gives the output a renderer on a new device (Vulkan) or a new context (GLES) after a loss. The scan-out buffers
+    /// and their framebuffers stay, because the one the CRTC shows must not be taken from it: the screen keeps the last
+    /// frame while the renderer comes back, and the host draws the output whole afterwards.
     ///
     /// # Errors
     ///
     /// [`RenderError`] when no renderer can be made yet; the lost one is kept and the caller tries again later.
     pub(crate) fn rebuild(&mut self, device: &mut Device) -> Result<(), RenderError> {
         device.forget_lost_probe();
-        let (ScanRenderer::Vulkan(vulkan), DeviceApi::Vulkan { share, .. }) = (&mut self.renderer, &mut device.api)
-        else {
-            return Err(RenderError::Unsupported);
-        };
-        vulkan.rebuild(share, self.composed)?;
-        // The images of a buffer written on the GPU were made on the lost device: the new one imports the same memory.
-        self.fence = None;
-        for slot in self.slots.slots.iter_mut().flatten() {
-            if let SlotTarget::VulkanGpu(dmabuf, image) = &mut slot.target {
-                *image = vulkan.import_scanout(dmabuf)?;
+        match (&mut self.renderer, &mut device.api) {
+            (ScanRenderer::Vulkan(vulkan), DeviceApi::Vulkan { share, .. }) => {
+                vulkan.rebuild(share, self.composed)?;
+                // The images of a buffer written on the GPU were made on the lost device: the new one imports the same
+                // memory.
+                self.fence = None;
+                for slot in self.slots.slots.iter_mut().flatten() {
+                    if let SlotTarget::VulkanGpu(dmabuf, image) = &mut slot.target {
+                        *image = vulkan.import_scanout(dmabuf)?;
+                    }
+                }
+                Ok(())
             }
+            (ScanRenderer::Gles(gles), DeviceApi::Gles { display, .. }) => {
+                // Every framebuffer of the lost context is gone: the new context imports each scan-out buffer again
+                // before it replaces the lost one, so a failed import keeps the output lost and the next turn retries.
+                let mut fresh = Gles::on_display(display, self.composed)?;
+                let mut imported = Vec::new();
+                for slot in self.slots.slots.iter().flatten() {
+                    let dmabuf = slot.buffer.export().map_err(|error| {
+                        log::warn!(area = "render", %error, "a scan-out buffer cannot be exported again after a GPU reset");
+                        RenderError::Failed
+                    })?;
+                    imported.push(fresh.import_scanout(&dmabuf)?);
+                }
+                gles.replace(fresh);
+                for (slot, scan) in self.slots.slots.iter_mut().flatten().zip(imported) {
+                    slot.target = SlotTarget::Gles(scan);
+                }
+                Ok(())
+            }
+            _ => Err(RenderError::Unsupported),
         }
-        Ok(())
     }
 
     /// Waits on the CPU for the last draw's GPU write, for a commit that hands the kernel no fence (a modeset's first
@@ -916,7 +942,7 @@ fn allocate(
         .map_err(|error| format!("the scan-out buffer has no KMS framebuffer: {error}"))?
         .ok_or_else(|| "the scan-out buffer has no KMS framebuffer".to_string())?;
     Ok(ScanSlot {
-        _buffer: buffer,
+        buffer,
         target,
         framebuffer,
     })

@@ -42,3 +42,5 @@ gnoblin-backend = { path = "../gnoblin-backend" }
 [dev-dependencies]
 # The conformance test reads the committed status table and measures this backend's column against it.
 gnoblin-testkit = { path = "../gnoblin-testkit" }
+# `Gles::pretend_reset`, for the test of a GLES output rebuilt after a GPU reset.
+gnoblin-render-gles = { path = "../gnoblin-render-gles", features = ["test-support"] }

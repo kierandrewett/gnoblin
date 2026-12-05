@@ -1590,3 +1590,77 @@ fn the_textures_a_frame_imports_are_given_back_when_it_is_drawn() {
         after - settled
     );
 }
+
+#[test]
+fn a_context_is_made_to_report_a_gpu_reset_where_the_display_can_make_one() {
+    let Some(mut renderer) = gles(Size::new(8, 8)) else {
+        return;
+    };
+    let context = renderer.device.renderer().egl_context();
+    let robust = egl::is_robust(context);
+    let display = context.display().clone();
+    let offered = display
+        .extensions()
+        .iter()
+        .any(|extension| extension == "EGL_EXT_create_context_robustness");
+    if offered && let Err(reason) = egl::robust_context(&display) {
+        panic!(
+            "a display with EGL_EXT_create_context_robustness makes a context that loses itself on a reset: {reason}"
+        );
+    }
+    assert_eq!(robust, offered, "and the renderer is made on such a context");
+    println!(
+        "{}: robust context {offered}, reset query {}",
+        renderer.driver(),
+        renderer.reports_resets()
+    );
+    let frame = frame_with(Color::BLACK, Size::new(8, 8), Rect::new(0, 0, 4, 4), Color::WHITE);
+    renderer
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a context no reset touched draws");
+    let image = renderer.screenshot().expect("a readback");
+    assert_eq!(
+        probe(&image, 1, 1),
+        [255, 255, 255, 255],
+        "and draws what it was asked to"
+    );
+}
+
+#[test]
+fn a_reset_loses_the_context_and_every_later_frame_says_so() {
+    let size = Size::new(16, 16);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let frame = frame_with(Color::BLACK, size, Rect::new(0, 0, 8, 8), Color::WHITE);
+    renderer
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a frame before the reset");
+    assert_eq!(renderer.draws(), 1);
+
+    renderer.pretend_reset();
+    assert!(renderer.reports_resets(), "a context with a reset query reports resets");
+    assert_eq!(
+        renderer.draw(&frame, Scale::IDENTITY),
+        Err(RenderError::Lost),
+        "the frame after a reset reports the loss, which is what makes a backend build the renderer again"
+    );
+    assert_eq!(
+        renderer.draw(&frame, Scale::IDENTITY),
+        Err(RenderError::Lost),
+        "and so does every frame after it: the context's objects are gone"
+    );
+    assert_eq!(
+        renderer.capture(false).map(|_| ()),
+        Err(RenderError::Lost),
+        "a capture reads nothing from a lost target"
+    );
+    assert_eq!(renderer.draws(), 1, "a lost context counts no frame as drawn");
+
+    let mut fresh = gles(size).expect("a second context on the same display");
+    fresh
+        .draw(&frame, Scale::IDENTITY)
+        .expect("a renderer made again after a reset draws");
+    let image = fresh.screenshot().expect("a readback");
+    assert_eq!(probe(&image, 2, 2), [255, 255, 255, 255]);
+}

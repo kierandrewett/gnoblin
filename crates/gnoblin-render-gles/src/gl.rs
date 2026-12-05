@@ -193,6 +193,47 @@ pub(crate) struct GlContext {
     waits: u64,
     /// Whether the context offers `GL_EXT_disjoint_timer_query`.
     timer_queries: bool,
+    /// `glGetGraphicsResetStatus` of a context that reports a GPU reset ([`crate::egl::is_robust`] and
+    /// `GL_KHR_robustness` or `GL_EXT_robustness`); `None` for one that never does.
+    reset_status: Option<ResetStatus>,
+    /// Whether a GPU reset lost the context. Sticky: nothing the context made can be used again, so every call
+    /// [`GlContext::check_reset`] guards answers [`RenderError::Lost`] until the renderer is made again.
+    lost: bool,
+}
+
+/// `glGetGraphicsResetStatus{KHR,EXT}`.
+type ResetStatus = unsafe extern "system" fn() -> u32;
+
+/// The entry point of the reset query `gl` offers, by the extension that names it.
+fn reset_status_of(gl: &glow::Context) -> Option<ResetStatus> {
+    let extensions = gl.supported_extensions();
+    let name = if extensions.contains("GL_KHR_robustness") {
+        c"glGetGraphicsResetStatusKHR"
+    } else if extensions.contains("GL_EXT_robustness") {
+        c"glGetGraphicsResetStatusEXT"
+    } else {
+        return None;
+    };
+    let address = crate::egl::gl_entry_point(name)?;
+    // SAFETY: the driver returned this address for `name`, whose signature both extensions define as
+    // `GLenum (void)`, which `ResetStatus` states.
+    Some(unsafe { std::mem::transmute::<*const std::ffi::c_void, ResetStatus>(address) })
+}
+
+/// The name of a `glGetGraphicsResetStatus` answer, for the log.
+fn reset_name(status: u32) -> &'static str {
+    match status {
+        glow::GUILTY_CONTEXT_RESET => "guilty",
+        glow::INNOCENT_CONTEXT_RESET => "innocent",
+        glow::UNKNOWN_CONTEXT_RESET => "unknown",
+        _ => "unnamed",
+    }
+}
+
+/// What [`GlContext::pretend_reset`] makes the reset query answer.
+#[cfg(any(test, feature = "test-support"))]
+extern "system" fn pretend_guilty() -> u32 {
+    glow::GUILTY_CONTEXT_RESET
 }
 
 impl GlContext {
@@ -239,6 +280,11 @@ impl GlContext {
         let timer_queries = renderer
             .with_context(|gl| gl.supported_extensions().contains("GL_EXT_disjoint_timer_query"))
             .unwrap_or(false);
+        let reset_status = if crate::egl::is_robust(renderer.egl_context()) {
+            renderer.with_context(|gl| reset_status_of(gl)).ok().flatten()
+        } else {
+            None
+        };
         Ok(Self {
             renderer,
             white,
@@ -248,6 +294,8 @@ impl GlContext {
             spare: Vec::new(),
             waits: 0,
             timer_queries,
+            reset_status,
+            lost: false,
         })
     }
 
@@ -272,6 +320,68 @@ impl GlContext {
                 gl.get_parameter_string(glow::RENDERER)
             })
             .unwrap_or_else(|_| "unknown".to_owned())
+    }
+
+    /// Whether a GPU reset is reported to this context: [`GlContext::check_reset`] can answer
+    /// [`RenderError::Lost`]. A context that does not report one keeps drawing into whatever the driver left.
+    pub(crate) fn reports_resets(&self) -> bool {
+        self.reset_status.is_some()
+    }
+
+    /// Whether [`GlContext::check_reset`] found the context lost.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.lost
+    }
+
+    /// [`RenderError::Lost`] once a GPU reset lost the context, and from then on without asking the driver again.
+    ///
+    /// The driver is asked through `glGetGraphicsResetStatus`; a context that cannot be made current because EGL says
+    /// it was lost (`EGL_CONTEXT_LOST`) is lost too. Any other failure to make it current is not a reset and is left to
+    /// the call that needed the context.
+    pub(crate) fn check_reset(&mut self) -> Result<(), RenderError> {
+        if self.lost {
+            return Err(RenderError::Lost);
+        }
+        let Some(reset_status) = self.reset_status else {
+            return Ok(());
+        };
+        // SAFETY: the query takes no arguments, needs only a current context, which `with_context` establishes, and
+        // changes no state.
+        let status = match self.renderer.with_context(|_| unsafe { reset_status() }) {
+            Ok(status) => status,
+            Err(error) => {
+                let detail = format!("{error:?}");
+                if !matches!(
+                    smithay::backend::SwapBuffersError::from(error),
+                    smithay::backend::SwapBuffersError::ContextLost(_)
+                ) {
+                    return Ok(());
+                }
+                log::warn!(
+                    area = "render",
+                    error = detail,
+                    "the GLES context was lost: EGL cannot make it current"
+                );
+                self.lost = true;
+                return Err(RenderError::Lost);
+            }
+        };
+        if status == glow::NO_ERROR {
+            return Ok(());
+        }
+        log::warn!(
+            area = "render",
+            reset = reset_name(status),
+            "the GPU was reset and the GLES context lost; the renderer is made again"
+        );
+        self.lost = true;
+        Err(RenderError::Lost)
+    }
+
+    /// Makes the driver's next reset answer "this context caused a reset", for the tests: no test can reset a GPU.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn pretend_reset(&mut self) {
+        self.reset_status = Some(pretend_guilty);
     }
 
     /// Puts an EGL fence after every command sent so far and flushes, so it can signal without a later call. Where no

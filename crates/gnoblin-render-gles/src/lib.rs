@@ -123,6 +123,15 @@
 //! 13. **A shader's cost is measured by stalling the compositor.** A draw is measured by a timer query or a polled fence
 //!     ([`timing`]) and a frame with shaders makes no `glFinish` and no readback:
 //!     `shader_tests::a_frame_with_shaders_never_waits_for_the_gpu`.
+//! 14. **A GPU reset leaves the session drawing into a dead context.** The context is made to lose itself on a reset
+//!     (`EGL_EXT_create_context_robustness`, `LOSE_CONTEXT_ON_RESET`; `egl::robust_context` makes it with
+//!     `eglCreateContext` because Smithay's constructors take no robustness attribute), and every frame asks
+//!     `glGetGraphicsResetStatus` before and after it draws. From the first reset on, [`Gles::draw`] and
+//!     [`Gles::capture`] answer [`RenderError::Lost`] without touching the context, which is what makes every backend
+//!     build the renderer again (headless and nested through `gnoblin_backend::render::recovery`, DRM by re-importing
+//!     its scan-out buffers into a new context): `tests::a_reset_loses_the_context_and_every_later_frame_says_so`,
+//!     `tests::a_context_is_made_to_report_a_gpu_reset_where_the_display_can_make_one`. A display without the
+//!     extension gets a plain context, which cannot notice a reset ([`Gles::reports_resets`] is false).
 //!
 //! # The plugin's shader pass
 //!
@@ -468,6 +477,30 @@ impl Gles {
             .any(|extension| extension == "EGL_KHR_fence_sync")
     }
 
+    /// Whether this renderer learns of a GPU reset: its context was made to lose itself on one
+    /// (`EGL_EXT_create_context_robustness`) and the driver answers `glGetGraphicsResetStatus`
+    /// (`GL_KHR_robustness` or `GL_EXT_robustness`). Such a renderer answers [`RenderError::Lost`]
+    /// from the first frame after a reset, which is what makes a backend build it again; one that
+    /// does not keeps drawing into whatever the driver left.
+    #[must_use]
+    pub fn reports_resets(&self) -> bool {
+        self.device.reports_resets()
+    }
+
+    /// Whether a GPU reset lost this renderer's context: it draws nothing again, and the caller makes a new one.
+    #[must_use]
+    pub fn is_lost(&self) -> bool {
+        self.device.is_lost()
+    }
+
+    /// Makes the driver's next reset query answer that this context caused a GPU reset, for tests: no test can reset a
+    /// GPU. Only with the `test-support` feature.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn pretend_reset(&mut self) {
+        self.device.pretend_reset();
+    }
+
     /// Numbers the frame just composed for explicit sync ([`retire`]): an EGL fence put after its commands, or, where
     /// none can be made, the frame waited for with `glFinish`, so it is never counted as finished early.
     fn submitted(&mut self) {
@@ -552,7 +585,9 @@ impl Gles {
     ///
     /// [`RenderError::Failed`] when the driver refuses an operation. A client buffer that
     /// cannot be imported is not an error: a client may destroy it at any time, and the rest
-    /// of the frame still has to appear.
+    /// of the frame still has to appear. [`RenderError::Lost`] once a GPU reset lost the
+    /// context (see [`Gles::reports_resets`]): this renderer draws nothing again, and the
+    /// caller makes a new one.
     pub fn draw(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
         self.compose(frame, scale, false)
     }
@@ -592,6 +627,8 @@ impl Gles {
             damage.clear();
             damage.push(Rect::new(0, 0, self.physical.width, self.physical.height));
         }
+        // A context a GPU reset lost draws nothing, and its objects are gone: the caller makes the renderer again.
+        self.device.check_reset()?;
         self.prepare_subtrees(frame);
         let outcome = self.paint(frame, scale, &damage, None);
         self.conversions.frame_painted(&mut self.device);
@@ -601,6 +638,9 @@ impl Gles {
         self.filtered = filtering;
         // Numbered whether or not the paint failed part way: what it did send may read a client's buffer.
         self.submitted();
+        // A reset during the frame is reported over whatever the frame's own calls said: the frame and every object the
+        // context made are gone.
+        self.device.check_reset()?;
         outcome?;
         if covered {
             self.stale = false;
@@ -763,8 +803,10 @@ impl Gles {
     /// # Errors
     ///
     /// [`RenderError::Failed`] when the driver refuses the read or returns fewer bytes than
-    /// the target holds.
+    /// the target holds, and [`RenderError::Lost`] once a GPU reset lost the context, whose
+    /// target holds nothing.
     pub fn capture(&mut self, with_cursor: bool) -> Result<Image, RenderError> {
+        self.device.check_reset()?;
         let size = self.physical;
         let mut bytes = self.device.read(&self.target)?;
         let stride = size.width as usize * 4;

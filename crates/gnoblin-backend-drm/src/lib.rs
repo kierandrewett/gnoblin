@@ -597,7 +597,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
             }
             match buffers.rebuild(&mut self.scanout) {
                 Ok(()) => {
-                    log::info!(area = "render", output = %output, "the Vulkan renderer was rebuilt after the device was lost");
+                    log::info!(area = "render", output = %output, "the renderer was rebuilt after its device or context was lost");
                     self.retry_at = None;
                     // The new target holds no pixels: the output is drawn whole.
                     waiting
@@ -608,7 +608,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                 Err(error) => {
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
-                    log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the Vulkan renderer could not be rebuilt; the output keeps its last frame");
+                    log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt; the output keeps its last frame");
                     if let Some(wake) = &self.wake {
                         wake(wait);
                     }
@@ -640,7 +640,7 @@ impl<S: Host + 'static> Backend<S> for Drm {
                     let now = Instant::now();
                     let wait = self.recovery.failed(now);
                     self.retry_at = Some(now + wait);
-                    log::warn!(area = "render", output = %output, retry_ms = wait.as_millis(), "the Vulkan device was lost; the output keeps its last frame while the renderer is rebuilt");
+                    log::warn!(area = "render", output = %output, retry_ms = wait.as_millis(), "the GPU device or context was lost; the output keeps its last frame while the renderer is rebuilt");
                     if let Some(wake) = &self.wake {
                         wake(wait);
                     }
