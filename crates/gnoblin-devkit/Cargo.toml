@@ -12,7 +12,7 @@ resolver = "3"
 
 [package]
 name = "gnoblin-devkit"
-description = "Developer viewer for a nested Gnoblin session: a window per output, input through EIS, a toolbar of session actions."
+description = "Developer viewer for a nested Gnoblin session: a window per output, input through EIS, a menu of session actions."
 # The root workspace's `[workspace.package]` values, which a separate workspace cannot inherit; keep them equal.
 version = "0.2.0-alpha.0"
 edition = "2024"
@@ -49,8 +49,9 @@ rustix = { version = "1.1.6", features = ["event", "process", "time"] }
 clap = { version = "4.6.7", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 # The window: a third-party UI framework with its own window and renderer (`src/main.rs` says why this one). egui
 # on winit, drawn with OpenGL through glow and glutin's EGL, which is loaded at run time. Wayland only (the devkit
-# runs on a Wayland desktop); no accessibility bridge, no clipboard integration, no persistence.
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "wayland"] }
+# runs on a Wayland desktop); no accessibility bridge, no clipboard integration, no persistence. `default_fonts`
+# bundles egui's fonts (Ubuntu Light, Hack, emoji): egui has no font without it and draws every text as empty boxes.
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland"] }
 # The window's display handle: the host's `wl_display` the grab and the key reader share with winit.
 raw-window-handle = "0.6.2"
 # The host side of the grab and the key reader: a second queue on winit's own `wl_display` (libwayland, loaded at run

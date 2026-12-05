@@ -1,4 +1,4 @@
-//! The devkit's IPC connection to the session, and every action its toolbar has.
+//! The devkit's IPC connection to the session, and every action its menu has.
 //!
 //! A [`DevkitLink`] is one `gnoblin-client` connection on the session's IPC socket. The devkit runs as the session's own
 //! user, so the connection is the session owner's and may call the owner members: the output members (`output.add`,

@@ -2,9 +2,9 @@
 //!
 //! It starts a headless `gnoblin` session of its own (or attaches to a running one), shows each output in a window of the
 //! desktop it runs on through a PipeWire screen cast, sends the pointer, keyboard, scroll and touch input of that window
-//! to the session through EIS, and has a toolbar of session actions: add, remove and resize outputs, grab the host's
-//! shortcuts, launch a command in the session, switch plugins on and off in `config.kdl`, reload the configuration, take
-//! a screenshot and read the session's log.
+//! to the session through EIS, and has a menu of session actions in each window's title bar: add, remove and resize
+//! outputs, grab the host's shortcuts, launch a command in the session, switch plugins on and off in `config.kdl`,
+//! reload the configuration, take a screenshot and read the session's log.
 //!
 //! It is a client of the session, like `gnoblinctl`: everything goes through the IPC (`gnoblin-client`), the screen cast
 //! and the EIS socket the IPC hands out, and `config.kdl`. The compositor draws nothing for it. The devkit draws its own
@@ -13,7 +13,7 @@
 //! The library is the devkit without its window, which is what the integration tests drive:
 //!
 //! - [`launch`]: start a headless session in a private runtime directory with a private D-Bus bus, or attach to one.
-//! - [`link`]: the IPC connection and every action the toolbar has.
+//! - [`link`]: the IPC connection and every action the menu has.
 //! - [`input`]: the EI sender.
 //! - [`stream`]: the PipeWire consumer of one output's cast.
 //! - [`plugins`]: a plugin's switch as an edit of `config.kdl`.

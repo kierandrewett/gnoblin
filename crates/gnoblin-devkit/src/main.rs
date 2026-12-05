@@ -8,20 +8,21 @@
 //! It starts a headless `gnoblin` session of its own ([`gnoblin_devkit::launch`]) or attaches to a running one, and shows
 //! each of the session's outputs in a window of the desktop it runs on: one window per output, the output's screen cast
 //! drawn at the output's logical size, the window's pointer and the host keyboard's evdev keys sent to the session
-//! through EIS, and a toolbar of session actions. Resizing a window resizes its output. Closing an output's window
-//! removes that output; closing the first window ends the devkit and the session it started.
+//! through EIS, and a menu of session actions in the window's own title bar. Resizing a window resizes its output.
+//! Closing an output's window removes that output; closing the first window ends the devkit and the session it started.
 //!
 //! # The window stack
 //!
 //! Gnoblin draws no UI, so the devkit is a separate application with a third-party UI stack of its own: eframe (egui on
 //! winit, drawn with OpenGL through glow and EGL). It was chosen over the alternatives for a window on a GNOME desktop:
 //!
-//! - it is the toolkit the root workspace already pins (egui 0.37), so the toolbar is ordinary egui code;
-//! - winit gives real host windows (one egui viewport per output), client-side decorations on GNOME, fractional scale,
-//!   cursors and text input, which a hand-written Wayland client would have to re-implement;
+//! - it is the toolkit the root workspace already pins (egui 0.37), so the title bar and its menu are ordinary egui code;
+//! - winit gives real host windows (one egui viewport per output), the desktop's interactive move and resize for the title
+//!   bar the devkit draws, fractional scale, cursors and text input, which a hand-written Wayland client would have to
+//!   re-implement;
 //! - EGL and libwayland are loaded at run time, so the build links nothing new and needs no system development files
 //!   (GTK 4, what mutter's devkit uses, needs `gtk4` development files the build boxes do not have);
-//! - the glow renderer is a small GL stack for what the devkit draws (a textured quad per output and a toolbar); the
+//! - the glow renderer is a small GL stack for what the devkit draws (a textured quad per output and a title bar); the
 //!   `wgpu` renderer would be a second GPU stack for the same.
 //!
 //! What winit does not offer, the devkit does on winit's own `wl_display` ([`host`]): raw evdev keys (egui has no Super

@@ -413,7 +413,7 @@ mod tests {
         state.held.clear();
         state.key(30, true);
         state.key(30, false);
-        assert!(received.try_recv().is_err(), "a key typed into the toolbar stays there");
+        assert!(received.try_recv().is_err(), "a key typed into the menu stays there");
         flags.forward.store(true, Ordering::Relaxed);
         state.key(30, true);
         flags.forward.store(false, Ordering::Relaxed);

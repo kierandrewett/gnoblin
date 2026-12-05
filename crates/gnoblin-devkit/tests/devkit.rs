@@ -1,4 +1,4 @@
-//! The devkit's library against a real headless session, with no window: what the toolbar does, checked where it lands.
+//! The devkit's library against a real headless session, with no window: what the menu does, checked where it lands.
 //!
 //! Each test starts the installed layout of the build tree's `gnoblin` (a private prefix with the core, std and services
 //! libraries and the bundled plugins, as `cargo xtask dist` lays them out) through [`NestedSession::start`], in a private
