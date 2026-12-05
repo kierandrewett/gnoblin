@@ -3007,6 +3007,14 @@ impl State {
         }
     }
 
+    /// Hands the tree the compositor's own changes since they were last handed over (the seat's pointer, the screens),
+    /// so the next drain announces them ahead of the plugin's changes and of the events they go with.
+    fn record_compositor_changes(&mut self) {
+        for change in self.composer.take_tree_changes() {
+            self.tree.record(change);
+        }
+    }
+
     /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
     /// work they promise is done.
     fn drain_tree(&mut self) {
@@ -3178,6 +3186,10 @@ impl State {
             .await_submission(FRAME_PARTS_WAIT.saturating_sub(since.elapsed()))
         {
             self.frame_parts_misses = 0;
+            // The commit wait dispatched the clients, and input it took (a virtual pointer's motion) queued events for
+            // the plugin whose seat changes are still the composer's: they lead this batch too, so the plugin never
+            // hears a motion before the seat's pointer has moved there.
+            self.record_compositor_changes();
             self.drain_tree();
         } else {
             self.frame_parts_misses = self.frame_parts_misses.saturating_add(1);
@@ -4530,9 +4542,7 @@ impl Host for State {
         let redraw = std::mem::take(&mut self.cursor_shape_changed);
         self.update_cursor(redraw);
         // The compositor's own changes since the last frame lead the batch the drain publishes.
-        for change in self.composer.take_tree_changes() {
-            self.tree.record(change);
-        }
+        self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
             self.tree.ready(node);
         }

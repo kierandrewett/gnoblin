@@ -11,7 +11,8 @@
 //! GTK) is sent the frame's callbacks before that wait, and a configure sent in a turn whose frame was not drawn (a
 //! nested parent still busy with the last one) is waited for by the next frame that is. A client that missed the wait
 //! at the start of a drag is waited for again later in it, and a drag the plugin runs for a client's own `move` request
-//! has its answer to the pointer drawn in the frame that told it of the motion, as a drag of the plugin's own does.
+//! has its answer to the pointer drawn in the frame that told it of the motion, as a drag of the plugin's own does. A
+//! motion the commit wait takes from a client (a virtual pointer) reaches the plugin with the seat's pointer moved there.
 //!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
@@ -29,11 +30,14 @@ use gnoblin_backend::{Backend, BackendError, BackendEvent, InputEvent, InputSour
 use gnoblin_render::transaction::{TreeChange, TreeValue};
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{DeviceId, NodeId, OutputId, Point};
-use gnoblin_wayland::{State, TreeBatch, TreeHooks};
+use gnoblin_wayland::{State, TreeBatch, TreeFrameInput, TreeHooks, TreeInput};
 use gnoblin_wayland_testkit::session::frame::Answers;
 use session::plugin::Plugin;
 use session::{App, BTN_LEFT, Client, Session};
 use smithay::reexports::calloop::LoopHandle;
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
 
 /// How long the loop is held after a drawn frame before it goes on without the client's word.
 const HOLD: Duration = Duration::from_secs(1);
@@ -681,5 +685,142 @@ fn a_plugin_answer_to_the_pointer_in_a_move_the_client_asked_for_is_drawn_in_the
             caught_in_time > 0,
             "no frame that told the plugin of the pointer in a client's move drew its answer, in {ATTEMPTS} moves"
         );
+    });
+}
+
+/// A virtual pointer made by a client on the privileged socket: its motion is a client request, so a frame's commit
+/// wait, which dispatches the clients, takes it.
+struct Injector {
+    client: Client,
+    pointer: ZwlrVirtualPointerV1,
+    /// The output extents the absolute motion is stated against.
+    extent: (u32, u32),
+}
+
+impl Injector {
+    fn connect(session: &session::Handle) -> Self {
+        let client = Client::connect(session.privileged_socket());
+        let manager: ZwlrVirtualPointerManagerV1 = client
+            .globals
+            .bind(&client.qh, 1..=2, ())
+            .expect("a privileged client sees the virtual pointer manager");
+        let pointer = manager.create_virtual_pointer(Some(&client.seat), &client.qh, ());
+        let (width, height) = session.screen();
+        Self {
+            client,
+            pointer,
+            // The last pixel of an output is `width - 1`, so the fraction `x / (width - 1)` lands on `x` exactly.
+            extent: (width as u32 - 1, height as u32 - 1),
+        }
+    }
+
+    /// Sends a motion to a logical position on the output, without waiting for the session to take it.
+    fn send_motion(&mut self, x: u32, y: u32) {
+        self.pointer.motion_absolute(0, x, y, self.extent.0, self.extent.1);
+        self.pointer.frame();
+        self.client.queue.flush().expect("the motion is sent");
+    }
+}
+
+#[test]
+fn a_motion_a_frame_takes_while_it_waits_for_a_commit_reaches_the_plugin_after_the_seats_pointer_has_moved_there() {
+    // The commit wait dispatches the clients, a virtual pointer among them, and the wait for the plugin's frame parts
+    // after it applies and publishes the plugin's next transaction. The pointer edges the commit wait queued went out
+    // in that batch, but the seat's `pointer_x` they came with stayed with the composer until the next frame: std's
+    // resize handle, which measures its drag by the seat's pointer, read the place before each motion and lost the last
+    // step of a drag (a 100-pixel edge drag widened the window by 90). A motion must land within the commit wait to
+    // show it, hence the attempts; the order holds in every batch.
+    const HANDLE: NodeId = NodeId::new(0x7203);
+    const HANDLE_AT: (u32, u32) = (600, 400);
+    const ATTEMPTS: u32 = 8;
+    // Per published batch: the seat's last `pointer_x` in it and the last motion the handle heard in it, in its own
+    // coordinates.
+    type Heard = Vec<(Option<f64>, Option<f64>)>;
+    let heard: Arc<Mutex<Heard>> = Arc::default();
+    let (plugin, mut hooks) = Plugin::new();
+    let publish = Arc::clone(&hooks.publish);
+    hooks.publish = {
+        let heard = Arc::clone(&heard);
+        Arc::new(move |batch: TreeBatch| {
+            let pointer = batch.changes.iter().rev().find_map(|change| match change {
+                TreeChange::Set {
+                    key,
+                    value: TreeValue::Double(x),
+                    ..
+                } if key == "pointer_x" => Some(*x),
+                _ => None,
+            });
+            let motion = batch.events.iter().rev().find_map(|event| match event.event {
+                TreeFrameInput::Input(TreeInput::Motion { x, .. }) if event.node == HANDLE => Some(x),
+                _ => None,
+            });
+            heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((pointer, motion));
+            publish(batch);
+        })
+    };
+    let (session, plugin, _gate) = start_with(plugin, hooks);
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        show_red(&mut client, &window, &plugin, node, (40, 30, 200, 150));
+        // A plugin node away from the window, which hears the pointer move over it.
+        plugin.create(
+            "view",
+            HANDLE,
+            None,
+            &[
+                ("x", TreeValue::Double(f64::from(HANDLE_AT.0))),
+                ("y", TreeValue::Double(f64::from(HANDLE_AT.1))),
+                ("width", TreeValue::Double(200.0)),
+                ("height", TreeValue::Double(200.0)),
+            ],
+        );
+        let mut injector = Injector::connect(session);
+        injector.send_motion(HANDLE_AT.0 + 5, HANDLE_AT.1 + 5);
+        injector.client.roundtrip();
+        plugin.wait_input(HANDLE, "enter", 1);
+
+        for attempt in 1..=ATTEMPTS {
+            // The window's client acknowledges each size and never commits it, so the frame that sends the configure
+            // waits the whole commit wait for it, dispatching the clients.
+            let size = 200 + 10 * attempt;
+            plugin.write(
+                node,
+                &[
+                    ("width", TreeValue::Double(f64::from(size))),
+                    ("height", TreeValue::Double(f64::from(size))),
+                ],
+            );
+            // `write` returns with the drain that applied the size, before that wait: the motion lands in it.
+            injector.send_motion(HANDLE_AT.0 + 5 + 10 * attempt, HANDLE_AT.1 + 5);
+            // The plugin's next transaction, which the wait for frame parts applies and publishes in the same frame.
+            let follow = {
+                let plugin = plugin.clone();
+                std::thread::spawn(move || {
+                    plugin.write(HANDLE, &[("width", TreeValue::Double(f64::from(200 + attempt)))])
+                })
+            };
+            follow.join().expect("the plugin's next transaction applied");
+            injector.client.roundtrip();
+            client.roundtrip();
+        }
+        plugin.wait_input(HANDLE, "motion", usize::try_from(ATTEMPTS).expect("a small count"));
+
+        let heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut pointer = None;
+        for (batch, (moved, motion)) in heard.iter().enumerate() {
+            pointer = moved.or(pointer);
+            if let Some(local) = motion {
+                let at = f64::from(HANDLE_AT.0) + local;
+                assert_eq!(
+                    pointer,
+                    Some(at),
+                    "batch {batch} told the plugin of a motion to x={at} while the seat's pointer was at {pointer:?} \
+                     (per batch, the seat's pointer_x and the handle's last motion: {heard:?})"
+                );
+            }
+        }
     });
 }
