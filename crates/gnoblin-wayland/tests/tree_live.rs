@@ -508,7 +508,7 @@ fn a_window_node_is_announced_ready_once_in_the_batch_that_follows_its_mapping()
     assert_eq!(ready[0].node, WINDOW);
 }
 
-/// A window node the owner creates under the root, a valid target for a seat's `focus`.
+/// A window node the compositor creates, a valid target for a seat's `focus`.
 const FOCUS_WINDOW: NodeId = NodeId::new(0x500);
 
 /// A plain `node` with `input` off, which a seat's `focus` refuses: it is not a window and not a plugin input node.
@@ -559,9 +559,29 @@ fn focus_frame() -> TreeFrame {
     })
 }
 
-/// A transaction that creates a `seat` named `xr` and a `window` and a plain `node`.
-fn create_focus_scene() -> TreeTransaction {
-    TreeTransaction::new(vec![
+/// A composer whose scene holds the `window` node `FOCUS_WINDOW`. The compositor makes every window node (a plugin's
+/// `new window` is refused `not-owner`), so the window is made here as the composer makes one, not by the plugin.
+fn focus_composer() -> Composer {
+    let mut composer = Composer::new();
+    composer.with_scene(|scene| {
+        scene
+            .insert_as(
+                Actor::Compositor,
+                FOCUS_WINDOW,
+                NodeSpec::new(Rect::new(0, 0, 200, 100)),
+            )
+            .expect("the composer creates the window node");
+        scene
+            .set_class(FOCUS_WINDOW, Some("window".to_owned()))
+            .expect("the window node takes its class");
+    });
+    composer
+}
+
+/// Applies the plugin's transaction that creates a `seat` named `xr`, a plain `node` with `input` off and a plain
+/// `node` with `input` on, and checks it applied at serial 1, so a test's later replies are its own writes' replies.
+fn create_focus_scene(frame: &mut TreeFrame, composer: &mut Composer, replies: &Replies) {
+    let transaction = TreeTransaction::new(vec![
         TreeOp::New {
             class: "seat".to_owned(),
             id: SEAT,
@@ -571,10 +591,6 @@ fn create_focus_scene() -> TreeTransaction {
             key: "name".to_owned(),
             value: TreeValue::Text("xr".to_owned()),
             timing: None,
-        },
-        TreeOp::New {
-            class: "window".to_owned(),
-            id: FOCUS_WINDOW,
         },
         TreeOp::New {
             class: "node".to_owned(),
@@ -590,7 +606,14 @@ fn create_focus_scene() -> TreeTransaction {
             class: "node".to_owned(),
             id: PLUGIN_NODE,
         },
-    ])
+    ]);
+    submit(frame, 0, transaction, replies);
+    drain(frame, composer);
+    assert_eq!(
+        replies.lock().unwrap().last(),
+        Some(&(1, true)),
+        "the plugin's scene applies"
+    );
 }
 
 fn set_focus(target: Option<NodeId>) -> TreeTransaction {
@@ -609,10 +632,9 @@ fn focus_of(composer: &mut Composer) -> Option<NodeId> {
 #[test]
 fn a_seat_focus_is_set_to_a_window_node_in_the_frame() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(&frame, 1, set_focus(Some(FOCUS_WINDOW)), &replies);
     drain(&mut frame, &mut composer);
     assert_eq!(replies.lock().unwrap().last(), Some(&(2, true)));
@@ -622,10 +644,9 @@ fn a_seat_focus_is_set_to_a_window_node_in_the_frame() {
 #[test]
 fn a_seat_focus_is_cleared_by_null() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(&frame, 1, set_focus(Some(FOCUS_WINDOW)), &replies);
     drain(&mut frame, &mut composer);
     submit(&frame, 2, set_focus(None), &replies);
@@ -637,10 +658,9 @@ fn a_seat_focus_is_cleared_by_null() {
 #[test]
 fn a_seat_focus_on_a_non_window_node_is_refused_and_keeps_the_old_focus() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(&frame, 1, set_focus(Some(FOCUS_WINDOW)), &replies);
     drain(&mut frame, &mut composer);
     submit(&frame, 2, set_focus(Some(PLAIN_NODE)), &replies);
@@ -652,10 +672,9 @@ fn a_seat_focus_on_a_non_window_node_is_refused_and_keeps_the_old_focus() {
 #[test]
 fn a_seat_focus_on_a_plugin_node_with_input_on_is_accepted_and_keeps_the_node() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(&frame, 1, set_focus(Some(PLUGIN_NODE)), &replies);
     drain(&mut frame, &mut composer);
     assert_eq!(replies.lock().unwrap().last(), Some(&(2, true)));
@@ -665,11 +684,10 @@ fn a_seat_focus_on_a_plugin_node_with_input_on_is_accepted_and_keeps_the_node() 
 #[test]
 fn a_plugin_node_that_holds_the_seat_focus_is_the_key_target_until_it_is_released() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let main = composer.add_main_seat("main").expect("a main seat");
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     let focus_main = |target| {
         TreeTransaction::new(vec![TreeOp::Set {
             node: main,
@@ -702,10 +720,9 @@ fn a_plugin_node_that_holds_the_seat_focus_is_the_key_target_until_it_is_release
 #[test]
 fn a_seat_focus_on_an_unknown_node_is_refused_bad_value() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(&frame, 1, set_focus(Some(NodeId::new(0x7ff))), &replies);
     drain(&mut frame, &mut composer);
     assert_eq!(replies.lock().unwrap().last(), Some(&(1, false)));
@@ -715,10 +732,9 @@ fn a_seat_focus_on_an_unknown_node_is_refused_bad_value() {
 #[test]
 fn a_seat_focus_with_a_non_node_value_is_refused_wrong_type() {
     let mut frame = focus_frame();
-    let mut composer = Composer::new();
+    let mut composer = focus_composer();
     let replies = Replies::default();
-    submit(&frame, 0, create_focus_scene(), &replies);
-    drain(&mut frame, &mut composer);
+    create_focus_scene(&mut frame, &mut composer, &replies);
     submit(
         &frame,
         1,
