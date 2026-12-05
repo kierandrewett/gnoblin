@@ -273,6 +273,9 @@ pub enum TreeFrameInput {
     /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The plugin
     /// decides whether to draw one.
     Menu { x: i32, y: i32 },
+    /// A request to move the window to the desktop's workspace `workspace`, the id the desktop knows it by (`window.set_workspace`
+    /// naming a workspace `gnoblinctl workspace list` shows). The plugin moves it as its window menu's "Move to workspace" does.
+    Workspace { workspace: String },
     /// A pointer edge over the node.
     Input(TreeInput),
     /// The node first has content. Sent once per window node, when it is created.
@@ -780,6 +783,11 @@ impl TreeFrame {
     /// Records a window-menu request for `node` at the anchor `(x, y)`, delivered to the plugin in the next batch.
     pub fn menu(&mut self, node: NodeId, x: i32, y: i32) {
         self.push_event(node, TreeFrameInput::Menu { x, y });
+    }
+
+    /// Records a request to move the window `node` to the desktop's workspace `workspace`, delivered to the plugin in the next batch.
+    pub fn move_to_workspace(&mut self, node: NodeId, workspace: String) {
+        self.push_event(node, TreeFrameInput::Workspace { workspace });
     }
 
     /// Records that `node` has content for the first time, delivered to the plugin in the next batch.

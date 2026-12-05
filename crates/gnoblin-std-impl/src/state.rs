@@ -234,6 +234,9 @@ pub(crate) struct State {
     /// The `id:name` items this library last wrote to the seat's `desktop_workspaces`, the workspace list the compositor serves to a client
     /// of `ext-workspace-v1` (`desks.rs`, `State::publish_active_workspace`).
     pub(crate) list_written: Option<Vec<String>>,
+    /// The `connector:id` items this library last wrote to the seat's `shown_workspaces`, which workspace each output shows, which
+    /// the compositor publishes as each `gnoblin.workspace` object's `output` (`desks.rs`, `State::publish_active_workspace`).
+    pub(crate) shown_written: Option<Vec<String>>,
     /// A plugin uses the workspace classes (`gnoblin.workspaces`): only then does the library write `active_workspace`. A plugin that
     /// drives workspaces through the std table (the oracle's fixtures run one) leaves the seat's property alone.
     pub(crate) publish_active: bool,
