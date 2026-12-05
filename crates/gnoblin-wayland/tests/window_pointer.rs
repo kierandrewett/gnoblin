@@ -271,6 +271,59 @@ fn a_node_of_the_plugin_outside_the_window_geometry_takes_the_pointer_and_the_cl
 }
 
 #[test]
+fn a_node_made_under_a_pointer_that_does_not_move_hears_it_enter_and_so_does_a_window_moved_under_it() {
+    // A window's frame is made a frame or more after the window maps, and a pointer resting where its resize handle
+    // landed never heard it: the handle's resize cursor showed only once the pointer moved again. A window the plugin
+    // moved under a resting pointer was not entered either.
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_plugin(hooks);
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.socket());
+        let (_keyboard, pointer) = client.seat_devices();
+        assert!(pointer.is_some(), "the seat offers a pointer");
+        let _window = client.map_window("org.gnoblin.Resting", "Resting");
+        let node = plugin.wait_window_node();
+        place(&plugin, node);
+        client.roundtrip();
+
+        // The pointer comes to rest left of the window, where nothing is yet.
+        let resting = Point {
+            x: PLACED.0 as i32 - 3,
+            y: PLACED.1 as i32 + 50,
+        };
+        motion(session, resting);
+        client.roundtrip();
+
+        // The plugin makes a handle there, and the pointer does not move.
+        plugin.create(
+            "view",
+            HANDLE,
+            Some(node),
+            &[
+                ("x", TreeValue::Double(-6.0)),
+                ("y", TreeValue::Double(0.0)),
+                ("width", TreeValue::Double(6.0)),
+                ("height", TreeValue::Double(PLACED.3)),
+            ],
+        );
+        plugin.wait_input(HANDLE, "enter", 1);
+        assert_eq!(
+            client.state.pointer_enters, 0,
+            "the handle is outside the client's geometry"
+        );
+
+        // The plugin moves the window under the resting pointer: the handle hears it leave, and the client's surface,
+        // now under it, hears it enter.
+        place_at(&plugin, node, (50.0, PLACED.1, PLACED.2, PLACED.3));
+        plugin.wait_input(HANDLE, "leave", 1);
+        client.wait_until("the pointer to enter the client's surface", |state| {
+            state.pointer_enters >= 1
+        });
+    });
+}
+
+#[test]
 fn a_press_on_a_plugin_node_holds_it_until_the_button_is_released_wherever_the_pointer_goes() {
     let (plugin, hooks) = Plugin::new();
     let session = Session::start_with_plugin(hooks);

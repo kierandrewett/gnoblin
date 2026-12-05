@@ -176,8 +176,9 @@ impl Backend {
     /// The backend this selection names, drawing with the renderer `renderer` selects, ready for
     /// [`gnoblin_wayland::Server::new`].
     ///
-    /// `auto` is the renderer the backend draws with today: software for the headless and nested
-    /// backends. A named renderer is never replaced by another.
+    /// `auto` is software for the headless backend; for the nested backend it is a GPU renderer on the host's render
+    /// node (GLES, then Vulkan) when one starts and software otherwise, each refusal logged; for the hardware backend it
+    /// is GLES. A named renderer is never replaced by another.
     ///
     /// `treatment` is what a capture draws in place of a secure layer, and both backends take it.
     ///
@@ -227,7 +228,7 @@ impl Backend {
             Backend::Nested(config) => {
                 let config = NestedConfig {
                     secure_treatment: treatment,
-                    renderer: RendererKind::from_setting(renderer),
+                    renderer,
                     ..config
                 };
                 match Nested::connect(&config) {

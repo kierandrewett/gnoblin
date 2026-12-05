@@ -1197,11 +1197,11 @@ fn settle_for(client: &mut Client, span: Duration) {
 #[test]
 fn budget_pressure_does_not_blank_a_lock_surface() {
     const MIB: u64 = 1 << 20;
-    // The output is 3 MiB of target and keeps 3 MiB of capture frame, and the lock surface and the cover add to what the
-    // renderer holds. The two windows of 16 MiB are some 4 MiB past 44 MiB, which is room the caches give back: that is
-    // the pressure, with a lock up and its surface drawn.
+    // The output is 3 MiB of target and keeps no capture frame (none reads it), and the lock surface and the cover add
+    // to what the renderer holds. The two windows of 16 MiB are some 4 MiB past 41 MiB, which is room the caches give
+    // back: that is the pressure, with a lock up and its surface drawn.
     let session = Session::start_limited(MemoryLimits {
-        budget_bytes: 44 * MIB,
+        budget_bytes: 41 * MIB,
         client_bytes: 0,
         client_surfaces: 0,
     });

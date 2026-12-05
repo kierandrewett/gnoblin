@@ -215,7 +215,7 @@ impl Gles {
             return Ok(());
         }
         // The cursor was drawn into the frame, over pixels `cursor_under` kept: put those back.
-        let Some(cursor) = self.cursor_under_rect else {
+        let (Some(cursor), Some(under)) = (self.cursor_under_rect, self.cursor_under.as_ref()) else {
             return Ok(());
         };
         let covered = Rect::new(
@@ -227,16 +227,10 @@ impl Gles {
         let Some(over) = covered.intersection(plan.src) else {
             return Ok(());
         };
-        let stride = self.physical.width as usize * 4;
-        let row = over.width as usize * 4;
-        let mut bytes: Vec<u8> = Vec::with_capacity(row * over.height as usize);
-        for y in over.y..over.y.saturating_add_unsigned(over.height) {
-            let start = y as usize * stride + over.x as usize * 4;
-            let under = self.cursor_under.get(start..start + row).ok_or(RenderError::Failed)?;
-            bytes.extend_from_slice(under);
-        }
+        // The kept pixels sit where they sat in the target, so they are copied as the frame was.
         let landed = over.translate(-from.x, -from.y);
-        self.write_rows(texture, landed, buffer.height, inverted, bytes)
+        let (rows, reverse) = gl_rows(landed, buffer.height, inverted);
+        self.device.blit_into(under, texture, over, rows, reverse)
     }
 
     /// [`Gles::copy_image_into_dmabuf`] for a texture of the context.

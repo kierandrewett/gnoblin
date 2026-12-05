@@ -25,7 +25,7 @@ They are published at most once a second, the first a second after the session s
 | `scratch` | The blur scratch targets and the pixels kept under the cursor.                                                        |
 | `staging` | Host-visible upload and readback buffers (Vulkan), or the snapshot of each client buffer the software renderer draws. |
 | `views`   | The pictures of the Views drawn on the GPU.                                                                           |
-| `capture` | The last presented frame kept for screencopy, image copy and screen cast.                                             |
+| `capture` | The last presented frame, kept only while a screencopy, image copy or screen cast reads it; zero otherwise.          |
 | `total`   | The sum of the five above, for this output.                                                                           |
 
 The last four fields are about the whole session, so they are the same on every output; read them from the first.
@@ -101,9 +101,9 @@ anything keeps what it already had counted, which is what it still holds.
 Before it refuses a buffer for the budget, the compositor gives back what it can make again, in this order and only as far
 as the buffer needs:
 
-1. The frame capture keeps for screencopy and screen cast, while no capture session and no screencopy frame reads it. A
-   session or frame opened afterwards makes it again; the first copy asked right after an eviction can fail with `failed`
-   (`unknown` for image copy capture), and the next is served.
+1. The frame a capture left in the turn it ended. The frame is kept only while a capture session or a screencopy frame
+   reads it, and the end of the loop's turn drops it once nothing does. A capture opened later has it made again, from
+   the frame on screen, at the end of the turn that opened it, before its client can ask for a copy.
 2. The pictures of the Views drawn on the GPU. They are drawn again from the scene. None are given back while the session
    is locked.
 3. The blur scratch targets and the software renderer's per-layer snapshots, which the next frame makes again.

@@ -94,7 +94,7 @@ impl FrameStats {
 /// rate, so anything monotonic and millisecond-scaled serves. It is measured from this
 /// process's first frame rather than read from a clock the compositor would have to
 /// carry through every seam.
-fn frame_time() -> u32 {
+pub(crate) fn frame_time() -> u32 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     let start = START.get_or_init(Instant::now);
     u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX)
@@ -317,6 +317,8 @@ pub fn render(
     // Capture hears the turn before anything is drawn: a session the lock covers is
     // stopped here, so no frame of it is produced for the iteration that follows.
     state.poll_capture();
+    // The frame callbacks are answered by the first frame this iteration describes, before it is drawn.
+    state.frame_answered = false;
     // An output with no place of its own (a mirror, or one that is off) is drawn after the ones that have: a mirror
     // shows the finished picture of its source, so the source is drawn first whatever order the backend lists them.
     let outputs: Vec<OutputId> = backend
@@ -338,6 +340,8 @@ pub fn render(
             }
         }
     }
+    // The frame waits for a plugin's answer to a drag only when a backend draws it now (`State::await_drag_answer`).
+    state.frame_due = outputs.iter().any(|output| backend.frame_due(*output));
     // A View of a window that shows a GPU buffer reads its pixels back through the backend, where the buffer lives.
     state.begin_frame_reading(&mut |dmabuf| {
         backend
@@ -409,10 +413,12 @@ pub fn render(
     // The captures into a client's GPU buffer are answered from the frames just drawn: a copy is made where the
     // renderer is, which a protocol handler is not.
     state.apply_dmabuf_captures(backend);
+    // The frame cache follows what reads it: a capture opened this turn is given the frame on screen before its client
+    // can ask for a copy, and a cache nothing reads any more is dropped.
+    state.refresh_capture_cache(backend);
     // What the renderers and capture hold is measured after the frame, which is when the next turn's admissions read
-    // it, and the frame cache the budget gave back is made again once the clients' buffers leave room for it.
+    // it.
     state.measure_gpu_memory(&*backend);
-    state.resume_capture_cache_when_roomy();
     // What each output holds is published to its screen node here, before the turn's tree changes are taken, so a
     // plugin that watches it hears a change on the iteration that made it.
     state.publish_gpu_memory(backend);
@@ -427,8 +433,11 @@ pub fn render(
         // A client that asked for a frame callback gets one answer per frame it was
         // shown, and an iteration that drew nothing showed nothing. Without this a
         // client that paces itself by the callback — a nested session always does —
-        // would draw its first frame and wait for ever.
-        state.send_frame_callbacks(frame_time());
+        // would draw its first frame and wait for ever. A drawn frame answered them
+        // when it was described, before its draw; the rest are answered here.
+        if !std::mem::take(&mut state.frame_answered) {
+            state.send_frame_callbacks(frame_time());
+        }
         // A fifo barrier is released on the same tick: the commit it holds is shown on the
         // frame that answers its frame callback, so the next commit may follow.
         state.release_fifo_barriers();
@@ -989,6 +998,9 @@ mod tests {
             .expect("a second output is queued");
         Backend::<State>::dispatch(&mut backend, &mut state);
         state.sync_outputs(Backend::<State>::outputs(&backend));
+        // A frame is kept only while a capture reads it, so a session of the first output is open.
+        let first = Backend::<State>::outputs(&backend)[0].id;
+        let _session = state.open_output_capture(first);
         render(&mut backend, &mut state, &stats, &screenshots);
         assert_eq!(
             state.capture_cached_outputs(),
@@ -1011,6 +1023,107 @@ mod tests {
             "the frame kept for an output the session no longer has is released with it"
         );
         assert_eq!(state.capture_cache_bytes(second), 0);
+    }
+
+    /// The headless backend, counting the frames read back from it.
+    struct Counting {
+        inner: Headless,
+        readbacks: usize,
+    }
+
+    impl Backend<State> for Counting {
+        fn name(&self) -> &'static str {
+            "counting"
+        }
+
+        fn outputs(&self) -> &[gnoblin_backend::Output] {
+            Backend::<State>::outputs(&self.inner)
+        }
+
+        fn output(&self, id: OutputId) -> Option<&gnoblin_backend::Output> {
+            Backend::<State>::output(&self.inner, id)
+        }
+
+        fn target(&mut self, id: OutputId) -> Option<&mut dyn gnoblin_backend::Target> {
+            Backend::<State>::target(&mut self.inner, id)
+        }
+
+        fn input(&mut self) -> &mut dyn InputSource {
+            Backend::<State>::input(&mut self.inner)
+        }
+
+        fn register(&mut self, loop_handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
+            Backend::<State>::register(&mut self.inner, loop_handle)
+        }
+
+        fn render(&mut self, host: &mut State, output: OutputId) -> Result<Present, BackendError> {
+            Backend::<State>::render(&mut self.inner, host, output)
+        }
+
+        fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
+            self.readbacks += 1;
+            Backend::<State>::capture(&mut self.inner, output, with_cursor)
+        }
+
+        fn dispatch(&mut self, host: &mut State) -> Vec<gnoblin_backend::BackendEvent> {
+            Backend::<State>::dispatch(&mut self.inner, host)
+        }
+    }
+
+    /// A drawn frame costs no readback while no capture is open: the frame cache is made only for a capture, at the end
+    /// of the turn that opened it, from the frame already on screen, and dropped once the capture closes.
+    #[test]
+    fn a_frame_is_read_back_only_while_a_capture_is_open() {
+        let (inner, mut state) = session();
+        let mut backend = Counting { inner, readbacks: 0 };
+        let stats = Arc::new(Mutex::new(FrameStats::default()));
+        let screenshots = Screenshots::default();
+        let output = Backend::<State>::outputs(&backend)[0].id;
+
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert_eq!(stats.lock().expect("the stats").frames, 1, "the first frame was drawn");
+        state.damage_outputs();
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert_eq!(stats.lock().expect("the stats").frames, 2, "and a second one");
+        assert_eq!(backend.readbacks, 0, "no capture is open, so no frame was read back");
+        assert_eq!(state.capture_cache_bytes(output), 0);
+
+        // A capture opens between frames, and the next turn draws nothing: the end of that turn reads the frame that is
+        // on screen back for it.
+        let session = state.open_output_capture(output);
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert_eq!(
+            stats.lock().expect("the stats").frames,
+            2,
+            "nothing changed, nothing was drawn"
+        );
+        assert!(
+            backend.readbacks > 0,
+            "the frame on screen was read back for the capture"
+        );
+        assert!(state.capture_cache_bytes(output) > 0);
+
+        // While it is open every drawn frame is read back.
+        let before = backend.readbacks;
+        state.damage_outputs();
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert!(
+            backend.readbacks > before,
+            "a drawn frame is read back while a capture is open"
+        );
+
+        // It closes: the cache is dropped and drawn frames cost no readback again.
+        state.close_capture(session);
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert_eq!(
+            state.capture_cache_bytes(output),
+            0,
+            "the frame nothing reads is dropped"
+        );
+        let before = backend.readbacks;
+        state.damage_outputs();
+        render(&mut backend, &mut state, &stats, &screenshots);
+        assert_eq!(backend.readbacks, before, "no readback once the capture closed");
     }
 
     /// A target whose renderer finishes work after its draw returned, as the Vulkan renderer does with a shader pipeline: it

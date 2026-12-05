@@ -684,14 +684,15 @@ pub(crate) fn turn(rt: &Rc<Runtime>) {
     }
 }
 
-/// The seat's pointer moved: a drag a request started follows it on the next turn, so the pointer wakes the runtime while one runs.
+/// The seat's pointer moved: a drag a request started follows it at once, so the window's place leaves with the turn that heard the
+/// pointer rather than with a toolkit turn after it, which the compositor would draw a frame later.
 fn pointer_moved(rt: &Rc<Runtime>) {
     if rt.policy.borrow().requests.drag.is_some() {
-        rt.schedule();
+        follow(rt, false);
     }
 }
 
-/// How long until the drag's limit, in milliseconds. The pointer wakes the runtime itself (`pointer_moved`), so the limit is all a drag
+/// How long until the drag's limit, in milliseconds. The pointer moves the drag itself (`pointer_moved`), so the limit is all a drag
 /// that holds still waits for. The titlebar's drag has none.
 pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
     let started = rt

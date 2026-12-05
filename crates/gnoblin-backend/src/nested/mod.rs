@@ -151,6 +151,7 @@ pub use surface::NestedTarget;
 use crate::gpu::DmabufHub;
 use crate::render::renderer::{GpuShare, RendererKind};
 use crate::{Backend, BackendError, BackendEvent, Host, InputSource, Output, Present, Target};
+use gnoblin_config::RendererChoice;
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
@@ -380,8 +381,11 @@ pub struct NestedConfig {
     pub outputs: Vec<OutputSpec>,
     /// What a capture draws in place of a secure layer.
     pub secure_treatment: SecureTreatment,
-    /// The renderer every output draws with. `auto` is software, as on the headless backend.
-    pub renderer: RendererKind,
+    /// The renderer every output draws with, as `compositor.renderer` names it. `auto` is a GPU renderer when the host
+    /// names a render node and one starts on it, GLES first and then Vulkan ([`RendererKind::NESTED_AUTO`]), and
+    /// software otherwise; each renderer that does not start is logged with why. [`NestedConfig::new`] starts with
+    /// software, so a library caller draws on the CPU unless it asks; the compositor passes the setting, `auto` by default.
+    pub renderer: RendererChoice,
     /// The size an output starts at when the parent leaves the size to the session (xdg-shell's zero by zero
     /// configure). A parent that states a size always wins.
     pub initial_size: Size,
@@ -401,7 +405,7 @@ impl NestedConfig {
             title: "Gnoblin session".to_owned(),
             outputs: vec![OutputSpec::default()],
             secure_treatment: SecureTreatment::default(),
-            renderer: RendererKind::default(),
+            renderer: RendererChoice::Software,
             initial_size: UNCONSTRAINED_SIZE,
             dmabuf: true,
         }
@@ -480,8 +484,11 @@ pub struct Nested {
     readable: Arc<AtomicBool>,
     /// What a capture draws in place of a secure layer, from the session's configuration.
     secure_treatment: SecureTreatment,
-    /// The renderer every output of this session draws with.
+    /// The renderer every output of this session draws with: the one `auto` picked once the first output was made.
     renderer: RendererKind,
+    /// Whether `compositor.renderer` is `auto` and no output has been made yet, so the next output tries the renderers in
+    /// [`RendererKind::NESTED_AUTO`]'s order.
+    renderer_auto: bool,
     /// What clients were offered of a GPU buffer, kept so each import and copy is checked against it.
     dmabuf: DmabufHub,
     /// What the outputs share on the GPU: one Vulkan device, on the host's main device when the machine has it.
@@ -680,7 +687,11 @@ impl Nested {
             frame: OutputFrame::new(),
             readable: Arc::new(AtomicBool::new(false)),
             secure_treatment: config.secure_treatment,
-            renderer: config.renderer,
+            renderer: match config.renderer {
+                RendererChoice::Auto => RendererKind::NESTED_AUTO[0],
+                named => RendererKind::from_setting(named),
+            },
+            renderer_auto: config.renderer == RendererChoice::Auto,
             dmabuf: DmabufHub::default(),
             share: GpuShare::default(),
             render_refused: None,
@@ -711,6 +722,12 @@ impl Nested {
         }
         self.presenter = Some(shared);
         self
+    }
+
+    /// The renderer the outputs draw with: the one named, or the one `auto` picked.
+    #[must_use]
+    pub const fn renderer(&self) -> RendererKind {
+        self.renderer
     }
 
     /// How many frames of `output` reached the parent as GPU buffers rather than shared memory.
@@ -1038,13 +1055,6 @@ impl Nested {
             }
             None => {}
         }
-        let Some((surface, viewport)) = self
-            .handler
-            .objects(index)
-            .map(|objects| (objects.surface.clone(), objects.viewport.clone()))
-        else {
-            return;
-        };
         let Some(format) = self.handler.format() else {
             log::warn!(
                 area = "nested",
@@ -1058,39 +1068,80 @@ impl Nested {
         if self.share.node.is_none() {
             self.share.node = self.handler.host_dmabuf().device();
         }
-        let gpu = self.gpu_parts();
-        match NestedTarget::new(
-            &qh,
-            &self.handler.shm,
-            format,
-            surface,
-            viewport,
-            index,
-            output.clone(),
-            plan,
-            self.renderer,
-            &mut self.share,
-            gpu,
-        ) {
-            Ok(mut target) => {
-                target.set_interval(self.interval_of(chosen));
-                log::info!(
-                    area = "nested",
-                    connector = %output.connector,
-                    mode = %mode_text(output.mode),
-                    scale = %scale_text(output.scale),
-                    host_scale = %scale_text(parent.scale),
-                    "an output connected"
-                );
-                if let Some(slot) = self.targets.get_mut(index) {
-                    *slot = Some(target);
+        // `auto` tries the GPU renderers on the host's render node, GLES first, and draws in software when the host names
+        // none or none starts; a named renderer is the only one tried.
+        let candidates: Vec<RendererKind> = if !self.renderer_auto {
+            vec![self.renderer]
+        } else if self.share.node.is_none() {
+            log::info!(
+                area = "nested",
+                "compositor.renderer auto draws in software: the host names no render node to draw on"
+            );
+            vec![RendererKind::Software]
+        } else {
+            RendererKind::NESTED_AUTO.to_vec()
+        };
+        for kind in candidates {
+            let Some((surface, viewport)) = self
+                .handler
+                .objects(index)
+                .map(|objects| (objects.surface.clone(), objects.viewport.clone()))
+            else {
+                return;
+            };
+            let gpu = self.gpu_parts();
+            match NestedTarget::new(
+                &qh,
+                &self.handler.shm,
+                format,
+                surface,
+                viewport,
+                index,
+                output.clone(),
+                plan,
+                kind,
+                &mut self.share,
+                gpu,
+            ) {
+                Ok(mut target) => {
+                    if self.renderer_auto {
+                        log::info!(
+                            area = "nested",
+                            renderer = kind.name(),
+                            "compositor.renderer auto picked this renderer"
+                        );
+                        self.renderer = kind;
+                        self.renderer_auto = false;
+                    }
+                    target.set_interval(self.interval_of(chosen));
+                    log::info!(
+                        area = "nested",
+                        connector = %output.connector,
+                        mode = %mode_text(output.mode),
+                        scale = %scale_text(output.scale),
+                        host_scale = %scale_text(parent.scale),
+                        "an output connected"
+                    );
+                    if let Some(slot) = self.targets.get_mut(index) {
+                        *slot = Some(target);
+                    }
+                    self.pending.push(BackendEvent::OutputConnected(output));
+                    return;
                 }
-                self.pending.push(BackendEvent::OutputConnected(output));
-            }
-            Err(error) => {
-                log::warn!(area = "nested", ?error, "the output could not be created");
-                if let NestedError::Render(error) = error {
-                    self.render_refused = Some(error);
+                Err(NestedError::Render(error)) if self.renderer_auto && kind != RendererKind::Software => {
+                    log::info!(
+                        area = "nested",
+                        renderer = kind.name(),
+                        %error,
+                        "compositor.renderer auto could not start this renderer; the next is tried"
+                    );
+                }
+                Err(error) => {
+                    log::warn!(area = "nested", ?error, "the output could not be created");
+                    if let NestedError::Render(error) = error {
+                        self.render_refused = Some(error);
+                    }
+                    return;
                 }
             }
         }
@@ -1550,6 +1601,16 @@ impl<S: Host + 'static> Backend<S> for Nested {
         let present = target.present(damage);
         self.flush();
         Ok(present)
+    }
+
+    fn frame_due(&mut self, output: OutputId) -> bool {
+        // The parent's frame-done may be waiting on the socket: it is read first, as `render` reads it.
+        self.pump();
+        self.settle();
+        self.index(output)
+            .and_then(|index| self.targets.get(index))
+            .and_then(Option::as_ref)
+            .is_some_and(|target| !target.awaiting_frame())
     }
 
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {

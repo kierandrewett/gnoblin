@@ -17,9 +17,9 @@
 //! 1. **Eviction that makes the loop spin.** Releasing View pictures damages what drew them, so a budget that is
 //!    always exceeded and evicts on every frame would repaint on every frame. Eviction is demand-driven instead: it
 //!    runs only for the bytes a request that was just admitted needs, so a quiet session at its budget does nothing.
-//! 2. **A frame cache that is taken back and made again at once.** The cache is evicted only while nothing reads it,
-//!    and it is made again by a session or a screencopy frame that needs it, or by the budget having room for all of it
-//!    (checked once a frame, after the frame, so the room is the one the new buffer left).
+//! 2. **A frame cache that is taken back and made again at once.** The cache exists only while a capture reads it, and
+//!    the end of each turn drops it once nothing does. The budget can take it back only in the turn a capture ended,
+//!    before that drop; a capture that opens later has it made again at the end of its turn.
 //! 3. **Evicting what is on screen.** The output target, the staging a frame in flight reads and the frame being
 //!    scanned out are never counted as reclaimable, and while any lock is up no View picture is.
 
@@ -145,9 +145,9 @@ impl State {
     /// Gives caches back for the bytes the admissions of this turn counted on, and measures what is held now.
     ///
     /// Called by the loop where it holds the backend: before a frame is drawn, and before a client's GPU buffer is
-    /// imported. The order is the cheapest to remake first: the frame capture keeps (the next presented frame fills it
-    /// again, and only if something reads it), then the View pictures (drawn again from the scene), then the blur
-    /// scratch and the software renderer's snapshots (made again by the next draw).
+    /// imported. The order is the cheapest to remake first: the frame a capture that just ended left (the end of the turn
+    /// drops it anyway), then the View pictures (drawn again from the scene), then the blur scratch and the software
+    /// renderer's snapshots (made again by the next draw).
     pub(crate) fn settle_gpu_memory(&mut self, backend: &mut dyn Backend<State>) {
         self.measure_gpu_memory(&*backend);
         let Some(needed) = self.gpu_ledger.take_need() else {
@@ -174,15 +174,6 @@ impl State {
             freed,
             "caches were given back to make room for a client's buffer"
         );
-    }
-
-    /// Makes the frame cache again when the budget has room for all of it, which is checked after a frame has been
-    /// drawn and the clients' buffers are counted.
-    pub(crate) fn resume_capture_cache_when_roomy(&mut self) {
-        let back = self.capture_cache_suspended();
-        if back > 0 && self.gpu_ledger.has_room(back) {
-            self.resume_capture_cache();
-        }
     }
 
     /// Ends `client`'s connection with `wl_display.error.no_memory`, naming what it asked for that passed which bound.
@@ -257,6 +248,8 @@ mod tests {
         footprint: Footprint,
         views_released: u32,
         scratch_released: u32,
+        /// How many times a frame was read back.
+        readbacks: u32,
     }
 
     impl Backend<State> for Holding {
@@ -289,6 +282,7 @@ mod tests {
         }
 
         fn capture(&mut self, _output: OutputId, with_cursor: bool) -> Option<Image> {
+            self.readbacks += 1;
             // 10 x 10 pixels of 4 bytes: 400 bytes. The frame with the cursor composed in is not offered, so the
             // cache holds one picture, as it does where the pointer is not over the output.
             (!with_cursor)
@@ -317,7 +311,9 @@ mod tests {
     }
 
     /// A state with one output, a backend that holds 700 bytes (a 400 byte target, 100 releasable bytes of scratch and
-    /// 200 of View pictures) and a frame of 400 bytes kept for capture, under a budget of 1500 bytes.
+    /// 200 of View pictures) and a frame of 400 bytes a capture that has just ended left, under a budget of 1500 bytes.
+    /// The frame is read back only while a capture reads it, so a session is opened for the frame and closed after it:
+    /// the frame is held and nothing reads it, which is the one state the budget may take it back in.
     fn holding() -> (Holding, State) {
         let headless = Headless::new();
         let outputs = Backend::<State>::outputs(&headless).to_vec();
@@ -353,9 +349,12 @@ mod tests {
             },
             views_released: 0,
             scratch_released: 0,
+            readbacks: 0,
         };
         let output = backend.outputs[0].id;
+        let session = state.open_output_capture(output);
         state.capture_frame(&mut backend, output);
+        state.close_capture(session);
         state.measure_gpu_memory(&backend);
         (backend, state)
     }
@@ -454,36 +453,34 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_cache_that_was_given_back_is_made_again_when_the_budget_has_room() {
+    fn a_frame_cache_that_was_given_back_is_made_again_only_for_a_capture_that_reads_it() {
         let (mut backend, mut state) = holding();
         let ids = clients(1);
         state.gpu_ledger.admit_buffer(&ids[0], 500).expect("fits with eviction");
         state.gpu_ledger.record_buffer(&ids[0], 1, 500);
         state.settle_gpu_memory(&mut backend);
-        assert_eq!(state.capture_cache_suspended(), 400);
-
-        // The frame is not read back while there is no room and nothing reads it.
         let output = backend.outputs[0].id;
-        state.capture_frame(&mut backend, output);
-        assert_eq!(
-            state.capture_cache_bytes(output),
-            0,
-            "a presented frame is not kept for nobody"
-        );
-        state.resume_capture_cache_when_roomy();
-        assert_eq!(
-            state.capture_cache_suspended(),
-            400,
-            "700 and 500 and 400 are over 1500, so no room yet"
-        );
+        assert_eq!(state.capture_cache_bytes(output), 0, "the frame was given back");
 
-        // The client leaves: there is room, the cache is made again by the next frame.
-        state.gpu_ledger.release_buffer(&ids[0], 1);
-        state.measure_gpu_memory(&backend);
-        state.resume_capture_cache_when_roomy();
-        assert_eq!(state.capture_cache_suspended(), 0);
+        // Nothing reads the cache: a presented frame is not read back, and the end of the turn makes nothing.
+        let before = backend.readbacks;
         state.capture_frame(&mut backend, output);
+        state.refresh_capture_cache(&mut backend);
+        assert_eq!(
+            backend.readbacks, before,
+            "a presented frame is not read back for nobody"
+        );
+        assert_eq!(state.capture_cache_bytes(output), 0);
+
+        // A capture opens between two frames: the end of the turn gives it the frame on screen, whatever the budget.
+        let session = state.open_output_capture(output);
+        state.refresh_capture_cache(&mut backend);
         assert_eq!(state.capture_cache_bytes(output), 400);
+
+        // It closes: the end of the next turn drops the frame nothing reads.
+        state.close_capture(session);
+        state.refresh_capture_cache(&mut backend);
+        assert_eq!(state.capture_cache_bytes(output), 0);
     }
 
     #[test]

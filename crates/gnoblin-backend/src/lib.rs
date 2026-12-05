@@ -943,6 +943,16 @@ pub trait Backend<S: Host + 'static> {
     /// the next dispatch, not as a failure of the frame.
     fn render(&mut self, host: &mut S, output: OutputId) -> Result<Present, BackendError>;
 
+    /// Whether [`Backend::render`] would draw `output` now if the host's frame changed: `false` while the output's
+    /// last frame is still on its way to the screen (a nested parent that has not finished it, a page flip in flight),
+    /// when what the host describes waits for a later turn.
+    ///
+    /// The host reads it before the frame begins, to spend time on that frame (waiting for a plugin's answer to a drag)
+    /// only when the frame reaches the screen now. A backend that draws every turn keeps the default.
+    fn frame_due(&mut self, _output: OutputId) -> bool {
+        true
+    }
+
     /// Read the last frame drawn on `output` back as pixels, with the cursor composed in
     /// when `with_cursor` is set.
     ///

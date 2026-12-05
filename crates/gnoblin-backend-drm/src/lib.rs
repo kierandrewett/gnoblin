@@ -668,6 +668,14 @@ impl<S: Host + 'static> Backend<S> for Drm {
         }
     }
 
+    fn frame_due(&mut self, output: OutputId) -> bool {
+        // A flip in flight holds the next frame until the kernel reports it done.
+        self.channels
+            .iter()
+            .find(|channel| channel.id == output)
+            .is_some_and(|channel| channel.presenter.pending().is_none())
+    }
+
     /// The frame last drawn, read back from the output's target, which every renderer keeps: the frame is composed there
     /// and only then copied into the buffer the kernel shows.
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {

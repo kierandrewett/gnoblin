@@ -996,9 +996,11 @@ fn a_buffer_picture_is_published_without_its_rows_and_read_back_in_the_next_snap
         "the header and damage, not the rows"
     );
 
-    // A plugin that attaches afterwards reads the same echo in its snapshot.
-    drop(wire);
-    let (_wire, _attached, nodes) = attach_once_released(&session, 3);
+    // A connection that attaches afterwards reads the same echo in its snapshot: an observer beside the holder, which
+    // stays attached. A holder's nodes go with its detach, so a plugin attaching after it read them only when its
+    // attach landed in the same frame as the reap, which a frame drawn in between lost.
+    let mut later = Wire::connect(session.socket());
+    let (_, nodes) = attach_observer(&mut later, 3);
     let buffer = nodes
         .iter()
         .find(|node| node.id == 1000)
@@ -2391,6 +2393,10 @@ fn a_plugin_write_of_tiled_false_takes_the_tiled_edges_off_again() {
         "the window is tiled first"
     );
 
+    // The client has answered the configure, and what its commit changed on the window's node is published in a batch
+    // after the reply above; a write built on the reply's serial names that node and is refused `stale-base`. A plugin
+    // writes on the serial it has heard, so the test hears the tree out first.
+    let serial = hear_out_the_start_up(&mut wire, serial);
     apply(
         &mut wire,
         3,

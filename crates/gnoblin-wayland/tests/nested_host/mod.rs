@@ -391,7 +391,7 @@ pub fn window_owner(host: &Handle) -> OutputId {
 /// skip the headless tests make, so a machine with no EGL or no Vulkan loader still runs the rest.
 pub fn connect_drawing_with(host: &Handle, kind: gnoblin_backend::render::renderer::RendererKind) -> Option<Nested> {
     let config = NestedConfig {
-        renderer: kind,
+        renderer: kind.setting(),
         ..NestedConfig::new(host.socket())
     };
     match Nested::connect(&config) {

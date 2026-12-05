@@ -157,7 +157,11 @@ except the visual bell is read when the compositor starts, so a change applies a
 
 The renderers:
 
-- `auto` is the renderer the backend draws with by default.
+- `auto` depends on the backend:
+  - `drm` draws with OpenGL ES.
+  - `nested` tries OpenGL ES, then Vulkan, on the GPU the host compositor uses, and draws in software when neither starts
+    or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
+  - `headless` draws in software.
 - `gles` is OpenGL ES, and `vulkan` is Vulkan. A session that cannot create the one you name stops at start.
 - `software` draws on the CPU and needs no GPU. The hardware backend refuses it.
 

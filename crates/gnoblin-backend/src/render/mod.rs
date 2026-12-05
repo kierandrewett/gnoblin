@@ -29,14 +29,15 @@
 //! # Choosing a renderer
 //!
 //! The three renderers share the calls an offscreen output needs (`new`, `draw`, `capture`, `resize`, and the
-//! client-buffer and View questions) over an `OutputFrame`, and the choice is `RendererKind`, with
-//! `RendererKind::AUTO` as the single statement of what `compositor.renderer = auto` means. Each backend picks its
-//! renderer in one place:
+//! client-buffer and View questions) over an `OutputFrame`, and the choice is `RendererKind`. What
+//! `compositor.renderer = auto` means is stated once per backend: `RendererKind::AUTO` (software) for the headless
+//! backend, `RendererKind::NESTED_AUTO` (GLES, then Vulkan, then software) for the nested one, and GLES for DRM. Each
+//! backend picks its renderer in one place:
 //!
 //! | Backend  | Picks                                                                                                   |
 //! | -------- | ------------------------------------------------------------------------------------------------------- |
 //! | headless | `HeadlessConfig::renderer`, any kind, built by `AnyRenderer::new_sharing`                               |
-//! | nested   | `NestedConfig::renderer`, any kind, built by `AnyRenderer::new_sharing` and drawn offscreen             |
+//! | nested   | `NestedConfig::renderer`, any setting, built by `AnyRenderer::new_sharing` and drawn offscreen          |
 //! | DRM      | GLES or Vulkan, drawn into the GBM scan-out buffers by `gnoblin-backend-drm`'s `scanout` module          |
 //!
 //! DRM's scan-out does not go through `AnyRenderer`: it draws into a buffer the device owns, which the offscreen

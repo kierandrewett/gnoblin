@@ -14,7 +14,7 @@
 //! on it; the lock is held only to move queued work out or back.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use gnoblin_input::GestureDelivery;
@@ -496,11 +496,13 @@ pub struct TreeQueue {
     inner: Arc<TreeShared>,
 }
 
-/// The queue's state, and the hook that wakes the frame loop when work is queued.
+/// The queue's state, the hook that wakes the frame loop when work is queued, and the signal a frame that waits for a
+/// transaction hears ([`TreeFrame::await_submission`]).
 #[derive(Default)]
 struct TreeShared {
     queued: Mutex<TreeQueued>,
     wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    submitted: Condvar,
 }
 
 impl TreeQueue {
@@ -528,6 +530,7 @@ impl TreeQueue {
             admitted: Box::new(admitted),
             reply: Box::new(reply),
         });
+        self.inner.submitted.notify_all();
         self.wake();
     }
 
@@ -558,6 +561,17 @@ impl TreeQueue {
             .queued
             .lock()
             .expect("the tree queue lock is never held across a callback")
+    }
+
+    /// Waits until a transaction is queued, for at most `limit`, and answers whether one is.
+    fn await_submission(&self, limit: Duration) -> bool {
+        let queued = self.lock();
+        let (queued, _) = self
+            .inner
+            .submitted
+            .wait_timeout_while(queued, limit, |queued| queued.submissions.is_empty())
+            .expect("the tree queue lock is never held across a callback");
+        !queued.submissions.is_empty()
     }
 }
 
@@ -622,6 +636,11 @@ pub struct TreeFrame {
     attached: Arc<dyn Fn() -> bool + Send + Sync>,
     /// The nodes each recent published batch changed, for the stale-base check.
     revisions: TreeRevisions,
+    /// Whether the last drain published pointer motion: the seat's pointer moved, a claimed pointer chord's drag
+    /// advanced, or a plugin node heard the pointer move over it.
+    published_motion: bool,
+    /// Whether the last drain took transactions the holder submitted, whether they applied or not.
+    drained_submissions: bool,
     /// Transactions the budget deferred. Each is checked against its base when it applies, and
     /// runs first in the next frame.
     deferred: VecDeque<Submission>,
@@ -703,6 +722,8 @@ impl TreeFrame {
             destroyed: Vec::new(),
             reaped: None,
             revisions: TreeRevisions::new(),
+            published_motion: false,
+            drained_submissions: false,
         }
     }
 
@@ -710,6 +731,23 @@ impl TreeFrame {
     #[must_use]
     pub fn new() -> Self {
         Self::with_hooks(TreeHooks::default())
+    }
+
+    /// Whether the last drain published pointer motion: what a plugin that drags a window answers.
+    pub(crate) const fn published_motion(&self) -> bool {
+        self.published_motion
+    }
+
+    /// Whether the last drain took transactions the holder submitted: during a drag, that the plugin answers it.
+    pub(crate) const fn drained_submissions(&self) -> bool {
+        self.drained_submissions
+    }
+
+    /// Waits until a transaction is queued, for at most `limit`, and answers whether one is. A frame that published
+    /// a drag's motion waits this long for the holder's answer, so it lands in the frame that published the motion and
+    /// not in the one after.
+    pub(crate) fn await_submission(&self, limit: Duration) -> bool {
+        self.queue.await_submission(limit)
     }
 
     /// A handle for queuing reads and transactions. It may be held off the frame's thread.
@@ -901,6 +939,7 @@ impl TreeFrame {
                 std::mem::take(&mut queue.submissions),
             )
         };
+        self.drained_submissions = !arrived.is_empty();
         for read in reads {
             read(&mut *scene, frame_serial);
         }
@@ -1072,7 +1111,9 @@ impl TreeFrame {
         }
         batch.answers = std::mem::take(&mut self.answers);
         batch.tracks = std::mem::take(&mut self.tracks);
-        if changed || !batch.events.is_empty() || !batch.answers.is_empty() || !batch.tracks.is_empty() {
+        let published = changed || !batch.events.is_empty() || !batch.answers.is_empty() || !batch.tracks.is_empty();
+        self.published_motion = published && carries_pointer_motion(scene, &batch);
+        if published {
             batch.serial = self.serial;
             (self.publish)(batch);
         }
@@ -1081,6 +1122,21 @@ impl TreeFrame {
             replies,
         }
     }
+}
+
+/// Whether `batch` tells the holder the pointer moved: the seat's pointer was written, a claimed pointer chord's drag
+/// advanced, or a plugin node heard the pointer move over it. A drag's `start` is the press, not motion.
+fn carries_pointer_motion(scene: &Scene, batch: &TreeBatch) -> bool {
+    let seat_moved = batch.changes.iter().any(|change| {
+        matches!(change, TreeChange::Set { node, key, .. }
+            if matches!(key.as_str(), "pointer_x" | "pointer_y") && scene.class(*node) == Some("seat"))
+    });
+    seat_moved
+        || batch.events.iter().any(|event| match &event.event {
+            TreeFrameInput::PointerChord(chord) => chord.phase == PointerChordPhase::Update,
+            TreeFrameInput::Input(input) => matches!(input, TreeInput::Motion { .. }),
+            _ => false,
+        })
 }
 
 /// The replies a frame's drain answered, held until [`DrainedReplies::send`].

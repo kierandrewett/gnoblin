@@ -3062,6 +3062,54 @@ kind = "same-shape"
 reason = "Committed is what a client is told after a configuration commit or reload; Accepted is what the compositor's dispatcher records after accepting a document; they share a revision and notices by coincidence, and the client never links the compositor"
 
 [[allow]]
+left = "gnoblin-backend::Held"
+right = "gnoblin-example-native-workspaces::Held"
+kind = "same-name"
+reason = "the backend's is the picture a frame part shows in place of its own this frame; the example's is a divider drag that is going; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Held"
+right = "gnoblin-service-privacy::Held"
+kind = "same-name"
+reason = "the backend's is the picture a frame part shows in place of its own this frame; the privacy service's is a bound capture node's proxy and listener; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Kept"
+right = "gnoblin-fixture-plugin-anim::Kept"
+kind = "same-name"
+reason = "the backend's is a frame part's picture at one window size; the fixture's is what one step of an animation plugin leaves for a later one; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Kept"
+right = "gnoblin-render-gles::Kept"
+kind = "same-name"
+reason = "the backend's is a frame part's picture at one window size; the GLES renderer's is a surface's picture converted into the working colour space and the commit it came from; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Kept"
+right = "gnoblin-render-software::Kept"
+kind = "same-name"
+reason = "the backend's is a frame part's picture at one window size; the software renderer's is a surface's converted bytes and the commit they came from; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "the backend's is a frame part's picture at one window size; the Vulkan renderer's is a surface's converted image and the commit it came from; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-backend::Written"
+right = "gnoblin-compat-gtk-dconf-settings::Written"
+kind = "same-name"
+reason = "the backend's is what a frame part was last written as through the tree; the dconf one is what apply did; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-std-impl::DragAnswer"
+right = "gnoblin-wayland::DragAnswer"
+kind = "same-name"
+reason = "std's is what a drag rule asks the caller to do after a step; the wayland one is whether the plugin has answered the drag in progress in time; the name is shared, the meaning is not"
+
+[[allow]]
 left = "gnoblin-backend::Recovery"
 right = "gnoblin-session::Recovery"
 kind = "same-name"

@@ -43,8 +43,9 @@ gnoblin-types.workspace = true
 # The window-manager provider contract: the trait `State` drives, its records and effects, and the window management
 # options a configuration carries.
 gnoblin-wm-api = { path = "../gnoblin-wm-api" }
-# The kill of a window's process goes through a pidfd (`process.rs`), which `rustix` wraps without `unsafe`.
-rustix = { workspace = true, features = ["process"] }
+# The kill of a window's process goes through a pidfd (`process.rs`), which `rustix` wraps without `unsafe`; a frame
+# waiting for a client's commit polls the display's descriptor (`state.rs`, `await_configured_commits`).
+rustix = { workspace = true, features = ["event", "process"] }
 # The memory budget's refusals (`gpu_memory/ledger.rs`) are an error type, not a string.
 thiserror.workspace = true
 # Window state transitions go through the pure policy state machine: this crate

@@ -135,6 +135,60 @@ pub(crate) const KEY_REPEAT_INTERVAL: i32 = 40;
 /// waits for this much quiet, in milliseconds.
 pub(crate) const PRESENT_QUIET_MS: u64 = 250;
 
+/// How long a frame that told the plugin of a drag's motion waits for the plugin's answer before it is drawn without it.
+/// Bounded, so a plugin that is busy, or that does not answer this drag at all, delays a frame by no more than this: a
+/// fifth of a 60 Hz refresh.
+const DRAG_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// How the plugin has answered the drag in progress: whether the next frame that tells it of the drag's motion waits
+/// [`DRAG_ANSWER_WAIT`] for its answer. A drag starts `Prompt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DragAnswer {
+    /// It answered every wait so far: the next frame waits.
+    Prompt,
+    /// The last frame's wait ran out. The next frame that is drawn tells which kind of plugin this is: one whose answer
+    /// arrived since then is [`Self::Slow`], one that sent nothing is [`Self::Quiet`].
+    Missed,
+    /// It does not answer this drag's motion (a press on one of its buttons, a move still under its threshold): no frame
+    /// waits until it sends work again, and then the frames wait again.
+    Quiet,
+    /// It answers, but later than the wait: no frame of this drag waits again.
+    Slow,
+}
+
+/// How long a frame that sent a window a configure waits for the client to commit it before it is drawn without the
+/// commit. A quick client (foot answers in 1-2 ms) then shows its new size in the frame the plugin's resize lands in,
+/// rather than one frame later; a client that misses it costs a frame this much of its 16 ms.
+const COMMIT_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// How many frames in a row a window may miss [`COMMIT_WAIT`] before frames stop waiting for it: a client that draws
+/// slower than the wait (or allocates a new GPU buffer per size, whose creation is answered on the next turn) costs at
+/// most this many waits in a row.
+const COMMIT_MISSES: u8 = 2;
+
+/// Once a window has missed [`COMMIT_MISSES`] waits in a row, one frame in this many of those that sent it a configure
+/// waits for it again, and the others are drawn without waiting. A client that is slow only at the start of a drag (GTK
+/// draws its first sizes late, then answers in 1-2 ms) is caught up again within this many frames rather than drawn a
+/// frame late for the rest of the drag; one that stays slow costs one wait in this many frames.
+const COMMIT_SKIPS: u8 = 4;
+
+/// How long, from the start of the commit wait, a frame that sent a window a size the plugin wrote waits for the plugin's
+/// next transaction: the one that lays the window's frame out for that size. std's toolkit lays its frames out in a turn
+/// after its answer, and its transactions go one at a time, so the titlebar for a new size reaches the compositor 2-6 ms
+/// after the size and the client's commit; without the wait the frame draws the client at the new size under a titlebar
+/// for the old one.
+const FRAME_PARTS_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
+
+/// How many frames in a row the plugin may miss [`FRAME_PARTS_WAIT`] before frames stop waiting for it: a plugin that
+/// lays nothing out for a size costs at most this many waits in a row.
+const FRAME_PARTS_MISSES: u8 = 2;
+
+/// Once the plugin has missed [`FRAME_PARTS_MISSES`] waits in a row, one frame in this many of those that sent a size it
+/// wrote waits for it again, and the others are drawn without waiting. std sends nothing after some sizes of a drag
+/// (in a foot resize, often every other frame for a stretch), and two misses in a row used to end the waits for the
+/// rest of the drag: its titlebar was then a size behind the content in about half the frames of a resize.
+const FRAME_PARTS_SKIPS: u8 = 4;
+
 /// The protocol object behind a managed window.
 ///
 /// A Wayland window is its `xdg_toplevel`; an X11 window is the X11 surface the window
@@ -285,6 +339,27 @@ pub struct State {
     /// Whether a popup committed since the last frame, so its frame callbacks are answered at the end of this
     /// iteration even when no frame was drawn.
     pub(crate) callbacks_due: bool,
+    /// Whether this iteration's frame callbacks were answered already, before the frame was drawn: before the wait for
+    /// configured clients' commits ([`State::await_configured_commits`]) or when the first frame was described
+    /// ([`Host::frame`]), so neither answers them twice and the frame hook does not answer them again at its end.
+    pub(crate) frame_answered: bool,
+    /// Whether a backend will draw this turn's frame if it changes: set by the frame path before the frame begins, so
+    /// the frame waits for the plugin's answer to a drag only when that answer can reach the screen in this frame.
+    pub(crate) frame_due: bool,
+    /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
+    drag_answer: DragAnswer,
+    /// The windows sent a configure since the last drawn frame, with its serial, the newest per window: that frame waits
+    /// for them to commit it ([`State::await_configured_commits`]).
+    pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
+    /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; from [`COMMIT_MISSES`] on, it also counts
+    /// the frames that did not wait for it, up to the one that tries again ([`COMMIT_SKIPS`]).
+    commit_misses: HashMap<WindowId, u8>,
+    /// A client's `move` or `resize` request went to the plugin while the press that asked for it still holds the pointer:
+    /// the plugin drags the window after the seat's pointer until that press is released.
+    request_drag: bool,
+    /// How many frames in a row the plugin missed [`FRAME_PARTS_WAIT`]; from [`FRAME_PARTS_MISSES`] on, it also counts
+    /// the frames that did not wait for it, up to the one that tries again ([`FRAME_PARTS_SKIPS`]).
+    frame_parts_misses: u8,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
@@ -850,6 +925,13 @@ impl State {
             surface_trees: crate::surface_tree::SurfaceTrees::default(),
             surface_overrides: crate::surface_override::SurfaceOverrides::default(),
             callbacks_due: false,
+            frame_answered: false,
+            frame_due: true,
+            drag_answer: DragAnswer::Prompt,
+            configured: Vec::new(),
+            commit_misses: HashMap::new(),
+            request_drag: false,
+            frame_parts_misses: 0,
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
             xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs::default(),
@@ -1769,10 +1851,16 @@ impl State {
     /// The pointer stays where it is while a window moves, resizes, maps or closes under it, and a client can only
     /// learn of that from the compositor: `enter` and `leave` when the surface under it changes, and a `motion` when
     /// the same surface has moved, so that its coordinates stay true. A pointer a button holds keeps its focus until the
-    /// button is released, as a pointer grab does.
+    /// button is released, as a pointer grab does, and while a modal or a pointer-chord drag holds the pointer the
+    /// surface under it hears nothing.
     pub(crate) fn refresh_pointer_focus(&mut self) {
         // A gesture's grab holds the pointer's lock while it moves the window, and the pointer is not the client's then.
-        if !self.pointer_placed || self.dragged.is_some() || self.pointer.is_grabbed() {
+        if !self.pointer_placed
+            || self.dragged.is_some()
+            || self.pointer.is_grabbed()
+            || self.active_modal().is_some()
+            || self.pointer_dragging()
+        {
             return;
         }
         let under = self.surface_under(self.pointer_position);
@@ -2906,7 +2994,9 @@ impl State {
     /// Routes a client's window request to the plugin as an event on the window's node, and
     /// returns true, when the plugin host holds the tree and the session is not locked: the plugin is
     /// the policy authority, so the window manager does not act on the request. Otherwise
-    /// returns false and the request takes its usual path.
+    /// returns false and the request takes its usual path. A `move` or `resize` asked for while the client's press
+    /// holds the pointer starts the plugin's drag of the window, which the frames then treat as a drag
+    /// ([`State::pointer_dragging`]).
     pub(crate) fn request_to_plugin(&mut self, surface: &WlSurface, request: TreeRequest) -> bool {
         let Some(node) = self
             .window_of(surface)
@@ -2914,6 +3004,9 @@ impl State {
         else {
             return false;
         };
+        if matches!(request, TreeRequest::Move | TreeRequest::Resize) && self.pointer.is_grabbed() {
+            self.request_drag = true;
+        }
         self.tree.event(node, request);
         true
     }
@@ -2994,6 +3087,260 @@ impl State {
         if let Err(error) = result {
             log::warn!(%error, "flushing a client failed");
         }
+    }
+
+    /// Hands the tree the compositor's own changes since they were last handed over (the seat's pointer, the screens),
+    /// so the next drain announces them ahead of the plugin's changes and of the events they go with.
+    fn record_compositor_changes(&mut self) {
+        for change in self.composer.take_tree_changes() {
+            self.tree.record(change);
+        }
+    }
+
+    /// Applies the plugin's queued transactions to the scene, publishes the frame's batch, and sends the replies once the
+    /// work they promise is done.
+    fn drain_tree(&mut self) {
+        let tree = &mut self.tree;
+        let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
+        // A window's frame parts the transactions wrote belong to the size they left its node at, whatever size a
+        // client's commit gives the node before the frame is drawn.
+        self.composer.note_frame_part_writes();
+        // The plugin's timed writes play as tracks, or land at once under reduced motion.
+        let motion = self.tree.take_motion();
+        self.composer.apply_plugin_motion(motion);
+        // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
+        for end in self.composer.take_plugin_track_ends() {
+            self.tree.track_ended(end);
+        }
+        // A `secure` the plugin wrote on a window's node marks the window for capture.
+        self.composer.follow_plugin_secure();
+        // A capture whose target now holds secure content ends before the frame's replies go out, so a mark is
+        // acknowledged only once the streams it cut have ended.
+        let newly = self.composer.take_newly_secure();
+        if !newly.is_empty() {
+            let composer = &self.composer;
+            self.capture.stop_targets_reaching(|target| match target {
+                gnoblin_capture::Target::Output(output) => composer.reaches_output(output, &newly),
+                gnoblin_capture::Target::Window(window) => composer
+                    .window_node(window)
+                    .is_some_and(|root| composer.reaches(root, &newly)),
+                gnoblin_capture::Target::View(view) => composer.reaches(view, &newly),
+            });
+        }
+        held.send();
+    }
+
+    /// Whether the pointer is in a drag the plugin follows: a claimed pointer chord is held, a button pressed on one of
+    /// the plugin's nodes is held, the plugin grabs the pointer, or the press a client asked to move or resize its window
+    /// with is held.
+    fn pointer_dragging(&self) -> bool {
+        !self.keyboard_tables.captures.is_empty()
+            || self.plugin_grab.is_some()
+            || self.pointer_grabbed()
+            || (self.request_drag && self.pointer.is_grabbed())
+    }
+
+    /// Waits for the plugin's answer to the drag motion the frame's drain published, and applies it in this frame.
+    ///
+    /// The plugin hears the motion in the batch the drain publishes, and keeps one transaction in flight, so its
+    /// answer can only follow the replies the drain sent. Without the wait that answer lands in the next frame's drain,
+    /// and a window the plugin moves or resizes trails the pointer by a frame. The wait happens only when a backend
+    /// draws this frame, and only while the plugin answers in time ([`DragAnswer`]): a drag the plugin does not answer
+    /// costs one wait, and a plugin too slow for the wait costs one wait per drag.
+    fn await_drag_answer(&mut self) {
+        if !self.pointer_dragging() {
+            self.drag_answer = DragAnswer::Prompt;
+            return;
+        }
+        let answered = self.tree.drained_submissions();
+        self.drag_answer = match self.drag_answer {
+            DragAnswer::Missed if self.frame_due && answered => DragAnswer::Slow,
+            DragAnswer::Missed if self.frame_due => DragAnswer::Quiet,
+            DragAnswer::Quiet if answered => DragAnswer::Prompt,
+            unchanged => unchanged,
+        };
+        if !self.frame_due || self.drag_answer != DragAnswer::Prompt || !self.tree.published_motion() {
+            return;
+        }
+        if self.tree.await_submission(DRAG_ANSWER_WAIT) {
+            self.drain_tree();
+        } else {
+            self.drag_answer = DragAnswer::Missed;
+            log::debug!(
+                area = "tree",
+                wait_ms = DRAG_ANSWER_WAIT.as_millis(),
+                "the plugin did not answer a drag's motion in time; the frame is drawn without its answer"
+            );
+        }
+    }
+
+    /// Waits for the clients sent a configure since the last drawn frame to commit it, so the frame draws the size the
+    /// plugin wrote with the content at that size, and the edge of a resized window keeps up with the pointer.
+    ///
+    /// The configures were flushed before. A turn whose frame is not drawn (a nested parent that has not finished the
+    /// last one) keeps the configures it sent for the frame that is. Most clients (foot, GTK) draw for a configure only
+    /// when a frame callback tells them to, so the frame's callbacks go out before the wait rather than when the frame
+    /// is described after it; without them such a client cannot commit in time. The wait dispatches the clients'
+    /// requests as they arrive, until every configured window committed its configure (or a newer one) or
+    /// [`COMMIT_WAIT`] passed. Only when a backend draws this frame. A window that misses the wait [`COMMIT_MISSES`]
+    /// frames in a row is then waited for only once in [`COMMIT_SKIPS`] frames while the pointer stays in its drag, and
+    /// a commit in time makes every frame wait for it again.
+    fn await_configured_commits(&mut self) {
+        if !self.pointer_dragging() {
+            self.commit_misses.clear();
+        }
+        if !self.frame_due {
+            return;
+        }
+        let mut waiting = std::mem::take(&mut self.configured);
+        let skipping = &mut self.commit_misses;
+        waiting.retain(|(window, toplevel, _)| {
+            if !toplevel.alive() {
+                return false;
+            }
+            let Some(misses) = skipping.get_mut(window).filter(|misses| **misses >= COMMIT_MISSES) else {
+                return true;
+            };
+            *misses = misses.saturating_add(1);
+            *misses >= COMMIT_MISSES.saturating_add(COMMIT_SKIPS)
+        });
+        let deadline = Instant::now() + COMMIT_WAIT;
+        loop {
+            let misses = &mut self.commit_misses;
+            waiting.retain(|(window, toplevel, serial)| {
+                let committed = !toplevel.alive() || committed_configure(toplevel, *serial);
+                if committed {
+                    misses.remove(window);
+                }
+                !committed
+            });
+            if waiting.is_empty() {
+                return;
+            }
+            // A client that draws on its frame callback commits only once it has one: this frame's go out now, once.
+            if !self.frame_answered {
+                self.frame_answered = true;
+                self.send_frame_callbacks(crate::frame::frame_time());
+                self.flush();
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || !self.display_readable(left) {
+                break;
+            }
+            if let Err(error) = self.dispatch() {
+                log::warn!(%error, "dispatching the clients a frame waits for failed");
+                break;
+            }
+        }
+        for (window, ..) in waiting {
+            // A miss of the frame that tried again starts the skipped frames over.
+            let misses = self.commit_misses.entry(window).or_default();
+            *misses = misses.saturating_add(1).min(COMMIT_MISSES);
+            log::debug!(
+                area = "toplevel",
+                %window,
+                wait_ms = COMMIT_WAIT.as_millis(),
+                misses = *misses,
+                "a client did not commit its configure in time; the frame is drawn without it"
+            );
+        }
+    }
+
+    /// Waits for the plugin's next transaction after a size it wrote went out as a configure, and applies it in this
+    /// frame: the frame round the window, laid out for that size, is then drawn with the client's commit of it.
+    ///
+    /// `since` is when the commit wait began; the two waits together last at most [`FRAME_PARTS_WAIT`]. Only when a
+    /// backend draws this frame and a plugin holds the tree. A plugin that misses the wait [`FRAME_PARTS_MISSES`] frames
+    /// in a row is then waited for only once in [`FRAME_PARTS_SKIPS`] frames while the pointer stays in its drag, and
+    /// an answer in time makes every frame wait for it again.
+    fn await_frame_parts(&mut self, resized: bool, since: Instant) {
+        if !self.pointer_dragging() {
+            self.frame_parts_misses = 0;
+        }
+        if !resized || !self.frame_due || !self.composer.holder_attached() {
+            return;
+        }
+        if self.frame_parts_misses >= FRAME_PARTS_MISSES {
+            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1);
+            if self.frame_parts_misses < FRAME_PARTS_MISSES.saturating_add(FRAME_PARTS_SKIPS) {
+                return;
+            }
+        }
+        if self
+            .tree
+            .await_submission(FRAME_PARTS_WAIT.saturating_sub(since.elapsed()))
+        {
+            self.frame_parts_misses = 0;
+            // The commit wait dispatched the clients, and input it took (a virtual pointer's motion) queued events for
+            // the plugin whose seat changes are still the composer's: they lead this batch too, so the plugin never
+            // hears a motion before the seat's pointer has moved there.
+            self.record_compositor_changes();
+            self.drain_tree();
+            // A focus the plugin wrote in this drain is followed now: the next frame publishes the compositor's own focus
+            // before its drain, which would otherwise overwrite the write before anything read it.
+            self.follow_plugin_seat_focus();
+        } else {
+            // A miss of the frame that tried again starts the skipped frames over.
+            self.frame_parts_misses = self.frame_parts_misses.saturating_add(1).min(FRAME_PARTS_MISSES);
+            log::debug!(
+                area = "tree",
+                wait_ms = FRAME_PARTS_WAIT.as_millis(),
+                misses = self.frame_parts_misses,
+                "the plugin sent nothing after a size it wrote in time; the frame is drawn with the frame it had"
+            );
+        }
+    }
+
+    /// A seat focus the plugin wrote in a drain moves the keyboard to that window. The compositor's own focus is published
+    /// before the frame's drain, so it never reads back as the plugin's.
+    fn follow_plugin_seat_focus(&mut self) {
+        if !self.composer.main_seat_focus_written_by_plugin() {
+            return;
+        }
+        let written = self.composer.main_seat_focus_window();
+        if self.lock.state() == LockState::Unlocked {
+            self.focus = written;
+            // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
+            if written.is_none() {
+                self.composer.hold_seat_focus_for_plugin();
+            }
+            let target = written.and_then(|window| self.surface_of(window));
+            self.set_keyboard_focus(target);
+        } else {
+            // A locked session's keyboard is the lock's (`refresh_lock_focus`): the plugin's lock screen takes the keys
+            // through its own node, and an external locker's surface keeps the keyboard it was given. What the plugin
+            // writes is the window focus the session comes back to. A window it names (a window that arrived under the
+            // lock and took the focus) is the one that has the keyboard at the unlock; a node of its own (the lock
+            // screen's entry) leaves the window that had the focus before the lock where it was, so an unlock through
+            // the plugin's screen gives the keyboard back to the window that had it.
+            match written {
+                Some(window) => {
+                    self.focus = Some(window);
+                    self.composer.set_main_seat_focus(Some(window));
+                }
+                None => self.composer.hold_seat_focus_for_plugin(),
+            }
+        }
+    }
+
+    /// Whether a client request arrives on the display within `timeout`. A display that is taken, or a poll the kernel
+    /// refuses, answers no, so the caller stops waiting.
+    fn display_readable(&mut self, timeout: std::time::Duration) -> bool {
+        use rustix::event::{Nsecs, PollFd, PollFlags, Secs, Timespec, poll};
+        let Some(mut display) = self.take_display() else {
+            return false;
+        };
+        let wait = Timespec {
+            tv_sec: Secs::try_from(timeout.as_secs()).unwrap_or(Secs::MAX),
+            tv_nsec: Nsecs::from(timeout.subsec_nanos()),
+        };
+        let readable = {
+            let fd = display.backend().poll_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            matches!(poll(&mut fds, Some(&wait)), Ok(ready) if ready > 0)
+        };
+        self.restore_display(display);
+        readable
     }
 
     /// The rectangle a window is drawn at, for popup positioning and the observers: where the plugin that holds the
@@ -4124,6 +4471,16 @@ pub(crate) fn has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
+/// Whether the toplevel's current commit carries the configure `serial` acknowledged, or a newer one.
+fn committed_configure(toplevel: &ToplevelSurface, serial: smithay::utils::Serial) -> bool {
+    toplevel.with_cached_state(|state| {
+        state
+            .last_acked
+            .as_ref()
+            .is_some_and(|acked| acked.serial.is_no_older_than(&serial))
+    })
+}
+
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.
 ///
 /// Read from the renderer's surface state for the same reason as `has_buffer`, so a lock
@@ -4311,9 +4668,7 @@ impl Host for State {
         let redraw = std::mem::take(&mut self.cursor_shape_changed);
         self.update_cursor(redraw);
         // The compositor's own changes since the last frame lead the batch the drain publishes.
-        for change in self.composer.take_tree_changes() {
-            self.tree.record(change);
-        }
+        self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
             self.tree.ready(node);
         }
@@ -4330,59 +4685,11 @@ impl Host for State {
         self.composer.set_main_seat_focus(focused);
         // The tree's transactions apply to the scene the composer draws from, before the
         // damage is taken, so a transaction applied here draws in this frame.
-        let tree = &mut self.tree;
-        let held = self.composer.with_scene(|scene| tree.drain_held(scene, Instant::now));
-        // The plugin's timed writes play as tracks, or land at once under reduced motion.
-        let motion = self.tree.take_motion();
-        self.composer.apply_plugin_motion(motion);
-        // What those writes ended (a track a plain write took, a write that landed at once) rides the next batch.
-        for end in self.composer.take_plugin_track_ends() {
-            self.tree.track_ended(end);
-        }
-        // A `secure` the plugin wrote on a window's node marks the window for capture.
-        self.composer.follow_plugin_secure();
-        // A capture whose target now holds secure content ends before the frame's replies go out, so a mark is
-        // acknowledged only once the streams it cut have ended.
-        let newly = self.composer.take_newly_secure();
-        if !newly.is_empty() {
-            let composer = &self.composer;
-            self.capture.stop_targets_reaching(|target| match target {
-                gnoblin_capture::Target::Output(output) => composer.reaches_output(output, &newly),
-                gnoblin_capture::Target::Window(window) => composer
-                    .window_node(window)
-                    .is_some_and(|root| composer.reaches(root, &newly)),
-                gnoblin_capture::Target::View(view) => composer.reaches(view, &newly),
-            });
-        }
-        held.send();
-        // A seat focus the plugin wrote in the drain moves the keyboard to that window. The
-        // compositor's own focus was published above, before the drain, so it never reads back.
-        if self.composer.main_seat_focus_written_by_plugin() {
-            let written = self.composer.main_seat_focus_window();
-            if self.lock.state() == LockState::Unlocked {
-                self.focus = written;
-                // A plugin node holds the seat focus: the window keeps none, and the keys go to the plugin.
-                if written.is_none() {
-                    self.composer.hold_seat_focus_for_plugin();
-                }
-                let target = written.and_then(|window| self.surface_of(window));
-                self.set_keyboard_focus(target);
-            } else {
-                // A locked session's keyboard is the lock's (`refresh_lock_focus`): the plugin's lock screen takes the
-                // keys through its own node, and an external locker's surface keeps the keyboard it was given. What
-                // the plugin writes is the window focus the session comes back to. A window it names (a window that
-                // arrived under the lock and took the focus) is the one that has the keyboard at the unlock; a node
-                // of its own (the lock screen's entry) leaves the window that had the focus before the lock where it
-                // was, so an unlock through the plugin's screen gives the keyboard back to the window that had it.
-                match written {
-                    Some(window) => {
-                        self.focus = Some(window);
-                        self.composer.set_main_seat_focus(Some(window));
-                    }
-                    None => self.composer.hold_seat_focus_for_plugin(),
-                }
-            }
-        }
+        self.drain_tree();
+        // A plugin that drags a window answers the motion this drain told it of, and its answer is waited for, briefly,
+        // so it is drawn in this frame and not the next.
+        self.await_drag_answer();
+        self.follow_plugin_seat_focus();
         // The plugin's answers to window requests: its `close` calls, then the state and size it wrote.
         let window_calls = self.tree.take_window_calls();
         self.run_window_calls(window_calls);
@@ -4426,8 +4733,22 @@ impl Host for State {
         if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
+        // Placement may have moved, made or removed what is under a pointer that has not moved (a window the plugin
+        // placed, the frame round it, which moved with it): the client and the plugin node under it now hear their enter.
+        self.refresh_pointer_focus();
+        self.refresh_plugin_hover();
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
         self.composer.publish_skipped_effects();
+        // The configures the tree work queued (a size or a state the plugin wrote) go out now, before the frame is
+        // drawn: a client that redraws for one has the whole frame period to commit, where a flush after the draw left
+        // it the remainder, and its commit missed the next frame whenever the draw took longer than that.
+        self.flush();
+        // A client that answers its configure quickly commits the new size in this frame, before the damage is taken.
+        // So does the frame the plugin lays out round a window for the size it wrote, in its next transaction.
+        let resized = !self.configured.is_empty();
+        let since = Instant::now();
+        self.await_configured_commits();
+        self.await_frame_parts(resized, since);
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
@@ -4474,6 +4795,13 @@ impl Host for State {
         apply_visual_accessibility(settings, self.output_rect(output), self.pointer_position, frame);
         if changed {
             self.last_frame = Some((output, frame.damage().to_vec()));
+            // The clients are told to draw their next frame as soon as this one is decided, before it is drawn, so a
+            // slow draw does not shorten the time they have for the next. Once per iteration, for every window shown.
+            if !self.frame_answered {
+                self.frame_answered = true;
+                self.send_frame_callbacks(crate::frame::frame_time());
+                self.flush();
+            }
         }
         // The frame draws its cursor above every layer, so a pointer shown while locked
         // would sit over the cover. A locked output shows no pointer.
@@ -4587,6 +4915,10 @@ impl Host for State {
                 button,
                 pressed,
             } => {
+                // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
+                if pressed {
+                    self.request_drag = false;
+                }
                 // A button a claimed pointer chord matches is the plugin's: neither a client nor a plugin node
                 // hears it, and the plugin hears the drag it starts instead.
                 if self.route_pointer_button(device, button, pressed, time) {

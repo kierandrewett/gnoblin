@@ -32,10 +32,6 @@ impl Host for State {
         self.capture.screencopy_frames.retain(|held| held != frame);
     }
 
-    fn resume_capture_cache(&mut self) {
-        State::resume_capture_cache(self);
-    }
-
     fn flush(&mut self) {
         State::flush(self);
     }

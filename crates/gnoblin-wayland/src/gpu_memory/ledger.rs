@@ -395,16 +395,6 @@ impl Ledger {
         self.lock().held = held;
     }
 
-    /// Whether `bytes` more would still be within the budget, as last measured.
-    pub(crate) fn has_room(&self, bytes: u64) -> bool {
-        let inner = self.lock();
-        let used = inner
-            .client_bytes
-            .saturating_add(inner.held.renderer)
-            .saturating_add(inner.held.capture);
-        used.saturating_add(bytes) <= self.limits.budget()
-    }
-
     /// Whether an admission counted on caches being given back and the loop has not done it yet.
     pub(crate) fn needs_room(&self) -> bool {
         self.lock().need > 0

@@ -709,18 +709,26 @@ fn titlebar_under(session: &Gnoblin, app: &str, at: (u32, u32)) -> bool {
 }
 
 /// Drags the titlebar of the window of `app` with the left button from where it is to `to`, in ten steps.
+///
+/// A new window is drawn where it mapped before the window policy places it, and the window and its titlebar's buttons are read in
+/// two snapshots, so the place is taken only from a read whose maximise (or restore) button lies across the window's width, above
+/// it and on the output: a read across the placement would press where the window no longer is.
 pub(super) fn drag_titlebar(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, to: (u32, u32)) {
     let mut from = None;
-    session.wait_for(&format!("{app} has a titlebar"), |session| {
-        from = titlebar_of(session, app);
-        from.is_some()
+    session.wait_for(&format!("{app} has a titlebar on the output"), |session| {
+        let Some(window) = window_of(session, app) else {
+            return false;
+        };
+        let Some((_, button)) = button_of(session, app, "window-maximize-symbolic")
+            .or_else(|| button_of(session, app, "window-restore-symbolic"))
+        else {
+            return false;
+        };
+        let (x, y) = (window.x + 40.0, button.1 + button.3 / 2.0);
+        from = Some((x, y));
+        button.0 >= window.x && button.0 + button.2 <= window.x + window.width && y < window.y && y >= 4.0
     });
     let (x, y) = from.expect("the titlebar");
-    assert!(
-        y >= 4.0,
-        "the titlebar of {app} is on the output: {:?}",
-        window_of(session, app)
-    );
     let (x, y) = (x as u32, y as u32);
     pointer.move_to(x, y);
     pointer.button(BUTTON_LEFT, true);

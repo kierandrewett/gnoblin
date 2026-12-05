@@ -595,6 +595,26 @@ fn a_move_request_drags_the_window_with_the_pointer_until_a_button_edge() {
 }
 
 #[test]
+fn a_move_request_drag_writes_the_window_in_the_turn_that_hears_the_pointer() {
+    // GTK4 moved by its own titlebar trailed the pointer by 2.4 frames: the drag wrote the window's place on a toolkit turn after the
+    // one that heard the pointer, so the compositor drew the move a frame late. The turn that hears the pointer now writes it.
+    let mut rig = Rig::scratch_policy(1);
+    let state = started_state(&rig);
+    set(&mut rig, 3, "x", MirrorValue::Double(100.0));
+    set(&mut rig, 3, "y", MirrorValue::Double(100.0));
+    rig.comp.set_pointer(SEAT, 150.0, 150.0);
+    rig.settle();
+    veq!(state.call("begin_move", &[rig.client(3)]), b(true));
+    rig.settle();
+    rig.comp.set_pointer(SEAT, 250.0, 200.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (200.0, 150.0));
+    rig.comp.set_pointer(SEAT, 260.0, 230.0);
+    rig.dispatch();
+    veq!((rect_of(&rig, 3).0, rect_of(&rig, 3).1), (210.0, 180.0));
+}
+
+#[test]
 fn a_move_or_resize_request_leaves_a_maximised_or_fullscreen_window_alone() {
     let mut rig = Rig::scratch_policy(1);
     let state = started_state(&rig);

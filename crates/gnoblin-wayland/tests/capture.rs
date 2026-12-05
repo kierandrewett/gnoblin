@@ -892,10 +892,10 @@ fn screencopy_until_ready(capture: &mut Client, shm: &Shm) {
     }
 }
 
-/// The memory budget for these tests. The output is 3 MiB of target and keeps 3 MiB of frame for capture, the window
-/// is 0.1 MiB and the capture client's own buffer 3 MiB, so 9.2 MiB are held before the two clients of 16 MiB. They make
-/// 41.2 MiB, which is 1.2 MiB past the budget: room the frame cache gives back when nothing reads it, and a refusal when
-/// something does.
+/// The memory budget for these tests. The output is 3 MiB of target and keeps 3 MiB of frame while a capture reads it, the
+/// window is 0.1 MiB and the capture client's own buffer 3 MiB, so 9.2 MiB are held before the two clients of 16 MiB while
+/// a capture reads the frame. They make 41.2 MiB, which is 1.2 MiB past the budget: a refusal while something reads the
+/// frame, and room to spare when nothing does, because then no frame is kept.
 fn tight_budget() -> MemoryLimits {
     MemoryLimits {
         budget_bytes: 40 << 20,
@@ -904,8 +904,8 @@ fn tight_budget() -> MemoryLimits {
     }
 }
 
-/// Starts the session of the two tests below with a red window, a capture client that already holds the 3 MiB buffer it
-/// will copy into, and the frame cache kept; returns what they need.
+/// Starts the session of the two tests below with a red window and a capture client that already holds the 3 MiB buffer it
+/// will copy into, once the frame cache was made for it; returns what they need.
 fn capturer_with_a_buffer(session: &Handle) -> (Client, Shm, gnoblin_types::Rect, Client) {
     let mut app = Client::app(session.socket());
     app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
@@ -914,24 +914,32 @@ fn capturer_with_a_buffer(session: &Handle) -> (Client, Shm, gnoblin_types::Rect
     let frame = capture.screencopy(0);
     let (width, height, _stride, _format) = capture.screencopy_geometry();
     let shm = Shm::new(&capture, width, height, 0);
-    // The frame is asked for and never copied: it only told the client the buffer's size.
-    frame.destroy();
-    capture.roundtrip();
+    // The frame waiting to be copied reads the cache, so the loop makes it.
     let deadline = Instant::now() + TIMEOUT;
     while session.ledger.snapshot().capture_bytes == 0 {
         assert!(Instant::now() < deadline, "the loop never kept a frame for capture");
         thread::sleep(Duration::from_millis(5));
     }
+    // The frame is never copied: it only told the client the buffer's size.
+    frame.destroy();
+    capture.roundtrip();
     (capture, shm, geometry, app)
 }
 
 #[test]
-fn a_frame_cache_nobody_reads_is_given_back_and_made_again_for_the_next_capture() {
+fn a_frame_cache_nobody_reads_is_dropped_and_made_again_for_the_next_capture() {
     let session = Session::start_limited(tight_budget());
     session.run(|session| {
         let (mut capture, shm, geometry, _app) = capturer_with_a_buffer(session);
 
-        // Two clients of 16 MiB make the budget give the cache back, because no session reads it.
+        // Nothing reads the cache any more, so the loop drops it at the end of a turn: the budget has nothing to take back.
+        let deadline = Instant::now() + TIMEOUT;
+        while session.ledger.snapshot().capture_bytes != 0 {
+            assert!(Instant::now() < deadline, "the frame nobody reads was never dropped");
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // Two clients of 16 MiB fit without anything given back, because no frame is kept for nobody.
         let mut clients = [Client::app(session.socket()), Client::app(session.socket())];
         let held: Vec<_> = clients
             .iter_mut()
@@ -941,22 +949,18 @@ fn a_frame_cache_nobody_reads_is_given_back_and_made_again_for_the_next_capture(
                 shm
             })
             .collect();
-        let deadline = Instant::now() + TIMEOUT;
-        while session.ledger.snapshot().capture_bytes != 0 {
-            assert!(Instant::now() < deadline, "the cache was never given back");
-            thread::sleep(Duration::from_millis(5));
-        }
         let snapshot = session.ledger.snapshot();
-        assert!(snapshot.evicted > 0 && snapshot.refused == 0, "{snapshot:#?}");
+        assert!(snapshot.evicted == 0 && snapshot.refused == 0, "{snapshot:#?}");
 
-        // The next capture is asked for after the eviction: the compositor repaints, and the frame it serves is the
-        // window's own pixels, not a stale or an empty one. The cache is made again even though that is over the budget:
-        // a capture that has its buffer is never refused for the cache it needs.
+        // The next capture is asked for after the drop: the end of the turn that tracked its frame reads the frame on
+        // screen back, and the frame it serves is the window's own pixels, not a stale or an empty one. The cache is made
+        // again even though that is over the budget: a capture that has its buffer is never refused for the cache it
+        // needs.
         screencopy_until_ready(&mut capture, &shm);
         assert_eq!(
             shm.pixel(geometry.x as u32 + 5, geometry.y as u32 + 5),
             RED,
-            "the capture after the eviction is the window's pixels"
+            "the capture after the drop is the window's pixels"
         );
         drop(held);
     });
