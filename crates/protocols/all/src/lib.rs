@@ -22,6 +22,7 @@ pub use gnoblin_wayland_wl_output as wl_output;
 pub use gnoblin_wayland_wl_seat as wl_seat;
 pub use gnoblin_wayland_wl_shm as wl_shm;
 pub use gnoblin_wayland_wp_alpha_modifier_v1 as wp_alpha_modifier_v1;
+pub use gnoblin_wayland_wp_color_representation_v1 as wp_color_representation_v1;
 pub use gnoblin_wayland_wp_content_type_v1 as wp_content_type_v1;
 pub use gnoblin_wayland_wp_cursor_shape_v1 as wp_cursor_shape_v1;
 pub use gnoblin_wayland_wp_fifo_v1 as wp_fifo_v1;
@@ -64,6 +65,7 @@ pub use gnoblin_wayland_zxdg_output_v1 as zxdg_output_v1;
 /// What every protocol crate advertises, in the order the table lists them. The advertised-globals test compares it with a live registry.
 pub const ALL: &[&ProtocolInfo] = &[
     &wp_alpha_modifier_v1::PROTOCOL,
+    &wp_color_representation_v1::PROTOCOL,
     &wp_single_pixel_buffer_v1::PROTOCOL,
     &zwp_pointer_gestures_v1::PROTOCOL,
     &zwp_relative_pointer_v1::PROTOCOL,

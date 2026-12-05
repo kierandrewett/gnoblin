@@ -15,6 +15,10 @@
 //! A layer with no key (the overlay and the cursor, a solid layer's one pixel for its shader, a source nobody tracks) gets an
 //! image for the frame alone, uploaded whole and retired with the frame.
 //!
+//! A client's dmabuf that the device imports as an image (`import.rs`) is not uploaded: the import pass writes the texture
+//! on the GPU, whole, wherever the table says the buffer is read, and the texture is a storage image of `R8G8B8A8` that
+//! the pass writes the right way up whatever the buffer's format, tiling or orientation.
+//!
 //! An image is destroyed through the retire queue, with the value of the last frame that used it, so a frame in flight never
 //! loses a texture it samples. A texture no frame has drawn for [`IDLE_FRAMES`] frames is given back: its surface is gone.
 //!
@@ -33,15 +37,16 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ash::vk;
-use gnoblin_render_frame::frame::ContentKey;
+use gnoblin_render_frame::frame::{ClientDmabuf, ContentKey};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shm;
 use gnoblin_types::Rect;
-use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::Buffer as _;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 
 use super::context::{SHM_FORMAT, TARGET_FORMAT, VkContext};
 use super::dmabuf;
+use super::import::Importer;
 use super::memory::{RenderCounters, VkImage};
 use super::pipeline::{LongSet, Pipelines};
 use super::plan::TextureSlot;
@@ -65,8 +70,9 @@ pub(super) enum TextureSource<'a> {
     Bitmap(&'a Image),
     /// One premultiplied pixel: a solid layer's colour, which its shader pass reads as the layer's own.
     Pixel([u8; 4]),
-    /// A client's linear `zwp_linux_dmabuf_v1` buffer, mapped and read (`dmabuf.rs`).
-    Dmabuf(&'a Dmabuf),
+    /// A client's `zwp_linux_dmabuf_v1` buffer: mapped and read when it is linear and the device has no import
+    /// (`dmabuf.rs`), written on the GPU by the import pass otherwise (`import.rs`).
+    Dmabuf(&'a ClientDmabuf),
 }
 
 /// How a source is laid out as a texture.
@@ -77,6 +83,8 @@ struct TextureShape {
     format: vk::Format,
     /// Whether the fourth byte is padding, read as one.
     opaque: bool,
+    /// Whether the import pass writes it on the GPU: a storage image the CPU never uploads into.
+    gpu: bool,
 }
 
 impl TextureSource<'_> {
@@ -90,6 +98,7 @@ impl TextureSource<'_> {
                     height: shape.height,
                     format: SHM_FORMAT,
                     opaque: shape.opaque,
+                    gpu: false,
                 }
             }
             Self::Bitmap(image) => {
@@ -99,6 +108,7 @@ impl TextureSource<'_> {
                     height: size.height,
                     format: TARGET_FORMAT,
                     opaque: false,
+                    gpu: false,
                 }
             }
             Self::Pixel(_) => TextureShape {
@@ -106,6 +116,7 @@ impl TextureSource<'_> {
                 height: 1,
                 format: TARGET_FORMAT,
                 opaque: false,
+                gpu: false,
             },
             Self::Dmabuf(dmabuf) => {
                 let linear = dmabuf::linear(dmabuf).map_err(|error| error.to_string())?;
@@ -114,6 +125,7 @@ impl TextureSource<'_> {
                     height: linear.height,
                     format: linear.layout.format,
                     opaque: linear.layout.opaque,
+                    gpu: false,
                 }
             }
         })
@@ -217,6 +229,8 @@ pub(super) struct CacheFrame<'a> {
     pub retire: &'a mut RetireQueue,
     /// The timeline value the frame will signal: the last use of every texture it touches.
     pub value: u64,
+    /// The device's import pass, when it imports dmabufs as images (`import.rs`).
+    pub importer: Option<&'a mut Importer>,
 }
 
 /// A texture the cache holds.
@@ -224,6 +238,8 @@ struct CachedTexture {
     image: VkImage,
     set: LongSet,
     opaque: bool,
+    /// Whether the import pass writes it ([`TextureShape::gpu`]).
+    gpu: bool,
     /// The commit of the surface the image holds.
     commit: u64,
     used_frame: u64,
@@ -236,6 +252,7 @@ impl CachedTexture {
             && self.image.height() == shape.height
             && self.image.format() == shape.format
             && self.opaque == shape.opaque
+            && self.gpu == shape.gpu
     }
 }
 
@@ -290,7 +307,7 @@ impl TextureCache {
     }
 
     /// What a texture takes from its buffer, or `None` when its layer cannot be drawn.
-    fn decide(&self, wanted: &Wanted<'_>) -> Option<(TextureDecision, TextureShape)> {
+    fn decide(&self, wanted: &Wanted<'_>, gpu: bool) -> Option<(TextureDecision, TextureShape)> {
         let entry = wanted.key.and_then(|key| self.entries.get(&key.surface));
         if let (Some(key), Some(entry)) = (wanted.key, entry)
             && entry.commit == key.commit
@@ -300,15 +317,28 @@ impl TextureCache {
                 height: entry.image.height(),
                 format: entry.image.format(),
                 opaque: entry.opaque,
+                gpu: entry.gpu,
             };
             return Some((TextureDecision::Current, shape));
         }
-        let shape = match wanted.source.shape() {
-            Ok(shape) => shape,
-            Err(error) => {
-                log::warn!(area = "render", %error, "a client buffer could not be read; the layer is skipped");
-                return None;
+        let shape = match (gpu, &wanted.source) {
+            (true, TextureSource::Dmabuf(dmabuf)) => {
+                let size = dmabuf.size();
+                TextureShape {
+                    width: size.w.max(1).unsigned_abs(),
+                    height: size.h.max(1).unsigned_abs(),
+                    format: TARGET_FORMAT,
+                    opaque: false,
+                    gpu: true,
+                }
             }
+            _ => match wanted.source.shape() {
+                Ok(shape) => shape,
+                Err(error) => {
+                    log::warn!(area = "render", %error, "a client buffer could not be read; the layer is skipped");
+                    return None;
+                }
+            },
         };
         let Some(key) = wanted.key else {
             return Some((TextureDecision::Transient, shape));
@@ -319,7 +349,9 @@ impl TextureCache {
         if !entry.matches(&shape) {
             return Some((TextureDecision::Replace, shape));
         }
+        // The import pass writes a texture whole; damage only narrows an upload.
         if key.commit == entry.commit + 1
+            && !gpu
             && !wanted.source.inverted()
             && let Some(damage) = &key.damage
         {
@@ -355,13 +387,18 @@ impl TextureCache {
         let decisions: Vec<(Wanted<'_>, TextureDecision, TextureShape)> = wanted
             .into_iter()
             .filter_map(|wanted| {
-                let (decision, shape) = self.decide(&wanted)?;
+                let gpu = match (&wanted.source, frame.importer.as_deref()) {
+                    (TextureSource::Dmabuf(dmabuf), Some(importer)) => importer.takes(dmabuf),
+                    _ => false,
+                };
+                let (decision, shape) = self.decide(&wanted, gpu)?;
                 Some((wanted, decision, shape))
             })
             .collect();
         let staging: usize = decisions
             .iter()
             .map(|(_, decision, shape)| match decision {
+                _ if shape.gpu => 0,
                 TextureDecision::Current => 0,
                 TextureDecision::Update(rects) => rects
                     .iter()
@@ -397,8 +434,11 @@ impl TextureCache {
         frame: &mut CacheFrame<'_>,
         prepared: &mut Prepared,
     ) -> usize {
-        let size = (shape.width, shape.height);
         let whole = Rect::new(0, 0, shape.width, shape.height);
+        if shape.gpu && !matches!(decision, TextureDecision::Current) {
+            self.apply_import(wanted, decision, shape, frame, prepared);
+            return 0;
+        }
         match decision {
             TextureDecision::Current => {
                 let (Some(key), Some(entry)) = (
@@ -471,91 +511,175 @@ impl TextureCache {
                 if !wanted.source.fill(whole, out) {
                     return 0;
                 }
-                let image = match VkImage::new(
-                    frame.context,
-                    shape.width,
-                    shape.height,
-                    shape.format,
-                    vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
-                    shape.opaque,
-                ) {
-                    Ok(image) => image,
-                    Err(result) => {
-                        log::warn!(
-                            area = "render",
-                            ?result,
-                            slot = ?wanted.slot,
-                            "a texture could not be made; the layer is skipped"
-                        );
-                        // A texture the surface had is older than its buffer now, and is not drawn.
-                        if let Some(key) = wanted.key {
-                            self.invalidate(&[key.surface], frame.retire);
-                        }
-                        return 0;
-                    }
+                let image = match self.texture_image(wanted, shape, frame) {
+                    Some(image) => image,
+                    None => return 0,
                 };
                 let copy = Copy {
                     image: image.raw(),
                     fresh: true,
                     regions: vec![region(&whole, offset)],
                 };
-                let sampler = if wanted.slot.nearest() {
-                    frame.pipelines.nearest
-                } else {
-                    frame.pipelines.linear
-                };
-                match (decision, wanted.key) {
-                    (TextureDecision::Replace, Some(key)) => {
-                        let set = match frame.pipelines.long_sets.allocate(frame.pipelines.texture_layout) {
-                            Ok(set) => set,
-                            Err(result) => {
-                                log::warn!(
-                                    area = "render",
-                                    ?result,
-                                    "a texture's descriptor set could not be made; the layer is skipped"
-                                );
-                                return 0;
-                            }
-                        };
-                        write_texture_set(frame.context, set.set, image.view(), sampler);
-                        if let Some(old) = self.entries.remove(&key.surface) {
-                            frame.retire.push(old.used_value, old);
-                        }
-                        self.entries.insert(
-                            key.surface,
-                            CachedTexture {
-                                image,
-                                set,
-                                opaque: shape.opaque,
-                                commit: key.commit,
-                                used_frame: self.frame,
-                                used_value: frame.value,
-                            },
-                        );
-                        self.touch(key.surface, wanted.slot, frame, prepared);
-                    }
-                    _ => {
-                        let set = match frame.slot.arena.allocate(frame.pipelines.texture_layout) {
-                            Ok(set) => set,
-                            Err(result) => {
-                                log::warn!(
-                                    area = "render",
-                                    ?result,
-                                    "a texture's descriptor set could not be made; the layer is skipped"
-                                );
-                                return 0;
-                            }
-                        };
-                        write_texture_set(frame.context, set, image.view(), sampler);
-                        prepared.sets.push((wanted.slot, set));
-                        prepared.sizes.push((wanted.slot, size));
-                        prepared.transient.push(image);
-                    }
+                if !self.install(wanted, decision, shape, image, frame, prepared) {
+                    return 0;
                 }
                 prepared.copies.push(copy);
                 RenderCounters::add(&frame.context.memory.counters.uploaded, bytes as u64);
                 RenderCounters::add(&frame.context.memory.counters.uploads, 1);
                 bytes.next_multiple_of(STAGING_ALIGN)
+            }
+        }
+    }
+
+    /// A new image for a texture of `shape`, or `None` (logged) when the driver refuses it; a texture the surface had is
+    /// then given back, because it is older than the buffer.
+    fn texture_image(
+        &mut self,
+        wanted: &Wanted<'_>,
+        shape: &TextureShape,
+        frame: &mut CacheFrame<'_>,
+    ) -> Option<VkImage> {
+        let usage = if shape.gpu {
+            vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::STORAGE
+        } else {
+            vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST
+        };
+        match VkImage::new(
+            frame.context,
+            shape.width,
+            shape.height,
+            shape.format,
+            usage,
+            shape.opaque,
+        ) {
+            Ok(image) => Some(image),
+            Err(result) => {
+                log::warn!(
+                    area = "render",
+                    ?result,
+                    slot = ?wanted.slot,
+                    "a texture could not be made; the layer is skipped"
+                );
+                if let Some(key) = wanted.key {
+                    self.invalidate(&[key.surface], frame.retire);
+                }
+                None
+            }
+        }
+    }
+
+    /// Makes `image` the texture of a [`TextureDecision::Replace`] (kept for the surface) or a
+    /// [`TextureDecision::Transient`] (retired with the frame). Returns false, logged, when its descriptor set cannot be
+    /// made.
+    fn install(
+        &mut self,
+        wanted: &Wanted<'_>,
+        decision: &TextureDecision,
+        shape: &TextureShape,
+        image: VkImage,
+        frame: &mut CacheFrame<'_>,
+        prepared: &mut Prepared,
+    ) -> bool {
+        let sampler = if wanted.slot.nearest() {
+            frame.pipelines.nearest
+        } else {
+            frame.pipelines.linear
+        };
+        let refused = |result: vk::Result| {
+            log::warn!(
+                area = "render",
+                ?result,
+                "a texture's descriptor set could not be made; the layer is skipped"
+            );
+            false
+        };
+        match (decision, wanted.key) {
+            (TextureDecision::Replace, Some(key)) => {
+                let set = match frame.pipelines.long_sets.allocate(frame.pipelines.texture_layout) {
+                    Ok(set) => set,
+                    Err(result) => return refused(result),
+                };
+                write_texture_set(frame.context, set.set, image.view(), sampler);
+                if let Some(old) = self.entries.remove(&key.surface) {
+                    frame.retire.push(old.used_value, old);
+                }
+                self.entries.insert(
+                    key.surface,
+                    CachedTexture {
+                        image,
+                        set,
+                        opaque: shape.opaque,
+                        gpu: shape.gpu,
+                        commit: key.commit,
+                        used_frame: self.frame,
+                        used_value: frame.value,
+                    },
+                );
+                self.touch(key.surface, wanted.slot, frame, prepared);
+            }
+            _ => {
+                let set = match frame.slot.arena.allocate(frame.pipelines.texture_layout) {
+                    Ok(set) => set,
+                    Err(result) => return refused(result),
+                };
+                write_texture_set(frame.context, set, image.view(), sampler);
+                prepared.sets.push((wanted.slot, set));
+                prepared.sizes.push((wanted.slot, (shape.width, shape.height)));
+                prepared.transient.push(image);
+            }
+        }
+        true
+    }
+
+    /// Carries out a decision for a buffer the import pass writes: into the image the cache holds, or into a new one.
+    fn apply_import(
+        &mut self,
+        wanted: &Wanted<'_>,
+        decision: &TextureDecision,
+        shape: &TextureShape,
+        frame: &mut CacheFrame<'_>,
+        prepared: &mut Prepared,
+    ) {
+        let TextureSource::Dmabuf(dmabuf) = wanted.source else {
+            return;
+        };
+        let failed = |error: String| {
+            log::warn!(area = "render", %error, format = ?dmabuf.format(), "a client's dmabuf could not be imported; the layer is skipped");
+        };
+        match decision {
+            TextureDecision::Current => {}
+            TextureDecision::Update(_) | TextureDecision::Whole => {
+                let Some(key) = wanted.key else { return };
+                let (Some(importer), Some(entry)) = (frame.importer.as_deref_mut(), self.entries.get_mut(&key.surface))
+                else {
+                    return;
+                };
+                match importer.convert(dmabuf, &entry.image, false) {
+                    Ok(()) => {
+                        entry.commit = key.commit;
+                        self.touch(key.surface, wanted.slot, frame, prepared);
+                    }
+                    Err(error) => {
+                        failed(error);
+                        self.invalidate(&[key.surface], frame.retire);
+                    }
+                }
+            }
+            TextureDecision::Replace | TextureDecision::Transient => {
+                let Some(image) = self.texture_image(wanted, shape, frame) else {
+                    return;
+                };
+                let Some(importer) = frame.importer.as_deref_mut() else {
+                    return;
+                };
+                if let Err(error) = importer.convert(dmabuf, &image, true) {
+                    failed(error);
+                    if let Some(key) = wanted.key {
+                        self.invalidate(&[key.surface], frame.retire);
+                    }
+                    return;
+                }
+                self.install(wanted, decision, shape, image, frame, prepared);
             }
         }
     }

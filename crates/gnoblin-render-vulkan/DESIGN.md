@@ -270,10 +270,18 @@ CI without pretending it can sample a tiled buffer.
 
 ### 5.3 Multi-plane YUV
 
-GLES offers no YUV: formats importable only as `GL_TEXTURE_EXTERNAL_OES` are left out (`gles/src/dmabuf.rs:8-12`).
-Production parity therefore needs none. Lane Y1 adds `NV12` and `P010` through `VkSamplerYcbcrConversion` with
-immutable samplers, one pipeline per conversion, as an improvement over GLES that video players benefit from. It does
-not block the production gate.
+Built (`import.rs`). `NV12` and `P010` are offered in every modifier whose two plane formats (`R8`/`R8G8`,
+`R16`/`R16G16`) the device imports single-plane, sampled and linearly filtered. Each plane is imported as its own image
+from the one dma-buf, and a compute pass (`yuv_compute.wgsl`, the matrix of `gnoblin_render_frame::yuv`, shared with
+GLES's `yuv.wgsl`) converts the buffer into the surface's cached RGBA texture once per commit, with the coefficients
+and range of the surface's `wp_color_representation_v1` (BT.601 narrow when unset). The same pass copies a tiled packed
+buffer into the cache. `VkSamplerYcbcrConversion` was not used: it fixes the matrix in an immutable sampler (one
+pipeline per encoding) and its support per format and modifier is optional; the compute pass needs only sampled planes.
+YUV is never copied on the CPU: a device that cannot import the planes does not offer the format.
+
+A linear packed buffer the driver refuses to import as an image (memory the device cannot reach, such as a udmabuf on
+a discrete GPU) is left to the CPU copy of the LINEAR path above for its life. That copy is kept only because those
+bytes have no GPU path on the device; it never applies to YUV or to a tiled buffer, which are refused instead.
 
 ### 5.4 Synchronisation with clients
 

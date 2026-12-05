@@ -34,6 +34,8 @@ pub(super) enum StageKind {
     Vertex,
     /// The fragment stage.
     Fragment,
+    /// The compute stage of the dmabuf import pass (`import.rs`).
+    Compute,
 }
 
 impl StageKind {
@@ -41,6 +43,7 @@ impl StageKind {
         match self {
             Self::Vertex => naga::ShaderStage::Vertex,
             Self::Fragment => naga::ShaderStage::Fragment,
+            Self::Compute => naga::ShaderStage::Compute,
         }
     }
 }

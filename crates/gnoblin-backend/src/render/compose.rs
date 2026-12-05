@@ -89,7 +89,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use smithay::backend::allocator::Buffer as _;
-use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::Transform;
 
 use gnoblin_animation::{Easing, PropertyValue, SampledCurve, VisualProperty, VisualTransform};
@@ -2565,17 +2564,17 @@ impl Composer {
         true
     }
 
-    /// Records the buffer a window's content is read from, and what its commit damaged in it, or clears it.
+    /// Records the source a window's content is read from (its client's buffer, as
+    /// [`SurfaceSource::of_buffer`] makes it with the encoding the surface committed), and what its commit damaged in
+    /// it, or clears it.
     ///
     /// The scene does not look inside it, so it carries no damage of its own; the
     /// commit that attached it went through [`Composer::set_window_content`]. The damage is Smithay's record of the
     /// surface's commits, which becomes the rectangles of the key the window's layer carries
     /// ([`gnoblin_render_frame::frame::ContentKey`]).
-    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(WlBuffer, BufferDamage)>) {
+    pub fn set_window_buffer(&mut self, window: WindowId, buffer: Option<(SurfaceSource, BufferDamage)>) {
         match buffer {
-            Some((buffer, damage)) => {
-                self.set_window_pixels(window, Some(SurfaceSource::of_buffer(buffer)), Some(&damage))
-            }
+            Some((source, damage)) => self.set_window_pixels(window, Some(source), Some(&damage)),
             None => self.set_window_pixels(window, None, None),
         }
     }

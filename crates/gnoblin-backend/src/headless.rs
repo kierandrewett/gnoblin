@@ -1592,9 +1592,9 @@ mod tests {
     }
 
     /// The software renderer cannot render into a client's buffer, so a session that draws with it offers no GPU capture
-    /// and the capture protocols serve shared memory only. The Vulkan renderer writes a capture into a linear buffer in the
-    /// formats its device draws (`gnoblin_render_vulkan::dmabuf_formats`), and so a session that draws with it offers
-    /// exactly those, and no more than linear.
+    /// and the capture protocols serve shared memory only. The Vulkan renderer writes a capture into a linear buffer in its
+    /// packed formats (`gnoblin_render_vulkan::linear_formats`), and so a session that draws with it offers exactly those,
+    /// and no more than linear, though a device that imports dmabufs as images takes more from clients to draw.
     #[test]
     fn a_software_session_offers_no_gpu_capture_and_a_vulkan_one_offers_its_linear_formats() {
         let mut software = Headless::new();
@@ -1617,7 +1617,7 @@ mod tests {
                 .capture
                 .expect("the Vulkan renderer writes a capture into a linear buffer");
             let picture = answered.pictures.expect("and writes a picture the CPU holds into one");
-            let offered: Vec<_> = gnoblin_render_vulkan::dmabuf_formats();
+            let offered: Vec<_> = gnoblin_render_vulkan::linear_formats();
             assert!(!offered.is_empty());
             for support in [&capture, &picture] {
                 assert_eq!(

@@ -89,6 +89,20 @@ fn translate(source: &str, pass: &'static str, stage: Stage) -> Result<String, S
 /// [`RenderError::Unavailable`] when a pass the compositor ships fails to compile, which is a
 /// bug in the tree rather than a caller's mistake: there is no frame to draw without it.
 pub(crate) fn link(device: &mut GlContext, vertex: &str, fragment: &str) -> Result<Program, RenderError> {
+    link_blocks(device, vertex, fragment, 1)
+}
+
+/// [`link`] for a shipped pass with `blocks` uniform blocks: the YUV conversion has two.
+///
+/// # Errors
+///
+/// As [`link`].
+pub(crate) fn link_blocks(
+    device: &mut GlContext,
+    vertex: &str,
+    fragment: &str,
+    blocks: i32,
+) -> Result<Program, RenderError> {
     let vertex_glsl = translate(vertex, "vertex", Stage::Vertex).map_err(|error| {
         log::debug!(area = "render", %error, "an effect pass does not compile");
         RenderError::Unavailable
@@ -97,7 +111,7 @@ pub(crate) fn link(device: &mut GlContext, vertex: &str, fragment: &str) -> Resu
         log::debug!(area = "render", %error, "an effect pass does not compile");
         RenderError::Unavailable
     })?;
-    device.program(&vertex_glsl, &fragment_glsl, 1).map_err(|failure| {
+    device.program(&vertex_glsl, &fragment_glsl, blocks).map_err(|failure| {
         log::debug!(area = "render", ?failure, "an effect pass does not link");
         RenderError::Unavailable
     })

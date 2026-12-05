@@ -160,6 +160,7 @@ mod formats;
 mod frame;
 #[cfg(test)]
 mod harness;
+mod import;
 mod memory;
 mod pipeline;
 mod plan;
@@ -185,7 +186,7 @@ pub use context::{DeviceChoice, DeviceInfo, GpuKind, Loader, Validation, VulkanO
 pub use dmabuf::DmabufError;
 pub use error::VulkanError;
 pub use external::{SYNC_READ, SYNC_WRITE, export_sync_file, import_sync_file, wait_for_writer};
-pub use formats::dmabuf_formats;
+pub use formats::linear_formats;
 pub use pipeline::PipelineCacheLocation;
 
 use context::VkContext;
@@ -269,6 +270,9 @@ pub struct VulkanDevice {
     /// The depth-stencil pass and the pipelines of 3D layers, Views and the whole-target passes; `None` on a device with no
     /// depth-stencil format to draw into.
     extras: Option<DepthExtras>,
+    /// The import pass of client dmabufs as images; `None` on a device without modifier import, which takes linear
+    /// buffers through the CPU (`dmabuf.rs`).
+    importer: RefCell<Option<import::Importer>>,
     /// The unit quad every draw scales to its rectangle.
     quad: VkBuffer,
     /// Set when the device was lost; every output on it returns [`RenderError::Lost`].
@@ -314,12 +318,14 @@ impl VulkanDevice {
             Some(format) => Some(DepthExtras::new(&context, format)?),
             None => None,
         };
+        let importer = import::Importer::new(&context)?;
         Ok(Rc::new(Self {
             retire: RefCell::new(RetireQueue::default()),
             textures: RefCell::new(TextureCache::default()),
             views: RefCell::new(ViewStore::default()),
             shaders: RefCell::new(ShaderPipelines::new(&context, &pipelines)),
             extras,
+            importer: RefCell::new(importer),
             pipelines,
             quad,
             lost: Cell::new(false),
@@ -418,6 +424,25 @@ impl VulkanDevice {
     #[must_use]
     pub fn render_node(&self) -> Option<u64> {
         self.context.render_node
+    }
+
+    /// The format and modifier pairs a client may share: every pair the device imports as an image (any tiling the driver
+    /// samples, and NV12 and P010) and the linear packed ones, which a device without modifier import copies through the
+    /// CPU.
+    #[must_use]
+    pub fn dmabuf_formats(&self) -> Vec<smithay::backend::allocator::Format> {
+        let mut formats = self
+            .importer
+            .borrow()
+            .as_ref()
+            .map(|importer| importer.support.formats())
+            .unwrap_or_default();
+        for linear in linear_formats() {
+            if !formats.contains(&linear) {
+                formats.push(linear);
+            }
+        }
+        formats
     }
 
     /// Whether the device draws a View's subtree into an image: it has a depth-stencil format to draw them with. A device

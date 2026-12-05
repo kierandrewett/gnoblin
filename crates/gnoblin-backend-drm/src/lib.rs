@@ -675,15 +675,17 @@ impl<S: Host + 'static> Backend<S> for Drm {
     }
 
     // Every output keeps its composed frame readable, so a capture client may be given the GPU path whichever renderer
-    // draws. A View's picture is on the CPU and is written either way. Explicit sync is offered when the device's
+    // draws: into the packed formats the device writes (`Device::capture_support`; a YUV buffer is only ever sampled).
+    // A View's picture is on the CPU and is written into the same set. Explicit sync is offered when the device's
     // renderer says when the GPU has finished each frame (`buffers_retired`) and its render node can wait on a timeline
     // point through an eventfd.
     fn capabilities(&mut self) -> Capabilities {
         let dmabuf = self.scanout.dmabuf_support();
+        let capture = self.scanout.capture_support();
         Capabilities {
             draws: self.scanout.draws(),
-            capture: dmabuf.clone(),
-            pictures: dmabuf.clone(),
+            pictures: capture.clone(),
+            capture,
             dmabuf,
             explicit_sync: self.scanout.explicit_sync(),
         }

@@ -1253,7 +1253,10 @@ fn a_dmabuf_the_driver_refuses_is_skipped() {
         Color::from_rgba8(0, 255, 0, 255),
     );
     frame.push_layer(Layer::Surface(Surface {
-        source: SurfaceSource::Dmabuf(dmabuf),
+        source: SurfaceSource::Dmabuf(gnoblin_render_frame::frame::ClientDmabuf::new(
+            dmabuf,
+            Default::default(),
+        )),
         src: gnoblin_types::RectF::new(0.0, 0.0, 16.0, 16.0),
         dst: Rect::new(8, 8, 16, 16),
         transform: smithay::utils::Transform::Normal,

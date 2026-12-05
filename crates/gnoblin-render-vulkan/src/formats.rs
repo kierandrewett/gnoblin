@@ -6,17 +6,19 @@
 //!
 //! # Modifiers
 //!
-//! Only `DRM_FORMAT_MOD_LINEAR` is offered. A device without `VK_EXT_image_drm_format_modifier` (lavapipe) cannot sample a
-//! tiled buffer at all, and the linear path (design decision 12) maps the buffer and copies its rows into a texture, so it
-//! needs no extension. `DRM_FORMAT_MOD_INVALID`, an implicit modifier, is never offered. Tiled and multi-plane modifiers need
-//! a device that imports them as images; that import is not here, and a buffer with another modifier is refused by
-//! [`DmabufError::Modifier`](super::dmabuf::DmabufError).
+//! A device with `VK_EXT_image_drm_format_modifier` and dmabuf memory import imports a client's buffer as an image on the
+//! GPU, in every modifier it reports for the format (`import.rs`), and a two-plane YUV buffer (NV12, P010) as one image
+//! per plane in the plane's own format ([`plane_format`]). A device without them (lavapipe before Mesa 23) cannot sample
+//! a tiled buffer at all; it takes [`linear_formats`] only, through the linear path (design decision 12), which maps the
+//! buffer and copies its rows into a texture. `DRM_FORMAT_MOD_INVALID`, an implicit modifier, is never offered. A capture
+//! is always written through the linear path, so capture is offered [`linear_formats`] on every device.
 //!
 //! # Failure modes
 //!
 //! 1. **A format is read with the wrong channel order.** The table maps each fourcc to the layout its bytes have, and the
 //!    tests draw each:  `formats::tests::every_offered_format_has_a_layout`.
-//! 2. **An implicit or tiled modifier is accepted and drawn as garbage.** Only linear is offered and checked on import.
+//! 2. **An implicit or tiled modifier is accepted and drawn as garbage.** A modifier is offered only when the device says
+//!    it imports and samples it, and the linear path checks for linear.
 
 use ash::vk;
 use smithay::backend::allocator::{Format, Fourcc, Modifier};
@@ -77,9 +79,10 @@ pub(super) fn blue_first(fourcc: Fourcc) -> bool {
     matches!(fourcc, Fourcc::Argb8888 | Fourcc::Xrgb8888)
 }
 
-/// The format and modifier pairs a client may import, and a capture may be written to.
+/// The format and modifier pairs of the linear path: what a device without modifier import takes from a client, and what a
+/// capture may be written to on any device.
 #[must_use]
-pub fn dmabuf_formats() -> Vec<Format> {
+pub fn linear_formats() -> Vec<Format> {
     OFFERED
         .iter()
         .map(|(code, _)| Format {
@@ -89,14 +92,26 @@ pub fn dmabuf_formats() -> Vec<Format> {
         .collect()
 }
 
+/// The Vulkan format a plane of a two-plane YUV buffer is imported as: one or two channels of 8 or 16 bits
+/// ([`gnoblin_render_frame::yuv::YuvPlanes`] names the fourcc of each plane).
+pub(super) fn plane_format(fourcc: Fourcc) -> Option<vk::Format> {
+    match fourcc {
+        Fourcc::R8 => Some(vk::Format::R8_UNORM),
+        Fourcc::Gr88 => Some(vk::Format::R8G8_UNORM),
+        Fourcc::R16 => Some(vk::Format::R16_UNORM),
+        Fourcc::Gr1616 => Some(vk::Format::R16G16_UNORM),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_offered_format_has_a_layout() {
-        for format in dmabuf_formats() {
-            assert_eq!(format.modifier, Modifier::Linear, "only linear is offered");
+        for format in linear_formats() {
+            assert_eq!(format.modifier, Modifier::Linear, "the linear path takes linear only");
             assert!(layout(format.code).is_some(), "{:?}", format.code);
         }
         assert_eq!(layout(Fourcc::Argb8888).map(|layout| layout.opaque), Some(false));
@@ -106,7 +121,20 @@ mod tests {
             Some(TARGET_FORMAT)
         );
         assert_eq!(layout(Fourcc::Argb8888).map(|layout| layout.format), Some(SHM_FORMAT));
-        assert!(layout(Fourcc::Nv12).is_none(), "a multi-plane format is not offered");
+        assert!(
+            layout(Fourcc::Nv12).is_none(),
+            "a multi-plane format has no packed layout"
+        );
+        assert_eq!(
+            plane_format(Fourcc::Gr88),
+            Some(vk::Format::R8G8_UNORM),
+            "NV12's chroma plane"
+        );
+        assert_eq!(
+            plane_format(Fourcc::R16),
+            Some(vk::Format::R16_UNORM),
+            "P010's luma plane"
+        );
         assert!(blue_first(Fourcc::Xrgb8888) && !blue_first(Fourcc::Abgr8888));
     }
 }

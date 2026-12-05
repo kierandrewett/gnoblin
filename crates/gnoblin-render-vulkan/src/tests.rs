@@ -35,6 +35,7 @@ mod blur;
 mod device;
 mod dmabuf;
 mod effects;
+mod import;
 mod parallel;
 mod shader;
 mod views;

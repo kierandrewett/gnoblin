@@ -565,6 +565,7 @@ impl Vulkan {
                 }
             }
         }
+        let mut importer = device.importer.borrow_mut();
         let prepared = device.textures.borrow_mut().prepare(
             wanted,
             &mut CacheFrame {
@@ -573,8 +574,10 @@ impl Vulkan {
                 slot: self.ring.slot_mut(self.active),
                 retire: &mut device.retire.borrow_mut(),
                 value,
+                importer: importer.as_mut(),
             },
         )?;
+        drop(importer);
         let mut sizes = TextureSizes {
             layers: vec![None; frame.layers().len()],
             ..TextureSizes::default()

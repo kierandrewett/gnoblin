@@ -56,6 +56,18 @@ pub const VIEW: &str = include_str!("wgsl/view.wgsl");
 /// has its own uniform block.
 pub const DOWNSAMPLE: &str = include_str!("wgsl/downsample.wgsl");
 
+/// The GLES pass that draws a two-plane YUV buffer (NV12, P010) into an RGBA texture of its size, from the luma and
+/// chroma planes imported as textures of their own. It has its own two uniform blocks: the matrix and the chroma scale
+/// (`crate::yuv`).
+pub const YUV: &str = concat!(include_str!("wgsl/yuv_convert.wgsl"), include_str!("wgsl/yuv.wgsl"));
+
+/// The Vulkan compute pass that makes the RGBA texture of an imported GPU buffer: a two-plane YUV buffer converted with
+/// the same matrix as [`YUV`], or a packed one in any tiling copied, the right way up.
+pub const YUV_COMPUTE: &str = concat!(
+    include_str!("wgsl/yuv_convert.wgsl"),
+    include_str!("wgsl/yuv_compute.wgsl")
+);
+
 /// What goes in front of a user shader's source: the shared preamble, then the user pass's own uniform block, the backdrop's
 /// bindings and the `backdrop` function. The text comes first so that a refusal's line number is the user's, counted from
 /// the end of this prefix (`shader::user`).
@@ -70,6 +82,24 @@ mod tests {
 
     #[test]
     fn every_pass_declares_the_entry_point() {
+        for (pass, stage) in [
+            (YUV, naga::ShaderStage::Fragment),
+            (YUV_COMPUTE, naga::ShaderStage::Compute),
+        ] {
+            let module = naga::front::wgsl::Frontend::new()
+                .parse(pass)
+                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(pass)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|error| panic!("{error:?}"));
+            assert!(
+                module
+                    .entry_points
+                    .iter()
+                    .any(|entry| entry.name == super::super::ENTRY && entry.stage == stage),
+                "the conversion passes enter through the shared entry point"
+            );
+        }
         for pass in [SOLID, SURFACE, SHADOW, INSET_SHADOW, BORDER, BLUR] {
             assert!(pass.contains("fn shade("), "a pass defines its body");
             assert!(pass.contains("fn gnoblin_entry("), "and the shared entry point");

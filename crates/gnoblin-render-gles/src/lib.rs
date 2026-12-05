@@ -52,6 +52,7 @@
 //! | inset shadow | [`shaders::INSET_SHADOW`] | a [`Pass::Shadow`] with `inset`, inside its layer |
 //! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over the backdrop, or over a filtered layer's picture |
 //! | downsample | [`shaders::DOWNSAMPLE`] | a supersampled target, averaged to the mode |
+//! | yuv     | [`shaders::YUV`]       | a client's NV12 or P010 buffer, converted once per commit into an RGBA picture (`dmabuf.rs`) |
 //! | shader  | a plugin's source        | a [`Pass::Shader`], in place of the layer's pixels |
 //!
 //! A layer's effects (shadows, backdrop blur, background, inset shadows, filter and borders) are drawn in a fixed order by
@@ -145,6 +146,7 @@ pub(crate) mod gl;
 pub(crate) mod program;
 /// When the GPU has finished each frame, for explicit sync.
 pub mod retire;
+pub use dmabuf::{YUV_FORMATS, client_formats};
 
 use gnoblin_render_frame::shader::sources as shaders;
 
@@ -216,6 +218,8 @@ pub struct Gles {
     /// How many backdrops deep the frame being painted is: a layer whose shader reads the backdrop paints the layers
     /// below it first, and one of those may read its own. See [`MAX_BACKDROP_DEPTH`].
     backdrop_depth: u8,
+    /// The RGBA pictures of the YUV buffers the frames draw, kept while their surfaces show the same commit.
+    conversions: dmabuf::Conversions,
 }
 
 impl std::fmt::Debug for Gles {
@@ -240,6 +244,8 @@ struct Passes {
     view: Program,
     /// The whole-output downsample pass of a supersampled output.
     downsample: Program,
+    /// The conversion of a YUV buffer's planes into an RGBA picture (`dmabuf.rs`).
+    yuv: Program,
 }
 
 /// The compiled shader programs of the plugins' user shader passes and the clock they read.
@@ -340,6 +346,7 @@ impl Gles {
                 clock: ShaderClock::new(timer_mode),
             },
             backdrop_depth: 0,
+            conversions: dmabuf::Conversions::default(),
         })
     }
 
@@ -587,6 +594,7 @@ impl Gles {
         }
         self.prepare_subtrees(frame);
         let outcome = self.paint(frame, scale, &damage, None);
+        self.conversions.frame_painted(&mut self.device);
         // A target is defined again once a frame has painted all of it, and not before.
         let covered = damage == [Rect::new(0, 0, self.physical.width, self.physical.height)];
         self.damage = damage;
@@ -1095,13 +1103,13 @@ impl Gles {
             }
             // The picture of a View is the texture this renderer drew from the scene the frame carries.
             SurfaceSource::View(_) => return self.view_source(surface),
-            // The GPU buffer is sampled where it is: the texture is the driver's view of the client's
-            // memory, so nothing is copied, and Smithay's cache on the buffer keeps it across frames.
+            // An RGB buffer is sampled where it is: the texture is the driver's view of the client's memory, so nothing
+            // is copied, and Smithay's cache on the buffer keeps it across frames. A YUV buffer is drawn once per commit
+            // into an RGBA picture the surface pass samples (`dmabuf.rs`).
             SurfaceSource::Dmabuf(dmabuf) => {
-                let texture = self.dmabuf_texture(dmabuf)?;
-                let handle = Texture::from_smithay(&texture);
-                owned.push(texture);
-                return handle;
+                let (texture, handle) = self.dmabuf_texture(dmabuf, surface.content.as_deref())?;
+                owned.extend(texture);
+                return Some(handle);
             }
         };
         let texture = self
@@ -1696,6 +1704,7 @@ impl Passes {
             blur: program::link(device, shaders::VERTEX, shaders::BLUR)?,
             view: program::link(device, shaders::VERTEX, shaders::VIEW)?,
             downsample: program::link(device, shaders::VERTEX, shaders::DOWNSAMPLE)?,
+            yuv: program::link_blocks(device, shaders::VERTEX, shaders::YUV, 2)?,
         })
     }
 }
@@ -1949,3 +1958,5 @@ mod shader_tests;
 mod shape_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod yuv_tests;

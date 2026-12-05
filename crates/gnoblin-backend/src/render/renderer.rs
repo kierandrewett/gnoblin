@@ -409,10 +409,12 @@ impl AnyRenderer {
 
     /// What this renderer imports of a client's GPU buffers, or `None` when it imports none.
     ///
-    /// GLES imports what its display reports importable, on the render node of the context when it has one. Vulkan imports a
-    /// linear single-plane buffer in the formats its device draws (`gnoblin_render_vulkan::dmabuf_formats`), on the render
-    /// node of its device when the driver names one; a software driver names none, so clients are served version 3 of the
-    /// protocol, which names formats and no device. The software renderer reads CPU memory and imports none.
+    /// GLES imports what its display reports importable as 2D textures, and NV12 and P010 where it samples their planes
+    /// (`gnoblin_render_gles::client_formats`), on the render node of the context when it has one. Vulkan imports what
+    /// its device imports as images (any tiling it samples, NV12 and P010) and linear packed buffers
+    /// (`gnoblin_render_vulkan::VulkanDevice::dmabuf_formats`), on the render node of its device when the driver names
+    /// one; a software driver names none, so clients are served version 3 of the protocol, which names formats and no
+    /// device. The software renderer reads CPU memory and imports none.
     #[must_use]
     pub fn dmabuf_support(&mut self) -> Option<crate::DmabufSupport> {
         match self {
@@ -430,13 +432,30 @@ impl AnyRenderer {
         }
     }
 
+    /// What a capture may be written into, or `None` when this renderer writes into no client buffer: for GLES the packed
+    /// formats it imports (a YUV buffer is only ever sampled), for Vulkan the linear packed ones, which its capture writes
+    /// through the CPU (`gnoblin_render_vulkan::linear_formats`).
+    #[must_use]
+    pub fn capture_support(&mut self) -> Option<crate::DmabufSupport> {
+        match self {
+            Self::Software(_) => None,
+            #[cfg(feature = "gles")]
+            Self::Gles(_) => self.dmabuf_support().map(|support| support.for_capture()),
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(vulkan) => Some(crate::DmabufSupport::new(
+                vulkan.render_node(),
+                vulkan.capture_formats(),
+            )),
+        }
+    }
+
     /// Imports a client's GPU buffer, so a draw of it finds the texture made.
     ///
     /// # Errors
     ///
     /// [`crate::DmabufImportError::Unsupported`] for a renderer that imports none, and
-    /// [`crate::DmabufImportError::Refused`] when the renderer refuses the buffer (Vulkan: not a single linear plane in a
-    /// format it draws).
+    /// [`crate::DmabufImportError::Refused`] when the renderer refuses the buffer (a format or modifier it does not draw,
+    /// or one the driver will not import).
     pub fn import_dmabuf(
         &mut self,
         dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,

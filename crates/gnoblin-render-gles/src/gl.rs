@@ -520,7 +520,7 @@ impl GlContext {
                         handle: texture,
                         size: (width, height),
                     },
-                    renderbuffer: depth,
+                    renderbuffer: Some(depth),
                     attachment_bytes: DEPTH_BYTES_PER_PIXEL,
                 })
             })
@@ -539,6 +539,21 @@ impl GlContext {
     /// texture, the stencil buffer or the framebuffer (a size past the driver's limit is such a refusal), and
     /// [`RenderError::Failed`] when the context is not current.
     pub(crate) fn subtree_target(&mut self, size: Size) -> Result<Framebuffer, RenderError> {
+        self.owned_target(size, true)
+    }
+
+    /// A target for a picture the renderer keeps (a YUV buffer's RGBA conversion): an `RGBA8` texture and the
+    /// framebuffer over it, with no depth or stencil buffer. Given back with [`Self::release`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::subtree_target`].
+    pub(crate) fn picture_target(&mut self, size: Size) -> Result<Framebuffer, RenderError> {
+        self.owned_target(size, false)
+    }
+
+    /// The body of [`Self::subtree_target`] and [`Self::picture_target`]: the stencil buffer only when `stencil`.
+    fn owned_target(&mut self, size: Size, stencil: bool) -> Result<Framebuffer, RenderError> {
         let (width, height) = (size.width as i32, size.height as i32);
         if width <= 0 || height <= 0 {
             return Err(RenderError::Degenerate {
@@ -573,16 +588,16 @@ impl GlContext {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
                 gl.bind_texture(glow::TEXTURE_2D, None);
                 let framebuffer = gl.create_framebuffer().ok();
-                let stencil = gl.create_renderbuffer().ok();
-                let (Some(framebuffer), Some(stencil)) = (framebuffer, stencil) else {
+                let attachment = if stencil { gl.create_renderbuffer().ok() } else { None };
+                let (Some(framebuffer), true) = (framebuffer, attachment.is_some() == stencil) else {
                     gl.delete_texture(texture);
                     if let Some(framebuffer) = framebuffer {
                         gl.delete_framebuffer(framebuffer);
                     }
-                    if let Some(stencil) = stencil {
-                        gl.delete_renderbuffer(stencil);
+                    if let Some(attachment) = attachment {
+                        gl.delete_renderbuffer(attachment);
                     }
-                    log::debug!(area = "render", "no subtree framebuffer");
+                    log::debug!(area = "render", "no owned framebuffer");
                     return Err(RenderError::Unavailable);
                 };
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
@@ -593,22 +608,26 @@ impl GlContext {
                     Some(texture),
                     0,
                 );
-                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(stencil));
-                gl.renderbuffer_storage(glow::RENDERBUFFER, glow::STENCIL_INDEX8, width, height);
-                gl.framebuffer_renderbuffer(
-                    glow::FRAMEBUFFER,
-                    glow::STENCIL_ATTACHMENT,
-                    glow::RENDERBUFFER,
-                    Some(stencil),
-                );
-                gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+                if let Some(attachment) = attachment {
+                    gl.bind_renderbuffer(glow::RENDERBUFFER, Some(attachment));
+                    gl.renderbuffer_storage(glow::RENDERBUFFER, glow::STENCIL_INDEX8, width, height);
+                    gl.framebuffer_renderbuffer(
+                        glow::FRAMEBUFFER,
+                        glow::STENCIL_ATTACHMENT,
+                        glow::RENDERBUFFER,
+                        Some(attachment),
+                    );
+                    gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+                }
                 let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
                 gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 if status != glow::FRAMEBUFFER_COMPLETE {
                     gl.delete_framebuffer(framebuffer);
-                    gl.delete_renderbuffer(stencil);
+                    if let Some(attachment) = attachment {
+                        gl.delete_renderbuffer(attachment);
+                    }
                     gl.delete_texture(texture);
-                    log::debug!(area = "render", width, height, "the subtree framebuffer is incomplete");
+                    log::debug!(area = "render", width, height, "an owned framebuffer is incomplete");
                     return Err(RenderError::Unavailable);
                 }
                 Ok(Framebuffer {
@@ -617,14 +636,15 @@ impl GlContext {
                         handle: texture,
                         size: (width, height),
                     },
-                    renderbuffer: stencil,
-                    attachment_bytes: STENCIL_BYTES_PER_PIXEL,
+                    renderbuffer: attachment,
+                    attachment_bytes: if stencil { STENCIL_BYTES_PER_PIXEL } else { 0 },
                 })
             })
             .map_err(context_lost)?
     }
 
-    /// Deletes a target made by [`Self::subtree_target`]: its framebuffer, texture and stencil buffer.
+    /// Deletes a target made by [`Self::subtree_target`] or [`Self::picture_target`]: its framebuffer, texture and
+    /// stencil buffer.
     ///
     /// When the context is not current the names are dropped without a GL call, which is what a lost context has done
     /// to them already: the driver freed every object the context made.
@@ -632,7 +652,9 @@ impl GlContext {
         let _ = self.renderer.with_context(|gl| unsafe {
             // SAFETY: the three names belong to this context and are not used again, because `target` is consumed.
             gl.delete_framebuffer(target.framebuffer);
-            gl.delete_renderbuffer(target.renderbuffer);
+            if let Some(attachment) = target.renderbuffer {
+                gl.delete_renderbuffer(attachment);
+            }
             gl.delete_texture(target.texture.handle);
         });
     }
@@ -1575,8 +1597,8 @@ impl Texture {
 pub(crate) struct Framebuffer {
     framebuffer: glow::Framebuffer,
     texture: Texture,
-    /// The depth buffer of an output's target, or the stencil buffer of a View's.
-    renderbuffer: glow::Renderbuffer,
+    /// The depth buffer of an output's target, or the stencil buffer of a View's; a kept picture has none.
+    renderbuffer: Option<glow::Renderbuffer>,
     /// The bytes per pixel the depth or stencil buffer was asked for, so [`Framebuffer::bytes`] counts it.
     attachment_bytes: u64,
 }

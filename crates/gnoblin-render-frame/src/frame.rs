@@ -60,6 +60,7 @@ use gnoblin_types::{Color, Rect, RectF};
 use super::image::Image;
 use super::shader::ShaderTimings;
 use super::view_scene::{SharedScene, ViewTexture};
+use super::yuv::YuvEncoding;
 
 /// One thing a frame paints.
 #[derive(Clone, Debug)]
@@ -175,13 +176,12 @@ pub enum SurfaceSource {
     /// The handle owns the plane file descriptors, so the picture outlives the client's
     /// `wl_buffer` the way a [`SurfaceSource::Snapshot`] outlives it, and the GLES renderer keys
     /// its imported texture on the handle's identity, so a buffer that is drawn again is not
-    /// imported again. Only a renderer that can import a dmabuf draws it: the software and
-    /// Vulkan renderers skip the layer with a log line, and they are never offered one in a
-    /// session that serves the protocol, because the compositor advertises `zwp_linux_dmabuf_v1`
-    /// only when its backend reports a renderer that can import (see `Capabilities::dmabuf`). A
-    /// capture that has to read the pixels on the CPU (a View's) cannot read it and leaves the
-    /// window out.
-    Dmabuf(Dmabuf),
+    /// imported again. Only a renderer that can import a dmabuf draws it: the software renderer
+    /// skips the layer with a log line, and it is never offered one in a session that serves the
+    /// protocol, because the compositor advertises `zwp_linux_dmabuf_v1` only when its backend
+    /// reports a renderer that can import (see `Capabilities::dmabuf`). A two-plane YUV buffer
+    /// (NV12, P010) is converted to RGBA on the GPU once per commit ([`crate::yuv`]).
+    Dmabuf(ClientDmabuf),
     /// The picture of a View, drawn by the renderer itself from the [`ViewScene`] the frame carries: a texture on the
     /// GPU, never copied to the CPU for the frame that shows it.
     ///
@@ -193,14 +193,43 @@ pub enum SurfaceSource {
 }
 
 impl SurfaceSource {
-    /// The source of a client's committed buffer: its dmabuf when it is one, the `wl_buffer`
-    /// otherwise (shared memory or a single colour).
+    /// The source of a client's committed buffer: its dmabuf when it is one, read as `encoding` says when it is YUV,
+    /// the `wl_buffer` otherwise (shared memory or a single colour).
     #[must_use]
-    pub fn of_buffer(buffer: WlBuffer) -> Self {
+    pub fn of_buffer(buffer: WlBuffer, encoding: YuvEncoding) -> Self {
         match get_dmabuf(&buffer) {
-            Ok(dmabuf) => Self::Dmabuf(dmabuf.clone()),
+            Ok(dmabuf) => Self::Dmabuf(ClientDmabuf::new(dmabuf.clone(), encoding)),
             Err(_) => Self::Buffer(buffer),
         }
+    }
+}
+
+/// A client's dmabuf and how its samples are to be read when it is a YUV buffer.
+///
+/// The encoding is the surface's `wp_color_representation_surface_v1` state at the commit that attached the buffer
+/// ([`YuvEncoding::default`], BT.601 narrow range, when it set none), so a change of it is a change of the pixels. A
+/// packed RGB buffer ignores it. It derefs to the [`Dmabuf`], which is what most readers need.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientDmabuf {
+    /// The buffer.
+    pub dmabuf: Dmabuf,
+    /// How its YUV samples become RGB.
+    pub encoding: YuvEncoding,
+}
+
+impl ClientDmabuf {
+    /// `dmabuf`, read with `encoding`.
+    #[must_use]
+    pub fn new(dmabuf: Dmabuf, encoding: YuvEncoding) -> Self {
+        Self { dmabuf, encoding }
+    }
+}
+
+impl std::ops::Deref for ClientDmabuf {
+    type Target = Dmabuf;
+
+    fn deref(&self) -> &Dmabuf {
+        &self.dmabuf
     }
 }
 

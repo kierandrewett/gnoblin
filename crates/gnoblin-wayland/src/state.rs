@@ -390,6 +390,10 @@ pub struct State {
     /// `gnoblin-wayland-wp-tearing-control-v1` records the hints.
     #[allow(dead_code)]
     pub(crate) tearing_control_global: GlobalId,
+    /// Kept alive so `wp_color_representation_manager_v1` stays registered; what each surface commits is read with its
+    /// buffer (`glue/wp_color_representation_v1.rs`).
+    #[allow(dead_code)]
+    pub(crate) color_representation_global: GlobalId,
     /// Kept alive so `zxdg_exporter_v2` and `zxdg_importer_v2` stay registered; the protocol,
     /// including the handle table, is in `gnoblin-wayland-xdg-foreign`.
     #[allow(dead_code)]
@@ -787,6 +791,8 @@ impl State {
         let single_pixel_buffer_state =
             gnoblin_wayland_protocols::wp_single_pixel_buffer_v1::register::<Self>(&registrar);
         let tearing_control_global = gnoblin_wayland_protocols::wp_tearing_control_v1::register::<Self>(&registrar);
+        let color_representation_global =
+            gnoblin_wayland_protocols::wp_color_representation_v1::register::<Self>(&registrar);
         let idle_notify_global = gnoblin_wayland_protocols::ext_idle_notify_v1::register::<Self>(&registrar);
         let xdg_foreign_globals = gnoblin_wayland_protocols::xdg_foreign::register::<Self>(&registrar);
         let xdg_dialog_state = gnoblin_wayland_protocols::xdg_dialog_v1::register::<Self>(&registrar);
@@ -858,6 +864,7 @@ impl State {
             syncobj: gnoblin_wayland_protocols::wp_linux_drm_syncobj_v1::SyncobjServing::new(),
             loop_handle: None,
             tearing_control_global,
+            color_representation_global,
             idle_notify_global,
             background_effect_global,
             xdg_foreign_globals,
@@ -2530,7 +2537,8 @@ impl State {
                 // The scene holds the handle; Smithay keeps the object alive for as long as a
                 // frame can read it.
                 let damage = committed_damage(surface);
-                self.composer.set_window_buffer(window, Some((buffer, damage)));
+                let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
+                self.composer.set_window_buffer(window, Some((source, damage)));
             }
             None => {
                 // An unmapped window fades its last picture out, or leaves at once when it has

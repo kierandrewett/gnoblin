@@ -82,6 +82,8 @@ pub(crate) struct Device {
     api: DeviceApi,
     /// What clients were offered, so each import checks a buffer against it.
     support: Option<DmabufSupport>,
+    /// What a capture or a View's picture was offered to be written into, so each copy checks a buffer against it.
+    capture: Option<DmabufSupport>,
 }
 
 impl Device {
@@ -120,6 +122,7 @@ impl Device {
             drm,
             api,
             support: None,
+            capture: None,
         })
     }
 
@@ -145,22 +148,35 @@ impl Device {
         }
     }
 
-    /// What the device imports of a client's GPU buffers: the pairs it can sample as a 2D texture, and the render node
-    /// it sits on. `None` when it imports none.
+    /// What the device imports of a client's GPU buffers: the pairs it can sample as a 2D texture (GLES: the display's
+    /// render set plus the YUV formats whose planes it samples, [`gnoblin_render_gles::client_formats`]), and the render
+    /// node it sits on. `None` when it imports none.
     pub(crate) fn dmabuf_support(&mut self) -> Option<DmabufSupport> {
         let support = match &mut self.api {
             DeviceApi::Gles { display, .. } => {
-                let formats = display.dmabuf_render_formats();
-                if formats.iter().next().is_none() {
+                let formats = gnoblin_render_gles::client_formats(display);
+                if formats.is_empty() {
                     log::info!(area = "render", "the GPU's EGL display imports no dmabuf format");
                     return None;
                 }
-                DmabufSupport::new(gles_render_node(display), formats.iter().copied())
+                DmabufSupport::new(gles_render_node(display), formats)
             }
             DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.dmabuf_support()?,
         };
         self.support = Some(support.clone());
         Some(support)
+    }
+
+    /// What a capture or a View's picture may be written into: for GLES the packed pairs of [`Device::dmabuf_support`]
+    /// (a YUV buffer is only ever sampled), for Vulkan its probe's [`AnyRenderer::capture_support`] (the linear packed
+    /// formats its capture writes through the CPU). `None` when the device writes into no client buffer.
+    pub(crate) fn capture_support(&mut self) -> Option<DmabufSupport> {
+        let capture = match &self.api {
+            DeviceApi::Gles { .. } => self.dmabuf_support().map(|support| support.for_capture()),
+            DeviceApi::Vulkan { .. } => self.vulkan_probe().ok()?.capture_support(),
+        };
+        self.capture.clone_from(&capture);
+        capture
     }
 
     /// The device explicit sync may be served on, when the device's renderer can say when the GPU has finished each
@@ -336,7 +352,7 @@ impl Device {
         picture: &Image,
         copy: DmabufCopy,
     ) -> Result<(), DmabufCopyError> {
-        self.support
+        self.capture
             .as_ref()
             .ok_or(DmabufCopyError::Unsupported)?
             .check(dmabuf)?;
@@ -350,9 +366,10 @@ impl Device {
         }
     }
 
-    /// Checks a client's capture buffer against what the device offered, before a frame is copied into it.
+    /// Checks a client's capture buffer against what the device offered a capture ([`Device::capture_support`]), before
+    /// a frame is copied into it.
     pub(crate) fn check_capture(&self, dmabuf: &Dmabuf) -> Result<(), DmabufCopyError> {
-        self.support
+        self.capture
             .as_ref()
             .ok_or(DmabufCopyError::Unsupported)?
             .check(dmabuf)?;

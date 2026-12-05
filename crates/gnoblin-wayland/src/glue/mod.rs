@@ -25,6 +25,7 @@ pub(crate) use wl_data_device_manager::BackendSelection;
 mod wl_output;
 mod wl_seat;
 mod wl_shm;
+pub(crate) mod wp_color_representation_v1;
 mod wp_fifo_v1;
 mod wp_fractional_scale_v1;
 mod wp_linux_drm_syncobj_v1;

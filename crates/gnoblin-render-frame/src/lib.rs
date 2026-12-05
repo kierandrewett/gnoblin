@@ -17,6 +17,7 @@
 //! | [`view_scene`] | a View's source subtree, for a renderer that draws it into a texture    |
 //! | [`image`]    | the RGBA8 readback a screenshot, capture and the parity probes use      |
 //! | [`dmabuf`]   | whether each plane of a client's dmabuf is a dma-buf the renderer may map |
+//! | [`yuv`]      | how a two-plane YUV buffer's samples become RGB in the renderers' conversion passes |
 //! | [`error`]    | [`error::RenderError`], the small `Copy` reason a renderer could not draw |
 //! | [`shm`]      | the one writer of a client's `wl_shm` pool                              |
 //! | [`footprint`] | the bytes a renderer holds for one output, by what holds them          |
@@ -60,3 +61,5 @@ pub mod shader;
 pub mod shm;
 /// A View's source subtree, described for a renderer that draws it on the GPU.
 pub mod view_scene;
+/// How a two-plane YUV buffer's samples become RGB.
+pub mod yuv;

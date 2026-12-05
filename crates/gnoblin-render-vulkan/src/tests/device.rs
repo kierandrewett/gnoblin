@@ -183,11 +183,24 @@ fn an_idle_frame_submits_nothing() {
     vulkan
         .draw(&off, Scale::IDENTITY)
         .expect("a frame with no damage on the output");
-    assert_eq!(
-        vulkan.stats(),
-        before,
-        "an idle frame submits, uploads and allocates nothing"
+    // A frame that paints nothing still drops what the GPU has finished with (`Frame::collect`). Whether the first
+    // frame's retired objects are dropped during that frame or by the idle one depends on when the GPU finished it,
+    // which under parallel load on a fast GPU is either: so releasing may happen here, but nothing new is made.
+    let after = vulkan.stats();
+    assert!(after.retiring <= before.retiring, "an idle frame retires nothing new");
+    assert!(
+        after.allocated_bytes <= before.allocated_bytes,
+        "an idle frame allocates nothing"
     );
+    assert!(after.images_destroyed >= before.images_destroyed);
+    // Every other count is unchanged: no submit, upload, allocation, pipeline or texture.
+    let released = Stats {
+        retiring: before.retiring,
+        allocated_bytes: before.allocated_bytes,
+        images_destroyed: before.images_destroyed,
+        ..after
+    };
+    assert_eq!(released, before, "an idle frame submits, uploads and allocates nothing");
     clean(&vulkan);
 }
 

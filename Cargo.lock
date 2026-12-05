@@ -2544,6 +2544,7 @@ dependencies = [
  "gnoblin-wayland-wl-seat",
  "gnoblin-wayland-wl-shm",
  "gnoblin-wayland-wp-alpha-modifier-v1",
+ "gnoblin-wayland-wp-color-representation-v1",
  "gnoblin-wayland-wp-content-type-v1",
  "gnoblin-wayland-wp-cursor-shape-v1",
  "gnoblin-wayland-wp-fifo-v1",
@@ -2659,6 +2660,14 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-wayland-wp-alpha-modifier-v1"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-wayland-api",
+ "smithay",
+]
+
+[[package]]
+name = "gnoblin-wayland-wp-color-representation-v1"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-wayland-api",

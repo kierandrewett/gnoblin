@@ -90,7 +90,7 @@ use gnoblin_lock::{
     State as LockState, Subject,
 };
 use gnoblin_render::Effects;
-use gnoblin_render_frame::frame::{Layer, OutputFrame, Surface, SurfaceSource};
+use gnoblin_render_frame::frame::{Layer, OutputFrame, Surface};
 use gnoblin_types::{ClientId, Color, OutputId, Rect};
 
 use crate::State;
@@ -486,7 +486,7 @@ impl State {
             && let Some((buffer, content)) = crate::state::committed_content(&surface)
         {
             frame.push_layer(Layer::Surface(Surface {
-                source: SurfaceSource::of_buffer(buffer),
+                source: crate::glue::wp_color_representation_v1::source_of(&surface, buffer),
                 src: content.src,
                 dst: Rect::new(0, 0, rect.width, rect.height),
                 transform: content.transform,

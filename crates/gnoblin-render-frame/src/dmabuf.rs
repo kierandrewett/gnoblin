@@ -18,7 +18,7 @@
 use std::os::fd::BorrowedFd;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
-use smithay::backend::allocator::{Buffer as _, Modifier};
+use smithay::backend::allocator::{Buffer as _, Fourcc, Modifier};
 
 /// `DMA_BUF_MAGIC` of `linux/magic.h`: the `f_type` of the pseudo filesystem every dma-buf lives on, which no other
 /// file does.
@@ -52,20 +52,46 @@ impl std::fmt::Display for PlaneFault {
     }
 }
 
+/// How many colour planes a buffer of `code` has: two for the 4:2:0 formats with a luma plane and an interleaved
+/// chroma plane (NV12, P010), one for every packed format. A vendor modifier may add metadata planes after these.
+#[must_use]
+pub fn colour_planes(code: Fourcc) -> usize {
+    match code {
+        Fourcc::Nv12 | Fourcc::P010 => 2,
+        _ => 1,
+    }
+}
+
+/// How many rows colour plane `plane` of a buffer `height` rows tall holds: all of them for the first plane, half
+/// (rounded up) for the chroma plane of a 4:2:0 format.
+#[must_use]
+pub fn plane_rows(code: Fourcc, plane: usize, height: u64) -> u64 {
+    if plane > 0 && colour_planes(code) > 1 {
+        height.div_ceil(2)
+    } else {
+        height
+    }
+}
+
 /// The first reason a plane of `dmabuf` cannot be mapped, or `None` when every plane is a dma-buf at least as large as
 /// the rows the buffer says it has.
 ///
-/// A plane needs one row (`offset + stride`). The first plane of a linear or implicit-modifier buffer needs all
-/// `height` of them: a vendor modifier lays its planes out in tiles and compression metadata that only the driver
-/// can size, and a driver that is given a real dma-buf judges those itself. A dma-buf cannot be resized, so the answer
-/// holds for the buffer's life; a regular file or memfd could be truncated under the driver, which is why none is let
-/// through.
+/// A plane needs one row (`offset + stride`). The colour planes of a linear or implicit-modifier buffer need all of
+/// theirs ([`plane_rows`]): a vendor modifier lays its planes out in tiles and compression metadata that only the
+/// driver can size, and a driver that is given a real dma-buf judges those itself. A dma-buf cannot be resized, so the
+/// answer holds for the buffer's life; a regular file or memfd could be truncated under the driver, which is why none
+/// is let through.
 pub fn unmappable(dmabuf: &Dmabuf) -> Option<(usize, PlaneFault)> {
     let height = u64::try_from(dmabuf.size().h).unwrap_or(0).max(1);
+    let code = dmabuf.format().code;
     let whole = matches!(dmabuf.format().modifier, Modifier::Linear | Modifier::Invalid);
     let planes = dmabuf.handles().zip(dmabuf.offsets()).zip(dmabuf.strides());
     for (index, ((fd, offset), stride)) in planes.enumerate() {
-        let rows = if index == 0 && whole { height } else { 1 };
+        let rows = if whole && index < colour_planes(code) {
+            plane_rows(code, index, height)
+        } else {
+            1
+        };
         let need = u64::from(offset).saturating_add(u64::from(stride).saturating_mul(rows));
         if let Err(fault) = plane_holds(fd, need) {
             return Some((index, fault));
