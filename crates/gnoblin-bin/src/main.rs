@@ -113,6 +113,13 @@ fn run_reporting(
     // The compositor and the plugin install no log here: they are the core library's, the log is one copy per library, and
     // the records of those roles are the library's to write.
     let _log = log_role(&role).map(|process| install_log(process, &config));
+    // A compositor or services child of a guardian ends with it, also when the guardian is killed outright.
+    if matches!(role, role::Role::Compositor | role::Role::Services)
+        && let Err(reason) = gnoblin_session::supervisor::tie_to_guardian()
+    {
+        eprintln!("gnoblin: the {} role does not start: {reason}", role.name());
+        return Err(Exit(1));
+    }
     dispatch(role, &matches, &config)
 }
 

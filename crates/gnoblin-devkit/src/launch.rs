@@ -11,9 +11,10 @@
 //!   with `--config`.
 //!
 //! What it writes to its standard output and error is the session's log, kept in a [`SessionLog`]. Dropping the
-//! [`NestedSession`] ends the session (TERM, then KILL after [`STOP_PATIENCE`]), its bus, and removes its directory.
+//! [`NestedSession`] ends the session (TERM, then KILL after [`STOP_PATIENCE`]), its bus, and removes its directory;
+//! so does a TERM, INT or HUP the devkit gets once [`stop_sessions_on_signals`] runs, for every session it started.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::DirBuilderExt as _;
@@ -23,6 +24,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use crate::renderer::{self, Renderer, RendererChoice};
 
 /// The file name of the session's Wayland socket in its runtime directory: the compositor's default socket name.
 pub const WAYLAND_SOCKET_NAME: &str = "gnoblin-wayland.sock";
@@ -48,6 +51,17 @@ const CONFIG_VARIABLE: &str = gnoblin_plugin_lookup::CONFIG_VARIABLE;
 /// Numbers the runtime directories of the sessions one devkit process starts.
 static NEXT_SESSION: AtomicUsize = AtomicUsize::new(0);
 
+/// The file name of the configuration a session started with a renderer reads, in its runtime directory
+/// ([`renderer::override_text`]).
+pub const RENDERER_CONFIG_NAME: &str = "devkit-session.kdl";
+
+/// Every session this process started and has not stopped, by number: what a signal stops ([`stop_all`]).
+static LIVE: Mutex<BTreeMap<usize, OwnedSession>> = Mutex::new(BTreeMap::new());
+
+fn live() -> std::sync::MutexGuard<'static, BTreeMap<usize, OwnedSession>> {
+    LIVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// How to start a session.
 #[derive(Clone, Debug)]
 pub struct LaunchOptions {
@@ -61,6 +75,10 @@ pub struct LaunchOptions {
     /// More environment for the session, applied last (a test points the configuration and data directories at a
     /// private home with it).
     pub env: Vec<(OsString, OsString)>,
+    /// The renderer the session draws with, written over `config`'s `compositor.renderer` in a file of the session's
+    /// own ([`RENDERER_CONFIG_NAME`]); `None` leaves the setting to `config`. `config` itself is not changed, and stays
+    /// the file plugin switches edit.
+    pub renderer: Option<Renderer>,
 }
 
 /// Why a session did not start.
@@ -202,6 +220,16 @@ struct OwnedSession {
     directory: PathBuf,
 }
 
+impl OwnedSession {
+    /// Ends the session (TERM, then KILL after [`STOP_PATIENCE`]: the guardian stops its children in order on TERM),
+    /// then its bus, and removes its directory.
+    fn stop(self) {
+        stop_child(self.child, STOP_PATIENCE);
+        stop_child(self.bus, Duration::ZERO);
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
 /// The session the devkit shows: one it started, or one it attached to.
 #[derive(Debug)]
 pub struct NestedSession {
@@ -210,7 +238,8 @@ pub struct NestedSession {
     config: PathBuf,
     bus_address: Option<String>,
     log: SessionLog,
-    owned: Option<OwnedSession>,
+    /// A started session's number in [`LIVE`], which holds what it owns, and its runtime directory.
+    owned: Option<(usize, PathBuf)>,
 }
 
 impl NestedSession {
@@ -223,11 +252,8 @@ impl NestedSession {
         let host_runtime = std::env::var_os("XDG_RUNTIME_DIR")
             .filter(|dir| !dir.is_empty())
             .map_or_else(std::env::temp_dir, PathBuf::from);
-        let directory = host_runtime.join(format!(
-            "gnoblin-devkit-{}-{}",
-            std::process::id(),
-            NEXT_SESSION.fetch_add(1, Ordering::Relaxed)
-        ));
+        let number = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+        let directory = host_runtime.join(format!("gnoblin-devkit-{}-{number}", std::process::id()));
         if directory.exists() {
             let _ = std::fs::remove_dir_all(&directory);
         }
@@ -248,10 +274,23 @@ impl NestedSession {
         let pipewire = options.pipewire.clone().unwrap_or_else(|| host_pipewire(&host_runtime));
         let ipc = directory.join(IPC_SOCKET_NAME);
         let wayland = directory.join(WAYLAND_SOCKET_NAME);
+        let session_config = match options.renderer {
+            None => options.config.clone(),
+            Some(chosen) => {
+                let wrapper = directory.join(RENDERER_CONFIG_NAME);
+                let config = std::path::absolute(&options.config).unwrap_or_else(|_| options.config.clone());
+                if let Err(error) = std::fs::write(&wrapper, renderer::override_text(&config, chosen)) {
+                    stop_child(bus, Duration::ZERO);
+                    let _ = std::fs::remove_dir_all(&directory);
+                    return Err(LaunchError::Directory { path: wrapper, error });
+                }
+                wrapper
+            }
+        };
         let mut command = Command::new(&options.gnoblin);
         command
             .arg("--config")
-            .arg(&options.config)
+            .arg(&session_config)
             .env("XDG_RUNTIME_DIR", &directory)
             .env("XDG_STATE_HOME", directory.join("state"))
             .env("XDG_CACHE_HOME", directory.join("cache"))
@@ -286,13 +325,21 @@ impl NestedSession {
         if let Some(stderr) = child.stderr.take() {
             log.follow(stderr, "");
         }
+        live().insert(
+            number,
+            OwnedSession {
+                child,
+                bus,
+                directory: directory.clone(),
+            },
+        );
         let mut session = Self {
             ipc,
             wayland,
             config: options.config.clone(),
             bus_address: Some(bus_address),
             log,
-            owned: Some(OwnedSession { child, bus, directory }),
+            owned: Some((number, directory)),
         };
         session.wait_serving()?;
         Ok(session)
@@ -342,10 +389,18 @@ impl NestedSession {
         self.owned.is_some()
     }
 
-    /// How the started session ended, once it has; `None` while it runs, and for an attached one.
+    /// The runtime directory of a session the devkit started, which holds its sockets; `None` for an attached one.
+    #[must_use]
+    pub fn runtime_dir(&self) -> Option<&Path> {
+        self.owned.as_ref().map(|(_, directory)| directory.as_path())
+    }
+
+    /// How the started session ended, once it has; `None` while it runs, for one already stopped, and for an attached
+    /// one.
     pub fn exited(&mut self) -> Option<ExitStatus> {
-        self.owned
-            .as_mut()
+        let (number, _) = self.owned.as_ref()?;
+        live()
+            .get_mut(number)
             .and_then(|owned| owned.child.try_wait().ok().flatten())
     }
 
@@ -406,12 +461,13 @@ impl NestedSession {
     }
 
     /// Ends a session the devkit started: TERM, then KILL after [`STOP_PATIENCE`]; then its bus, and its directory.
-    /// Nothing happens for an attached session.
+    /// Nothing happens for an attached session, or one a signal already stopped ([`stop_all`]).
     pub fn stop(&mut self) {
-        if let Some(owned) = self.owned.take() {
-            stop_child(owned.child, STOP_PATIENCE);
-            stop_child(owned.bus, Duration::ZERO);
-            let _ = std::fs::remove_dir_all(&owned.directory);
+        if let Some((number, _)) = self.owned.take() {
+            let owned = live().remove(&number);
+            if let Some(owned) = owned {
+                owned.stop();
+            }
         }
     }
 
@@ -448,6 +504,121 @@ impl NestedSession {
 impl Drop for NestedSession {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Stops every session this process started and has not stopped yet, as [`NestedSession::stop`] does, and answers how
+/// many there were. A [`NestedSession`] whose session this stopped finds nothing to stop later.
+pub fn stop_all() -> usize {
+    let sessions: Vec<OwnedSession> = std::mem::take(&mut *live()).into_values().collect();
+    let count = sessions.len();
+    for owned in sessions {
+        owned.stop();
+    }
+    count
+}
+
+/// Makes TERM, INT and HUP stop every session this process started ([`stop_all`]) and then end the process with
+/// `128 +` the signal's number, as the signal would have ended it. Without this the signal ends the devkit at once:
+/// nothing stops its session, whose guardian, compositor and services keep running, and its runtime directory stays.
+///
+/// # Errors
+///
+/// Why the signals cannot be watched.
+pub fn stop_sessions_on_signals() -> std::io::Result<()> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP])?;
+    std::thread::Builder::new()
+        .name("devkit-signals".to_owned())
+        .spawn(move || {
+            if let Some(signal) = signals.forever().next() {
+                eprintln!("gnoblin-devkit: signal {signal}: stopping the session");
+                stop_all();
+                std::process::exit(128 + signal);
+            }
+        })?;
+    Ok(())
+}
+
+/// A session started with a renderer choice ([`start_with`]).
+#[derive(Debug)]
+pub struct Started {
+    /// The session.
+    pub session: NestedSession,
+    /// The renderer it draws with; `None` when the devkit left it to a configuration it could not read.
+    pub renderer: Option<Renderer>,
+    /// What the choice came to, a line each: why each renderer `auto` tried first did not start, or where the
+    /// renderer came from.
+    pub notes: Vec<String>,
+}
+
+/// Starts a session as `options` says (its `renderer` is set from `choice`) drawing with what `choice` asks:
+///
+/// - [`RendererChoice::Config`]: `options.config` decides ([`renderer::configured`]);
+/// - [`RendererChoice::Fixed`]: that renderer, or the session's refusal;
+/// - [`RendererChoice::Auto`]: each of [`renderer::auto_order`] in turn, for a machine with a render node or not, until
+///   one starts; each one that did not is noted with why.
+///
+/// # Errors
+///
+/// Why the session did not start, with every renderer tried.
+pub fn start_with(options: &LaunchOptions, choice: RendererChoice) -> Result<Started, String> {
+    let attempt = |renderer: Option<Renderer>| {
+        let options = LaunchOptions {
+            renderer,
+            ..options.clone()
+        };
+        NestedSession::start(&options)
+    };
+    match choice {
+        RendererChoice::Config => {
+            let session = attempt(None).map_err(|error| error.to_string())?;
+            let (renderer, note) = match renderer::configured(&options.config) {
+                Ok(renderer) => (
+                    Some(renderer),
+                    format!("renderer {}: as {} says", renderer.label(), options.config.display()),
+                ),
+                Err(error) => (
+                    None,
+                    format!("renderer unknown: {} cannot be read: {error}", options.config.display()),
+                ),
+            };
+            Ok(Started {
+                session,
+                renderer,
+                notes: vec![note],
+            })
+        }
+        RendererChoice::Fixed(renderer) => {
+            let session = attempt(Some(renderer))
+                .map_err(|error| format!("the session did not start with {}: {error}", renderer.label()))?;
+            Ok(Started {
+                session,
+                renderer: Some(renderer),
+                notes: vec![format!("renderer {}: asked for", renderer.label())],
+            })
+        }
+        RendererChoice::Auto => {
+            let node = renderer::render_node();
+            let mut notes = Vec::new();
+            if node.is_none() {
+                notes.push("renderer auto: no render node in /dev/dri, so no GPU renderer is tried".to_owned());
+            }
+            for renderer in renderer::auto_order(node.as_deref()) {
+                match attempt(Some(renderer)) {
+                    Ok(session) => {
+                        notes.push(format!("renderer {}: automatic", renderer.label()));
+                        return Ok(Started {
+                            session,
+                            renderer: Some(renderer),
+                            notes,
+                        });
+                    }
+                    Err(error) => notes.push(format!("renderer {} did not start: {error}", renderer.label())),
+                }
+            }
+            Err(format!("no renderer started the session:\n{}", notes.join("\n")))
+        }
     }
 }
 

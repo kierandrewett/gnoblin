@@ -552,6 +552,60 @@ fn a_termination_signal_stops_the_session_in_reverse_order() {
 }
 
 #[test]
+fn a_hangup_stops_the_session_in_reverse_order() {
+    let mut session = Session::start();
+    session.wait_for("[guardian] session ready");
+    let pids = session.pids();
+    let guardian = session.guardian.as_ref().expect("the guardian runs").id();
+    rustix::process::kill_process(Pid::from_raw(guardian as i32).expect("the guardian's pid"), Signal::HUP)
+        .expect("the signal is delivered");
+    let status = session.wait();
+    assert_eq!(status.code(), Some(0), "an orderly stop is success: {status:?}");
+    let log = session.log();
+    assert!(log.contains("session stopping: signal"), "{log}");
+    for pid in pids {
+        assert!(!alive(pid), "{pid} survived the stop:\n{log}");
+    }
+}
+
+#[test]
+fn a_killed_guardian_takes_its_compositor_and_services_with_it() {
+    let mut session = Session::start();
+    session.wait_for("[guardian] session ready");
+    let compositor = session.pid("compositor");
+    let services = session.pid("services");
+    let guardian = session.guardian.as_ref().expect("the guardian runs").id();
+    // No stop sequence: the guardian is gone before it can signal anything.
+    kill(i32::try_from(guardian).expect("the guardian's pid"));
+    let status = session.wait();
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&status),
+        Some(9),
+        "{status:?}"
+    );
+    // An orphan's exit leaves a zombie until whatever adopted it reaps it, which a container's first process may never
+    // do: a process that ran is one whose state is not `Z`.
+    let running = |pid: i32| {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(") ")
+                .and_then(|(_, rest)| rest.chars().next())
+                .is_some_and(|state| state != 'Z' && state != 'X')
+        })
+    };
+    let deadline = Instant::now() + TIMEOUT;
+    while running(compositor) || running(services) {
+        assert!(
+            Instant::now() < deadline,
+            "the guardian's children outlived it (compositor {compositor} running: {}, services {services} running: {}):\n{}",
+            running(compositor),
+            running(services),
+            session.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn a_privileged_descriptor_reaches_only_its_own_role() {
     let session = Session::start();
     session.wait_for("configuration revision 0 accepted");

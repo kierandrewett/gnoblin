@@ -8,6 +8,10 @@
 //!   shape it was started with), and again a few seconds after its receiver failed;
 //! - the EIS connection is made again whenever the layout changes, because its absolute regions are the outputs it was
 //!   connected with, and again a second after the session ended it.
+//!
+//! The thread outlives one session: the window makes it let go of its session before a restart stops it
+//! ([`SessionWorker::detach`]) and hands it the next one ([`SessionWorker::attach`]), and a session whose connection
+//! breaks leaves it waiting for the next, so the host keyboard's sender stays good across restarts.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -106,13 +110,25 @@ pub enum Update {
     InputReady(bool),
     /// A line for the status bar (and the log).
     Message(String),
-    /// The connection to the session broke; nothing more will come.
+    /// The connection to the session broke. The thread waits for another session ([`SessionWorker::attach`]).
     Ended(String),
 }
+
+/// A change of the session the thread serves.
+enum LinkChange {
+    /// Let go of the session (its casts and its input end), then answer on the sender; the thread waits for the next.
+    Detach(Sender<()>),
+    /// Serve this session from now on.
+    Attach(Box<DevkitLink>),
+}
+
+/// How long [`SessionWorker::detach`] waits for the thread to let go.
+const DETACH_PATIENCE: Duration = Duration::from_secs(10);
 
 /// The handle the window keeps: commands go in, and dropping it ends the thread.
 pub struct SessionWorker {
     commands: Option<Sender<SessionCommand>>,
+    links: Option<Sender<LinkChange>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -120,6 +136,7 @@ impl SessionWorker {
     /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update.
     pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>) -> std::io::Result<Self> {
         let (commands, received) = std::sync::mpsc::channel();
+        let (links, changes) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("devkit-session".to_owned())
             .spawn(move || {
@@ -136,12 +153,31 @@ impl SessionWorker {
                     plugin_watch: None,
                     next_plugin_poll: Instant::now(),
                 };
-                state.run(&received);
+                state.run(&received, &changes);
             })?;
         Ok(Self {
             commands: Some(commands),
+            links: Some(links),
             thread: Some(thread),
         })
+    }
+
+    /// Makes the thread let go of its session (its casts and its input end) before the session is stopped, and waits
+    /// up to [`DETACH_PATIENCE`] for it; answers whether it did.
+    pub fn detach(&self) -> bool {
+        let (ack, done) = std::sync::mpsc::channel();
+        self.links
+            .as_ref()
+            .is_some_and(|links| links.send(LinkChange::Detach(ack)).is_ok())
+            && done.recv_timeout(DETACH_PATIENCE).is_ok()
+    }
+
+    /// Makes the thread serve the session `link` is connected to: its outputs, casts, input and plugin list start over.
+    /// Commands queued for the session it let go of are dropped.
+    pub fn attach(&self, link: DevkitLink) -> bool {
+        self.links
+            .as_ref()
+            .is_some_and(|links| links.send(LinkChange::Attach(Box::new(link))).is_ok())
     }
 
     /// A sender for commands, for the host keyboard's thread.
@@ -161,6 +197,7 @@ impl Drop for SessionWorker {
     fn drop(&mut self) {
         // Every sender gone ends the thread's loop: the window's here, the key reader's when its thread ended first.
         self.commands = None;
+        self.links = None;
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -212,11 +249,71 @@ struct SessionThread {
     next_plugin_poll: Instant,
 }
 
+/// Why the thread stopped serving its session.
+enum Served {
+    /// The window is gone: the thread ends.
+    Quit,
+    /// The window asked it to let go (answer on the sender once it has), or the session ended (`None`).
+    Detached(Option<Sender<()>>),
+}
+
 impl SessionThread {
-    fn run(&mut self, commands: &Receiver<SessionCommand>) {
+    fn run(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) {
+        loop {
+            let served = self.serve(commands, links);
+            self.shut_down();
+            self.set_input_ready(false);
+            match served {
+                Served::Quit => return,
+                Served::Detached(ack) => {
+                    if let Some(ack) = ack {
+                        let _ = ack.send(());
+                    }
+                }
+            }
+            // Waits for the next session; every sender gone (the window dropped its worker) ends the thread.
+            loop {
+                match links.recv() {
+                    Ok(LinkChange::Attach(link)) => {
+                        while commands.try_recv().is_ok() {}
+                        self.begin(*link);
+                        break;
+                    }
+                    Ok(LinkChange::Detach(ack)) => {
+                        let _ = ack.send(());
+                    }
+                    Err(_) => return,
+                }
+            }
+        }
+    }
+
+    /// Takes `link`'s session as the one served, with nothing of the one before kept.
+    fn begin(&mut self, link: DevkitLink) {
+        self.link = link;
+        self.layout.clear();
+        self.outputs.clear();
+        self.input_retry = None;
+        self.plugin_watch = None;
+    }
+
+    /// Serves the session until the window is gone, asks to let go, or the session ends.
+    fn serve(&mut self, commands: &Receiver<SessionCommand>, links: &Receiver<LinkChange>) -> Served {
         self.reconcile();
         self.refresh_plugins();
         loop {
+            match links.try_recv() {
+                Ok(LinkChange::Detach(ack)) => return Served::Detached(Some(ack)),
+                // A session handed over while one is served replaces it.
+                Ok(LinkChange::Attach(link)) => {
+                    self.shut_down();
+                    self.set_input_ready(false);
+                    self.begin(*link);
+                    self.reconcile();
+                    self.refresh_plugins();
+                }
+                Err(_) => {}
+            }
             match commands.recv_timeout(TURN) {
                 Ok(command) => {
                     self.handle(command);
@@ -225,20 +322,19 @@ impl SessionThread {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Disconnected) => return Served::Quit,
             }
             match self.link.pump() {
                 Ok(true) => self.reconcile(),
                 Ok(false) => self.retry_failed(),
                 Err(error) => {
                     self.send(Update::Ended(error.to_string()));
-                    return;
+                    return Served::Detached(None);
                 }
             }
             self.pump_input();
             self.watch_plugins();
         }
-        self.shut_down();
     }
 
     fn handle(&mut self, command: SessionCommand) {

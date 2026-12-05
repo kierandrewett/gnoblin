@@ -116,6 +116,22 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
     - A copy marked secret by a password manager (`x-kde-passwordManagerHint`) is not shared at all.
     - Any program in the focused window can read what crosses, so do not copy what you would not paste there.
 
+### In a window with the developer viewer
+
+`gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window with a title
+bar, a menu of session actions (outputs, plugins, the log), and the session's input. It is the way to see Gnoblin draw with
+OpenGL ES or Vulkan in a window:
+
+```sh
+gnoblin-devkit --renderer gles -- foot
+```
+
+`--renderer` takes `auto`, `gles`, `vulkan` or `software`. `auto` tries OpenGL ES, then Vulkan, on the GPU (when the
+machine has a render node), then software, and the log window says which one started and why each one before it did not.
+Without `--renderer`, the session draws with what `compositor.renderer` in your configuration says, and `auto` there is
+software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
+configuration files are not changed.
+
 ### On hardware
 
 ```sh
@@ -161,7 +177,8 @@ The renderers:
   - `drm` draws with OpenGL ES.
   - `nested` tries OpenGL ES, then Vulkan, on the GPU the host compositor uses, and draws in software when neither starts
     or the host names no GPU. The log says which renderer it picked, and why each one before it did not start.
-  - `headless` draws in software.
+  - `headless` draws in software. To watch a session draw with OpenGL ES or Vulkan in a window, use
+    [the developer viewer](#in-a-window-with-the-developer-viewer).
 - `gles` is OpenGL ES, and `vulkan` is Vulkan. A session that cannot create the one you name stops at start.
 - `software` draws on the CPU and needs no GPU. The hardware backend refuses it.
 
