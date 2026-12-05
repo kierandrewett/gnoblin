@@ -100,9 +100,18 @@ fn with_no_plugin_drawing_every_client_is_told_server_side() {
         let (window, object) = decorated_window(&mut client, &manager);
         assert_eq!(modes(&mut client, 1), [SERVER]);
 
-        // Asking for the client's own frame is answered server-side too, and the answer is sent.
-        object.request_mode(CLIENT);
-        assert_eq!(modes(&mut client, 2), [SERVER, SERVER]);
+        // Asking for the client's own frame is refused: the object was told server-side already and is not told it again,
+        // however often it asks. GTK 3 asks again for each `mode` that is not the one it asked for, so an answer to
+        // every refusal kept it and the compositor trading requests and answers without end.
+        for _ in 0..3 {
+            object.request_mode(CLIENT);
+            client.roundtrip();
+        }
+        assert_eq!(
+            client.state.kde_modes,
+            [SERVER],
+            "a refused request already answered is not answered again"
+        );
         client.attach_buffer(&window.surface, 200, 150);
         let node = plugin.wait_window_node();
         plugin.wait_published(node, "decoration_wanted", &text("client"));

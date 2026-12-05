@@ -265,6 +265,33 @@ fn a_client_that_changes_its_mind_is_answered_again() {
     });
 }
 
+/// A window that unmaps (commits no buffer) is configured afresh when it commits again, and that configure keeps its
+/// answer. foot showed the bug: closing, it unmapped and was told client-side in the new configure, so a client that
+/// shows the same toplevel again would have drawn its own frame in a session with none.
+#[test]
+fn a_window_that_unmaps_and_maps_again_keeps_its_answer() {
+    let session = Session::start();
+    session.run(|session| {
+        let mut client = Client::connect(session.socket());
+        let (window, decoration) = client.create_decorated_window("org.example.foot", "foot", Some(Mode::ServerSide));
+        client.attach_buffer(&window.surface, 200, 150);
+        assert_eq!(client.wait_decoration_modes(&decoration, 1), vec![Mode::ServerSide]);
+
+        window.surface.attach(None, 0, 0);
+        window.surface.commit();
+        client.roundtrip();
+        // The first commit after the unmap, which the compositor answers with a new initial configure.
+        window.surface.commit();
+        client.roundtrip();
+        client.roundtrip();
+        let modes = client.wait_decoration_modes(&decoration, 1);
+        assert!(
+            modes.iter().all(|mode| *mode == Mode::ServerSide),
+            "every configure, the one after the unmap too, says server-side: {modes:?}"
+        );
+    });
+}
+
 /// The protocol makes the client destroy a decoration before its toplevel. A toplevel that goes first is the client's
 /// error, and it is raised on the manager the decoration came from.
 #[test]

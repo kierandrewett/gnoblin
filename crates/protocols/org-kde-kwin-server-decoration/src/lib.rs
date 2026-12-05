@@ -17,8 +17,10 @@
 //!   drawing decorations the plugin draws the frame, and with none nobody does.
 //! - A decoration object starts in that default mode and is told it directly after it is created. A client that
 //!   never asks for another mode therefore wants what the server prefers, which is the protocol's own text.
-//! - A request is answered with a `mode` event even when the mode is the one the object already had: the protocol
-//!   makes the answer the acknowledgement.
+//! - A request the server grants is answered with a `mode` event even when the mode is the one the object already
+//!   had: the protocol makes the answer the acknowledgement. A request it refuses is answered with the mode the
+//!   server wants only when the object was not told that mode already, as the protocol allows ("might send"): GTK 3
+//!   asks again for each refusal it hears, so answering every one never ends.
 //! - A decoration object made for a surface that has no toplevel yet is answered at once from the session's state, and
 //!   its request is applied when the toplevel appears ([`toplevel_created`]). A decoration released before then is
 //!   forgotten, and one released after returns the window to "no preference".
@@ -35,7 +37,9 @@
 //!    is told `server` again when the plugin stops: `a_plugin_that_draws_decorations_lets_clients_choose`.
 //! 4. **A request is lost**: a request is acknowledged, and a request for `client` is honoured under a plugin that
 //!    draws decorations: `a_request_for_client_side_is_honoured_and_acknowledged`.
-//! 5. **A request made before the toplevel exists is lost**: `a_request_made_before_the_toplevel_is_applied_to_it`.
+//! 5. **A refused request is answered without end**: with no plugin, a client that asks for `client` again and again
+//!    is told `server` once: `with_no_plugin_drawing_every_client_is_told_server_side`.
+//! 6. **A request made before the toplevel exists is lost**: `a_request_made_before_the_toplevel_is_applied_to_it`.
 
 use smithay::reexports::wayland_server::backend::{ClientId, GlobalId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -255,16 +259,15 @@ impl<D: Host> Dispatch2<OrgKdeKwinServerDecoration, D> for DecorationUserData {
     ) {
         if let decoration::Request::RequestMode { mode } = request {
             log::debug!(area = "decoration", mode, "a client asked for a KDE decoration mode");
-            if let Some(record) = state
+            let told_before = state
                 .kde_decorations()
                 .records
                 .iter_mut()
                 .find(|record| record.object == *object)
-            {
-                record.requested = Some(mode);
-                // The answer is always sent: it is how the protocol acknowledges a request.
-                record.sent = None;
-            }
+                .map(|record| {
+                    record.requested = Some(mode);
+                    record.sent
+                });
             let wanted = wanted_of(Some(mode));
             state.ask_decoration(&self.surface, wanted);
             // A surface with no toplevel was not answered by the negotiation, so the answer is the one a
@@ -274,10 +277,17 @@ impl<D: Host> Dispatch2<OrgKdeKwinServerDecoration, D> for DecorationUserData {
                 .kde_decorations()
                 .records
                 .iter_mut()
-                .find(|record| record.object == *object && record.sent.is_none())
+                .find(|record| record.object == *object)
             {
-                record.object.mode(answer);
-                record.sent = Some(answer);
+                // A granted request is acknowledged with its own mode, as the protocol asks, unless the negotiation
+                // just told it. A refused one is told the mode the server wants only if the object was not told that
+                // already: GTK 3 asks again for each `mode` it hears that is not the one it asked for, so answering
+                // every refusal makes the client and the compositor trade requests and answers without end.
+                let told_now = Some(record.sent) != told_before;
+                if !told_now && (answer == mode || record.sent != Some(answer)) {
+                    record.object.mode(answer);
+                    record.sent = Some(answer);
+                }
             }
         }
         // `release` is the destructor: the object is forgotten in `destroyed`, which also runs for a client that

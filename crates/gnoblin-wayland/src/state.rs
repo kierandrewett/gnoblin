@@ -2627,8 +2627,10 @@ impl State {
         }
         self.sync_window_role(window);
         if let Some(surface) = initial_configure {
-            // The client's first commit is answered with the initial configure,
-            // carrying whatever the window manager wrote to the pending state.
+            // The client's first commit is answered with the initial configure, carrying whatever the window manager
+            // wrote to the pending state. A toplevel that unmapped is configured afresh too, and its decoration
+            // answer goes in again: Smithay's reset dropped it.
+            self.pend_decoration(window);
             surface.send_configure();
         }
         if newly_mapped {

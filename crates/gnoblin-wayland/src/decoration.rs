@@ -67,6 +67,19 @@ impl State {
         }
     }
 
+    /// Puts a window's decoration answer back in its toplevel's pending state before an initial configure. Smithay
+    /// resets a toplevel that commits no buffer (it unmapped) and configures it afresh; without this, that configure
+    /// would tell an `xdg-decoration` client client-side whatever it was answered before, and it would draw a frame.
+    pub(crate) fn pend_decoration(&self, window: WindowId) {
+        let available = self.composer.decorations_available();
+        let Some(entry) = self.windows.get(&window) else {
+            return;
+        };
+        if let (Managed::Wayland(toplevel), Some(wanted)) = (&entry.surface, entry.decoration_asked) {
+            send_mode(toplevel, negotiated(wanted, available));
+        }
+    }
+
     /// Keeps the windows' answers in line with whether the plugin draws decorations. The plugin's declaration is
     /// released when the plugin host no longer holds the tree (its connection dropped, or it crashed), and a change in
     /// whether decorations are available is sent to every window, so a reload that turns them off or on never leaves

@@ -6,8 +6,9 @@ instead, with any UI library.
 
 With no plugin drawing frames, windows have none. Gnoblin tells every client that asks (through `xdg-decoration` or
 KDE's server-decoration protocol) that the server draws the frame, so foot, Qt and other clients that honour the
-protocol draw no frame of their own, and the window's `decoration` is `none`. A client that never asks, such as a GTK 4
-app with its header bar, still draws what it draws. Turning a frames plugin on or off sends every window the new answer.
+protocol draw no frame of their own, and the window's `decoration` is `none`. GTK 3 and GTK 4 apps ask for their own
+frame and draw their header bar whatever they are told; that is the app's content. Turning a frames plugin on or off
+sends every window the new answer.
 
 Turn the bundled plugin off and load yours. With `watch true` in its block, rebuilding the plugin reloads it:
 
