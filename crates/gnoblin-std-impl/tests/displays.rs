@@ -533,10 +533,9 @@ fn with_no_focus_policy_a_focused_window_sent_off_its_output_keeps_the_keyboard(
     assert_eq!(send_the_focused_window_off_its_output(false), 4);
 }
 
-/// Window 3 holds the keyboard on workspace one, on output-0, the only output. The output goes, so its desk parks (the keyboard goes
-/// with it), and an output with the same connector comes and takes the parked desk back. The policy, when asked for, starts after
-/// the window came, so it has nothing of its own to do. Answers who holds the keyboard after.
-fn bring_an_output_back(focus_policy: bool) -> u64 {
+/// Window 3 holds the keyboard on workspace one, on output-0, the only output, and the output goes: its desk parks. The policy, when
+/// asked for, starts after the window came, so it has nothing of its own to do. Answers who holds the keyboard after.
+fn unplug_the_only_output(focus_policy: bool) -> (World, u64) {
     let mut w = world(false);
     if focus_policy {
         let _ = w.rig.make("focus_policy", &[]).call("start", &[]);
@@ -544,7 +543,30 @@ fn bring_an_output_back(focus_policy: bool) -> u64 {
     w.rig.comp.focus(3);
     w.settle();
     assert_eq!(w.shown(), "output-0=one");
+    assert_eq!(keyboard(&w), 3, "window 3 holds the keyboard before the output goes");
     w.rig.comp.destroy(A);
+    w.settle();
+    let held = keyboard(&w);
+    (w, held)
+}
+
+#[test]
+fn with_the_focus_policy_the_last_output_going_takes_the_keyboard_from_its_window() {
+    assert_eq!(unplug_the_only_output(true).1, 0);
+}
+
+#[test]
+fn with_no_focus_policy_the_last_output_going_leaves_the_keyboard_where_it_is() {
+    // No built-in fallback: with no plugin running the focus policy, std takes the keyboard from nobody.
+    assert_eq!(unplug_the_only_output(false).1, 3);
+}
+
+/// Window 3 held the keyboard on workspace one when the only output went ([`unplug_the_only_output`]); nothing holds it now (with no
+/// policy std left it on window 3, so the test takes it, as a compositor may), and an output with the same connector comes and
+/// takes the parked desk back. Answers who holds the keyboard after.
+fn bring_an_output_back(focus_policy: bool) -> u64 {
+    let (mut w, _) = unplug_the_only_output(focus_policy);
+    external(&mut w.rig, SEAT, "focus", MirrorValue::Node(0));
     w.settle();
     assert_eq!(
         keyboard(&w),
@@ -574,6 +596,57 @@ fn with_the_focus_policy_an_output_that_comes_back_gives_its_window_the_keyboard
 fn with_no_focus_policy_an_output_that_comes_back_focuses_nothing() {
     // No built-in fallback: with no plugin running the focus policy, the returning output's window is not focused.
     assert_eq!(bring_an_output_back(false), 0);
+}
+
+/// Window 4 holds the keyboard on workspace one (output-0) beside window 5 (window 3 is on workspace two), and closes: as a compositor
+/// does, the seat drops the keyboard and the window goes, in one turn. With `strip` workspace one has the strip, a layout that names the
+/// window that takes the keyboard; else master and stack, which leaves it to the library. The policy, when asked for, starts after
+/// the windows came. Answers who holds the keyboard after.
+fn close_the_focused_window(focus_policy: bool, strip: bool) -> u64 {
+    let mut w = world(true);
+    if strip {
+        w.one.set("layout", w.rig.make("strip_layout", &[]).val());
+    }
+    w.two.obj("clients").call("add", &[w.rig.client(3)]);
+    for window in [4, 5] {
+        w.rig.comp.create_window(window, &format!("win{window}"), "foot");
+        w.settle();
+        w.one.obj("clients").call("add", &[w.rig.client(window)]);
+    }
+    w.rig.comp.focus(4);
+    w.settle();
+    if focus_policy {
+        let _ = w.rig.make("focus_policy", &[]).call("start", &[]);
+        w.settle();
+    }
+    assert_eq!(keyboard(&w), 4, "window 4 holds the keyboard before it closes");
+    external(&mut w.rig, SEAT, "focus", MirrorValue::Node(0));
+    w.rig.comp.destroy(4);
+    w.settle();
+    keyboard(&w)
+}
+
+#[test]
+fn with_the_focus_policy_a_focused_window_that_closes_hands_the_keyboard_to_its_neighbour() {
+    assert_eq!(close_the_focused_window(true, false), 5);
+}
+
+#[test]
+fn with_no_focus_policy_a_focused_window_that_closes_hands_the_keyboard_to_nobody() {
+    // No built-in fallback: with no plugin running the focus policy, std gives the keyboard to no window.
+    assert_eq!(close_the_focused_window(false, false), 0);
+}
+
+#[test]
+fn with_the_focus_policy_the_focused_column_of_a_strip_that_closes_hands_the_keyboard_to_the_next() {
+    assert_eq!(close_the_focused_window(true, true), 5);
+}
+
+#[test]
+fn with_no_focus_policy_the_focused_column_of_a_strip_that_closes_hands_the_keyboard_to_nobody() {
+    // No built-in fallback: the strip names the next column, and with no plugin running the focus policy it does not take the
+    // keyboard.
+    assert_eq!(close_the_focused_window(false, true), 0);
 }
 
 #[test]
