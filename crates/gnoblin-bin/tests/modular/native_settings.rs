@@ -78,7 +78,8 @@ fn a_rust_plugin_writes_compositor_user_shaders_and_the_next_login_reads_it() {
 }
 
 /// The commit lays what the plugin wrote over the document the session started with: a section no setting of the plugin names is carried
-/// over, and the login after it still has all of them.
+/// over, and the login after it still has all of them. The document also holds `plugin-sections`, which is `config.kdl`'s: the block that
+/// enables the plugin.
 #[test]
 fn the_commit_of_a_rust_plugin_keeps_the_sections_the_last_login_accepted() {
     let plugin = &plugins().settings;
@@ -89,13 +90,23 @@ fn the_commit_of_a_rust_plugin_keeps_the_sections_the_last_login_accepted() {
     first.wait_for("the compositor accepted compositor.user-shaders = false", |_| {
         switched_off(&ipc)
     });
+    let mut document = accepted_document(&ipc).expect("the compositor holds a document");
+    let file = document
+        .as_object_mut()
+        .expect("the document is a table")
+        .remove("plugin-sections");
+    assert!(
+        file.as_ref()
+            .is_some_and(|sections| sections.get("plugin_settings").is_some()),
+        "the block of config.kdl that enables the plugin: {file:?}"
+    );
     assert_eq!(
-        accepted_document(&ipc),
-        Some(json!({
+        document,
+        json!({
             "appearance": {"reduced-motion": true},
             "cursor": {"size": 32},
             "compositor": {"user-shaders": false},
-        })),
+        }),
         "the sections of the last login are still in the document"
     );
 
@@ -107,8 +118,9 @@ fn the_commit_of_a_rust_plugin_keeps_the_sections_the_last_login_accepted() {
     });
 }
 
-/// A write that the document already says is not a commit, and the writes of one start are one: the second login of a Rust plugin that
-/// writes the same value makes no revision, and the first makes exactly one.
+/// A write that the document already says is not a commit, and the writes of one start are one. Every session of a plugin reads the
+/// `config.kdl` that enables it, and the document the file starts the session with is revision 1: the first login of a Rust plugin makes
+/// exactly one revision more for its write, and the second login, which writes the same value, none.
 #[test]
 fn a_rust_plugin_makes_one_revision_for_its_write_and_none_for_the_same_write_at_the_next_login() {
     let plugin = &plugins().settings;
@@ -119,15 +131,25 @@ fn a_rust_plugin_makes_one_revision_for_its_write_and_none_for_the_same_write_at
         switched_off(&ipc)
     });
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(accepted(&ipc).map(|(revision, _)| revision), Some(1));
+    assert_eq!(
+        accepted(&ipc).map(|(revision, _)| revision),
+        Some(2),
+        "revision 1 is the document config.kdl started the session with, revision 2 the plugin's write"
+    );
 
     let mut second = start_native(first.into_home(), plugin);
     reads(&mut second, "false");
     let ipc = second.ipc();
     std::thread::sleep(Duration::from_millis(500));
-    assert!(
-        accepted(&ipc).is_none(),
-        "the document of the last login already says it: {:?}",
-        accepted(&ipc)
+    let held = accepted(&ipc);
+    assert_eq!(
+        held.as_ref().map(|(revision, _)| *revision),
+        Some(1),
+        "the document of the last login already says it: {held:?}"
+    );
+    assert_eq!(
+        held.map(|(_, document)| document["compositor"]["user-shaders"].clone()),
+        Some(json!(false)),
+        "the session started with what the plugin wrote at the last login"
     );
 }
