@@ -22,6 +22,10 @@ path = "crates/gnoblin-bin/src/main.rs"
 reason = "the launcher's usage errors (a plugin path that is not a file, or given to a role that serves none) are for the person at the terminal and are written before any role has installed a log"
 
 [[allow]]
+path = "crates/gnoblin-devkit/src/main.rs"
+reason = "gnoblin-devkit is a command-line program with no log of its own: the error that ends it (a session it could not start or reach) is for the person at the terminal that ran it"
+
+[[allow]]
 path = "crates/gnoblin-core-impl/src/role.rs"
 reason = "the core's usage error for a command line it does not serve is for the person at the terminal and is written before the compositor's log is installed"
 
