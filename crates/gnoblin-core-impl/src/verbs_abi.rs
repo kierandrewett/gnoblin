@@ -49,7 +49,7 @@ fn model(value: MirrorValue) -> Result<Value, ValueError> {
         MirrorValue::Uint(value) | MirrorValue::Node(value) => Value::Uint(value),
         MirrorValue::Double(value) => Value::Double(value),
         MirrorValue::Text(value) => Value::Text(value),
-        MirrorValue::Bytes(value) => Value::Bytes(value),
+        MirrorValue::Bytes(value) => Value::Bytes(value.to_vec()),
         MirrorValue::List(numbers) => Value::List(numbers.into_iter().map(Value::Double).collect()),
         MirrorValue::Texts(texts) => Value::List(texts.into_iter().map(Value::Text).collect()),
         MirrorValue::Effects(_) => {

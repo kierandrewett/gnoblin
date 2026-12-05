@@ -60,7 +60,7 @@ impl OwnedValue {
             MirrorValue::Node(value) => OwnedValue::Node(*value),
             MirrorValue::List(value) => OwnedValue::List(value.clone()),
             MirrorValue::Texts(value) => OwnedValue::Texts(value.clone()),
-            MirrorValue::Bytes(value) => OwnedValue::Bytes(value.clone()),
+            MirrorValue::Bytes(value) => OwnedValue::Bytes(value.to_vec()),
             MirrorValue::Effects(_) => return None,
         })
     }
@@ -455,7 +455,7 @@ pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<M
         },
         // SAFETY (text and bytes arms): the caller guarantees the pointer and length are valid for the call.
         abi::VALUE_TEXT if raw.kind == abi::VALUE_TEXT => Ok(MirrorValue::Text(unsafe { text_of(raw)? })),
-        abi::VALUE_BYTES if raw.kind == abi::VALUE_BYTES => Ok(MirrorValue::Bytes(unsafe { bytes_of(raw)? }.to_vec())),
+        abi::VALUE_BYTES if raw.kind == abi::VALUE_BYTES => Ok(MirrorValue::Bytes(unsafe { bytes_of(raw)? }.into())),
         abi::VALUE_LIST if raw.kind == abi::VALUE_LIST => {
             if raw.len == 0 {
                 return Ok(MirrorValue::List(Vec::new()));
