@@ -701,12 +701,12 @@ const OTHER_PIXEL: [u8; 4] = [0x10, 0x20, 0x30, 0x00];
 const OTHER_COLOUR: [u8; 3] = [0x30, 0x20, 0x10];
 
 /// A source whose picture is the one drawn at `drawn`, painted one colour.
-struct Drawn {
+struct TickedSource {
     drawn: Tick,
     colour: [u8; 4],
 }
 
-impl PlaneSource for Drawn {
+impl PlaneSource for TickedSource {
     fn bounds(&self, _target: Target) -> Option<Rect> {
         Some(Rect::from_size(SIZE))
     }
@@ -735,7 +735,7 @@ fn a_picture_is_sent_once_and_the_next_when_one_is_drawn() {
         .start(&table, session, owner(), RATE)
         .expect("a granted session starts");
     let consumer = FrameConsumer::connect(&daemon.socket(), node);
-    let mut source = Drawn {
+    let mut source = TickedSource {
         drawn: Tick::new(1),
         colour: WINDOW_PIXEL,
     };
@@ -780,7 +780,7 @@ fn a_target_drawn_on_every_pump_is_cast_at_the_streams_rate() {
         .start(&table, session, owner(), RATE)
         .expect("a granted session starts");
     let consumer = FrameConsumer::connect(&daemon.socket(), node);
-    let mut source = Drawn {
+    let mut source = TickedSource {
         drawn: Tick::new(1),
         colour: WINDOW_PIXEL,
     };

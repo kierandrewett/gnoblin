@@ -263,7 +263,7 @@ fn pipewire_error(error: impl Display) -> ExportError {
 
 /// The format the daemon last fixed for a stream, as the stream's listener heard it.
 #[derive(Clone, Copy, Debug, Default)]
-struct Negotiation {
+struct FixedFormat {
     /// The size of the fixed format, or [`None`] while none is fixed (no consumer is linked, or the link was undone).
     size: Option<Size>,
     /// How many times the daemon fixed or cleared the format, so a stream sees that its consumer was renegotiated.
@@ -293,8 +293,8 @@ struct PipewireExportStream {
     /// The picture the stream sent last ([`PlaneSource::drawn_at`]), so the same picture is not sent twice.
     sent: Option<Tick>,
     /// What the daemon last fixed the format to, written by the stream's listener.
-    negotiation: Rc<Cell<Negotiation>>,
-    /// The [`Negotiation::count`] the stream has seen: `sent` counts only under that negotiation.
+    negotiation: Rc<Cell<FixedFormat>>,
+    /// The [`FixedFormat::count`] the stream has seen: `sent` counts only under that negotiation.
     negotiations_seen: u64,
 }
 
@@ -592,7 +592,7 @@ impl PipewireExport {
         // the stream offered last.
         let buffers = Rc::new(RefCell::new(buffer_pod.clone()));
         let answer = Rc::clone(&buffers);
-        let negotiation = Rc::new(Cell::new(Negotiation::default()));
+        let negotiation = Rc::new(Cell::new(FixedFormat::default()));
         let heard = Rc::clone(&negotiation);
         let listener = stream
             .add_local_listener_with_user_data(())
@@ -605,7 +605,7 @@ impl PipewireExport {
                     info.parse(param).ok()?;
                     Some(Size::new(info.size().width, info.size().height))
                 });
-                heard.set(Negotiation {
+                heard.set(FixedFormat {
                     size,
                     count: heard.get().count.wrapping_add(1),
                 });
