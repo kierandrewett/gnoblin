@@ -15,6 +15,7 @@ workspace = true
 gnoblin-wayland-api = { path = "../api" }
 gnoblin-wayland-wp-alpha-modifier-v1 = { path = "../wp-alpha-modifier-v1" }
 gnoblin-wayland-wp-color-representation-v1 = { path = "../wp-color-representation-v1" }
+gnoblin-wayland-wp-color-management-v1 = { path = "../wp-color-management-v1" }
 gnoblin-wayland-wp-single-pixel-buffer-v1 = { path = "../wp-single-pixel-buffer-v1" }
 gnoblin-wayland-zwp-pointer-gestures-v1 = { path = "../zwp-pointer-gestures-v1" }
 gnoblin-wayland-zwp-relative-pointer-v1 = { path = "../zwp-relative-pointer-v1" }

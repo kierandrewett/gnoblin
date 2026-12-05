@@ -50,6 +50,14 @@ interfaces = [["wp_color_representation_manager_v1", 1]]
 deps = ["smithay"]
 
 [[crate]]
+name = "wp-color-management-v1"
+description = "The wp_color_manager_v1 Wayland protocol of gnoblin-wayland: what a surface's colours mean and what an output expects."
+kind = "protocol"
+interfaces = [["wp_color_manager_v1", 1]]
+deps = ["smithay"]
+dev-deps = ["gnoblin-wayland-testkit", "wayland-client", "wayland-protocols"]
+
+[[crate]]
 name = "wp-single-pixel-buffer-v1"
 description = "The wp_single_pixel_buffer_manager_v1 Wayland protocol of gnoblin-wayland: buffers that carry one colour."
 kind = "protocol"

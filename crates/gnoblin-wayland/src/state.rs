@@ -229,6 +229,9 @@ pub(crate) struct OutputEntry {
     pub(crate) supersample: gnoblin_types::Scale,
     /// How the output is turned, as the backend reported it: the `wl_output` transform clients are told.
     pub(crate) orientation: gnoblin_types::Orientation,
+    /// How the output is driven in HDR10, as the backend reported it, `None` for SDR: what
+    /// `wp_color_management_output_v1` tells clients the output expects.
+    pub(crate) hdr: Option<gnoblin_render_frame::colour::HdrLevels>,
     /// Whether this output carries the layout's primary logical monitor.
     pub(crate) primary: bool,
     /// The Smithay output, which owns the `wl_output` global.
@@ -397,6 +400,13 @@ pub struct State {
     /// buffer (`glue/wp_color_representation_v1.rs`).
     #[allow(dead_code)]
     pub(crate) color_representation_global: GlobalId,
+    /// Kept alive so `wp_color_manager_v1` stays registered; what each surface commits is read with its buffer, and
+    /// output and feedback objects are answered from the outputs (`glue/wp_color_management_v1.rs`).
+    #[allow(dead_code)]
+    pub(crate) color_management_global: GlobalId,
+    /// The `wp_color_manager_v1` objects told about output and preferred descriptions, refreshed when an output's HDR
+    /// state changes.
+    pub(crate) color_management: gnoblin_wayland_protocols::wp_color_management_v1::ColorManagement,
     /// Kept alive so `zxdg_exporter_v2` and `zxdg_importer_v2` stay registered; the protocol,
     /// including the handle table, is in `gnoblin-wayland-xdg-foreign`.
     #[allow(dead_code)]
@@ -803,6 +813,7 @@ impl State {
         let tearing_control_global = gnoblin_wayland_protocols::wp_tearing_control_v1::register::<Self>(&registrar);
         let color_representation_global =
             gnoblin_wayland_protocols::wp_color_representation_v1::register::<Self>(&registrar);
+        let color_management_global = gnoblin_wayland_protocols::wp_color_management_v1::register::<Self>(&registrar);
         let idle_notify_global = gnoblin_wayland_protocols::ext_idle_notify_v1::register::<Self>(&registrar);
         let xdg_foreign_globals = gnoblin_wayland_protocols::xdg_foreign::register::<Self>(&registrar);
         let xdg_dialog_state = gnoblin_wayland_protocols::xdg_dialog_v1::register::<Self>(&registrar);
@@ -876,6 +887,8 @@ impl State {
             loop_handle: None,
             tearing_control_global,
             color_representation_global,
+            color_management_global,
+            color_management: Default::default(),
             idle_notify_global,
             background_effect_global,
             xdg_foreign_globals,
@@ -1271,6 +1284,19 @@ impl State {
         std::mem::take(&mut self.pending_contexts)
     }
 
+    /// The output entry a surface is on: its window's or layer's output, else the first output, `None` in a session
+    /// with no output at all.
+    fn surface_output_entry(&self, surface: &WlSurface) -> Option<&OutputEntry> {
+        let output_id = self
+            .window_of(surface)
+            .and_then(|window| self.wm.window(window))
+            .and_then(|window| window.output)
+            .or_else(|| self.layers.entry_of(surface).and_then(|entry| entry.output));
+        output_id
+            .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
+            .or_else(|| self.outputs.first())
+    }
+
     /// The scale the output a surface is on draws it at.
     ///
     /// A surface with no output of its own takes the first output's scale, and a session
@@ -1278,15 +1304,15 @@ impl State {
     /// smallest scale rather than at a scale nothing draws.
     #[must_use]
     pub(crate) fn surface_scale(&self, surface: &WlSurface) -> f64 {
-        let output_id = self
-            .window_of(surface)
-            .and_then(|window| self.wm.window(window))
-            .and_then(|window| window.output)
-            .or_else(|| self.layers.entry_of(surface).and_then(|entry| entry.output));
-        let entry = output_id
-            .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
-            .or_else(|| self.outputs.first());
-        entry.map_or(1.0, |entry| entry.output.current_scale().fractional_scale())
+        self.surface_output_entry(surface)
+            .map_or(1.0, |entry| entry.output.current_scale().fractional_scale())
+    }
+
+    /// How the output a surface is on (as [`State::surface_scale`] finds it) is driven in HDR10, `None` for SDR or no
+    /// output: what `wp_color_management_surface_feedback_v1` prefers for the surface.
+    #[must_use]
+    pub(crate) fn surface_output_hdr(&self, surface: &WlSurface) -> Option<gnoblin_render_frame::colour::HdrLevels> {
+        self.surface_output_entry(surface).and_then(|entry| entry.hdr)
     }
 
     /// Sends a relative motion vector to the surface the pointer is on.
@@ -1601,6 +1627,7 @@ impl State {
             scale: output.scale,
             supersample: output.supersample,
             orientation: output.orientation,
+            hdr: output.hdr,
             primary: false,
             rect,
         });
@@ -1620,6 +1647,8 @@ impl State {
         entry.scale = output.scale;
         entry.supersample = output.supersample;
         entry.orientation = output.orientation;
+        let hdr_changed = entry.hdr != output.hdr;
+        entry.hdr = output.hdr;
         let backend = entry.backend;
         let scale_changed =
             (entry.output.current_scale().fractional_scale() - output.effective_scale().as_f64()).abs() > f64::EPSILON;
@@ -1638,6 +1667,10 @@ impl State {
             self.refresh_preferred_scales();
         }
         self.move_output(index, rect);
+        if hdr_changed {
+            // Output and feedback objects hear the output's new description (HDR10 or sRGB).
+            gnoblin_wayland_protocols::wp_color_management_v1::ColorManagementExt::refresh_color_descriptions(self);
+        }
         self.publish_screen(backend);
     }
 
@@ -2934,6 +2967,8 @@ impl State {
         // A dispatch is the only place a text input can appear, so this is where one that
         // arrived on an already-focused surface is told it has focus.
         gnoblin_wayland_protocols::zwp_text_input_v3::announce_new_text_inputs(self);
+        // `wp_image_description_info_v1` is answered after the dispatch that made it: its last event destroys it.
+        gnoblin_wayland_protocols::wp_color_management_v1::ColorManagementExt::send_color_information(self);
         result
     }
 

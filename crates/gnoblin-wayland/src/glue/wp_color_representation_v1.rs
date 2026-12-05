@@ -11,9 +11,14 @@ use smithay::reexports::wayland_protocols::wp::color_representation::v1::server:
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-/// The source a frame draws `surface`'s committed `buffer` from, read with the encoding the surface committed.
+/// The source a frame draws `surface`'s committed `buffer` from, read with the encoding the surface committed and meaning
+/// the image description it committed (`wp_color_management_v1`, sRGB when none).
 pub(crate) fn source_of(surface: &WlSurface, buffer: WlBuffer) -> SurfaceSource {
-    SurfaceSource::of_buffer(buffer, encoding_of(committed(surface)))
+    SurfaceSource::of_buffer(
+        buffer,
+        encoding_of(committed(surface)),
+        super::wp_color_management_v1::colour_of(surface),
+    )
 }
 
 /// The YUV encoding a committed representation names.

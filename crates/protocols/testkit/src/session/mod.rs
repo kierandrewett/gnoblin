@@ -52,6 +52,7 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
+pub mod colour;
 pub mod frame;
 pub mod kde;
 pub mod noops;
@@ -603,6 +604,9 @@ pub struct App {
     pub primary_offers: BTreeMap<u32, Vec<String>>,
     /// The mime type each `zwp_primary_selection_source_v1.send` carried.
     pub primary_sends: Vec<String>,
+    /// What this client's `wp_color_manager_v1` objects were told, one line per event, in order
+    /// (`tests/color_management.rs`).
+    pub colour_log: Vec<String>,
 }
 
 impl App {

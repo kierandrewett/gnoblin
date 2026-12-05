@@ -176,6 +176,7 @@ use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::{DisplayMode, OutputDescriptor};
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::HdrLevels;
 
 pub use input_settings::InputSettingsRefusal;
 pub use selection::{SelectionRefusal, SelectionTarget};
@@ -215,6 +216,9 @@ pub struct Output {
     /// The monitor's EDID identity (`MAN:product:serial`), or `None` for an output that reports none. A saved profile
     /// is keyed by the connector and this, so a different panel on the same port does not inherit it.
     pub identity: Option<String>,
+    /// How the monitor is driven in HDR10, or `None` for SDR: the backend sets it when the output's configuration asks
+    /// for HDR and the monitor and connector can show it. Clients are told the output expects HDR10 while it is set.
+    pub hdr: Option<HdrLevels>,
 }
 
 impl Output {
@@ -229,6 +233,7 @@ impl Output {
             supersample: Scale::IDENTITY,
             orientation: Orientation::Normal,
             identity: None,
+            hdr: None,
         }
     }
 
@@ -236,6 +241,13 @@ impl Output {
     #[must_use]
     pub fn with_identity(mut self, identity: Option<String>) -> Self {
         self.identity = identity;
+        self
+    }
+
+    /// The same output driven in HDR10 at `hdr`, or SDR with `None`.
+    #[must_use]
+    pub fn with_hdr(mut self, hdr: Option<HdrLevels>) -> Self {
+        self.hdr = hdr;
         self
     }
 

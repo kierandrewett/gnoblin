@@ -3162,3 +3162,57 @@ left = "gnoblin-core-impl::Told"
 right = "gnoblin-wayland-testkit::Told"
 kind = "same-name"
 reason = "the core-impl one is what a settled operation tells its callbacks; the testkit one is what one presentation feedback told a test client; neither crate links the other"
+
+[[allow]]
+left = "gnoblin-render-frame::Luminances"
+right = "gnoblin-wayland-wp-color-management-v1::Luminances"
+kind = "same-name"
+reason = "the render-frame one is a description's luminances in cd/m² as floats for the conversion; the protocol one is the wire's whole numbers (minimum in 1/10000 cd/m²); the glue converts one into the other"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::Cached"
+right = "gnoblin-wayland-wp-color-representation-v1::Cached"
+kind = "same-name"
+reason = "each is the double-buffered state its own protocol keeps in a surface's cached state; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland::Cached"
+right = "gnoblin-wayland-wp-color-management-v1::Cached"
+kind = "same-name"
+reason = "the gnoblin-wayland one is a capture's cached state; the protocol one is a surface's double-buffered image description"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::ManagerUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::ManagerUserData"
+kind = "same-name"
+reason = "each is the user data of its own protocol's manager global; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceRecord"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceRecord"
+kind = "same-name"
+reason = "each records whether a surface already has its own protocol's per-surface object; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+kind = "same-name"
+reason = "each holds a weak reference to the surface its own protocol's per-surface object extends; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::FeedbackUserData"
+right = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::FeedbackUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-management-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"

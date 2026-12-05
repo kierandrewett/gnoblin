@@ -103,7 +103,7 @@ fn solid(frame: &mut OutputFrame, rect: Rect, colour: Color) {
 /// A surface layer drawing `src` of `buffer` at `dst`.
 fn surface(buffer: &ShmClient, index: usize, src: RectF, dst: Rect, opacity: f32, tint: Color) -> Layer {
     Layer::Surface(Surface {
-        source: SurfaceSource::Buffer(buffer.buffer(index)),
+        source: SurfaceSource::Buffer(buffer.buffer(index).into()),
         src,
         dst,
         transform: Transform::Normal,
