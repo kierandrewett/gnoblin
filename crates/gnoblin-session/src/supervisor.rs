@@ -51,12 +51,18 @@
 //!    inheritable for that spawn, and the parent closes its copy afterwards, so the services
 //!    role never holds the plugin's connection:
 //!    `crates/gnoblin-bin/tests/guardian.rs::a_privileged_descriptor_reaches_only_its_own_role`.
-//! 4. **The guardian's own `SIGTERM` is never noticed.** It becomes an event and the stop
+//! 4. **The guardian's own `SIGTERM`, `SIGINT` or `SIGHUP` is never noticed.** It becomes an event and the stop
 //!    sequence runs in reverse start order:
-//!    `crates/gnoblin-bin/tests/guardian.rs::a_termination_signal_stops_the_session_in_reverse_order`.
+//!    `crates/gnoblin-bin/tests/guardian.rs::a_termination_signal_stops_the_session_in_reverse_order` and
+//!    `a_hangup_stops_the_session_in_reverse_order`.
 //! 5. **A child that cannot be started stalls the session.** The spawn error is reported to
 //!    the policy as `Exited(70)`, so its own restart policy decides instead of the session
 //!    waiting for a readiness report that will never come. No test covers this path yet.
+//! 6. **A guardian that dies without its stop sequence (`SIGKILL`) leaves its children running**, the compositor
+//!    still serving the session's sockets, so the next session cannot start. Each role child (compositor, services)
+//!    is told the guardian's pid ([`GUARDIAN_PID_VARIABLE`]) and asks the kernel for a `SIGTERM` when its parent dies,
+//!    and ends at once if the guardian is already gone (`gnoblin-bin`'s `tie_to_guardian`):
+//!    `crates/gnoblin-bin/tests/guardian.rs::a_killed_guardian_takes_its_compositor_and_services_with_it`.
 
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd as _, OwnedFd};
@@ -93,6 +99,10 @@ use crate::log;
 /// setting this variable makes the tick, the stop grace and the restart ladders small. It is
 /// read once, in [`SupervisorConfig::from_environment`], and nothing else in the workspace looks at it.
 pub const TEST_FAST_VARIABLE: &str = "GNOBLIN_TEST_FAST";
+
+/// The variable a role child (the compositor, services) is started with: the pid of the guardian that started it, which
+/// the child ties its life to.
+pub const GUARDIAN_PID_VARIABLE: &str = "GNOBLIN_GUARDIAN_PID";
 
 /// Set to `1` to log the raw output of the services role, see [`SupervisorConfig::raw_services`].
 pub const RAW_SERVICES_VARIABLE: &str = "GNOBLIN_LOG_RAW_SERVICES";
@@ -424,6 +434,12 @@ impl Supervisor {
             .process_group(0);
         if let Some(number) = view_number {
             command.env(WAYLAND_SOCKET, number.to_string());
+        }
+        if matches!(
+            spec.kind,
+            ChildKind::Compositor | ChildKind::Services | ChildKind::Front
+        ) {
+            command.env(GUARDIAN_PID_VARIABLE, std::process::id().to_string());
         }
         if spec.kind == ChildKind::Autostart {
             // An autostart program is an ordinary application of the session. Its display is the session's: a display variable
@@ -1100,12 +1116,42 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
     })
 }
 
+/// Ties a role child's life to the guardian that started it, for a process started with [`GUARDIAN_PID_VARIABLE`]: the
+/// kernel sends it `SIGTERM` when its parent dies, which a guardian killed outright (no stop sequence) does. A process
+/// started without the variable (a role run by hand, a test) is left alone.
+///
+/// The guardian spawns its children from the thread that runs its loop for the whole session, so the signal comes when
+/// the guardian process ends, not when some other thread of it does.
+///
+/// # Errors
+///
+/// Why the role should not run: the guardian died before the tie was made (the kernel sends the signal only for a death
+/// after it), the variable is not a pid, or the kernel refused the tie.
+pub fn tie_to_guardian() -> Result<(), String> {
+    let Some(value) = std::env::var_os(GUARDIAN_PID_VARIABLE) else {
+        return Ok(());
+    };
+    let number = value
+        .to_str()
+        .and_then(|text| text.parse::<i32>().ok())
+        .ok_or_else(|| format!("{GUARDIAN_PID_VARIABLE} is not a pid: {value:?}"))?;
+    let guardian = Pid::from_raw(number).ok_or_else(|| format!("{GUARDIAN_PID_VARIABLE} is not a pid: {number}"))?;
+    rustix::process::set_parent_process_death_signal(Some(ProcessSignal::TERM))
+        .map_err(|error| format!("the end of the guardian (pid {number}) cannot be followed: {error}"))?;
+    if rustix::process::getppid() != Some(guardian) {
+        return Err(format!("the guardian that started this role (pid {number}) is gone"));
+    }
+    Ok(())
+}
+
 /// Turn the session manager's signals into one event.
 fn watch_signals(events: &Sender<LoopWake>) -> Result<(), SupervisorError> {
-    use signal_hook::consts::{SIGINT, SIGTERM as TERM};
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM as TERM};
     use signal_hook::iterator::Signals;
 
-    let mut signals = Signals::new([TERM, SIGINT]).map_err(SupervisorError::Signals)?;
+    // HUP is what a closed terminal or a session leader's exit sends: without a handler it ends the guardian at once,
+    // with no stop sequence, and its children outlive it.
+    let mut signals = Signals::new([TERM, SIGINT, SIGHUP]).map_err(SupervisorError::Signals)?;
     let events = events.clone();
     std::thread::Builder::new()
         .name("gnoblin-signals".to_owned())
