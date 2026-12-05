@@ -85,8 +85,8 @@ pub fn yuv_compute(format: &str) -> String {
 pub const COLOUR_FUNCTIONS: &str = include_str!("wgsl/colour.wgsl");
 
 /// The pass that draws a texture into another colour space (`crate::colour::ColourTransform`): a surface's picture into
-/// its output's working space once per commit, and an HDR output's working space into its HDR10 signal at scan-out. It
-/// has its own two uniform blocks: the packed transform and the row order.
+/// its output's working space once per commit, and an HDR output's working space into its HDR10 signal at scan-out. Its
+/// one uniform block is the packed transform; the result keeps the source's memory row order.
 pub const COLOUR: &str = concat!(include_str!("wgsl/colour.wgsl"), include_str!("wgsl/colour_pass.wgsl"));
 
 /// The Vulkan compute form of [`COLOUR`]: the conversion written into a storage image, the transform and the region in

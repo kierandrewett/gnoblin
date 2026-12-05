@@ -61,7 +61,7 @@ fn the_colour_pass_is_the_cpu_transform() {
     for description in [hdr10(), p3] {
         let transform = ColourTransform::between(&description, &ImageDescription::SRGB).expect("a transform");
         let picture = gles
-            .convert_colour(source, Size::new(4, 1), &transform, Storage::Rgba8, true)
+            .convert_colour(source, Size::new(4, 1), &transform, Storage::Rgba8)
             .expect("the picture converted");
         let bytes = gles
             .device
@@ -143,7 +143,7 @@ fn an_hdr_output_sends_sdr_white_at_its_level() {
     frame.set_hdr(Some(LEVELS));
     gles.draw(&frame, Scale::IDENTITY).expect("an HDR frame");
     let signal = gles.signal.as_ref().expect("an HDR output has a signal");
-    let codes = gles.device.read_ten_bit(signal).expect("the signal read back");
+    let codes = gles.device.read_ten_bit(signal, (0, 0)).expect("the signal read back");
     let want = (TransferFunction::St2084Pq.encode(203.0 / PQ_PEAK) * 1023.0).round() as u16;
     for (channel, got) in codes[..3].iter().enumerate() {
         assert!(
@@ -163,6 +163,64 @@ fn an_hdr_output_sends_sdr_white_at_its_level() {
     assert_eq!(
         gles.capture(false).expect("a capture").colour_at(0, 0),
         Some([255, 255, 255, 255])
+    );
+}
+
+/// A solid layer over the background of an HDR output reaches both the half-float target and the signal: the black
+/// square of the DRM ten-bit scan-out test (`gnoblin-backend-drm` `hdr_scene`), read back from each stage on its own.
+#[test]
+fn an_hdr_output_draws_a_solid_over_its_background() {
+    use gnoblin_render_frame::frame::{Layer, Solid};
+
+    let Some(mut gles) = (match Gles::new(Size::new(16, 16)) {
+        Ok(gles) => Some(gles),
+        Err(error) => {
+            eprintln!("SKIPPED: no GLES context on this machine: {error}");
+            None
+        }
+    }) else {
+        return;
+    };
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::WHITE);
+    frame.push_damage(Rect::new(0, 0, 16, 16));
+    frame.push_layer(Layer::Solid(Solid::new(
+        Rect::new(8, 8, 8, 8),
+        Color::from_rgba8(0, 0, 0, 255),
+    )));
+    frame.set_hdr(Some(LEVELS));
+    gles.draw(&frame, Scale::IDENTITY).expect("an HDR frame");
+    // GL rows are bottom first: the picture's (2, 2) is GL (2, 13), and its (12, 12) GL (12, 3).
+    let working = gles.device.read_working(&gles.target).expect("the half-float target");
+    let at = |x: usize, y: usize| -> [f32; 4] {
+        let index = (y * 16 + x) * 4;
+        [
+            working[index],
+            working[index + 1],
+            working[index + 2],
+            working[index + 3],
+        ]
+    };
+    let (white, black) = (at(2, 13), at(12, 3));
+    assert!(
+        white[..3].iter().all(|value| (value - 1.0).abs() < 0.01),
+        "the background is SDR white (1.0) in the working space: {white:?}"
+    );
+    assert!(
+        black[..3].iter().all(|value| value.abs() < 0.01),
+        "the square is black in the working space: {black:?}"
+    );
+    let signal = gles.signal.as_ref().expect("an HDR output has a signal");
+    let white = gles.device.read_ten_bit(signal, (2, 13)).expect("the signal read back");
+    let black = gles.device.read_ten_bit(signal, (12, 3)).expect("the signal read back");
+    let want = (TransferFunction::St2084Pq.encode(203.0 / PQ_PEAK) * 1023.0).round() as u16;
+    assert!(
+        white[..3].iter().all(|code| code.abs_diff(want) <= 2),
+        "the background is PQ's code for 203 cd/m² ({want}) in the signal: {white:?}"
+    );
+    assert!(
+        black[..3].iter().all(|code| *code < 100),
+        "the square is near PQ's black in the signal: {black:?}"
     );
 }
 

@@ -1487,10 +1487,10 @@ impl GlContext {
             .collect())
     }
 
-    /// The codes of a ten-bit target's first pixel (bottom-left), red, green, blue and alpha: what a test reads of an
-    /// HDR output's signal.
+    /// The codes of a ten-bit target's pixel `(x, y)` (GL's rows: `y` 0 is the bottom), red, green, blue and alpha: what
+    /// a test reads of an HDR output's signal.
     #[cfg(test)]
-    pub(crate) fn read_ten_bit(&mut self, target: &Framebuffer) -> Result<[u16; 4], RenderError> {
+    pub(crate) fn read_ten_bit(&mut self, target: &Framebuffer, (x, y): (i32, i32)) -> Result<[u16; 4], RenderError> {
         let mut word = [0u8; 4];
         self.renderer
             .with_context(|gl| unsafe {
@@ -1498,8 +1498,8 @@ impl GlContext {
                 // reads from an `RGB10_A2` colour buffer as `RGBA`/`UNSIGNED_INT_2_10_10_10_REV`.
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
                 gl.read_pixels(
-                    0,
-                    0,
+                    x,
+                    y,
                     1,
                     1,
                     glow::RGBA,

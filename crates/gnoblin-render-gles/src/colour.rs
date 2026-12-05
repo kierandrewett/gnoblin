@@ -16,6 +16,9 @@
 //!    transform; anything else draws it again: `colour_tests::a_picture_is_drawn_again_for_a_new_transform`.
 //! 4. **The signal is wrong at SDR white.** An HDR output's sRGB white leaves the encode as the PQ code of its
 //!    `sdr-white-nits`: `colour_tests::an_hdr_output_sends_sdr_white_at_its_level`.
+//! 5. **The signal is not the target's picture.** A layer over the background reaches the half-float target and the
+//!    signal at the same place, each read back on its own (the signal was once the target upside down):
+//!    `colour_tests::an_hdr_output_draws_a_solid_over_its_background`.
 
 use std::collections::HashMap;
 
@@ -24,7 +27,7 @@ use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::ContentKey;
 use gnoblin_types::{Rect, Size};
 
-use crate::gl::{Framebuffer, GlContext, QuadPlacement, Storage, Texture, UserInputs};
+use crate::gl::{Framebuffer, GlContext, QuadPlacement, Storage, Texture};
 use crate::{Gles, log};
 
 /// One surface's picture in the working space, and what it was drawn from.
@@ -181,7 +184,7 @@ impl Gles {
         };
         let source = self.target.texture();
         let only = (!fresh).then_some(damage);
-        let outcome = self.colour_pass(source, &signal, &transform, false, only);
+        let outcome = self.colour_pass(source, &signal, &transform, only);
         self.signal = Some(signal);
         outcome
     }
@@ -209,7 +212,7 @@ impl Gles {
         let (width, height) = texture.size();
         let size = Size::new(width.max(0).unsigned_abs(), height.max(0).unsigned_abs());
         let storage = self.device.working();
-        match self.convert_colour(texture, size, &transform, storage, true) {
+        match self.convert_colour(texture, size, &transform, storage) {
             Ok(picture) => {
                 let handle = picture.texture();
                 match key {
@@ -229,8 +232,8 @@ impl Gles {
         }
     }
 
-    /// Draws `source`, `size` pixels, into a new picture of `storage` through `transform`, on the GPU. With `flip` the
-    /// pass reads the source bottom row first, so the picture's memory rows are the source's (see `colour_pass.wgsl`).
+    /// Draws `source`, `size` pixels, into a new picture of `storage` through `transform`, on the GPU. The picture's
+    /// memory rows are the source's (see `colour_pass.wgsl`).
     ///
     /// # Errors
     ///
@@ -241,10 +244,9 @@ impl Gles {
         size: Size,
         transform: &ColourTransform,
         storage: Storage,
-        flip: bool,
     ) -> Result<Framebuffer, RenderError> {
         let picture = self.device.picture_target(size, storage)?;
-        match self.colour_pass(source, &picture, transform, flip, None) {
+        match self.colour_pass(source, &picture, transform, None) {
             Ok(()) => Ok(picture),
             Err(error) => {
                 self.device.release(picture);
@@ -254,13 +256,13 @@ impl Gles {
     }
 
     /// Runs the colour pass from `source` over `destination`, all of it or the `only` rectangles (the target's pixels,
-    /// top row first, as a frame's damage is), replacing what is there.
+    /// top row first, as a frame's damage is), replacing what is there. Each pixel is read from the same place of
+    /// `source`, which is `destination`'s size.
     pub(crate) fn colour_pass(
         &mut self,
         source: Texture,
         destination: &Framebuffer,
         transform: &ColourTransform,
-        flip: bool,
         only: Option<&[Rect]>,
     ) -> Result<(), RenderError> {
         let Self { device, passes, .. } = self;
@@ -268,10 +270,6 @@ impl Gles {
             .pack()
             .iter()
             .flatten()
-            .flat_map(|value| value.to_ne_bytes())
-            .collect();
-        let flip: Vec<u8> = [if flip { 1.0f32 } else { 0.0 }, 0.0, 0.0, 0.0]
-            .iter()
             .flat_map(|value| value.to_ne_bytes())
             .collect();
         let size = destination.size();
@@ -282,17 +280,7 @@ impl Gles {
         let mut drawn = Ok(());
         for rect in rects {
             device.scissor(Some(*rect));
-            drawn = device.draw_with(
-                &passes.colour,
-                &block,
-                Some(UserInputs {
-                    block: &flip,
-                    backdrop: None,
-                }),
-                whole[0],
-                Some(source),
-                QuadPlacement::FLAT,
-            );
+            drawn = device.draw(&passes.colour, &block, whole[0], Some(source), QuadPlacement::FLAT);
             if drawn.is_err() {
                 break;
             }

@@ -1814,7 +1814,7 @@ impl Passes {
             view: program::link(device, shaders::VERTEX, shaders::VIEW)?,
             downsample: program::link(device, shaders::VERTEX, shaders::DOWNSAMPLE)?,
             yuv: program::link_blocks(device, shaders::VERTEX, shaders::YUV, 2)?,
-            colour: program::link_blocks(device, shaders::VERTEX, shaders::COLOUR, 2)?,
+            colour: program::link(device, shaders::VERTEX, shaders::COLOUR)?,
         })
     }
 }
