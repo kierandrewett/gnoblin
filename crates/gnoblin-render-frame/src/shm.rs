@@ -29,11 +29,17 @@
 //! 4. **An `xrgb8888` buffer keeps the frame's alpha.** A buffer that promises nothing
 //!    about alpha gets an opaque one, so a client that blends its capture does not see
 //!    the frame's translucency where it should see content.
+//! 5. **A single-pixel buffer is skipped as unreadable.** A `wp_single_pixel_buffer_v1` buffer has no pool, and
+//!    Smithay's mapping refuses it (`NotManaged`); a client that paints a background with one (mpv's
+//!    `dmabuf-wayland` output does) then lost that layer on every frame. The reads here answer it as a 1x1 `argb8888`
+//!    buffer ([`single_pixel`]), so every renderer draws it as it draws shared memory:
+//!    `a_single_pixel_buffer_is_drawn_as_its_colour_on_every_renderer` in `gnoblin-wayland/tests/render.rs`.
 
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_shm;
 use smithay::wayland::shm::{BufferAccessError, BufferData, with_buffer_contents, with_buffer_contents_mut};
+use smithay::wayland::single_pixel_buffer::get_single_pixel_buffer;
 
 use gnoblin_types::{Point, Rect, Size};
 
@@ -109,7 +115,34 @@ pub const EXTRA_FORMATS: [wl_shm::Format; 2] = [wl_shm::Format::Abgr2101010, wl_
 /// [`ShmError`] when the buffer is not shared memory, its format is not one of the packed
 /// 32-bit layouts, its rows do not fit its stride or it reaches past its pool.
 pub fn shape(buffer: &WlBuffer) -> Result<ShmShape, ShmError> {
+    if single_pixel(buffer).is_some() {
+        return Ok(SINGLE_PIXEL);
+    }
     with_buffer_contents(buffer, |_pointer, length, data| checked_shape(length, &data)).map_err(access_error)?
+}
+
+/// The shape a `wp_single_pixel_buffer_v1` buffer is read as: one `argb8888` pixel, its alpha the client's.
+const SINGLE_PIXEL: ShmShape = ShmShape {
+    width: 1,
+    height: 1,
+    opaque: false,
+    ten_bit: false,
+};
+
+/// The one pixel of a `wp_single_pixel_buffer_v1` buffer in an `argb8888` pixel's byte order (blue, green, red, alpha;
+/// premultiplied, as the protocol states its colour), or `None` for any other buffer. [`shape`], [`read_packed`],
+/// [`read_region`], [`probe`] and [`readback`] read such a buffer as a 1x1 `argb8888` one.
+#[must_use]
+pub fn single_pixel(buffer: &WlBuffer) -> Option<[u8; 4]> {
+    let [red, green, blue, alpha] = get_single_pixel_buffer(buffer).ok()?.rgba8888();
+    Some([blue, green, red, alpha])
+}
+
+/// Writes a single-pixel buffer's pixel into `out`, which must be one pixel long.
+fn read_single_pixel(pixel: [u8; 4], out: &mut [u8]) -> Result<ShmShape, ShmError> {
+    let out: &mut [u8; 4] = out.try_into().map_err(|_| ShmError::Outside)?;
+    *out = pixel;
+    Ok(SINGLE_PIXEL)
 }
 
 /// Copies a client's pixels into `out` with the rows packed, in the buffer's own byte order.
@@ -122,6 +155,9 @@ pub fn shape(buffer: &WlBuffer) -> Result<ShmShape, ShmError> {
 ///
 /// The same as [`shape`], and [`ShmError::Outside`] when `out` is the wrong length.
 pub fn read_packed(buffer: &WlBuffer, out: &mut [u8]) -> Result<ShmShape, ShmError> {
+    if let Some(pixel) = single_pixel(buffer) {
+        return read_single_pixel(pixel, out);
+    }
     with_buffer_contents(buffer, |pointer, length, data| {
         let shape = checked_shape(length, &data)?;
         if pointer.is_null() || out.len() != shape.packed_bytes() {
@@ -151,6 +187,12 @@ pub fn read_packed(buffer: &WlBuffer, out: &mut [u8]) -> Result<ShmShape, ShmErr
 /// The same as [`shape`], and [`ShmError::Outside`] when the rectangle is not inside the buffer or `out` is the wrong
 /// length.
 pub fn read_region(buffer: &WlBuffer, region: Rect, out: &mut [u8]) -> Result<ShmShape, ShmError> {
+    if let Some(pixel) = single_pixel(buffer) {
+        if region != Rect::new(0, 0, 1, 1) {
+            return Err(ShmError::Outside);
+        }
+        return read_single_pixel(pixel, out);
+    }
     with_buffer_contents(buffer, |pointer, length, data| {
         let shape = checked_shape(length, &data)?;
         let inside = region.intersection(Rect::new(0, 0, shape.width, shape.height)) == Some(region);
@@ -186,6 +228,10 @@ pub fn read_region(buffer: &WlBuffer, region: Rect, out: &mut [u8]) -> Result<Sh
 pub fn probe(buffer: &WlBuffer) -> Result<(), ShmError> {
     if !buffer.is_alive() {
         return Err(ShmError::NotShared);
+    }
+    // A single-pixel buffer's colour is the compositor's own copy: there is no pool to lose.
+    if single_pixel(buffer).is_some() {
+        return Ok(());
     }
     with_buffer_contents(buffer, |pointer, length, data| {
         let shape = checked_shape(length, &data)?;

@@ -26,23 +26,38 @@
 //!    in `GENERAL` (which keeps what the buffer held outside the rectangles written) and released back to it after the
 //!    blit, as the extension asks.
 //! 4. **A buffer is destroyed under a write in flight.** [`ScanoutBuffer`]'s drop waits for every submission made so far.
+//!
+//! # The same write for a buffer another process reads
+//!
+//! A nested session's buffer for its host, and a capture client's, are written the same way
+//! ([`Vulkan::copy_frame_on_gpu`], which `capture.rs` calls for a buffer the device writes): imported once while the
+//! buffer lives, a blit of the region from the target, and the write's `sync_file` put into the buffer with
+//! `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, so the reader's GPU waits for it and the CPU does not. Before the write, the
+//! buffer's last readers are waited for ([`wait_for_readers`]): a reader gives a buffer back once its own reads are
+//! queued, not done.
 
-use std::os::fd::{FromRawFd as _, OwnedFd, RawFd};
+use std::os::fd::{AsFd as _, FromRawFd as _, OwnedFd, RawFd};
 use std::rc::Rc;
+use std::time::Duration;
 
 use ash::vk;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Fourcc, Modifier};
 
 use gnoblin_render_frame::error::RenderError;
-use gnoblin_types::{Orientation, Rect, Size};
+use gnoblin_types::{Orientation, Point, Rect, Size};
 
 use super::Vulkan;
 use super::context::VkContext;
+use super::external::{SYNC_WRITE, import_sync_file, wait_for_readers};
 use super::import::Plane;
 use super::memory::colour_range;
 use super::textures::colour_layers;
 use crate::log;
+
+/// How long a write waits for a buffer's last readers before it writes anyway: a reader's GPU that has not finished
+/// within it is stuck, and a torn frame is better than a stuck session.
+const READERS_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// A scan-out buffer imported as an image the renderer writes on the GPU ([`Vulkan::import_scanout`]).
 pub struct ScanoutBuffer {
@@ -247,16 +262,27 @@ impl Vulkan {
         if regions.is_empty() {
             return Ok(None);
         }
+        self.prepare_signal();
+        let written = self.blit_into(buffer, &regions, orientation);
+        self.finish_write(written)
+    }
+
+    /// Makes the semaphore a write signals for its reader, once: the first write asks whether the device exports one.
+    fn prepare_signal(&mut self) {
         if matches!(self.scanout_signal, Signal::Untried) {
             self.scanout_signal = Exportable::new(&self.device.context).map_or(Signal::Unavailable, Signal::Ready);
             if matches!(self.scanout_signal, Signal::Unavailable) {
                 log::info!(
                     area = "render",
-                    "the Vulkan device exports no sync_file, so each scan-out write is waited for before its flip"
+                    "the Vulkan device exports no sync_file, so each write into a dmabuf is waited for before it is handed on"
                 );
             }
         }
-        let written = self.blit_into(buffer, &regions, orientation);
+    }
+
+    /// After a write's submission: its `sync_file`, or `None` once the call has waited for it (a device that exports
+    /// none).
+    fn finish_write(&mut self, written: Result<u64, vk::Result>) -> Result<Option<OwnedFd>, RenderError> {
         self.collect();
         let value = written.map_err(|result| self.fail(result))?;
         self.trim();
@@ -267,6 +293,68 @@ impl Vulkan {
                 Ok(None)
             }
         }
+    }
+
+    /// Copies `region` of the frame last drawn into `dmabuf` on the GPU: buffer pixel `(x, y)` is output pixel
+    /// `(from.x + x, from.y + y)`, and what does not fit both is not written. The buffer is imported once and kept while
+    /// it lives ([`Vulkan::writes_on_gpu`] says which buffers can be). The write's `sync_file` is put into the buffer for
+    /// its readers to wait on (`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`), so the call returns with the copy queued, not done; a
+    /// kernel or device that cannot hand a fence on has the call wait for it instead.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Unsupported`] for a buffer the driver refuses to import, [`RenderError::Lost`] when the device is
+    /// gone and [`RenderError::Failed`] when the driver refuses the copy.
+    pub(super) fn copy_frame_on_gpu(&mut self, dmabuf: &Dmabuf, region: Rect, from: Point) -> Result<(), RenderError> {
+        if self.is_lost() {
+            return Err(RenderError::Lost);
+        }
+        let size = dmabuf.size();
+        let buffer_size = Size::new(size.w.max(0).unsigned_abs(), size.h.max(0).unsigned_abs());
+        let Some(blit) = frame_blit(region, from, self.physical, buffer_size, dmabuf.y_inverted()) else {
+            return Ok(());
+        };
+        let regions = [blit];
+        self.gpu_copies.retain(|(weak, _)| !weak.is_gone());
+        let known = self
+            .gpu_copies
+            .iter()
+            .find(|(weak, _)| weak.upgrade().as_ref() == Some(dmabuf))
+            .map(|(_, buffer)| buffer.image());
+        let image = match known {
+            Some(image) => image,
+            None => {
+                let buffer = self.import_scanout(dmabuf)?;
+                let image = buffer.image();
+                self.gpu_copies.push((dmabuf.weak(), buffer));
+                image
+            }
+        };
+        let Some(plane) = dmabuf.handles().next() else {
+            return Err(RenderError::Unsupported);
+        };
+        // The reader that last had the buffer (the host, a capture client) gave it back, but its GPU may still read it.
+        if let Err(error) = wait_for_readers(plane, READERS_TIMEOUT) {
+            log::debug!(area = "render", %error, "a dmabuf's readers were not waited for before it was written");
+        }
+        self.prepare_signal();
+        let picture = self.target.image.raw();
+        self.active = self.ring.acquire();
+        let written = match self.ring.slot_mut(self.active).begin() {
+            Ok(()) => self.record_blit(image, picture, None, &regions),
+            Err(result) => Err(result),
+        };
+        let value = written.as_ref().copied().ok();
+        let Some(fence) = self.finish_write(written)? else {
+            return Ok(());
+        };
+        if let Err(error) = import_sync_file(plane, fence.as_fd(), SYNC_WRITE) {
+            log::debug!(area = "render", %error, "a dmabuf takes no fence, so its write is waited for");
+            if let Some(value) = value {
+                self.device.context.wait(value).map_err(|result| self.fail(result))?;
+            }
+        }
+        Ok(())
     }
 
     /// Records and submits the blits of `regions` from the picture into `buffer`, and says the submission's timeline
@@ -292,11 +380,22 @@ impl Vulkan {
             (true, true) => Some(self.signal.as_ref().ok_or(vk::Result::ERROR_UNKNOWN)?.image.raw()),
             (true, false) => self.record_shown_signal(buffer.size)?,
         };
+        self.record_blit(buffer.image(), picture, signal, regions)
+    }
+
+    /// Records the blits of `regions` from `picture` (or an HDR output's `signal`) into `image`, memory from outside the
+    /// device, in the slot being recorded, submits it and says the submission's timeline value.
+    fn record_blit(
+        &mut self,
+        image: vk::Image,
+        picture: vk::Image,
+        signal: Option<vk::Image>,
+        regions: &[vk::ImageBlit],
+    ) -> Result<u64, vk::Result> {
         let context = Rc::clone(&self.device.context);
         let device = &context.device;
         let family = context.family;
         let cmd = self.slot().cmd;
-        let image = buffer.image();
         // The picture rests as a colour attachment (the target, or the shown image the pass drew), a signal in `GENERAL`;
         // the buffer's memory comes from outside the device, acquired with what it holds.
         let (source, source_layout) = match signal {
@@ -396,5 +495,104 @@ impl Vulkan {
             _ => None,
         };
         self.ring.slot_mut(self.active).submit_signalling(extra)
+    }
+}
+
+/// The blit that writes `region` of a buffer of `buffer` pixels from a picture of `source` pixels: buffer pixel `(x, y)`
+/// is picture pixel `(from.x + x, from.y + y)`, and the buffer's rows are bottom first when `inverted`. `None` when no
+/// pixel fits both.
+fn frame_blit(region: Rect, from: Point, source: Size, buffer: Size, inverted: bool) -> Option<vk::ImageBlit> {
+    let in_buffer = region
+        .intersection(Rect::new(0, 0, buffer.width, buffer.height))
+        .filter(|rect| !rect.is_empty())?;
+    let in_picture = Rect::new(
+        in_buffer.x.saturating_add(from.x),
+        in_buffer.y.saturating_add(from.y),
+        in_buffer.width,
+        in_buffer.height,
+    )
+    .intersection(Rect::new(0, 0, source.width, source.height))
+    .filter(|rect| !rect.is_empty())?;
+    let (width, height) = (in_picture.width as i32, in_picture.height as i32);
+    let x = in_picture.x - from.x;
+    let y = in_picture.y - from.y;
+    // A blit whose destination corners are swapped vertically writes the rows in reverse.
+    let (top, bottom) = if inverted {
+        let rows = buffer.height as i32;
+        (rows - y, rows - y - height)
+    } else {
+        (y, y + height)
+    };
+    Some(vk::ImageBlit {
+        src_subresource: colour_layers(),
+        src_offsets: [
+            vk::Offset3D {
+                x: in_picture.x,
+                y: in_picture.y,
+                z: 0,
+            },
+            vk::Offset3D {
+                x: in_picture.x + width,
+                y: in_picture.y + height,
+                z: 1,
+            },
+        ],
+        dst_subresource: colour_layers(),
+        dst_offsets: [
+            vk::Offset3D { x, y: top, z: 0 },
+            vk::Offset3D {
+                x: x + width,
+                y: bottom,
+                z: 1,
+            },
+        ],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A blit's two corners as `(x, y)`.
+    type Corners = [(i32, i32); 2];
+
+    fn corners(blit: &vk::ImageBlit) -> (Corners, Corners) {
+        let pair = |offsets: &[vk::Offset3D; 2]| [(offsets[0].x, offsets[0].y), (offsets[1].x, offsets[1].y)];
+        (pair(&blit.src_offsets), pair(&blit.dst_offsets))
+    }
+
+    #[test]
+    fn a_whole_frame_into_a_buffer_its_size_is_one_blit_of_every_pixel() {
+        let size = Size::new(1280, 720);
+        let blit = frame_blit(Rect::new(0, 0, 1280, 720), Point::ZERO, size, size, false).expect("a blit");
+        assert_eq!(corners(&blit), ([(0, 0), (1280, 720)], [(0, 0), (1280, 720)]));
+    }
+
+    #[test]
+    fn a_region_read_from_an_origin_is_cut_to_the_picture_and_the_buffer() {
+        // Buffer pixel (x, y) is picture pixel (x + 100, y + 50); the picture ends at 300 x 200.
+        let blit = frame_blit(
+            Rect::new(0, 0, 400, 400),
+            Point::new(100, 50),
+            Size::new(300, 200),
+            Size::new(250, 400),
+            false,
+        )
+        .expect("a blit");
+        assert_eq!(corners(&blit), ([(100, 50), (300, 200)], [(0, 0), (200, 150)]));
+    }
+
+    #[test]
+    fn a_bottom_first_buffer_is_written_with_its_rows_reversed() {
+        let size = Size::new(64, 32);
+        let blit = frame_blit(Rect::new(0, 8, 64, 8), Point::ZERO, size, size, true).expect("a blit");
+        assert_eq!(corners(&blit), ([(0, 8), (64, 16)], [(0, 24), (64, 16)]));
+    }
+
+    #[test]
+    fn a_region_outside_the_picture_writes_nothing() {
+        let size = Size::new(64, 64);
+        assert!(frame_blit(Rect::new(0, 0, 64, 64), Point::new(64, 0), size, size, false).is_none());
+        assert!(frame_blit(Rect::new(64, 0, 10, 10), Point::ZERO, size, size, false).is_none());
     }
 }

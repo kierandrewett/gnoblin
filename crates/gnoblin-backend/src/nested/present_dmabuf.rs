@@ -1,10 +1,13 @@
 //! Presenting a frame through the host's `zwp_linux_dmabuf_v1`, so a GPU session does not read every frame back.
 //!
 //! The shared-memory path draws the frame, reads it back with `glReadPixels` (or its Vulkan equivalent), converts it and
-//! writes it into a `wl_shm` slot. When the host can import GPU buffers and the session draws with GLES, the frame is
-//! instead drawn into a buffer allocated on the host's device and the host is handed that buffer: no pixel crosses the
-//! bus to the CPU. The two paths share everything else (pacing, damage, scale, release), and a failure of the GPU one is
-//! a frame through the other, never a lost frame.
+//! writes it into a `wl_shm` slot. When the host can import GPU buffers and the session draws on a GPU, the frame is
+//! instead copied into a buffer allocated on the host's device and the host is handed that buffer: no pixel crosses the
+//! bus to the CPU. GLES renders into the buffer; Vulkan blits into it and puts the blit's fence into the buffer for the
+//! host to wait on. The buffers are allocated in the pairs the renderer copies into
+//! ([`AnyRenderer::frame_copy_formats`]), so Vulkan gets a tiled buffer it writes on the GPU, not one it only samples.
+//! The two paths share everything else (pacing, damage, scale, release), and a failure of the GPU one is a frame through
+//! the other, never a lost frame.
 //!
 //! # Who does what
 //!
@@ -58,7 +61,7 @@ pub enum PresentRefusal {
     NoDevice(String),
     /// The allocator refused a buffer of this size and format.
     Allocation(String),
-    /// The renderer cannot draw into a dmabuf (only GLES does), or refused this one.
+    /// The renderer cannot draw into a dmabuf (the software renderer), or refused this one.
     Fill(RenderError),
 }
 
@@ -96,7 +99,7 @@ pub trait DmabufPresenter: Send {
     fn fill(&mut self, renderer: &mut AnyRenderer, buffer: &Dmabuf) -> Result<(), PresentRefusal>;
 }
 
-/// The production presenter: GBM on the host's render node, and the GLES renderer's own copy.
+/// The production presenter: GBM on the host's render node, and the renderer's own copy.
 #[derive(Default)]
 pub struct GbmPresenter {
     /// The allocator and the device it is for.

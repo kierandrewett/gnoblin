@@ -163,6 +163,17 @@ impl ImportSupport {
             .collect()
     }
 
+    /// Every pair a buffer may have to be written on the GPU: [`ImportSupport::scanout_modifiers`] of each format.
+    pub(super) fn written_formats(&self) -> Vec<Format> {
+        self.scanout
+            .iter()
+            .map(|entry| Format {
+                code: entry.fourcc,
+                modifier: Modifier::from(entry.modifier),
+            })
+            .collect()
+    }
+
     /// The support of a device that imports `importable`.
     fn of(importable: Vec<Importable>) -> Self {
         let mut support = Self {
@@ -611,6 +622,19 @@ impl Importer {
     /// The modifiers a scan-out buffer of `fourcc` may have to be written on the GPU.
     pub(super) fn scanout_modifiers(&self, fourcc: Fourcc) -> Vec<Modifier> {
         self.support.scanout_modifiers(fourcc)
+    }
+
+    /// Every format and modifier pair a buffer may have to be written on the GPU.
+    pub(super) fn written_formats(&self) -> Vec<Format> {
+        self.support.written_formats()
+    }
+
+    /// Whether a buffer of `format` is written on the GPU ([`Importer::scanout`]).
+    pub(super) fn writes(&self, format: Format) -> bool {
+        self.support
+            .scanout
+            .iter()
+            .any(|entry| entry.fourcc == format.code && Modifier::from(entry.modifier) == format.modifier)
     }
 
     /// `dmabuf`, a scan-out buffer, as an image a blit writes (`scanout.rs`).

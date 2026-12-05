@@ -1222,6 +1222,15 @@ impl Gles {
     /// which keeps its GL name alive until the frame is painted.
     fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
         let buffer = match &surface.source {
+            // A single-pixel buffer has no pool for Smithay's shared-memory import: its one pixel is uploaded as a
+            // bitmap, which the surface pass stretches over the layer as it does any texture.
+            SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
+                let image = gnoblin_render_frame::shm::readback(buffer).ok()?;
+                let texture = self.import_overlay(&image)?;
+                let handle = Texture::from_smithay(&texture);
+                owned.push(texture);
+                return handle;
+            }
             SurfaceSource::Buffer(buffer) => buffer,
             SurfaceSource::Snapshot(image) => {
                 let texture = self.import_overlay(image)?;

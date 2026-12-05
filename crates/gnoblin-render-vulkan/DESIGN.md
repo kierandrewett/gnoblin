@@ -112,19 +112,30 @@ The nested backend already presents two ways (`crates/gnoblin-backend/src/nested
   (`AnyRenderer::copy_frame_into_dmabuf`), and attach that buffer.
 
 Vulkan joins the second path by implementing `copy_frame_into_dmabuf` (lane V5) and answering `dmabuf_support`
-(lane B1). `GbmPresenter::can_fill` then accepts it with no change of its own. The shared-memory path stays as the
-fallback the presenter already falls back to.
+(lane B1). The shared-memory path stays as the fallback the presenter already falls back to.
 
-How the copy works:
+How the copy works, as built (gnoblin-lf3p):
 
-1. The GBM buffer is imported once per slot as a `VkImage` with its explicit modifier and plane layouts
-   (`VkImageDrmFormatModifierExplicitCreateInfoEXT`), dedicated memory, `COLOR_ATTACHMENT` usage.
-2. Each present records a full-buffer draw from the target into the slot image. It is a draw, not `vkCmdBlitImage`,
-   because a modifier image is not guaranteed the blit feature, while GBM's `RENDERING` flag means it can be rendered to.
-3. The image is released to `VK_QUEUE_FAMILY_FOREIGN_EXT`, the submit signals a binary semaphore exported as a
-   `sync_file`, and the file is attached to the dmabuf with `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`. The host's renderer then
-   waits for it implicitly.
-4. The CPU never waits. The slot is reused only after the host releases its `wl_buffer`, which the presenter tracks.
+1. The ring's buffers are allocated in `AnyRenderer::frame_copy_formats`: for Vulkan, `Vulkan::frame_copy_formats`, the
+   pairs the device writes as a blit destination (`Vulkan::scanout_modifiers` of each format) and then the linear ones.
+   They are intersected with the host's pairs, so GBM picks a tiled modifier the device writes. Narrowing to
+   `dmabuf_support` instead, as the first version did, let GBM pick a tiled pair Vulkan only samples; the copy refused
+   it and the output fell back to shared memory for the whole session, costing 3 to 6 times the compositor CPU of GLES.
+2. Each buffer is imported once as a `VkImage` with its explicit modifier and plane layouts
+   (`VkImageDrmFormatModifierExplicitCreateInfoEXT`), dedicated memory, `TRANSFER_DST` usage: the import a DRM
+   scan-out buffer gets (`Importer::scanout`). The renderer keeps it while the buffer lives (`Vulkan::gpu_copies`).
+3. Each present is a `vkCmdBlitImage` of the region from the target, as the DRM scan-out write (4.2): the blit converts
+   the target's `R8G8B8A8` into the buffer's `B8G8R8A8`, and only modifiers the driver lists with `BLIT_DST` are offered.
+4. The image is acquired from and released to `VK_QUEUE_FAMILY_FOREIGN_EXT`, the submit signals a binary semaphore
+   exported as a `sync_file`, and the file is attached to the dmabuf with `DMA_BUF_IOCTL_IMPORT_SYNC_FILE`. The host's
+   renderer then waits for it implicitly. A kernel that refuses the ioctl, or a device that exports no `sync_file`, has
+   the call wait for the blit instead.
+5. The slot is reused only after the host releases its `wl_buffer`, which the presenter tracks. A host hands a buffer
+   back once its reads are queued, so the write first polls the buffer for writability (`wait_for_readers`), which is
+   ready at once when the host's reads have finished.
+
+A capture into a client's dmabuf takes the same path when the device writes the buffer, the output is SDR, and the
+capture keeps the cursor (or none is drawn); otherwise it is the linear CPU copy of decision 12.
 
 Why not `VK_KHR_wayland_surface`:
 
@@ -552,9 +563,8 @@ render node, `import_dmabuf` refuses what is not a single linear plane in them, 
 (`copy_frame_into_dmabuf`, `copy_image_into_dmabuf`) take the buffer's region and the source's origin
 (`Vulkan::copy_frame_region_into_dmabuf`, `copy_image_region_into_dmabuf`), as the GLES renderer's do. A software driver names no
 render node, so a session on lavapipe serves `zwp_linux_dmabuf_v1` version 3 (formats and modifiers, no device): the evidence is
-`gnoblin-wayland/tests/vulkan_dmabuf.rs`. The nested presenter needs no change: `GbmPresenter::can_fill` asks `dmabuf_support`,
-and the formats it allocates in are the intersection of the renderer's linear pairs and the host's, so a host that offers no
-linear pair is presented to through shared memory.
+`gnoblin-wayland/tests/vulkan_dmabuf.rs`. The nested presenter allocates in `AnyRenderer::frame_copy_formats`
+intersected with the host's pairs (4.1), so a host that offers none of them is presented to through shared memory.
 
 ### 7.4 XR
 

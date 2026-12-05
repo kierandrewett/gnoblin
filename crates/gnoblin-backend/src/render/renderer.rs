@@ -464,6 +464,23 @@ impl AnyRenderer {
         }
     }
 
+    /// The format and modifier pairs [`AnyRenderer::copy_frame_into_dmabuf`] writes the frame, cursor included, into, or
+    /// `None` when this renderer writes into no dmabuf: for GLES the pairs it imports (it renders into them), for Vulkan
+    /// those its device writes on the GPU and then the linear packed ones it writes through a mapping
+    /// (`gnoblin_render_vulkan::Vulkan::frame_copy_formats`). A nested session allocates its host's buffers in these.
+    #[must_use]
+    pub fn frame_copy_formats(&mut self) -> Option<Vec<smithay::backend::allocator::Format>> {
+        match self {
+            Self::Software(_) => None,
+            #[cfg(feature = "gles")]
+            Self::Gles(_) => self
+                .dmabuf_support()
+                .map(|support| support.formats.iter().copied().collect()),
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(vulkan) => Some(vulkan.frame_copy_formats()),
+        }
+    }
+
     /// Imports a client's GPU buffer, so a draw of it finds the texture made.
     ///
     /// # Errors

@@ -51,6 +51,7 @@ use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_ini
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::alpha_modifier::v1::client::{wp_alpha_modifier_surface_v1, wp_alpha_modifier_v1};
+use wayland_protocols::wp::single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1;
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
@@ -782,6 +783,45 @@ fn a_ten_bit_buffer_is_offered_and_drawn() {
     });
 }
 
+/// A `wp_single_pixel_buffer_v1` buffer stretched by a viewport is drawn as its colour (gnoblin-7ibn). mpv's
+/// `dmabuf-wayland` output paints its window's background this way; every renderer used to refuse the buffer as
+/// unreadable shared memory, skip the layer and log a warning on every frame.
+#[test]
+fn a_single_pixel_buffer_is_drawn_as_its_colour_on_every_renderer() {
+    for_each_renderer(single_pixel_window_is_drawn);
+    match Headless::with_config(HeadlessConfig::vulkan()) {
+        Ok(backend) => single_pixel_window_is_drawn(backend),
+        Err(error) => println!("skipping the Vulkan half: {error} (no Vulkan device on this machine)"),
+    }
+}
+
+/// A 100x100 window whose buffer is one opaque red pixel shows red at its centre.
+fn single_pixel_window_is_drawn(backend: Headless) {
+    let session = Session::start(backend);
+    session.run(|session| {
+        let mut client = Client::connect(session.socket());
+        let window = client.create_window("One pixel");
+        let manager: wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1 = client
+            .globals
+            .bind(&client.qh, 1..=1, ())
+            .expect("the session advertises wp_single_pixel_buffer_manager_v1");
+        let viewporter: wp_viewporter::WpViewporter = client
+            .globals
+            .bind(&client.qh, 1..=1, ())
+            .expect("the session advertises wp_viewporter");
+        let viewport = viewporter.get_viewport(&window.surface, &client.qh, ());
+        viewport.set_destination(100, 100);
+        // The protocol's colour is premultiplied, each channel the whole range of a u32.
+        let buffer = manager.create_u32_rgba_buffer(u32::MAX, 0, 0, u32::MAX, &client.qh, ());
+        window.surface.attach(Some(&buffer), 0, 0);
+        window.surface.damage(0, 0, i32::MAX, i32::MAX);
+        window.surface.commit();
+        client.roundtrip();
+        let inside = red_window_centre(session);
+        wait_for_pixel(session, inside.x, inside.y, RED, "the single-pixel window's centre");
+    });
+}
+
 #[test]
 fn moving_a_window_moves_its_pixels_and_clears_the_old_rectangle() {
     for_each_renderer(|backend| {
@@ -1156,6 +1196,7 @@ wayland_client::delegate_noop!(App: ignore wp_alpha_modifier_v1::WpAlphaModifier
 wayland_client::delegate_noop!(App: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
 wayland_client::delegate_noop!(App: ignore wp_viewporter::WpViewporter);
 wayland_client::delegate_noop!(App: ignore wp_viewport::WpViewport);
+wayland_client::delegate_noop!(App: ignore wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1);
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
     fn event(

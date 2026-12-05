@@ -8,16 +8,19 @@
 //! - **Before sampling a client's buffer** the renderer waits for its writer. The linear path (`dmabuf.rs`) does it with the
 //!   sync ioctl that brackets the CPU read. [`wait_for_writer`] is the same wait for a caller that has no mapping: it polls the
 //!   buffer for readability, which is ready when its write fences have signalled, and it works on kernels before 6.0.
-//! - **After writing a buffer others read** (a capture, a scan-out copy) the frame's fence goes into the buffer
-//!   ([`import_sync_file`]), so the reader waits for it and the CPU does not. The linear path has already waited for the copy
-//!   when it returns, so it needs no fence; a device that exports a binary semaphore as a `sync_file`
-//!   (`VK_KHR_external_semaphore_fd`) passes it here instead of waiting.
+//! - **After writing a buffer others read** (a capture, a scan-out copy, a nested session's frame for its host) the frame's
+//!   fence goes into the buffer ([`import_sync_file`]), so the reader waits for it and the CPU does not. The linear path has
+//!   already waited for the copy when it returns, so it needs no fence; a device that exports a binary semaphore as a
+//!   `sync_file` (`VK_KHR_external_semaphore_fd`) passes it here instead of waiting.
+//! - **Before writing a buffer another process read** the renderer waits for that reader ([`wait_for_readers`]): a host
+//!   or a capture client hands a buffer back once its reads are queued, and a write the GPU starts before they finish
+//!   tears the reader's picture.
 //!
 //! # Failure modes
 //!
 //! 1. **A kernel without the ioctls.** `ENOTTY` or `EINVAL` is returned as an error the caller answers with a CPU wait; it is
 //!    never a crash: `tests::sync_files_are_refused_cleanly_on_a_file_that_is_not_a_dmabuf`.
-//! 2. **The wait never ends.** [`wait_for_writer`] has a timeout and reports it.
+//! 2. **The wait never ends.** [`wait_for_writer`] and [`wait_for_readers`] have a timeout and report it.
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -78,7 +81,22 @@ pub fn import_sync_file(dmabuf: BorrowedFd<'_>, sync_file: BorrowedFd<'_>, acces
 ///
 /// `TimedOut` when they have not signalled after `timeout`.
 pub fn wait_for_writer(dmabuf: impl AsFd, timeout: Duration) -> io::Result<()> {
-    let mut fds = [PollFd::new(&dmabuf, PollFlags::IN)];
+    wait_until(dmabuf, PollFlags::IN, timeout)
+}
+
+/// Waits until the fences of every access to the buffer, its readers' included, have signalled, by polling it for
+/// writability.
+///
+/// # Errors
+///
+/// `TimedOut` when they have not signalled after `timeout`.
+pub fn wait_for_readers(dmabuf: impl AsFd, timeout: Duration) -> io::Result<()> {
+    wait_until(dmabuf, PollFlags::OUT, timeout)
+}
+
+/// Polls `dmabuf` for `ready` for at most `timeout`.
+fn wait_until(dmabuf: impl AsFd, ready: PollFlags, timeout: Duration) -> io::Result<()> {
+    let mut fds = [PollFd::new(&dmabuf, ready)];
     let timeout = Timespec {
         tv_sec: timeout.as_secs() as _,
         tv_nsec: timeout.subsec_nanos() as _,
@@ -109,5 +127,15 @@ mod tests {
         // `/dev/null` polls readable immediately, as a dmabuf with no pending fence does.
         let file = std::fs::File::open("/dev/null").expect("a file");
         assert!(wait_for_writer(&file, Duration::from_millis(100)).is_ok());
+    }
+
+    #[test]
+    fn a_buffer_with_no_reader_is_ready_at_once() {
+        // `/dev/null` polls writable immediately, as a dmabuf whose readers have all finished does.
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/null")
+            .expect("a file");
+        assert!(wait_for_readers(&file, Duration::from_millis(100)).is_ok());
     }
 }

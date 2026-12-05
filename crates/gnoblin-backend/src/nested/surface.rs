@@ -90,8 +90,8 @@ use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::virtual_size;
 use gnoblin_render_frame::geometry::frame_buffer_transform;
 use gnoblin_types::{Orientation, Rect, Scale, Size};
+use smithay::backend::allocator::Buffer as _;
 use smithay::backend::allocator::dmabuf::Dmabuf;
-use smithay::backend::allocator::{Buffer as _, Format};
 use smithay::utils::Transform;
 use wayland_client::protocol::wl_buffer;
 use wayland_client::protocol::{wl_output, wl_shm, wl_shm_pool, wl_surface};
@@ -961,16 +961,9 @@ impl NestedTarget {
             return;
         };
         let size = Size::new(self.pool.width, self.pool.height);
-        let drawable: Option<Vec<Format>> = self.renderer.dmabuf_support().map(|support| {
-            support
-                .formats
-                .iter()
-                .map(|format| Format {
-                    code: format.code,
-                    modifier: format.modifier,
-                })
-                .collect()
-        });
+        // The pairs the renderer copies its frame into: for Vulkan those it writes on the GPU first, not every pair it
+        // samples (a tiled pair it only samples would leave it nothing but a refusal).
+        let drawable = self.renderer.frame_copy_formats();
         let formats = presentable(&host.formats(), drawable.as_deref());
         if formats.is_empty() {
             log::debug!(

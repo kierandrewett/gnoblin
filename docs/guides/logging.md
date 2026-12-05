@@ -76,6 +76,16 @@ Libraries such as Smithay log through `tracing`, not through a component, so the
 turns their debug lines on as well. A value in `tracing`'s own syntax, such as `smithay=debug,warn`, is accepted too: it filters
 the console and the log file the same way and sets no component level.
 
+A level applies to a component, the name after the role in a record (`compositor/wayland`). Many records also carry an
+`area` field, such as `area="presentation"`, but an area is not a component: an entry that names it, such as
+`presentation:debug`, names a component nothing logs under and changes nothing. To see an area's debug records, give its
+component the level. The protocol crates log under `wayland`, so `wayland:debug` shows the `a frame was presented` record
+that `wp_presentation` writes for each presentation feedback a client asked for:
+
+```sh
+GNOBLIN_LOG=wayland:debug,*:info
+```
+
 ## Reading the journal
 
 Under systemd each record goes to the journal with `SYSLOG_IDENTIFIER=gnoblin-<role>`, a `PRIORITY` from its level, and the fields `GNOBLIN_ROLE`, `GNOBLIN_COMPONENT` and `GNOBLIN_TARGET`. For a user session service, read it with `--user`:
