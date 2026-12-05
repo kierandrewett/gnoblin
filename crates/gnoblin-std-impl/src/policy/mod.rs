@@ -54,11 +54,19 @@ pub(crate) fn register(builder: &mut Builder) {
     slide::register(builder);
 }
 
-/// Whether a plugin started the focus policy on the generation `ctx`. std moves the keyboard by itself (a workspace shown, a window
-/// moved off its output, an output come back) only while it runs: with no plugin focusing windows, the keyboard stays where it is. A
-/// policy borrowed at the moment is one that runs, since only its own code holds it.
+/// Whether a plugin runs the focus policy over the object model of the generation `ctx`: any live generation that shares it (the
+/// plugin host's model is shared by every plugin, so `window-state` starting the policy counts for the workspaces another plugin
+/// shows). std moves the keyboard by itself (a workspace shown, a window moved off its output, an output come back) only while one
+/// does: with no plugin focusing windows, the keyboard stays where it is. A policy borrowed at the moment is one that runs, since
+/// only its own code holds it.
 pub(crate) fn focus_runs(ctx: gnoblin_core_abi::GnoblinCtx) -> bool {
-    crate::runtime::find(ctx).is_some_and(|rt| focus::runs(&rt))
+    let Ok(Some(model)) = crate::generation::model_of(ctx) else {
+        return false;
+    };
+    crate::generation::sharing(&model)
+        .iter()
+        .filter_map(|generation| generation.runtime())
+        .any(|rt| focus::runs(&rt))
 }
 
 /// A request a window made. Answers whether a listener handled it.
