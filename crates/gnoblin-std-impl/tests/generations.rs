@@ -316,7 +316,7 @@ fn kept_after_retire() -> Vec<(&'static str, usize)> {
         "collection styles",
         "transition handles",
         "clients held",
-        "toolkit",
+        "runtime",
         "standalone layouts",
     ] {
         assert_ne!(count(&before, part), 0, "{part} is kept before the retire: {before:?}");

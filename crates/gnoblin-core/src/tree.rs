@@ -273,6 +273,15 @@ impl Node {
         })
     }
 
+    /// Hands a `buffer` node the picture the plugin rendered: it is written as the node's `pixels` and leaves with the rest
+    /// of the tick's writes, so the compositor shows it from the frame the tick lands in. `damage` names what changed since
+    /// the last picture, in its pixels; empty, the whole picture did. A picture of the wrong length, a side of 0 or over
+    /// `BUFFER_MAX_SIDE`, too many damage rectangles or one that leaves the picture fails with `Type` before anything is
+    /// sent.
+    pub fn set_pixels(&self, pixels: &Pixels<'_>) -> Result<()> {
+        self.set("pixels", Value::Bytes(pixels.encode()?))
+    }
+
     /// Calls a method of the node (`close`, `kill`) with `args`, which are checked against the method's parameters.
     pub fn call(&self, method: &str, args: &[Value]) -> Result<()> {
         self.call_inner(method, args, None).map(|_| ())
@@ -352,6 +361,72 @@ impl Node {
     pub fn destroy(&self) -> Result<()> {
         // SAFETY: `write_destroy` takes the context handle and a node id.
         check(unsafe { (self.g.api().write_destroy)(self.g.ctx(), self.id.0) })
+    }
+}
+
+/// One picture for a `buffer` node ([`Node::set_pixels`]): premultiplied RGBA8 rows packed at `width * 4` bytes, top left
+/// first, and the rectangles (`[x, y, width, height]`, in its pixels) that changed since the last one.
+#[derive(Clone, Copy, Debug)]
+pub struct Pixels<'a> {
+    /// The width in pixels.
+    pub width: u32,
+    /// The height in pixels.
+    pub height: u32,
+    /// `width * height * 4` bytes.
+    pub rows: &'a [u8],
+    /// What changed; empty when everything did.
+    pub damage: &'a [[u32; 4]],
+}
+
+impl Pixels<'_> {
+    /// The `pixels` value: the header `BUFFER_MAGIC` describes, the damage, then the rows.
+    fn encode(&self) -> Result<Vec<u8>> {
+        let bad = |what: String| Err(CoreError::new(ErrorKind::Type, what));
+        let sides = 1..=abi::BUFFER_MAX_SIDE;
+        if !sides.contains(&self.width) || !sides.contains(&self.height) {
+            return bad(format!(
+                "a picture of {}x{} pixels: each side must be 1 to {}",
+                self.width,
+                self.height,
+                abi::BUFFER_MAX_SIDE
+            ));
+        }
+        let rows = self.width as usize * self.height as usize * 4;
+        if self.rows.len() != rows {
+            return bad(format!(
+                "a {}x{} picture is {rows} bytes, not {}",
+                self.width,
+                self.height,
+                self.rows.len()
+            ));
+        }
+        if self.damage.len() > abi::BUFFER_MAX_DAMAGE as usize {
+            return bad(format!(
+                "{} damage rectangles: at most {}",
+                self.damage.len(),
+                abi::BUFFER_MAX_DAMAGE
+            ));
+        }
+        for [x, y, width, height] in self.damage {
+            let inside = *width > 0
+                && *height > 0
+                && x.checked_add(*width).is_some_and(|right| right <= self.width)
+                && y.checked_add(*height).is_some_and(|bottom| bottom <= self.height);
+            if !inside {
+                return bad(format!(
+                    "the damage {x},{y} {width}x{height} is empty or leaves the {}x{} picture",
+                    self.width, self.height
+                ));
+            }
+        }
+        let mut bytes = Vec::with_capacity(abi::BUFFER_HEADER_LEN as usize + self.damage.len() * 16 + rows);
+        // The damage count fits: it was checked against `BUFFER_MAX_DAMAGE` above.
+        let header = [abi::BUFFER_MAGIC, self.width, self.height, self.damage.len() as u32];
+        for word in header.iter().chain(self.damage.iter().flatten()) {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(self.rows);
+        Ok(bytes)
     }
 }
 
@@ -528,7 +603,24 @@ impl Host {
         Window::new(self.clone(), id)
     }
 
-    /// Makes a node of class `class` (a tree class such as `canvas`) and returns it. It exists in this plugin's reads at once and
+    /// Puts `node` under the root above every window: an overlay, a menu or a toast. The tree stacks a window with no parent
+    /// after everything under the root, so the windows that have none are given the root first, in the order they opened,
+    /// and `node` goes last.
+    ///
+    /// # Errors
+    ///
+    /// The tree refuses a move (the node is gone, or it is one this plugin may not place).
+    pub fn insert_on_top(&self, node: &Node) -> Result<()> {
+        let root = self.root()?;
+        for window in self.windows()? {
+            if window.parent()?.is_none() {
+                window.insert_into(&root, None)?;
+            }
+        }
+        node.insert_into(&root, None)
+    }
+
+    /// Makes a node of class `class` (a tree class such as `buffer`) and returns it. It exists in this plugin's reads at once and
     /// in the compositor when the tick's transaction is applied; insert it into the tree to show it.
     pub fn create_node(&self, class: &str) -> Result<Node> {
         self.attach()?;
@@ -541,7 +633,7 @@ impl Host {
 
     /// The node of class `class` that this plugin calls `name`: the one an earlier generation made (a reload runs the plugin's
     /// entry again, and it must find its nodes where the last one left them), or a new one when there is none. Its `name`
-    /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a canvas keeps
+    /// property is `name`. An adopted node is exactly as it was: its children and its values are untouched, so a buffer keeps
     /// what it drew and the compositor sees no node come or go.
     ///
     /// The node outlives the generation that made it. For one that should not, see
@@ -607,5 +699,50 @@ impl Host {
             g: self.clone(),
             pending,
         })
+    }
+}
+
+#[cfg(test)]
+mod pixels_tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_its_header_its_damage_and_its_rows() {
+        let rows = [9u8; 8];
+        let bytes = Pixels {
+            width: 2,
+            height: 1,
+            rows: &rows,
+            damage: &[[1, 0, 1, 1]],
+        }
+        .encode()
+        .expect("encodes");
+        let words: Vec<u32> = bytes[..32]
+            .chunks(4)
+            .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+            .collect();
+        assert_eq!(words, [abi::BUFFER_MAGIC, 2, 1, 1, 1, 0, 1, 1]);
+        assert_eq!(&bytes[32..], &rows);
+    }
+
+    #[test]
+    fn a_picture_that_does_not_add_up_is_refused_before_it_is_sent() {
+        let rows = [0u8; 4];
+        let refused = |pixels: Pixels<'_>| pixels.encode().expect_err("refused").kind();
+        let one = Pixels {
+            width: 1,
+            height: 1,
+            rows: &rows,
+            damage: &[],
+        };
+        assert_eq!(refused(Pixels { width: 0, ..one }), ErrorKind::Type);
+        assert_eq!(refused(Pixels { width: 2, ..one }), ErrorKind::Type);
+        assert_eq!(
+            refused(Pixels {
+                damage: &[[0, 0, 2, 1]],
+                ..one
+            }),
+            ErrorKind::Type
+        );
     }
 }

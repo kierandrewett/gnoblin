@@ -1,6 +1,6 @@
 //! polkit authentication through a real compositor: the services role offers an authentication, the compositor
-//! draws its own dialog, a fake `polkit-agent-helper-1` checks the password, and only the helper's success
-//! answers the request.
+//! runs a fake `polkit-agent-helper-1` and sends each step it takes to the dialog provider (here the plain test dialogs,
+//! `support::stock_providers`), the helper checks the password, and only the helper's success answers the request.
 //!
 //! The helper here is a plugin script speaking the real helper's protocol; no PAM and no polkitd is involved, so
 //! these tests prove the compositor's half: who may offer and observe, what the dialog does with the helper's
@@ -123,6 +123,11 @@ impl Rig {
     /// A session whose polkit helper is `script` (with `@DIR@` and `@USER@` filled in), or the path
     /// `/nonexistent/polkit-agent-helper-1` when it is `None`. The services role has claimed `auth.polkit`.
     fn start(script: Option<&str>) -> Rig {
+        Self::start_with(script, support::stock_providers())
+    }
+
+    /// [`Rig::start`] with `providers` in the session's slots: none, or a dialog provider whose host never answers.
+    fn start_with(script: Option<&str>, providers: gnoblin_compositor::providers::ProviderSlots) -> Rig {
         recorder();
         let scratch = tempfile::tempdir().expect("a scratch directory");
         let directory = scratch.path().to_path_buf();
@@ -143,6 +148,7 @@ impl Rig {
         let configured = helper.clone();
         let (session, mut ends) = Session::start_privileged_configured(&["services", "input"], move |config| {
             config.polkit_helper = Some(configured);
+            config.providers = providers;
         });
         let mut services = Client::connect(
             UnixTransport::from_stream(take(&mut ends, "services")).expect("a transport"),
@@ -371,6 +377,47 @@ fn a_missing_helper_fails_closed() {
 
     assert_eq!(rig.completion(request), RequestCompletion::Ended);
     assert_eq!(rig.runs(), 0);
+}
+
+#[test]
+fn with_no_dialog_provider_an_authentication_fails_closed_and_runs_no_helper() {
+    let mut rig = Rig::start_with(Some(HELPER), gnoblin_compositor::providers::ProviderSlots::new());
+    let request = rig.offer(Duration::from_secs(60));
+
+    assert_eq!(
+        rig.completion(request),
+        RequestCompletion::Ended,
+        "nobody can be asked, so polkit stays unauthenticated"
+    );
+    assert_eq!(rig.runs(), 0, "no helper runs for a question nobody can be shown");
+}
+
+#[test]
+fn with_a_dialog_provider_that_hangs_an_authentication_is_never_answered_and_ends_at_its_deadline() {
+    // The provider's host takes every job and runs none, as a plugin host thread stuck in a callback does.
+    let providers = gnoblin_compositor::providers::ProviderSlots::new();
+    let hung: gnoblin_compositor::providers::UiHost = std::sync::Arc::new(|job| {
+        std::mem::forget(job);
+        true
+    });
+    providers
+        .set_ui(hung, || Box::new(gnoblin_dialog_api::testing::plain(1280, 800)))
+        .expect("the slot is free");
+    let mut rig = Rig::start_with(Some(HELPER), providers);
+    let started = Instant::now();
+    let request = rig.offer(Duration::from_secs(2));
+    rig.wait_asked(1);
+    let pid = rig.helper_pid();
+    // Keys still reach the compositor, which answers each at once: nothing waits for the hung provider.
+    rig.type_and_confirm("hunter2");
+
+    assert_eq!(
+        rig.completion(request),
+        RequestCompletion::TimedOut,
+        "never authenticated"
+    );
+    assert!(started.elapsed() < TIMEOUT, "the compositor kept serving");
+    wait_gone(pid);
 }
 
 #[test]

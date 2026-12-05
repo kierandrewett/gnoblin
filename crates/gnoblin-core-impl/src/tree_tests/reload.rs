@@ -62,9 +62,9 @@ fn a_node_adopted_by_name_is_the_same_node_in_the_next_generation_and_nothing_is
     let _serial = serial();
     let rig = rig();
     let first = rig.ctx();
-    let (rc, badge) = adopt(first, "canvas", "badge", 0);
+    let (rc, badge) = adopt(first, "buffer", "badge", 0);
     assert_eq!(rc, abi::E_OK, "{}", last_error());
-    let (rc, again) = adopt(first, "canvas", "badge", 0);
+    let (rc, again) = adopt(first, "buffer", "badge", 0);
     assert_eq!(
         (rc, again),
         (abi::E_OK, badge),
@@ -79,7 +79,7 @@ fn a_node_adopted_by_name_is_the_same_node_in_the_next_generation_and_nothing_is
     assert_eq!(new_nodes(&rig.comp), 1);
 
     let next = Gen::staged();
-    let (rc, adopted) = adopt(next.ctx, "canvas", "badge", 0);
+    let (rc, adopted) = adopt(next.ctx, "buffer", "badge", 0);
     assert_eq!(rc, abi::ADOPTED, "an earlier generation made it");
     assert_eq!(adopted, badge, "the same node, so the same id");
     commit(first, next.ctx);
@@ -89,7 +89,7 @@ fn a_node_adopted_by_name_is_the_same_node_in_the_next_generation_and_nothing_is
 
     // A third generation adopts it again, and a name of another class is another node.
     let third = Gen::staged();
-    assert_eq!(adopt(third.ctx, "canvas", "badge", 0), (abi::ADOPTED, badge));
+    assert_eq!(adopt(third.ctx, "buffer", "badge", 0), (abi::ADOPTED, badge));
     let (rc, other) = adopt(third.ctx, "view", "badge", 0);
     assert_eq!(rc, abi::E_OK, "a name is per class: {}", last_error());
     assert_ne!(other, badge);
@@ -101,7 +101,7 @@ fn a_node_adopted_by_name_is_the_same_node_in_the_next_generation_and_nothing_is
 fn a_node_the_plugin_destroyed_is_made_again_under_its_name() {
     let _serial = serial();
     let rig = rig();
-    let (rc, badge) = adopt(rig.ctx(), "canvas", "badge", 0);
+    let (rc, badge) = adopt(rig.ctx(), "buffer", "badge", 0);
     assert_eq!(rc, abi::E_OK);
     rig.dispatch();
     // SAFETY: `write_destroy` is a function of the core's table.
@@ -113,7 +113,7 @@ fn a_node_the_plugin_destroyed_is_made_again_under_its_name() {
     rig.dispatch_until(|| unsafe { (api().node_exists)(rig.ctx(), badge) } == 0);
 
     let next = Gen::staged();
-    let (rc, fresh) = adopt(next.ctx, "canvas", "badge", 0);
+    let (rc, fresh) = adopt(next.ctx, "buffer", "badge", 0);
     assert_eq!(rc, abi::E_OK, "nothing is left to adopt: {}", last_error());
     assert_ne!(fresh, badge, "node ids are never reused");
     commit(rig.ctx(), next.ctx);
@@ -125,13 +125,13 @@ fn an_ephemeral_node_dies_with_its_generation_unless_the_next_one_adopts_it() {
     let _serial = serial();
     let rig = rig();
     let first = rig.ctx();
-    let (_, toast) = adopt(first, "canvas", "toast", abi::NODE_FLAG_EPHEMERAL);
-    let (_, overlay) = adopt(first, "canvas", "overlay", abi::NODE_FLAG_EPHEMERAL);
-    let (_, badge) = adopt(first, "canvas", "badge", 0);
+    let (_, toast) = adopt(first, "buffer", "toast", abi::NODE_FLAG_EPHEMERAL);
+    let (_, overlay) = adopt(first, "buffer", "overlay", abi::NODE_FLAG_EPHEMERAL);
+    let (_, badge) = adopt(first, "buffer", "badge", 0);
     let (_, plain) = {
         let mut node = 0;
         // SAFETY: `write_create` is a function of the core's table.
-        let rc = unsafe { (api().write_create)(first, class("canvas"), &raw mut node) };
+        let rc = unsafe { (api().write_create)(first, class("buffer"), &raw mut node) };
         (rc, node)
     };
     rig.dispatch();
@@ -141,7 +141,7 @@ fn an_ephemeral_node_dies_with_its_generation_unless_the_next_one_adopts_it() {
 
     let next = Gen::staged();
     assert_eq!(
-        adopt(next.ctx, "canvas", "overlay", abi::NODE_FLAG_EPHEMERAL),
+        adopt(next.ctx, "buffer", "overlay", abi::NODE_FLAG_EPHEMERAL),
         (abi::ADOPTED, overlay),
         "the new generation still wants the overlay"
     );
@@ -180,17 +180,17 @@ fn a_failed_stage_gives_back_what_its_init_wrote_named_and_kept() {
     let _serial = serial();
     let rig = rig();
     let first = rig.ctx();
-    let (_, badge) = adopt(first, "canvas", "badge", abi::NODE_FLAG_EPHEMERAL);
+    let (_, badge) = adopt(first, "buffer", "badge", abi::NODE_FLAG_EPHEMERAL);
     assert_eq!(keep(first, "count", &[1], 1), abi::E_OK);
     rig.dispatch();
     let made = new_nodes(&rig.comp);
 
     let failing = Gen::staged();
     // Its `init` adopts the badge (claiming it), makes a node of its own, writes a property, and keeps state: then it fails.
-    assert_eq!(adopt(failing.ctx, "canvas", "badge", 0), (abi::ADOPTED, badge));
-    let (rc, ghost) = adopt(failing.ctx, "canvas", "ghost", 0);
+    assert_eq!(adopt(failing.ctx, "buffer", "badge", 0), (abi::ADOPTED, badge));
+    let (rc, ghost) = adopt(failing.ctx, "buffer", "ghost", 0);
     assert_eq!(rc, abi::E_OK);
-    assert_eq!(set(failing.ctx, ghost, "canvas", "x", &double(7.0), 0.0), abi::E_OK);
+    assert_eq!(set(failing.ctx, ghost, "buffer", "x", &double(7.0), 0.0), abi::E_OK);
     assert_eq!(keep(failing.ctx, "count", &[99], 2), abi::E_OK);
     assert_eq!(keep(failing.ctx, "extra", &[7, 7], 1), abi::E_OK);
     assert_eq!(
@@ -211,7 +211,7 @@ fn a_failed_stage_gives_back_what_its_init_wrote_named_and_kept() {
     // generation that does not adopt it ends it.
     let next = Gen::staged();
     assert_eq!(
-        adopt(next.ctx, "canvas", "ghost", 0).0,
+        adopt(next.ctx, "buffer", "ghost", 0).0,
         abi::E_OK,
         "the ghost was forgotten"
     );
@@ -232,7 +232,7 @@ fn a_stage_that_flushed_before_it_failed_keeps_the_nodes_the_compositor_has_and_
     rig.dispatch();
 
     let failing = Gen::staged();
-    let (rc, late) = adopt(failing.ctx, "canvas", "late", abi::NODE_FLAG_EPHEMERAL);
+    let (rc, late) = adopt(failing.ctx, "buffer", "late", abi::NODE_FLAG_EPHEMERAL);
     assert_eq!(rc, abi::E_OK);
     // SAFETY: `flush` is a function of the core's table; no callback is given, so nothing is adopted.
     assert_eq!(
@@ -248,7 +248,7 @@ fn a_stage_that_flushed_before_it_failed_keeps_the_nodes_the_compositor_has_and_
 
     // Its name stays, so the next generation finds the node instead of leaving it orphaned.
     let next = Gen::staged();
-    assert_eq!(adopt(next.ctx, "canvas", "late", 0), (abi::ADOPTED, late));
+    assert_eq!(adopt(next.ctx, "buffer", "late", 0), (abi::ADOPTED, late));
     commit(first, next.ctx);
     assert!(rig.comp.exists(late));
     registry::finish_retire(next.ctx);
@@ -314,10 +314,10 @@ fn node_adopt_refuses_what_cannot_be_adopted_and_says_why() {
     let _serial = serial();
     let rig = rig();
     let ctx = rig.ctx();
-    let (rc, _) = adopt(ctx, "canvas", "", 0);
+    let (rc, _) = adopt(ctx, "buffer", "", 0);
     assert_eq!(rc, abi::E_ERR);
     assert_eq!(last_error(), "E_ERR: node_adopt: a node needs a name to be found by");
-    let (rc, _) = adopt(ctx, "canvas", "x", 0x80);
+    let (rc, _) = adopt(ctx, "buffer", "x", 0x80);
     assert_eq!(rc, abi::E_ERR);
     assert_eq!(
         last_error(),
@@ -333,7 +333,7 @@ fn node_adopt_refuses_what_cannot_be_adopted_and_says_why() {
 
     let retired = Gen::staged();
     registry::finish_retire(retired.ctx);
-    let (rc, _) = adopt(retired.ctx, "canvas", "x", 0);
+    let (rc, _) = adopt(retired.ctx, "buffer", "x", 0);
     assert_eq!(rc, abi::E_RETIRED, "a retired generation adopts nothing");
     assert!(last_error().starts_with("E_RETIRED: generation "), "{}", last_error());
 }

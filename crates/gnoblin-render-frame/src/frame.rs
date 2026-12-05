@@ -208,7 +208,7 @@ impl SurfaceSource {
 ///
 /// A frame carries no history, so without a key a renderer uploads every client buffer whole, every frame it is drawn.
 /// The composer sets one on each layer whose pixels it tracks (a client's buffer, a snapshot of a closing window, a
-/// canvas picture), and a renderer that caches textures keys the cache by [`ContentKey::surface`]:
+/// buffer node's picture), and a renderer that caches textures keys the cache by [`ContentKey::surface`]:
 ///
 /// - the same `commit` as the texture holds: nothing to upload;
 /// - the commit after it, at the same size, with `damage` listed: upload those rectangles only;
@@ -222,7 +222,7 @@ pub struct ContentKey {
     /// destroyed never shares a key with a later one.
     pub surface: u64,
     /// Increases by one each time the surface's pixels change: a commit that attaches or damages, a closing window's
-    /// snapshot (which never changes again), a canvas repainted. A renderer that sees a jump of more than one did not
+    /// snapshot (which never changes again), a buffer node given a new picture. A renderer that sees a jump of more than one did not
     /// draw the commits between, and uploads the whole buffer.
     pub commit: u64,
     /// What this commit changed, in the buffer's own pixels, since the previous commit. `None` when that is not known:

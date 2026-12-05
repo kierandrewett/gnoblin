@@ -191,9 +191,12 @@ pub struct Node {
     /// Property values the tree has accepted, by schema name. Read by the tree and its snapshot;
     /// the scene draws nothing from them.
     values: BTreeMap<String, TreeValue>,
-    /// How many byte values (a `Canvas`'s `content`) the tree has written to this node. A renderer that keeps a
+    /// How many byte values (a `buffer`'s `pixels`) the tree has written to this node. A renderer that keeps a
     /// picture made from the bytes compares it to know the picture is stale.
     content_revision: u64,
+    /// A `buffer`'s whole picture (its `pixels`, rows included); `values` holds what the tree echoes of it. Shared, so
+    /// the working copy a transaction makes of the scene does not copy every picture.
+    pixels: Option<std::sync::Arc<[u8]>>,
 }
 
 impl Node {
@@ -624,6 +627,7 @@ impl Scene {
             class: None,
             values: BTreeMap::new(),
             content_revision: 0,
+            pixels: None,
         };
         self.nodes.insert(id, node);
         self.siblings_mut(spec.parent).insert(index, id);
@@ -1112,7 +1116,7 @@ impl Scene {
     }
 
     /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value:
-    /// bytes are what a `Canvas` paints, so writing them bumps the node's [`Scene::content_revision`], damages the
+    /// bytes are what a `buffer` shows, so writing them bumps the node's [`Scene::content_revision`], damages the
     /// node's bounds and marks the node dirty for anything drawn from it.
     pub fn set_value(&mut self, id: NodeId, key: &str, value: TreeValue) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
@@ -1129,8 +1133,77 @@ impl Scene {
         Ok(())
     }
 
+    /// Store the picture the tree accepted for a `buffer`'s `pixels`, already checked by [`crate::pixels::decode`] (or
+    /// empty). The node's `pixels` value is what the tree echoes ([`crate::pixels::echoed`]: the header and the damage);
+    /// the rows are kept for [`Scene::pixels`]. It bumps the node's [`Scene::content_revision`] and damages what changed:
+    /// only the picture's damage rectangles, mapped onto the node's rectangle, when the picture keeps its size, names
+    /// damage and the node is drawn flat with no effects; the node's whole area otherwise.
+    pub fn set_pixels(&mut self, id: NodeId, bytes: Vec<u8>) -> Result<(), SceneError> {
+        let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
+        let size_of = |bytes: &[u8]| {
+            crate::pixels::decode(bytes)
+                .ok()
+                .map(|picture| (picture.width, picture.height))
+        };
+        let kept_size =
+            size_of(node.pixels.as_deref().unwrap_or_default()).is_some_and(|size| Some(size) == size_of(&bytes));
+        node.values
+            .insert("pixels".to_owned(), TreeValue::Bytes(crate::pixels::echoed(&bytes)));
+        node.content_revision += 1;
+        node.pixels = (!bytes.is_empty()).then(|| std::sync::Arc::from(bytes));
+        let partial = self.partial_damage(id, kept_size);
+        match partial {
+            Some(rects) => self.pending.extend(rects),
+            None => {
+                if let Some(sample) = self.sample(id) {
+                    self.push_sample(sample);
+                }
+            }
+        }
+        self.dirty.insert(id);
+        self.dirty.extend(self.ancestors(id));
+        Ok(())
+    }
+
+    /// The output-plane rectangles a picture's damage covers, or `None` when the whole node is to be damaged: the size
+    /// changed, the picture names no damage, the node has effects, or it is not drawn flat.
+    fn partial_damage(&self, id: NodeId, kept_size: bool) -> Option<Vec<Rect>> {
+        let node = self.nodes.get(&id)?;
+        let picture = crate::pixels::decode(node.pixels.as_deref()?).ok()?;
+        if !kept_size || picture.damage.is_empty() || !node.effects.is_empty() {
+            return None;
+        }
+        let world = self.world_matrix(id)?;
+        if world.m[3] != [0.0, 0.0, 0.0, 1.0] {
+            return None;
+        }
+        let (sx, sy) = (
+            f64::from(node.bounds.width) / f64::from(picture.width),
+            f64::from(node.bounds.height) / f64::from(picture.height),
+        );
+        picture
+            .damage
+            .iter()
+            .map(|rect| {
+                let local = RectF {
+                    x: f64::from(node.bounds.x) + f64::from(rect.x) * sx,
+                    y: f64::from(node.bounds.y) + f64::from(rect.y) * sy,
+                    width: f64::from(rect.width) * sx,
+                    height: f64::from(rect.height) * sy,
+                };
+                project_bounds(&world, local).map(|bounds| bounds.to_pixel())
+            })
+            .collect()
+    }
+
+    /// A `buffer`'s whole picture as [`Scene::set_pixels`] stored it, or `None` when it holds none.
+    #[must_use]
+    pub fn pixels(&self, id: NodeId) -> Option<&[u8]> {
+        self.nodes.get(&id)?.pixels.as_deref()
+    }
+
     /// How many byte values the tree has written to a node, or `None` for an unknown node. It changes whenever a
-    /// `Canvas`'s `content` is written, even to the same bytes.
+    /// `buffer`'s `pixels` is written, even to the same bytes.
     #[must_use]
     pub fn content_revision(&self, id: NodeId) -> Option<u64> {
         self.nodes.get(&id).map(|node| node.content_revision)
@@ -2436,7 +2509,7 @@ mod tests {
     fn a_node_that_is_not_a_window_keeps_its_own_padding() {
         let mut scene = scene_with_output();
         let window = decorated_window(&mut scene);
-        scene.set_class(window, Some("canvas".to_owned())).expect("class");
+        scene.set_class(window, Some("buffer".to_owned())).expect("class");
         scene.set_effects(window, shadow_of(true)).expect("effects");
         assert_eq!(scene.absolute_bounds(window), Some(rect(90, 90, 220, 220)));
     }
@@ -2471,6 +2544,7 @@ mod tests {
                 class: None,
                 values: BTreeMap::new(),
                 content_revision: 0,
+                pixels: None,
             },
         );
         scene.roots.push(space);
@@ -2495,6 +2569,7 @@ mod tests {
                 class: None,
                 values: BTreeMap::new(),
                 content_revision: 0,
+                pixels: None,
             },
         );
         scene.dirty.clear();

@@ -28,6 +28,9 @@ pub struct Package {
     /// How the manifest declares its lint levels. `cargo metadata` does not report them, so the
     /// manifest is read when the document names it.
     pub lints: Lints,
+    /// The package's `Cargo.toml`, as `cargo metadata` names it; `None` for a hand-written fixture that gives none. A rule
+    /// about where a crate lives (a bundled plugin is `plugins/<name>`) reads it.
+    pub manifest_path: Option<String>,
 }
 
 /// How a manifest declares its lints.
@@ -146,11 +149,16 @@ pub fn from_json(json: &str) -> Result<Graph, String> {
         }
         let is_binary = has_binary_target(raw_package);
         let lints = read_lints(raw_package, &name)?;
+        let manifest_path = raw_package
+            .get("manifest_path")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         packages.push(Package {
             name,
             deps,
             is_binary,
             lints,
+            manifest_path,
         });
     }
     Ok(Graph { packages })

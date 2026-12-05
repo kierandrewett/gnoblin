@@ -5,8 +5,9 @@
 //! 1. An in-process plugin is observed identically to a socket plugin: the same script (attach, a snapshot, a second holder
 //!    refused, a window placed and configured, a node made, a chord claimed and delivered, the hold released and the plugin's
 //!    nodes reaped when it ends) gives the same observations over both transports.
-//! 2. A plugin thread that hangs holds up no frame: the session locks, the plugin never renews its lease, and the built-in
-//!    card takes the password; the hung plugin is then detached because its mailbox is not drained.
+//! 2. A plugin thread that hangs holds up no frame: the session locks with the hung plugin's lock screen engaged, nothing
+//!    takes the password from it (the compositor draws no lock screen of its own), and the hung plugin is then detached
+//!    because its mailbox is not drained, leaving the session locked.
 //! 3. A plugin that panics is contained: the tree is detached, the standard window manager takes over, the compositor
 //!    continues, and the error is logged and reported.
 //! 4. A plugin reports to the guardian through the hook it is given.
@@ -28,7 +29,7 @@ use gnoblin_proto::tree::tree::{AttachArgs, ChangesPayload, SnapshotPayload};
 use gnoblin_proto::{Envelope, Kind};
 use gnoblin_secret::SecretText;
 use gnoblin_tree_client::tree_mirror::{MirrorChangeKind, TreeIncoming, TxOp};
-use support::lock::{KEYBOARD, lock, start, start_with, type_right_until_unlocked};
+use support::lock::{KEYBOARD, lock, start, start_with, the_right_password_unlocks_nothing};
 use support::plugin::{Driven, Plugin, Recorder, claim as seat_claim, make, set_bool, set_double, set_node};
 use support::{Client, Session, Wire};
 
@@ -381,8 +382,8 @@ fn an_in_process_plugin_is_observed_identically_to_a_socket_plugin() {
 
 // --- 2. a hung plugin ---------------------------------------------------------------------------------------------
 
-/// The plugin thread builds a lock screen, engages the lock, renews its lease once and then hangs: it never reads its link,
-/// and never writes to it again.
+/// The plugin thread builds a lock screen, engages the lock, sends one heartbeat and then hangs: it never reads its link, and
+/// never writes to it again.
 fn hanging_plugin(hang: &Gate, engaged: std::sync::mpsc::Sender<()>) -> InProcPluginSpec {
     let hang = hang.clone();
     InProcPluginSpec::new("hung", move |link, _context| {
@@ -391,7 +392,7 @@ fn hanging_plugin(hang: &Gate, engaged: std::sync::mpsc::Sender<()>) -> InProcPl
         let lock = plugin.node_of("lock").expect("the lock node");
         let seat = plugin.node_of("seat").expect("the seat");
         let screen = plugin.new_id(1);
-        plugin.transact(&make(screen, "canvas", lock));
+        plugin.transact(&make(screen, "buffer", lock));
         plugin.transact(&[set_bool(screen, "input", true), set_node(seat, "focus", screen)]);
         plugin.transact(&[set_bool(lock, "engaged", true)]);
         plugin.transact(&[TxOp::Call {
@@ -413,7 +414,7 @@ fn hanging_plugin(hang: &Gate, engaged: std::sync::mpsc::Sender<()>) -> InProcPl
 }
 
 #[test]
-fn a_hung_plugin_thread_blocks_no_frame_and_the_lock_card_takes_the_locked_session() {
+fn a_hung_plugin_thread_blocks_no_frame_and_leaves_the_locked_session_locked() {
     let hang = Gate::default();
     let (engaged, engaged_rx) = channel();
     let spec = hanging_plugin(&hang, engaged);
@@ -422,13 +423,11 @@ fn a_hung_plugin_thread_blocks_no_frame_and_the_lock_card_takes_the_locked_sessi
         .recv_timeout(Duration::from_secs(20))
         .expect("the plugin built its lock screen and hung");
 
-    // The session locks with the plugin holding the tree and hung. Its lease lapses, and the card takes the password: the
-    // frames that decide it ran on the compositor's thread all along.
+    // The session locks with the plugin holding the tree and hung: the frames that prove the cover ran on the compositor's
+    // thread all along. Nothing takes the lock screen over, since the compositor draws none of its own, so the right password
+    // typed at the session unlocks nothing.
     let mut observer = lock(&session);
-    assert!(
-        type_right_until_unlocked(&session, &mut observer, Duration::from_secs(30)),
-        "a hung in-process plugin kept the card from the locked session: nobody can unlock"
-    );
+    the_right_password_unlocks_nothing(&session, &mut observer, Duration::from_secs(4));
 
     // Frames go on: a window a client maps is published to the observer.
     let mut client = Client::connect(session.wayland());
@@ -438,6 +437,11 @@ fn a_hung_plugin_thread_blocks_no_frame_and_the_lock_card_takes_the_locked_sessi
     // The plugin's mailbox has had nothing taken from it for the stall limit, so the plugin is detached and the hold is free.
     let (_hold, nodes) = hold_once_released(&session, Duration::from_secs(30));
     assert!(!nodes.is_empty());
+    observer.watch(Duration::from_millis(500));
+    assert_eq!(
+        observer.state, "locked",
+        "the hung plugin was detached and the session stays locked behind its cover"
+    );
 
     hang.release();
     session.stop().expect("the session stops cleanly");

@@ -95,54 +95,11 @@ member | policy_binding.install | method (context?:string) | 0.2.0
 member | policy_binding.installed | property bool ro | 0.2.0
 member | policy_binding.priority | property double rw | 0.2.0
 member | policy_binding.uninstall | method () | 0.2.0
-member | reposition_grab.add | method (child:object:canvas) | 0.2.0
-member | reposition_grab.alive | property bool ro | 0.2.0
-member | reposition_grab.arrange_default | method () | 0.2.0
-member | reposition_grab.behaviour | property object:widget rw | 0.2.0
-member | reposition_grab.children | property list<object:canvas> rw | 0.2.0
-member | reposition_grab.clear_height | method () | 0.2.0
-member | reposition_grab.clear_width | method () | 0.2.0
 member | reposition_grab.client | property string ro | 0.2.0
-member | reposition_grab.contains | method (other:object:canvas) -> bool | 0.2.0
-member | reposition_grab.direction | property enum:direction rw | 0.2.0
-member | reposition_grab.failures | property uint ro | 0.2.0
-member | reposition_grab.fill | property string rw | 0.2.0
-member | reposition_grab.focus | method () | 0.2.0
-member | reposition_grab.focus_changed | signal (focused:bool) | 0.2.0
-member | reposition_grab.focused | property bool ro | 0.2.0
 member | reposition_grab.from | property object:layout_rect ro | 0.2.0
-member | reposition_grab.gap | property double rw | 0.2.0
-member | reposition_grab.gone | signal () | 0.2.0
-member | reposition_grab.grow | property double rw | 0.2.0
-member | reposition_grab.height | property double rw | 0.2.0
-member | reposition_grab.input | property bool rw | 0.2.0
-member | reposition_grab.invalidate | method () | 0.2.0
-member | reposition_grab.key | signal (event:object:ui_key_event) | 0.2.0
 member | reposition_grab.mode | property enum:reposition_mode ro | 0.2.0
-member | reposition_grab.mount | method (parent:uint) | 0.2.0
-member | reposition_grab.mount_top | method () | 0.2.0
-member | reposition_grab.natural_height | property double ro | 0.2.0
-member | reposition_grab.natural_width | property double ro | 0.2.0
-member | reposition_grab.node | property uint ro | 0.2.0
-member | reposition_grab.on_key | property callback:key_handler rw | 0.2.0
-member | reposition_grab.on_pointer | property callback:pointer_handler rw | 0.2.0
-member | reposition_grab.opacity | property double rw | 0.2.0
-member | reposition_grab.padding | property double rw | 0.2.0
-member | reposition_grab.paint_default | method () -> list<object:paint_op> | 0.2.0
-member | reposition_grab.parent | property object:canvas ro | 0.2.0
-member | reposition_grab.placement | property enum:placement rw | 0.2.0
-member | reposition_grab.pointer | signal (event:object:ui_pointer_event) | 0.2.0
-member | reposition_grab.properties | property object:node_bindings ro | 0.2.0
-member | reposition_grab.radius | property double rw | 0.2.0
-member | reposition_grab.remove | method (child:object:canvas) | 0.2.0
-member | reposition_grab.secure | property bool rw | 0.2.0
 member | reposition_grab.snapped | property object:client_snap ro,optional | 0.2.0
 member | reposition_grab.step | method (dx:double, dy:double) | 0.2.0
-member | reposition_grab.to_global | method (x:double, y:double) -> object:ui_point | 0.2.0
-member | reposition_grab.visible | property bool rw | 0.2.0
-member | reposition_grab.width | property double rw | 0.2.0
-member | reposition_grab.x | property double rw | 0.2.0
-member | reposition_grab.y | property double rw | 0.2.0
 member | repositioning.begin | method (client:object:gnoblin.model.client, mode:enum:reposition_mode) -> bool | 0.2.0
 member | repositioning.current | property string ro,optional | 0.2.0
 member | repositioning.ended | signal (client:string, kept:bool) | 0.2.0
@@ -186,10 +143,13 @@ member | swipe_action_binding.uninstall | method () | 0.2.0
 member | swipe_direction.way | property enum:swipe_way rw | 0.2.0
 member | window_state.add_listener | method (listener:object:request_listener, client?:object:gnoblin.model.client) | 0.2.0
 member | window_state.answer | method (client:object:gnoblin.model.client, kind:enum:client_request_kind) | 0.2.0
+member | window_state.begin_frame_move | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
+member | window_state.begin_frame_resize | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
 member | window_state.begin_move | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.begin_resize | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.drag_limit_ms | property double ro | 0.2.0
 member | window_state.dragging | property bool ro | 0.2.0
+member | window_state.end_drag | method () | 0.2.0
 member | window_state.enter_fullscreen | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.keep | method (client:object:gnoblin.model.client, rects:object:kept_rects) | 0.2.0
 member | window_state.kept | method (client:object:gnoblin.model.client) -> object:kept_rects | 0.2.0
@@ -226,7 +186,7 @@ object | kept_rects | base none record | 0.2.0
 object | move_binding | base policy_binding | 0.2.0
 object | pinch_action_binding | base policy_binding | 0.2.0
 object | policy_binding | base none | 0.2.0
-object | reposition_grab | base box | 0.2.0
+object | reposition_grab | base none | 0.2.0
 object | repositioning | base none service | 0.2.0
 object | request_listener | base none interface | 0.2.0
 object | resize_binding | base policy_binding | 0.2.0

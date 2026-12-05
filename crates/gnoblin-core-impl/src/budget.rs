@@ -20,8 +20,8 @@
 //!   wrote is dropped) and the last good generation keeps serving. The first generation has no predecessor, so it only strikes.
 //!
 //! Nothing here stops the callback: a hung callback keeps the plugin host thread, and the events of every plugin it serves with it.
-//! The compositor never runs plugin code (section 5.4), and the lock lease is what protects a locked session
-//! (`native_plugin_failures.rs`).
+//! The compositor never runs plugin code (section 5.4) and draws no lock screen of its own, so a locked session whose lock screen
+//! hangs stays locked behind its cover with every input gated, and nothing in the session unlocks it (`native_plugin_failures.rs`).
 //!
 //! The bookkeeping is [`BudgetTracker`] and [`Restarts`], pure over a [`Clock`], so the strike counting and the back-off are tested
 //! with a clock the test moves; the watchdog thread only asks the tracker to sweep.

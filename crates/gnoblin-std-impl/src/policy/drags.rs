@@ -22,8 +22,8 @@ use crate::bindings::{DragCtx, DragHandler, RuleDrag};
 use crate::builtin::Pt;
 use crate::nodes;
 use crate::object::record::{enumeration, look};
+use crate::runtime::Runtime;
 use crate::state::lookup_quiet;
-use crate::ui::Ui;
 
 /// Which rule a stock drag runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,16 +67,16 @@ impl Stock {
     }
 
     /// The handlers the core's matcher calls for a drag of this rule.
-    pub(super) fn handlers(self, ui: &Rc<Ui>) -> PointerDragBindingHandlers {
+    pub(super) fn handlers(self, rt: &Rc<Runtime>) -> PointerDragBindingHandlers {
         let held = Rc::new(RefCell::new(RuleDrag::new(self.rule())));
-        let ctx = ui.ctx;
-        let weak = Rc::downgrade(ui);
+        let ctx = rt.ctx;
+        let weak = Rc::downgrade(rt);
         let for_start = (Rc::clone(&held), weak.clone());
         let moves = self.rule == StockRule::Move;
         drag_handlers(
             move |event| {
                 let (held, weak) = &for_start;
-                let Some(ui) = weak.upgrade() else {
+                let Some(rt) = weak.upgrade() else {
                     return Ok(false);
                 };
                 let std = lookup_quiet(ctx).map_err(Fail::from)?;
@@ -86,19 +86,19 @@ impl Stock {
                         event.position.x - event.dx.unwrap_or(0.0),
                         event.position.y - event.dy.unwrap_or(0.0),
                     );
-                    super::requests::unmaximise_under(&ui, client, press);
+                    super::requests::unmaximise_under(&rt, client, press);
                 }
-                let step = step_of(&ui, event);
+                let step = step_of(&rt, event);
                 Ok(held.borrow_mut().start(&std, &step))
             },
             move |phase, event| {
-                let Some(ui) = weak.upgrade() else {
+                let Some(rt) = weak.upgrade() else {
                     return;
                 };
                 let Ok(std) = lookup_quiet(ctx) else {
                     return;
                 };
-                let step = step_of(&ui, event);
+                let step = step_of(&rt, event);
                 let mut rule = held.borrow_mut();
                 match phase {
                     BindStep::Update => rule.update(&std, &step),
@@ -127,7 +127,7 @@ pub(super) fn work_area(ctx: GnoblinCtx, client: Option<u64>) -> Option<Rect> {
 }
 
 /// What the rule is told at a step, from what the matcher told the binding.
-fn step_of(ui: &Ui, event: &BindingEvent) -> DragCtx {
+fn step_of(rt: &Runtime, event: &BindingEvent) -> DragCtx {
     let client = event.client.as_ref().and_then(node_of);
     let position = Pt {
         x: event.position.x,
@@ -137,7 +137,7 @@ fn step_of(ui: &Ui, event: &BindingEvent) -> DragCtx {
         x: position.x - event.dx.unwrap_or(0.0),
         y: position.y - event.dy.unwrap_or(0.0),
     };
-    let rect = client.map(|client| nodes::rect_of(&ui.g, client));
+    let rect = client.map(|client| nodes::rect_of(&rt.g, client));
     DragCtx {
         client,
         position,
@@ -153,7 +153,7 @@ fn step_of(ui: &Ui, event: &BindingEvent) -> DragCtx {
                 })
             }),
         button: i64::try_from(event.button.unwrap_or(0)).unwrap_or(0),
-        work_area: work_area(ui.ctx, client),
+        work_area: work_area(rt.ctx, client),
         constraint: if event.drag_constraint.as_deref() == Some("minimum_strip") {
             STD_CONSTRAINT_MINIMUM_STRIP
         } else {

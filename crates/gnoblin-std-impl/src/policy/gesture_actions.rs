@@ -17,7 +17,7 @@ use super::binding::{BindStep, Flavour, PolicyBinding, gesture_handlers, members
 use super::{requests, stack};
 use crate::bindings::way_past;
 use crate::object::record::{enumeration, record};
-use crate::ui::{Ui, ui_of};
+use crate::runtime::{Runtime, runtime_of};
 
 /// The shortest swipe an action binding acts on, in touchpad units.
 pub(super) const SWIPE_THRESHOLD: f64 = 48.0;
@@ -95,9 +95,9 @@ impl Swipe {
         }
     }
 
-    pub(super) fn handlers(&self, ui: &Rc<Ui>) -> GestureBindingHandlers {
+    pub(super) fn handlers(&self, rt: &Rc<Runtime>) -> GestureBindingHandlers {
         let (threshold, map) = (self.threshold, self.map.clone());
-        ends(ui, map, move |event| {
+        ends(rt, map, move |event| {
             let way = way_past(
                 GestureKind::Swipe,
                 event.dx.unwrap_or(0.0),
@@ -120,9 +120,9 @@ impl Pinch {
         }
     }
 
-    pub(super) fn handlers(&self, ui: &Rc<Ui>) -> GestureBindingHandlers {
+    pub(super) fn handlers(&self, rt: &Rc<Runtime>) -> GestureBindingHandlers {
         let (threshold, map) = (self.threshold, self.map.clone());
-        ends(ui, map, move |event| {
+        ends(rt, map, move |event| {
             let way = way_past(GestureKind::Pinch, 0.0, 0.0, event.scale.unwrap_or(1.0), threshold);
             Pinch::place(way)
         })
@@ -131,15 +131,15 @@ impl Pinch {
 
 /// The handlers of a binding that takes every gesture of its trigger, follows none of it, and acts when it ends: `way` says which way it
 /// went, if it went far enough.
-fn ends(ui: &Rc<Ui>, map: Map, way: impl Fn(&BindingEvent) -> Option<u32> + 'static) -> GestureBindingHandlers {
-    let weak = Rc::downgrade(ui);
+fn ends(rt: &Rc<Runtime>, map: Map, way: impl Fn(&BindingEvent) -> Option<u32> + 'static) -> GestureBindingHandlers {
+    let weak = Rc::downgrade(rt);
     gesture_handlers(
         |_| Ok(true),
         move |phase, event| {
             if phase != BindStep::End {
                 return;
             }
-            let Some(ui) = weak.upgrade() else {
+            let Some(rt) = weak.upgrade() else {
                 return;
             };
             let Some(action) = way(event).and_then(|place| map.get(place)) else {
@@ -147,13 +147,13 @@ fn ends(ui: &Rc<Ui>, map: Map, way: impl Fn(&BindingEvent) -> Option<u32> + 'sta
             };
             match action {
                 Reaction::Named(name) => {
-                    if let Err(fail) = run_named(&ui, name) {
-                        ui.warn(&format!("the gesture action {name} failed: {fail}"));
+                    if let Err(fail) = run_named(&rt, name) {
+                        rt.warn(&format!("the gesture action {name} failed: {fail}"));
                     }
                 }
                 Reaction::Function(run) => {
                     if let Err(fail) = run.call(0, &[event_val(event)]) {
-                        ui.warn(&format!("a gesture function threw: {fail}"));
+                        rt.warn(&format!("a gesture function threw: {fail}"));
                     }
                 }
             }
@@ -179,8 +179,8 @@ fn event_val(event: &BindingEvent) -> Val {
 // ---- the stock actions --------------------------------------------------------------------------------------------------------------
 
 /// Shows the workspace `step` places from the one the output under the pointer shows; nothing past either end.
-fn step_workspace(ui: &Ui, step: i64) -> Res<()> {
-    crate::object::record::edit(ui.ctx, |st| {
+fn step_workspace(rt: &Runtime, step: i64) -> Res<()> {
+    crate::object::record::edit(rt.ctx, |st| {
         let shown = st
             .current_desk()
             .and_then(|desk| st.desk(desk))
@@ -204,28 +204,28 @@ fn step_workspace(ui: &Ui, step: i64) -> Res<()> {
 /// # Errors
 ///
 /// The name is not one of `ACTION_NAMES`, or the action cannot be done.
-pub(super) fn run_named(ui: &Rc<Ui>, name: &str) -> Res<()> {
+pub(super) fn run_named(rt: &Rc<Runtime>, name: &str) -> Res<()> {
     match named(name)? {
-        "workspace.next" => step_workspace(ui, 1),
-        "workspace.previous" => step_workspace(ui, -1),
+        "workspace.next" => step_workspace(rt, 1),
+        "workspace.previous" => step_workspace(rt, -1),
         "window.close" => {
-            if let Some(client) = stack::focused(ui) {
-                let _ = ui.node(client).call("close", &[]);
+            if let Some(client) = stack::focused(rt) {
+                let _ = rt.node(client).call("close", &[]);
             }
             Ok(())
         }
         "window.minimise" | "window.minimize" => {
-            if let Some(client) = stack::focused(ui) {
-                requests::minimise(ui, client);
+            if let Some(client) = stack::focused(rt) {
+                requests::minimise(rt, client);
             }
             Ok(())
         }
         _ => {
-            if let Some(client) = stack::focused(ui) {
-                if crate::nodes::flag(&ui.g, client, "maximised") {
-                    requests::unmaximise(ui, client);
+            if let Some(client) = stack::focused(rt) {
+                if crate::nodes::flag(&rt.g, client, "maximised") {
+                    requests::unmaximise(rt, client);
                 } else {
-                    requests::maximise(ui, client);
+                    requests::maximise(rt, client);
                 }
             }
             Ok(())
@@ -340,8 +340,8 @@ pub(super) fn register(builder: &mut Builder) {
             ))
         })
         .method("run", |_, cx, args| {
-            let ui = ui_of(cx)?;
-            run_named(&ui, args[0].text()?)?;
+            let rt = runtime_of(cx)?;
+            run_named(&rt, args[0].text()?)?;
             Ok(Val::None)
         })
         .function("direction", |_cx, args| {

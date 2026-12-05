@@ -403,11 +403,11 @@ fn a_node_made_by_the_plugin_lands_in_the_compositor_and_can_be_destroyed() {
     let mut node = 0;
     // SAFETY: the functions called are the core's table's, and `node` is a live local.
     unsafe {
-        assert_eq!((api().write_create)(ctx, class("canvas"), &raw mut node), abi::E_OK);
+        assert_eq!((api().write_create)(ctx, class("buffer"), &raw mut node), abi::E_OK);
         assert_ne!(node, 0);
         assert_eq!(
             (api().node_class)(ctx, node),
-            class("canvas"),
+            class("buffer"),
             "readable before it is sent"
         );
         assert_eq!((api().write_insert)(ctx, ROOT, node, -1), abi::E_OK);

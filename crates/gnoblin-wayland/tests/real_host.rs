@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 
 use gnoblin_backend::nested::{DecorationAnswer, Nested, NestedConfig, NestedError};
 use gnoblin_backend::{Backend, BackendEvent, Present, SelectionTarget};
-use gnoblin_config::NestedDecorations;
 use gnoblin_types::Scale;
 use nested_host::{Probe, RED, TIMEOUT};
 
@@ -180,16 +179,12 @@ fn sway_shows_the_window_with_its_title_and_app_id() {
 
 #[test]
 #[ignore = "needs a real host: scripts/real-host-conformance.sh"]
-fn sway_answers_server_side_so_the_session_draws_no_frame() {
+fn sway_answers_server_side_and_the_window_is_the_output_exactly() {
     if !is_sway() {
         println!("skipped: the host is not Sway");
         return;
     }
-    let config = NestedConfig {
-        decorations: NestedDecorations::Auto,
-        ..NestedConfig::new(host_socket())
-    };
-    let mut nested = Nested::connect(&config).expect("the session connected to sway");
+    let mut nested = Nested::connect(&NestedConfig::new(host_socket())).expect("the session connected to sway");
     let mut probe = Probe::drawing(RED);
     draw_rendered(&mut nested, &mut probe);
     // Sway sizes a tiled window after the first configure, which leaves the size to the window: let that one arrive.
@@ -208,10 +203,6 @@ fn sway_answers_server_side_so_the_session_draws_no_frame() {
         nested.decoration_answer(output.id),
         Some(DecorationAnswer::Server),
         "wlroots draws the frame when a window asks it to"
-    );
-    assert!(
-        !nested.frame_drawn(output.id),
-        "so the session draws none, and the window is its output exactly"
     );
     // The tree holds one `window_rect` per window; the session's is the one that is its output's size. Sway draws its own
     // title bar above that rectangle, which is why the rectangle and not the container is compared.

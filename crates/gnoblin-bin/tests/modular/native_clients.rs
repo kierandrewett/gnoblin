@@ -1,9 +1,9 @@
 //! Example 36 (`examples/36-native-clients`), run for real: the shipped binary serving a plugin that passes a window, as the core's
-//! `Client`, to the classes of `libgnoblin-std` that take one: `Decorations.insetOf`, `WindowMenus.show` and the clients of a workspace
-//! (`add`, `contains`).
+//! `Client`, to the classes of `libgnoblin-std` that take one: `ClientState.of`, `WindowState.kept` and the clients of a workspace (`add`,
+//! `contains`).
 //!
 //! What it asserts is what the plugin logs about what the libraries answered. A live window is accepted by each member and the library
-//! resolves it to the right window: the menu it opens is the window's (`menu.client` is the client's id). The failure modes are the ones a
+//! resolves it to the right window: the state it answers is the window's (`state.node` is the client). The failure modes are the ones a
 //! plugin can reach:
 //!
 //! - the window's id as text where a `Client` is taken, and an object of another class of the core (the root object), cannot be written:
@@ -36,7 +36,7 @@ fn the_plugin_passes_a_client(session: &mut Gnoblin) {
     logged(session, "clients: Terminal: it is in main: true");
     // The workspace told the plugin of the window with the core's `Client`: the very object the core's own collection gives.
     logged(session, "clients: Terminal: the library's client is the core's: true");
-    logged(session, "clients: Terminal: the menu is for the window: true");
+    logged(session, "clients: Terminal: the state is for the window: true");
     // The members the library adds to the core's `Client` and `Output`: the window's workspace and a move away and back, which a move to
     // the workspace it is in already refuses; the window's own style and its warnings; the keyboard move, refused before `Repositioning`
     // starts; and the workspace the output shows, which `show` changes.

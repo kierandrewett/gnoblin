@@ -168,14 +168,14 @@ fn running(watch: bool) -> Running {
 fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_made_twice() {
     let hot = hot();
     let mut run = running(true);
-    let before = named(&run.session, "canvas", "reload-badge");
+    let before = named(&run.session, "buffer", "reload-badge");
     assert_eq!(before.len(), 1, "the first generation made the badge once: {before:?}");
     assert!(
         (before[0].1 - 10.0).abs() < 0.5,
         "the badge shows version 1 (x = 10): {before:?}"
     );
     assert_eq!(
-        named(&run.session, "canvas", "reload-toast").len(),
+        named(&run.session, "buffer", "reload-toast").len(),
         1,
         "the first generation made its ephemeral toast"
     );
@@ -189,7 +189,7 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
         second,
     );
     run.session.wait_for("the second generation is serving", |session| {
-        named(session, "canvas", "reload-badge")
+        named(session, "buffer", "reload-badge")
             .first()
             .is_some_and(|badge| (badge.1 - 20.0).abs() < 0.5)
     });
@@ -216,14 +216,14 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
     );
 
     // Nothing was made twice: one badge, the same node, and the ephemeral toast the new code did not adopt is gone.
-    let after = named(&run.session, "canvas", "reload-badge");
+    let after = named(&run.session, "buffer", "reload-badge");
     assert_eq!(after.len(), 1, "one badge: {after:?}");
     assert_eq!(
         after[0].0, before[0].0,
         "the badge is the node the first generation made"
     );
     assert!(
-        named(&run.session, "canvas", "reload-toast").is_empty(),
+        named(&run.session, "buffer", "reload-toast").is_empty(),
         "the toast the second generation did not adopt was removed"
     );
 
@@ -245,7 +245,7 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
     assert_eq!(row["path"], other.display().to_string(), "{row}");
     assert_eq!(row["generation"], third, "{row}");
     assert_eq!(
-        named(&run.session, "canvas", "reload-badge").len(),
+        named(&run.session, "buffer", "reload-badge").len(),
         1,
         "still one badge after two reloads"
     );
@@ -258,7 +258,7 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
 
 /// The `z` of the reload badge: what `<Super>n` counts.
 fn badge_z(session: &Gnoblin) -> Option<f64> {
-    named(session, "canvas", "reload-badge").first().map(|badge| badge.3)
+    named(session, "buffer", "reload-badge").first().map(|badge| badge.3)
 }
 
 /// Types `<Super>n` until the badge's `z` reaches `wanted`. The new generation claims the chord when its `init` has run and the
@@ -288,7 +288,7 @@ fn count_a_press(session: &mut Gnoblin, typist: &mut Typist, wanted: f64) {
 #[test]
 fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_call_a_retired_generation() {
     let mut run = running(false);
-    let before = named(&run.session, "canvas", "reload-badge");
+    let before = named(&run.session, "buffer", "reload-badge");
     assert_eq!(before.len(), 1, "the first generation made the badge once: {before:?}");
     let badge = before[0].0;
     let mut typist = Typist::connect(&run.session.wayland());
@@ -327,7 +327,7 @@ fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_c
     count_a_press(&mut run.session, &mut typist, 2.0);
 
     // The badge is the node the first generation adopted, once, and the client's windows are the nodes they were.
-    let after = named(&run.session, "canvas", "reload-badge");
+    let after = named(&run.session, "buffer", "reload-badge");
     assert_eq!(after.len(), 1, "one badge after two reloads: {after:?}");
     assert_eq!(after[0].0, badge, "the badge kept its node id through both reloads");
     run.client.roundtrip();
@@ -482,7 +482,7 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_plugin_servin
         "third",
         |window| at(window, 2, 40.0),
     );
-    let badge = named(&run.session, "canvas", "reload-badge");
+    let badge = named(&run.session, "buffer", "reload-badge");
     assert_eq!(badge.len(), 1, "no node of a failed generation is left: {badge:?}");
     assert!((badge[0].1 - 10.0).abs() < 0.5, "{badge:?}");
     assert!(
@@ -506,7 +506,7 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_plugin_servin
     swap_in(&hot.v2, &run.live);
     wait_reloaded(&mut run.session, "a good replacement reloads", run.first + 3);
     run.session.wait_for("the new generation is serving", |session| {
-        named(session, "canvas", "reload-badge")
+        named(session, "buffer", "reload-badge")
             .first()
             .is_some_and(|badge| (badge.1 - 20.0).abs() < 0.5)
     });

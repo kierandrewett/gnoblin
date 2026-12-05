@@ -25,7 +25,7 @@ use crate::animation::staging::Prop;
 use crate::math::transform::PoseMatrix;
 use crate::math::vector::Point3;
 use crate::object::with_lib;
-use crate::ui::CanvasEvent;
+use crate::runtime::TreeSignal;
 
 /// The properties of a window that a mirror or a binding may follow.
 const WINDOW_PROPERTIES: [&str; 18] = [
@@ -135,7 +135,7 @@ fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
     g.on_signal_named("tree", "event", move |_, event| {
-        if let (Some(world), Some(raw)) = (find(ctx), CanvasEvent::read(event)) {
+        if let (Some(world), Some(raw)) = (find(ctx), TreeSignal::read(event)) {
             world.on_event(&raw);
         }
     })
@@ -215,7 +215,7 @@ impl SceneWorld {
     /// Says a sentence the plugin's author must read: a notice, once per site (see `LogLevel::Notice`).
     pub(crate) fn warn(&self, message: &str) {
         #[cfg(any(test, feature = "testing"))]
-        crate::ui::testing::note(message);
+        crate::runtime::testing::note(message);
         self.g.log_at(LogLevel::Notice, &format!("gnoblin-std: {message}"));
     }
 
@@ -245,13 +245,11 @@ impl SceneWorld {
         self.entries.borrow_mut().get_mut(&node).map(change)
     }
 
-    /// How an error path names the node: its class and its number. A canvas of the toolkit is named by its toolkit class.
+    /// How an error path names the node: its class and its number.
     pub(crate) fn label(&self, node: u64) -> String {
         match self.entry(node) {
             Some(entry) => format!("{}#{node}", entry.kind.label()),
-            None => crate::ui::find(self.ctx)
-                .and_then(|ui| ui.label_of(node))
-                .unwrap_or_else(|| format!("Node#{node}")),
+            None => format!("Node#{node}"),
         }
     }
 
@@ -346,7 +344,7 @@ impl SceneWorld {
     }
 
     /// An event the compositor sent: a pointer edge on one of our nodes.
-    fn on_event(self: &Rc<Self>, raw: &CanvasEvent) {
+    fn on_event(self: &Rc<Self>, raw: &TreeSignal) {
         let Some(entry) = self.entry(raw.node) else {
             return;
         };

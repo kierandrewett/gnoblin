@@ -362,9 +362,9 @@ abi_consts! {
     /// `may_take_focus` policy: a new window takes focus only when nothing is focused or it is a transient of the focused one.
     pub const WM_FOCUS_PREVENT: u32 = 1;
 
-    /// `GnoblinUiVtable.set_scheme`: egui's stock dark visuals.
+    /// `GnoblinUiVtable.set_scheme`: the dialogs' dark colours.
     pub const UI_SCHEME_DARK: u32 = 0;
-    /// `GnoblinUiVtable.set_scheme`: egui's stock light visuals.
+    /// `GnoblinUiVtable.set_scheme`: the dialogs' light colours.
     pub const UI_SCHEME_LIGHT: u32 = 1;
     /// `GnoblinUiVtable.submit` result: the dialog is open now.
     pub const UI_STARTED: i32 = 0;
@@ -381,6 +381,22 @@ abi_consts! {
     pub const ADOPTED: i32 = 1;
     /// `node_adopt` flag: the node dies with its generation unless the next one adopts it during its `init`.
     pub const NODE_FLAG_EPHEMERAL: u32 = 1;
+
+    /// The first four bytes of a `buffer` node's `pixels` value: `GBUF`, read as a little-endian `u32`.
+    ///
+    /// The value is one picture: a header of [`BUFFER_HEADER_LEN`] bytes (this magic, the width, the height and the count
+    /// of damage rectangles, each a little-endian `u32`), then that many rectangles (`x`, `y`, `width`, `height`, each a
+    /// little-endian `u32`, in buffer pixels), then `width * height` pixels of premultiplied RGBA8, top left first, rows
+    /// packed at `width * 4` bytes. A count of zero damages the whole picture.
+    pub const BUFFER_MAGIC: u32 = u32::from_le_bytes(*b"GBUF");
+    /// The length of a `pixels` header, before the damage rectangles.
+    pub const BUFFER_HEADER_LEN: u32 = 16;
+    /// The longest side of a `buffer` picture, in pixels.
+    pub const BUFFER_MAX_SIDE: u32 = 8192;
+    /// The most damage rectangles one `pixels` value may name.
+    pub const BUFFER_MAX_DAMAGE: u32 = 64;
+    /// The largest `pixels` value, header and damage included: 32 MiB.
+    pub const BUFFER_MAX_BYTES: u64 = 32 * 1024 * 1024;
 }
 
 abi_structs! {
@@ -926,12 +942,29 @@ abi_structs! {
         pub verdict: unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32,
     }
 
+    /// Where the UI provider puts what the user answered in passphrase dialogs: `reply` is called once per reply during the
+    /// `take_replies` call it was passed to, with the reply in the byte form of `gnoblin_portal_core::wire::encode_reply`.
+    /// The bytes hold what the user typed: the core copies them into memory it wipes, and the provider wipes its own.
+    pub struct GnoblinUiReplySink {
+        /// Size of this struct, set by the core.
+        pub size: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// The core's own pointer, handed back to `reply`.
+        pub sink: *mut c_void,
+        /// Takes one reply of an admitted request, whose bytes are copied before it returns.
+        pub reply: unsafe extern "C" fn(sink: *mut c_void, request: u64, bytes: *const u8, len: usize) -> i32,
+    }
+
     /// The portal dialog UI a provider registers with `provider_register(PROVIDER_UI)`: one dialog on screen at a time, a
     /// queue behind it, and the verdict of each request once it settles. The functions are the methods of
-    /// `gnoblin_portal_ui::provider::UiProvider`, driven from the compositor's IPC thread with the time passed in. A dialog,
-    /// a verdict and a key cross as the bytes `gnoblin_portal_core::wire` defines, so neither side names the other's types. A
-    /// function returns `E_OK` or a negative error (`E_PANIC` after a caught panic); a negative `submit` settles the request
-    /// `error(provider-failed)`, and the core closes the provider's open requests with `error(no-ui)` when it ends.
+    /// `gnoblin_dialog_api::provider::UiProvider`. The core never calls them on the compositor's thread: each call is posted to
+    /// the host thread of the plugin that registered the provider, and what the provider hands back reaches the compositor as a
+    /// message, so a provider that hangs leaves its requests unanswered (they are refused at their deadline) and never stops
+    /// the compositor. A dialog, a verdict, a reply and a key cross as the bytes `gnoblin_portal_core::wire` defines, so
+    /// neither side names the other's types. A function returns `E_OK` or a negative error (`E_PANIC` after a caught panic); a
+    /// negative `submit` settles the request `error(provider-failed)`, and the core closes the provider's open requests with
+    /// `error(no-ui)` when it ends.
     pub struct GnoblinUiVtable {
         /// Size of this struct, set by the provider.
         pub size: u32,
@@ -941,7 +974,7 @@ abi_structs! {
         pub frame_size: unsafe extern "C" fn(user: *mut c_void, width: *mut u32, height: *mut u32) -> i32,
         /// Sets the visuals later dialogs are drawn with (`UI_SCHEME_*`).
         pub set_scheme: unsafe extern "C" fn(user: *mut c_void, scheme: u32) -> i32,
-        /// Sets the look later dialogs are drawn with, already clamped, as `gnoblin_portal_ui::style::DialogStyle::to_bytes`.
+        /// Sets the look later dialogs are drawn with, already clamped, as `gnoblin_dialog_api::style::DialogStyle::to_bytes`.
         pub set_style: unsafe extern "C" fn(user: *mut c_void, bytes: *const u8, len: usize) -> i32,
         /// Sets the largest frame a dialog may take, in pixels.
         pub set_bounds: unsafe extern "C" fn(user: *mut c_void, width: u32, height: u32) -> i32,
@@ -975,6 +1008,11 @@ abi_structs! {
         /// Moves the pointer to frame pixel `(x, y)`, which may lie outside the frame when the pointer left the dialog: the
         /// open dialog hovers what is under it.
         pub pointer_motion: unsafe extern "C" fn(user: *mut c_void, x: f32, y: f32) -> i32,
+        /// Sends an admitted passphrase dialog its next step (its bytes): an open one shows it at once and what was typed for the
+        /// last step is wiped. Returns 1 when the dialog took it, 0 when `request` is not an admitted passphrase dialog.
+        pub update: unsafe extern "C" fn(user: *mut c_void, request: u64, dialog: *const u8, dialog_len: usize) -> i32,
+        /// Gives `sink` what the user answered in passphrase dialogs since the last call, in the order it happened.
+        pub take_replies: unsafe extern "C" fn(user: *mut c_void, sink: *const GnoblinUiReplySink) -> i32,
     }
 
     /// The configuration observer a provider registers with `provider_register(PROVIDER_CONFIG)`. The core calls `apply` with

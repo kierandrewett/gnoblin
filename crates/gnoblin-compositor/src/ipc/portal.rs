@@ -19,9 +19,14 @@
 //!   caller's bus pid. The pid is the relay's verified value, never one from the payload,
 //!   and an X11 parent is refused until the compositor can map XIDs to windows.
 //!
+//! The same provider shows the compositor's own passphrase dialogs (the keyring's prompt and polkit's authentication,
+//! [`super::secret`]): they go in through [`PortalService::submit_passphrase`] under ids with the top bit set, which no
+//! `portal.ui` request may use, and what the user answers comes back through [`PortalService::take_passphrase`]. The provider
+//! queues every dialog behind the one on screen, so one modal shows them all.
+//!
 //! # Failure modes
 //!
-//! - Request id already held by an open or queued request: refused `request-taken`.
+//! - Request id already held by an open or queued request, or one with the top bit set: refused `request-taken`.
 //! - `portal.cancel` from a connection that holds nothing: refused `request-unknown`.
 //! - `portal.key` naming a key the dialog grammar does not know: refused
 //!   `unknown-key`, and nothing reaches the dialog.
@@ -31,9 +36,9 @@
 use std::collections::BTreeSet;
 
 use gnoblin_client::wire::{self, PortalRequest, VerifiedCaller};
+use gnoblin_dialog_api::style::DialogScheme;
 use gnoblin_model::{RequestOutcome, Value};
-use gnoblin_portal_core::model::{Consent, Dialog, Grant, Interface, ScreenKey};
-use gnoblin_portal_ui::ui::DialogScheme;
+use gnoblin_portal_core::model::{Consent, Dialog, Grant, Interface, Passphrase, PassphraseReply, ScreenKey};
 use gnoblin_proto::Envelope;
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
@@ -55,6 +60,19 @@ pub const MALFORMED: &str = "malformed";
 
 /// A reply the dispatcher writes: the connection it goes to, and the frame.
 pub type Reply = (ClientId, Envelope);
+
+/// The bit that marks a provider request id as one of the compositor's own passphrase dialogs.
+const OWN: u64 = 1 << 63;
+
+/// What happened to one of the compositor's own passphrase dialogs, by the id it was submitted under.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PassphraseEvent {
+    /// The user typed an answer or chose an account; the dialog waits for its next step.
+    Reply(u64, PassphraseReply),
+    /// The dialog ended without the compositor ending it: the user cancelled, its deadline passed, the session locked, or
+    /// the provider went away.
+    Ended(u64, Verdict),
+}
 
 /// A request the service refuses before admitting it: the wire code and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +159,10 @@ pub struct PortalService {
     windows_allowed: BTreeSet<(ClientId, WindowId)>,
     /// Whether the session is locked, as the last `set_locked` said.
     locked: bool,
+    /// The compositor's own passphrase dialogs the provider holds, by provider id.
+    own: BTreeSet<RequestId>,
+    /// What happened to them since the last [`PortalService::take_passphrase`].
+    own_events: Vec<PassphraseEvent>,
 }
 
 impl PortalService {
@@ -158,6 +180,8 @@ impl PortalService {
             granted: BTreeSet::new(),
             windows_allowed: BTreeSet::new(),
             locked: false,
+            own: BTreeSet::new(),
+            own_events: Vec::new(),
         }
     }
 
@@ -189,7 +213,8 @@ impl PortalService {
         now: Tick,
     ) -> Result<Vec<Reply>, PortalRefusal> {
         let id = RequestId::new(envelope_id);
-        if self.owners.iter().any(|owner| owner.request == id)
+        if envelope_id & OWN != 0
+            || self.owners.iter().any(|owner| owner.request == id)
             || self.routed.iter().any(|routed| routed.envelope_id == envelope_id)
         {
             return Err(PortalRefusal {
@@ -489,12 +514,6 @@ impl PortalService {
         self.settle()
     }
 
-    /// Draws the open dialog again on the next pump: the passphrase dialog that covered it has ended, and a
-    /// modal that is not set shows nothing.
-    pub fn redraw(&mut self) {
-        self.ui.redraw();
-    }
-
     /// The session lock changed. Locking settles every held request `error(locked)`.
     /// `pump` feeds it from the lock state each tick.
     pub fn set_locked(&mut self, locked: bool) -> Vec<Reply> {
@@ -587,6 +606,70 @@ impl PortalService {
         self.shown.is_some() || self.ui.active_request().is_some() || !self.routed.is_empty()
     }
 
+    /// Shows one of the compositor's own passphrase dialogs, `passphrase`, under the compositor's id `id` (below the top bit).
+    /// It may wait behind the dialog on screen. What the user answers comes back through
+    /// [`PortalService::take_passphrase`]; the dialog stays until [`PortalService::close_passphrase`] or it ends.
+    ///
+    /// # Errors
+    ///
+    /// The provider cannot show it: `no-ui` with none registered, `locked` while the session is locked.
+    pub fn submit_passphrase(
+        &mut self,
+        id: u64,
+        passphrase: Passphrase,
+        timeout_ms: u64,
+        now: Tick,
+    ) -> Result<(), PortalError> {
+        let request = RequestId::new(id | OWN);
+        if self.locked {
+            return Err(PortalError::Locked);
+        }
+        self.ui.submit(
+            request,
+            "",
+            Interface::Secret,
+            Dialog::Passphrase(passphrase),
+            timeout_ms,
+            now,
+        )?;
+        self.own.insert(request);
+        Ok(())
+    }
+
+    /// Sends the passphrase dialog `id` its next step. `false` when it is not held any more.
+    pub fn update_passphrase(&mut self, id: u64, passphrase: Passphrase) -> bool {
+        let request = RequestId::new(id | OWN);
+        self.own.contains(&request) && self.ui.update(request, Dialog::Passphrase(passphrase))
+    }
+
+    /// Takes the passphrase dialog `id` down: the compositor has what it needed, or the request ended. Nothing more is heard
+    /// of it.
+    pub fn close_passphrase(&mut self, id: u64) {
+        let request = RequestId::new(id | OWN);
+        if self.own.remove(&request) {
+            self.ui.cancel(request);
+        }
+        self.own_events.retain(|event| match event {
+            PassphraseEvent::Reply(of, _) | PassphraseEvent::Ended(of, _) => *of != id,
+        });
+    }
+
+    /// What the user did in the compositor's own passphrase dialogs since the last call, in order.
+    pub fn take_passphrase(&mut self) -> Vec<PassphraseEvent> {
+        self.settle_own();
+        std::mem::take(&mut self.own_events)
+    }
+
+    /// Collects the replies to the compositor's own dialogs.
+    fn settle_own(&mut self) {
+        for (request, reply) in self.ui.take_replies() {
+            if self.own.contains(&request) {
+                self.own_events
+                    .push(PassphraseEvent::Reply(request.get() & !OWN, reply));
+            }
+        }
+    }
+
     /// Withdraws every request `client` holds from the UI. Returns whether it held any.
     fn withdraw(&mut self, client: ClientId) -> bool {
         let held: Vec<RequestId> = self
@@ -606,7 +689,13 @@ impl PortalService {
     /// An outcome with no owner (withdrawn) is dropped.
     fn settle(&mut self) -> Vec<Reply> {
         let mut replies = Vec::new();
+        self.settle_own();
         for (request, verdict) in self.ui.take_outcomes() {
+            if self.own.remove(&request) {
+                self.own_events
+                    .push(PassphraseEvent::Ended(request.get() & !OWN, verdict));
+                continue;
+            }
             let Some(index) = self.owners.iter().position(|owner| owner.request == request) else {
                 continue;
             };
@@ -903,11 +992,13 @@ pub struct PortalScene {
 
 impl PortalService {
     /// Routes the modal events the compositor queued and says what the modal must
-    /// show now. The dialog is drawn centred on `output` while it is open. Keys and
-    /// left clicks go to the dialog; a click outside it is swallowed. The caller ticks
-    /// the clock first, so a deadline that passed has already settled.
-    pub fn pump(&mut self, output: Option<(OutputId, Rect)>, locked: bool, events: &[ModalEvent]) -> PortalScene {
+    /// show now. The dialog is drawn centred on `output` while it is open. Keys,
+    /// typed text and left clicks go to the dialog; a click outside it is swallowed. The
+    /// events are overwritten afterwards: a passphrase dialog's hold what was typed. The
+    /// caller ticks the clock first, so a deadline that passed has already settled.
+    pub fn pump(&mut self, output: Option<(OutputId, Rect)>, locked: bool, events: &mut [ModalEvent]) -> PortalScene {
         if locked {
+            ModalEvent::wipe_all(events);
             let replies = self.set_locked(true);
             return PortalScene {
                 modal: self.clear_modal(),
@@ -923,9 +1014,10 @@ impl PortalService {
             self.ui.set_bounds(width, height);
         }
         let placement = self.placement(output);
-        for event in events {
+        for event in events.iter() {
             self.route(event, placement);
         }
+        ModalEvent::wipe_all(events);
         let replies = self.settle();
         let modal = match output {
             Some((output_id, rect)) if placement.is_some() => self.frame_modal(output_id, rect),
@@ -954,8 +1046,16 @@ impl PortalService {
                     self.ui.key(key, false);
                 }
             }
-            // Only a modal that takes text is sent it, and the consent dialog has no entry.
-            ModalEvent::Text { .. } => {}
+            // Only a modal that takes text is sent it: a passphrase dialog's.
+            ModalEvent::Text { character } => {
+                if self
+                    .ui
+                    .active_request()
+                    .is_some_and(|active| self.own.contains(&active))
+                {
+                    self.ui.key(ScreenKey::Text(character), false);
+                }
+            }
             ModalEvent::PointerButton { x, y, button, state } => {
                 if button != BTN_LEFT {
                     return;
@@ -993,7 +1093,13 @@ impl PortalService {
         let image = Image::new(Size::new(width, height), frame.width() * 4, frame.bytes().to_vec())?;
         let overlay = Overlay::new(placement, &image)?.with_secure(true);
         self.shown = Some(output);
-        Some(Some(Modal::new(output, overlay)))
+        let modal = Modal::new(output, overlay);
+        // A passphrase dialog has an entry: its modal is sent the text each key types.
+        let entry = self
+            .ui
+            .active_request()
+            .is_some_and(|active| self.own.contains(&active));
+        Some(Some(if entry { modal.with_text() } else { modal }))
     }
 
     /// Clears the modal once it was shown, and only then.
@@ -1059,9 +1165,9 @@ mod stock_tests {
 
     use super::*;
 
-    /// A portal service over the stock dialogs.
+    /// A portal service over the plain test dialogs (`gnoblin-dialog-api`'s `testing`), called directly.
     fn stock() -> PortalService {
-        PortalService::with_ui(Box::new(gnoblin_std_portal::PortalUi::new(FRAME_WIDTH, FRAME_HEIGHT)))
+        PortalService::with_ui(Box::new(gnoblin_dialog_api::testing::plain(FRAME_WIDTH, FRAME_HEIGHT)))
     }
 
     fn screenshot() -> PortalRequest {
@@ -1349,7 +1455,7 @@ mod stock_tests {
     #[test]
     fn no_dialog_leaves_the_modal_alone() {
         let mut service = stock();
-        let scene = service.pump(Some((OutputId::new(1), Rect::new(0, 0, 1920, 1080))), false, &[]);
+        let scene = service.pump(Some((OutputId::new(1), Rect::new(0, 0, 1920, 1080))), false, &mut []);
         assert!(scene.modal.is_none(), "nothing to show and nothing to clear");
         assert!(scene.replies.is_empty());
     }
@@ -1361,13 +1467,13 @@ mod stock_tests {
         let output = OutputId::new(1);
         let rect = Rect::new(0, 0, 1920, 1080);
         assert!(service.submit(requester, 1, &screenshot(), Tick::ZERO).is_ok());
-        let shown = service.pump(Some((output, rect)), false, &[]);
+        let shown = service.pump(Some((output, rect)), false, &mut []);
         assert!(
             matches!(shown.modal, Some(Some(_))),
             "the dialog is drawn once it is open"
         );
 
-        let locked = service.pump(Some((output, rect)), true, &[]);
+        let locked = service.pump(Some((output, rect)), true, &mut []);
         assert!(matches!(locked.modal, Some(None)), "the lock clears the modal");
         assert_eq!(locked.replies.len(), 1);
         assert_eq!(locked.replies[0].1.error_code(), Some("locked"));

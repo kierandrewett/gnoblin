@@ -6,8 +6,8 @@
 //! key edge is the grab's and goes to the node as its `key` event. The router sees keys and the five buttons a chord
 //! can name; motion, the wheel and the other buttons never reach it, so the pointer grab is this module's: while it
 //! holds, every button edge, every motion and every wheel step goes to the node, in the node's own space, and the
-//! client that had the pointer is told it left. The compositor's own dialogs (the lock card, a consent dialog) take the
-//! keys and buttons before `State::input` gets to a grab, so no plugin can sit between the user and one of them.
+//! client that had the pointer is told it left. The compositor's modal (a dialog provider's frame) takes the keys and
+//! buttons before `State::input` gets to a grab, so no plugin can sit between the user and a dialog.
 //!
 //! A **button claim** (`Seat.claim_pointer`) takes every button of the pointers a device name selects, the way
 //! `claim_device` takes a keyboard's keys: the press is withheld from clients and nodes and the owner hears it as

@@ -1,8 +1,8 @@
 //! A locked session and the peers that drive it: a tree connection that holds the tree or observes it, the keyboard a
 //! test types a password on, and the lock taken the way the screensaver service takes it.
 //!
-//! `lock_card.rs` proves the built-in card against the plugin host over the socket; `inproc_plugin.rs` proves it
-//! against a plugin that runs in the compositor process. Both read the lock the same way, so the code is one.
+//! `lock_screen.rs` drives a lock screen over the socket; `inproc_plugin.rs` locks a session whose plugin runs in the
+//! compositor process. Both read the lock the same way, so the code is one.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use gnoblin_backend::{DeviceInfo, DeviceKind, InputEvent};
 use gnoblin_proto::tree::op;
 use gnoblin_proto::tree::tree::{
-    AttachArgs, AttachedPayload, ChangesPayload, ReplyPayload, SnapshotPayload, TransactArgs,
+    AttachArgs, AttachedPayload, ChangesPayload, EventPayload, ReplyPayload, SnapshotPayload, TransactArgs,
 };
 use gnoblin_proto::{Envelope, Kind};
 use gnoblin_types::DeviceId;
@@ -56,12 +56,13 @@ pub fn start_with(configure: impl FnOnce(&mut gnoblin_compositor::SessionConfig)
     session
 }
 
-/// A tree connection: an observer or the holder, its serial, and the lock node's id and state as last seen.
+/// A tree connection: an observer or the holder, its serial, and the lock node's id, state and `engaged` as last seen.
 pub struct Peer {
     pub wire: Wire,
     pub lock: u64,
     pub serial: u64,
     pub state: String,
+    pub engaged: bool,
     /// The tree's root, the seat, and this connection's epoch: a node the holder makes has the epoch in its high half.
     pub root: u64,
     pub seat: u64,
@@ -71,6 +72,9 @@ pub struct Peer {
     pub request: u64,
     /// The serial of every batch of changes this connection was told, in the order it was told them.
     pub batches: Vec<u64>,
+    /// What each key pressed on one of this connection's nodes typed, in the order the keys came (`key` events, the
+    /// presses only): the text of a key that types one, else the key's name (`Return`).
+    pub typed: Vec<String>,
 }
 
 pub fn attach(session: &Session, mode: &str) -> Peer {
@@ -87,7 +91,7 @@ pub fn attach(session: &Session, mode: &str) -> Peer {
     let envelope = wire.receive().expect("an attach answer");
     assert!(envelope.error_code().is_none(), "the {mode} attaches: {envelope:?}");
     let attached: AttachedPayload = envelope.payload_as().expect("the payload decodes");
-    let (mut lock, mut seat, mut state) = (None, None, "not-locked".to_owned());
+    let (mut lock, mut seat, mut state, mut engaged) = (None, None, "not-locked".to_owned(), false);
     loop {
         let envelope = wire.receive().expect("a snapshot chunk");
         let chunk: SnapshotPayload = envelope.payload_as().expect("the payload decodes");
@@ -96,6 +100,7 @@ pub fn attach(session: &Session, mode: &str) -> Peer {
             if let Some(prop) = node.props.iter().find(|prop| prop.key == "state") {
                 state.clone_from(&prop.value_text);
             }
+            engaged = node.props.iter().any(|prop| prop.key == "engaged" && prop.value_bool);
         }
         if let Some(node) = chunk.nodes.iter().find(|node| node.class == "seat") {
             seat = Some(node.id);
@@ -109,17 +114,27 @@ pub fn attach(session: &Session, mode: &str) -> Peer {
         lock: lock.expect("the tree has a lock node"),
         serial: attached.serial,
         state,
+        engaged,
         root: attached.root,
         seat: seat.expect("the tree has a seat"),
         epoch: attached.epoch,
         made: 0,
         request: 20,
         batches: Vec::new(),
+        typed: Vec::new(),
     }
 }
 
 impl Peer {
     pub fn note(&mut self, envelope: &Envelope) {
+        if envelope.member == "event" {
+            let event: EventPayload = envelope.payload_as().expect("the payload decodes");
+            if event.kind == "key" && event.pressed {
+                let types = !event.text.is_empty() && !event.text.chars().any(char::is_control);
+                self.typed.push(if types { event.text } else { event.key });
+            }
+            return;
+        }
         if envelope.member != "changes" {
             return;
         }
@@ -129,6 +144,9 @@ impl Peer {
         for change in &batch.changes {
             if change.kind == "set" && change.node == self.lock && change.key == "state" {
                 self.state.clone_from(&change.value_text);
+            }
+            if change.kind == "set" && change.node == self.lock && change.key == "engaged" {
+                self.engaged = change.value_bool;
             }
         }
     }
@@ -213,12 +231,26 @@ impl Peer {
         )
     }
 
-    /// The plugin renews its lease on the lock screen, as the stock lock screen does twice a second. A write the
-    /// compositor made since the plugin's last read (the lock's own `state`) makes the call stale, and the stock plugin
-    /// sends it again on the new base, so this does too.
-    pub fn heartbeat(&mut self) {
+    /// The first entry the keys typed, as a lock screen's entry holds it: the characters typed before the first Return, which
+    /// ends the entry and sends it. The keys up to that Return are taken. `None` while no Return came.
+    pub fn take_entered(&mut self) -> Option<String> {
+        let enter = self.typed.iter().position(|key| key == "Return")?;
+        let entry: Vec<String> = self.typed.drain(..=enter).collect();
+        Some(
+            entry[..enter]
+                .iter()
+                .filter(|key| key.chars().count() == 1)
+                .map(String::as_str)
+                .collect(),
+        )
+    }
+
+    /// Asks the compositor to check `password`, as a lock screen does with what its entry holds. A write the compositor made
+    /// since the plugin's last read (the lock's own `state`) makes the call stale, and a plugin sends it again on the new base,
+    /// so this does too.
+    pub fn authenticate(&mut self, password: &str) {
         for _ in 0..5 {
-            let reply = self.call("heartbeat", "");
+            let reply = self.call("authenticate", password);
             if reply.applied {
                 return;
             }
@@ -259,14 +291,14 @@ impl Peer {
         panic!("the compositor kept calling the plugin's base stale");
     }
 
-    /// A canvas node of this connection, under `parent`, that takes input. Returns its id.
-    pub fn canvas_under(&mut self, parent: u64) -> u64 {
+    /// A node of `class` of this connection, under `parent`, that takes input. Returns its id.
+    pub fn input_node_under(&mut self, parent: u64, class: &str) -> u64 {
         self.made += 1;
         let id = (self.epoch << 32) | self.made;
         self.apply(&[
             op::Properties {
                 kind: "new".to_owned(),
-                class: "canvas".to_owned(),
+                class: class.to_owned(),
                 id,
                 ..Default::default()
             },
@@ -302,11 +334,11 @@ impl Peer {
         }]);
     }
 
-    /// The plugin's lock screen as the stock one makes it: a canvas under the `lock` node that takes input, with the
-    /// keyboard on it. Returns the entry's id. The screen is up (`engage`) separately, as it is in the stock plugin.
+    /// The plugin's lock screen as the bundled one makes it: a buffer under the `lock` node that takes input, with the
+    /// keyboard on it. Returns the entry's id. The screen is up (`engage`) separately, as it is in the bundled plugin.
     pub fn hold_the_keyboard_on_a_screen(&mut self) -> u64 {
         let lock = self.lock;
-        let entry = self.canvas_under(lock);
+        let entry = self.input_node_under(lock, "buffer");
         self.focus(entry);
         entry
     }
@@ -333,18 +365,38 @@ pub fn type_and_enter(session: &Session, codes: &[u32]) {
     key(session, KEY_ENTER);
 }
 
-/// Types the right password until the session unlocks or the time is up. A key typed before the card is up is dropped
-/// by the lock gate, so the attempt is repeated; it is a no-op once the session is unlocked.
-pub fn type_right_until_unlocked(session: &Session, peer: &mut Peer, patience: Duration) -> bool {
-    let deadline = Instant::now() + patience;
-    while Instant::now() < deadline {
+/// Types the right password at the locked session for `window`, reading `observer` between the attempts, and asserts the
+/// session never unlocked: with no lock screen nothing takes what is typed.
+#[track_caller]
+pub fn the_right_password_unlocks_nothing(session: &Session, observer: &mut Peer, window: Duration) {
+    let until = Instant::now() + window;
+    while Instant::now() < until {
         type_and_enter(session, &[KEY_H, KEY_I]);
-        peer.watch(Duration::from_millis(250));
-        if peer.state == "not-locked" {
-            return true;
-        }
+        observer.watch(Duration::from_millis(250));
+        assert_eq!(
+            observer.state, "locked",
+            "a password typed at a locked session with no lock screen unlocked it"
+        );
     }
-    false
+}
+
+/// Types `codes` and Enter at the locked session and returns what the lock screen `screen` heard on its entry. The screen
+/// holds the keyboard and is engaged before this is called, so every key reaches it.
+#[track_caller]
+pub fn type_at_the_screen(session: &Session, screen: &mut Peer, codes: &[u32]) -> String {
+    type_and_enter(session, codes);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        screen.watch(Duration::from_millis(100));
+        if let Some(entered) = screen.take_entered() {
+            return entered;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the lock screen never heard the keys typed at the locked session: {:?}",
+            screen.typed
+        );
+    }
 }
 
 /// An observer that takes the lock, as the screensaver service does, and waits until the session is `locked`.

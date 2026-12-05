@@ -1,0 +1,35 @@
+# The `time` module of `gnoblin.std`: a clock a plugin can hand the library, and local time written the way a format says.
+#
+# Neither needs a desktop: `time_format` reads the zone as the system does (`TZ`, else `/etc/localtime`).
+namespace = "gnoblin.std"
+version = "0.2.0"
+local = true
+title = "Time"
+
+# The time, in milliseconds since the Unix epoch.
+[[callback]]
+name = "time_source"
+since = "0.2.0"
+returns = "double"
+
+# Formats a time as `format` says, in local time. `milliseconds` counts from the Unix epoch.
+[[object]]
+name = "time_format"
+since = "0.2.0"
+
+# Writes `milliseconds` as local time in the way `format` says.
+[[object.method]]
+name = "format_time"
+since = "0.2.0"
+function = true
+returns = "string"
+
+# The format. `%H`, `%M`, `%S`, `%I`, `%p`, `%d`, `%e`, `%m`, `%y`, `%Y`, `%j`, `%a`, `%A`, `%b`, `%B`, `%T`, `%R`, `%F` and `%%` are replaced; any other `%` sequence stays as written.
+[[object.method.param]]
+name = "format"
+type = "string"
+
+# The time, in milliseconds since the Unix epoch.
+[[object.method.param]]
+name = "milliseconds"
+type = "double"

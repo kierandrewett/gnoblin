@@ -19,8 +19,8 @@ use gnoblin_object::{ErrorCode, Fail, Res, Val};
 use super::drags::Stock;
 use super::gesture_actions::{Pinch, Swipe};
 use super::slide::Slide;
-use crate::ui::tree::core_fail;
-use crate::ui::{Ui, ui_of};
+use crate::runtime::core_fail;
+use crate::runtime::{Runtime, runtime_of};
 
 /// What a binding is while it is installed: the core's binding, which the core keeps until it is unbound.
 ///
@@ -74,14 +74,14 @@ impl PolicyBinding {
         Ok(())
     }
 
-    fn install(&mut self, ui: &Rc<Ui>, context: Option<&str>) -> Res<()> {
+    fn install(&mut self, rt: &Rc<Runtime>, context: Option<&str>) -> Res<()> {
         if self.installed.is_some() {
             return Err(Fail::refused(
                 ErrorCode::InvalidState,
                 "the binding is installed already",
             ));
         }
-        let objects = ui.g.objects().map_err(core_fail)?;
+        let objects = rt.g.objects().map_err(core_fail)?;
         let context = context_in(&objects, context)?;
         let options = BindingOptions {
             priority: Some(self.priority),
@@ -89,19 +89,19 @@ impl PolicyBinding {
         };
         let binding = match &self.flavour {
             Flavour::Stock(stock) => {
-                let handlers = stock.handlers(ui);
+                let handlers = stock.handlers(rt);
                 context.bind_drag_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Swipe(swipe) => {
-                let handlers = swipe.handlers(ui);
+                let handlers = swipe.handlers(rt);
                 context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Pinch(pinch) => {
-                let handlers = pinch.handlers(ui);
+                let handlers = pinch.handlers(rt);
                 context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
             Flavour::Slide(slide) => {
-                let handlers = slide.handlers(ui);
+                let handlers = slide.handlers(rt);
                 context.bind_gesture_with(&self.trigger, &handlers.implement(&objects)?, Some(&options))?
             }
         };
@@ -166,13 +166,13 @@ fn shared(class: ClassBuilder<'_, PolicyBinding>) -> ClassBuilder<'_, PolicyBind
         })
         .get("installed", |h, _| Ok(Val::Bool(h.installed.is_some())))
         .method("install", |h, cx: &mut Cx<'_>, args| {
-            let ui = ui_of(cx)?;
+            let rt = runtime_of(cx)?;
             let name = args
                 .first()
                 .filter(|value| !value.is_none())
                 .map(Val::text)
                 .transpose()?;
-            h.install(&ui, name)?;
+            h.install(&rt, name)?;
             // The binding lives as long as it is installed, whatever the plugin does with the object.
             if let Err(fail) = cx.hold(cx.me()) {
                 h.uninstall();

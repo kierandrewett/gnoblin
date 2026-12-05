@@ -326,6 +326,32 @@ object workspace since 0.2.0 secret false
     field workspace_id type uint since 0.2.0 secret false
     field last type object:workspace since 0.2.0 secret false
 namespace tree version 0.2.0
+object buffer since 0.2.0 secret false
+  property id type uint since 0.2.0 secret false
+  property parent type object:node since 0.2.0 secret false
+  property name type string since 0.2.0 secret false
+  property x type double since 0.2.0 secret false
+  property y type double since 0.2.0 secret false
+  property z type double since 0.2.0 secret false
+  property rotation type list<double> since 0.2.0 secret false
+  property scale type list<double> since 0.2.0 secret false
+  property width type double since 0.2.0 secret false
+  property height type double since 0.2.0 secret false
+  property opacity type double since 0.2.0 secret false
+  property corner_radius type double since 0.2.0 secret false
+  property visible type bool since 0.2.0 secret false
+  property clip type bool since 0.2.0 secret false
+  property input type bool since 0.2.0 secret false
+  property input_mode type string since 0.2.0 secret false
+  property secure type bool since 0.2.0 secret false
+  property tags type list<string> since 0.2.0 secret false
+  property effects type list<object:effect> since 0.2.0 secret false
+  property skipped type list<string> since 0.2.0 secret false
+  property pixels type bytes since 0.2.0 secret false
+  property buffer_scale type double since 0.2.0 secret false
+  property placement type string since 0.2.0 secret false
+  property label type string since 0.2.0 secret false
+  signal destroyed since 0.2.0 secret false
 object camera since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
   property parent type object:node since 0.2.0 secret false
@@ -358,31 +384,6 @@ object camera since 0.2.0 secret false
   property fov_up type double since 0.2.0 secret false
   property fov_down type double since 0.2.0 secret false
   property layer_budget type uint since 0.2.0 secret false
-  signal destroyed since 0.2.0 secret false
-object canvas since 0.2.0 secret false
-  property id type uint since 0.2.0 secret false
-  property parent type object:node since 0.2.0 secret false
-  property name type string since 0.2.0 secret false
-  property x type double since 0.2.0 secret false
-  property y type double since 0.2.0 secret false
-  property z type double since 0.2.0 secret false
-  property rotation type list<double> since 0.2.0 secret false
-  property scale type list<double> since 0.2.0 secret false
-  property width type double since 0.2.0 secret false
-  property height type double since 0.2.0 secret false
-  property opacity type double since 0.2.0 secret false
-  property corner_radius type double since 0.2.0 secret false
-  property visible type bool since 0.2.0 secret false
-  property clip type bool since 0.2.0 secret false
-  property input type bool since 0.2.0 secret false
-  property input_mode type string since 0.2.0 secret false
-  property secure type bool since 0.2.0 secret false
-  property tags type list<string> since 0.2.0 secret false
-  property effects type list<object:effect> since 0.2.0 secret false
-  property skipped type list<string> since 0.2.0 secret false
-  property content type bytes since 0.2.0 secret false
-  property placement type string since 0.2.0 secret false
-  method measure since 0.2.0 secret false function false
   signal destroyed since 0.2.0 secret false
 object controller since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
@@ -895,6 +896,7 @@ object window since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
+  method show_menu since 0.2.0 secret false function false
   signal destroyed since 0.2.0 secret false
 == proto ==
 -- gnoblin.proto
@@ -1739,11 +1741,69 @@ enum GnoblinError {
 //
 // Namespace: tree
 // Version: 0.2.0
-// Schema: crates/gnoblin-schema/schema (camera.toml, canvas.toml, controller.toml, effect.toml, lock.toml, messages.toml, node.toml, screen.toml, seat.toml, surface.toml, tween.toml, view.toml, window.toml)
+// Schema: crates/gnoblin-schema/schema (buffer.toml, camera.toml, controller.toml, effect.toml, lock.toml, messages.toml, node.toml, screen.toml, seat.toml, surface.toml, tween.toml, view.toml, window.toml)
 
 syntax = "proto3";
 
 package tree;
+
+// Object `buffer`, since 0.2.0.
+message Buffer {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0
+    uint64 id = 1;
+    // since 0.2.0; object id of `node`
+    string parent = 2;
+    // since 0.2.0
+    string name = 3;
+    // since 0.2.0
+    double x = 4;
+    // since 0.2.0
+    double y = 5;
+    // since 0.2.0
+    double z = 6;
+    // since 0.2.0; list
+    repeated double rotation = 7;
+    // since 0.2.0; list
+    repeated double scale = 8;
+    // since 0.2.0
+    double width = 9;
+    // since 0.2.0
+    double height = 10;
+    // since 0.2.0
+    double opacity = 11;
+    // since 0.2.0
+    double corner_radius = 12;
+    // since 0.2.0
+    bool visible = 13;
+    // since 0.2.0
+    bool clip = 14;
+    // since 0.2.0
+    bool input = 15;
+    // since 0.2.0
+    string input_mode = 16;
+    // since 0.2.0
+    bool secure = 17;
+    // since 0.2.0; list
+    repeated string tags = 18;
+    // since 0.2.0; list of record `effect`: the properties of one value
+    repeated Effect.Properties effects = 19;
+    // since 0.2.0; list
+    repeated string skipped = 20;
+    // since 0.2.0
+    bytes pixels = 21;
+    // since 0.2.0
+    double buffer_scale = 22;
+    // since 0.2.0
+    string placement = 23;
+    // since 0.2.0
+    string label = 24;
+  }
+
+  // Signal `destroyed`, since 0.2.0.
+  message DestroyedPayload {}
+}
 
 // Object `camera`, since 0.2.0.
 message Camera {
@@ -1812,63 +1872,6 @@ message Camera {
     // since 0.2.0
     uint64 layer_budget = 31;
   }
-
-  // Signal `destroyed`, since 0.2.0.
-  message DestroyedPayload {}
-}
-
-// Object `canvas`, since 0.2.0.
-message Canvas {
-  // Property values, carried by a property diff. Field numbers never change.
-  message Properties {
-    // since 0.2.0
-    uint64 id = 1;
-    // since 0.2.0; object id of `node`
-    string parent = 2;
-    // since 0.2.0
-    string name = 3;
-    // since 0.2.0
-    double x = 4;
-    // since 0.2.0
-    double y = 5;
-    // since 0.2.0
-    double z = 6;
-    // since 0.2.0; list
-    repeated double rotation = 7;
-    // since 0.2.0; list
-    repeated double scale = 8;
-    // since 0.2.0
-    double width = 9;
-    // since 0.2.0
-    double height = 10;
-    // since 0.2.0
-    double opacity = 11;
-    // since 0.2.0
-    double corner_radius = 12;
-    // since 0.2.0
-    bool visible = 13;
-    // since 0.2.0
-    bool clip = 14;
-    // since 0.2.0
-    bool input = 15;
-    // since 0.2.0
-    string input_mode = 16;
-    // since 0.2.0
-    bool secure = 17;
-    // since 0.2.0; list
-    repeated string tags = 18;
-    // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
-    // since 0.2.0; list
-    repeated string skipped = 20;
-    // since 0.2.0
-    bytes content = 21;
-    // since 0.2.0
-    string placement = 22;
-  }
-
-  // Method `measure`, since 0.2.0.
-  message MeasureArgs {}
 
   // Signal `destroyed`, since 0.2.0.
   message DestroyedPayload {}
@@ -3026,6 +3029,9 @@ message Window {
 
   // Method `kill`, since 0.2.0.
   message KillArgs {}
+
+  // Method `show_menu`, since 0.2.0.
+  message ShowMenuArgs {}
 
   // Signal `destroyed`, since 0.2.0.
   message DestroyedPayload {}

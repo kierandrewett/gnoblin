@@ -110,7 +110,7 @@ Gnoblin has three libraries, and a plugin chooses which it uses:
 
 | Library               | Rust path                  | Required | What it provides                                                        |
 | --------------------- | -------------------------- | -------- | ----------------------------------------------------------------------- |
-| `libgnoblin-core`     | `gnoblin`                  | Yes      | Windows, outputs, input claims, programs, timers and the lock card      |
+| `libgnoblin-core`     | `gnoblin`                  | Yes      | Windows, outputs, input claims, programs, timers and the session lock   |
 | `libgnoblin-std`      | `gnoblin::std`             | No       | Workspaces, layouts, move and resize bindings, snapping and decorations |
 | `libgnoblin-services` | `gnoblin::services::power` | No       | Desktop services read from the system, such as the battery              |
 

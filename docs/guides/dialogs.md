@@ -1,28 +1,34 @@
 # Dialogs
 
-Gnoblin draws its own dialogs:
+The bundled `system-dialogs` [plugin](/plugins) draws the dialogs that ask you something:
 
 - The consent dialog that an app's screenshot, screen cast, input or secret request raises.
 - The passphrase prompt that unlocks the keyring.
-- The polkit password prompt.
+- The polkit password prompt, which can ask more than once in one request and offers a choice of accounts.
 
 The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
-dialog. The compositor draws the question over everything, grabs the pointer and keyboard while it is open, and focuses Deny.
+dialog. The plugin draws the question and the compositor shows it over everything, leaves it out of screen captures, sends it
+every key and click while it is open, so no window or shortcut hears them, and focuses Deny. The compositor keeps the rules:
+it queues and checks each request, runs PAM and polkit's helper and checks the password itself, and refuses a request the
+plugin does not answer in time.
 
-You have three ways to change what happens, and the built-in dialog stays as the fallback in each, so a request is never
-left without a way to ask you:
+With the plugin off (`system-dialogs false`), failed or hung, nothing can ask you: every consent request is refused, the
+keyring stays locked and polkit stays unauthenticated.
 
-- `config.kdl` changes how the built-in dialogs look.
+You have three ways to change what happens, and the built-in dialog (the plugin's) stays as the fallback in each, so a
+request is never left without a way to ask you:
+
+- `config.kdl` changes how the dialogs look.
 - A [plugin](/write-a-plugin) can look at each request and refuse it.
 - A program of your own can replace the consent and passphrase dialogs.
 
-The polkit prompt is not replaceable: the compositor draws it and checks the password itself, and a plugin may only
-watch and refuse requests. See [Authentication](/reference/core/authentication).
+A plugin that only watches requests may refuse a polkit request but cannot answer it. See
+[Authentication](/reference/core/authentication).
 
 ## Change how the dialogs look
 
-The `dialogs` section of [config.kdl](/guides/configuration-files) styles the consent dialog and the passphrase prompt.
-Saving the file applies it at once:
+The `dialogs` section of [config.kdl](/guides/configuration-files) styles the consent dialog, the passphrase prompt and the
+polkit prompt. Saving the file applies it at once:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -52,12 +58,13 @@ dialogs {
 A setting you leave out keeps the stock look. A dialog stays safe whatever the file asks for, so the **Used as** column is
 the range it draws: a value outside it is moved to the nearest end.
 
-- `radius` rounds the corners. `scale` sizes the whole dialog; it is never drawn smaller than stock.
+- `radius` rounds the corners. `scale` sizes the whole dialog; it is never drawn smaller than stock unless the screen is too
+  small to show all of it.
 - `accent` colours the primary button and a selection. The named accents are `blue`, `teal`, `green`, `yellow`, `orange`,
   `red`, `pink`, `purple` and `slate`. An accent too close to the dialog's own colour is moved toward white or black until
   it stands out, and the text on it is black or white, whichever reads better.
-- `font.family`: `monospace` (or `mono`) selects the monospace face, and any other name draws in the proportional face. The
-  dialogs draw with the fonts they embed and look up no system font.
+- `font.family`: `monospace` (or `mono`) selects the monospace face, Hack, and any other name draws in the proportional
+  face, Fira Sans. The plugin carries both faces, so the dialogs look the same whatever fonts are installed.
 - `button-layout` places Deny and Allow: `start` side by side at the start of the row, `end` at the end, `stretch` each
   taking half the row, and `stacked` one above the other. Deny is first in every layout, holds the initial focus, and is
   never smaller than Allow.
@@ -188,4 +195,4 @@ A replacement dialog cannot waive these rules:
   a lock clears every secret grant.
 
 The `prompt.secret` slot works the same way for the keyring's passphrase prompt. With no claimant, or when the claimant
-leaves, the compositor's own passphrase dialog serves the request.
+leaves, the built-in passphrase prompt serves the request.

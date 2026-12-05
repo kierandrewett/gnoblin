@@ -198,7 +198,7 @@ the smear. A translucent terminal over a photo shows the photo, softened sideway
 
 The backdrop is what a screen capture shows and nothing more:
 
-- Secure windows, the lock screen, authentication prompts and the lock card read as opaque black.
+- Secure windows, the lock screen and authentication prompts read as opaque black.
 - The cursor is not in it.
 - It holds the windows below the shader's own window. A window never reads itself or the windows above it.
 

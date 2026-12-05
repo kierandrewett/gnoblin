@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 next-minor = ["gnoblin-std-abi/next-minor"]
 # Test only: a std library that reports ABI major 2 (its file is still `libgnoblin-std.so.1`). See `gnoblin-std-abi`.
 next-major = ["gnoblin-std-abi/next-major"]
-# Test only: the hooks of the toolkit's tests (a fixed measurer of text) and the counter of trips to the core (`native_accesses`).
+# Test only: the hooks of the library's tests (its notices, the stock focus policy) and the counter of trips to the core (`native_accesses`).
 # Enabled for this crate's own tests by a development dependency on itself; a plugin never turns it on.
 testing = []
 
@@ -31,22 +31,18 @@ gnoblin-object = { path = "../gnoblin-object" }
 gnoblin-core = { path = "../gnoblin-core" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-std-abi = { path = "../gnoblin-std-abi" }
-# The providers std registers with the core as C vtables: the stock window manager and portal dialogs, the vtable adapters they
-# go through, the trait they speak, and the configuration and accessibility types the settings observer reads.
+# The providers std registers with the core as C vtables: the stock window manager, the vtable adapters it goes through, and
+# the configuration and accessibility types the settings observer reads.
 gnoblin-provider-wire = { path = "../gnoblin-provider-wire" }
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }
-gnoblin-std-portal = { path = "../gnoblin-std-portal" }
 gnoblin-wm-api = { path = "../gnoblin-wm-api" }
 gnoblin-config = { path = "../gnoblin-config" }
 gnoblin-a11y = { path = "../gnoblin-a11y" }
-# The paint list the compositor decodes and draws with: the toolkit writes its encoding and measures text with its painter, so a text's
-# size is the size the compositor draws it in.
-gnoblin-paint = { path = "../gnoblin-paint" }
-# The local time of a clock: libc's zone rules, as the rest of the session's `localtime` reads them.
+# The local time of `time_format`: libc's zone rules, as the rest of the session's `localtime` reads them.
 libc = "0.2"
 
 [dev-dependencies]
-# The toolkit's tests replace its measurer: this crate, with its `testing` feature.
+# The library's tests read its notices: this crate, with its `testing` feature.
 gnoblin-std-impl = { path = ".", features = ["testing"] }
 # The parity tests run the native std over a core with this library loaded, in the test's own process.
 gnoblin-core-impl = { path = "../gnoblin-core-impl" }

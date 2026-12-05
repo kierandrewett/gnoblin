@@ -129,8 +129,8 @@ impl State {
         for output in self.output_ids() {
             let footprint = backend.footprint(output);
             held.renderer = held.renderer.saturating_add(footprint.total());
-            // A View picture is evictable unless a lock is up: the lock card and the desktop it hides are drawn from
-            // them, and a frame between the release and the redraw must not show a hole.
+            // A View picture is evictable unless a lock is up: the desktop the cover hides is drawn from them, and a frame
+            // between the release and the redraw must not show a hole.
             let views = if locked { 0 } else { footprint.views };
             held.reclaimable = held
                 .reclaimable

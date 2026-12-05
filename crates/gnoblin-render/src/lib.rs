@@ -147,6 +147,7 @@ mod camera;
 mod damage;
 mod effect;
 mod matrix;
+pub mod pixels;
 mod scene;
 pub mod scene_ids;
 pub mod transaction;
