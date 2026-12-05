@@ -171,18 +171,20 @@ pub mod x11;
 use std::fmt;
 use std::io;
 
-use gnoblin_types::{DeviceId, OutputId, Point, Rect, Scale, Size};
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, Rect, Scale, Size};
 use smithay::reexports::calloop::LoopHandle;
 
 use gnoblin_output::{DisplayMode, OutputDescriptor};
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::HdrLevels;
 
 pub use input_settings::InputSettingsRefusal;
 pub use selection::{SelectionRefusal, SelectionTarget};
 pub use tablet::{PadLayout, Stylus, TabletAxes, TabletEvent, TabletTool, ToolAxes, ToolKind};
 
 pub use dmabuf::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider, DmabufSource, DmabufSupport};
-pub use explicit_sync::{ExplicitSync, ExplicitSyncRefusal, Retirement};
+pub use explicit_sync::{ExplicitSync, ExplicitSyncRefusal};
+pub use gnoblin_render_frame::retire::Retirement;
 
 gnoblin_log::logger!(log = "backend");
 
@@ -208,9 +210,15 @@ pub struct Output {
     /// compositing scale `scale * supersample` and shown at `mode`. One is no supersampling. The logical size does
     /// not depend on it.
     pub supersample: Scale,
+    /// How the monitor is turned: the frame is composed upright in the turned space ([`Output::virtual_size`] swaps
+    /// the mode's axes for a quarter turn) and the backend turns it into the mode's buffer when it shows it.
+    pub orientation: Orientation,
     /// The monitor's EDID identity (`MAN:product:serial`), or `None` for an output that reports none. A saved profile
     /// is keyed by the connector and this, so a different panel on the same port does not inherit it.
     pub identity: Option<String>,
+    /// How the monitor is driven in HDR10, or `None` for SDR: the backend sets it when the output's configuration asks
+    /// for HDR and the monitor and connector can show it. Clients are told the output expects HDR10 while it is set.
+    pub hdr: Option<HdrLevels>,
 }
 
 impl Output {
@@ -223,7 +231,9 @@ impl Output {
             mode,
             scale,
             supersample: Scale::IDENTITY,
+            orientation: Orientation::Normal,
             identity: None,
+            hdr: None,
         }
     }
 
@@ -234,10 +244,24 @@ impl Output {
         self
     }
 
+    /// The same output driven in HDR10 at `hdr`, or SDR with `None`.
+    #[must_use]
+    pub fn with_hdr(mut self, hdr: Option<HdrLevels>) -> Self {
+        self.hdr = hdr;
+        self
+    }
+
     /// The same output composed at `supersample` times its mode.
     #[must_use]
     pub fn with_supersample(mut self, supersample: Scale) -> Self {
         self.supersample = supersample;
+        self
+    }
+
+    /// The same output turned by `orientation`.
+    #[must_use]
+    pub fn with_orientation(mut self, orientation: Orientation) -> Self {
+        self.orientation = orientation;
         self
     }
 
@@ -248,11 +272,21 @@ impl Output {
         self.scale.product(self.supersample)
     }
 
-    /// The size of the surface the output is composed on: the mode times the supersample factor, which is the mode
-    /// itself when there is no supersampling.
+    /// The size of the surface the output is composed on: the mode turned by the orientation (a quarter turn swaps
+    /// its axes) times the supersample factor, which is the turned mode itself when there is no supersampling.
     #[must_use]
     pub fn virtual_size(&self) -> Size {
-        Self::virtual_extent(self.mode, self.supersample)
+        Self::composed_extent(self.mode, self.orientation, self.supersample)
+    }
+
+    /// The surface an output in `mode`, turned by `orientation` and supersampled by `supersample`, is composed on.
+    #[must_use]
+    pub fn composed_extent(mode: DisplayMode, orientation: Orientation, supersample: Scale) -> Size {
+        let turned = mode.presented_size(orientation);
+        Self::virtual_extent(
+            DisplayMode::new(turned.width, turned.height, mode.refresh_mhz),
+            supersample,
+        )
     }
 
     /// `mode` times `supersample`, in pixels. A factor that does not give a whole size is refused before an output
@@ -270,14 +304,10 @@ impl Output {
         Size::new(axis(mode.width), axis(mode.height))
     }
 
-    /// The logical extent the mode and scale produce.
-    ///
-    /// Rotation is not part of a backend output in this slice: the headless output
-    /// never rotates, and the DRM backend will carry the panel orientation in the
-    /// descriptor it derives from EDID.
+    /// The logical extent the mode, orientation and scale produce.
     #[must_use]
     pub fn logical_size(&self) -> Size {
-        self.mode.logical_size(gnoblin_types::Orientation::Normal, self.scale)
+        self.mode.logical_size(self.orientation, self.scale)
     }
 
     /// The output as the layout engine sees it.
@@ -305,6 +335,19 @@ pub enum Present {
     /// tested without a GPU, and pretending a swap happened would make a test
     /// believe a software renderer is installed.
     Nothing,
+}
+
+/// When a frame reached the screen, as the display reported it: what a backend whose [`Backend::reports_presentation`]
+/// is true tells the host through [`Host::presented`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Presentation {
+    /// The time the frame was shown, on `CLOCK_MONOTONIC`, the clock `wp_presentation` names.
+    pub time: std::time::Duration,
+    /// The display's refresh counter for that frame (the kernel's vblank sequence of the CRTC).
+    pub sequence: u64,
+    /// Whether `time` is the display's own (the kernel's page-flip timestamp) rather than a reading the compositor
+    /// took when it heard of the flip.
+    pub hardware_clock: bool,
 }
 
 /// A surface a backend can present to, and the renderer that draws into it.
@@ -819,6 +862,12 @@ pub trait Host {
     /// writes to `fd` what the client that owns the selection sends, and drops it when there is nothing to send. The
     /// default drops `fd`, which is an empty paste.
     fn session_selection_wanted(&mut self, _target: SelectionTarget, _mime_type: String, _fd: std::os::fd::OwnedFd) {}
+
+    /// A frame [`Backend::render`] answered [`Present::Rendered`] for reached the screen of `output` at
+    /// `presentation`, or never will (`None`: the flip was dropped, or the output went away). Only a backend whose
+    /// [`Backend::reports_presentation`] is true calls it, from [`Backend::dispatch`], once for each such frame and in
+    /// the order they were rendered. The default ignores it.
+    fn presented(&mut self, _output: OutputId, _presentation: Option<Presentation>) {}
 }
 
 /// What a backend's renderer does on the device it is on, in one value: everything the host asks of the renderer
@@ -988,6 +1037,14 @@ pub trait Backend<S: Host + 'static> {
         Err(DmabufImportError::Unsupported)
     }
 
+    /// Whether a frame [`Backend::render`] answers [`Present::Rendered`] for is shown only later, and this backend then
+    /// says when through [`Host::presented`]: a display that flips on its own vblank (the DRM backend). The default,
+    /// `false`, is a backend whose frame is as presented as it will be when `render` returns, which the host stamps
+    /// with its own clock then.
+    fn reports_presentation(&self) -> bool {
+        false
+    }
+
     /// How many frames this backend's renderer has submitted and how many the GPU has finished, which is what the host
     /// holds a client's release point against: a buffer that frames up to `submitted` may have read is given back once
     /// `retired` reaches that count. Asked after every turn that drew, and only while [`Capabilities::explicit_sync`]
@@ -1106,33 +1163,57 @@ pub trait Backend<S: Host + 'static> {
         Err(BackendError::Unsupported(output))
     }
 
-    /// Drive `output` at `mode`, `scale` and `supersample`. Backends that cannot re-mode a live output
-    /// refuse, which is the default. A backend that can reports [`OutputControls::configure`]. A backend that cannot
-    /// compose larger than the display refuses any factor but one.
+    /// Drive `output` at `mode`, `scale` and `supersample`, turned by `orientation`. Backends that cannot re-mode a
+    /// live output refuse, which is the default. A backend that can reports [`OutputControls::configure`]. A backend
+    /// that cannot compose larger than the display refuses any factor but one, and one that cannot show a turned frame
+    /// refuses any orientation but [`Orientation::Normal`].
     ///
-    /// The change is all or nothing: on `Err` the output keeps the mode, scale, supersample factor and buffers it
-    /// had, and its controls (gamma, power), so the caller can roll a multi-output configuration back by configuring
-    /// the outputs it already changed to what they were.
+    /// The change is all or nothing: on `Err` the output keeps the mode, scale, supersample factor, orientation and
+    /// buffers it had, and its controls (gamma, power), so the caller can roll a multi-output configuration back by
+    /// configuring the outputs it already changed to what they were.
     fn configure_output(
         &mut self,
         output: OutputId,
         _mode: DisplayMode,
         _scale: Scale,
         _supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
         Err(BackendError::Unsupported(output))
     }
 
-    /// Checks that [`Backend::configure_output`] would accept `mode`, `scale` and `supersample` on `output`, without
-    /// changing it. The default refuses, like `configure_output`: a backend that cannot re-mode cannot test a re-mode.
+    /// Checks that [`Backend::configure_output`] would accept `mode`, `scale`, `supersample` and `orientation` on
+    /// `output`, without changing it. The default refuses, like `configure_output`: a backend that cannot re-mode
+    /// cannot test a re-mode.
     fn test_output(
         &mut self,
         output: OutputId,
         _mode: DisplayMode,
         _scale: Scale,
         _supersample: Scale,
+        _orientation: Orientation,
     ) -> Result<(), BackendError> {
         Err(BackendError::Unsupported(output))
+    }
+
+    /// Drives `output` in HDR10 with SDR white (every undescribed surface's white) shown at `sdr_white` cd/m², or back
+    /// in SDR with `None`. On `Ok` the output's [`Output::hdr`] says how it is driven, and the backend reports it with
+    /// [`BackendEvent::OutputResized`], so clients hear the new description. A change of `sdr_white` alone changes the
+    /// frames only.
+    ///
+    /// The default drives every output in SDR: `None` is accepted, and HDR10 refused with [`BackendError::Hdr`].
+    ///
+    /// # Errors
+    ///
+    /// [`BackendError::Hdr`] naming why the output cannot be driven in HDR10 (its monitor, connector, plane or
+    /// renderer), [`BackendError::ModesetDisabled`] when the backend has mode changes turned off (a new signal is a
+    /// modeset of the connector), and [`BackendError::ModesetRefused`] when the kernel refused it. The output is then
+    /// driven as it was.
+    fn set_hdr(&mut self, output: OutputId, sdr_white: Option<u32>) -> Result<(), BackendError> {
+        match sdr_white {
+            None => Ok(()),
+            Some(_) => Err(BackendError::Hdr(output, "this backend draws every output in SDR")),
+        }
     }
 
     /// The largest virtual surface edge, in pixels, `output` can be composed at: what a supersample factor may make
@@ -1175,6 +1256,13 @@ pub trait Backend<S: Host + 'static> {
     /// output. The default is the one mode the output is in, which is every mode a virtual output has.
     fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
         self.output(output).map(|known| vec![known.mode]).unwrap_or_default()
+    }
+
+    /// The scale `output` takes when nothing in the session sets one, or [`None`] when that is the identity scale. A
+    /// nested output's window has the scale its host prefers for it, so `monitors.global-scale` left unset, or an
+    /// `output` section's scale removed, gives the output back to its host's scale and not to one.
+    fn natural_scale(&self, _output: OutputId) -> Option<Scale> {
+        None
     }
 }
 
@@ -1256,6 +1344,9 @@ pub enum BackendError {
     Supersample(OutputId),
     /// The backend has no virtual outputs to add or remove: its outputs are displays or host windows.
     NoVirtualOutputs,
+    /// The output cannot be driven in HDR10; the text says why (its monitor, its connector, its plane or its renderer).
+    /// The output stays in SDR.
+    Hdr(OutputId, &'static str),
 }
 
 impl fmt::Display for BackendError {
@@ -1306,6 +1397,12 @@ impl fmt::Display for BackendError {
                 write!(
                     formatter,
                     "this backend drives displays or host windows, not virtual outputs, so it cannot add or remove one"
+                )
+            }
+            Self::Hdr(output, reason) => {
+                write!(
+                    formatter,
+                    "output {output} cannot be driven in HDR10: {reason}; it stays in SDR"
                 )
             }
         }

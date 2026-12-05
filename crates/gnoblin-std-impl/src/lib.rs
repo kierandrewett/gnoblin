@@ -30,8 +30,11 @@
 //!   becomes on a node: effects (shadows, borders, the backdrop blur), opacity and corner radius.
 //! - `scene` and `camera`: nodes, views, `Camera3D` and the flat `Camera2D`, with the checks of the TypeScript scene.
 //! - `xr`: the headset's session (the seat named `xr`), its room of panels on a ring, and the controller drags that move them.
+//! - `policy` and `runtime`: the window policy (focus, the requests of windows, the keyboard move and resize, the drags and gestures
+//!   that act on windows) and the runtime that hears the compositor's events for it and runs its timers. The library draws nothing.
+//! - `time_format`: local time written the way a format says.
 //! - `generation`: everything the library keeps for one generation, in one record per `GnoblinCtx` (the object model, the one object of
-//!   each library id, the held clients, the toolkit, the scene, XR, the built-in layouts), its one shutdown hook and the one order in
+//!   each library id, the held clients, the runtime, the scene, XR, the built-in layouts), its one shutdown hook and the one order in
 //!   which a generation retires: through the hook when it is replaced or stopped (handing on to its successors), and through the guard
 //!   the hook owns when it is abandoned and its hooks never run.
 //!
@@ -58,38 +61,35 @@ mod exports;
 mod fit;
 mod floating;
 mod floating_api;
-mod frame;
 mod generation;
 mod layout;
-mod lock;
 mod math;
-mod menus;
 mod nodes;
 mod object;
 mod objects;
-mod plugin;
 mod plugin_state;
 mod policy;
 mod providers;
+mod runtime;
 mod scene;
 mod splits;
 mod standalone;
 mod state;
 mod style;
 mod table;
+mod time_format;
 mod turn;
-mod ui;
 mod workspace;
 mod workspace_objects;
 mod xr;
 
 pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error};
 
-/// What a test of the toolkit may change (the measurer of text). Not part of the library's interface: it is built for this crate's own
-/// tests, which enable the feature through a development dependency on the crate itself.
+/// What a test of the library may read and change (the notices it reported, the stock focus policy). Not part of the library's
+/// interface: it is built for this crate's own tests, which enable the feature through a development dependency on the crate itself.
 #[cfg(feature = "testing")]
 #[doc(hidden)]
-pub use ui::testing as ui_testing;
+pub use runtime::testing;
 
 /// How many times this thread's library has asked the core for a node (a read or a write of one window, output or seat). A test that
 /// says a turn does no work per window compares it before and after. Not part of the library's interface.

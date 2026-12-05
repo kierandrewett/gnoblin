@@ -22,6 +22,12 @@
 //! config path it came from. A document written by an older schema can hold a key
 //! this version no longer accepts; it is then refused and reported, so the
 //! session starts from its defaults instead of running on settings nobody meant.
+//!
+//! Beside the last accepted document the same directory keeps the plugin settings
+//! layer of a `config.kdl` session ([`Store::plugin_settings`]): what the plugins
+//! wrote to device and compositor settings, under the sections `config.kdl` does
+//! not name. The next login lays the file over it, so a plugin's setting lasts
+//! and a section deleted from the file is not brought back from the last session.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -44,6 +50,9 @@ pub const FORMAT: u64 = 1;
 /// The file name inside the state directory.
 const FILE_NAME: &str = "last-good-config.json";
 
+/// The file name of the plugin settings layer inside the state directory.
+const PLUGIN_SETTINGS_FILE_NAME: &str = "plugin-settings.json";
+
 /// The directory Gnoblin owns under the state home.
 const DIRECTORY_NAME: &str = "gnoblin";
 
@@ -51,6 +60,8 @@ const DIRECTORY_NAME: &str = "gnoblin";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Store {
     directory: PathBuf,
+    /// The file inside `directory`: [`FILE_NAME`], or [`PLUGIN_SETTINGS_FILE_NAME`].
+    file_name: &'static str,
 }
 
 impl Store {
@@ -59,6 +70,18 @@ impl Store {
     pub fn new(state_home: &Path) -> Store {
         Store {
             directory: state_home.join(DIRECTORY_NAME),
+            file_name: FILE_NAME,
+        }
+    }
+
+    /// The store of the plugin settings layer beside this one: the same private
+    /// directory and envelope, its own file. A `config.kdl` session keeps there
+    /// what the plugins wrote under the sections the file does not name; the
+    /// last accepted document stays the one a broken file falls back to.
+    pub fn plugin_settings(&self) -> Store {
+        Store {
+            directory: self.directory.clone(),
+            file_name: PLUGIN_SETTINGS_FILE_NAME,
         }
     }
 
@@ -87,7 +110,7 @@ impl Store {
 
     /// The stored document's path.
     pub fn path(&self) -> PathBuf {
-        self.directory.join(FILE_NAME)
+        self.directory.join(self.file_name)
     }
 
     /// Store `config` as the document accepted from `source`.

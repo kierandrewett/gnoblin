@@ -274,13 +274,13 @@ impl ReloadScene {
                 out!("window id={id} gone");
             }
         }
-        for id in self.comp.ids_of_class("canvas") {
+        for id in self.comp.ids_of_class("buffer") {
             let name = match self.comp.value(id, "name") {
                 Some(MirrorValue::Text(name)) => name,
                 _ => String::new(),
             };
             out!(
-                "canvas id={id} name={name} x={} y={} z={}",
+                "buffer id={id} name={name} x={} y={} z={}",
                 self.comp.number(id, "x"),
                 self.comp.number(id, "y"),
                 self.comp.number(id, "z")
@@ -294,8 +294,8 @@ impl ReloadScene {
         };
         let destroyed = ops.iter().filter(|op| matches!(op, TxOp::Destroy { .. })).count();
         out!(
-            "tree made_canvases={} made_windows={} destroys={destroyed} claims={:?}",
-            made("canvas"),
+            "tree made_buffers={} made_windows={} destroys={destroyed} claims={:?}",
+            made("buffer"),
             made("window"),
             self.comp.claimed()
         );

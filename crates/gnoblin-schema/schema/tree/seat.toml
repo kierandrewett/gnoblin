@@ -288,6 +288,16 @@ name = "desktop_workspaces"
 type = "list<string>"
 since = "0.2.0"
 
+# Which workspace each output shows, one `connector:id` item per output that shows a workspace of its own, in the order of the
+# outputs: the output's `connector` (as its screen node names it), then the id of the workspace, as `desktop_workspaces` lists it.
+# An output that shows no workspace, or that another output's workspace spans over, is not listed. The desktop writes it when it
+# changes. The compositor publishes it as each `gnoblin.workspace` object's `output`, which `gnoblinctl workspace list` shows. It
+# is read only while a module holds the tree, like `desktop_workspaces`.
+[[object.property]]
+name = "shown_workspaces"
+type = "list<string>"
+since = "0.2.0"
+
 # Move the pointer.
 [[object.method]]
 name = "warp"
@@ -414,7 +424,7 @@ since = "0.2.0"
 # and an observer may not. A grab is refused while the session is locked, unless the compositor's own lock covers it and
 # the plugin has engaged its lock screen (`Lock.engaged`) and `node` is part of that screen; a grab that is held when
 # the session locks ends at once unless it is that one, and ends again when the plugin's lock screen goes. The
-# compositor's own dialogs (a consent or passphrase dialog, the lock card) take the keys and buttons before a grab does.
+# compositor's own dialogs (a consent or passphrase dialog) take the keys and buttons before a grab does.
 # A grab ends when the plugin asks, when `node` is destroyed, when the plugin that made it detaches and when the
 # script generation that made it ends. A grab with the `id` of the grab held replaces it. On the call the text is
 # `scope` and the arguments are `id` and the node's id.

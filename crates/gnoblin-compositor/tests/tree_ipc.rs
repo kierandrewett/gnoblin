@@ -939,35 +939,33 @@ fn a_second_background_or_filter_is_too_large_and_an_out_of_range_grade_is_refus
     session.stop().expect("the session stops cleanly");
 }
 
-/// Create one node of class `canvas` under `parent`.
-fn create_canvas(id: u64, parent: u64) -> Vec<op::Properties> {
+/// Create one node of class `buffer` under `parent`.
+fn create_buffer(id: u64, parent: u64) -> Vec<op::Properties> {
     let mut ops = create(id, parent);
-    ops[0].class = "canvas".to_owned();
+    ops[0].class = "buffer".to_owned();
     ops
 }
 
-/// The bytes of a paint list of one filled rectangle.
-fn paint_list() -> Vec<u8> {
-    use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-    gnoblin_paint::encode(&PaintList {
-        ops: vec![PaintOp::Rect {
-            x: 0.0,
-            y: 0.0,
-            width: 8.0,
-            height: 8.0,
-            radius: 0.0,
-            fill: Rgba8::new(10, 20, 30, 255),
-            stroke: Rgba8::TRANSPARENT,
-            stroke_width: 0.0,
-        }],
-    })
+/// The header of a `pixels` picture of 2 by 2 pixels with no damage: what the tree echoes of it.
+fn picture_header() -> Vec<u8> {
+    [u32::from_le_bytes(*b"GBUF"), 2, 2, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect()
 }
 
-fn set_content(node: u64, bytes: Vec<u8>) -> op::Properties {
+/// A `pixels` picture of 2 by 2 opaque pixels.
+fn picture() -> Vec<u8> {
+    let mut bytes = picture_header();
+    bytes.extend([10, 20, 30, 255].repeat(4));
+    bytes
+}
+
+fn set_pixels(node: u64, bytes: Vec<u8>) -> op::Properties {
     op::Properties {
         kind: "set".to_owned(),
         node,
-        key: "content".to_owned(),
+        key: "pixels".to_owned(),
         value_kind: "bytes".to_owned(),
         value_bytes: bytes,
         ..Default::default()
@@ -975,111 +973,77 @@ fn set_content(node: u64, bytes: Vec<u8>) -> op::Properties {
 }
 
 #[test]
-fn a_canvas_paint_list_is_published_as_bytes_and_read_back_in_the_next_snapshot() {
+fn a_buffer_picture_is_published_without_its_rows_and_read_back_in_the_next_snapshot() {
     let session = Session::start();
     let mut wire = Wire::connect(session.socket());
     let (attached, _) = attach_and_snapshot(&mut wire, 1);
 
-    let mut ops = create_canvas(1000, attached.root);
-    ops.push(set_content(1000, paint_list()));
+    let mut ops = create_buffer(1000, attached.root);
+    ops.push(set_pixels(1000, picture()));
     transact(&mut wire, 2, 0, 1, ops);
     let changes: ChangesPayload = event(&mut wire, "changes");
     let reply: ReplyPayload = reply(&mut wire, "transact");
-    assert!(reply.applied, "a paint list that decodes is accepted: {reply:?}");
-    let content = changes
+    assert!(reply.applied, "a picture that decodes is accepted: {reply:?}");
+    let pixels = changes
         .changes
         .iter()
-        .find(|change| change.kind == "set" && change.key == "content")
-        .expect("the content set is published");
-    assert_eq!(content.value_kind, "bytes");
-    assert_eq!(content.value_bytes, paint_list());
+        .find(|change| change.kind == "set" && change.key == "pixels")
+        .expect("the pixels set is published");
+    assert_eq!(pixels.value_kind, "bytes");
+    assert_eq!(
+        pixels.value_bytes,
+        picture_header(),
+        "the header and damage, not the rows"
+    );
 
-    // A plugin that attaches afterwards reads the content in its snapshot.
+    // A plugin that attaches afterwards reads the same echo in its snapshot.
     drop(wire);
     let (_wire, _attached, nodes) = attach_once_released(&session, 3);
-    let canvas = nodes
+    let buffer = nodes
         .iter()
         .find(|node| node.id == 1000)
-        .expect("the canvas is in the snapshot");
-    let prop = canvas
+        .expect("the buffer is in the snapshot");
+    let prop = buffer
         .props
         .iter()
-        .find(|prop| prop.key == "content")
-        .expect("the content is a property");
+        .find(|prop| prop.key == "pixels")
+        .expect("the pixels is a property");
     assert_eq!(
         (prop.value_kind.as_str(), prop.value_bytes.as_slice()),
-        ("bytes", paint_list().as_slice())
+        ("bytes", picture_header().as_slice())
     );
     session.stop().expect("the session stops cleanly");
 }
 
 #[test]
-fn f42_canvas_content_that_does_not_decode_is_refused_bad_paint() {
+fn buffer_pixels_that_do_not_decode_are_refused_bad_value() {
     let session = Session::start();
     let mut wire = Wire::connect(session.socket());
     let (attached, _) = attach_and_snapshot(&mut wire, 1);
 
-    let mut ops = create_canvas(1000, attached.root);
-    ops.push(set_content(1000, b"definitely not a paint list".to_vec()));
+    let mut ops = create_buffer(1000, attached.root);
+    ops.push(set_pixels(1000, b"definitely not a picture".to_vec()));
     transact(&mut wire, 2, 0, 1, ops);
     let reply: ReplyPayload = reply(&mut wire, "transact");
     assert!(!reply.applied);
-    assert_eq!(reply.code, "bad-paint");
+    assert_eq!(reply.code, "bad-value");
     assert_eq!(reply.failed_op, 2, "the third op is the bad one");
     session.stop().expect("the session stops cleanly");
 }
 
+/// Gnoblin draws no UI: the tree has no `canvas` class to paint shapes and text into, so a plugin that asks for one is
+/// refused.
 #[test]
-fn a_canvas_measure_is_answered_with_the_size_of_the_text() {
+fn the_tree_has_no_canvas_class() {
     let session = Session::start();
     let mut wire = Wire::connect(session.socket());
     let (attached, _) = attach_and_snapshot(&mut wire, 1);
-
-    let mut ops = create_canvas(1000, attached.root);
-    ops.push(op::Properties {
-        kind: "call".to_owned(),
-        node: 1000,
-        method: "measure".to_owned(),
-        args: 16.0_f64.to_bits().to_le_bytes().to_vec(),
-        text: "sans\nHello".to_owned(),
-        token: 77,
-        ..Default::default()
-    });
+    let mut ops = create(1000, attached.root);
+    ops[0].class = "canvas".to_owned();
     transact(&mut wire, 2, 0, 1, ops);
-    let mut answer = None;
-    let mut applied = None;
-    for _ in 0..4 {
-        let envelope = wire.receive().expect("a frame");
-        match (envelope.kind.as_ref(), envelope.member.as_str()) {
-            (Some(Kind::Event(_)), "answer") => answer = envelope.payload_as::<AnswerPayload>(),
-            (Some(Kind::Reply(_)), "transact") => {
-                applied = envelope.payload_as::<ReplyPayload>();
-                break;
-            }
-            _ => {}
-        }
-    }
-    assert!(applied.expect("the transaction is answered").applied);
-    let answer = answer.expect("the measure is answered");
-    assert_eq!(answer.token, 77);
-    assert_eq!(answer.error, "");
-    let result = String::from_utf8(answer.result).expect("the result is text");
-    let fields: Vec<u32> = result
-        .split(' ')
-        .map(|field| field.parse().expect("whole pixels"))
-        .collect();
-    let [width, height, ascent] = fields[..] else {
-        panic!("`<width> <height> <ascent>`, got {result:?}");
-    };
-    assert_eq!(height, 24, "a 16 pixel line box is 24 pixels tall");
-    assert!(
-        ascent > 12 && ascent < 24,
-        "the baseline of a 24 pixel line box lies in its lower half: {ascent}"
-    );
-    assert!(
-        width > 20 && width < 80,
-        "five letters at 16 pixels are some tens of pixels wide: {width}"
-    );
+    let reply: ReplyPayload = reply(&mut wire, "transact");
+    assert!(!reply.applied, "no class `canvas`: {reply:?}");
+    assert_eq!(reply.failed_op, 0);
     session.stop().expect("the session stops cleanly");
 }
 
@@ -1155,10 +1119,10 @@ fn a_views_capture_writes_a_png_and_answers_its_path_and_refuses_a_path_outside_
     let mut wire = Wire::connect(session.socket());
     let (attached, _) = attach_and_snapshot(&mut wire, 1);
 
-    let mut ops = create_canvas(1000, attached.root);
+    let mut ops = create_buffer(1000, attached.root);
     ops.push(set_double(1000, "width", 8.0));
     ops.push(set_double(1000, "height", 8.0));
-    ops.push(set_content(1000, paint_list()));
+    ops.push(set_pixels(1000, picture()));
     ops.extend(create_view(1001, attached.root));
     ops.push(set_double(1001, "width", 40.0));
     ops.push(set_double(1001, "height", 30.0));
@@ -1166,7 +1130,7 @@ fn a_views_capture_writes_a_png_and_answers_its_path_and_refuses_a_path_outside_
     transact(&mut wire, 2, 0, 1, ops);
     let _: ChangesPayload = event(&mut wire, "changes");
     let applied: ReplyPayload = reply(&mut wire, "transact");
-    assert!(applied.applied, "the canvas and the view are made: {applied:?}");
+    assert!(applied.applied, "the buffer and the view are made: {applied:?}");
 
     let directory = std::fs::canonicalize(session.directory()).expect("the runtime directory");
     let inside = directory.join("shot.png");

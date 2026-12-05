@@ -30,7 +30,7 @@ use gnoblin_proto::tree_value::WireValue;
 use gnoblin_render::transaction::{TreeCall, TreeChange, TreeRefusal, TreeValue, compositor_set, validate_and_apply};
 use gnoblin_render::tree_classes::TreeClasses;
 use gnoblin_render::tree_effects::ShaderCheck;
-use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_revision::{TreeRevisions, schema_readonly};
 use gnoblin_render::tree_wire::{changes_payload, transaction_from_wire, tree_value};
 use gnoblin_render::{Actor, NodeSpec, Rect, Scene};
 use gnoblin_render_frame::shader;
@@ -67,15 +67,6 @@ pub struct SentCall {
     pub method: String,
     pub args: Vec<u8>,
     pub token: u64,
-    pub text: String,
-}
-
-/// A `measure` call the plugin sent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Measure {
-    pub token: u64,
-    pub node: u64,
-    pub size: f64,
     pub text: String,
 }
 
@@ -172,7 +163,6 @@ pub struct Compositor {
     pub serial: u64,
     /// The ops of each transaction the plugin sent, in order.
     pub sent: Vec<Vec<TxOp>>,
-    pub measures: Vec<Measure>,
     pub queue: Vec<TreeIncoming>,
     /// The faults the next transactions meet, oldest first.
     pub faults: VecDeque<Fault>,
@@ -297,7 +287,6 @@ impl Compositor {
             serial: 1,
             claims: Vec::new(),
             sent: Vec::new(),
-            measures: Vec::new(),
             queue: Vec::new(),
             faults: VecDeque::new(),
             refused: 0,
@@ -356,7 +345,13 @@ impl Compositor {
             .map_err(|refused| refused.refusal)
             .and_then(|transaction| {
                 self.revisions
-                    .check(tx.base_serial, self.serial, &[], &transaction)
+                    .check(
+                        tx.base_serial,
+                        self.serial,
+                        &[],
+                        &transaction,
+                        &schema_readonly(&self.scene, &*CLASSES),
+                    )
                     .map(|()| transaction)
             })
             .and_then(|transaction| validate_and_apply(&mut self.scene, &*CLASSES, Actor::Plugin, transaction));
@@ -415,9 +410,11 @@ impl Compositor {
             return;
         }
         for skipped in self.serial + 1..serial {
-            self.revisions.record(skipped, &[]);
+            self.revisions
+                .record(skipped, &[], &schema_readonly(&self.scene, &*CLASSES));
         }
-        self.revisions.record(serial, changes);
+        self.revisions
+            .record(serial, changes, &schema_readonly(&self.scene, &*CLASSES));
         self.serial = serial;
     }
 
@@ -570,8 +567,8 @@ impl Compositor {
         removed
     }
 
-    /// What the compositor does with a call it took: a seat claim is held (or refused, as a duplicate), an unclaim lets
-    /// one go, and a `measure` is kept for the test to answer.
+    /// What the compositor does with a call it took: a seat claim is held (or refused, as a duplicate), and an unclaim lets
+    /// one go.
     fn call(&mut self, call: &TreeCall) {
         let node = call.node.get();
         let method = call.method.as_str();
@@ -612,16 +609,6 @@ impl Compositor {
             // A drag whose claim goes ends without a word to the owner.
             self.drags.remove(&id);
             self.claim_calls.push((method.to_owned(), id, 0, String::new()));
-        }
-        if method == "measure"
-            && let [size] = call.args.as_slice()
-        {
-            self.measures.push(Measure {
-                token: call.token,
-                node,
-                size: f64::from_le_bytes(size.to_le_bytes()),
-                text: call.text.expose().to_owned(),
-            });
         }
     }
 }
@@ -1174,10 +1161,6 @@ impl FakeCompositor {
         self.0.borrow().queue.clone()
     }
 
-    pub fn measures(&self) -> Vec<Measure> {
-        self.0.borrow().measures.clone()
-    }
-
     pub fn sent_count(&self) -> usize {
         self.0.borrow().sent.len()
     }
@@ -1202,7 +1185,7 @@ impl FakeCompositor {
             .collect()
     }
 
-    /// Whether any property of any node holds `needle` as text, or inside paint bytes.
+    /// Whether any property of any node holds `needle` as text, or inside bytes.
     pub fn holds(&self, needle: &str) -> bool {
         let c = self.0.borrow();
         c.nodes
@@ -1220,7 +1203,7 @@ impl FakeCompositor {
         self.0.borrow().sent.iter().skip(mark).flatten().cloned().collect()
     }
 
-    /// The `(node, method)` of every call but `measure` the plugin sent, in order.
+    /// The `(node, method)` of every call the plugin sent, in order.
     pub fn calls(&self) -> Vec<(u64, String)> {
         self.0
             .borrow()
@@ -1228,7 +1211,7 @@ impl FakeCompositor {
             .iter()
             .flatten()
             .filter_map(|op| match op {
-                TxOp::Call { node, method, .. } if method != "measure" => Some((*node, method.clone())),
+                TxOp::Call { node, method, .. } => Some((*node, method.clone())),
                 _ => None,
             })
             .collect()
@@ -1265,15 +1248,6 @@ impl FakeCompositor {
             .count()
     }
 
-    pub fn canvases(&self) -> Vec<u64> {
-        let c = self.0.borrow();
-        c.nodes
-            .iter()
-            .filter(|(_, node)| node.class == "canvas")
-            .map(|(id, _)| *id)
-            .collect()
-    }
-
     pub fn children(&self, node: u64) -> Vec<u64> {
         self.0
             .borrow()
@@ -1289,7 +1263,7 @@ impl FakeCompositor {
         }
     }
 
-    /// `x,y,width,height` of a canvas, as whole numbers when they are.
+    /// `x,y,width,height` of a node, as whole numbers when they are.
     pub fn rect(&self, node: u64) -> String {
         format!(
             "{},{},{},{}",
@@ -1298,19 +1272,6 @@ impl FakeCompositor {
             self.number(node, "width"),
             self.number(node, "height")
         )
-    }
-
-    pub fn content(&self, node: u64) -> Option<Vec<u8>> {
-        match self
-            .0
-            .borrow()
-            .nodes
-            .get(&node)
-            .and_then(|entry| entry.props.get("content"))
-        {
-            Some(MirrorValue::Bytes(bytes)) => Some(bytes.clone()),
-            _ => None,
-        }
     }
 
     pub fn flag(&self, node: u64, key: &str) -> Option<bool> {

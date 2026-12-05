@@ -158,11 +158,11 @@ fn the_focus_decision_is_a_pure_function_of_the_settings_and_one_event() {
     let from = |launcher: bool| event(added, &[(1, b(launcher))]);
     let held = |kind, held: bool| event(kind, &[(2, b(held))]);
     let leaving = |focused: bool, here: bool| event(leave, &[(3, b(here)), (4, b(focused))]);
-    veq!(decide(base(click), from(false)), "true/false/false/null/null");
+    veq!(decide(base(click), from(false)), "true/false/true/null/null");
     veq!(decide(base(click), from(true)), "false/false/false/null/null");
     veq!(
         decide(settings(click, allow, true, false, 500.0, false), from(true)),
-        "true/false/false/null/null"
+        "true/false/true/null/null"
     );
     veq!(decide(base(click), event(press, &[])), "true/false/true/null/null");
     veq!(
@@ -670,8 +670,21 @@ fn floating_world() -> (Rig, W) {
     (rig, reposition)
 }
 
+/// A key pressed while `grab` runs: it reaches the node the seat's focus names, which is the node the mode gave the keyboard to. The grab
+/// itself is a plain object with no node of its own.
 fn key(rig: &mut Rig, grab: &W, name: &str) {
-    rig.comp.key(grab.node(), name, "", true);
+    // What the mode sent lands first: the grab's node and the seat's focus on it.
+    rig.settle();
+    let seat = rig.comp.ids_of_class("seat")[0];
+    let Some(MirrorValue::Node(held)) = rig.comp.value(seat, "focus") else {
+        panic!("the seat's focus names no node while the grab runs");
+    };
+    assert_ne!(held, 3, "the grab holds the keyboard, not the window");
+    assert!(
+        matches!(grab.get("client"), Val::Text(_)),
+        "the grab is readable while it runs"
+    );
+    rig.comp.key(held, name, "", true);
     rig.settle();
 }
 

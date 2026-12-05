@@ -40,7 +40,7 @@ use gnoblin_render_frame::effect::{
     self, BorderRing, InsetShadow, MAX_RADIUS, OuterShadow, casts_inset, casts_outer, grade_of,
 };
 use gnoblin_render_frame::frame::{Layer, OutputFrame, Overlay, Surface, SurfaceSource};
-use gnoblin_render_frame::geometry::physical_rect;
+use gnoblin_render_frame::geometry::{TextureMap, physical_rect};
 use gnoblin_render_frame::grade::{self, Grade};
 use gnoblin_render_frame::shader::uniforms::{Uniforms, UserBlock};
 
@@ -423,7 +423,7 @@ enum LayerContent {
     /// One colour, straight.
     Solid(Color),
     /// A texture (its slot), by the crop that maps the layer onto it.
-    Surface([f32; 4], TextureSlot),
+    Surface(TextureMap, TextureSlot),
 }
 
 /// A flat layer as the draws of its parts read it.
@@ -526,7 +526,7 @@ pub(super) fn chain(
 ) -> Vec<ChainStep> {
     let passes = shaders.of(index);
     let (dst, src) = match layer {
-        Layer::Solid(solid) => (solid.dst, [0.0, 0.0, 1.0, 1.0]),
+        Layer::Solid(solid) => (solid.dst, TextureMap::WHOLE),
         Layer::Surface(surface) => {
             let Some(Some(size)) = sizes.layers.get(index) else {
                 return Vec::new();
@@ -551,7 +551,7 @@ pub(super) fn chain(
         };
         let uniforms = Uniforms::surface(
             quad,
-            if step == 0 { src } else { [0.0, 0.0, 1.0, 1.0] },
+            if step == 0 { src } else { TextureMap::WHOLE },
             Color::WHITE,
             1.0,
             0.0,
@@ -683,7 +683,8 @@ impl Draws {
             TextureSlot::Layer(index)
         } else {
             // The chain's images are the size of the quad and are read whole.
-            uniforms.src = [0.0, 0.0, 1.0, 1.0];
+            uniforms.src = TextureMap::WHOLE.src;
+            uniforms.swap = false;
             TextureSlot::Chain(index, (passes.len() - 2) % 2)
         };
         self.push_user(built, last, shaders.time, slot, index, scissor, quad, &uniforms);
@@ -1129,15 +1130,19 @@ fn to_rect(rect: Rectangle<i32, Physical>) -> Rect {
     )
 }
 
-/// Where a surface's crop sits in its texture, as origin and scale in texture coordinates.
-pub(super) fn texture_mapping(surface: &Surface, (width, height): (u32, u32)) -> [f32; 4] {
+/// How a surface's quad maps onto its texture: the crop as origin and scale in texture coordinates, turned back by the
+/// buffer's `wl_surface.set_buffer_transform` ([`TextureMap::oriented`]).
+pub(super) fn texture_mapping(surface: &Surface, (width, height): (u32, u32)) -> TextureMap {
     let crop: RectF = surface.src;
-    [
-        crop.x as f32 / width as f32,
-        crop.y as f32 / height as f32,
-        crop.width as f32 / width as f32,
-        crop.height as f32 / height as f32,
-    ]
+    TextureMap::oriented(
+        [
+            crop.x as f32 / width as f32,
+            crop.y as f32 / height as f32,
+            crop.width as f32 / width as f32,
+            crop.height as f32 / height as f32,
+        ],
+        surface.transform,
+    )
 }
 
 /// The union of `rects` as rectangles that do not overlap.

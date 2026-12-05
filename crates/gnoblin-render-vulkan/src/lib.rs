@@ -40,8 +40,8 @@
 //! - **Supersampling**: [`Vulkan::downsampled`] averages a target composed at `mode * s` down to the mode and reads it
 //!   back (`downsample.rs`).
 //!
-//! A buffer's `set_buffer_transform` is not drawn, which is what the GLES renderer does too. The
-//! `shader` pass is drawn (below).
+//! A buffer's `set_buffer_transform` is drawn: the layer's texture mapping turns the crop back (`TextureMap::oriented`
+//! in `gnoblin-render-frame`), as the GLES and the software renderer do. The `shader` pass is drawn (below).
 //!
 //! # Frames in flight, textures and memory
 //!
@@ -149,6 +149,7 @@
 
 mod blur;
 mod capture;
+mod colour;
 mod context;
 mod dmabuf;
 mod downsample;
@@ -158,11 +159,11 @@ mod error;
 mod external;
 mod formats;
 mod frame;
-#[cfg(test)]
-mod harness;
+mod import;
 mod memory;
 mod pipeline;
 mod plan;
+mod scanout;
 mod scratch;
 mod shader;
 mod spatial;
@@ -185,26 +186,29 @@ pub use context::{DeviceChoice, DeviceInfo, GpuKind, Loader, Validation, VulkanO
 pub use dmabuf::DmabufError;
 pub use error::VulkanError;
 pub use external::{SYNC_READ, SYNC_WRITE, export_sync_file, import_sync_file, wait_for_writer};
-pub use formats::dmabuf_formats;
+pub use formats::linear_formats;
 pub use pipeline::PipelineCacheLocation;
+pub use scanout::ScanoutBuffer;
 
 use context::VkContext;
 use frame::{RenderTarget, Saved};
 use memory::{VkBuffer, VkImage};
-use pipeline::{Compiled, Pipelines, ShaderPipelines, ShaderSources};
+use pipeline::{Compiled, Drawing, Pipelines, ShaderSources};
 use scratch::ScratchPool;
-use spatial::{DepthExtras, DepthTarget};
+use spatial::DepthTarget;
 use subtree::ViewStore;
 use sync::{FrameRing, MIN_BUFFER, RetireQueue};
 use textures::TextureCache;
 
 use ash::vk;
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::HdrLevels;
 use gnoblin_render_frame::error::RenderError;
-use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_bytes};
+use gnoblin_render_frame::footprint::{Footprint, image_bytes};
 use gnoblin_render_frame::frame::OutputFrame;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::redraw::RedrawSignal;
+use gnoblin_render_frame::retire::Retirement;
 
 /// What the renderer has done, which a test reads to prove that a frame did nothing, or did only what it had to.
 ///
@@ -238,18 +242,6 @@ pub struct Stats {
     pub pipeline_cache_loaded: bool,
 }
 
-/// The device's timeline as two counts: what was submitted and what the GPU has finished.
-///
-/// Both only grow. A submission signals the next value of the timeline, so a thing that read a client's buffer for
-/// every submission up to `submitted` is done reading it once `completed` reaches that count.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FrameProgress {
-    /// The number of the last submission: a frame, a capture, the clear of a new target.
-    pub submitted: u64,
-    /// The number of the last submission the GPU has finished, and every one before it.
-    pub completed: u64,
-}
-
 /// One physical GPU, shared by every output on it.
 ///
 /// It owns what is the GPU's and not an output's: the Vulkan device, the allocator, the compiled pipelines and the plugin's
@@ -263,12 +255,17 @@ pub struct VulkanDevice {
     textures: RefCell<TextureCache>,
     /// The pictures of Views, drawn from the scenes frames carry.
     views: RefCell<ViewStore>,
-    /// The pipelines of the plugin's shader passes, made when a frame first draws a source.
-    shaders: RefCell<ShaderPipelines>,
+    /// What an SDR output draws with: the pass set of [`context::TARGET_FORMAT`], the plugin's pipelines and the
+    /// depth-stencil extras. View pictures are drawn with it on every output.
+    sdr: Rc<Drawing>,
+    /// What outputs of other target formats draw with (an HDR output's half floats), made when one first draws.
+    others: RefCell<Vec<Rc<Drawing>>>,
+    /// The colour pass: described surfaces into an output's working space, and an HDR output's signal.
+    colour: colour::ColourPass,
     pipelines: Pipelines,
-    /// The depth-stencil pass and the pipelines of 3D layers, Views and the whole-target passes; `None` on a device with no
-    /// depth-stencil format to draw into.
-    extras: Option<DepthExtras>,
+    /// The import pass of client dmabufs as images; `None` on a device without modifier import, which takes linear
+    /// buffers through the CPU (`dmabuf.rs`).
+    importer: RefCell<Option<import::Importer>>,
     /// The unit quad every draw scales to its rectangle.
     quad: VkBuffer,
     /// Set when the device was lost; every output on it returns [`RenderError::Lost`].
@@ -310,22 +307,53 @@ impl VulkanDevice {
         let corners: [f32; 8] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
         let bytes: Vec<u8> = corners.iter().flat_map(|value| value.to_ne_bytes()).collect();
         quad.write(0, &bytes);
-        let extras = match context.depth_format {
-            Some(format) => Some(DepthExtras::new(&context, format)?),
-            None => None,
-        };
+        let sdr = Rc::new(Drawing::new(&context, &pipelines, context::TARGET_FORMAT, true)?);
+        let colour = colour::ColourPass::new(&context)?;
+        let importer = import::Importer::new(&context)?;
         Ok(Rc::new(Self {
             retire: RefCell::new(RetireQueue::default()),
             textures: RefCell::new(TextureCache::default()),
             views: RefCell::new(ViewStore::default()),
-            shaders: RefCell::new(ShaderPipelines::new(&context, &pipelines)),
-            extras,
+            sdr,
+            others: RefCell::new(Vec::new()),
+            colour,
+            importer: RefCell::new(importer),
             pipelines,
             quad,
             lost: Cell::new(false),
             epoch: Instant::now(),
             context,
         }))
+    }
+
+    /// What an output whose target is of `format` draws with, made the first time an output asks.
+    ///
+    /// # Errors
+    ///
+    /// The [`VulkanError`] of a pass or pipeline the driver refuses for `format`.
+    fn drawing(&self, format: vk::Format) -> Result<Rc<Drawing>, VulkanError> {
+        if format == self.sdr.passes.format {
+            return Ok(Rc::clone(&self.sdr));
+        }
+        if let Some(found) = self
+            .others
+            .borrow()
+            .iter()
+            .find(|drawing| drawing.passes.format == format)
+        {
+            return Ok(Rc::clone(found));
+        }
+        // Only the SDR drawing's worker writes the pipeline cache file.
+        let made = Rc::new(Drawing::new(&self.context, &self.pipelines, format, false)?);
+        self.others.borrow_mut().push(Rc::clone(&made));
+        Ok(made)
+    }
+
+    /// Every drawing the device has made.
+    fn drawings(&self) -> Vec<Rc<Drawing>> {
+        std::iter::once(Rc::clone(&self.sdr))
+            .chain(self.others.borrow().iter().cloned())
+            .collect()
     }
 
     /// The device the renderer draws on.
@@ -375,20 +403,21 @@ impl VulkanDevice {
         }
     }
 
-    /// How far the GPU has got through what this device was asked to do: see [`FrameProgress`].
+    /// How far the GPU has got through what this device was asked to do: every submission (a frame, a capture, the
+    /// clear of a new target) signals the next value of the device's timeline.
     ///
     /// A device that was lost reports everything as finished, because nothing will run on it again, and a caller that
     /// waits for a frame to retire (the compositor, before it tells a client it may reuse a buffer) must not wait for
     /// ever on work that is gone.
     #[must_use]
-    pub fn frame_progress(&self) -> FrameProgress {
+    pub fn frame_progress(&self) -> Retirement {
         let submitted = self.context.timeline.submitted();
-        let completed = if self.lost.get() {
+        let retired = if self.lost.get() {
             submitted
         } else {
             self.context.completed()
         };
-        FrameProgress { submitted, completed }
+        Retirement { submitted, retired }
     }
 
     /// The bytes the device holds that are not an output's: the textures of client buffers, as `scratch`.
@@ -420,11 +449,30 @@ impl VulkanDevice {
         self.context.render_node
     }
 
+    /// The format and modifier pairs a client may share: every pair the device imports as an image (any tiling the driver
+    /// samples, and NV12 and P010) and the linear packed ones, which a device without modifier import copies through the
+    /// CPU.
+    #[must_use]
+    pub fn dmabuf_formats(&self) -> Vec<smithay::backend::allocator::Format> {
+        let mut formats = self
+            .importer
+            .borrow()
+            .as_ref()
+            .map(|importer| importer.support.formats())
+            .unwrap_or_default();
+        for linear in linear_formats() {
+            if !formats.contains(&linear) {
+                formats.push(linear);
+            }
+        }
+        formats
+    }
+
     /// Whether the device draws a View's subtree into an image: it has a depth-stencil format to draw them with. A device
     /// without one skips every View layer, so [`Vulkan::device_draws`] answers from this.
     #[must_use]
     pub fn draws_views(&self) -> bool {
-        self.extras.is_some()
+        self.sdr.extras.is_some()
     }
 
     /// Whether the validation layer is on for this device.
@@ -451,8 +499,18 @@ impl VulkanDevice {
     /// Marks the device lost and drops every shader pipeline: nothing is drawn on it again.
     fn lose(&self) {
         if !self.lost.replace(true) {
-            self.shaders.borrow_mut().drain();
+            for drawing in self.drawings() {
+                drawing.shaders.borrow_mut().drain();
+            }
         }
+    }
+
+    /// Takes the plugin pipelines every drawing's cache evicted, for the caller to retire.
+    fn take_retired_pipelines(&self) -> Vec<vk::Pipeline> {
+        self.drawings()
+            .iter()
+            .flat_map(|drawing| drawing.shaders.borrow_mut().take_retired())
+            .collect()
     }
 }
 
@@ -501,8 +559,24 @@ pub struct Vulkan {
     scratch: Option<VkImage>,
     /// The target [`Vulkan::downsampled`] averages into.
     shown: Option<RenderTarget>,
+    /// The semaphore a scan-out write signals, exported as the flip's `sync_file`; made on the first write.
+    scanout_signal: scanout::Signal,
     /// The signal the plugin's shader worker asks this output for another frame on.
     redraw: RedrawSignal,
+    /// The surfaces' pictures in the output's working space (`colour.rs`).
+    colour: colour::ColourPictures,
+    /// An HDR output's HDR10 signal, encoded from the target at the end of each frame.
+    signal: Option<colour::Signal>,
+    /// An HDR output's signal of its shown image, for a scan-out buffer the output is averaged down or turned into.
+    shown_signal: Option<colour::Signal>,
+    /// The levels the output is driven in HDR with, `None` for SDR.
+    hdr: Option<HdrLevels>,
+    /// Whether the target was replaced since it was last painted, so the next frame paints all of it.
+    stale: bool,
+    /// The target formats whose shader worker asks this output for frames.
+    listening: Vec<vk::Format>,
+    /// What the output draws with: the drawing of its target's format.
+    drawing: Rc<Drawing>,
     device: Rc<VulkanDevice>,
 }
 
@@ -585,12 +659,13 @@ impl Vulkan {
         }
         let context = &device.context;
         let ring = FrameRing::new(context).map_err(|result| VulkanError::driver("create the frame slots", result))?;
-        let target = RenderTarget::new(context, device.pipelines.render_pass, physical)
+        let drawing = Rc::clone(&device.sdr);
+        let target = RenderTarget::new(context, &drawing.passes, physical)
             .map_err(|result| VulkanError::driver("create the target", result))?;
         let readback = VkBuffer::new(context, MIN_BUFFER, vk::BufferUsageFlags::TRANSFER_DST, true)
             .map_err(|result| VulkanError::driver("create the readback", result))?;
         let redraw = RedrawSignal::new();
-        device.shaders.borrow().listen(redraw.clone());
+        drawing.shaders.borrow().listen(redraw.clone());
         let mut output = Self {
             ring,
             active: 0,
@@ -605,7 +680,15 @@ impl Vulkan {
             depth: None,
             scratch: None,
             shown: None,
+            scanout_signal: scanout::Signal::default(),
             redraw,
+            colour: colour::ColourPictures::default(),
+            signal: None,
+            shown_signal: None,
+            hdr: None,
+            stale: false,
+            listening: vec![drawing.passes.format],
+            drawing,
             device: Rc::clone(device),
         };
         let image = output.target.image.raw();
@@ -641,7 +724,7 @@ impl Vulkan {
         let device = self.device.footprint();
         let pool = self.blur_images.bytes();
         Footprint {
-            target: image_bytes(self.physical, COLOUR_BYTES_PER_PIXEL),
+            target: image_bytes(self.physical, colour::texel_bytes(self.drawing.passes.format) as u64),
             scratch: device.scratch.saturating_add(pool),
             staging: self.host_bytes(),
             releasable: device.releasable.saturating_add(pool),
@@ -696,19 +779,24 @@ impl Vulkan {
     /// GPU, which finishes it while the next one is recorded.
     ///
     /// `scale` is the output's compositing scale: a frame's rectangles are logical and the
-    /// target is physical.
+    /// target is physical. A frame that turns HDR on or off ([`OutputFrame::hdr`]) replaces the target, and is painted
+    /// whole (`colour.rs`).
     ///
     /// # Errors
     ///
     /// [`RenderError::Lost`] when the device is gone, which is permanent for this renderer, and
-    /// [`RenderError::Failed`] when the driver refused the frame. A client buffer that cannot
-    /// be read or a texture that cannot be allocated is not an error: that layer is skipped and
+    /// [`RenderError::Failed`] when the driver refused the frame, or an HDR target on a device that cannot draw one. A
+    /// client buffer that cannot be read or a texture that cannot be allocated is not an error: that layer is skipped and
     /// the rest of the frame is drawn.
     pub fn draw(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
         if self.is_lost() {
             return Err(RenderError::Lost);
         }
-        if frame.is_empty() {
+        match self.set_hdr(frame.hdr()) {
+            Ok(replaced) => self.stale |= replaced,
+            Err(result) => return Err(self.fail(result)),
+        }
+        if frame.is_empty() && !self.stale {
             return Ok(());
         }
         let painted = self.paint(frame, scale);
@@ -763,7 +851,7 @@ impl Vulkan {
         if physical == self.physical {
             return Ok(());
         }
-        let target = RenderTarget::new(&self.device.context, self.device.pipelines.render_pass, physical)
+        let target = RenderTarget::new(&self.device.context, &self.drawing.passes, physical)
             .map_err(|result| self.fail(result))?;
         // Frames submitted so far may still draw into the old target.
         let before = self.device.context.timeline.submitted();

@@ -44,6 +44,7 @@ const NO_NATIVE: &[&str] = &[
     // NDK, never built for a Linux target.
     "core-foundation-sys",
     "inotify-sys",
+    // `jni-sys` and `ndk-sys`: Android bindings that the iced plugins' dependencies name for Android targets only.
     "jni-sys",
     "js-sys",
     "kqueue-sys",

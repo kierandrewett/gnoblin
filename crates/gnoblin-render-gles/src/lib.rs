@@ -52,6 +52,7 @@
 //! | inset shadow | [`shaders::INSET_SHADOW`] | a [`Pass::Shadow`] with `inset`, inside its layer |
 //! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over the backdrop, or over a filtered layer's picture |
 //! | downsample | [`shaders::DOWNSAMPLE`] | a supersampled target, averaged to the mode |
+//! | yuv     | [`shaders::YUV`]       | a client's NV12 or P010 buffer, converted once per commit into an RGBA picture (`dmabuf.rs`) |
 //! | shader  | a plugin's source        | a [`Pass::Shader`], in place of the layer's pixels |
 //!
 //! A layer's effects (shadows, backdrop blur, background, inset shadows, filter and borders) are drawn in a fixed order by
@@ -67,7 +68,7 @@
 //! [`Gles::screenshot`] reverses the rows it gets. That flip is where a readback can come out
 //! upside down, and `tests::a_readback_is_top_left_first` is what catches it. A scan-out buffer
 //! is the other side of the same rule: it is a dmabuf whose GL row 0 is its first memory row,
-//! which the display scans out as the top line, so [`Gles::draw_scanout`] copies the target into
+//! which the display scans out as the top line, so [`Gles::scan_out`] copies the target into
 //! it with the rows reversed (`downsample_tests::a_frame_drawn_into_a_scan_out_buffer_is_top_first`).
 //!
 //! # Colour
@@ -102,8 +103,9 @@
 //!    holds no pixels: `tests::a_resize_replaces_the_target`.
 //! 8. **A supersampled output shows an unpainted or half-averaged target.** The downsample pass
 //!    ([`shaders::DOWNSAMPLE`]) reads the whole virtual target on every flip, so a target that was
-//!    just made is painted whole before it is averaged ([`Gles::draw_scanout_downsampled`]), and the
-//!    scan-out buffer is written whole because it holds an old frame:
+//!    just made is painted whole before it is averaged ([`Gles::draw_for_scanout`]), and the
+//!    caller names every pixel of the scan-out buffer it has not written since, all of it the first time
+//!    ([`Gles::scan_out_downsampled`]):
 //!    `downsample_tests::a_supersampled_frame_is_averaged_into_the_scan_out_buffer`.
 //! 9. **A target is asked for past the driver's texture limit.** The size is checked against
 //!    `GL_MAX_TEXTURE_SIZE` before any object is made, and a refused resize keeps the old target:
@@ -121,6 +123,15 @@
 //! 13. **A shader's cost is measured by stalling the compositor.** A draw is measured by a timer query or a polled fence
 //!     ([`timing`]) and a frame with shaders makes no `glFinish` and no readback:
 //!     `shader_tests::a_frame_with_shaders_never_waits_for_the_gpu`.
+//! 14. **A GPU reset leaves the session drawing into a dead context.** The context is made to lose itself on a reset
+//!     (`EGL_EXT_create_context_robustness`, `LOSE_CONTEXT_ON_RESET`; `egl::robust_context` makes it with
+//!     `eglCreateContext` because Smithay's constructors take no robustness attribute), and every frame asks
+//!     `glGetGraphicsResetStatus` before and after it draws. From the first reset on, [`Gles::draw`] and
+//!     [`Gles::capture`] answer [`RenderError::Lost`] without touching the context, which is what makes every backend
+//!     build the renderer again (headless and nested through `gnoblin_backend::render::recovery`, DRM by re-importing
+//!     its scan-out buffers into a new context): `tests::a_reset_loses_the_context_and_every_later_frame_says_so`,
+//!     `tests::a_context_is_made_to_report_a_gpu_reset_where_the_display_can_make_one`. A display without the
+//!     extension gets a plain context, which cannot notice a reset ([`Gles::reports_resets`] is false).
 //!
 //! # The plugin's shader pass
 //!
@@ -142,6 +153,9 @@ gnoblin_log::logger!(log = "render");
 pub mod egl;
 pub(crate) mod gl;
 pub(crate) mod program;
+/// When the GPU has finished each frame, for explicit sync.
+pub mod retire;
+pub use dmabuf::{YUV_FORMATS, client_formats};
 
 use gnoblin_render_frame::shader::sources as shaders;
 
@@ -152,15 +166,16 @@ use smithay::utils::{Physical, Rectangle};
 
 use effects::EffectLayer;
 use gnoblin_render::{Mat4, Pass, ShaderPass};
-use gnoblin_types::{Color, Rect, RectF, Scale, Size};
+use gnoblin_types::{Color, Orientation, Rect, RectF, Scale, Size};
 
-use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Texture, UserInputs};
+use gl::{Depth, Framebuffer, GlContext, Program, QuadPlacement, Storage, Texture, UserInputs};
 use gnoblin_render_frame::capabilities::Draws;
+use gnoblin_render_frame::colour::{HdrLevels, ImageDescription};
 use gnoblin_render_frame::effect::{self, MAX_RADIUS};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::Footprint;
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, Model, OutputFrame, Overlay, Surface, SurfaceSource, View};
-use gnoblin_render_frame::geometry::physical_rect;
+use gnoblin_render_frame::geometry::{TextureMap, physical_rect};
 use gnoblin_render_frame::grade::Grade;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::image::READBACK_FORMAT;
@@ -213,6 +228,17 @@ pub struct Gles {
     /// How many backdrops deep the frame being painted is: a layer whose shader reads the backdrop paints the layers
     /// below it first, and one of those may read its own. See [`MAX_BACKDROP_DEPTH`].
     backdrop_depth: u8,
+    /// The RGBA pictures of the YUV buffers the frames draw, kept while their surfaces show the same commit.
+    conversions: dmabuf::Conversions,
+    /// The pictures of surfaces converted into the output's working space (`colour.rs`).
+    colour: colour::ColourPictures,
+    /// How the output is driven in HDR10, `None` for SDR: the frame's [`OutputFrame::hdr`] last drawn.
+    hdr: Option<HdrLevels>,
+    /// The output's working space: [`ImageDescription::SRGB`], or the HDR working space of `hdr`.
+    space: ImageDescription,
+    /// An HDR output's signal: the target encoded into HDR10 (`RGB10_A2`), which the scan-out buffers and a
+    /// supersampled output's average are made from. Kept with the target, encoded where a frame painted.
+    signal: Option<Framebuffer>,
 }
 
 impl std::fmt::Debug for Gles {
@@ -237,6 +263,10 @@ struct Passes {
     view: Program,
     /// The whole-output downsample pass of a supersampled output.
     downsample: Program,
+    /// The conversion of a YUV buffer's planes into an RGBA picture (`dmabuf.rs`).
+    yuv: Program,
+    /// The conversion of a picture into another colour space (`colour.rs`).
+    colour: Program,
 }
 
 /// The compiled shader programs of the plugins' user shader passes and the clock they read.
@@ -337,6 +367,11 @@ impl Gles {
                 clock: ShaderClock::new(timer_mode),
             },
             backdrop_depth: 0,
+            conversions: dmabuf::Conversions::default(),
+            colour: colour::ColourPictures::default(),
+            hdr: None,
+            space: ImageDescription::SRGB,
+            signal: None,
         })
     }
 
@@ -378,7 +413,8 @@ impl Gles {
             target: self
                 .target
                 .bytes()
-                .saturating_add(self.shown.as_ref().map_or(0, Framebuffer::bytes)),
+                .saturating_add(self.shown.as_ref().map_or(0, Framebuffer::bytes))
+                .saturating_add(self.signal.as_ref().map_or(0, Framebuffer::bytes)),
             scratch,
             staging: 0,
             views: self.subtree_bytes(),
@@ -443,6 +479,62 @@ impl Gles {
     /// The rasteriser the driver reports, for a log line and a test's failure message.
     pub fn driver(&mut self) -> String {
         self.device.renderer_name()
+    }
+
+    /// Whether this context can say when the GPU has finished a frame without waiting for it (`EGL_KHR_fence_sync`):
+    /// what explicit sync needs of a renderer before a client's release point is held against
+    /// [`retire::frames_retired`].
+    pub fn fences(&mut self) -> bool {
+        self.device
+            .renderer()
+            .egl_context()
+            .display()
+            .extensions()
+            .iter()
+            .any(|extension| extension == "EGL_KHR_fence_sync")
+    }
+
+    /// Whether this renderer learns of a GPU reset: its context was made to lose itself on one
+    /// (`EGL_EXT_create_context_robustness`) and the driver answers `glGetGraphicsResetStatus`
+    /// (`GL_KHR_robustness` or `GL_EXT_robustness`). Such a renderer answers [`RenderError::Lost`]
+    /// from the first frame after a reset, which is what makes a backend build it again; one that
+    /// does not keeps drawing into whatever the driver left.
+    #[must_use]
+    pub fn reports_resets(&self) -> bool {
+        self.device.reports_resets()
+    }
+
+    /// Whether a GPU reset lost this renderer's context: it draws nothing again, and the caller makes a new one.
+    #[must_use]
+    pub fn is_lost(&self) -> bool {
+        self.device.is_lost()
+    }
+
+    /// Makes the driver's next reset query answer that this context caused a GPU reset, for tests: no test can reset a
+    /// GPU. Only with the `test-support` feature.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn pretend_reset(&mut self) {
+        self.device.pretend_reset();
+    }
+
+    /// Numbers the frame just composed for explicit sync ([`retire`]): an EGL fence put after its commands, or, where
+    /// none can be made, the frame waited for with `glFinish`, so it is never counted as finished early.
+    fn submitted(&mut self) {
+        match self.device.fence() {
+            Ok(Ok(fence)) => {
+                retire::submit(Some(fence));
+            }
+            Ok(Err(error)) => {
+                log::debug!(area = "render", %error, "no EGL fence for a frame; it was waited for instead");
+                retire::submit(None);
+            }
+            Err(error) => {
+                // No command can reach a context that cannot be made current, so nothing of this frame is left to run.
+                log::warn!(area = "render", %error, "the GLES context could not be made current after a frame");
+                retire::submit(None);
+            }
+        }
     }
 
     /// Replaces the target with one of the given size.
@@ -510,13 +602,17 @@ impl Gles {
     ///
     /// [`RenderError::Failed`] when the driver refuses an operation. A client buffer that
     /// cannot be imported is not an error: a client may destroy it at any time, and the rest
-    /// of the frame still has to appear.
+    /// of the frame still has to appear. [`RenderError::Lost`] once a GPU reset lost the
+    /// context (see [`Gles::reports_resets`]): this renderer draws nothing again, and the
+    /// caller makes a new one.
     pub fn draw(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
         self.compose(frame, scale, false)
     }
 
     /// Draws `frame` into the target, all of it when `whole` and only what the frame damaged otherwise.
     fn compose(&mut self, frame: &OutputFrame, scale: Scale, whole: bool) -> Result<(), RenderError> {
+        // A frame that turns HDR on or off replaces the target, which then holds nothing: it is painted whole.
+        let whole = self.set_hdr(frame.hdr())? || whole;
         if frame.is_empty() && !whole {
             return Ok(());
         }
@@ -550,13 +646,27 @@ impl Gles {
             damage.clear();
             damage.push(Rect::new(0, 0, self.physical.width, self.physical.height));
         }
+        // A context a GPU reset lost draws nothing, and its objects are gone: the caller makes the renderer again.
+        self.device.check_reset()?;
         self.prepare_subtrees(frame);
         let outcome = self.paint(frame, scale, &damage, None);
+        self.conversions.frame_painted(&mut self.device);
+        self.colour.frame_painted(&mut self.device);
+        let encoded = match (&outcome, self.hdr) {
+            (Ok(()), Some(_)) => self.encode_signal(&damage),
+            _ => Ok(()),
+        };
         // A target is defined again once a frame has painted all of it, and not before.
         let covered = damage == [Rect::new(0, 0, self.physical.width, self.physical.height)];
         self.damage = damage;
         self.filtered = filtering;
+        // Numbered whether or not the paint failed part way: what it did send may read a client's buffer.
+        self.submitted();
+        // A reset during the frame is reported over whatever the frame's own calls said: the frame and every object the
+        // context made are gone.
+        self.device.check_reset()?;
         outcome?;
+        encoded?;
         if covered {
             self.stale = false;
         }
@@ -586,72 +696,96 @@ impl Gles {
         })
     }
 
-    /// Draws `frame` into the target and copies the target into a scan-out buffer: the frame of an output the display
-    /// scans out.
+    /// Draws `frame` into the target of an output the display scans out.
     ///
     /// The target persists between frames, so only the frame's damage is repainted into it, exactly as [`Gles::draw`]
-    /// does; a target nobody has painted yet is painted whole first. The scan-out buffer holds the picture of an
-    /// earlier flip, so the copy is written over all of it. The buffer is a dmabuf whose GL row 0 is its first memory
-    /// row, the top scan line, while the target's row 0 is the bottom of the picture, so the copy reverses the rows.
+    /// does; a target nobody has painted yet (a new one, or one replaced by [`Gles::resize`]) is painted whole first,
+    /// because every scan-out buffer is filled from it. Nothing reaches a buffer until [`Gles::scan_out`] or
+    /// [`Gles::scan_out_downsampled`].
     ///
     /// # Errors
     ///
     /// [`RenderError::Failed`] when the driver refuses an operation.
-    pub fn draw_scanout(
-        &mut self,
-        buffer: &mut ScanBuffer,
-        frame: &OutputFrame,
-        scale: Scale,
-    ) -> Result<(), RenderError> {
+    pub fn draw_for_scanout(&mut self, frame: &OutputFrame, scale: Scale) -> Result<(), RenderError> {
         let whole = self.stale;
-        self.compose(frame, scale, whole)?;
-        let Self { device, target, .. } = self;
-        scan_out(device, target, &buffer.framebuffer)
+        self.compose(frame, scale, whole)
     }
 
-    /// Draws `frame` into the target, which is `mode * s` pixels, and averages the target down into a scan-out buffer
-    /// of the mode: the frame of a supersampled output.
+    /// Copies `rects` of the target over the same pixels of a scan-out buffer of the target's size.
     ///
-    /// The target is composed as [`Gles::draw_scanout`] composes it. The average is made in a target of the mode and
-    /// copied into the scan-out buffer with its rows reversed, for the reason [`Gles::draw_scanout`] gives. `scale` is
-    /// the compositing scale, which includes the factor.
+    /// `rects` are in the buffer's pixels, top row first, and are clipped to it. A scan-out buffer holds the picture of
+    /// an earlier flip, so the caller names every pixel it has not been written for since (the whole buffer the first
+    /// time). The buffer is a dmabuf whose GL row 0 is its first memory row, the top scan line, while the target's row 0
+    /// is the bottom of the picture, so the copy reverses the rows. The copy is flushed to the driver before this returns:
+    /// the kernel's flip of the buffer waits only for the GPU work already submitted against it (its implicit fences),
+    /// so a copy left in the context's queue would be scanned out a frame late, or not at all.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unavailable`] when the averaged target cannot be made, and [`RenderError::Failed`] when the
+    /// [`RenderError::Failed`] when the driver refuses the copy.
+    pub fn scan_out(&mut self, buffer: &mut ScanBuffer, rects: &[Rect]) -> Result<(), RenderError> {
+        // An HDR output's buffers carry its HDR10 signal, encoded from the target where each frame painted.
+        let Self {
+            device,
+            target,
+            signal,
+            hdr,
+            ..
+        } = self;
+        let source = signal.as_ref().filter(|_| hdr.is_some()).unwrap_or(target);
+        scan_out(device, source, &buffer.framebuffer, rects)?;
+        device.end()
+    }
+
+    /// Draws the target into a target of the scan-out buffer's size the way a panel turned by `orientation` shows it,
+    /// averaged down when the target is `mode * s` pixels, and copies `rects` of that over the buffer: the frame of a
+    /// supersampled or a turned output.
+    ///
+    /// `rects` are as [`Gles::scan_out`] takes them, in the buffer's pixels. The pass is made of the whole target,
+    /// because each pixel of it reads several of the target, or another place of it.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Unavailable`] when the intermediate target cannot be made, and [`RenderError::Failed`] when the
     /// driver refuses an operation.
-    pub fn draw_scanout_downsampled(
+    pub fn scan_out_downsampled(
         &mut self,
         buffer: &mut ScanBuffer,
-        frame: &OutputFrame,
-        scale: Scale,
+        rects: &[Rect],
+        orientation: Orientation,
     ) -> Result<(), RenderError> {
-        let whole = self.stale;
-        self.compose(frame, scale, whole)?;
-        let averaged = self.shown_target(buffer.framebuffer.size())?;
+        // An HDR output averages its signal into a ten-bit picture; an SDR one its target into an eight-bit one.
+        let (source, storage) = match (&self.signal, self.hdr) {
+            (Some(signal), Some(_)) => (signal.texture(), Storage::Rgb10A2),
+            _ => (self.target.texture(), Storage::Rgba8),
+        };
+        let averaged = self.shown_target(buffer.framebuffer.size(), storage)?;
         let outcome = self
-            .downsample_into(&averaged)
-            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer));
+            .downsample_into(source, &averaged, orientation)
+            .and_then(|()| scan_out(&mut self.device, &averaged, &buffer.framebuffer, rects))
+            .and_then(|()| self.device.end());
         self.shown = Some(averaged);
         outcome
     }
 
-    /// The target as the display shows it at `shown` pixels: [`Gles::capture`] averaged down on the GPU, with the
-    /// cursor, which is part of the picture a display shows.
+    /// The target as a display turned by `orientation` shows it at `shown` pixels: [`Gles::capture`] averaged down and
+    /// turned on the GPU, with the cursor, which is part of the picture a display shows.
     ///
     /// # Errors
     ///
     /// [`RenderError::Degenerate`] for a size with no pixels, [`RenderError::Unavailable`] when the averaged target
     /// cannot be made, and [`RenderError::Failed`] when the driver refuses the pass or the read.
-    pub fn downsampled(&mut self, shown: Size) -> Result<Image, RenderError> {
+    pub fn downsampled(&mut self, shown: Size, orientation: Orientation) -> Result<Image, RenderError> {
         if shown.is_empty() {
             return Err(RenderError::Degenerate {
                 width: shown.width,
                 height: shown.height,
             });
         }
-        let framebuffer = self.shown_target(shown)?;
-        let outcome = self.downsample_into(&framebuffer).and_then(|()| {
+        let storage = self.device.working();
+        let framebuffer = self.shown_target(shown, storage)?;
+        let source = self.target.texture();
+        let outcome = self.downsample_into(source, &framebuffer, orientation).and_then(|()| {
             let mut bytes = self.device.read(&framebuffer)?;
             let stride = shown.width as usize * 4;
             bytes.truncate(stride.saturating_mul(shown.height as usize));
@@ -662,27 +796,33 @@ impl Gles {
         outcome
     }
 
-    /// The target the average of a supersampled output is made in, `shown` pixels: the one kept from the last
-    /// average when it has that size, a new one otherwise. The caller puts it back in `self.shown`.
-    fn shown_target(&mut self, shown: Size) -> Result<Framebuffer, RenderError> {
+    /// The target the average of a supersampled output is made in, `shown` pixels of `storage`: the one kept from the
+    /// last average when it has that size and storage, a new one otherwise. The caller puts it back in `self.shown`.
+    fn shown_target(&mut self, shown: Size, storage: Storage) -> Result<Framebuffer, RenderError> {
         match self.shown.take() {
-            Some(framebuffer) if framebuffer.size() == shown => Ok(framebuffer),
+            Some(framebuffer) if framebuffer.size() == shown && framebuffer.storage() == storage => Ok(framebuffer),
             old => {
                 if let Some(old) = old {
                     self.device.release(old);
                 }
-                self.device.target(shown)
+                self.device.picture_target(shown, storage)
             }
         }
     }
 
-    /// Runs the downsample pass: the target is read whole and written over all of `destination`.
-    fn downsample_into(&mut self, destination: &Framebuffer) -> Result<(), RenderError> {
+    /// Runs the pass: `source` (the target or the signal, the target's size) is read whole and written over all of
+    /// `destination`, turned by `orientation`.
+    fn downsample_into(
+        &mut self,
+        source: Texture,
+        destination: &Framebuffer,
+        orientation: Orientation,
+    ) -> Result<(), RenderError> {
         let Self {
             device, target, passes, ..
         } = self;
         let shown = destination.size();
-        let bytes = downsample::DownsampleUniforms::new(target.size(), shown).bytes();
+        let bytes = downsample::DownsampleUniforms::new(target.size(), shown, orientation).bytes();
         device.begin(destination)?;
         device.scissor(None);
         device.blend_replace()?;
@@ -690,7 +830,7 @@ impl Gles {
             &passes.downsample,
             &bytes,
             Rect::new(0, 0, shown.width, shown.height),
-            Some(target.texture()),
+            Some(source),
             QuadPlacement::FLAT,
         );
         device.blend_premultiplied()?;
@@ -713,8 +853,10 @@ impl Gles {
     /// # Errors
     ///
     /// [`RenderError::Failed`] when the driver refuses the read or returns fewer bytes than
-    /// the target holds.
+    /// the target holds, and [`RenderError::Lost`] once a GPU reset lost the context, whose
+    /// target holds nothing.
     pub fn capture(&mut self, with_cursor: bool) -> Result<Image, RenderError> {
+        self.device.check_reset()?;
         let size = self.physical;
         let mut bytes = self.device.read(&self.target)?;
         let stride = size.width as usize * 4;
@@ -1045,10 +1187,21 @@ impl Gles {
         Ok(())
     }
 
+    /// The texture the surface pass samples for a surface layer: its pixels ([`Self::import_pixels`]) in the output's
+    /// working space, converted once per commit when they mean something else (`colour.rs`). A View's picture is drawn
+    /// in the working space already.
+    fn import(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
+        let texture = self.import_pixels(surface, owned)?;
+        if matches!(surface.source, SurfaceSource::View(_)) {
+            return Some(texture);
+        }
+        Some(self.in_working_space(texture, surface.source.colour(), surface.content.as_deref()))
+    }
+
     /// Imports a surface layer's pixels: its client buffer, or the snapshot a closing window
     /// keeps once the client has let the buffer go. A snapshot's texture is pushed to `owned`,
     /// which keeps its GL name alive until the frame is painted.
-    fn import(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
+    fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
         let buffer = match &surface.source {
             SurfaceSource::Buffer(buffer) => buffer,
             SurfaceSource::Snapshot(image) => {
@@ -1059,13 +1212,13 @@ impl Gles {
             }
             // The picture of a View is the texture this renderer drew from the scene the frame carries.
             SurfaceSource::View(_) => return self.view_source(surface),
-            // The GPU buffer is sampled where it is: the texture is the driver's view of the client's
-            // memory, so nothing is copied, and Smithay's cache on the buffer keeps it across frames.
+            // An RGB buffer is sampled where it is: the texture is the driver's view of the client's memory, so nothing
+            // is copied, and Smithay's cache on the buffer keeps it across frames. A YUV buffer is drawn once per commit
+            // into an RGBA picture the surface pass samples (`dmabuf.rs`).
             SurfaceSource::Dmabuf(dmabuf) => {
-                let texture = self.dmabuf_texture(dmabuf)?;
-                let handle = Texture::from_smithay(&texture);
-                owned.push(texture);
-                return handle;
+                let (texture, handle) = self.dmabuf_texture(dmabuf, surface.content.as_deref())?;
+                owned.extend(texture);
+                return Some(handle);
             }
         };
         let texture = self
@@ -1127,7 +1280,7 @@ struct LayerParts<'a> {
     colour: Option<Color>,
     tint: Color,
     opacity: f32,
-    src: [f32; 4],
+    src: TextureMap,
     /// The picture a shader on the layer reads with `backdrop(uv)`, built by [`Gles::build_backdrops`].
     backdrop: Option<Texture>,
 }
@@ -1194,7 +1347,7 @@ impl Painter<'_> {
                 Some(solid.colour),
                 solid.tint,
                 1.0,
-                [0.0, 0.0, 1.0, 1.0],
+                TextureMap::WHOLE,
             ),
             Layer::Surface(surface) => (
                 surface.dst,
@@ -1204,7 +1357,7 @@ impl Painter<'_> {
                 None,
                 surface.tint,
                 surface.opacity,
-                texture.map_or([0.0, 0.0, 1.0, 1.0], |texture| texture_mapping(surface, texture)),
+                texture.map_or(TextureMap::WHOLE, |texture| texture_mapping(surface, texture)),
             ),
             // The overlay has its own pass, so no layer loop draws it.
             Layer::Overlay(_) => return Ok(()),
@@ -1407,7 +1560,7 @@ impl Painter<'_> {
         };
         // The node's own colour is a texture: the layer's pixels, or for a solid the one pixel of its colour.
         let (mut input, mut src) = match (node.colour, node.texture) {
-            (Some(colour), _) => (self.device.swatch(premultiplied_bytes(colour))?, [0.0, 0.0, 1.0, 1.0]),
+            (Some(colour), _) => (self.device.swatch(premultiplied_bytes(colour))?, TextureMap::WHOLE),
             (None, Some(texture)) => (texture, node.src),
             (None, None) => return Ok(()),
         };
@@ -1442,7 +1595,7 @@ impl Painter<'_> {
         earlier: &[&ShaderPass],
         node: &Shaded,
         input: &mut Texture,
-        src: &mut [f32; 4],
+        src: &mut TextureMap,
         leased: &mut Vec<Framebuffer>,
     ) -> Result<(), RenderError> {
         let size = Size::new(node.quad.width, node.quad.height);
@@ -1459,8 +1612,8 @@ impl Painter<'_> {
             self.device.blend_premultiplied()?;
             drawn?;
             *input = picture.texture();
-            // A target's texture starts at its bottom row.
-            *src = flipped_mapping(local, size);
+            // A target's texture starts at its bottom row, and the picture is upright: the earlier pass turned it.
+            *src = flipped_mapping(local, size).into();
         }
         Ok(())
     }
@@ -1660,6 +1813,8 @@ impl Passes {
             blur: program::link(device, shaders::VERTEX, shaders::BLUR)?,
             view: program::link(device, shaders::VERTEX, shaders::VIEW)?,
             downsample: program::link(device, shaders::VERTEX, shaders::DOWNSAMPLE)?,
+            yuv: program::link_blocks(device, shaders::VERTEX, shaders::YUV, 2)?,
+            colour: program::link(device, shaders::VERTEX, shaders::COLOUR)?,
         })
     }
 }
@@ -1670,7 +1825,7 @@ struct Shaded {
     /// The solid's colour, straight; `None` for a layer of pixels.
     colour: Option<Color>,
     texture: Option<Texture>,
-    src: [f32; 4],
+    src: TextureMap,
     tint: Color,
     /// The opacity the draw carries: the group's 1 when the layer is drawn into a group, else the layer's own.
     opacity: f32,
@@ -1825,20 +1980,22 @@ fn intersects(layer: &Layer, damage: Rect, scale: Scale) -> bool {
 ///
 /// A client's shared-memory texture starts at its own top row, and the vertex stage's `local`
 /// coordinate also starts at the top, so the mapping is the source rectangle divided by the
-/// texture's size with no flip.
-fn texture_mapping(surface: &Surface, texture: Texture) -> [f32; 4] {
+/// texture's size with no flip, turned back by the buffer's transform ([`TextureMap::oriented`]).
+fn texture_mapping(surface: &Surface, texture: Texture) -> TextureMap {
     if let SurfaceSource::View(_) = &surface.source {
         return subtree::picture_mapping(
             [surface.src.x, surface.src.y, surface.src.width, surface.src.height],
             texture,
-        );
+        )
+        .into();
     }
     let y_inverted = matches!(&surface.source, SurfaceSource::Dmabuf(dmabuf) if dmabuf.y_inverted());
-    dmabuf::mapping(
+    let crop = dmabuf::mapping(
         [surface.src.x, surface.src.y, surface.src.width, surface.src.height],
         texture.size(),
         y_inverted,
-    )
+    );
+    TextureMap::oriented(crop, surface.transform)
 }
 
 /// The mapping of a rectangle of the renderer's own target, whose texture starts at the
@@ -1874,20 +2031,27 @@ fn flip_rows(bytes: &mut [u8], stride: usize) {
     }
 }
 
-/// Copies all of `picture`, a target of this renderer whose GL row 0 is the bottom of the picture, over all of a
-/// scan-out buffer, whose GL row 0 is its first memory row and so the top scan line: a blit with the rows reversed.
-fn scan_out(device: &mut GlContext, picture: &Framebuffer, buffer: &Framebuffer) -> Result<(), RenderError> {
+/// Copies `rects` of `picture`, a target of this renderer whose GL row 0 is the bottom of the picture, over the same
+/// pixels of a scan-out buffer, whose GL row 0 is its first memory row and so the top scan line: a blit with the rows
+/// reversed. The rectangles are top row first and are clipped to both; the two have the same size.
+fn scan_out(
+    device: &mut GlContext,
+    picture: &Framebuffer,
+    buffer: &Framebuffer,
+    rects: &[Rect],
+) -> Result<(), RenderError> {
     let (from, to) = (picture.size(), buffer.size());
-    device.blit_between(
-        picture,
-        buffer,
-        Rect::new(0, 0, from.width, from.height),
-        Rect::new(0, 0, to.width, to.height),
-        true,
-    )
+    let bounds = Rect::new(0, 0, from.width.min(to.width), from.height.min(to.height));
+    for rect in rects.iter().filter_map(|rect| rect.intersection(bounds)) {
+        device.blit_between(picture, buffer, rect, rect, true)?;
+    }
+    Ok(())
 }
 
 mod capture;
+mod colour;
+#[cfg(test)]
+mod colour_tests;
 mod dmabuf;
 mod downsample;
 mod effects;
@@ -1906,4 +2070,8 @@ mod shader_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
+mod smithay_transform_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod yuv_tests;

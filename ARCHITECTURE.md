@@ -39,7 +39,7 @@ outlives each of them.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process plugin link, the plugin host's thread and
   `gnoblin_main`, and owns the SONAME and the link flags.
 - `crates/gnoblin-std-impl`: `libgnoblin-std.so.1`, the desktop object model above the core. It registers the stock
-  providers (window manager, portal dialogs, motion defaults) when a plugin first uses it, and keeps everything it holds
+  providers (window manager, configuration observer, motion defaults) when a plugin first uses it, and keeps everything it holds
   for one generation in that generation's record (`generation/`), which ends it in one retire order.
 - `crates/gnoblin-services-impl`: `libgnoblin-services.so.1`, the desktop services a plugin reads: the battery from UPower,
   audio from PipeWire's graph (`audio/`: a pure fold in `graph.rs`, the client thread in `pipewire.rs`), the privacy
@@ -102,8 +102,8 @@ outlives each of them.
   ScreenSaver, idle and notification agents on D-Bus. `gnoblin-service-notifications` owns `org.freedesktop.Notifications`
   (when a plugin serves, or `notifications.server` says so) and the private `org.gnoblin.Notifications1`; one loop keeps the
   open notifications and expires them, so a reload of a plugin loses none.
-- `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal*`, `crates/gnoblin-std-portal`: the portal backend and
-  its dialogs.
+- `crates/xdg-desktop-portal-gnoblin`, `crates/gnoblin-portal-core`, `crates/gnoblin-dialog-api`: the portal backend, the
+  dialog models and the seam to whatever draws the dialogs. The bundled `plugins/system-dialogs` draws them.
 - `crates/compat/*`: adapters for GNOME, GTK, Qt and X11 interfaces that applications expect.
 - `crates/gnoblinctl`, `crates/gnoblin-client`, `crates/gnoblin-proto`: the command-line client and the IPC it speaks.
 - `extensions/gnoblin-xr`: the XR program, its own Cargo workspace, run out of process.
@@ -143,7 +143,8 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   calls return `E_RETIRED`. A native module is never `dlclose`d; each reload loads a unique copy. One plugin's reload or failure never touches
   another plugin's generation chain.
 - **Policy is std's, mechanism is the core's.** The test: can a complete tiling plugin be written without it? If yes, it
-  belongs in std. The lock card is the exception: it stays in the core so a locked session with no plugin still unlocks.
+  belongs in std. The core draws no UI: a locked session with no lock screen shows the blank cover and takes no input, and
+  the bundled `lock-screen` plugin draws the password entry.
 - **No custom Wayland protocols.** The server speaks standard protocols only; Gnoblin's own surface is the tree over the
   plugin ABI and the IPC.
 - **Secrets stay secret.** Values the schema marks secret are copied into wiped buffers and never appear in logs, errors

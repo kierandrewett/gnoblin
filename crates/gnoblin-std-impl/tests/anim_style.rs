@@ -88,11 +88,14 @@ fn normalise(run: Run) -> Run {
         steps: run
             .steps
             .into_iter()
-            // The library writes the seat's `active_workspace` and `desktop_workspaces` for a plugin that makes workspaces through the
-            // classes, which the plugin of this scenario does; the reference has no such writes (allowance of the replay).
+            // The library writes the seat's `active_workspace`, `desktop_workspaces` and `shown_workspaces` for a plugin that makes
+            // workspaces through the classes, which the plugin of this scenario does; the reference has no such writes (allowance of
+            // the replay).
             .map(|(name, lines)| {
                 let kept = lines.iter().filter(|line| {
-                    !line.contains(" key=active_workspace ") && !line.contains(" key=desktop_workspaces ")
+                    !line.contains(" key=active_workspace ")
+                        && !line.contains(" key=desktop_workspaces ")
+                        && !line.contains(" key=shown_workspaces ")
                 });
                 (name, kept.map(|line| rename(line)).collect())
             })

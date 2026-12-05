@@ -67,6 +67,9 @@ window for a fifth of a second, so a pointer passing over windows does not chang
 - `auto-raise` brings the focused window to the front `auto-raise-delay` milliseconds after it takes the focus. It is for
   `hover` focus, where the focus changes without a click.
 
+A new window that opens with the focus also opens in front of the other windows, whatever these settings say. A new window
+that opens without the focus keeps its place.
+
 ## Titlebar clicks
 
 | Setting                        | Default           |

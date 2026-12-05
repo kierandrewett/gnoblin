@@ -1,7 +1,7 @@
 //! The portal dialog UI across the ABI: [`export_ui`] on std's side and [`ForeignUi`] on the core's.
 //!
-//! The wire form is a vtable: the trait has seventeen methods and every one of
-//! them is a call with plain arguments, so each is one function of [`GnoblinUiVtable`]. What is not plain crosses as bytes the
+//! The wire form is a vtable: every method of the trait is a call with plain arguments, so each is one function of
+//! [`GnoblinUiVtable`]. What is not plain crosses as bytes the
 //! portal's own crate defines (`gnoblin_portal_core::wire` for a dialog, a verdict, an interface and a key;
 //! `DialogStyle::to_bytes` for the look), and what the provider hands back (a frame, the verdicts that settled) goes through a
 //! sink the core passes, so neither side frees the other's memory. A node-tree description was the alternative; it would
@@ -17,15 +17,15 @@ use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use gnoblin_core_abi::{
-    self as abi, GnoblinDropFn, GnoblinStr, GnoblinUiFrameSink, GnoblinUiOutcomeSink, GnoblinUiVtable,
+    self as abi, GnoblinDropFn, GnoblinStr, GnoblinUiFrameSink, GnoblinUiOutcomeSink, GnoblinUiReplySink,
+    GnoblinUiVtable,
 };
-use gnoblin_portal_core::model::{Dialog, Interface, ScreenKey};
+use gnoblin_dialog_api::frame::DialogFrame;
+use gnoblin_dialog_api::provider::{SubmitOutcome, UiProvider};
+use gnoblin_dialog_api::style::{DialogScheme, DialogStyle};
+use gnoblin_portal_core::model::{Dialog, Interface, PassphraseReply, ScreenKey};
 use gnoblin_portal_core::wire;
 use gnoblin_portal_core::{PortalError, Verdict};
-use gnoblin_portal_ui::paint::Frame;
-use gnoblin_portal_ui::provider::{SubmitOutcome, UiProvider};
-use gnoblin_portal_ui::style::DialogStyle;
-use gnoblin_portal_ui::ui::DialogScheme;
 use gnoblin_types::{RequestId, Tick};
 
 use crate::{Exported, Report, guarded};
@@ -57,6 +57,8 @@ static VTABLE: GnoblinUiVtable = GnoblinUiVtable {
     cancel: host_cancel,
     set_locked: host_set_locked,
     pointer_motion: host_pointer_motion,
+    update: host_update,
+    take_replies: host_take_replies,
 };
 
 /// Turns `ui` into a provider the core can register with `provider_register(PROVIDER_UI)`.
@@ -312,6 +314,37 @@ unsafe extern "C" fn host_set_locked(user: *mut c_void, locked: u32) -> i32 {
     })
 }
 
+unsafe extern "C" fn host_update(user: *mut c_void, request: u64, dialog: *const u8, dialog_len: usize) -> i32 {
+    guarded(|| {
+        // SAFETY: the vtable's contract: the bytes are valid for the call.
+        let Ok(dialog) = wire::decode_dialog(unsafe { bytes(dialog, dialog_len) }) else {
+            return abi::E_ERR;
+        };
+        // SAFETY: `user` is ours.
+        i32::from(unsafe { host(user) }.ui.update(RequestId::new(request), dialog))
+    })
+}
+
+unsafe extern "C" fn host_take_replies(user: *mut c_void, sink: *const GnoblinUiReplySink) -> i32 {
+    guarded(|| {
+        // SAFETY: `user` is ours; `sink` is the core's, valid for the call.
+        unsafe {
+            let Some(sink) = sink.as_ref() else {
+                return abi::E_ERR;
+            };
+            for (request, reply) in host(user).ui.take_replies() {
+                // Wiped when it drops at the end of this turn: it may hold what the user typed.
+                let encoded = wire::encode_reply(&reply);
+                let rc = (sink.reply)(sink.sink, request.get(), encoded.as_ptr(), encoded.len());
+                if rc != abi::E_OK {
+                    return rc;
+                }
+            }
+        }
+        abi::E_OK
+    })
+}
+
 // ---- the core's side: a vtable as a Rust provider ----------------------------------------------------------------------
 
 /// A portal UI registered through the ABI, as the compositor's [`UiProvider`].
@@ -326,8 +359,8 @@ pub struct ForeignUi {
     failed: Cell<bool>,
 }
 
-// SAFETY: `ForeignUi` holds a raw `user` pointer and function pointers. The registration's contract says the provider's
-// functions run on the compositor's IPC thread only, after the registering thread has handed the provider over.
+// SAFETY: `ForeignUi` holds a raw `user` pointer and function pointers. The core moves it to the host thread of the plugin
+// that registered it and calls it only from there, one call at a time, after the registering thread has handed it over.
 unsafe impl Send for ForeignUi {}
 
 impl std::fmt::Debug for ForeignUi {
@@ -350,13 +383,13 @@ impl Drop for ForeignUi {
 }
 
 /// Collects the frame the provider gives the sink.
-struct FrameCatch(Option<Frame>);
+struct FrameCatch(Option<DialogFrame>);
 
 unsafe extern "C" fn catch_frame(sink: *mut c_void, width: u32, height: u32, rgba: *const u8, len: usize) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `sink` is the `FrameCatch` `take_frame` made; `rgba` is readable for `len` bytes for this call.
         let (catch, rgba) = unsafe { (&mut *sink.cast::<FrameCatch>(), bytes(rgba, len)) };
-        match Frame::from_rgba(width as usize, height as usize, rgba.to_vec()) {
+        match DialogFrame::from_rgba(width as usize, height as usize, rgba.to_vec()) {
             Some(frame) => {
                 catch.0 = Some(frame);
                 abi::E_OK
@@ -381,6 +414,31 @@ unsafe extern "C" fn catch_verdict(sink: *mut c_void, request: u64, ptr: *const 
         match wire::decode_verdict(encoded) {
             Ok(verdict) => {
                 catch.settled.push((RequestId::new(request), verdict));
+                abi::E_OK
+            }
+            Err(_) => {
+                catch.invalid = true;
+                abi::E_ERR
+            }
+        }
+    }))
+    .unwrap_or(abi::E_PANIC)
+}
+
+/// Collects the replies the provider gives the sink.
+#[derive(Default)]
+struct ReplyCatch {
+    replies: Vec<(RequestId, PassphraseReply)>,
+    invalid: bool,
+}
+
+unsafe extern "C" fn catch_reply(sink: *mut c_void, request: u64, ptr: *const u8, len: usize) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `sink` is the `ReplyCatch` `take_replies` made; the bytes are readable for this call.
+        let (catch, encoded) = unsafe { (&mut *sink.cast::<ReplyCatch>(), bytes(ptr, len)) };
+        match wire::decode_reply(encoded) {
+            Ok(reply) => {
+                catch.replies.push((RequestId::new(request), reply));
                 abi::E_OK
             }
             Err(_) => {
@@ -608,7 +666,7 @@ impl UiProvider for ForeignUi {
         self.call("tick", |vt, user| unsafe { (vt.tick)(user, now.get()) });
     }
 
-    fn take_frame(&mut self) -> Option<Frame> {
+    fn take_frame(&mut self) -> Option<DialogFrame> {
         let mut catch = FrameCatch(None);
         let sink = GnoblinUiFrameSink {
             size: size_of::<GnoblinUiFrameSink>() as u32,
@@ -672,6 +730,41 @@ impl UiProvider for ForeignUi {
         self.call("set_locked", |vt, user| unsafe {
             (vt.set_locked)(user, u32::from(locked))
         });
+    }
+
+    fn update(&mut self, request: RequestId, dialog: Dialog) -> bool {
+        let encoded = wire::encode_dialog(&dialog);
+        let mut took = false;
+        // SAFETY: the registration's contract; the bytes live for the call.
+        self.call("update", |vt, user| {
+            let rc = unsafe { (vt.update)(user, request.get(), encoded.as_ptr(), encoded.len()) };
+            took = rc == 1;
+            rc
+        });
+        took
+    }
+
+    fn take_replies(&mut self) -> Vec<(RequestId, PassphraseReply)> {
+        let mut catch = ReplyCatch::default();
+        let sink = GnoblinUiReplySink {
+            size: size_of::<GnoblinUiReplySink>() as u32,
+            reserved: 0,
+            sink: (&raw mut catch).cast(),
+            reply: catch_reply,
+        };
+        // SAFETY: the registration's contract; `sink` and `catch` live for the call.
+        self.call("take_replies", |vt, user| unsafe {
+            (vt.take_replies)(user, &raw const sink)
+        });
+        if catch.invalid && !self.failed.get() {
+            self.fail("take_replies", abi::E_ERR);
+        }
+        // A reply belongs to a request the provider admitted; anything else is dropped.
+        catch
+            .replies
+            .into_iter()
+            .filter(|(request, _)| self.admitted.contains(request))
+            .collect()
     }
 
     fn close(&mut self) -> Vec<(RequestId, Verdict)> {
@@ -759,8 +852,8 @@ mod tests {
         fn pointer_release(&mut self, _x: f32, _y: f32) {}
         fn pointer_motion(&mut self, _x: f32, _y: f32) {}
         fn tick(&mut self, _now: Tick) {}
-        fn take_frame(&mut self) -> Option<Frame> {
-            self.open.map(|_| Frame::filled(2, 2, [1, 2, 3, 255]))
+        fn take_frame(&mut self) -> Option<DialogFrame> {
+            self.open.map(|_| DialogFrame::filled(2, 2, [1, 2, 3, 255]))
         }
         fn redraw(&mut self) {}
         fn take_outcomes(&mut self) -> Vec<(RequestId, Verdict)> {
@@ -804,7 +897,7 @@ mod tests {
         );
         assert_eq!(started, Ok(SubmitOutcome::Started));
         assert_eq!(ui.active_request(), Some(RequestId::new(7)));
-        assert_eq!(ui.take_frame(), Some(Frame::filled(2, 2, [1, 2, 3, 255])));
+        assert_eq!(ui.take_frame(), Some(DialogFrame::filled(2, 2, [1, 2, 3, 255])));
         ui.key(ScreenKey::Enter, false);
         assert_eq!(
             ui.take_outcomes(),

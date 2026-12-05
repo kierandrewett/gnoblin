@@ -1,34 +1,27 @@
 //! Example 20 (`examples/20-native-object`), run for real: the shipped binary on a headless backend serving a plugin that makes an
-//! `EntryModel` through the typed Rust API written from the catalog of `libgnoblin-std` (`gnoblin_std::objects`), edits it, reads it back,
-//! hears its `changed` signal from the library's turn, and calls a static function of the focus policy, against the libraries the session
-//! stages.
+//! `OutputProfile` through the typed Rust API written from the catalog of `libgnoblin-std` (`gnoblin_std::objects`), edits it, reads it back,
+//! adds it to the session's profiles and hears their `changed` signal from the library's turn, and calls a static function of the focus
+//! policy, against the libraries the session stages.
 //!
-//! What it asserts is what the plugin logs about what the libraries answered, and that a chord the plugin claimed edits the entry again and
-//! is heard again, so the signal reaches a closure the plugin holds and the entry outlives the call that made it.
+//! What it asserts is what the plugin logs about what the libraries answered, and that a chord the plugin claimed moves the profile again
+//! and is heard again, so the signal reaches a closure the plugin holds and the profile outlives the call that made it.
 
 use crate::support::native_plugin::{Gnoblin, KEY_E, Typist, std_plugins};
 
 use super::native_std::{assert_one_core_one_std, start_std};
 
-/// What the plugin logs, in order, and the chord that edits the entry again.
+/// What the plugin logs, in order, and the chord that moves the profile again.
 #[track_caller]
-fn assert_the_entry_is_made_edited_heard_and_typed_into(session: &mut Gnoblin) {
-    // Made, read: text counts characters, and the caret starts at the end.
-    session.wait_log("the plugin made an entry and read its properties", |line| {
-        line.contains("object: made an entry of 5 characters with the caret at 5")
+fn assert_the_profile_is_made_edited_heard_and_moved(session: &mut Gnoblin) {
+    // Made from a record, its id set and read back; a new profile is in no list.
+    session.wait_log("the plugin made a profile and read its properties", |line| {
+        line.contains(r#"object: made the profile "example", listed false"#)
     });
 
-    // Edited by calls that answer at once: the text, the selection as a record and the selected text.
-    let edited = session.wait_log("the plugin read back what it edited", |line| {
-        line.contains("object: text ")
+    // Added by a call that answers at once.
+    session.wait_log("the plugin added the profile", |line| {
+        line.contains("object: the profile is listed true, the session holds 1 profile(s)")
     });
-    assert!(
-        edited.text.contains(
-            r#"object: text "héllo, world" selected "héllo, world" as Some(TextRange { start: 0, end: 12 })"#
-        ),
-        "{}",
-        edited.text
-    );
 
     // A function of the focus policy: two records and an enum go in, a record comes out.
     let decision = session.wait_log("the plugin asked the focus policy", |line| {
@@ -42,25 +35,27 @@ fn assert_the_entry_is_made_edited_heard_and_typed_into(session: &mut Gnoblin) {
     });
     session.wait_log("the plugin is running", |line| line.contains("object: running"));
 
-    // The chord the plugin claimed edits the entry the plugin kept, and the change is heard once more.
+    // The chord the plugin claimed moves the profile the plugin kept, and each change is heard.
     let mut typist = Typist::connect(&session.wayland());
     typist.super_plus(KEY_E);
-    let typed = session.wait_log("the chord typed into the entry", |line| {
-        line.contains("object: typed, text is ")
+    let moved = session.wait_log("the chord moved the profile", |line| {
+        line.contains("object: took the profile out")
     });
     assert!(
-        typed.text.contains(r#"object: typed, text is "héllo, world!""#),
+        moved
+            .text
+            .contains("object: took the profile out (true) and put it back"),
         "{}",
-        typed.text
+        moved.text
     );
-    let heard: u32 = typed
+    let heard: u32 = moved
         .text
         .rsplit_once("heard ")
         .and_then(|(_, rest)| rest.split_whitespace().next())
         .and_then(|count| count.parse().ok())
-        .unwrap_or_else(|| panic!("the line says how many changes were heard: {}", typed.text));
+        .unwrap_or_else(|| panic!("the line says how many changes were heard: {}", moved.text));
     let next = heard + 1;
-    session.wait_log("the typed change is heard", |line| {
+    session.wait_log("the move is heard", |line| {
         line.contains(&format!("object: heard changed #{next}"))
     });
 
@@ -69,7 +64,7 @@ fn assert_the_entry_is_made_edited_heard_and_typed_into(session: &mut Gnoblin) {
 }
 
 #[test]
-fn example_20_a_std_plugin_makes_edits_and_hears_an_entry_model_through_the_typed_object_api() {
+fn example_20_a_std_plugin_makes_edits_and_hears_an_output_profile_through_the_typed_object_api() {
     let mut session = start_std(&std_plugins().object);
-    assert_the_entry_is_made_edited_heard_and_typed_into(&mut session);
+    assert_the_profile_is_made_edited_heard_and_moved(&mut session);
 }

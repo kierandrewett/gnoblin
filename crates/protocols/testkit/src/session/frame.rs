@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use wayland_client::protocol::wl_callback;
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 
 use super::App;
@@ -55,5 +55,54 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, Presented> for A
                 .expect("the lock is not poisoned")
                 .push(seconds * 1000 + u64::from(tv_nsec) / 1_000_000);
         }
+    }
+}
+
+/// Everything one presentation feedback was told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// `presented`: the time in nanoseconds on the compositor's monotonic clock, the output's refresh counter, and the
+    /// flags (`vsync` 1, `hw_clock` 2, `hw_completion` 4, `zero_copy` 8).
+    Presented { nanos: u128, sequence: u64, flags: u32 },
+    /// `discarded`: the frame was never shown.
+    Discarded,
+}
+
+/// What each of a client's feedback objects was told, in order.
+pub type Feedback = Arc<Mutex<Vec<Told>>>;
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, Feedback> for App {
+    fn event(
+        _: &mut Self,
+        _: &wp_presentation_feedback::WpPresentationFeedback,
+        event: wp_presentation_feedback::Event,
+        told: &Feedback,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let heard = match event {
+            wp_presentation_feedback::Event::Presented {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+                seq_hi,
+                seq_lo,
+                flags,
+                ..
+            } => {
+                let seconds = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
+                Told::Presented {
+                    nanos: u128::from(seconds) * 1_000_000_000 + u128::from(tv_nsec),
+                    sequence: (u64::from(seq_hi) << 32) | u64::from(seq_lo),
+                    flags: match flags {
+                        WEnum::Value(kind) => kind.bits(),
+                        WEnum::Unknown(bits) => bits,
+                    },
+                }
+            }
+            wp_presentation_feedback::Event::Discarded => Told::Discarded,
+            _ => return,
+        };
+        told.lock().expect("the lock is not poisoned").push(heard);
     }
 }

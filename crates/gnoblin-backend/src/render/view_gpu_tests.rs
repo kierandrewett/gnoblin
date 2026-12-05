@@ -45,41 +45,38 @@ fn composer() -> (Composer, OutputId) {
     (composer, output)
 }
 
-/// A paint list of one `size` rectangle of `base` with an `accent` rectangle in its top left quarter, so a picture
-/// that is flipped, mirrored or shifted differs from the original.
+/// A `buffer` picture of `size` pixels of `base` with an `accent` rectangle in its top left quarter, so a picture that is
+/// flipped, mirrored or shifted differs from the original. The colours are straight alpha; the picture is premultiplied.
 fn picture(size: (f32, f32), base: [u8; 4], accent: [u8; 4]) -> Vec<u8> {
-    use gnoblin_paint::{PaintList, PaintOp, Rgba8};
-    let rect = |x: f32, y: f32, width: f32, height: f32, [r, g, b, a]: [u8; 4]| PaintOp::Rect {
-        x,
-        y,
-        width,
-        height,
-        radius: 0.0,
-        fill: Rgba8::new(r, g, b, a),
-        stroke: Rgba8::TRANSPARENT,
-        stroke_width: 0.0,
+    let (width, height) = (size.0 as u32, size.1 as u32);
+    let premultiplied = |[r, g, b, a]: [u8; 4]| {
+        let scale = |c: u8| (u16::from(c) * u16::from(a) / 255) as u8;
+        [scale(r), scale(g), scale(b), a]
     };
-    gnoblin_paint::encode(&PaintList {
-        ops: vec![
-            rect(0.0, 0.0, size.0, size.1, base),
-            rect(0.0, 0.0, size.0 / 2.0, size.1 / 2.0, accent),
-        ],
-    })
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    for y in 0..height {
+        for x in 0..width {
+            let colour = if x < width / 2 && y < height / 2 { accent } else { base };
+            bytes.extend_from_slice(&premultiplied(colour));
+        }
+    }
+    bytes
 }
 
-/// Adds a Canvas node `id` at `at` under `parent`, holding a picture of `base` and `accent`.
+/// Adds a `buffer` node `id` at `at` under `parent`, holding a picture of `base` and `accent`.
 fn canvas(composer: &mut Composer, id: u64, parent: u64, at: Rect, base: [u8; 4], accent: [u8; 4]) {
     composer.with_scene(|scene| {
         let mut spec = NodeSpec::new(at);
         spec.parent = Some(NodeId::new(parent));
-        scene.insert(NodeId::new(id), spec).expect("a canvas node");
+        scene.insert(NodeId::new(id), spec).expect("a buffer node");
         scene
-            .set_class(NodeId::new(id), Some("canvas".to_owned()))
-            .expect("the canvas's class");
-        let content = picture((at.width as f32, at.height as f32), base, accent);
-        scene
-            .set_value(NodeId::new(id), "content", TreeValue::Bytes(content))
-            .expect("the canvas's content");
+            .set_class(NodeId::new(id), Some(member::class::BUFFER.to_owned()))
+            .expect("the buffer's class");
+        let pixels = picture((at.width as f32, at.height as f32), base, accent);
+        scene.set_pixels(NodeId::new(id), pixels).expect("the buffer's picture");
     });
 }
 
@@ -612,12 +609,8 @@ fn a_scene_keeps_its_revision_until_the_view_is_drawn_again() {
     );
     composer.with_scene(|scene| {
         scene
-            .set_value(
-                NodeId::new(1),
-                "content",
-                TreeValue::Bytes(picture((40.0, 30.0), GREEN, BLUE)),
-            )
-            .expect("the canvas's content")
+            .set_pixels(NodeId::new(1), picture((40.0, 30.0), GREEN, BLUE))
+            .expect("the buffer's picture")
     });
     draw(&mut composer, output);
     let second = scene_of(&composer);
@@ -643,12 +636,8 @@ fn a_gpu_view_obeys_its_fps_like_a_cpu_one() {
     let repaint = |composer: &mut Composer, colour: [u8; 4]| {
         composer.with_scene(|scene| {
             scene
-                .set_value(
-                    NodeId::new(1),
-                    "content",
-                    TreeValue::Bytes(picture((40.0, 30.0), colour, BLUE)),
-                )
-                .expect("the canvas's content")
+                .set_pixels(NodeId::new(1), picture((40.0, 30.0), colour, BLUE))
+                .expect("the buffer's picture")
         });
     };
     repaint(&mut composer, GREEN);

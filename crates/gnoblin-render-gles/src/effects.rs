@@ -35,6 +35,7 @@ use gnoblin_render_frame::effect::{
     self, BlurReach, BorderRing, InsetShadow, OuterShadow, casts_inset, casts_outer, grade_of,
 };
 use gnoblin_render_frame::error::RenderError;
+use gnoblin_render_frame::geometry::TextureMap;
 use gnoblin_render_frame::grade::{self, Grade};
 use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_types::{Color, Rect, Size};
@@ -56,7 +57,7 @@ pub(crate) struct EffectLayer<'a> {
     /// The solid's straight colour; `None` for a layer of pixels.
     pub(crate) colour: Option<Color>,
     pub(crate) texture: Option<Texture>,
-    pub(crate) src: [f32; 4],
+    pub(crate) src: TextureMap,
     pub(crate) tint: Color,
     pub(crate) placement: QuadPlacement,
     /// The picture a shader on the layer reads with `backdrop(uv)`.

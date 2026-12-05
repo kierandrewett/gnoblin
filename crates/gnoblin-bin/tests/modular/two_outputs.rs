@@ -255,6 +255,206 @@ fn on_two_outputs_super_n_shows_a_workspace_under_the_pointer_or_gives_the_keybo
 }
 
 #[test]
+fn an_idle_session_on_two_outputs_sends_no_stale_transaction() {
+    // gnoblin-fuum: with nobody touching it, the session logged "transaction N stale at op 0: dropped after 3 resends" for the
+    // workspace-switcher many times a minute from start-up. A plugin whose writes keep meeting a node changed under them has a write
+    // that never lands; an idle desktop has nothing to fight over. The session has a window on each output, as the live one had its
+    // autostart terminal.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("the configuration's workspaces are listed", |_| {
+        panel.workspaces() == ["main", "web", "code"]
+    });
+    wait_active(session, &mut panel, "NESTED-1 shows main", "main");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _left = open_on(session, &mut pointer, 0, "left");
+    let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+    let stale: Vec<String> = session
+        .log()
+        .into_iter()
+        .map(|line| line.text)
+        .filter(|text| text.contains(" stale at op ") || text.contains(" stale with no op named"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "{} stale transactions in an idle session:\n{}\n\nthe log:\n{}",
+        stale.len(),
+        stale.join("\n"),
+        session.log_text()
+    );
+}
+
+#[test]
+fn a_pointer_moving_over_a_window_edge_sends_no_stale_transaction() {
+    // gnoblin-fuum: the pointer moving makes the compositor publish the seat's `pointer_x` and `pointer_y` every frame, and the desktop's
+    // writes on the seat (the resize cursor over a frame handle, the focus) were refused stale until dropped after 3 resends.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _left = open_on(session, &mut pointer, 0, "left");
+    let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
+    let window = window_of(session, "left").expect("left");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (edge, middle) = (
+        (window.x + window.width) as u32,
+        (window.y + window.height / 2.0) as u32,
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut step = 0_u32;
+    while std::time::Instant::now() < deadline {
+        step += 1;
+        let x = edge - 30 + (step % 60);
+        pointer.move_to(x, middle);
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let stale: Vec<String> = session
+        .log()
+        .into_iter()
+        .map(|line| line.text)
+        .filter(|text| text.contains(" stale at op ") || text.contains(" stale with no op named"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "{} stale transactions while the pointer moved:\n{}",
+        stale.len(),
+        stale.join("\n")
+    );
+}
+
+/// Runs `gnoblinctl --json ARGUMENTS` against the session through the real entry point and reads the one JSON document it prints.
+fn ctl_json(session: &Gnoblin, arguments: &[&str]) -> serde_json::Value {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = gnoblinctl::run(
+        std::iter::once("--json")
+            .chain(arguments.iter().copied())
+            .map(std::ffi::OsString::from),
+        gnoblinctl::SocketConnection::at(session.ipc()),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        code,
+        0,
+        "gnoblinctl {arguments:?} failed: {}",
+        String::from_utf8_lossy(&err)
+    );
+    serde_json::from_slice(&out).expect("gnoblinctl --json prints one JSON document")
+}
+
+/// The workspaces `gnoblinctl workspace list` shows, in its order: each one's `desktop_id`, `name`, `output` and `active`.
+fn listed_workspaces(session: &Gnoblin) -> Vec<(String, String, String, bool)> {
+    let document = ctl_json(session, &["workspace", "list"]);
+    let text = |properties: &serde_json::Value, key: &str| properties[key].as_str().unwrap_or_default().to_owned();
+    document["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|object| {
+            let properties = &object["properties"];
+            (
+                text(properties, "desktop_id"),
+                text(properties, "name"),
+                text(properties, "output"),
+                properties["active"].as_bool().unwrap_or(false),
+            )
+        })
+        .collect()
+}
+
+/// The id of the object `gnoblinctl TYPE list` shows whose `key` is `value`.
+fn object_id(session: &Gnoblin, kind: &str, key: &str, value: &str) -> u64 {
+    let document = ctl_json(session, &[kind, "list"]);
+    document["objects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|object| object["properties"][key] == value)
+        .and_then(|object| object["id"].as_u64())
+        .unwrap_or_else(|| panic!("no {kind} with {key} {value}: {document}"))
+}
+
+#[test]
+fn workspace_list_shows_the_desktops_workspaces_with_the_output_each_is_on_and_set_workspace_moves_a_window_there() {
+    // gnoblin-2761: `gnoblinctl workspace list` showed one workspace with an `id` and nothing else, whatever the desktop had, and
+    // `window set_workspace` took only that one. It lists the desktop's workspaces, each with its name, the output that shows it and
+    // whether it is the active one, and `set_workspace` with one of them moves the window as the window menu's "Move to workspace" does.
+    let mut two = start(DECLARED);
+    let session = &mut two.session;
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("the configuration's workspaces are listed", |_| {
+        panel.workspaces() == ["main", "web", "code"]
+    });
+    wait_active(session, &mut panel, "NESTED-1 shows main", "main");
+    let row =
+        |id: &str, name: &str, output: &str, active: bool| (id.to_owned(), name.to_owned(), output.to_owned(), active);
+    let mut last = Vec::new();
+    session.wait_for(
+        "workspace list shows main on NESTED-1, active, and web on NESTED-2",
+        |session| {
+            last = listed_workspaces(session);
+            last == [
+                row("main", "Main", "NESTED-1", true),
+                row("web", "Web", "NESTED-2", false),
+                row("code", "Code", "", false),
+            ]
+        },
+    );
+
+    // `set_workspace` with `web`, which NESTED-2 shows: the window goes to NESTED-2, at the place it had on NESTED-1, and the keyboard
+    // stays on NESTED-1 with the window that is still there.
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let _stays = open_on(session, &mut pointer, 0, "stays");
+    let _mover = open_on(session, &mut pointer, 0, "mover");
+    let before = window_of(session, "mover").expect("the window");
+    let window = object_id(session, "window", "app_id", "mover").to_string();
+    let web = format!("workspace={}", object_id(session, "workspace", "desktop_id", "web"));
+    ctl_json(session, &["window", "call", &window, "set_workspace", &web]);
+    session.wait_for(
+        "the window is on NESTED-2, at the place it had on NESTED-1",
+        |session| {
+            window_of(session, "mover").is_some_and(|window| {
+                (window.x - (before.x + f64::from(OUTPUT.0))).abs() < 0.5
+                    && (window.y - before.y).abs() < 0.5
+                    && (window.width, window.height) == (before.width, before.height)
+            })
+        },
+    );
+    wait_focused(session, "stays");
+
+    // `set_workspace` with `code`, which no output shows, hides the window.
+    let code = format!("workspace={}", object_id(session, "workspace", "desktop_id", "code"));
+    ctl_json(session, &["window", "call", &window, "set_workspace", &code]);
+    session.wait_for("the window is hidden with code", |session| !shown(session, "mover"));
+
+    // Super+3 with the pointer over NESTED-1 shows `code` there: the list follows.
+    pointer.move_to(OUTPUT.0 / 2, 40);
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_3);
+    wait_active(session, &mut panel, "Super+3 shows code on NESTED-1", "code");
+    session.wait_for(
+        "workspace list shows code on NESTED-1, active, and main on none",
+        |session| {
+            last = listed_workspaces(session);
+            last == [
+                row("main", "Main", "", false),
+                row("web", "Web", "NESTED-2", false),
+                row("code", "Code", "NESTED-1", true),
+            ]
+        },
+    );
+    assert!(shown(session, "mover"), "the window went with code to NESTED-1");
+    assert!(
+        session.exited().is_none(),
+        "{}\nlast list: {last:?}",
+        session.log_text()
+    );
+}
+
+#[test]
 fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_hides_it() {
     // gnoblin-48h8: Move to workspace > Web left the window where it was, on NESTED-1, while NESTED-2 showed Web.
     let mut two = start(DECLARED);
@@ -369,8 +569,8 @@ fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_til
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Where on the layout the canvas that paints the text `text` is: each node's place is relative to its parent, so the places up to the
-/// root add up.
+/// Where on the layout the buffer that shows the text `text` (its `label`) is: each node's place is relative to its parent, so the
+/// places up to the root add up.
 fn painted_at(session: &Gnoblin, text: &str) -> Option<(f64, f64)> {
     let nodes = snapshot(&session.ipc());
     let number = |node: &gnoblin_proto::tree::snapshot_node::Properties, key: &str| {
@@ -380,12 +580,11 @@ fn painted_at(session: &Gnoblin, text: &str) -> Option<(f64, f64)> {
             .map_or(0.0, |prop| prop.value_double)
     };
     let canvas = nodes.iter().find(|node| {
-        node.class == "canvas"
-            && node.props.iter().any(|prop| {
-                prop.key == "content"
-                    && gnoblin_paint::decode(&prop.value_bytes)
-                        .is_ok_and(|list| format!("{:?}", list.ops).contains(&format!("text: {text:?}")))
-            })
+        node.class == "buffer"
+            && node
+                .props
+                .iter()
+                .any(|prop| prop.key == "label" && prop.value_text == text)
     })?;
     let (mut x, mut y) = (number(canvas, "x"), number(canvas, "y"));
     let mut at = canvas.parent;

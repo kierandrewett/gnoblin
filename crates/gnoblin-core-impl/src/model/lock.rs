@@ -5,9 +5,9 @@
 //! call's token, and unlocks the session itself on an accepted check: nothing here can unlock.
 //!
 //! The password is the call's secret text. It goes straight into the transaction, which wipes it once it is sent, and is never kept,
-//! logged or put in a retry. The screen is alive only while the compositor says so: it renews a lease with the node's `heartbeat` call
-//! (at most twice a second), and a check the compositor does not answer within 30 seconds is answered `failed` here, so a lock screen that
-//! lost a check takes another attempt instead of waiting for ever.
+//! logged or put in a retry. A check the compositor does not answer within 30 seconds is answered `failed` here, so a lock screen that
+//! lost a check takes another attempt instead of waiting for ever. `heartbeat` is still served for scripts that call it (at most twice
+//! a second), and the compositor ignores it: there is no lease.
 
 use std::collections::BTreeMap;
 
@@ -21,8 +21,8 @@ use super::values::{nodes_of, published, size, tree_class};
 use super::world::{detached, write_fail};
 use crate::session;
 
-/// The least time between two `heartbeat` calls, in milliseconds. The compositor's lease on the lock screen lasts two seconds, so twice a
-/// second is a margin of three lost beats and costs one transaction every half second while the session is locked.
+/// The least time between two `heartbeat` calls, in milliseconds. The compositor keeps no lease and ignores the call; the limit keeps a
+/// script that calls it each frame from costing a transaction each frame.
 const HEARTBEAT_INTERVAL_MS: f64 = 500.0;
 
 /// How long a password check may go unanswered before the screen is told it failed, in milliseconds. The compositor answers every check it

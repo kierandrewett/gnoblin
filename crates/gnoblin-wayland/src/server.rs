@@ -43,7 +43,6 @@ use smithay::reexports::wayland_server::Display;
 use smithay::reexports::wayland_server::backend::InitError;
 
 use crate::clock::{Clock, SystemClock};
-use crate::lock_card::LockCardInput;
 use crate::modal::{Modal, ModalEvent};
 use gnoblin_backend::render::compose::Setting;
 use gnoblin_backend::{Backend, BackendEvent, Host, InputEvent};
@@ -355,8 +354,8 @@ impl Default for Config {
 }
 
 /// Moves the backend's outputs from the `previous` global scale to the `next` one and returns
-/// whether anything changed. `None` is the identity scale, which is what an output has when no
-/// global scale is set.
+/// whether anything changed. `None` is the scale an output has when no global scale is set: its
+/// backend's natural scale (a nested session's window has its host's), or the identity scale.
 ///
 /// Only outputs still at the previous scale and with no scale of their own (`own_scale`, a scale their profile names) move,
 /// so a scale a person, a client of `zwlr_output_management_v1` or a configuration section set is not overwritten by a
@@ -374,17 +373,27 @@ pub(crate) fn apply_global_scale(
     if previous == next {
         return false;
     }
-    let from = gnoblin_types::Scale::integral(previous.unwrap_or(1));
-    let to = gnoblin_types::Scale::integral(next.unwrap_or(1));
     let targets: Vec<_> = backend
         .outputs()
         .iter()
-        .filter(|output| output.scale == from && !own_scale(output))
-        .map(|output| (output.id, output.mode, output.supersample))
+        .filter_map(|output| {
+            let natural = backend
+                .natural_scale(output.id)
+                .unwrap_or(gnoblin_types::Scale::IDENTITY);
+            let from = previous.map_or(natural, gnoblin_types::Scale::integral);
+            let to = next.map_or(natural, gnoblin_types::Scale::integral);
+            (output.scale == from && output.scale != to && !own_scale(output)).then_some((
+                output.id,
+                output.mode,
+                to,
+                output.supersample,
+                output.orientation,
+            ))
+        })
         .collect();
-    for (id, mode, supersample) in targets {
-        if let Err(error) = backend.configure_output(id, mode, to, supersample) {
-            log::warn!(area = "monitors", %error, "global-scale {} refused; the output keeps its scale", next.unwrap_or(1));
+    for (id, mode, to, supersample, orientation) in targets {
+        if let Err(error) = backend.configure_output(id, mode, to, supersample, orientation) {
+            log::warn!(area = "monitors", %error, scale = to.as_f64(), "global-scale refused; the output keeps its scale");
         }
     }
     true
@@ -770,11 +779,6 @@ impl Server {
                             Command::ModalEvents { reply } => {
                                 let _ = reply.send(state.take_modal_events());
                             }
-                            Command::SetLockCard(card) => state.set_lock_card(card),
-                            Command::LockCardInput { reply } => {
-                                let _ = reply.send(state.take_lock_card_input());
-                            }
-                            Command::LockCardSubmit(password) => state.lock_card_submit(password),
                             Command::InputStats { reply } => {
                                 let _ = reply.send(state.keyboard_tables.router.stats());
                             }
@@ -965,9 +969,20 @@ impl Server {
                     control.backend_lost.store(true, std::sync::atomic::Ordering::SeqCst);
                     control.request_stop();
                 }
+                // A backend that changed an output on its own (a nested session's host moved or resized its window) is
+                // put back to what the document sets before the layout is settled: the configuration wins.
+                let resized: Vec<gnoblin_types::OutputId> = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        BackendEvent::OutputResized { output, .. } => Some(*output),
+                        _ => None,
+                    })
+                    .collect();
+                let reasserted =
+                    !resized.is_empty() && output_sections.reassert(state, backend.as_mut(), global_scale, &resized);
                 // A section that moved, turned off or mirrored an output changes the layout and the heads
                 // `zwlr_output_management_v1` publishes as much as a hotplug does.
-                let outputs_changed = outputs_moved || events.iter().any(is_output_change);
+                let outputs_changed = outputs_moved || reasserted || events.iter().any(is_output_change);
                 if outputs_changed {
                     // A hotplug, a removal or a mode change: the whole layout is
                     // recomputed from the connected set, once, rather than patched
@@ -1391,10 +1406,9 @@ impl ControlHandle {
     /// Each section is applied to its connector through the engine a plugin's `screen.apply` uses, so a section the
     /// outputs cannot take is refused by name and the output keeps what it had; the refusal is logged. A section for a
     /// connector that is not connected is stored with the output profiles and applies when that connector appears. A
-    /// scale in a section wins over `monitors.global-scale` for that output. The engine draws only the `normal`
-    /// transform, so a section with another transform is refused, as `output apply` refuses it. A refused section is
-    /// tried again with the next document, at [`ControlHandle::retry_output_sections`], and whenever an output is
-    /// connected or removed.
+    /// scale in a section wins over `monitors.global-scale` for that output. A transform the backend cannot show refuses
+    /// the section, as it refuses `output apply`. A refused section is tried again with the next document, at
+    /// [`ControlHandle::retry_output_sections`], and whenever an output is connected or removed.
     ///
     /// A request made before the loop turned is replaced by a later one, so only the newest document is applied.
     pub fn set_output_sections(&self, sections: Option<gnoblin_config::Outputs>) {
@@ -1510,29 +1524,6 @@ impl ControlHandle {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         self.control.push(Command::ModalEvents { reply });
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
-    }
-
-    /// Sets or clears the built-in lock card: an overlay drawn over the compositor's own lock cover.
-    ///
-    /// The session refuses a card unless its own lock covers it, and clears the card when the lock ends. While the card
-    /// is set every key goes to it ([`ControlHandle::lock_card_input`]) and to nothing else.
-    pub fn set_lock_card(&self, card: Option<Modal>) {
-        self.control.push(Command::SetLockCard(card));
-    }
-
-    /// What the lock card took since the last call and whether it is wanted now (see [`LockCardInput`]), or `None` when
-    /// the loop did not answer in time.
-    #[must_use]
-    pub fn lock_card_input(&self) -> Option<LockCardInput> {
-        let (reply, answer) = std::sync::mpsc::sync_channel(1);
-        self.control.push(Command::LockCardInput { reply });
-        answer.recv_timeout(FOCUS_TIMEOUT).ok()
-    }
-
-    /// Checks the password the lock card took, through the PAM check the plugin's `authenticate` uses. The answer comes
-    /// back in [`ControlHandle::lock_card_input`]; the session unlocks on an accepted one.
-    pub fn lock_card_submit(&self, password: gnoblin_secret::SecretText) {
-        self.control.push(Command::LockCardSubmit(password));
     }
 
     /// The router's counters: how many key and button edges it has routed, and how many it found out of
@@ -1777,14 +1768,6 @@ enum Command {
     ModalEvents {
         reply: std::sync::mpsc::SyncSender<Vec<ModalEvent>>,
     },
-    /// Set or clear the lock card, which draws over the compositor's own lock cover.
-    SetLockCard(Option<Modal>),
-    /// The lock card's input since the last take, and the channel its answer goes back on.
-    LockCardInput {
-        reply: std::sync::mpsc::SyncSender<LockCardInput>,
-    },
-    /// A password the lock card took, to check.
-    LockCardSubmit(gnoblin_secret::SecretText),
     /// The router's counters, and the channel the answer goes back on.
     InputStats {
         reply: std::sync::mpsc::SyncSender<gnoblin_input::Stats>,

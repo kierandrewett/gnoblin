@@ -17,7 +17,7 @@ base = "node"
 # refused `not-owner`). What it may do with them is `placement_override`, `stack`, `visible` and, for a layer surface,
 # `reserve` (below). The compositor makes a node for the toplevel surface, each popup and subsurface of a window or of a
 # layer surface and for each layer-shell surface, and draws the layer surface's pixels at its node; a session lock, the
-# cursor and a drag icon have none, and the lock card and the compositor's own dialogs are never nodes.
+# cursor and a drag icon have none, and the compositor's own dialogs are never nodes.
 [[object.property]]
 name = "role"
 type = "string"

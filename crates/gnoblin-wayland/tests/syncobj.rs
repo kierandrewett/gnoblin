@@ -9,7 +9,8 @@
 //!
 //! Part of it needs no device and runs everywhere, the Agent37 boxes included (no `/dev/dri`, a gVisor sandbox):
 //!
-//! - the global is not offered by a software, GLES or lavapipe session;
+//! - the global is not offered by a software or lavapipe session, nor by a GLES session on a display with no render node
+//!   (llvmpipe);
 //! - the protocol errors that need no working timeline (a second object for a surface, a timeline that cannot be
 //!   imported, a buffer with no points, a surface that gets its object again after destroying it), against a stand-in
 //!   device that imports nothing.
@@ -381,11 +382,21 @@ fn a_session_without_a_retiring_gpu_renderer_does_not_serve_syncobj() {
         !served,
         "a session whose backend offers no device advertises explicit sync"
     );
-    // GLES draws synchronously and reports no retirement: it is never offered the protocol.
+    // GLES reports retirement through an EGL fence after each frame, so it is offered the protocol exactly when its
+    // device has a render node that can wait on a timeline point (`ExplicitSync::on_node`): never on llvmpipe's
+    // surfaceless display, which names none, and on a real GPU's.
     match Headless::with_config(HeadlessConfig::gles()) {
-        Ok(backend) => {
+        Ok(mut backend) => {
+            let node = Backend::<State>::capabilities(&mut backend)
+                .dmabuf
+                .and_then(|support| support.main_device);
+            let expected = ExplicitSync::on_node(node).is_ok();
+            println!("the GLES session's render node is {node:?}; explicit sync should be served: {expected}");
+            if node.is_none() {
+                assert!(!expected, "a GLES display with no DRM node is offered explicit sync");
+            }
             let served = session(backend, |client| advertises_syncobj(&client));
-            assert!(!served, "a GLES session advertises explicit sync");
+            assert_eq!(served, expected, "the GLES session's offer differs from its device's");
         }
         Err(error) => println!("not running the GLES half: no GLES renderer on this machine ({error})"),
     }

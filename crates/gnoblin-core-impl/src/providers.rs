@@ -14,7 +14,9 @@ use core::ffi::c_void;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use gnoblin_compositor::providers::{ConfigObserver, ProviderId, ProviderSlots, SettingError, SettingValue};
+use gnoblin_compositor::providers::{
+    ConfigObserver, ProviderId, ProviderSlots, SettingError, SettingValue, UiHost, UiJob,
+};
 use gnoblin_core_abi::{
     self as abi, GnoblinConfigVtable, GnoblinCtx, GnoblinDropFn, GnoblinReg, GnoblinUiVtable, GnoblinValue,
     GnoblinWmVtable,
@@ -85,10 +87,17 @@ fn lock_holders() -> std::sync::MutexGuard<'static, Holders> {
     HOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Puts the provider in the slot of its kind. The provider stays in `provider` when the slot is taken.
+/// The plugin host thread of the generation `owner`, as the thread a portal UI it registered is served on: every call the
+/// compositor makes to the provider is a job posted there ([`registry::post_job`]), never a call on the compositor's thread.
+fn host_of(owner: u64) -> UiHost {
+    Arc::new(move |job: UiJob| registry::post_job(owner, "portal UI", job))
+}
+
+/// Puts the provider `owner` registered in the slot of its kind. The provider stays in `provider` when the slot is taken.
 fn install(
     slots: &ProviderSlots,
     kind: u32,
+    owner: u64,
     provider: &mut Option<Provider>,
     drop_user: Option<GnoblinDropFn>,
 ) -> Result<ProviderId, ()> {
@@ -100,7 +109,7 @@ fn install(
             foreign.adopt(drop_user);
             Box::new(foreign)
         }),
-        abi::PROVIDER_UI => slots.set_ui(|| {
+        abi::PROVIDER_UI => slots.set_ui(host_of(owner), || {
             let Some(Provider::Ui(mut foreign)) = provider.take() else {
                 unreachable!("a portal UI was built for this slot");
             };
@@ -133,7 +142,7 @@ fn ended(slots: &ProviderSlots, kind: u32, owner: u64, cell: &Cell) {
     }
     if let Some(index) = holders.waiting.iter().position(|waiting| waiting.kind == kind) {
         let mut next = holders.waiting.remove(index);
-        match install(slots, kind, &mut next.provider, next.drop_user) {
+        match install(slots, kind, next.owner, &mut next.provider, next.drop_user) {
             Ok(id) => {
                 *next.cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(id);
                 holders.held.insert(kind, next.owner);
@@ -178,7 +187,8 @@ pub(crate) fn register_in(
         }
     };
     // The registration is a host registration that listens for nothing: its cleanup ends the provider, and `drop_user` is
-    // not given to the host, because the provider's `user` is dropped where the provider is, on the compositor's thread.
+    // not given to the host, because the provider's `user` is dropped where the provider is (a portal UI on its own plugin's
+    // thread, the others where the compositor holds them).
     let cell: Cell = Arc::new(Mutex::new(None));
     let (end_slots, end_cell) = (slots.clone(), Arc::clone(&cell));
     let subscription = Subscription {
@@ -190,7 +200,7 @@ pub(crate) fn register_in(
         return 0;
     };
     let mut holders = lock_holders();
-    match install(slots, kind, &mut provider, drop_user) {
+    match install(slots, kind, owner, &mut provider, drop_user) {
         Ok(id) => {
             *cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(id);
             holders.held.insert(kind, owner);
@@ -219,7 +229,7 @@ pub(crate) fn register_in(
                     });
                     return encode(KIND_REG, reg_id);
                 }
-                if let Ok(id) = install(slots, kind, &mut provider, drop_user) {
+                if let Ok(id) = install(slots, kind, owner, &mut provider, drop_user) {
                     *cell.lock().unwrap_or_else(PoisonError::into_inner) = Some(id);
                     holders.held.insert(kind, owner);
                     return encode(KIND_REG, reg_id);

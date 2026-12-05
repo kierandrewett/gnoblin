@@ -18,12 +18,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use gnoblin_input::GestureDelivery;
-use gnoblin_paint::SharedPainter;
 use gnoblin_render::transaction::{
     ClassInfo, Code, Motion, PluginTrackEnd, PropertyInfo, SeatInput, TreeApplied, TreeCall, TreeChange, TreeOp,
     TreeRefusal, TreeTransaction, TreeValue, validate_and_apply,
 };
-use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_revision::{TreeRevisions, schema_readonly};
 use gnoblin_render::{Actor, Scene};
 use gnoblin_types::{Keysym, NodeId};
 use smithay::input::keyboard::xkb;
@@ -90,38 +89,6 @@ pub struct TreeAnswer {
     pub result: String,
     /// The error: empty on success.
     pub error: String,
-}
-
-/// The answer to a `Canvas`'s `measure(text, size, font)`.
-///
-/// The call's one argument is the size as the little-endian bits of an `f64`; its text is the font, a newline, and
-/// the string to measure. The result is `"<width> <height> <ascent>"` in whole pixels: the extent the painter lays
-/// the string out in, and the distance from the top of its first line to the baseline. A malformed call, or one the measurer refuses (a size or text out of range, or no fonts to measure with),
-/// is answered with an error and an empty result.
-fn measure_answer(painter: &SharedPainter, call: &TreeCall) -> TreeAnswer {
-    let refused = |error: &str| TreeAnswer {
-        token: call.token,
-        result: String::new(),
-        error: error.to_owned(),
-    };
-    let size = match call.args.as_slice() {
-        [bits] => f64::from_bits(u64::from_le_bytes(bits.to_le_bytes())),
-        _ => return refused("bad-value"),
-    };
-    if !size.is_finite() {
-        return refused("bad-value");
-    }
-    let Some((font, text)) = call.text.expose().split_once('\n') else {
-        return refused("bad-value");
-    };
-    match painter.get().measure_checked(text, size as f32, font) {
-        Ok(metrics) => TreeAnswer {
-            token: call.token,
-            result: format!("{} {} {}", metrics.width, metrics.height, metrics.ascent),
-            error: String::new(),
-        },
-        Err(error) => refused(error),
-    }
 }
 
 /// A request a client made of its window, which the plugin decides on instead of the window
@@ -273,6 +240,9 @@ pub enum TreeFrameInput {
     /// client's surface for `show_window_menu`, the window's corner for the keyboard's window-menu key. The plugin
     /// decides whether to draw one.
     Menu { x: i32, y: i32 },
+    /// A request to move the window to the desktop's workspace `workspace`, the id the desktop knows it by (`window.set_workspace`
+    /// naming a workspace `gnoblinctl workspace list` shows). The plugin moves it as its window menu's "Move to workspace" does.
+    Workspace { workspace: String },
     /// A pointer edge over the node.
     Input(TreeInput),
     /// The node first has content. Sent once per window node, when it is created.
@@ -603,9 +573,6 @@ pub struct TreeHooks {
     pub attached: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Receives each batch a frame publishes, in publication order, on the frame's thread.
     pub publish: Arc<dyn Fn(TreeBatch) + Send + Sync>,
-    /// The painter that answers a `Canvas`'s `measure` and that the composer paints canvases with, so both use the
-    /// same fonts.
-    pub painter: SharedPainter,
 }
 
 impl std::fmt::Debug for TreeHooks {
@@ -621,7 +588,6 @@ impl Default for TreeHooks {
             classes: Arc::new(NoClasses),
             attached: Arc::new(|| true),
             publish: Arc::new(|_| {}),
-            painter: SharedPainter::embedded(),
         }
     }
 }
@@ -676,10 +642,6 @@ pub struct TreeFrame {
     authentications: Vec<TreeCall>,
     /// `lock` calls the applied transactions made, in op order, for the compositor to run.
     lock_calls: Vec<TreeCall>,
-    /// How many `heartbeat` calls on the lock node the applied transactions made since the compositor last took them:
-    /// the plugin renewing its lease on the lock screen (`State::lock_card_wanted`). A heartbeat has nothing to keep
-    /// but its arrival, so the count is all there is.
-    lock_beats: usize,
     /// Window nodes whose `maximised`, `fullscreen`, `minimised`, `tiled`, `width` or `height` the plugin wrote, in the order
     /// the writes applied, for the compositor to answer with a configure.
     window_writes: Vec<NodeId>,
@@ -694,12 +656,10 @@ pub struct TreeFrame {
     /// order, for the compositor to play or end. A pending track is not held in the batch: the
     /// compositor decides how it lands, so reduced motion is applied where the tracks are.
     motion: Vec<Motion>,
-    /// Answers to authentications and `measure` calls, published with the next batch.
+    /// Answers to authentications, published with the next batch.
     answers: Vec<TreeAnswer>,
     /// Ends of the plugin's timed `set`s, published with the next batch.
     tracks: Vec<PluginTrackEnd>,
-    /// Measures the text of a `Canvas`'s `measure` call.
-    painter: SharedPainter,
     /// Nodes the published batches destroyed, with the subtrees they took, since the compositor last
     /// took them. A destroyed seat takes its claims with it.
     destroyed: Vec<NodeId>,
@@ -733,7 +693,6 @@ impl TreeFrame {
             claims: Vec::new(),
             authentications: Vec::new(),
             lock_calls: Vec::new(),
-            lock_beats: 0,
             window_writes: Vec::new(),
             window_calls: Vec::new(),
             view_captures: Vec::new(),
@@ -741,7 +700,6 @@ impl TreeFrame {
             motion: Vec::new(),
             answers: Vec::new(),
             tracks: Vec::new(),
-            painter: hooks.painter,
             destroyed: Vec::new(),
             reaped: None,
             revisions: TreeRevisions::new(),
@@ -780,6 +738,11 @@ impl TreeFrame {
     /// Records a window-menu request for `node` at the anchor `(x, y)`, delivered to the plugin in the next batch.
     pub fn menu(&mut self, node: NodeId, x: i32, y: i32) {
         self.push_event(node, TreeFrameInput::Menu { x, y });
+    }
+
+    /// Records a request to move the window `node` to the desktop's workspace `workspace`, delivered to the plugin in the next batch.
+    pub fn move_to_workspace(&mut self, node: NodeId, workspace: String) {
+        self.push_event(node, TreeFrameInput::Workspace { workspace });
     }
 
     /// Records that `node` has content for the first time, delivered to the plugin in the next batch.
@@ -850,11 +813,6 @@ impl TreeFrame {
     /// Take the `lock` calls the applied transactions made, in op order, for the compositor to run.
     pub fn take_lock_calls(&mut self) -> Vec<TreeCall> {
         std::mem::take(&mut self.lock_calls)
-    }
-
-    /// Take the number of `heartbeat` calls the plugin made on the lock node since the last take.
-    pub fn take_lock_beats(&mut self) -> usize {
-        std::mem::take(&mut self.lock_beats)
     }
 
     /// Take the window nodes the plugin wrote state or size on since the last take, each once, for the
@@ -1000,13 +958,16 @@ impl TreeFrame {
                     code: Code::NotPrivileged,
                 })
             } else {
-                match self
-                    .revisions
-                    .check(submission.base, self.serial, &batch.changes, &submission.transaction)
-                {
-                    Ok(()) => validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction),
-                    Err(refusal) => Err(refusal),
-                }
+                let fresh = self.revisions.check(
+                    submission.base,
+                    self.serial,
+                    &batch.changes,
+                    &submission.transaction,
+                    &schema_readonly(scene, self.classes.as_ref()),
+                );
+                fresh.and_then(|()| {
+                    validate_and_apply(scene, self.classes.as_ref(), Actor::Plugin, submission.transaction)
+                })
             };
             match result {
                 Ok(mut done) => {
@@ -1043,17 +1004,11 @@ impl TreeFrame {
                     let (locks, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("lock") && call.method == "lock");
-                    // A `heartbeat` renews the plugin's lease on the lock screen: it has no answer either.
-                    let (beats, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
+                    // A `heartbeat` has no answer and changes nothing: the compositor draws no lock screen of its own, so
+                    // there is no lease for it to renew. It is taken out so it is never handed back to the plugin.
+                    let (_beats, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("lock") && call.method == "heartbeat");
-                    // A `measure` is answered on the spot: it reads no scene state, only the fonts.
-                    let (measures, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
-                        .into_iter()
-                        .partition(|call| scene.class(call.node) == Some("canvas") && call.method == "measure");
-                    for call in &measures {
-                        self.answers.push(measure_answer(&self.painter, call));
-                    }
                     // A `capture` writes the View's picture where the plugin names: the compositor checks the path
                     // and the lock and answers, so the plugin is never handed the call back.
                     let (captures, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
@@ -1067,7 +1022,6 @@ impl TreeFrame {
                     self.output_calls.extend(applies);
                     self.authentications.extend(auths);
                     self.lock_calls.extend(locks);
-                    self.lock_beats += beats.len();
                     self.claims.extend(claims);
                     for change in &done.changes {
                         if let TreeChange::Set { node, key, .. } = change
@@ -1110,7 +1064,11 @@ impl TreeFrame {
         self.destroyed.extend(gone);
         if changed {
             self.serial += 1;
-            self.revisions.record(self.serial, &batch.changes);
+            self.revisions.record(
+                self.serial,
+                &batch.changes,
+                &schema_readonly(scene, self.classes.as_ref()),
+            );
         }
         batch.answers = std::mem::take(&mut self.answers);
         batch.tracks = std::mem::take(&mut self.tracks);

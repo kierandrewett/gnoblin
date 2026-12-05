@@ -36,17 +36,15 @@
 //!
 //! # The window's frame
 //!
-//! Each toplevel asks the host to draw its frame (`xdg-decoration`, server-side), and the host's answer decides who does:
+//! Each toplevel asks the host to draw its frame (`xdg-decoration`, server-side) and has the host's frame when it is offered:
 //!
-//! | The host                                       | The window                                                        |
-//! | ---------------------------------------------- | ----------------------------------------------------------------- |
-//! | answers server-side (Sway, KDE, a Gnoblin)     | has no frame of the session's: the host, or its plugin, draws it    |
-//! | answers client-side (GNOME), or has no protocol | has a minimal frame the session draws, under [`NestedDecorations::Auto`] |
-//! | holds the window full screen                   | has none                                                          |
+//! | The host                                        | The window                                                  |
+//! | ----------------------------------------------- | ----------------------------------------------------------- |
+//! | answers server-side (Sway, KDE, a Gnoblin)      | has the host's frame, or the one the host's plugin draws    |
+//! | answers client-side (GNOME), or has no protocol | has no frame: Gnoblin draws none                            |
 //!
-//! The frame is four subsurfaces around the session's own surface, so the session's output is the host's configure less the
-//! frame, the session's pointer coordinates are the surface's own, and the frame takes no pixel of the session's. The
-//! `frame` module has the layout, and `contributing/backend-status.md` says what each host answers.
+//! The session's output is the size of the whole window the host configured, and the session's pointer coordinates are
+//! the surface's own. [`Nested::decoration_answer`] says what the host answered.
 //!
 //! //! # Failure modes first
 //!
@@ -84,16 +82,23 @@
 //!    The host keeps an output's damage until the output is asked about, so what changed
 //!    meanwhile is drawn after the parent's answer, and a pointer that moved on the way
 //!    leaves no old picture and does not freeze: `gnoblin-wayland`'s `tests/cursor_trail.rs`.
-//! 9. **A supersample factor the parent's window cannot honour.** The parent decides the mode and the
-//!    scale, so a nested output is configured with a factor and nothing else; [`Backend::configure_output`]
-//!    refuses another mode or scale. The renderer composes at the factor and the frame is averaged down
-//!    into the `wl_shm` buffer, which stays the size of the parent's window; a parent that rounded a
-//!    fractional scale (no viewport) has a buffer that is not the mode, and the factor is refused for it
-//!    by name (`surface::NestedTarget::check_supersample`). A configure from the parent keeps the factor.
+//! 9. **A supersample factor the parent's window cannot honour.** The renderer composes at the factor and the frame is
+//!    averaged down into the `wl_shm` buffer, which stays the size of the parent's window; a parent that rounded a
+//!    fractional scale (no viewport) has a buffer that is not the mode, and the factor is refused for it by name
+//!    (`surface::NestedTarget::check_supersample`). A configure from the parent keeps the factor.
 //!    From the host's side: `gnoblin-wayland`'s `tests/nested.rs::a_nested_output_can_be_supersampled`.
+//! 10. **The parent's window overrides what the configuration set.** [`Backend::configure_output`] sets a mode (its
+//!     size and its refresh rate) and a scale over what the parent gives the window, each one on its own, and a later
+//!     configure, scale preference or move to another parent output changes only what the session did not set: the
+//!     size is kept by asking the parent for a window of exactly those pixels, and a chosen refresh rate holds frames
+//!     back to it. A value set back to the parent's own follows the parent again:
+//!     `tests::a_chosen_value_wins_over_the_parent_and_the_parent_own_value_follows_it` and, from the host's side,
+//!     `gnoblin-wayland`'s `tests/nested.rs::the_configuration_wins_over_the_hosts_mode_and_scale`.
+//! 11. **A refresh rate the parent never stated.** The output reports the rate of the parent output its window is on,
+//!     and follows the window to another one. Only a parent that states no rate at all gives
+//!     [`DEFAULT_REFRESH_MHZ`], and that is logged: `gnoblin-wayland`'s
+//!     `tests/nested.rs::a_nested_output_reports_the_rate_and_scale_of_the_host_output_it_is_on`.
 
-/// The window frame the session draws for itself when its host does not: where it lies, what is under a point of it.
-mod frame;
 /// The parent-facing protocol handler: state and event dispatch.
 mod handler;
 /// What the parent's dmabuf import accepts.
@@ -110,17 +115,18 @@ mod surface;
 mod tablet;
 
 use std::io;
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
-use wayland_client::protocol::{wl_compositor, wl_data_device_manager, wl_output, wl_seat, wl_shm, wl_subcompositor};
+use wayland_client::protocol::{wl_compositor, wl_data_device_manager, wl_output, wl_seat, wl_shm};
 use wayland_client::{Connection, EventQueue, Proxy};
-use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_manager_v1;
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1;
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1;
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_dmabuf_v1;
@@ -134,13 +140,10 @@ use wayland_protocols::xdg::decoration::zv1::client::zxdg_decoration_manager_v1;
 use wayland_protocols::xdg::shell::client::xdg_wm_base;
 use wayland_protocols::xdg::toplevel_icon::v1::client::xdg_toplevel_icon_manager_v1;
 
-use gnoblin_config::NestedDecorations;
 use gnoblin_output::DisplayMode;
-use gnoblin_types::{OutputId, Scale, Size};
+use gnoblin_types::{Orientation, OutputId, Scale, Size};
 
-pub use frame::{
-    BORDER as FRAME_BORDER, BUTTON_WIDTH as FRAME_BUTTON_WIDTH, DecorationAnswer, TITLE_HEIGHT as FRAME_TITLE_HEIGHT,
-};
+pub use handler::DecorationAnswer;
 pub use input::AXIS_STEP;
 pub use present_dmabuf::{DmabufPresenter, GbmPresenter, PresentRefusal};
 pub use surface::NestedTarget;
@@ -153,7 +156,8 @@ use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
 
 use handler::{Bound, Handler, HostOutput};
-use surface::physical_extent;
+use records::ParentGrant;
+use surface::{BufferPlan, physical_extent};
 
 use crate::log;
 
@@ -172,9 +176,9 @@ pub const DEFAULT_APP_ID: &str = "org.gnoblin.Session";
 
 /// The refresh rate a nested output reports when the parent's output states none.
 ///
-/// A nested output is not scanned out, so its refresh rate is the parent's output's.
-/// When the parent states none, 60 Hz is the rate every monitor a session runs on can
-/// keep up with.
+/// A nested output is not scanned out, so its refresh rate is the rate of the parent output its window is on, and it
+/// follows the window from one parent output to another. Only a parent that states no rate for any of its outputs
+/// leaves the output at this one, and the session logs that it did.
 pub const DEFAULT_REFRESH_MHZ: u32 = 60_000;
 
 /// The denominator `wp_fractional_scale_v1` states its preferred scale over.
@@ -185,6 +189,133 @@ const SCALE_DENOMINATOR: u32 = 120;
 /// One is enough for a parent that answers at once, and a parent that places the window
 /// needs a frame or two of its own; this is a bound on a broken parent, not a schedule.
 const CONFIGURE_ROUNDTRIPS: u32 = 32;
+
+/// What the session set of one output over what the parent gives its window, through [`Backend::configure_output`].
+///
+/// The configuration wins where it says something, and the output follows the parent's window where it says nothing,
+/// so each value is kept apart: a configure from the parent changes only the ones that are [`None`].
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+struct Chosen {
+    /// The mode's size in pixels, over the size of the parent's window at the parent's scale.
+    size: Option<Size>,
+    /// The refresh rate in millihertz, over the rate of the parent output the window is on.
+    refresh_mhz: Option<u32>,
+    /// The scale the output composes at, over the scale the parent prefers for the window.
+    scale: Option<Scale>,
+}
+
+/// The mode and the scale the parent's window gives an output when the session sets neither.
+fn natural(parent: ParentGrant) -> (DisplayMode, Scale) {
+    let refresh = match parent.refresh_mhz {
+        0 => DEFAULT_REFRESH_MHZ,
+        refresh => refresh,
+    };
+    let mode = DisplayMode::new(
+        physical_extent(parent.size.width, parent.scale),
+        physical_extent(parent.size.height, parent.scale),
+        refresh,
+    );
+    (mode, parent.scale)
+}
+
+/// What the session has chosen of an output once it is asked to drive it at `wanted`, from what it had `chosen`, what
+/// the output is at `now` and what the parent's window gives it, `natural`.
+///
+/// Each of the size, the refresh rate and the scale is chosen when `wanted` moves it from `now`, and given back to the
+/// parent when it moves to the parent's own; one that `wanted` leaves where it is keeps whatever was chosen, so a call
+/// that changes only the supersample factor (and states the mode and scale the output has) changes no choice.
+fn rechoose(
+    mut chosen: Chosen,
+    (now_mode, now_scale): (DisplayMode, Scale),
+    (natural_mode, natural_scale): (DisplayMode, Scale),
+    (mode, scale): (DisplayMode, Scale),
+) -> Chosen {
+    let size = Size::new(mode.width, mode.height);
+    if size != Size::new(now_mode.width, now_mode.height) {
+        chosen.size = (size != Size::new(natural_mode.width, natural_mode.height)).then_some(size);
+    }
+    if mode.refresh_mhz != now_mode.refresh_mhz {
+        chosen.refresh_mhz = (mode.refresh_mhz != natural_mode.refresh_mhz).then_some(mode.refresh_mhz);
+    }
+    if scale != now_scale {
+        chosen.scale = (scale != natural_scale).then_some(scale);
+    }
+    chosen
+}
+
+/// The shortest time between two frames at `refresh_mhz`.
+fn frame_interval(refresh_mhz: u32) -> Duration {
+    Duration::from_nanos(1_000_000_000_000 / u64::from(refresh_mhz.max(1)))
+}
+
+/// A scale as a person reads it, for the log: `1`, `1.5`, `1.25`.
+fn scale_text(scale: Scale) -> String {
+    scale.as_f64().to_string()
+}
+
+/// A mode as a person reads it, for the log: `1600x900@144.000`.
+fn mode_text(mode: DisplayMode) -> String {
+    format!(
+        "{}x{}@{:.3}",
+        mode.width,
+        mode.height,
+        f64::from(mode.refresh_mhz) / 1000.0
+    )
+}
+
+/// Wakes the event loop when an output whose refresh rate the session chose may present its next frame. The loop
+/// wakes for the parent's frame callbacks on its own; a frame held back for the chosen rate needs this to be sent.
+struct Pacer {
+    /// A monotonic `timerfd`, or [`None`] when the system gave none: the chosen rate is then not kept, and that is logged.
+    timer: Option<OwnedFd>,
+    /// When the timer is set to fire, so a later deadline does not push an earlier one back.
+    armed: Option<Instant>,
+}
+
+impl Pacer {
+    fn new() -> Self {
+        use rustix::time::{TimerfdClockId, TimerfdFlags, timerfd_create};
+        let timer = timerfd_create(
+            TimerfdClockId::Monotonic,
+            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        )
+        .map_err(|error| {
+            log::warn!(area = "nested", %error, "no timer for frame pacing; a refresh rate the configuration sets is not kept");
+        })
+        .ok();
+        Self { timer, armed: None }
+    }
+
+    /// Whether a frame can be held back and sent later.
+    fn available(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// Has the timer fire at `at`, unless it fires sooner already.
+    fn arm(&mut self, at: Instant) {
+        use rustix::time::{Itimerspec, TimerfdTimerFlags, Timespec, timerfd_settime};
+        let Some(timer) = &self.timer else {
+            return;
+        };
+        let now = Instant::now();
+        if self.armed.is_some_and(|armed| armed > now && armed <= at) {
+            return;
+        }
+        // A zero `it_value` disarms a timerfd, so a deadline that has passed fires after the smallest wait instead.
+        let wait = at.saturating_duration_since(now).max(Duration::from_nanos(1));
+        let value = Itimerspec {
+            it_interval: Timespec { tv_sec: 0, tv_nsec: 0 },
+            it_value: Timespec {
+                tv_sec: i64::try_from(wait.as_secs()).unwrap_or(i64::MAX),
+                tv_nsec: i64::from(wait.subsec_nanos()),
+            },
+        };
+        match timerfd_settime(timer, TimerfdTimerFlags::empty(), &value) {
+            Ok(_) => self.armed = Some(at),
+            Err(error) => log::warn!(area = "nested", %error, "the frame pacing timer could not be set"),
+        }
+    }
+}
 
 /// One output the session asks the parent to host.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -257,12 +388,6 @@ pub struct NestedConfig {
     /// Whether frames are presented as GPU buffers through the parent's `zwp_linux_dmabuf_v1` where it offers one and the
     /// session draws with GLES. Off, or without both, every frame is read back into shared memory.
     pub dmabuf: bool,
-    /// Whether the session draws a window frame of its own when the host does not. The session always asks the host to draw
-    /// the frame (`xdg-decoration`, server-side); [`NestedDecorations::Auto`] draws a minimal one when the host answers
-    /// client-side or has no `xdg-decoration`, and [`NestedDecorations::Off`] never does. [`NestedConfig::new`] starts
-    /// with `Off`, so a library caller's window is the session's output exactly; the compositor's
-    /// `compositor.nested-decorations` setting defaults to `auto`.
-    pub decorations: NestedDecorations,
 }
 
 impl NestedConfig {
@@ -279,7 +404,6 @@ impl NestedConfig {
             renderer: RendererKind::default(),
             initial_size: UNCONSTRAINED_SIZE,
             dmabuf: true,
-            decorations: NestedDecorations::Off,
         }
     }
 }
@@ -376,6 +500,13 @@ pub struct Nested {
     presenter: Option<surface::SharedPresenter>,
     /// What the parent's dmabuf import last said, which each target is given when it changes.
     dmabuf_offer: host_dmabuf::HostDmabuf,
+    /// What the session set of each output over the parent's window, by output index.
+    chosen: Vec<Chosen>,
+    /// Whether the log has said, for each output index, that the parent states no refresh rate for it, so a parent
+    /// that never states one is logged once and not on every resize.
+    unrated: Vec<bool>,
+    /// What wakes the loop for a frame a chosen refresh rate held back.
+    pacer: Pacer,
 }
 
 impl std::fmt::Debug for Nested {
@@ -479,16 +610,9 @@ impl Nested {
         let icon_manager = globals
             .bind::<xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1, Handler, ()>(&qh, 1..=1, ())
             .ok();
-        // The frame: the host's own when it answers server-side, and otherwise strips the session draws as subsurfaces.
-        // A host without either protocol gets a bare window, as it did before.
+        // The window frame is the host's when it offers `xdg-decoration` and answers server-side; Gnoblin draws none.
         let decoration_manager = globals
             .bind::<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1, Handler, ()>(&qh, 1..=1, ())
-            .ok();
-        let subcompositor = globals
-            .bind::<wl_subcompositor::WlSubcompositor, Handler, ()>(&qh, 1..=1, ())
-            .ok();
-        let cursor_shape_manager = globals
-            .bind::<wp_cursor_shape_manager_v1::WpCursorShapeManagerV1, Handler, ()>(&qh, 1..=1, ())
             .ok();
         // Every output of the parent is bound, for the scale and the refresh rate of the one a surface is on.
         let parent_outputs: Vec<(u32, u32)> = globals.contents().with_list(|list| {
@@ -524,14 +648,11 @@ impl Nested {
                 tablet_manager,
                 dmabuf: dmabuf_global,
                 outputs,
-                subcompositor,
                 decoration_manager,
-                cursor_shape_manager,
             },
             config.app_id.clone(),
             config.icon.clone(),
             config.initial_size,
-            config.decorations,
         );
         handler.ask_dmabuf_feedback(&qh);
         let count = config.outputs.len().max(1);
@@ -570,6 +691,9 @@ impl Nested {
                 std::sync::Arc::new(Mutex::new(Box::new(GbmPresenter::default()) as Box<dyn DmabufPresenter>))
             }),
             dmabuf_offer: host_dmabuf::HostDmabuf::default(),
+            chosen: vec![Chosen::default(); count],
+            unrated: vec![false; count],
+            pacer: Pacer::new(),
         };
         backend.await_first_configures()?;
         log::info!(area = "nested", socket = %config.socket.display(), outputs = backend.outputs.len(), "connected to the parent");
@@ -654,12 +778,6 @@ impl Nested {
     pub fn decoration_answer(&self, output: OutputId) -> Option<DecorationAnswer> {
         let index = self.index(output)?;
         self.handler.decoration_answer(index)
-    }
-
-    /// Whether the session draws a frame of its own around `output`'s window.
-    #[must_use]
-    pub fn frame_drawn(&self, output: OutputId) -> bool {
-        self.index(output).is_some_and(|index| self.handler.frame_drawn(index))
     }
 
     /// Whether the parent granted the request to keep its own shortcuts from `output`'s window, which it does while
@@ -779,8 +897,8 @@ impl Nested {
     /// Applies everything the parent's events left behind.
     fn settle(&mut self) {
         let changes = self.handler.table_mut().take_changes();
-        for (index, size, scale) in changes.configured {
-            self.configure(index, size, scale);
+        for (index, parent) in changes.configured {
+            self.configure(index, parent);
         }
         for index in changes.frame_done {
             if let Some(Some(target)) = self.targets.get_mut(index) {
@@ -803,31 +921,8 @@ impl Nested {
         }
         if changes.disconnected {
             self.report_disconnect();
-        } else {
-            self.settle_frames();
         }
         self.rebuild_outputs();
-    }
-
-    /// Puts each window frame in line with what the parent configured and what the pointer is over, and commits what that
-    /// staged on the windows that have nothing else coming.
-    ///
-    /// What is staged on the frame's strips and on the window geometry lands with the next commit of the output's surface.
-    /// An output with damage waiting (a new one, or one whose size changed) commits with its next frame, so the frame and
-    /// the pixels it surrounds change together. An output with none commits now: a frame that only changed its look (a
-    /// button under the pointer) has no frame of the session's own coming.
-    fn settle_frames(&mut self) {
-        let qh = self.queue.handle();
-        let staged = self.handler.sync_frames(&qh);
-        for index in &staged {
-            let idle = matches!(self.targets.get(*index), Some(Some(target)) if target.damage().is_empty());
-            if idle && let Some(objects) = self.handler.objects(*index) {
-                objects.surface.commit();
-            }
-        }
-        if !staged.is_empty() {
-            self.flush();
-        }
     }
 
     /// Gives each target what the parent said about its dmabuf import: the list when it changed, and the answers about
@@ -860,30 +955,76 @@ impl Nested {
         }
     }
 
-    /// Applies one configure: a new output, or a resize of an existing one.
-    fn configure(&mut self, index: usize, size: Size, scale: Scale) {
+    /// What the parent gives `index`'s window, with the size its configure asked for: a size the session chose is the
+    /// window's while it is chosen, and is not the parent's.
+    fn parent_of(&self, index: usize) -> Option<ParentGrant> {
+        let parent = self.handler.table().applied(index)?;
+        Some(ParentGrant {
+            size: self.handler.asked_content(index).unwrap_or(parent.size),
+            ..parent
+        })
+    }
+
+    /// How `index`'s output is driven for a parent window of `parent` and what the session `chosen`: its mode, the scale
+    /// it composes at, and how its buffers are shown on the parent's surface. [`None`] for an output with no surface, and
+    /// for a size the parent cannot show one to one.
+    fn drive(&self, index: usize, parent: ParentGrant, chosen: Chosen) -> Option<(DisplayMode, Scale, BufferPlan)> {
+        let objects = self.handler.objects(index)?;
+        let (viewport, buffer_scale) = (objects.viewport.is_some(), objects.surface.version() >= 3);
+        let (natural_mode, natural_scale) = natural(parent);
+        let plan = match chosen.size {
+            Some(pixels) => surface::exact_plan(pixels, parent.scale, viewport, buffer_scale)?,
+            None => surface::plan(parent.size, parent.scale, viewport, buffer_scale),
+        };
+        let size = chosen
+            .size
+            .unwrap_or(Size::new(natural_mode.width, natural_mode.height));
+        let mode = DisplayMode::new(
+            size.width,
+            size.height,
+            chosen.refresh_mhz.unwrap_or(natural_mode.refresh_mhz),
+        );
+        Some((mode, chosen.scale.unwrap_or(natural_scale), plan))
+    }
+
+    /// Applies what the parent gives one output's window: a new output, or a change of an existing one. What the
+    /// session chose for the output stays as it is.
+    fn configure(&mut self, index: usize, parent: ParentGrant) {
         let Some(id) = self.handler.table().output(index) else {
             return;
         };
+        // The size the session follows is the one the parent asked for; the table holds the chosen one while there is.
+        let parent = ParentGrant {
+            size: self.handler.asked_content(index).unwrap_or(parent.size),
+            ..parent
+        };
         let connector = self.handler.table().connector(index).unwrap_or_default().to_owned();
-        let refresh = match self.handler.refresh_mhz(index) {
-            0 => DEFAULT_REFRESH_MHZ,
-            refresh => refresh,
+        let chosen = self.chosen.get(index).copied().unwrap_or_default();
+        let Some((mode, scale, plan)) = self.drive(index, parent, chosen) else {
+            log::warn!(
+                area = "nested",
+                connector = %connector,
+                host_scale = %scale_text(parent.scale),
+                "the host cannot show the size the configuration chose at its scale; the output keeps what it has"
+            );
+            return;
         };
-        let mode = DisplayMode::new(
-            physical_extent(size.width, scale),
-            physical_extent(size.height, scale),
-            refresh,
-        );
-        // The parent decides the mode and the scale and never says anything about supersampling, so a configure keeps
-        // the factor the output has.
-        let supersample = match self.targets.get(index) {
-            Some(Some(target)) => target.output().supersample,
-            _ => Scale::IDENTITY,
+        if chosen.size.is_some() {
+            // The window is the chosen pixels at the parent's scale, which moves with the parent's scale.
+            self.handler.choose_content(index, Some(plan.logical()));
+        }
+        self.note_rate(index, &connector, parent, chosen);
+        // The parent never says anything about supersampling or turning, so a configure keeps the factor and the turn
+        // the output has.
+        let (supersample, orientation) = match self.targets.get(index) {
+            Some(Some(target)) => (target.output().supersample, target.output().orientation),
+            _ => (Scale::IDENTITY, Orientation::Normal),
         };
-        let output = Output::new(id, connector, mode, scale).with_supersample(supersample);
+        let output = Output::new(id, connector, mode, scale)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
         let existing = match self.targets.get_mut(index) {
-            Some(Some(target)) => Some(target.resize(output.clone())),
+            Some(Some(target)) => Some(target.resize(output.clone(), plan)),
             _ => None,
         };
         match existing {
@@ -926,12 +1067,21 @@ impl Nested {
             viewport,
             index,
             output.clone(),
+            plan,
             self.renderer,
             &mut self.share,
             gpu,
         ) {
-            Ok(target) => {
-                log::debug!(area = "nested", connector = %output.connector, "an output connected");
+            Ok(mut target) => {
+                target.set_interval(self.interval_of(chosen));
+                log::info!(
+                    area = "nested",
+                    connector = %output.connector,
+                    mode = %mode_text(output.mode),
+                    scale = %scale_text(output.scale),
+                    host_scale = %scale_text(parent.scale),
+                    "an output connected"
+                );
                 if let Some(slot) = self.targets.get_mut(index) {
                     *slot = Some(target);
                 }
@@ -944,6 +1094,33 @@ impl Nested {
                 }
             }
         }
+    }
+
+    /// Logs, once until it changes, that the parent states no refresh rate for the output `index`'s window is on, so
+    /// the output reports [`DEFAULT_REFRESH_MHZ`]. A rate the session chose is not the parent's to state.
+    fn note_rate(&mut self, index: usize, connector: &str, parent: ParentGrant, chosen: Chosen) {
+        let unrated = parent.refresh_mhz == 0 && chosen.refresh_mhz.is_none();
+        let Some(logged) = self.unrated.get_mut(index) else {
+            return;
+        };
+        if unrated && !*logged {
+            log::info!(
+                area = "nested",
+                connector = %connector,
+                refresh_hz = DEFAULT_REFRESH_MHZ / 1000,
+                "the host states no refresh rate for the output this window is on; the output reports the default"
+            );
+        }
+        *logged = unrated;
+    }
+
+    /// The shortest time between two presents for what the session `chosen`: [`None`] when it chose no refresh rate,
+    /// and when no timer can wake the loop for a frame held back.
+    fn interval_of(&self, chosen: Chosen) -> Option<Duration> {
+        chosen
+            .refresh_mhz
+            .filter(|_| self.pacer.available())
+            .map(frame_interval)
     }
 
     /// Reports a resize, replacing an older one for the same output.
@@ -1005,6 +1182,8 @@ impl Nested {
             self.handler
                 .create_output(&qh, id, &spec.connector, &title, spec.fullscreen);
             self.targets.push(None);
+            self.chosen.push(Chosen::default());
+            self.unrated.push(false);
         }
         self.flush();
     }
@@ -1036,30 +1215,60 @@ impl Nested {
             .collect();
     }
 
-    /// Whether `output` can be driven at `mode`, `scale` and `supersample`, changing nothing.
+    /// What the session would have chosen of `output` to drive it at `mode`, `scale` and `orientation`, and how it would
+    /// then be driven, changing nothing.
     ///
-    /// The parent's window is the mode and the scale, so nothing here can move them: only the factor is a choice.
-    fn check_composition(
+    /// Each of the size, the refresh rate and the scale is chosen when it differs from what the output has, and given
+    /// back to the parent when it is the parent's own; one that the call leaves as it is keeps whatever was chosen. A
+    /// turn is the parent's to draw (the frame is attached with a buffer transform), which a parent surface of version 1
+    /// cannot be told.
+    fn choose(
         &self,
         output: OutputId,
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
-    ) -> Result<(), BackendError> {
+        orientation: Orientation,
+    ) -> Result<(usize, Chosen, Output, BufferPlan), BackendError> {
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
         let target = self
             .targets
             .get(index)
             .and_then(Option::as_ref)
             .ok_or(BackendError::UnknownOutput(output))?;
-        let now = target.output();
-        if now.mode != mode || now.scale != scale {
+        let parent = self.parent_of(index).ok_or(BackendError::UnknownOutput(output))?;
+        if mode.width == 0 || mode.height == 0 || mode.refresh_mhz == 0 || !target.can_turn(orientation) {
             return Err(BackendError::Unsupported(output));
         }
-        target.check_supersample(supersample).map_err(|error| {
+        let now = target.output();
+        let chosen = rechoose(
+            self.chosen.get(index).copied().unwrap_or_default(),
+            (now.mode, now.scale),
+            natural(parent),
+            (mode, scale),
+        );
+        let Some((driven, composed, plan)) = self.drive(index, parent, chosen) else {
+            log::warn!(
+                area = "nested",
+                connector = %now.connector,
+                mode = %mode_text(mode),
+                host_scale = %scale_text(parent.scale),
+                "the host has no viewport and cannot show this size one to one at its scale"
+            );
+            return Err(BackendError::Unsupported(output));
+        };
+        let changed = Output::new(output, now.connector.clone(), driven, composed)
+            .with_supersample(supersample)
+            .with_orientation(orientation);
+        NestedTarget::check_composition(&changed, plan.physical, supersample).map_err(|error| {
             log::warn!(area = "nested", %error, "a supersample factor cannot be used");
             BackendError::Supersample(output)
-        })
+        })?;
+        let largest = surface::MAX_EXTENT;
+        if plan.physical.width > largest || plan.physical.height > largest {
+            return Err(BackendError::Unsupported(output));
+        }
+        Ok((index, chosen, changed, plan))
     }
 
     /// Tells the host what the parent's selections did since the last dispatch.
@@ -1259,6 +1468,24 @@ impl<S: Host + 'static> Backend<S> for Nested {
                 Ok(PostAction::Continue)
             })
             .map_err(io::Error::other)?;
+        // The pacing timer wakes the loop for a frame a chosen refresh rate held back; reading it re-arms nothing.
+        if let Some(timer) = &self.pacer.timer {
+            let timer = timer.try_clone()?;
+            loop_handle
+                .insert_source(Generic::new(timer, Interest::READ, Mode::Level), |_, timer, _| {
+                    let mut expirations = [0_u8; 8];
+                    match rustix::io::read(&**timer, &mut expirations) {
+                        Ok(_) | Err(rustix::io::Errno::AGAIN) => Ok(PostAction::Continue),
+                        // A timer that cannot be read would wake the loop for ever; without it a held-back frame waits
+                        // for the loop's next wake instead.
+                        Err(error) => {
+                            log::warn!(area = "nested", %error, "the frame pacing timer failed and is no longer watched");
+                            Ok(PostAction::Remove)
+                        }
+                    }
+                })
+                .map_err(io::Error::other)?;
+        }
         Ok(())
     }
 
@@ -1266,15 +1493,46 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.pump();
         self.settle();
         let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
-        let Self { targets, frame, .. } = self;
+        let Self {
+            targets,
+            frame,
+            share,
+            pacer,
+            ..
+        } = self;
         let Some(target) = targets.get_mut(index).and_then(Option::as_mut) else {
             return Err(BackendError::UnknownOutput(output));
         };
+        if target.recovery.is_lost() {
+            // The device went away under this output: the parent keeps the last frame it was sent until a renderer
+            // is made on a device again. The turn of the rebuild draws nothing, since the new target holds no
+            // pixels: the target asks the host for the whole output (`take_redraw`) and the next turn draws it.
+            let now = std::time::Instant::now();
+            if target.recovery.due(now) {
+                match target.rebuild(share) {
+                    Ok(()) => {
+                        log::info!(area = "render", output = %output, "the renderer was rebuilt after its device was lost");
+                        target.recovery.rebuilt();
+                    }
+                    Err(error) => {
+                        let wait = target.recovery.rebuild_failed(now);
+                        log::warn!(area = "render", output = %output, %error, retry_ms = wait.as_millis(), "the renderer could not be rebuilt after its device was lost; the output keeps its last frame");
+                    }
+                }
+            }
+            return Ok(Present::Nothing);
+        }
         if target.awaiting_frame() {
             // The parent has not finished the last frame, so it has not asked for this one: nothing is described and
             // nothing is presented, and the host keeps this output's damage until it is asked about it. Describing
             // the frame now would also answer the session's own clients' frame callbacks at the session's pace and
             // not the parent's.
+            return Ok(Present::Nothing);
+        }
+        if let Some(due) = target.due(Instant::now()) {
+            // The configuration chose a refresh rate below the parent's, and the last frame went out less than one
+            // period ago: the host keeps the damage, and the timer wakes the loop when the frame may go.
+            pacer.arm(due);
             return Ok(Present::Nothing);
         }
         let described = host.frame(output, frame);
@@ -1335,8 +1593,8 @@ impl<S: Host + 'static> Backend<S> for Nested {
     }
 
     fn output_controls(&self) -> crate::OutputControls {
-        // The parent's window decides the mode and the scale, so the only thing a nested output is configured with
-        // is its supersample factor: `configure_output` refuses a different mode or scale.
+        // The configuration's mode and scale win over what the parent gives the window, and the supersample factor and
+        // the turn are the session's alone, so all four are configured here.
         crate::OutputControls {
             configure: true,
             ..crate::OutputControls::default()
@@ -1349,23 +1607,55 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        self.check_composition(output, mode, scale, supersample)?;
-        let index = self.index(output).ok_or(BackendError::UnknownOutput(output))?;
+        let (index, chosen, changed, plan) = self.choose(output, mode, scale, supersample, orientation)?;
+        let interval = self.interval_of(chosen);
         let target = self
             .targets
             .get_mut(index)
             .and_then(Option::as_mut)
             .ok_or(BackendError::UnknownOutput(output))?;
-        if let Err(error) = target.set_supersample(supersample) {
-            log::warn!(area = "nested", %error, "a supersample factor was refused");
+        let now = target.output();
+        let applied =
+            if changed.mode == now.mode && changed.scale == now.scale && changed.orientation == now.orientation {
+                // Only the factor changes: the buffers stay, and the renderer composes at the new factor.
+                target.set_supersample(supersample)
+            } else {
+                // A new size, scale or turn: new buffers (a quarter turn exchanges their axes), composed at the factor.
+                target.resize(changed, plan)
+            };
+        if let Err(error) = applied {
+            log::warn!(area = "nested", %error, "an output change was refused");
             return Err(match error {
                 NestedError::Render(error) => BackendError::Render(error),
-                _ => BackendError::Supersample(output),
+                NestedError::Supersample(_) => BackendError::Supersample(output),
+                _ => BackendError::Unsupported(output),
             });
         }
-        let changed = target.output().clone();
-        self.push_resize(changed);
+        target.set_interval(interval);
+        let now = target.output().clone();
+        let was = self.chosen.get(index).copied().unwrap_or_default();
+        if let Some(slot) = self.chosen.get_mut(index) {
+            *slot = chosen;
+        }
+        // The window takes the chosen pixels at the parent's scale, or the parent's own size again.
+        if chosen.size != was.size {
+            let content = chosen.size.map(|_| plan.logical());
+            self.handler.choose_content(index, content);
+            self.flush();
+        }
+        log::info!(
+            area = "nested",
+            connector = %now.connector,
+            mode = %mode_text(now.mode),
+            scale = %scale_text(now.scale),
+            chosen_size = chosen.size.is_some(),
+            chosen_refresh = chosen.refresh_mhz.is_some(),
+            chosen_scale = chosen.scale.is_some(),
+            "an output was configured over its host window"
+        );
+        self.push_resize(now);
         self.rebuild_outputs();
         Ok(())
     }
@@ -1376,8 +1666,32 @@ impl<S: Host + 'static> Backend<S> for Nested {
         mode: DisplayMode,
         scale: Scale,
         supersample: Scale,
+        orientation: Orientation,
     ) -> Result<(), BackendError> {
-        self.check_composition(output, mode, scale, supersample)
+        self.choose(output, mode, scale, supersample, orientation).map(|_| ())
+    }
+
+    fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
+        // The parent's window first, as a monitor lists its preferred mode first, so `preferred` gives the output back
+        // to its host; then the mode the configuration chose, when it is another.
+        let Some(now) = self.outputs.iter().find(|known| known.id == output) else {
+            return Vec::new();
+        };
+        let mut modes: Vec<DisplayMode> = self
+            .index(output)
+            .and_then(|index| self.parent_of(index))
+            .map(|parent| natural(parent).0)
+            .into_iter()
+            .collect();
+        if !modes.contains(&now.mode) {
+            modes.push(now.mode);
+        }
+        modes
+    }
+
+    fn natural_scale(&self, output: OutputId) -> Option<Scale> {
+        let parent = self.index(output).and_then(|index| self.parent_of(index))?;
+        Some(parent.scale)
     }
 
     fn max_virtual_edge(&mut self, output: OutputId) -> u32 {
@@ -1396,8 +1710,11 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.apply_requests();
         self.pump();
         self.settle();
+        let pointer = self.handler.table_mut().seat().pointer_output();
         while let Some(event) = self.handler.table_mut().seat().next_event() {
-            host.input(event);
+            // The parent states positions on the window, which shows a turned output's frame turned: they are turned
+            // back into the frame the session composes.
+            host.input(input::turned_back(event, &self.outputs, pointer));
         }
         self.deliver_selections(host);
         std::mem::take(&mut self.pending)
@@ -1443,5 +1760,109 @@ mod tests {
         let table = records::Table::new();
         assert_eq!(table.applied(0), None);
         assert_eq!(table.output(0), None);
+    }
+
+    /// A parent window of 1600x900 logical pixels.
+    fn window(scale: Scale, refresh_mhz: u32) -> ParentGrant {
+        ParentGrant {
+            size: Size::new(1600, 900),
+            scale,
+            refresh_mhz,
+        }
+    }
+
+    #[test]
+    fn a_window_follows_the_rate_and_scale_of_its_parent_output() {
+        assert_eq!(
+            natural(window(Scale::IDENTITY, 144_000)),
+            (DisplayMode::new(1600, 900, 144_000), Scale::IDENTITY),
+            "a parent output at 144 Hz and scale one"
+        );
+        assert_eq!(
+            natural(window(Scale::new(3, 2), 143_856)),
+            (DisplayMode::new(2400, 1350, 143_856), Scale::new(3, 2)),
+            "at scale 1.5 the mode is the window's pixels, and an odd rate is kept to the millihertz"
+        );
+        assert_eq!(
+            natural(window(Scale::IDENTITY, 0)).0.refresh_mhz,
+            DEFAULT_REFRESH_MHZ,
+            "only a parent that states no rate gives the default"
+        );
+    }
+
+    #[test]
+    fn a_chosen_value_wins_over_the_parent_and_the_parent_own_value_follows_it() {
+        let parent = natural(window(Scale::IDENTITY, 144_000));
+        let none = Chosen::default();
+        let scale_two = rechoose(none, parent, parent, (parent.0, Scale::integral(2)));
+        assert_eq!(
+            scale_two,
+            Chosen {
+                scale: Some(Scale::integral(2)),
+                ..none
+            },
+            "a scale the parent does not have is the session's"
+        );
+        let sixty = DisplayMode::new(1920, 1080, 60_000);
+        let all = rechoose(
+            scale_two,
+            (parent.0, Scale::integral(2)),
+            parent,
+            (sixty, Scale::integral(2)),
+        );
+        assert_eq!(
+            all,
+            Chosen {
+                size: Some(Size::new(1920, 1080)),
+                refresh_mhz: Some(60_000),
+                scale: Some(Scale::integral(2)),
+            },
+            "a mode sets its size and its rate, and the scale left as it is stays chosen"
+        );
+        // The parent moves the window to a 1.5 output at 165 Hz: what the session chose is not the parent's to change,
+        // and a call that only asks for a supersample factor states the output as it is and changes no choice.
+        let moved = natural(window(Scale::new(3, 2), 165_000));
+        assert_eq!(
+            rechoose(all, (sixty, Scale::integral(2)), moved, (sixty, Scale::integral(2))),
+            all
+        );
+        // Back to the parent's own rate and scale: the output follows the parent again for those, and keeps its size.
+        let back = rechoose(
+            all,
+            (sixty, Scale::integral(2)),
+            moved,
+            (DisplayMode::new(1920, 1080, 165_000), Scale::new(3, 2)),
+        );
+        assert_eq!(
+            back,
+            Chosen {
+                size: Some(Size::new(1920, 1080)),
+                ..none
+            }
+        );
+        let followed = rechoose(
+            back,
+            (DisplayMode::new(1920, 1080, 165_000), Scale::new(3, 2)),
+            moved,
+            moved,
+        );
+        assert_eq!(
+            followed, none,
+            "the parent's own size gives the size back to the parent too"
+        );
+    }
+
+    #[test]
+    fn a_scale_reads_as_a_decimal_in_the_log() {
+        assert_eq!(scale_text(scale_from_parent(120)), "1");
+        assert_eq!(scale_text(scale_from_parent(180)), "1.5");
+        assert_eq!(scale_text(scale_from_parent(150)), "1.25");
+        assert_eq!(mode_text(DisplayMode::new(1600, 900, 143_856)), "1600x900@143.856");
+    }
+
+    #[test]
+    fn a_chosen_rate_is_one_frame_period_apart() {
+        assert_eq!(frame_interval(60_000), Duration::from_nanos(16_666_666));
+        assert_eq!(frame_interval(144_000), Duration::from_nanos(6_944_444));
     }
 }

@@ -31,6 +31,8 @@ pub mod class {
         LOCK = "lock";
         /// A popup's, a subsurface's or a layer surface's node.
         SURFACE = "surface";
+        /// A plugin's picture. The composer makes none; it draws them and tells each the scale to render at.
+        BUFFER = "buffer";
     }
 }
 
@@ -42,6 +44,7 @@ pub const WRITTEN: &[(&str, &[&str])] = &[
     (class::SEAT, seat::ALL),
     (class::LOCK, lock::ALL),
     (class::SURFACE, surface::ALL),
+    (class::BUFFER, buffer::ALL),
 ];
 
 /// The properties of `node`, which every class inherits.
@@ -63,6 +66,14 @@ pub mod node {
         SECURE = "secure";
         /// The effects the renderer does not draw, and why.
         SKIPPED = "skipped";
+    }
+}
+
+/// The properties of `buffer` the composer writes.
+pub mod buffer {
+    names! {
+        /// The scale the plugin renders the picture at.
+        BUFFER_SCALE = "buffer_scale";
     }
 }
 
@@ -223,6 +234,8 @@ pub mod seat {
         CURSOR_HIDDEN = "cursor_hidden";
         /// The workspaces the desktop has.
         DESKTOP_WORKSPACES = "desktop_workspaces";
+        /// Which workspace each output shows.
+        SHOWN_WORKSPACES = "shown_workspaces";
     }
 }
 

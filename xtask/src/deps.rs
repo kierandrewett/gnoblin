@@ -43,7 +43,6 @@ const FOUNDATION: &[&str] = &[
     "gnoblin-lock",
     "gnoblin-model",
     "gnoblin-output",
-    "gnoblin-paint",
     "gnoblin-plugin-lookup",
     "gnoblin-proto",
     "gnoblin-schema",
@@ -173,7 +172,6 @@ const STD: &[&str] = &[
     "gnoblin-std",
     "gnoblin-std-abi",
     "gnoblin-std-impl",
-    "gnoblin-std-portal",
     "gnoblin-std-wm",
 ];
 
@@ -184,18 +182,6 @@ const STD_WM: &str = "gnoblin-std-wm";
 /// it and std. Std is not one of their dependencies, as an ordinary or build dependency: the core is the same bytes whether
 /// `libgnoblin-std` is installed or not.
 const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnoblin-provider-wire"];
-
-/// The stock portal dialogs. They may name the portal crates, the screens that draw them and the primitives, and nothing of
-/// the compositor.
-const STD_PORTAL: &str = "gnoblin-std-portal";
-
-/// The workspace crates [`STD_PORTAL`] may name.
-const STD_PORTAL_ALLOWED: &[&str] = &[
-    "gnoblin-portal",
-    "gnoblin-portal-core",
-    "gnoblin-portal-ui",
-    "gnoblin-types",
-];
 
 /// The crates that may omit `[lints] workspace = true` and restate the table with
 /// `unsafe_code = "deny"` (the pattern at the top of the workspace `Cargo.toml`): the existing FFI and
@@ -332,10 +318,6 @@ const RULES: &[Rule] = &[
     Rule {
         id: "a11y-purity",
         check: a11y_purity,
-    },
-    Rule {
-        id: "portal-layering",
-        check: portal_layering,
     },
     Rule {
         id: "portal-crates",
@@ -760,96 +742,18 @@ fn types_roots(package: &Package, dep: &Dep) -> Option<String> {
     ))
 }
 
-/// The portal's built-in dialog screens and their dialog crates.
-/// `gnoblin-portal` draws the dialogs, and only the compositor may depend on it,
-/// where portal.ui requests land. The dialog crates are drawn by `gnoblin-portal` alone.
-/// The egui layer `gnoblin-portal-ui` is named only by the screens, the dialog crates and
-/// the compositor (for `paint::Frame`). The relay `xdg-desktop-portal-gnoblin` stays a
-/// thin, removable relay and names none of them.
-fn portal_layering(package: &Package, dep: &Dep) -> Option<String> {
-    const SCREENS: &str = "gnoblin-portal";
-    const UI: &str = "gnoblin-portal-ui";
-    const DIALOGS: [&str; 3] = [
-        "gnoblin-portal-consent",
-        "gnoblin-portal-filechooser",
-        "gnoblin-portal-appchooser",
-    ];
-
-    if dep.name == SCREENS && package.name != "gnoblin-compositor" && package.name != STD_PORTAL {
-        return Some(format!(
-            "the portal dialog screens in `{SCREENS}` are used only by the compositor (the lock and prompt cards) and by std's portal dialogs `{STD_PORTAL}`, where portal.ui requests land; `{}` may not depend on it",
-            package.name
-        ));
-    }
-    if DIALOGS.iter().any(|name| dep.name == *name) && package.name != SCREENS {
-        return Some(format!(
-            "the portal dialog crates are drawn only by `{SCREENS}`; `{}` may not depend on `{}`",
-            package.name, dep.name
-        ));
-    }
-    let may_name_ui = ["gnoblin-compositor", "gnoblin-provider-wire", STD_PORTAL, SCREENS]
-        .contains(&package.name.as_str())
-        || DIALOGS.contains(&package.name.as_str());
-    if dep.name == UI && !may_name_ui {
-        return Some(format!(
-            "`{UI}` is the egui layer of the dialogs: only `{SCREENS}`, the dialog crates, `{STD_PORTAL}`, `gnoblin-provider-wire` and `gnoblin-compositor` (for `paint::Frame` and the `UiProvider` trait) may depend on it; `{}` may not",
-            package.name
-        ));
-    }
-    None
-}
-
-/// The portal's own crates, each with the only dependencies it may name. The core holds the
-/// dialog models only: plain data, no egui, and it names the primitive and schema crates.
-/// The egui layer `gnoblin-portal-ui` holds the [`DialogUi`] trait, the plugin that runs it
-/// and the CPU painter: it names egui and the core, never a dialog crate. Each dialog UI
-/// crate names egui, the core and the egui layer, never another UI crate or `gnoblin-portal`.
-/// `gnoblin-portal` wires the UI crates into one constructor map. An allowlist, not a
-/// denylist, so a new edge is a decision.
+/// The dialog crates, each with the only dependencies it may name. Gnoblin draws no UI: the dialog models
+/// (`gnoblin-portal-core`) and the seam to whatever draws them (`gnoblin-dialog-api`: the provider trait, the frame, the
+/// rules every dialog keeps) are plain data and name no UI, paint or text library. The dialogs are drawn by the bundled
+/// `system-dialogs` plugin with a UI library of its own. An allowlist, not a denylist, so a new edge is a decision.
 const PORTAL_ALLOWED: &[(&str, &[&str])] = &[
-    ("gnoblin-portal-core", &["gnoblin-schema", "gnoblin-types"]),
-    ("gnoblin-portal-ui", &["egui", "gnoblin-portal-core", "gnoblin-types"]),
     (
-        // The consent card, and the passphrase card beside it, which holds its entry in a `SecretText`.
-        "gnoblin-portal-consent",
-        &[
-            "egui",
-            "gnoblin-portal-core",
-            "gnoblin-portal-ui",
-            "gnoblin-secret",
-            "gnoblin-types",
-        ],
+        "gnoblin-portal-core",
+        &["gnoblin-schema", "gnoblin-secret", "gnoblin-types", "zeroize"],
     ),
     (
-        "gnoblin-portal-filechooser",
-        &["egui", "gnoblin-portal-core", "gnoblin-portal-ui", "gnoblin-types"],
-    ),
-    (
-        "gnoblin-portal-appchooser",
-        &["egui", "gnoblin-portal-core", "gnoblin-portal-ui", "gnoblin-types"],
-    ),
-    (
-        // Std's dialogs: the screens behind one `UiProvider`.
-        "gnoblin-std-portal",
-        &[
-            "gnoblin-portal",
-            "gnoblin-portal-core",
-            "gnoblin-portal-ui",
-            "gnoblin-types",
-        ],
-    ),
-    (
-        "gnoblin-portal",
-        &[
-            "egui",
-            "gnoblin-portal-core",
-            "gnoblin-portal-ui",
-            "gnoblin-portal-consent",
-            "gnoblin-portal-filechooser",
-            "gnoblin-portal-appchooser",
-            "gnoblin-types",
-            "png",
-        ],
+        "gnoblin-dialog-api",
+        &["gnoblin-portal-core", "gnoblin-secret", "gnoblin-types", "zeroize"],
     ),
 ];
 
@@ -1560,15 +1464,6 @@ fn std_below_core(package: &Package, dep: &Dep) -> Option<String> {
         }
         return None;
     }
-    if package.name == STD_PORTAL {
-        if is_workspace_crate(&dep.name) && !STD_PORTAL_ALLOWED.contains(&dep.name.as_str()) {
-            return Some(format!(
-                "`{STD_PORTAL}` is std's portal dialogs and may depend only on the portal crates and `{TYPES}` among workspace crates, not `{}`",
-                dep.name
-            ));
-        }
-        return None;
-    }
     if !is_std(&dep.name) {
         return None;
     }
@@ -1774,63 +1669,27 @@ mod tests {
     }
 
     #[test]
-    fn the_portal_core_is_models_only_and_names_no_egui() {
-        assert_eq!(
-            violations(&[("gnoblin-portal-core", &["gnoblin-schema", "gnoblin-types"])]),
-            Vec::<String>::new()
-        );
-        let found = violations(&[("gnoblin-portal-core", &["gnoblin-types", "egui"])]);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("[portal-crates]"), "{found:?}");
-        let found = violations(&[("gnoblin-portal-core", &["gnoblin-portal-ui"])]);
-        assert!(found.iter().any(|found| found.contains("[portal-crates]")), "{found:?}");
-        assert!(
-            found.iter().any(|found| found.contains("[portal-layering]")),
-            "{found:?}"
-        );
-    }
-
-    #[test]
-    fn the_portal_ui_crate_names_egui_and_the_core_only() {
-        assert_eq!(
-            violations(&[("gnoblin-portal-ui", &["egui", "gnoblin-portal-core", "gnoblin-types"])]),
-            Vec::<String>::new()
-        );
-        let found = violations(&[("gnoblin-portal-ui", &["egui", "gnoblin-portal-consent"])]);
-        assert!(found.iter().any(|found| found.contains("[portal-crates]")), "{found:?}");
-        assert!(
-            found.iter().any(|found| found.contains("[portal-layering]")),
-            "{found:?}"
-        );
-    }
-
-    #[test]
-    fn a_portal_ui_crate_names_only_the_core_the_egui_layer_and_egui() {
+    fn the_dialog_crates_are_plain_data_and_name_no_ui_library() {
         assert_eq!(
             violations(&[(
-                "gnoblin-portal-consent",
-                &["egui", "gnoblin-portal-core", "gnoblin-portal-ui", "gnoblin-types"]
+                "gnoblin-portal-core",
+                &["gnoblin-schema", "gnoblin-secret", "gnoblin-types", "zeroize"]
             )]),
             Vec::<String>::new()
         );
-        let found = violations(&[("gnoblin-portal-consent", &["egui", "png"])]);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("[portal-crates]"), "{found:?}");
-    }
-
-    #[test]
-    fn only_the_dialog_screens_and_the_compositor_may_name_the_egui_layer() {
         assert_eq!(
-            violations(&[("gnoblin-compositor", &["gnoblin-portal-ui"])]),
+            violations(&[("gnoblin-dialog-api", &["gnoblin-portal-core", "gnoblin-types"])]),
             Vec::<String>::new()
         );
-        assert_eq!(
-            violations(&[("gnoblin-portal-filechooser", &["gnoblin-portal-ui"])]),
-            Vec::<String>::new()
-        );
-        let found = violations(&[("gnoblin-services-role", &["gnoblin-portal-ui"])]);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("[portal-layering]"), "{found:?}");
+        for (package, library) in [
+            ("gnoblin-portal-core", "egui"),
+            ("gnoblin-dialog-api", "iced_widget"),
+            ("gnoblin-dialog-api", "tiny-skia"),
+        ] {
+            let found = violations(&[(package, &[library])]);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("[portal-crates]"), "{found:?}");
+        }
     }
 
     #[test]
@@ -2666,13 +2525,7 @@ mod tests {
             "gnoblin-core-impl",
             "gnoblin-provider-wire",
         ] {
-            for std in [
-                "gnoblin-std",
-                "gnoblin-std-wm",
-                "gnoblin-std-portal",
-                "gnoblin-std-impl",
-                "gnoblin-a11y",
-            ] {
+            for std in ["gnoblin-std", "gnoblin-std-wm", "gnoblin-std-impl", "gnoblin-a11y"] {
                 let found = edge_violations(package, std, "normal");
                 assert!(
                     found.iter().any(|line| line.contains("[std-below-core]")),
@@ -2694,7 +2547,7 @@ mod tests {
 
     #[test]
     fn the_composition_root_names_no_std_crate_and_only_its_tests_may() {
-        for std in ["gnoblin-std-wm", "gnoblin-a11y", "gnoblin-std-portal"] {
+        for std in ["gnoblin-std-wm", "gnoblin-a11y"] {
             let found = root_edge_violations(std, None);
             assert!(
                 found.iter().any(|line| line.contains("[std-below-core]")),
@@ -2720,33 +2573,6 @@ mod tests {
                 root_edge_violations(dependency, None),
                 Vec::<String>::new(),
                 "{dependency}"
-            );
-        }
-    }
-
-    #[test]
-    fn std_portal_names_the_portal_crates_and_the_primitives_only() {
-        for dep in [
-            "gnoblin-portal",
-            "gnoblin-portal-core",
-            "gnoblin-portal-ui",
-            "gnoblin-types",
-        ] {
-            assert_eq!(
-                edge_violations("gnoblin-std-portal", dep, "normal"),
-                Vec::<String>::new(),
-                "{dep}"
-            );
-        }
-        // The dialogs reach egui through `gnoblin-portal-ui` and the screens, never directly: the portal-crates allowlist
-        // (not the std-below-core rule) refuses it, so a direct egui edge here is a reviewed change.
-        let egui = edge_violations("gnoblin-std-portal", "egui", "normal");
-        assert!(egui.iter().any(|line| line.contains("[portal-crates]")), "{egui:?}");
-        for dep in ["gnoblin-compositor", "gnoblin-wayland", "gnoblin-core-abi"] {
-            let found = edge_violations("gnoblin-std-portal", dep, "normal");
-            assert!(
-                found.iter().any(|line| line.contains("[std-below-core]")),
-                "{dep}: {found:?}"
             );
         }
     }
@@ -2795,6 +2621,7 @@ mod tests {
                 deps: Vec::new(),
                 is_binary: false,
                 lints,
+                manifest_path: None,
             }],
         };
         check(&graph).iter().map(DepViolation::to_string).collect()

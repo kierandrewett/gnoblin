@@ -9,13 +9,17 @@
 //! The dialog models keep their state private, so a dialog is sent as what built it: a consent dialog as the app, the prompt
 //! and the tick it opened at; a file chooser as its mode, its folder, its filters, its listing, its filter index and its save
 //! name; an app chooser as its content type, its choices, its last choice and its filter text. A dialog the compositor hands
-//! a provider has no selection and no decision yet, so nothing else is needed to rebuild it.
+//! a provider has no selection and no decision yet, so nothing else is needed to rebuild it. A passphrase dialog is plain data
+//! and is sent whole; it carries no secret. What the user typed comes back as a [`PassphraseReply`], whose bytes the sender
+//! gets wiped on drop ([`encode_reply`]).
 
+use gnoblin_secret::SecretText;
 use gnoblin_types::Tick;
+use zeroize::Zeroizing;
 
 use crate::model::{
     AppChoice, AppChooser, Consent, Dialog, FileChooser, FileChooserMode, FileEntry, FileFilter, Grant, Interface,
-    ScreenKey,
+    Passphrase, PassphraseKind, PassphraseNotice, PassphraseReply, PassphraseState, ScreenKey,
 };
 use crate::outcome::{CancelReason, PortalError, Verdict};
 
@@ -203,6 +207,7 @@ pub fn key_of(kind: u32, character: u32) -> Result<ScreenKey, PortalWireError> {
 const DIALOG_CONSENT: u8 = 1;
 const DIALOG_FILES: u8 = 2;
 const DIALOG_APP: u8 = 3;
+const DIALOG_PASSPHRASE: u8 = 4;
 
 /// The dialog as bytes.
 #[must_use]
@@ -251,6 +256,39 @@ pub fn encode_dialog(dialog: &Dialog) -> Vec<u8> {
             }
             out.option_text(chooser.last_choice());
             out.text(chooser.filter_text());
+        }
+        Dialog::Passphrase(passphrase) => {
+            out.u8(DIALOG_PASSPHRASE);
+            out.u8(match passphrase.kind {
+                PassphraseKind::Keyring => 0,
+                PassphraseKind::Authentication => 1,
+            });
+            out.text(&passphrase.title);
+            out.text(&passphrase.message);
+            out.text(&passphrase.requester);
+            out.text(&passphrase.action);
+            out.count(passphrase.accounts.len());
+            for account in &passphrase.accounts {
+                out.text(account);
+            }
+            out.index(passphrase.account);
+            match &passphrase.state {
+                PassphraseState::Waiting => out.u8(0),
+                PassphraseState::Asking { prompt, echo } => {
+                    out.u8(1);
+                    out.text(prompt);
+                    out.flag(*echo);
+                }
+                PassphraseState::Failed(text) => {
+                    out.u8(2);
+                    out.text(text);
+                }
+            }
+            out.flag(passphrase.notice.is_some());
+            if let Some(notice) = &passphrase.notice {
+                out.text(&notice.text);
+                out.flag(notice.error);
+            }
         }
     }
     out.0
@@ -313,10 +351,99 @@ pub fn decode_dialog(bytes: &[u8]) -> Result<Dialog, PortalWireError> {
             let filter = input.text()?;
             Dialog::App(AppChooser::new(content_type, choices, last, filter))
         }
+        DIALOG_PASSPHRASE => {
+            let kind = match input.u8()? {
+                0 => PassphraseKind::Keyring,
+                1 => PassphraseKind::Authentication,
+                _ => return Err(PortalWireError("a passphrase kind is unknown")),
+            };
+            let title = input.text()?;
+            let message = input.text()?;
+            let requester = input.text()?;
+            let action = input.text()?;
+            let mut accounts = Vec::new();
+            for _ in 0..input.count()? {
+                accounts.push(input.text()?);
+            }
+            let account = input.index()?;
+            let state = match input.u8()? {
+                0 => PassphraseState::Waiting,
+                1 => {
+                    let prompt = input.text()?;
+                    let echo = input.flag()?;
+                    PassphraseState::Asking { prompt, echo }
+                }
+                2 => PassphraseState::Failed(input.text()?),
+                _ => return Err(PortalWireError("a passphrase state is unknown")),
+            };
+            let notice = if input.flag()? {
+                let text = input.text()?;
+                let error = input.flag()?;
+                Some(PassphraseNotice { text, error })
+            } else {
+                None
+            };
+            Dialog::Passphrase(Passphrase {
+                kind,
+                title,
+                message,
+                requester,
+                action,
+                accounts,
+                account,
+                state,
+                notice,
+            })
+        }
         _ => return Err(PortalWireError("a dialog kind is unknown")),
     };
     input.finish()?;
     Ok(dialog)
+}
+
+// ---- passphrase replies -----------------------------------------------------------------------------------------------
+
+const REPLY_ANSWER: u8 = 1;
+const REPLY_ACCOUNT: u8 = 2;
+
+/// The reply as bytes. The bytes of an answer are the typed text, so they are overwritten when the value is dropped.
+#[must_use]
+pub fn encode_reply(reply: &PassphraseReply) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::new());
+    match reply {
+        PassphraseReply::Answer(text) => {
+            let text = text.expose().as_bytes();
+            out.reserve_exact(1 + 4 + text.len());
+            out.push(REPLY_ANSWER);
+            out.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_le_bytes());
+            out.extend_from_slice(text);
+        }
+        PassphraseReply::Account(index) => {
+            out.push(REPLY_ACCOUNT);
+            out.extend_from_slice(&u32::try_from(*index).unwrap_or(u32::MAX).to_le_bytes());
+        }
+    }
+    out
+}
+
+/// The reply bytes name. The caller wipes its copy of the bytes.
+///
+/// # Errors
+/// [`PortalWireError`] when the bytes are not an encoded reply.
+pub fn decode_reply(bytes: &[u8]) -> Result<PassphraseReply, PortalWireError> {
+    let mut input = WireReader(bytes);
+    let reply = match input.u8()? {
+        REPLY_ANSWER => {
+            let len = input.u32()? as usize;
+            let text = input.take(len)?;
+            let text = std::str::from_utf8(text).map_err(|_| PortalWireError("an answer is not UTF-8"))?;
+            PassphraseReply::Answer(SecretText::new(text))
+        }
+        REPLY_ACCOUNT => PassphraseReply::Account(input.index()?),
+        _ => return Err(PortalWireError("a reply kind is unknown")),
+    };
+    input.finish()?;
+    Ok(reply)
 }
 
 // ---- verdicts ---------------------------------------------------------------------------------------------------------
@@ -619,5 +746,59 @@ mod tests {
         // A count that claims more items than there are bytes must not allocate for them.
         let hostile = [DIALOG_FILES, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF];
         assert!(decode_dialog(&hostile).is_err());
+    }
+
+    #[test]
+    fn a_passphrase_dialog_keeps_every_field_in_each_state() {
+        let mut passphrase = Passphrase {
+            kind: PassphraseKind::Authentication,
+            title: "Authenticate".to_owned(),
+            message: "Install updates?".to_owned(),
+            requester: "/usr/bin/pkexec".to_owned(),
+            action: "org.example.install".to_owned(),
+            accounts: vec!["alice".to_owned(), "root".to_owned()],
+            account: 1,
+            state: PassphraseState::Waiting,
+            notice: Some(PassphraseNotice {
+                text: "Sorry, try again.".to_owned(),
+                error: true,
+            }),
+        };
+        for state in [
+            PassphraseState::Waiting,
+            PassphraseState::Asking {
+                prompt: "Password:".to_owned(),
+                echo: false,
+            },
+            PassphraseState::Asking {
+                prompt: "Token:".to_owned(),
+                echo: true,
+            },
+            PassphraseState::Failed("Too many failed attempts.".to_owned()),
+        ] {
+            passphrase.state = state;
+            let dialog = Dialog::Passphrase(passphrase.clone());
+            assert_eq!(round(&dialog), dialog);
+        }
+        let keyring = Dialog::Passphrase(Passphrase::keyring("Unlock", "The login keyring", "org.example.App"));
+        assert_eq!(round(&keyring), keyring);
+    }
+
+    #[test]
+    fn a_reply_round_trips_and_a_bad_one_is_refused() {
+        for reply in [
+            PassphraseReply::Answer(SecretText::new("hunter2 \u{e9}")),
+            PassphraseReply::Answer(SecretText::new("")),
+            PassphraseReply::Account(3),
+        ] {
+            assert_eq!(decode_reply(&encode_reply(&reply)), Ok(reply));
+        }
+        let good = encode_reply(&PassphraseReply::Answer(SecretText::new("abc")));
+        assert!(decode_reply(&good[..good.len() - 1]).is_err(), "truncated");
+        let mut trailing = good.to_vec();
+        trailing.push(0);
+        assert!(decode_reply(&trailing).is_err(), "trailing byte");
+        assert!(decode_reply(&[REPLY_ANSWER, 1, 0, 0, 0, 0xFF]).is_err(), "not UTF-8");
+        assert!(decode_reply(&[9]).is_err(), "unknown kind");
     }
 }

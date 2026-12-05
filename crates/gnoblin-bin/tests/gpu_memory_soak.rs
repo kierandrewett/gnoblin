@@ -20,9 +20,9 @@
 //!
 //! Two things are held in the churn on purpose. A capture session (`capture.rs`) stays open on the first output for
 //! the whole run and is fed a frame whenever the last one ended. The session lock is taken and released every
-//! `GNOBLIN_SOAK_LOCK_EVERY` cycles (25 by default; 0 for never) through the same tree call and the same keystrokes
-//! as `lock_card.rs`, so the cover the lock draws and the compositor's password card come and go too (no plugin is attached, so
-//! the card is what takes the password). A lock ends the capture session, and the one frame the
+//! `GNOBLIN_SOAK_LOCK_EVERY` cycles (25 by default; 0 for never) through the same tree call the screensaver service makes, and
+//! released through the lock node's `authenticate`, as a lock screen asks (`support::unlock_as_a_lock_screen`), so the cover
+//! the lock draws comes and goes too. A lock ends the capture session, and the one frame the
 //! recorder wants of it as it stops is refused (`capture_frames_failed`, at most one per lock); the soak asserts that is
 //! the only refusal there is.
 //! `GNOBLIN_SOAK_RSS_LIMIT_MIB` (0 by default: none) ends the run, and fails it, when the process grows past it, so
@@ -44,7 +44,6 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gnoblin_backend::InputEvent;
 use gnoblin_client::Client;
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_compositor::{Compositor, InputTap, OutputTap, SessionConfig, StopHandle};
@@ -64,13 +63,7 @@ mod pressure;
 
 /// The only user the scripted password check knows, and the password it accepts.
 const USER: &str = "kieran";
-const PASSWORD_KEYS: [u32; 2] = [KEY_H, KEY_I];
-const KEY_H: u32 = 35;
-const KEY_I: u32 = 23;
-const KEY_ENTER: u32 = 28;
-
-/// The keyboard `support::plug_keyboard` announces.
-const KEYBOARD: gnoblin_types::DeviceId = gnoblin_types::DeviceId::new(7);
+const PASSWORD: &str = "hi";
 
 /// How long the session may take to start listening.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -136,7 +129,7 @@ impl Session {
         config.wayland.privileged_socket_path = Some(directory.path().join("wayland-privileged.sock"));
         // The password check is scripted, as in `js_lock.rs`: PAM is not what a memory soak is about.
         config.wayland.lock_check = Some(gnoblin_wayland::LockCheck {
-            authenticator: Arc::new(gnoblin_lock_auth::FakeAuthenticator::new().accept(USER, "hi")),
+            authenticator: Arc::new(gnoblin_lock_auth::FakeAuthenticator::new().accept(USER, PASSWORD)),
             user: Some(USER.to_owned()),
         });
         // A pause of the loop under load is not a hung application, so the liveness pings stay off.
@@ -173,17 +166,6 @@ impl Session {
 
     fn privileged(&self) -> PathBuf {
         self.directory.path().join("wayland-privileged.sock")
-    }
-
-    /// One key, pressed and released, on the keyboard the seat lists.
-    fn key(&self, code: u32) {
-        for pressed in [true, false] {
-            assert!(self.input.inject(InputEvent::Key {
-                device: KEYBOARD,
-                keycode: code,
-                pressed,
-            }));
-        }
     }
 
     /// Stops the compositor and waits for its thread. A panic of the thread (`Compositor::run` ended in an error) fails the test with the
@@ -261,8 +243,8 @@ fn refused(capture: &Option<Capture>) -> u64 {
     capture.as_ref().map_or(0, |capture| capture.counts().1)
 }
 
-/// Locks the session the way the screensaver service does and unlocks it with the password typed at the keyboard,
-/// asserting both happen: a soak that carries on with a stuck lock measures nothing.
+/// Locks the session the way the screensaver service does and unlocks it the way a lock screen does, asserting both happen: a
+/// soak that carries on with a stuck lock measures nothing.
 ///
 /// Returns how many capture frames the recorder had refused between the lock being taken and the session being unlocked.
 fn lock_and_unlock(session: &Session, capture: &mut Option<Capture>) -> u64 {
@@ -277,24 +259,14 @@ fn lock_and_unlock(session: &Session, capture: &mut Option<Capture>) -> u64 {
         assert!(Instant::now() < deadline, "the session never locked");
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Held long enough for the cover and the password card to be drawn a few frames, with the recorder still asking.
+    // Held long enough for the cover to be drawn a few frames, with the recorder still asking.
     for _ in 0..10 {
         if let Some(capture) = capture {
             capture.step();
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    loop {
-        for code in PASSWORD_KEYS.into_iter().chain([KEY_ENTER]) {
-            session.key(code);
-        }
-        std::thread::sleep(Duration::from_millis(300));
-        let state = lock_state(&ipc);
-        if state == "not-locked" {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the session never unlocked: {state}");
-    }
+    support::unlock_as_a_lock_screen(&ipc, PASSWORD);
     if let Some(capture) = capture {
         capture.step();
     }

@@ -108,7 +108,7 @@ fn a_missing_config_kdl_is_valid_when_defaulted_and_refused_when_named() {
 }
 
 #[test]
-fn an_output_section_the_compositor_refuses_is_a_warning_at_its_line() {
+fn a_turned_output_section_is_valid_without_a_warning() {
     let root = config_home(
         "output \"DP-1\" {\n    scale 1.5\n    transform \"rotate-90\"\n}\n",
         &[],
@@ -116,14 +116,16 @@ fn an_output_section_the_compositor_refuses_is_a_warning_at_its_line() {
     let run = validate(root.path(), &[]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
     let out = text(&run.stdout);
-    assert!(out.starts_with("valid\nwarning: "), "{out}");
-    assert!(out.contains("config.kdl:3:"), "{out}");
-    assert!(out.contains("draws only `normal`"), "{out}");
+    assert!(out.starts_with("valid\n"), "{out}");
+    assert!(
+        !out.contains("warning: "),
+        "every backend turns an output, so a turn is not warned about: {out}"
+    );
 }
 
 #[test]
 fn json_output_names_the_file_and_lists_the_warnings() {
-    let root = config_home("output \"DP-1\" {\n    transform \"flipped\"\n}\n", &[]);
+    let root = config_home("cursr {\n    size 24\n}\n", &[]);
     let run = validate(root.path(), &["--json"]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
     let json: serde_json::Value = serde_json::from_slice(&run.stdout).expect("JSON on stdout");
@@ -134,10 +136,10 @@ fn json_output_names_the_file_and_lists_the_warnings() {
     );
     let warnings = json["warnings"].as_array().expect("a list of warnings");
     assert!(
-        warnings.iter().any(|warning| warning
-            .as_str()
-            .is_some_and(|text| text.contains("output.DP-1.transform"))),
-        "{json}"
+        warnings
+            .iter()
+            .any(|warning| warning.as_str().is_some_and(|text| text.contains("cursr"))),
+        "a misspelt core section is a warning: {json}"
     );
 }
 

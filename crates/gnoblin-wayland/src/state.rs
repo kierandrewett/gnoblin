@@ -27,9 +27,7 @@ use smithay::reexports::wayland_server::backend::{GlobalId, ObjectId};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
-use smithay::utils::{
-    Logical, Point as SmithayPoint, Rectangle, SERIAL_COUNTER, Serial, Size as SmithaySize, Transform,
-};
+use smithay::utils::{Logical, Point as SmithayPoint, Rectangle, SERIAL_COUNTER, Serial, Size as SmithaySize};
 use smithay::wayland::compositor::{
     CompositorState, SurfaceAttributes, TraversalAction, with_states, with_surface_tree_downward,
 };
@@ -229,6 +227,14 @@ pub(crate) struct OutputEntry {
     pub(crate) scale: gnoblin_types::Scale,
     /// The supersample factor the output composes at. Clients are told `scale * supersample`.
     pub(crate) supersample: gnoblin_types::Scale,
+    /// How the output is turned, as the backend reported it: the `wl_output` transform clients are told.
+    pub(crate) orientation: gnoblin_types::Orientation,
+    /// How the output is driven in HDR10, as the backend reported it, `None` for SDR: what
+    /// `wp_color_management_output_v1` tells clients the output expects.
+    pub(crate) hdr: Option<gnoblin_render_frame::colour::HdrLevels>,
+    /// Why the backend refused the signal the output's configuration section asked for (HDR10 or SDR), `None` when the
+    /// output is driven as its section asks: the `output` object's `hdr_refused`.
+    pub(crate) hdr_refused: Option<String>,
     /// Whether this output carries the layout's primary logical monitor.
     pub(crate) primary: bool,
     /// The Smithay output, which owns the `wl_output` global.
@@ -320,6 +326,9 @@ pub struct State {
     pub(crate) keyboard_grab_state: Option<XWaylandKeyboardGrabState>,
     /// The Xwayland session, when one is configured.
     pub(crate) x11: Option<crate::xwayland::Running>,
+    /// The X11 window managers of attempts that ended while their connection still had events in flight, until the
+    /// connection reports it closed. See [`crate::xwayland`] for why they outlive the attempt.
+    pub(crate) retired_xwms: Vec<smithay::xwayland::xwm::X11Wm>,
     /// The layer shell, which places bars and docks against output edges and feeds
     /// their exclusive zones to the window manager as reserved insets.
     pub(crate) layer_shell_state: WlrLayerShellState,
@@ -390,6 +399,17 @@ pub struct State {
     /// `gnoblin-wayland-wp-tearing-control-v1` records the hints.
     #[allow(dead_code)]
     pub(crate) tearing_control_global: GlobalId,
+    /// Kept alive so `wp_color_representation_manager_v1` stays registered; what each surface commits is read with its
+    /// buffer (`glue/wp_color_representation_v1.rs`).
+    #[allow(dead_code)]
+    pub(crate) color_representation_global: GlobalId,
+    /// Kept alive so `wp_color_manager_v1` stays registered; what each surface commits is read with its buffer, and
+    /// output and feedback objects are answered from the outputs (`glue/wp_color_management_v1.rs`).
+    #[allow(dead_code)]
+    pub(crate) color_management_global: GlobalId,
+    /// The `wp_color_manager_v1` objects told about output and preferred descriptions, refreshed when an output's HDR
+    /// state changes.
+    pub(crate) color_management: gnoblin_wayland_protocols::wp_color_management_v1::ColorManagement,
     /// Kept alive so `zxdg_exporter_v2` and `zxdg_importer_v2` stay registered; the protocol,
     /// including the handle table, is in `gnoblin-wayland-xdg-foreign`.
     #[allow(dead_code)]
@@ -472,6 +492,13 @@ pub struct State {
     pub(crate) titlebar_actions: TitlebarActions,
     /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
     pub(crate) workspace_names: Vec<String>,
+    /// The identity the object graph gives each workspace the desktop has named, by the desktop's id for it, so one desktop
+    /// workspace keeps one `workspace` object across snapshots. They count up after [`IMPLICIT_WORKSPACE`] and are never given
+    /// to another workspace: one the desktop drops gets its number back should it return.
+    workspace_ids: BTreeMap<String, WorkspaceId>,
+    /// The workspaces the last snapshot published, so a frame whose transactions changed what they are (the desktop's seat
+    /// lists) publishes again.
+    published_workspaces: Vec<crate::observation::ObservedWorkspace>,
     /// How many times a client rang the bell. The count is published so a reader can
     /// see that it happened; the visual bell is `gnoblin-a11y`'s and the audible one
     /// is the plugin's.
@@ -507,6 +534,9 @@ pub struct State {
     pub(crate) idle_tables: ExtIdleNotifyV1Tables,
     /// The presentation feedback bookkeeping.
     pub(crate) presentation_tables: WpPresentationTimeTables,
+    /// The feedback of the frame each output has queued for a page flip, answered when the backend says it was shown
+    /// (`Host::presented`), on a backend that reports presentation.
+    pub(crate) flips_pending: std::collections::HashMap<OutputId, crate::presentation::PendingPresentation>,
     /// The shortcut inhibitors the compositor granted, so it can revoke them.
     pub(crate) shortcuts_held: Vec<KeyboardShortcutsInhibitor>,
     /// The input method popups, so a renderer can draw one.
@@ -600,8 +630,6 @@ pub struct State {
     pub(crate) modal: Option<Modal>,
     /// The modal events queued since the last take, in the order they arrived.
     pub(crate) modal_events: Vec<ModalEvent>,
-    /// The built-in lock card, the keys it took and the answers it is owed (see [`crate::lock_card`]).
-    pub(crate) lock_card: crate::lock_card::LockCardTables,
     /// The output whose frame the host described last, and its damage, so the frame
     /// hook can record what was drawn.
     pub(crate) last_frame: Option<(OutputId, Vec<Rect>)>,
@@ -784,6 +812,9 @@ impl State {
         let single_pixel_buffer_state =
             gnoblin_wayland_protocols::wp_single_pixel_buffer_v1::register::<Self>(&registrar);
         let tearing_control_global = gnoblin_wayland_protocols::wp_tearing_control_v1::register::<Self>(&registrar);
+        let color_representation_global =
+            gnoblin_wayland_protocols::wp_color_representation_v1::register::<Self>(&registrar);
+        let color_management_global = gnoblin_wayland_protocols::wp_color_management_v1::register::<Self>(&registrar);
         let idle_notify_global = gnoblin_wayland_protocols::ext_idle_notify_v1::register::<Self>(&registrar);
         let xdg_foreign_globals = gnoblin_wayland_protocols::xdg_foreign::register::<Self>(&registrar);
         let xdg_dialog_state = gnoblin_wayland_protocols::xdg_dialog_v1::register::<Self>(&registrar);
@@ -833,6 +864,7 @@ impl State {
             xwayland_shell_state,
             keyboard_grab_state,
             x11: None,
+            retired_xwms: Vec::new(),
             layer_shell_state,
             foreign_toplevel_list_state,
             activation_state,
@@ -855,6 +887,9 @@ impl State {
             syncobj: gnoblin_wayland_protocols::wp_linux_drm_syncobj_v1::SyncobjServing::new(),
             loop_handle: None,
             tearing_control_global,
+            color_representation_global,
+            color_management_global,
+            color_management: Default::default(),
             idle_notify_global,
             background_effect_global,
             xdg_foreign_globals,
@@ -882,6 +917,8 @@ impl State {
             activation: XdgActivationV1::default(),
             titlebar_actions,
             workspace_names: Vec::new(),
+            workspace_ids: BTreeMap::new(),
+            published_workspaces: Vec::new(),
             bells: 0,
             menu_requests: VecDeque::new(),
             menu_seq: 0,
@@ -895,6 +932,7 @@ impl State {
             constraint_tables: ZwpPointerConstraintsV1Tables::default(),
             idle_tables: ExtIdleNotifyV1Tables::default(),
             presentation_tables: WpPresentationTimeTables::default(),
+            flips_pending: std::collections::HashMap::new(),
             shortcuts_held: Vec::new(),
             input_method_popups: Vec::new(),
             announced_text_inputs: HashSet::new(),
@@ -926,11 +964,10 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
-            composer: Composer::with_tree(tree.painter.clone(), tree.classes.clone()),
+            composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,
             modal_events: Vec::new(),
-            lock_card: crate::lock_card::LockCardTables::default(),
             last_frame: None,
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
@@ -990,6 +1027,7 @@ impl State {
             return Err(WindowChangeRefusal::Gone);
         };
         let current = self.geometry_of(window).unwrap_or(managed.geometry);
+        let transient_for = managed.transient_for;
         match change {
             WindowChange::Close => {
                 if self.close_window(window) {
@@ -1019,12 +1057,41 @@ impl State {
                     ..current
                 },
             ),
-            // The compositor keeps one implicit workspace: naming it changes nothing, and any other is the
-            // plugin's, which moves a window with `Window:move_to`.
-            WindowChange::Workspace(workspace) if workspace == IMPLICIT_WORKSPACE => Ok(()),
-            WindowChange::Workspace(_) => Err(WindowChangeRefusal::UnknownTarget),
+            WindowChange::Workspace(workspace) => self.move_to_workspace_by_command(window, transient_for, workspace),
             WindowChange::Output(output) => self.move_to_output_by_command(window, output),
         }
+    }
+
+    /// Moves a window to a workspace for a control request (`window.set_workspace`). While no desktop names its workspaces the
+    /// compositor keeps one implicit workspace, and naming it changes nothing. One of the desktop's workspaces (the objects
+    /// `gnoblinctl workspace list` shows while it names them) is the desktop's to move the window to: the request reaches it as a
+    /// `workspace` request on the window's node, with the id the desktop knows the workspace by, and it moves the window as its
+    /// window menu's "Move to workspace" does. A transient is refused: it shares its parent's workspace. A workspace no longer
+    /// published is an unknown target.
+    fn move_to_workspace_by_command(
+        &mut self,
+        window: WindowId,
+        transient_for: Option<WindowId>,
+        workspace: WorkspaceId,
+    ) -> Result<(), WindowChangeRefusal> {
+        let Some(published) = self.published_workspaces.iter().find(|known| known.id == workspace) else {
+            return Err(WindowChangeRefusal::UnknownTarget);
+        };
+        if published.desktop_id.is_empty() {
+            return Ok(());
+        }
+        if transient_for.is_some() {
+            return Err(WindowChangeRefusal::TransientFollowsParent);
+        }
+        let id = published.desktop_id.clone();
+        let node = match self.composer.window_node(window) {
+            Some(node) if self.decider(window) == Decider::Plugin => node,
+            // The desktop's workspaces are the desktop's: while it does not decide for the window (the session is locked),
+            // nothing moves it.
+            _ => return Err(WindowChangeRefusal::Refused),
+        };
+        self.tree.move_to_workspace(node, id);
+        Ok(())
     }
 
     /// Applies one plugin visual request from the IPC. A closed window is `Gone`, and a locked
@@ -1217,6 +1284,19 @@ impl State {
         std::mem::take(&mut self.pending_contexts)
     }
 
+    /// The output entry a surface is on: its window's or layer's output, else the first output, `None` in a session
+    /// with no output at all.
+    fn surface_output_entry(&self, surface: &WlSurface) -> Option<&OutputEntry> {
+        let output_id = self
+            .window_of(surface)
+            .and_then(|window| self.wm.window(window))
+            .and_then(|window| window.output)
+            .or_else(|| self.layers.entry_of(surface).and_then(|entry| entry.output));
+        output_id
+            .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
+            .or_else(|| self.outputs.first())
+    }
+
     /// The scale the output a surface is on draws it at.
     ///
     /// A surface with no output of its own takes the first output's scale, and a session
@@ -1224,15 +1304,28 @@ impl State {
     /// smallest scale rather than at a scale nothing draws.
     #[must_use]
     pub(crate) fn surface_scale(&self, surface: &WlSurface) -> f64 {
-        let output_id = self
-            .window_of(surface)
-            .and_then(|window| self.wm.window(window))
-            .and_then(|window| window.output)
-            .or_else(|| self.layers.entry_of(surface).and_then(|entry| entry.output));
-        let entry = output_id
-            .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
-            .or_else(|| self.outputs.first());
-        entry.map_or(1.0, |entry| entry.output.current_scale().fractional_scale())
+        self.surface_output_entry(surface)
+            .map_or(1.0, |entry| entry.output.current_scale().fractional_scale())
+    }
+
+    /// How the output a surface is on (as [`State::surface_scale`] finds it) is driven in HDR10, `None` for SDR or no
+    /// output: what `wp_color_management_surface_feedback_v1` prefers for the surface.
+    #[must_use]
+    pub(crate) fn surface_output_hdr(&self, surface: &WlSurface) -> Option<gnoblin_render_frame::colour::HdrLevels> {
+        self.surface_output_entry(surface).and_then(|entry| entry.hdr)
+    }
+
+    /// Records why the backend refused the signal `output`'s configuration section asked for, or that it is driven as
+    /// asked (`None`), and publishes the change. The output is one the session presents on: a section is applied to the
+    /// outputs the backend reports, which the turn that connected them settled.
+    pub(crate) fn set_hdr_refused(&mut self, output: OutputId, reason: Option<String>) {
+        let Some(entry) = self.outputs.iter_mut().find(|entry| entry.backend == output) else {
+            return;
+        };
+        if entry.hdr_refused != reason {
+            entry.hdr_refused = reason;
+            self.publish();
+        }
     }
 
     /// Sends a relative motion vector to the surface the pointer is on.
@@ -1399,6 +1492,7 @@ impl State {
                 mode: output.mode,
                 scale: output.scale,
                 supersample: output.supersample,
+                orientation: output.orientation,
             })
             .collect();
         for shadow in &shadows {
@@ -1443,6 +1537,7 @@ impl State {
             mode: mode_text(shadow.mode),
             scale: shadow.scale.as_f64(),
             supersample: shadow.supersample.as_f64(),
+            transform: shadow.orientation,
             primary: false,
             connector,
             identity,
@@ -1475,6 +1570,8 @@ impl State {
             }
             self.output_controls_removed(entry.backend);
             self.forget_capture_frame(entry.backend);
+            // A frame queued for a flip on an output that is gone is never shown.
+            self.answer_presentation(entry.backend, None);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
@@ -1523,7 +1620,7 @@ impl State {
         smithay_output.set_preferred(mode);
         smithay_output.change_current_state(
             Some(mode),
-            Some(Transform::Normal),
+            Some(gnoblin_render_frame::geometry::output_transform(output.orientation)),
             Some(Self::smithay_scale(output.effective_scale())),
             Some(SmithayPoint::from((rect.x, rect.y))),
         );
@@ -1542,6 +1639,9 @@ impl State {
             mode: output.mode,
             scale: output.scale,
             supersample: output.supersample,
+            orientation: output.orientation,
+            hdr: output.hdr,
+            hdr_refused: None,
             primary: false,
             rect,
         });
@@ -1560,14 +1660,18 @@ impl State {
         entry.mode = output.mode;
         entry.scale = output.scale;
         entry.supersample = output.supersample;
+        entry.orientation = output.orientation;
+        let hdr_changed = entry.hdr != output.hdr;
+        entry.hdr = output.hdr;
         let backend = entry.backend;
         let scale_changed =
             (entry.output.current_scale().fractional_scale() - output.effective_scale().as_f64()).abs() > f64::EPSILON;
         // Clients are told the scale the output composes at: the user's scale times the supersample factor. The
-        // logical size does not depend on the factor, so a change of it moves no rectangle.
+        // logical size does not depend on the factor, so a change of it moves no rectangle. The transform is how the
+        // output is turned, which a client may draw its buffers in to spare the compositor the turn.
         entry.output.change_current_state(
             Some(smithay_mode(output)),
-            None,
+            Some(gnoblin_render_frame::geometry::output_transform(output.orientation)),
             Some(Self::smithay_scale(output.effective_scale())),
             None,
         );
@@ -1577,6 +1681,10 @@ impl State {
             self.refresh_preferred_scales();
         }
         self.move_output(index, rect);
+        if hdr_changed {
+            // Output and feedback objects hear the output's new description (HDR10 or sRGB).
+            gnoblin_wayland_protocols::wp_color_management_v1::ColorManagementExt::refresh_color_descriptions(self);
+        }
         self.publish_screen(backend);
     }
 
@@ -1597,6 +1705,7 @@ impl State {
             mode: mode_text(entry.mode),
             scale: entry.scale.as_f64(),
             supersample: entry.supersample.as_f64(),
+            transform: entry.orientation,
             primary: entry.primary,
             connector: entry.output.name(),
             identity,
@@ -2101,16 +2210,12 @@ impl State {
     /// key a binding consumes still counts as the user being present. A plugin's grab stands
     /// only while the plugin host holds the tree, its node is there and the lock allows it, so it is
     /// checked before the event is routed: a locked session never sends a key or button into a
-    /// grab. The lock card takes every key while it is up, ahead of the plugin and every client.
-    /// While a modal is active it takes the keys and pointer buttons, and the clients see none
+    /// grab. While a modal is active it takes the keys and pointer buttons, and the clients see none
     /// of them; the rest of the input is dropped for the same reason. While the session is
-    /// locked no modal is active, so the event goes to the lock's own focus.
+    /// locked no modal is active, so the event goes to the lock's own focus: the plugin's lock screen, or nothing.
     pub(crate) fn intercept_input(&mut self, event: &InputEvent) -> bool {
         self.record_activity();
         self.refresh_seat_grab();
-        if self.lock_card_active().is_some() && self.route_to_lock_card(event) {
-            return true;
-        }
         self.active_modal().is_some() && self.route_to_modal(event)
     }
 
@@ -2524,7 +2629,8 @@ impl State {
                 // The scene holds the handle; Smithay keeps the object alive for as long as a
                 // frame can read it.
                 let damage = committed_damage(surface);
-                self.composer.set_window_buffer(window, Some((buffer, damage)));
+                let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
+                self.composer.set_window_buffer(window, Some((source, damage)));
             }
             None => {
                 // An unmapped window fades its last picture out, or leaves at once when it has
@@ -2534,16 +2640,60 @@ impl State {
         }
     }
 
-    /// The workspaces the object graph publishes: the one the compositor keeps. The plugin's workspaces are
-    /// nodes of its own tree, and the plugin owns them.
-    fn observed_workspaces() -> Vec<crate::observation::ObservedWorkspace> {
-        vec![crate::observation::ObservedWorkspace { id: IMPLICIT_WORKSPACE }]
+    /// The workspaces the object graph publishes. While the desktop that holds the tree names its workspaces on the main seat
+    /// (`desktop_workspaces`), they are the desktop's, in its order: each with the output `shown_workspaces` says shows it, and
+    /// active as a client of `ext-workspace-v1` is told (`active_workspace`). While it names none, the one the compositor keeps.
+    fn observed_workspaces(&mut self) -> Vec<crate::observation::ObservedWorkspace> {
+        let listed = self.composer.desktop_workspaces();
+        if listed.is_empty() {
+            return vec![crate::observation::ObservedWorkspace {
+                id: IMPLICIT_WORKSPACE,
+                active: true,
+                ..crate::observation::ObservedWorkspace::default()
+            }];
+        }
+        let shown = self.composer.shown_workspaces();
+        let output_of = |id: &str| {
+            shown
+                .iter()
+                .filter_map(|item| item.split_once(':'))
+                .find_map(|(connector, shown)| (shown == id).then(|| connector.to_owned()))
+                .unwrap_or_default()
+        };
+        let listings = gnoblin_wayland_protocols::ext_workspace_v1::workspaces_of(
+            &listed,
+            self.composer.active_workspace().as_deref(),
+        );
+        let mut seen = HashSet::new();
+        let mut workspaces = Vec::with_capacity(listings.len());
+        for listing in listings {
+            // The desktop lists each id once; a repeat would be a second object for the same workspace.
+            if !seen.insert(listing.id.clone()) {
+                continue;
+            }
+            let next = IMPLICIT_WORKSPACE
+                .get()
+                .saturating_add(1)
+                .saturating_add(u64::try_from(self.workspace_ids.len()).unwrap_or(u64::MAX));
+            let id = *self
+                .workspace_ids
+                .entry(listing.id.clone())
+                .or_insert(WorkspaceId::new(next));
+            workspaces.push(crate::observation::ObservedWorkspace {
+                id,
+                output: output_of(&listing.id),
+                desktop_id: listing.id,
+                name: listing.name,
+                active: listing.active,
+            });
+        }
+        workspaces
     }
 
     /// Every output with the properties the `output` object publishes.
     ///
-    /// The backend reports no EDID, so `make` and `model` stay empty and `transform` is
-    /// normal: the headless and DRM paths do not rotate yet, and nothing here guesses.
+    /// The backend reports no EDID, so `make` and `model` stay empty. `transform` is the orientation the backend drives
+    /// the output at, as its index in [`gnoblin_types::Orientation::ALL`] (Mutter's and `wl_output`'s numbering).
     fn observed_outputs(&self) -> Vec<crate::observation::ObservedOutput> {
         self.outputs
             .iter()
@@ -2558,10 +2708,16 @@ impl State {
                     mode,
                     scale: entry.scale,
                     supersample: entry.supersample,
-                    transform: 0,
+                    transform: gnoblin_types::Orientation::ALL
+                        .iter()
+                        .position(|orientation| *orientation == entry.orientation)
+                        .and_then(|index| u32::try_from(index).ok())
+                        .unwrap_or(0),
                     primary: entry.primary,
                     enabled: true,
                     rect: entry.rect,
+                    hdr: entry.hdr.is_some(),
+                    hdr_refused: entry.hdr_refused.clone(),
                     name,
                 }
             })
@@ -2823,6 +2979,8 @@ impl State {
         // A dispatch is the only place a text input can appear, so this is where one that
         // arrived on an already-focused surface is told it has focus.
         gnoblin_wayland_protocols::zwp_text_input_v3::announce_new_text_inputs(self);
+        // `wp_image_description_info_v1` is answered after the dispatch that made it: its last event destroys it.
+        gnoblin_wayland_protocols::wp_color_management_v1::ColorManagementExt::send_color_information(self);
         result
     }
 
@@ -3101,10 +3259,9 @@ impl State {
         }
     }
 
-    /// The modal events an input edge becomes, or `None` for an edge that is not one. The lock card takes the same
-    /// events a modal does, so both read them through here. The character a key types comes after its edge, and only
-    /// for a dialog that has an entry (`takes_text`): the keyboard's state is read for it, so the layout and Shift
-    /// decide what was typed.
+    /// The modal events an input edge becomes, or `None` for an edge that is not one. The character a key types comes
+    /// after its edge, and only for a dialog that has an entry (`takes_text`): the keyboard's state is read for it, so the
+    /// layout and Shift decide what was typed.
     pub(crate) fn modal_events_of(&mut self, event: &InputEvent, takes_text: bool) -> Option<Vec<ModalEvent>> {
         let mut events = Vec::new();
         match *event {
@@ -3309,7 +3466,8 @@ impl State {
         // compositor's own.
         self.sync_authority_lock();
         self.sync_foreign_toplevels();
-        let workspaces = Self::observed_workspaces();
+        let workspaces = self.observed_workspaces();
+        self.published_workspaces.clone_from(&workspaces);
         let output_details = self.observed_outputs();
         let mut snapshot = SessionSnapshot {
             outputs: self.outputs.iter().map(|entry| entry.backend).collect(),
@@ -3452,6 +3610,25 @@ impl State {
             return None;
         }
         self.composer.plugin_node_at(PointF::new(position.x, position.y))
+    }
+
+    /// Gives the plugin the node the pointer is over now, when the tree changed under a still pointer: a node placed under it is
+    /// entered and one moved or taken from under it is left, as a move of the pointer would. The node it is still over hears
+    /// nothing. A pointer a press, a grab or a drag holds keeps what it holds.
+    fn refresh_plugin_hover(&mut self) {
+        if !self.pointer_placed
+            || self.dragged.is_some()
+            || self.pointer.is_grabbed()
+            || self.pointer_captured()
+            || self.pointer_grabbed()
+            || self.plugin_grab.is_some()
+        {
+            return;
+        }
+        let pick = self.pointer_target(self.pointer_position);
+        if pick.map(|(node, _)| node) != self.plugin_hover {
+            self.plugin_pointer(pick);
+        }
     }
 
     /// Sends the plugin the pointer edges over its nodes. A ray that enters a node, moves over it
@@ -3955,15 +4132,21 @@ pub(crate) fn committed_content(surface: &WlSurface) -> Option<(WlBuffer, Conten
     with_renderer_surface_state(surface, |state| {
         let buffer = state.buffer()?.clone();
         let view = state.view()?;
+        // The surface's size (the buffer's turned and scaled), which the viewport's source rectangle is stated on.
         let size = state.buffer_size()?;
         let scale = f64::from(state.buffer_scale());
         let transform = state.buffer_transform();
-        let buffer_size = SmithaySize::from((f64::from(size.w), f64::from(size.h)));
-        let src = view.src.to_buffer(scale, transform, &buffer_size);
+        // The protocol's mapping, not Smithay's `Rectangle::to_buffer`, which crops the other side of a buffer under a
+        // quarter turn (`gnoblin_render_frame::geometry::surface_to_buffer`).
+        let [x, y, width, height] = gnoblin_render_frame::geometry::surface_rect_in_buffer(
+            transform,
+            [view.src.loc.x, view.src.loc.y, view.src.size.w, view.src.size.h],
+            [f64::from(size.w), f64::from(size.h)],
+        );
         Some((
             (*buffer).clone(),
             Content {
-                src: RectF::new(src.loc.x, src.loc.y, src.size.w, src.size.h),
+                src: RectF::new(x * scale, y * scale, width * scale, height * scale),
                 size: Size::new(view.dst.w.max(0).unsigned_abs(), view.dst.h.max(0).unsigned_abs()),
                 transform,
             },
@@ -4190,7 +4373,7 @@ impl Host for State {
                 // the plugin writes is the window focus the session comes back to. A window it names (a window that
                 // arrived under the lock and took the focus) is the one that has the keyboard at the unlock; a node
                 // of its own (the lock screen's entry) leaves the window that had the focus before the lock where it
-                // was, so an unlock through the plugin's screen gives the keyboard back as the card's does.
+                // was, so an unlock through the plugin's screen gives the keyboard back to the window that had it.
                 match written {
                     Some(window) => {
                         self.focus = Some(window);
@@ -4216,6 +4399,8 @@ impl Host for State {
         self.follow_surface_overrides();
         // The X11 windows the plugin restacked in those transactions, restacked in the X server.
         self.follow_x11_stacking();
+        // A node those transactions placed, moved or took from under a still pointer is entered or left now.
+        self.refresh_plugin_hover();
         // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
         self.follow_plugin_cursor();
         self.reconcile_seats();
@@ -4229,16 +4414,16 @@ impl Host for State {
         }
         let lock_calls = self.tree.take_lock_calls();
         self.run_lock_calls(&lock_calls);
-        let lock_beats = self.tree.take_lock_beats();
-        self.renew_lock_ui_lease(lock_beats);
         self.apply_claims(claims);
         let destroyed = self.tree.take_destroyed();
         self.release_seat_nodes(&destroyed);
         self.deliver_seat_inputs();
         // Placement follows the plugin's hold as the drain left it. A hand-over moves windows, and the places the
         // observation and the lists publish are read after this frame, so they are published now and not as a side
-        // effect of whichever frame is presented next.
-        if self.composer.follow_placement() {
+        // effect of whichever frame is presented next. So are the workspaces when the desktop wrote to the seat what they
+        // are called, where they are shown or which is active.
+        let placed = self.composer.follow_placement();
+        if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.
@@ -4304,10 +4489,6 @@ impl Host for State {
         if let Some(modal) = self.active_modal().filter(|modal| modal.output() == output) {
             frame.push_layer(Layer::Overlay(modal.overlay().clone()));
         }
-        // The lock card is above the modal and above the plugin's lock screen: nothing a script draws covers it.
-        if let Some(card) = self.lock_card_active().filter(|card| card.output() == output) {
-            frame.push_layer(Layer::Overlay(card.overlay().clone()));
-        }
         changed
     }
 
@@ -4315,10 +4496,14 @@ impl Host for State {
         self.composer.shader_drawn(frame);
     }
 
+    fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
+        self.answer_presentation(output, presentation);
+    }
+
     fn input(&mut self, event: InputEvent) {
         let time = InputTime::now();
         // A keyboard's layout and modifier state are not input a person made: they are the seat's, applied whatever takes
-        // the keys now (a modal, the lock card), and they count as no activity.
+        // the keys now (a modal), and they count as no activity.
         let event = match event {
             InputEvent::Keymap { keymap, .. } => return self.set_device_keymap(keymap),
             InputEvent::Modifiers {

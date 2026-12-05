@@ -76,16 +76,26 @@ pub struct ShmShape {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// Whether the layout is `xrgb8888`, whose fourth byte carries no alpha.
+    /// Whether the layout carries no alpha (`xrgb8888`, `xbgr2101010`): its top bits are padding.
     pub opaque: bool,
+    /// Whether the layout is `abgr2101010` or `xbgr2101010`: a native-endian 32-bit word of ten bits of red (lowest),
+    /// green and blue and two of alpha or padding (highest), which is Vulkan's `A2B10G10R10_UNORM_PACK32`. Otherwise it is
+    /// `argb8888` or `xrgb8888`.
+    pub ten_bit: bool,
 }
 
 impl ShmShape {
-    /// The bytes of the buffer's pixels with the rows packed.
+    /// The bytes of the buffer's pixels with the rows packed. Every layout is four bytes a pixel.
     pub(crate) fn packed_bytes(self) -> usize {
         self.width as usize * self.height as usize * 4
     }
 }
+
+/// The `wl_shm` formats beyond the two the protocol requires that every renderer draws: the ten-bit layouts GLES 3
+/// (`RGB10_A2`), Vulkan (`A2B10G10R10_UNORM_PACK32`) and pixman all sample, so a client's ten-bit buffer keeps its
+/// precision up to the output's working space. `argb2101010` and `xrgb2101010` are not offered: Smithay's GLES import
+/// has no texture format for them.
+pub const EXTRA_FORMATS: [wl_shm::Format; 2] = [wl_shm::Format::Abgr2101010, wl_shm::Format::Xbgr2101010];
 
 /// The shape of a client's shared-memory buffer.
 ///
@@ -235,14 +245,26 @@ pub fn readback(buffer: &WlBuffer) -> Result<Image, ShmError> {
     .ok_or(ShmError::Outside)
 }
 
-/// Puts packed `ARGB8888` or `XRGB8888` pixels into [`Image`] order: red first, alpha last.
+/// Puts packed pixels into [`Image`] order: red first, alpha last, eight bits each.
 ///
-/// An `XRGB8888` buffer's last byte is padding, so it is made opaque here rather than left
-/// as the client wrote it. This is separate from [`readback`] so the byte order can be
-/// tested without a Wayland pool.
+/// An `XRGB8888` or `XBGR2101010` buffer's alpha bits are padding, so it is made opaque here rather than left as the
+/// client wrote it. A ten-bit channel is rounded to the nearest eight-bit code and a two-bit alpha spread over 0..=255
+/// (an [`Image`] is eight-bit; the GPU renderers sample the ten bits themselves). This is separate from [`readback`]
+/// so the byte order can be tested without a Wayland pool.
 fn to_image_order(shape: ShmShape, mut bytes: Vec<u8>) -> Vec<u8> {
     for pixel in bytes.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
+        if shape.ten_bit {
+            let word = u32::from_ne_bytes(*pixel);
+            let channel = |shift: u32| (((word >> shift) & 0x3ff) * 255 + 511) / 1023;
+            *pixel = [
+                channel(0) as u8,
+                channel(10) as u8,
+                channel(20) as u8,
+                ((word >> 30) * 85) as u8,
+            ];
+        } else {
+            pixel.swap(0, 2);
+        }
         if shape.opaque {
             pixel[3] = u8::MAX;
         }
@@ -260,9 +282,11 @@ fn access_error(error: BufferAccessError) -> ShmError {
 
 /// The checked part of [`shape`]: everything that is decided from the buffer's metadata.
 fn checked_shape(length: usize, data: &BufferData) -> Result<ShmShape, ShmError> {
-    let opaque = match data.format {
-        wl_shm::Format::Argb8888 => false,
-        wl_shm::Format::Xrgb8888 => true,
+    let (opaque, ten_bit) = match data.format {
+        wl_shm::Format::Argb8888 => (false, false),
+        wl_shm::Format::Xrgb8888 => (true, false),
+        wl_shm::Format::Abgr2101010 => (false, true),
+        wl_shm::Format::Xbgr2101010 => (true, true),
         _ => return Err(ShmError::UnsupportedFormat),
     };
     let width = u32::try_from(data.width).ok().filter(|width| *width > 0);
@@ -286,7 +310,12 @@ fn checked_shape(length: usize, data: &BufferData) -> Result<ShmShape, ShmError>
     if end > length {
         return Err(ShmError::Unmapped);
     }
-    Ok(ShmShape { width, height, opaque })
+    Ok(ShmShape {
+        width,
+        height,
+        opaque,
+        ten_bit,
+    })
 }
 
 /// Copies `out.len() / row` rows of `row` bytes from the pool, `stride` bytes apart.
@@ -478,6 +507,7 @@ mod tests {
             width: 1,
             height: 1,
             opaque: false,
+            ten_bit: false,
         };
         assert_eq!(
             to_image_order(shape, vec![0x33, 0x22, 0x11, 0x44]),
@@ -492,10 +522,36 @@ mod tests {
             width: 1,
             height: 1,
             opaque: true,
+            ten_bit: false,
         };
         assert_eq!(
             to_image_order(shape, vec![0x33, 0x22, 0x11, 0x00]),
             vec![0x11, 0x22, 0x33, 0xFF]
+        );
+    }
+
+    /// An `ABGR2101010` word holds red in its lowest ten bits and a two-bit alpha in its highest; each channel is
+    /// rounded to the nearest eight-bit code, and an `XBGR2101010` pixel's top bits are padding.
+    #[test]
+    fn a_ten_bit_pixel_is_read_back_rounded_in_image_order() {
+        let mut shape = ShmShape {
+            width: 1,
+            height: 1,
+            opaque: false,
+            ten_bit: true,
+        };
+        // Red 1023, green 512 (127.6 -> 128), blue 2 (0.5 -> 0, under half a code), alpha 2 of 3.
+        let word: u32 = 2 << 30 | 2 << 20 | 512 << 10 | 1023;
+        assert_eq!(
+            to_image_order(shape, word.to_ne_bytes().to_vec()),
+            vec![255, 128, 0, 170]
+        );
+        shape.opaque = true;
+        let padded: u32 = 1023 << 20;
+        assert_eq!(
+            to_image_order(shape, padded.to_ne_bytes().to_vec()),
+            vec![0, 0, 255, 255],
+            "blue is the high channel, and padding is no alpha"
         );
     }
 
@@ -530,6 +586,7 @@ mod tests {
             width: 10,
             height: 3,
             opaque: false,
+            ten_bit: false,
         };
         // Rows of 40 bytes at a stride of 64, starting 16 bytes in: the last row begins at
         // 16 + 2 * 64 and its pixels end 40 bytes later.

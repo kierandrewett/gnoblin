@@ -1,11 +1,15 @@
 #![allow(unsafe_code)]
 //! The render pass, the pipelines, the samplers and the descriptor pools.
 //!
-//! One render pass draws into the target and keeps what is already there (`LOAD`), because a
-//! frame repaints only its damage. Six pipelines share a layout and a vertex stage: `solid`,
+//! One render pass per target format draws into the target and keeps what is already there (`LOAD`), because a
+//! frame repaints only its damage. Six pipelines per format ([`PassSet`]) share a layout and a vertex stage: `solid`,
 //! `surface`, `shadow`, `inset_shadow`, `border` and `blur`, which are the GLES renderer's passes of the same names. All blend
 //! premultiplied colour (`ONE`, `ONE_MINUS_SRC_ALPHA`, for colour and for alpha), which is
 //! what the software renderer's compositing and every GLES pass agree on.
+//!
+//! An SDR output's target is eight-bit and an HDR one's half floats, and a pipeline is made for one render pass's format,
+//! so a device keeps one [`Drawing`] (the pass set, the plugin's pipelines and the depth-stencil extras) per format its
+//! outputs draw in, made when an output first draws in it and kept while the device lives.
 //!
 //! A plugin's own shader pass is another kind of pipeline, one per source (`ShaderPipelines`): the same vertex stage, state and
 //! layout, with a fragment module compiled from the validated WGSL when a frame first draws the source.
@@ -57,9 +61,10 @@ use std::time::Duration;
 
 use ash::vk;
 
-use super::context::{CacheIdentity, TARGET_FORMAT, VkContext};
+use super::context::{CacheIdentity, VkContext};
 use super::error::VulkanError;
 use super::shader::{StageKind, compile, compile_user};
+use super::spatial::DepthExtras;
 use crate::log;
 use gnoblin_render::ShaderKey;
 use gnoblin_render::ShaderPass;
@@ -146,24 +151,24 @@ pub(super) const INSTANCE_FLOATS: usize = 22;
 /// How many sets one descriptor pool holds.
 const POOL_SETS: u32 = 256;
 
-/// The pipelines, their layout and the pass and samplers they use.
+/// What every pipeline of a device shares: the layout and its descriptor set layouts, the vertex stage and the shipped
+/// passes' fragment stages, the samplers, and the driver's cache.
+///
+/// The render pass and the pipelines made for it depend on the format of the image they draw into, so they are made per
+/// format ([`PassSet`]): an SDR output draws in [`TARGET_FORMAT`](super::context::TARGET_FORMAT), an HDR one in half
+/// floats (`colour.rs`).
 ///
 /// Every handle starts null and is filled in as it is made, so a creation that fails half way
 /// is cleaned up by `Drop` and never leaks what it made before the failure.
 pub(super) struct Pipelines {
     context: Rc<VkContext>,
-    pub(super) render_pass: vk::RenderPass,
     pub(super) uniform_layout: vk::DescriptorSetLayout,
     pub(super) texture_layout: vk::DescriptorSetLayout,
     pub(super) layout: vk::PipelineLayout,
     /// The vertex stage every pipeline shares, kept for the pipelines made at run time.
     vertex: vk::ShaderModule,
-    pub(super) solid: vk::Pipeline,
-    pub(super) surface: vk::Pipeline,
-    pub(super) shadow: vk::Pipeline,
-    pub(super) inset_shadow: vk::Pipeline,
-    pub(super) border: vk::Pipeline,
-    pub(super) blur: vk::Pipeline,
+    /// The shipped passes' fragment stages, kept for the pass set of a format an output first draws in.
+    modules: ShaderModules,
     pub(super) linear: vk::Sampler,
     pub(super) nearest: vk::Sampler,
     /// The driver's cache of compiled pipelines, null when it could not be made.
@@ -179,7 +184,7 @@ pub(super) struct Pipelines {
 }
 
 impl Pipelines {
-    /// Creates everything a frame draws with, from modules compiled by [`Compiled::new`].
+    /// Creates what every pipeline shares, from modules compiled by [`Compiled::new`].
     ///
     /// # Errors
     ///
@@ -190,19 +195,14 @@ impl Pipelines {
         compiled: &Compiled,
         location: &PipelineCacheLocation,
     ) -> Result<Self, VulkanError> {
+        let modules = ShaderModules::new(context, compiled)?;
         let mut made = Self {
             context: Rc::clone(context),
-            render_pass: vk::RenderPass::null(),
             uniform_layout: vk::DescriptorSetLayout::null(),
             texture_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             vertex: vk::ShaderModule::null(),
-            solid: vk::Pipeline::null(),
-            surface: vk::Pipeline::null(),
-            shadow: vk::Pipeline::null(),
-            inset_shadow: vk::Pipeline::null(),
-            border: vk::Pipeline::null(),
-            blur: vk::Pipeline::null(),
+            modules,
             linear: vk::Sampler::null(),
             nearest: vk::Sampler::null(),
             cache: vk::PipelineCache::null(),
@@ -212,52 +212,12 @@ impl Pipelines {
             long_sets: Rc::new(TextureSets::new(context)),
         };
         made.vertex = module(context, "vertex", &compiled.vertex)?;
-        let modules = ShaderModules::new(context, compiled)?;
-        made.create(&modules)?;
+        made.create()?;
         Ok(made)
     }
 
-    fn create(&mut self, modules: &ShaderModules) -> Result<(), VulkanError> {
+    fn create(&mut self) -> Result<(), VulkanError> {
         let device = &self.context.device;
-        let attachments = [vk::AttachmentDescription::default()
-            .format(TARGET_FORMAT)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .load_op(vk::AttachmentLoadOp::LOAD)
-            .store_op(vk::AttachmentStoreOp::STORE)
-            .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
-            .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-            .initial_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)];
-        let references = [vk::AttachmentReference::default()
-            .attachment(0)
-            .layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)];
-        let subpasses = [vk::SubpassDescription::default()
-            .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-            .color_attachments(&references)];
-        let transfer_and_colour = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags::TRANSFER;
-        let dependencies = [
-            vk::SubpassDependency::default()
-                .src_subpass(vk::SUBPASS_EXTERNAL)
-                .dst_subpass(0)
-                .src_stage_mask(transfer_and_colour)
-                .dst_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
-                .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::TRANSFER_WRITE)
-                .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE),
-            vk::SubpassDependency::default()
-                .src_subpass(0)
-                .dst_subpass(vk::SUBPASS_EXTERNAL)
-                .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
-                .dst_stage_mask(transfer_and_colour)
-                .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-                .dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE),
-        ];
-        let pass_info = vk::RenderPassCreateInfo::default()
-            .attachments(&attachments)
-            .subpasses(&subpasses)
-            .dependencies(&dependencies);
-        // SAFETY: every structure above outlives the call, and the references name attachment 0.
-        self.render_pass = unsafe { device.create_render_pass(&pass_info, None) }
-            .map_err(|result| VulkanError::driver("vkCreateRenderPass", result))?;
         // The driver's cache of compiled pipelines, kept in a file between runs so a source the shader cache evicted, or the
         // next start of the compositor, is not compiled by the driver from nothing. A cache that cannot be read or made
         // costs the cache and not the renderer.
@@ -318,46 +278,54 @@ impl Pipelines {
 
         self.linear = sampler(device, vk::Filter::LINEAR)?;
         self.nearest = sampler(device, vk::Filter::NEAREST)?;
-
-        let made = self.graphics(&modules.fragments)?;
-        self.solid = made[0];
-        self.surface = made[1];
-        self.shadow = made[2];
-        self.inset_shadow = made[3];
-        self.border = made[4];
-        self.blur = made[5];
         Ok(())
     }
 
-    /// One pipeline for each of `fragments`, over the shared vertex stage, the shared layout and this render pass.
-    ///
-    /// The pipelines differ only in their fragment module, which is why a plugin's shader pass can be made with the same call
-    /// at run time.
+    /// The render pass of `format` and the six shipped pipelines made for it.
     ///
     /// # Errors
     ///
-    /// [`VulkanError::Driver`] when the driver refuses creation; nothing is leaked.
-    pub(super) fn graphics(&self, fragments: &[vk::ShaderModule]) -> Result<Vec<vk::Pipeline>, VulkanError> {
-        self.graphics_context().build(fragments)
+    /// [`VulkanError::Driver`] when the driver refuses the pass or a pipeline; nothing is leaked.
+    pub(super) fn pass_set(&self, format: vk::Format) -> Result<PassSet, VulkanError> {
+        let mut made = PassSet {
+            context: Rc::clone(&self.context),
+            format,
+            render_pass: vk::RenderPass::null(),
+            solid: vk::Pipeline::null(),
+            surface: vk::Pipeline::null(),
+            shadow: vk::Pipeline::null(),
+            inset_shadow: vk::Pipeline::null(),
+            border: vk::Pipeline::null(),
+            blur: vk::Pipeline::null(),
+        };
+        made.render_pass = colour_pass(&self.context.device, format)?;
+        let built = self.graphics_context(made.render_pass).build(&self.modules.fragments)?;
+        made.solid = built[0];
+        made.surface = built[1];
+        made.shadow = built[2];
+        made.inset_shadow = built[3];
+        made.border = built[4];
+        made.blur = built[5];
+        Ok(made)
     }
 
-    /// The handles a pipeline is built from, which a worker thread can hold.
-    pub(super) fn graphics_context(&self) -> GraphicsContext {
+    /// The handles a pipeline drawn in `render_pass` is built from, which a worker thread can hold.
+    pub(super) fn graphics_context(&self, render_pass: vk::RenderPass) -> GraphicsContext {
         GraphicsContext {
             device: self.context.device.clone(),
             vertex: self.vertex,
             layout: self.layout,
-            render_pass: self.render_pass,
+            render_pass,
             cache: self.cache,
             cache_file: self.cache_file.clone(),
             built: Arc::clone(&self.built),
         }
     }
 
-    /// Writes the driver's cache to its file, when it is kept. The caller is the only thread that uses the cache: the
-    /// shader worker has been joined, or this is the worker.
+    /// Writes the driver's cache to its file, when it is kept. The caller is the only thread that writes the file: every
+    /// shader worker has been joined, or this is the worker that keeps it.
     pub(super) fn save_cache(&self) {
-        self.graphics_context().save_cache();
+        self.graphics_context(vk::RenderPass::null()).save_cache();
     }
 
     /// Whether the driver's cache was read from a file this run.
@@ -368,6 +336,128 @@ impl Pipelines {
     /// How many pipelines have been built since the device was made.
     pub(super) fn built(&self) -> u64 {
         self.built.load(Ordering::Relaxed)
+    }
+}
+
+/// The render pass that draws into an image of `format` and keeps what is already there (`LOAD`), because a frame repaints
+/// only its damage.
+fn colour_pass(device: &ash::Device, format: vk::Format) -> Result<vk::RenderPass, VulkanError> {
+    let attachments = [vk::AttachmentDescription::default()
+        .format(format)
+        .samples(vk::SampleCountFlags::TYPE_1)
+        .load_op(vk::AttachmentLoadOp::LOAD)
+        .store_op(vk::AttachmentStoreOp::STORE)
+        .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
+        .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
+        .initial_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+        .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)];
+    let references = [vk::AttachmentReference::default()
+        .attachment(0)
+        .layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)];
+    let subpasses = [vk::SubpassDescription::default()
+        .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
+        .color_attachments(&references)];
+    let transfer_and_colour = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags::TRANSFER;
+    let dependencies = [
+        vk::SubpassDependency::default()
+            .src_subpass(vk::SUBPASS_EXTERNAL)
+            .dst_subpass(0)
+            .src_stage_mask(transfer_and_colour)
+            .dst_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE),
+        vk::SubpassDependency::default()
+            .src_subpass(0)
+            .dst_subpass(vk::SUBPASS_EXTERNAL)
+            .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
+            .dst_stage_mask(transfer_and_colour)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::COLOR_ATTACHMENT_WRITE),
+    ];
+    let pass_info = vk::RenderPassCreateInfo::default()
+        .attachments(&attachments)
+        .subpasses(&subpasses)
+        .dependencies(&dependencies);
+    // SAFETY: every structure above outlives the call, and the references name attachment 0.
+    unsafe { device.create_render_pass(&pass_info, None) }
+        .map_err(|result| VulkanError::driver("vkCreateRenderPass", result))
+}
+
+/// The render pass of one target format and the six shipped pipelines made for it: `solid`, `surface`, `shadow`,
+/// `inset_shadow`, `border` and `blur`.
+pub(super) struct PassSet {
+    context: Rc<VkContext>,
+    /// The format of the images the pass draws into.
+    pub(super) format: vk::Format,
+    pub(super) render_pass: vk::RenderPass,
+    pub(super) solid: vk::Pipeline,
+    pub(super) surface: vk::Pipeline,
+    pub(super) shadow: vk::Pipeline,
+    pub(super) inset_shadow: vk::Pipeline,
+    pub(super) border: vk::Pipeline,
+    pub(super) blur: vk::Pipeline,
+}
+
+impl Drop for PassSet {
+    fn drop(&mut self) {
+        let device = &self.context.device;
+        // SAFETY: the device waited for its last frame before its drawings were dropped, and every handle is null or was
+        // made on it. Destroying a null handle is a no-op.
+        unsafe {
+            for pipeline in [
+                self.solid,
+                self.surface,
+                self.shadow,
+                self.inset_shadow,
+                self.border,
+                self.blur,
+            ] {
+                device.destroy_pipeline(pipeline, None);
+            }
+            device.destroy_render_pass(self.render_pass, None);
+        }
+    }
+}
+
+/// What an output whose target is of one format draws with: the shipped passes, the plugin's shader pipelines and the
+/// depth-stencil extras, all made for that format. A device makes one per format its outputs draw in and shares it
+/// between them; the SDR one when it starts, an HDR one when an output is first driven in HDR.
+pub(super) struct Drawing {
+    // The worker is joined and its pipelines destroyed before the pass they were made for.
+    /// The pipelines of the plugin's shader passes for this format, made when a frame first draws a source.
+    pub(super) shaders: RefCell<ShaderPipelines>,
+    /// The depth-stencil pass of this format and its pipelines; `None` on a device with no depth-stencil format.
+    pub(super) extras: Option<DepthExtras>,
+    pub(super) passes: PassSet,
+}
+
+impl Drawing {
+    /// Everything an output drawing into `format` needs. `keeps_cache` says whether this drawing's shader worker writes the
+    /// driver's cache to its file: one worker per device does, so two never write the file at once.
+    ///
+    /// # Errors
+    ///
+    /// The [`VulkanError`] of a pass or pipeline the driver refuses.
+    pub(super) fn new(
+        context: &Rc<VkContext>,
+        pipelines: &Pipelines,
+        format: vk::Format,
+        keeps_cache: bool,
+    ) -> Result<Self, VulkanError> {
+        let passes = pipelines.pass_set(format)?;
+        let extras = match context.depth_format {
+            Some(depth) => Some(DepthExtras::new(context, depth, format, passes.render_pass)?),
+            None => None,
+        };
+        let mut graphics = pipelines.graphics_context(passes.render_pass);
+        if !keeps_cache {
+            graphics.cache_file = None;
+        }
+        Ok(Self {
+            shaders: RefCell::new(ShaderPipelines::new(context, graphics)),
+            extras,
+            passes,
+        })
     }
 }
 
@@ -598,28 +688,21 @@ impl Drop for Pipelines {
         // SAFETY: the renderer waited for its last frame, and every handle is null or was made on
         // this device. Destroying a null handle is a no-op.
         unsafe {
-            device.destroy_pipeline(self.solid, None);
-            device.destroy_pipeline(self.surface, None);
-            device.destroy_pipeline(self.shadow, None);
-            device.destroy_pipeline(self.inset_shadow, None);
-            device.destroy_pipeline(self.border, None);
-            device.destroy_pipeline(self.blur, None);
             device.destroy_shader_module(self.vertex, None);
             device.destroy_pipeline_layout(self.layout, None);
             device.destroy_descriptor_set_layout(self.uniform_layout, None);
             device.destroy_descriptor_set_layout(self.texture_layout, None);
             device.destroy_sampler(self.linear, None);
             device.destroy_sampler(self.nearest, None);
-            device.destroy_render_pass(self.render_pass, None);
             device.destroy_pipeline_cache(self.cache, None);
         }
     }
 }
 
-/// The fragment modules of the shipped passes, destroyed when the pipelines have been made from them.
+/// The fragment modules of the shipped passes, kept for the pass set of each format.
 struct ShaderModules {
     context: Rc<VkContext>,
-    /// Solid, surface, shadow, inset shadow, border and blur, in the order [`Pipelines::create`] makes pipelines from them.
+    /// Solid, surface, shadow, inset shadow, border and blur, in the order [`Pipelines::pass_set`] makes pipelines from them.
     fragments: [vk::ShaderModule; 6],
 }
 
@@ -716,7 +799,7 @@ impl DescriptorArena {
                     Err(result) => return Err(result),
                 }
             }
-            // The uniform set holds two dynamic blocks.
+            // The uniform set holds two dynamic blocks; the colour pass's set an image it writes (`colour.rs`).
             let sizes = [
                 vk::DescriptorPoolSize::default()
                     .ty(vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC)
@@ -726,6 +809,9 @@ impl DescriptorArena {
                     .descriptor_count(POOL_SETS),
                 vk::DescriptorPoolSize::default()
                     .ty(vk::DescriptorType::SAMPLER)
+                    .descriptor_count(POOL_SETS),
+                vk::DescriptorPoolSize::default()
+                    .ty(vk::DescriptorType::STORAGE_IMAGE)
                     .descriptor_count(POOL_SETS),
             ];
             let info = vk::DescriptorPoolCreateInfo::default()
@@ -906,7 +992,8 @@ pub(super) struct ShaderPipelines {
 }
 
 impl ShaderPipelines {
-    pub(super) fn new(context: &Rc<VkContext>, pipelines: &Pipelines) -> Self {
+    /// The plugin's pipelines of one drawing, built with `graphics` (its render pass).
+    pub(super) fn new(context: &Rc<VkContext>, graphics: GraphicsContext) -> Self {
         Self {
             context: Rc::clone(context),
             cache: ShaderCache::new(),
@@ -917,7 +1004,7 @@ impl ShaderPipelines {
             listeners: Arc::new(Mutex::new(Vec::new())),
             #[cfg(test)]
             requested: 0,
-            graphics: pipelines.graphics_context(),
+            graphics,
         }
     }
 

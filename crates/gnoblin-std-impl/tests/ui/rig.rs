@@ -1,23 +1,18 @@
-//! The rig the toolkit's replay tests share: the real core and the real `libgnoblin-std` in this process, over the fake compositor, with a
+//! The rig the library's replay tests share: the real core and the real `libgnoblin-std` in this process, over the fake compositor, with a
 //! plugin's side written as Rust over the object protocol (`Api`), and the recorder that turns what happened into the shape of an
 //! oracle fixture.
 //!
-//! A recorded `ui_*` scenario is a TypeScript plugin that the removed TypeScript toolkit ran; the replays here do what
-//! it did through the native classes and compare what they find with the fixture's:
+//! A recorded scenario is a TypeScript plugin that the removed TypeScript library ran; a replay does what it did through the native
+//! classes and compares what it finds with the fixture's:
 //!
-//! - each step's `log` (what the scenario recorded with `rec`) and the lines the toolkit reported (`diagnostics`);
+//! - each step's `log` (what the scenario recorded with `rec`) and the lines the library reported (`diagnostics`);
 //! - the plugin's nodes, whole, after every step: the fixture's writes are folded into the state they leave (a node's class, its parent,
 //!   its children in order, its properties), and the native run must leave the same;
-//! - the snapshots `trees` and `paints`, with the paint lists' bytes.
-//!
-//! What a step wrote on the way is not compared. The TypeScript toolkit asked the compositor to measure text and drew an estimate
-//! until the answer came, and drew again; the native toolkit measures at once and draws once. The measurer of this rig gives the
-//! estimate for a text until `answer_measures` and the fixed rule after, as the oracle's compositor did, so the states agree at every
-//! step; the writes between them are what O9 of the design removes.
+//! - the snapshots `trees`.
 #![allow(dead_code, unsafe_code)]
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -26,10 +21,9 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinStr};
 use gnoblin_core_impl::host::{self, AttachMode, TreeLinkProvider};
 use gnoblin_object::client::{Api, closure};
 use gnoblin_object::{Obj, Val};
-use gnoblin_paint::decode;
 use gnoblin_plugin_host::supervisor::ManualClock;
 use gnoblin_std_abi::{ABI_MAJOR, ABI_MINOR, GnoblinStdApi};
-use gnoblin_std_impl::ui_testing::{self, Measurer};
+use gnoblin_std_impl::testing;
 use gnoblin_testkit::compositor::FakeCompositor;
 use gnoblin_testkit::oracle::{Fixtures, Map, Value, Writes, hex, json, number};
 use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, TreeLink, TxOp};
@@ -61,70 +55,6 @@ fn last_error() -> String {
     let written = unsafe { gnoblin_std_impl::gnoblin_std_last_error(buf.as_mut_ptr(), buf.len()) };
     buf.truncate(written.min(len));
     String::from_utf8_lossy(&buf).into_owned()
-}
-
-// ---- text, as the oracle's compositor measured it ------------------------------------------------------------------------------
-
-/// What the toolkit estimates a string at: half the size a character, a line and a half.
-fn estimate(text: &str, size: f64) -> (u32, u32, u32) {
-    let mut widest = 0.0_f64;
-    let mut lines = 0.0_f64;
-    for line in text.split('\n') {
-        widest = widest.max(((line.chars().count() as f64) * size / 2.0).floor());
-        lines += 1.0;
-    }
-    (
-        widest as u32,
-        (lines * (size * 3.0 / 2.0).floor()) as u32,
-        ((size * 11.0) / 10.0).floor() as u32,
-    )
-}
-
-/// The oracle's measurer: a text is estimated until `answer_measures` and then a font with a fixed advance measures it: 0.6 of the
-/// size a glyph, 1.2 a line, 0.9 to the baseline, each rounded up.
-#[derive(Default)]
-pub struct Fixed {
-    answered: RefCell<HashSet<String>>,
-    asked: RefCell<Vec<String>>,
-}
-
-impl Fixed {
-    fn key(font: &str, size: f64, text: &str) -> String {
-        format!("{font}\u{1}{size}\u{1}{text}")
-    }
-
-    /// The compositor has answered nothing yet for what is made from now on: the TypeScript toolkit asked again for each text a new
-    /// widget showed, and drew its estimate until the answer came. Widgets that measured already keep what they measured.
-    pub fn unanswer(&self) {
-        self.answered.borrow_mut().clear();
-    }
-
-    /// The compositor answers every measurement asked so far.
-    pub fn answer(&self) {
-        let asked = std::mem::take(&mut *self.asked.borrow_mut());
-        self.answered.borrow_mut().extend(asked);
-        ui_testing::measurements_changed();
-    }
-}
-
-impl Measurer for Fixed {
-    fn measure(&self, font: &str, size: f64, text: &str) -> Result<(u32, u32, u32), &'static str> {
-        let key = Fixed::key(font, size, text);
-        if !self.answered.borrow().contains(&key) {
-            let mut asked = self.asked.borrow_mut();
-            if !asked.contains(&key) {
-                asked.push(key);
-            }
-            return Ok(estimate(text, size));
-        }
-        let widest = text.lines().map(|line| line.chars().count()).max().unwrap_or(0) as f64;
-        let lines = text.lines().count().max(1) as f64;
-        Ok((
-            (widest * size * 0.6).ceil() as u32,
-            (lines * size * 1.2).ceil() as u32,
-            (size * 0.9).ceil() as u32,
-        ))
-    }
 }
 
 // ---- objects --------------------------------------------------------------------------------------------------------------------
@@ -246,21 +176,6 @@ impl W {
         }
     }
 
-    /// `add`, which answers the canvas so calls chain, as the toolkit's did.
-    pub fn add(&self, child: W) -> W {
-        self.call("add", &[child.val()]);
-        *self
-    }
-
-    pub fn mount_top(&self) -> W {
-        self.call("mount_top", &[]);
-        *self
-    }
-
-    pub fn focus(&self) {
-        self.call("focus", &[]);
-    }
-
     /// An object a property holds.
     pub fn obj(&self, name: &str) -> W {
         match self.get(name) {
@@ -271,27 +186,6 @@ impl W {
             },
             other => panic!("{name} is {other:?}, not an object"),
         }
-    }
-
-    /// The children, in order.
-    pub fn kids(&self) -> Vec<W> {
-        self.get("children")
-            .list()
-            .expect("a list of canvases")
-            .iter()
-            .map(|kid| match kid {
-                Val::Object { class, obj } => W {
-                    api: self.api,
-                    class: *class,
-                    obj: *obj,
-                },
-                other => panic!("a child that is {other:?}"),
-            })
-            .collect()
-    }
-
-    pub fn kid(&self, index: usize) -> W {
-        self.kids()[index]
     }
 
     /// Ends the object and what it holds, as a plugin's `destroy` does.
@@ -313,8 +207,8 @@ type Held = (u64, String, String, u64, Vec<u64>, Vec<(String, MirrorValue)>);
 
 // ---- the rig --------------------------------------------------------------------------------------------------------------------
 
-/// A place where the fixture holds a value that is an artifact of how the TypeScript toolkit measured text, and the value the native
-/// toolkit holds instead (see [`Rig::allow`]).
+/// A place where the fixture holds a value that is an artifact of how the TypeScript library worked, and the value the native library
+/// holds instead (see [`Rig::allow`]).
 struct Allowance {
     step: &'static str,
     node: &'static str,
@@ -347,7 +241,6 @@ pub struct Rig {
     pub ctx: GnoblinCtx,
     pub comp: FakeCompositor,
     pub clock: ManualClock,
-    pub fixed: Rc<Fixed>,
     pub log: Rc<RefCell<Vec<Value>>>,
     writes: Writes,
     mark: usize,
@@ -487,9 +380,7 @@ impl Rig {
         host::set_tree_link_provider(Box::new(Provider(comp.clone())));
         let clock = ManualClock::default();
         host::set_clock(Arc::new(clock.clone()));
-        let fixed = Rc::new(Fixed::default());
-        ui_testing::set_measurer(Rc::clone(&fixed) as Rc<dyn Measurer>);
-        let _ = ui_testing::take_diagnostics();
+        let _ = testing::take_diagnostics();
         let ctx = host::open_generation(name).expect("a generation opens");
         let mut table: *const GnoblinStdApi = std::ptr::null();
         // SAFETY: `table` is a live local the library writes.
@@ -517,7 +408,6 @@ impl Rig {
             ctx,
             comp,
             clock,
-            fixed,
             log: Rc::new(RefCell::new(Vec::new())),
             writes: Writes::with_bytes(render_bytes),
             mark: 0,
@@ -562,13 +452,13 @@ impl Rig {
         for _ in 0..6 {
             self.dispatch();
         }
-        self.diagnostics.extend(ui_testing::take_diagnostics());
+        self.diagnostics.extend(testing::take_diagnostics());
         self.diagnostics.extend(self.reports.borrow_mut().drain(..));
     }
 
-    /// The lines the toolkit reported since the last call.
+    /// The lines the library reported since the last call.
     pub fn reported(&mut self) -> Vec<String> {
-        self.diagnostics.extend(ui_testing::take_diagnostics());
+        self.diagnostics.extend(testing::take_diagnostics());
         self.diagnostics.extend(self.reports.borrow_mut().drain(..));
         std::mem::take(&mut self.diagnostics)
     }
@@ -576,17 +466,6 @@ impl Rig {
     /// Moves the plugin's clock on and settles.
     pub fn advance(&mut self, ms: u64) {
         self.clock.advance(Duration::from_millis(ms));
-        self.settle();
-    }
-
-    /// The compositor has answered nothing for the widgets made from now on (see [`Fixed::unanswer`]).
-    pub fn unanswer_measures(&self) {
-        self.fixed.unanswer();
-    }
-
-    /// The compositor answers every measurement asked.
-    pub fn answer_measures(&mut self) {
-        self.fixed.answer();
         self.settle();
     }
 
@@ -925,50 +804,6 @@ impl Rig {
         self.attach("trees", item);
     }
 
-    /// The paint lists of every canvas under the node `root`, in tree order, as the oracle holds them.
-    pub fn paint(&mut self, label: &str, root: u64) {
-        let canvases: Vec<(u64, f64, f64, f64, f64, Vec<u8>)> = {
-            let borrowed = self.comp.borrow();
-            borrowed
-                .subtree(root)
-                .into_iter()
-                .filter_map(|id| {
-                    let node = borrowed.nodes.get(&id)?;
-                    let content = match node.props.get("content") {
-                        Some(MirrorValue::Bytes(bytes)) => bytes.clone(),
-                        _ => return None,
-                    };
-                    let double = |key: &str| match node.props.get(key) {
-                        Some(MirrorValue::Double(value)) => *value,
-                        _ => 0.0,
-                    };
-                    Some((id, double("x"), double("y"), double("width"), double("height"), content))
-                })
-                .collect()
-        };
-        let mut file = Vec::new();
-        let mut listed = Vec::new();
-        for (id, x, y, width, height, content) in &canvases {
-            file.extend_from_slice(&(content.len() as u32).to_le_bytes());
-            file.extend_from_slice(content);
-            listed.push(json!({
-                "node": self.writes.node(*id),
-                "rect": [x, y, width, height],
-                "bytes": content.len(),
-                "paint": render_bytes(content)["paint"].clone(),
-            }));
-        }
-        let name = format!("{}.{label}", self.name);
-        let committed = Fixtures::new("crates/gnoblin-std-impl/tests/fixtures/paint").read_bytes(&name);
-        assert_eq!(
-            hex(&file),
-            hex(&committed),
-            "the paint lists of `{name}` are not the bytes the TypeScript toolkit wrote"
-        );
-        let item = json!({ "paint": label, "file": format!("{name}.bin"), "canvases": listed });
-        self.attach("paints", item);
-    }
-
     /// The plugin's nodes, whole, as the compositor holds them now: class, parent, children and properties by the names the recorder
     /// gave them. `shared` names the properties of the compositor's own nodes that the fixture's writes touched.
     fn state(&mut self, shared: &[(String, String)]) -> BTreeMap<String, Value> {
@@ -1157,15 +992,9 @@ fn differences(native: &Value, fixture: &Value) -> String {
     out
 }
 
-/// A paint list as its ops (for a person) and its bytes (the proof).
+/// Bytes, as the fixture holds them.
 fn render_bytes(bytes: &[u8]) -> Value {
-    match decode(bytes) {
-        Ok(list) => json!({
-            "paint": list.ops.iter().map(|op| format!("{op:?}")).collect::<Vec<_>>(),
-            "bytes": hex(bytes),
-        }),
-        Err(_) => json!({ "bytes": hex(bytes) }),
-    }
+    json!({ "bytes": hex(bytes) })
 }
 
 /// What the toolkit reported and what the TypeScript toolkit reported are the same lines in two languages: they agree in how many

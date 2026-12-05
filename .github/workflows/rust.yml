@@ -276,6 +276,30 @@ jobs:
       - name: Run the modular sessions
         run: just modular
 
+  # Gnoblin draws no UI (`cargo xtask no-ui`): no UI library outside plugins/<name>, no schema class named after drawn UI, no
+  # package named after a shell. The workspace gate runs it too; this job names it and fails after an xtask compile.
+  no-ui:
+    name: Gnoblin draws no UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tree without submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: Install system libraries
+        run: scripts/ci-install-system-libraries.sh
+      - name: Install and show the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - name: Check that only plugins draw
+        run: just no-ui
+
   # Which system packages the -sys crates need, against the CI install list (`cargo xtask native-libs`). The workspace gate runs it too;
   # this job names it and fails after an xtask compile instead of the whole workspace.
   native-libs:

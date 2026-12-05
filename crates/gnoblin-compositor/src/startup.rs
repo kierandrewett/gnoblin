@@ -28,6 +28,8 @@
 //! 5. **A `config.kdl` that cannot be read at all** (a syntax error, a missing include). The last accepted document the
 //!    store keeps for it, else the defaults, with a warning that names each error; the files are still watched, so repairing
 //!    the file applies it: `a_config_kdl_that_cannot_be_read_starts_from_the_last_accepted_document`.
+//! 6. **A plugin settings layer that cannot be read** (not private to this user, torn, refused by this version's schema),
+//!    or that does not validate with the file's sections over it. `config.kdl` alone, with a warning that names the error.
 //!
 //! In every case the backend is still decided: the `GNOBLIN_BACKEND` override and the host apply with the defaults, and a
 //! refusal of them ends the start.
@@ -37,7 +39,7 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_config::{Config, Environment, Store, StoreError};
 
-use crate::config_source::ConfigSource;
+use crate::config_source::{ConfigSource, layer};
 
 use crate::backend_select::{self, BackendSettings, HostView, SelectError};
 use crate::{SessionConfig, cursor, monitors, renderer, session_tables, xwayland};
@@ -101,6 +103,36 @@ impl DocumentHome {
     pub(crate) fn save(&self, config: &Config) -> Result<(), StoreError> {
         self.store.save(&self.source, config)
     }
+
+    /// The plugin settings layer kept for this configuration ([`Store::plugin_settings`]): what the plugins wrote under the
+    /// sections `config.kdl` did not name. [`None`] when none is kept, or one is kept for another configuration (said at
+    /// debug), and when it cannot be read (said with a warning that names the error, the store's file and the configuration
+    /// path).
+    pub(crate) fn plugin_settings(&self) -> Option<Config> {
+        let store = self.store.plugin_settings();
+        match store.load(&self.source) {
+            Ok(stored) => Some(stored.config),
+            Err(error) if error.is_absent() || error.is_other_source() => {
+                log::debug!(area = "startup", %error, "no plugin settings are kept for this configuration");
+                None
+            }
+            Err(error) => {
+                log::warn!(
+                    area = "startup",
+                    %error,
+                    store = %store.path().display(),
+                    source = %self.source.display(),
+                    "the plugin settings that were kept cannot be read; config.kdl is laid over none"
+                );
+                None
+            }
+        }
+    }
+
+    /// Keeps `layer` as the plugin settings layer of this configuration.
+    pub(crate) fn save_plugin_settings(&self, layer: &Config) -> Result<(), StoreError> {
+        self.store.plugin_settings().save(&self.source, layer)
+    }
 }
 
 /// The accepted document a session starts from, read once, and where it is kept.
@@ -142,6 +174,10 @@ impl StartupDocument {
     ///
     /// A `config.kdl` that is not there yet is not an error: the session starts from what `home` keeps (the plugin settings
     /// layer), and watches the directory the file will appear in. When it does, it is read and applied live.
+    ///
+    /// A file that reads is laid over the plugin settings layer `home` keeps beside the last accepted document
+    /// ([`DocumentHome::plugin_settings`]): a section the file names is the file's whole, and one it leaves out is what the
+    /// plugins wrote last.
     #[must_use]
     pub fn from_config_file(mut source: ConfigSource, home: Option<DocumentHome>) -> Self {
         if !source.exists() {
@@ -160,9 +196,27 @@ impl StartupDocument {
                     log::warn!(area = "startup", path = %source.path().display(), note = %note, "configuration note");
                 }
                 source.record(watch, Some(&reading.config));
+                // What the plugins wrote in earlier sessions lies under the file, as a commit of this session does.
+                let plugin_settings = home.as_ref().and_then(DocumentHome::plugin_settings);
+                let config = match &plugin_settings {
+                    None => reading.config,
+                    Some(settings) => match layer(Some(settings.document()), Some(reading.config.document())) {
+                        Ok(layered) => layered,
+                        Err(report) => {
+                            log::warn!(
+                                area = "startup",
+                                path = %source.path().display(),
+                                %report,
+                                "the plugin settings that were kept do not validate under config.kdl; config.kdl is used alone"
+                            );
+                            reading.config
+                        }
+                    },
+                };
+                let source = source.with_plugin_settings(plugin_settings.map(|settings| settings.document().clone()));
                 Self {
                     home,
-                    config: Some(reading.config),
+                    config: Some(config),
                     source: Some(source),
                 }
             }

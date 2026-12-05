@@ -103,7 +103,7 @@ $ gnoblinctl output get 6 nosuch
 
 ```text
 error: invalid value 'nosuch' for '[PROPERTY]'
-  [possible values: name, make, model, modes, mode, scale, supersample, transform, primary, enabled, x, y, width, height]
+  [possible values: name, make, model, modes, mode, scale, supersample, transform, primary, enabled, x, y, width, height, hdr, hdr_refused]
 ```
 
 ## Session commands
@@ -176,6 +176,22 @@ methods that exist are:
 are `ready`, `bell`, `reload_requested` and `lock_state_changed`. The `window`
 signal `menu_requested` is declared in the same way.
 
+`gnoblinctl workspace list` shows the desktop's workspaces, in its order. Each one has:
+
+- `desktop_id`: the key `config.kdl` gives it, such as `main`.
+- `name`: its name.
+- `output`: the output that shows it, or empty when no output does.
+- `active`: whether it is the active workspace.
+
+While no desktop plugin names its workspaces there is one workspace, with an empty `desktop_id`. To move a window to one of
+them, pass its id to the window's `set_workspace`. The desktop moves the window as the window menu's "Move to workspace"
+does:
+
+```sh
+gnoblinctl workspace list
+gnoblinctl window call 6 set_workspace workspace=9
+```
+
 Calling a method takes its parameters by name. Leaving out a parameter the method
 requires is refused with an error that names the ones it needs. A parameter the schema
 marks optional may be left out, and the method keeps the value it has: `output apply`
@@ -214,7 +230,9 @@ Some findings are warnings. They print after `valid`, and the exit code stays 0:
 
 - A top-level section whose name is within two typing mistakes of a compositor section (`cursr` for `cursor`). Any other
   unknown section is taken to be a plugin's and is not reported.
-- An `output` section the compositor will refuse, such as a `transform` other than `normal`.
+- `hdr true` in an `output` section when `compositor.renderer` is `software`, which draws every monitor in SDR.
+- With no `FILE`, each monitor the running session could not switch to HDR as its section asks, with the session's reason
+  (the monitor or its cable does not support HDR, for example). This is the `output` object's `hdr_refused`.
 
 A valid file is followed by one line for each plugin it has a block for, in [load order](/plugins#load-order): whether the
 plugin is on, whether it is bundled, and its `path` and `watch`. With `--json`, the `plugins` member lists every plugin,
@@ -257,6 +275,8 @@ calls their exports.
 - `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
   (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
 - `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
+- `gnoblinctl plugin check FILE [--json]` loads a plugin file in a dry run, with no session, and prints `ok`, or the
+  loader's reason and exits 1. Use it before you turn a new plugin on.
 
 ```sh
 gnoblinctl plugin list

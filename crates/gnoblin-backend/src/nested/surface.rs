@@ -24,7 +24,19 @@
 //! - **The buffer matches the configure that asked for it.** Size and scale come from
 //!   the parent, and [`plan`] decides the physical buffer size, the `wl_surface`
 //!   buffer scale and whether a viewport destination is needed to state the logical
-//!   size a fractional scale produces.
+//!   size a fractional scale produces. A size the session chose over the parent's is
+//!   [`exact_plan`]'s: the buffer is that many pixels, and the window takes the logical
+//!   size they make at the parent's scale. The scale the session composes at is the
+//!   output's own and may differ from the parent's: the buffer is the parent's pixels
+//!   either way, and only the session's layout inside it changes.
+//! - **A chosen refresh rate holds frames back.** An output whose refresh rate the
+//!   session chose presents no faster than that rate ([`NestedTarget::due`]); the
+//!   parent's frame callbacks still bound it from above.
+//! - **A turned output turns in the parent.** The window stands upright on the parent's desktop the way a turned
+//!   panel stands on its desk; the frame is composed upright in the turned space and attached with the
+//!   `wl_surface.set_buffer_transform` that has the parent show it as that panel would
+//!   ([`frame_buffer_transform`]), so the buffer is the frame with its axes exchanged under a quarter turn
+//!   ([`turned_buffer`]) and the parent does the turning. Input on the window is turned back in `nested::input`.
 //!
 //! # Failure modes
 //!
@@ -37,6 +49,9 @@
 //!    destination: `tests::an_integral_scale_needs_no_viewport`,
 //!    `tests::a_fractional_scale_is_drawn_through_the_viewport` and
 //!    `tests::a_parent_without_a_viewport_falls_back_to_a_whole_scale`.
+//!    A size the session chose is shown one buffer pixel per parent pixel, and a parent
+//!    with no viewport that cannot do that refuses it:
+//!    `tests::a_chosen_size_is_drawn_at_its_own_pixels`.
 //! 3. **A parent that cannot scale gets buffers at the wrong size.** A `wl_surface`
 //!    older than version 3 has no buffer scale, so the plan draws at one physical
 //!    pixel per logical pixel: `tests::a_surface_without_a_buffer_scale_draws_at_one_to_one`.
@@ -52,6 +67,16 @@
 //!    before the slot is written. A factor the buffer cannot honour (the parent has no
 //!    viewport and rounded a fractional scale, so the buffer is not the mode) is refused
 //!    by [`NestedTarget::check_supersample`] before the renderer is touched.
+//! 7. **A turned frame reaches the parent sideways or at the wrong size.** The buffer is planned from the window
+//!    (upright on the parent) and its axes exchanged, the viewport states the window's logical size, and the transform
+//!    is stated whenever it changes: `tests::a_turned_output_plans_the_window_upright_and_the_buffer_turned`. A parent
+//!    surface too old to state a transform (version 1) is refused a turn ([`NestedTarget::can_turn`]).
+//! 8. **The GPU device is lost and the output never draws again.** A target whose draw returns [`RenderError::Lost`]
+//!    is lost; the backend's `render` rebuilds its renderer on a new device ([`NestedTarget::rebuild`], paced by
+//!    [`crate::render::recovery::RebuildPacing`]), its dmabuf buffers are made again on the next frame, and the host
+//!    is asked for the whole output. The rule is tested in `crate::render::recovery` and through the headless backend
+//!    (`a_lost_renderer_is_rebuilt_and_the_whole_output_drawn_again`), which share it; a nested session against a
+//!    real parent has no way to lose its device on demand.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -59,14 +84,17 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use gnoblin_output::DisplayMode;
 use gnoblin_output::supersample::virtual_size;
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_render_frame::geometry::frame_buffer_transform;
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer as _, Format};
+use smithay::utils::Transform;
 use wayland_client::protocol::wl_buffer;
-use wayland_client::protocol::{wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{wl_output, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Proxy, QueueHandle};
 use wayland_protocols::wp::linux_dmabuf::zv1::client::{zwp_linux_buffer_params_v1, zwp_linux_dmabuf_v1};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -77,6 +105,7 @@ use super::host_dmabuf::HostDmabuf;
 use super::present_dmabuf::{DmabufPresenter, GpuSlots, presentable};
 use crate::Present;
 use crate::gpu::{GpuTarget, TargetParts};
+use crate::render::recovery::Recovery;
 use crate::render::renderer::{AnyRenderer, GpuShare, RendererKind};
 use crate::{Output, Target};
 use gnoblin_render_frame::error::RenderError;
@@ -213,6 +242,81 @@ pub(crate) fn plan(size: Size, scale: Scale, viewport: bool, buffer_scale: bool)
         buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
         destination: None,
     }
+}
+
+/// The size of the buffer that holds the frame of an output turned by `orientation` whose window is shown as `plan`
+/// says. The window stands upright on the parent's desktop and the frame is composed upright in the turned space, so a
+/// quarter turn exchanges the axes of the window's physical size. The parent turns the buffer back with
+/// [`frame_buffer_transform`].
+pub(crate) fn turned_buffer(plan: &BufferPlan, orientation: Orientation) -> Size {
+    if orientation.swaps_axes() {
+        plan.physical.swapped()
+    } else {
+        plan.physical
+    }
+}
+
+/// The wire's value of a Smithay transform.
+fn wire_transform(transform: Transform) -> wl_output::Transform {
+    match transform {
+        Transform::Normal => wl_output::Transform::Normal,
+        Transform::_90 => wl_output::Transform::_90,
+        Transform::_180 => wl_output::Transform::_180,
+        Transform::_270 => wl_output::Transform::_270,
+        Transform::Flipped => wl_output::Transform::Flipped,
+        Transform::Flipped90 => wl_output::Transform::Flipped90,
+        Transform::Flipped180 => wl_output::Transform::Flipped180,
+        Transform::Flipped270 => wl_output::Transform::Flipped270,
+    }
+}
+
+impl BufferPlan {
+    /// The logical size the parent shows the buffer at: the viewport's destination, or the buffer over its scale.
+    pub(crate) fn logical(&self) -> Size {
+        if let Some(destination) = self.destination {
+            return destination;
+        }
+        let steps = self
+            .buffer_scale
+            .and_then(|steps| u32::try_from(steps).ok())
+            .unwrap_or(1)
+            .max(1);
+        Size::new(self.physical.width / steps, self.physical.height / steps)
+    }
+}
+
+/// How a buffer of exactly `pixels` is shown on a parent surface at the parent's `scale`: what a size the session chose
+/// over the parent's configure becomes on the wire. The window takes [`BufferPlan::logical`], the size those pixels
+/// make at the parent's scale.
+///
+/// [`None`] when the parent cannot show the pixels one to one: it has no viewport, and they are not a whole number of
+/// its whole buffer scale.
+pub(crate) fn exact_plan(pixels: Size, scale: Scale, viewport: bool, buffer_scale: bool) -> Option<BufferPlan> {
+    if !buffer_scale {
+        // A surface with no buffer scale shows one buffer pixel per logical pixel, whatever its output's scale.
+        return Some(BufferPlan {
+            physical: pixels,
+            buffer_scale: None,
+            destination: None,
+        });
+    }
+    let steps = rounded_scale(scale);
+    let whole = scale.denominator() == 1 || !viewport;
+    if whole && pixels.width.is_multiple_of(steps) && pixels.height.is_multiple_of(steps) {
+        return Some(BufferPlan {
+            physical: pixels,
+            buffer_scale: Some(i32::try_from(steps).unwrap_or(i32::MAX)),
+            destination: None,
+        });
+    }
+    viewport.then(|| {
+        let logical = scale.logical_size(pixels);
+        BufferPlan {
+            physical: pixels,
+            buffer_scale: Some(1),
+            destination: Some(Size::new(logical.width.max(1), logical.height.max(1))),
+        }
+    })
 }
 
 /// The physical extent of a logical one at a scale, rounded half up.
@@ -391,10 +495,23 @@ pub struct NestedTarget {
     format: wl_shm::Format,
     /// The buffer scale last stated to the parent, so a steady frame repeats nothing.
     buffer_scale: BufferScaleState,
+    /// The turn the parent was last told the buffers carry (`wl_surface.set_buffer_transform`); a new surface carries
+    /// none, so an upright output never states one.
+    stated_turn: Orientation,
+    /// How the buffers are shown on the parent's surface: the window's physical size, the buffer scale and the viewport
+    /// destination. A turned output's buffers are [`turned_buffer`] of it.
+    plan: BufferPlan,
+    /// The shortest time between two presents, when the session chose the output's refresh rate; [`None`] paces the
+    /// output by the parent's frame callbacks alone.
+    interval: Option<Duration>,
+    /// When the last frame was committed to the parent.
+    presented_at: Option<Instant>,
     /// One row of packed slot pixels, so a frame with damage allocates nothing.
     scratch: Vec<u8>,
     /// Presentation through the parent's dmabuf import, where the parent offers one.
     gpu: GpuPath,
+    /// Whether the renderer's device was lost, and when it is rebuilt.
+    pub(crate) recovery: Recovery,
 }
 
 /// A shared handle on what allocates the buffers frames are presented in, so every output of a session uses one device.
@@ -461,7 +578,7 @@ impl std::fmt::Debug for NestedTarget {
 }
 
 impl NestedTarget {
-    /// A target that presents `output` on `surface`.
+    /// A target that presents `output` on `surface`, with buffers shown on it as `plan` says.
     ///
     /// # Errors
     ///
@@ -477,25 +594,21 @@ impl NestedTarget {
         viewport: Option<WpViewport>,
         index: usize,
         output: Output,
+        plan: BufferPlan,
         kind: RendererKind,
         share: &mut GpuShare,
         gpu: Option<(zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, HostDmabuf, SharedPresenter)>,
     ) -> Result<Self, NestedError> {
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            viewport.is_some(),
-            surface.version() >= 3,
-        );
-        if planned.physical.width > MAX_EXTENT || planned.physical.height > MAX_EXTENT {
+        if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
-        let composed = composed_size(planned.physical, output.supersample);
+        let buffer = turned_buffer(&plan, output.orientation);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         let renderer = AnyRenderer::new_sharing(kind, composed, share).map_err(NestedError::Render)?;
-        let pool = Pool::new(shm, qh, index, 1, planned.physical, format)?;
+        let pool = Pool::new(shm, qh, index, 1, buffer, format)?;
         let mut target = Self {
             output,
             renderer,
@@ -511,10 +624,15 @@ impl NestedTarget {
             damage: Vec::new(),
             unpresented: false,
             presents: 0,
+            recovery: Recovery::default(),
             format,
-            buffer_scale: planned
+            buffer_scale: plan
                 .buffer_scale
                 .map_or(BufferScaleState::Unstated, BufferScaleState::Stated),
+            stated_turn: Orientation::Normal,
+            plan,
+            interval: None,
+            presented_at: None,
             scratch: Vec::new(),
             gpu: match gpu {
                 Some((global, host, presenter)) => GpuPath {
@@ -584,7 +702,8 @@ impl NestedTarget {
         self.renderer.footprint()
     }
 
-    /// Applies a new configure: the mode the output is in and the scale it composes at.
+    /// Applies a new configure: the mode the output is in, the scale it composes at, and how its buffers are shown on
+    /// the parent's surface.
     ///
     /// The buffer is replaced, so the whole output is damaged: the pixels the parent
     /// holds are the old size and cannot be reused.
@@ -596,23 +715,34 @@ impl NestedTarget {
     /// [`NestedError::Render`] when the renderer cannot resize. The old pool and buffer
     /// are kept on failure, so a parent that states an impossible size does not leave
     /// the output blank.
-    pub(crate) fn resize(&mut self, output: Output) -> Result<(), NestedError> {
+    pub(crate) fn resize(&mut self, output: Output, plan: BufferPlan) -> Result<(), NestedError> {
         if output.mode.width == 0 || output.mode.height == 0 {
             return Err(NestedError::NoFormat);
         }
-        let planned = plan(
-            output.logical_size(),
-            output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
-        let composed = composed_size(planned.physical, output.supersample);
+        if plan.physical.width > MAX_EXTENT || plan.physical.height > MAX_EXTENT {
+            return Err(NestedError::NoFormat);
+        }
+        let buffer = turned_buffer(&plan, output.orientation);
+        let composed = composed_size(buffer, output.supersample);
         if composed.width > MAX_EXTENT || composed.height > MAX_EXTENT {
             return Err(NestedError::NoFormat);
         }
         // A configure that moves the buffer off the mode (the parent lost its viewport) cannot keep a factor.
         if !output.supersample.is_identity() {
-            Self::check_composition(&output, planned.physical, output.supersample)?;
+            Self::check_composition(&output, plan.physical, output.supersample)?;
+        }
+        if plan == self.plan
+            && output.supersample == self.output.supersample
+            && output.orientation == self.output.orientation
+        {
+            // The buffers stay as they are: only the refresh rate, or the scale the session composes at inside them,
+            // changed. A new scale moves every logical pixel, so the whole output is drawn again.
+            let rescaled = output.scale != self.output.scale;
+            self.output = output;
+            if rescaled {
+                self.damage_whole();
+            }
+            return Ok(());
         }
         // The pool is created first and the renderer resized second: whichever step
         // fails, the target is left exactly as it was.
@@ -621,7 +751,7 @@ impl NestedTarget {
             &self.qh,
             self.index,
             self.pool.generation.wrapping_add(1),
-            planned.physical,
+            buffer,
             self.format,
         )?;
         if let Err(error) = self.renderer.resize(composed) {
@@ -631,6 +761,7 @@ impl NestedTarget {
         let previous = std::mem::replace(&mut self.pool, pool);
         previous.destroy();
         self.output = output;
+        self.plan = plan;
         self.ring = Ring::new(SLOTS);
         // The GPU buffers are the old size; the next frame makes new ones. A path that was retired stays retired.
         if let DmabufPath::Ring(ring) = std::mem::replace(&mut self.gpu.state, DmabufPath::Unbuilt) {
@@ -653,17 +784,18 @@ impl NestedTarget {
     ///
     /// [`NestedError::Supersample`] naming which of the three failed.
     pub(crate) fn check_supersample(&self, supersample: Scale) -> Result<(), NestedError> {
-        let planned = plan(
-            self.output.logical_size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
-        Self::check_composition(&self.output, planned.physical, supersample)
+        Self::check_composition(&self.output, self.plan.physical, supersample)
+    }
+
+    /// Whether the output can be turned by `orientation`: upright always, and turned when the parent's surface can be
+    /// told a buffer transform (`wl_surface` version 2 and later).
+    #[must_use]
+    pub(crate) fn can_turn(&self, orientation: Orientation) -> bool {
+        orientation == Orientation::Normal || self.surface.version() >= 2
     }
 
     /// The rule of [`Self::check_supersample`] for an output and the buffer a parent's configure planned for it.
-    fn check_composition(output: &Output, buffer: Size, supersample: Scale) -> Result<(), NestedError> {
+    pub(crate) fn check_composition(output: &Output, buffer: Size, supersample: Scale) -> Result<(), NestedError> {
         if supersample.is_identity() {
             return Ok(());
         }
@@ -694,6 +826,36 @@ impl NestedTarget {
         self.output.supersample = supersample;
         self.damage_whole();
         Ok(())
+    }
+
+    /// Puts a renderer of the same kind and size on the GPU `share` holds in place of one whose device was lost (a new
+    /// device, since a lost one is dropped from the share). The dmabuf buffers, made for the old device's frames, are
+    /// given back and made again on the next frame; the new target holds no pixels, so the whole output is damaged.
+    ///
+    /// # Errors
+    ///
+    /// The new renderer's [`RenderError`]; the lost renderer is kept.
+    pub(crate) fn rebuild(&mut self, share: &mut GpuShare) -> Result<(), RenderError> {
+        let composed = composed_size(Size::new(self.pool.width, self.pool.height), self.output.supersample);
+        self.renderer = AnyRenderer::new_sharing(self.renderer.kind(), composed, share)?;
+        self.display = None;
+        if let DmabufPath::Ring(ring) = std::mem::replace(&mut self.gpu.state, DmabufPath::Unbuilt) {
+            ring.destroy();
+        }
+        self.damage_whole();
+        Ok(())
+    }
+
+    /// Presents no faster than one frame each `interval`, or only as the parent's frame callbacks allow with [`None`].
+    pub(crate) fn set_interval(&mut self, interval: Option<Duration>) {
+        self.interval = interval;
+    }
+
+    /// When the next frame may be presented, while that is after `now`: the output's chosen refresh rate holds it back.
+    /// [`None`] when a frame may be presented now.
+    pub(crate) fn due(&self, now: Instant) -> Option<Instant> {
+        let next = self.presented_at?.checked_add(self.interval?)?;
+        (next > now).then_some(next)
     }
 
     /// The parent released one of this target's buffers.
@@ -921,7 +1083,9 @@ impl NestedTarget {
         let averaged = if self.output.supersample == gnoblin_types::Scale::IDENTITY {
             None
         } else {
-            self.renderer.downsampled(shown).ok()
+            self.renderer
+                .downsampled(shown, gnoblin_types::Orientation::Normal)
+                .ok()
         };
         let captured = match averaged {
             Some(image) => Ok(image),
@@ -1026,15 +1190,19 @@ impl Target for NestedTarget {
     }
 
     fn take_redraw(&mut self) -> bool {
-        self.renderer.take_redraw()
+        let rebuilt = self.recovery.take_redraw();
+        self.renderer.take_redraw() || rebuilt
     }
 
     fn set_redraw_waker(&mut self, waker: gnoblin_render_frame::redraw::Waker) {
+        self.recovery.set_waker(std::sync::Arc::clone(&waker));
         self.renderer.set_redraw_waker(waker);
     }
 
     fn draw(&mut self, frame: &OutputFrame) -> Result<(), RenderError> {
-        self.renderer.draw(frame, self.output.effective_scale())?;
+        let drawn = self.renderer.draw(frame, self.output.effective_scale());
+        self.recovery.note(&drawn);
+        drawn?;
         self.display = frame.has_secure().then(|| frame.clone());
         self.unpresented = true;
         Ok(())
@@ -1060,17 +1228,18 @@ impl Target for NestedTarget {
             self.damage.push(bounds);
         }
         self.surface.attach(Some(&buffer), 0, 0);
-        let planned = plan(
-            self.size(),
-            self.output.scale,
-            self.viewport.is_some(),
-            self.surface.version() >= 3,
-        );
+        let planned = self.plan;
         if let Some(buffer_scale) = planned.buffer_scale
             && self.buffer_scale != BufferScaleState::Stated(buffer_scale)
         {
             self.surface.set_buffer_scale(buffer_scale);
             self.buffer_scale = BufferScaleState::Stated(buffer_scale);
+        }
+        let turn = self.output.orientation;
+        if turn != self.stated_turn && self.surface.version() >= 2 {
+            self.surface
+                .set_buffer_transform(wire_transform(frame_buffer_transform(turn)));
+            self.stated_turn = turn;
         }
         if let (Some(destination), Some(viewport)) = (planned.destination, self.viewport.as_ref()) {
             viewport.set_destination(
@@ -1084,8 +1253,12 @@ impl Target for NestedTarget {
             let height = i32::try_from(rect.height).unwrap_or(i32::MAX);
             if self.surface.version() >= 4 {
                 self.surface.damage_buffer(rect.x, rect.y, width, height);
-            } else {
+            } else if turn == Orientation::Normal {
                 self.surface.damage(rect.x, rect.y, width, height);
+            } else {
+                // Surface damage is stated on the turned window, which the frame's rectangles are not: the whole
+                // surface is named instead.
+                self.surface.damage(0, 0, i32::MAX, i32::MAX);
             }
         }
         // The callback is what asks the parent for the next frame; losing the handle
@@ -1093,6 +1266,7 @@ impl Target for NestedTarget {
         // answers it.
         let _callback = self.surface.frame(&self.qh, OutputKey(self.index));
         self.surface.commit();
+        self.presented_at = Some(Instant::now());
         self.damage.clear();
         self.unpresented = false;
         self.frame = FrameWait::Awaiting;
@@ -1298,6 +1472,89 @@ mod tests {
         let planned = plan(LOGICAL, Scale::IDENTITY, false, true);
         assert_eq!(planned.physical, LOGICAL);
         assert_eq!(planned.buffer_scale, Some(1));
+    }
+
+    #[test]
+    fn a_turned_output_keeps_the_window_upright_and_turns_the_buffer() {
+        // A window of 800x600 logical pixels at 1.5: the output turned a quarter composes 600x800 logical pixels.
+        let output = Output::new(
+            gnoblin_types::OutputId::new(1),
+            "NESTED-1",
+            DisplayMode::new(1200, 900, 60_000),
+            Scale::new(3, 2),
+        );
+        let turned = output.clone().with_orientation(Orientation::Rotate90);
+        assert_eq!(turned.logical_size(), Size::new(600, 800));
+        let window = plan(LOGICAL, Scale::new(3, 2), true, true);
+        assert_eq!(
+            window.destination,
+            Some(LOGICAL),
+            "the viewport states the window, upright on the parent"
+        );
+        assert_eq!(window.physical, Size::new(1200, 900));
+        assert_eq!(
+            turned_buffer(&window, turned.orientation),
+            Size::new(900, 1200),
+            "the buffer is the frame, its axes exchanged"
+        );
+        assert_eq!(turned_buffer(&window, output.orientation), Size::new(1200, 900));
+        assert_eq!(
+            turned_buffer(&window, Orientation::Rotate180),
+            Size::new(1200, 900),
+            "a half turn keeps the axes"
+        );
+        // The parent shows the buffer turned back: the transform it is told is the inverse turn of a quarter turn,
+        // and a reflection is its own.
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Rotate90)),
+            wl_output::Transform::_270
+        );
+        assert_eq!(
+            wire_transform(frame_buffer_transform(Orientation::Flipped90)),
+            wl_output::Transform::Flipped90
+        );
+    }
+
+    #[test]
+    fn a_chosen_size_is_drawn_at_its_own_pixels() {
+        let chosen = Size::new(1920, 1080);
+        let one = exact_plan(chosen, Scale::IDENTITY, true, true).expect("any size at scale one");
+        assert_eq!(
+            (one.physical, one.buffer_scale, one.destination),
+            (chosen, Some(1), None)
+        );
+        assert_eq!(one.logical(), chosen);
+
+        let two = exact_plan(chosen, Scale::integral(2), false, true).expect("an even size at scale two");
+        assert_eq!((two.physical, two.buffer_scale), (chosen, Some(2)));
+        assert_eq!(
+            two.logical(),
+            Size::new(960, 540),
+            "the window is the pixels over the parent's scale"
+        );
+
+        let half = exact_plan(chosen, Scale::new(3, 2), true, true).expect("a viewport states any size");
+        assert_eq!((half.physical, half.buffer_scale), (chosen, Some(1)));
+        assert_eq!(half.logical(), Size::new(1280, 720));
+
+        let odd = Size::new(1921, 1081);
+        assert_eq!(
+            exact_plan(odd, Scale::integral(2), true, true).map(|plan| (plan.physical, plan.destination)),
+            Some((odd, Some(Size::new(961, 541)))),
+            "an odd size at a whole scale goes through the viewport"
+        );
+        assert_eq!(
+            exact_plan(odd, Scale::integral(2), false, true),
+            None,
+            "without a viewport an odd size cannot be shown one to one at scale two"
+        );
+        assert_eq!(
+            exact_plan(odd, Scale::new(3, 2), false, true),
+            None,
+            "nor at three halves, which such a parent rounds to two"
+        );
+        let old = exact_plan(odd, Scale::integral(2), false, false).expect("a surface with no buffer scale");
+        assert_eq!((old.physical, old.logical()), (odd, odd));
     }
 
     #[test]

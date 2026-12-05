@@ -463,8 +463,8 @@ fn bind_with(h: &BindingsHandle, cx: &mut Cx<'_>, args: &[Val], shape: Shape) ->
     cx.handout(obj)
 }
 
-/// Makes the object of the bindings of `node`, for the `properties` of the object the call is about: a scene node, or a canvas of the
-/// toolkit (its binding ends with the canvas).
+/// Makes the object of the bindings of `node`, for the `properties` of the object the call is about: a scene node (its binding ends
+/// with the node).
 pub(crate) fn bindings_val(cx: &mut Cx<'_>, node: u64) -> Res<Val> {
     subject_bindings_val(cx, BindingSubject::Node(node))
 }

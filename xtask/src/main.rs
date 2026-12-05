@@ -20,6 +20,7 @@ mod logging;
 mod metadata;
 mod native_libs;
 mod native_probe;
+mod no_ui;
 mod profiles;
 mod protocol_crates;
 mod stage;
@@ -47,6 +48,8 @@ subcommands:
   compat-report      print every compat adapter's declared support matrix
   dupes              fail on a struct or enum two crates declare twice
   dupes --warn       the same report, printing every hit and exiting zero
+  no-ui              fail on a UI library outside plugins/<name>, a schema class named after drawn UI, or a package
+                     named after a shell; see xtask/src/no_ui.rs
   logging            fail on a direct logging-crate dependency or a stock print in library code
   docs-coverage [--fail] [--counts]
                      count the schema tables (classes, properties, methods, parameters, signals, signal fields, variants,
@@ -100,12 +103,13 @@ fn main() -> ExitCode {
         ("dupes", []) => dupes::run(true),
         ("dupes", [flag]) if flag == "--deny" => dupes::run(true),
         ("dupes", [flag]) if flag == "--warn" => dupes::run(false),
+        ("no-ui", []) => no_ui::run(),
         ("native-probe", _) => native_probe::run(&rest),
         ("dist", _) => dist::run(&rest),
         ("dist-check", _) => dist_check::run(&rest),
         ("abi-check", _) => abi_check::run_check(&rest),
         ("abi-header", _) => abi_check::run_header(&rest),
-        ("deps" | "gen-proto" | "dupes" | "compat-report" | "logging" | "native-libs", _) => {
+        ("deps" | "gen-proto" | "dupes" | "no-ui" | "compat-report" | "logging" | "native-libs", _) => {
             usage_error("unexpected argument")
         }
         (other, _) => usage_error(&format!("unknown subcommand `{other}`")),

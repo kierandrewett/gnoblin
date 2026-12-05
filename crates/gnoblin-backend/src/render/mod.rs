@@ -75,5 +75,7 @@
 
 /// The scene and the drawing of one output's frame from it. See [`compose::Composer`].
 pub mod compose;
+/// What an output does after its renderer's GPU device is lost. See [`recovery::Recovery`].
+pub mod recovery;
 /// Which renderer draws an output, and the one type that holds it.
 pub mod renderer;

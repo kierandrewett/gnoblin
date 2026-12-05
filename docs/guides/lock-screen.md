@@ -6,9 +6,8 @@ that boundary through the standard `ext-session-lock-v1` Wayland protocol.
 The locker is a separate client that owns the appearance and the password check. Third-party lockers such as hyprlock,
 swaylock, gtklock and waylock connect to that protocol.
 
-When no locker draws the lock, the compositor draws a [lock card](#the-compositor-s-lock-card) of its own. No bundled
-plugin draws a lock screen, so a fresh session shows the card. Gnoblin binds no lock key, sets no timeout and starts no locker: a shortcut, a plugin or an idle
-daemon decides when to lock.
+When no locker draws the lock, the bundled [lock-screen plugin](#the-lock-screen-plugin) does. Gnoblin binds no lock key,
+sets no timeout and starts no locker: a shortcut, a plugin or an idle daemon decides when to lock.
 
 ## Lock the session
 
@@ -89,11 +88,11 @@ surface for an active output before the unlock makes Gnoblin show a solid colour
 [protocol XML](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-session-lock/ext-session-lock-v1.xml)
 lists the protocol errors.
 
-## The std lock screen
+## The lock-screen plugin
 
-A plugin that uses the std library can draw the std lock screen: a clock and a masked password entry over the cover.
-Enter sends the password to the compositor. The compositor checks it for your user through the PAM service `gnoblin-lock`
-and unlocks only when PAM accepts.
+The bundled `lock-screen` plugin draws a clock and a masked password entry over the cover, and keeps the keyboard on the
+entry while the session is locked. Enter sends the password to the compositor. The compositor checks it for your user
+through the PAM service `gnoblin-lock` and unlocks only when PAM accepts.
 
 The service file includes the `login` stack, so the lock accepts what a console login accepts. While `/etc/nologin` exists, a
 non-root user cannot unlock, as at a console.
@@ -109,27 +108,42 @@ An empty password is `denied` without a check, and a password over 1024 bytes is
 `/etc/pam.d/login` makes every check `failed`, and the session stays locked. A failed check logs one warning that names the
 failure and never carries the password.
 
-Its look is the `lock_style` of the std library: the colours, sizes, radius and text of the card, the clock and the entry, and
-the messages for the hint, checking, denied and busy states. The reference has every field and its default:
-[LockScreen](/reference/std/lock-screen) and [LockStyle](/reference/std/types/lock#lock_style).
+To draw a lock screen of your own, turn the bundled one off with `lock-screen false` and start yours in a plugin. It
+renders its picture with any UI library and hands the pixels to the compositor as a `buffer` node under the tree's `lock`
+node, as the bundled plugin in `plugins/lock-screen` does.
 
-### The compositor's lock card
+### Without a lock screen
 
-A session whose plugins draw no lock screen is never a black screen with no way back.
+The compositor draws no lock screen of its own. While the session is locked and no lock screen is up, every output shows
+the blank cover, no key or click reaches a window, and nothing on the screen can unlock it. `loginctl unlock-session` does
+not unlock it either: only a lock screen's password check does.
 
-The compositor draws a lock card of its own over the cover: a padlock, the time, a masked entry and one line for the last
-attempt. Enter sends the password to the same PAM check.
+The lock-screen plugin runs on the plugin host like every other plugin, so its failures follow the
+[plugin host's rules](/plugins#slow-plugins). What each one does to a locked session:
 
-The card also takes over when a plugin's screen stops working:
+| What happened                                                      | While the session is locked                                  | How you get back in                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `lock-screen false` in `config.kdl`, and no other lock screen runs | The blank cover.                                             | Remove `lock-screen false` from another virtual terminal or over SSH ([details](#how-you-get-back-in)). |
+| One of its callbacks panicked                                      | The plugin keeps running, and its entry stays up.            | Type your password as usual.                                                                            |
+| Its callbacks ran past the 2-second budget 3 times within 30 s     | The plugin is degraded and stops; the blank cover shows.     | Wait for the entry to come back ([details](#how-you-get-back-in)).                                      |
+| It failed to load (`gnoblinctl plugin list` shows it `failed`)     | The blank cover.                                             | Fix the cause and edit its block in `config.kdl` ([details](#how-you-get-back-in)).                     |
+| One of its callbacks never returns                                 | The cover and the last picture of its entry. No plugin runs. | None from inside the session ([details](#how-you-get-back-in)).                                         |
 
-- The plugin stops, fails or is degraded: the card takes the password at once, and the plugin takes the screen back when it
-  starts again.
-- The plugin hangs or fails to draw: the card takes it 3 seconds after its last healthy sign.
-- The plugin is running but the keyboard is not on its password entry: the card takes it after 1 second.
+#### How you get back in
 
-The card is not reachable from a plugin, has no Escape key or button, and while it is up every key goes to it. A lock taken by
-an `ext-session-lock-v1` client is that client's to draw, so the card never covers one. The card's colours, radius and font
-follow the dialogs' stock look.
+Every way back except typing your password needs another virtual terminal or an SSH session.
+
+- **`lock-screen false`:** remove `lock-screen false` from `config.kdl`. The plugin starts when you save the file, and its entry comes up over the cover.
+- **Callbacks over the budget:** the plugin starts again by itself 1 s after it degrades (then 2 s, then 4 s), so wait for the entry to come back. If it degrades a third time within 30 s it stays `failed`: edit its block in `config.kdl`.
+- **Failed to load:** fix the cause and edit its block in `config.kdl`. The plugin loads again when you save the file.
+- **A callback that never returns:** no plugin runs, because they share the plugin host's thread. Editing `config.kdl` does not help, because the stuck thread is the one that would load the plugin again. End the session, for example with `loginctl terminate-session`. Unsaved work in its windows is lost.
+
+To turn the plugin on again, add a block to `config.kdl` (or edit the one there):
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+lock-screen true
+```
 
 ### What the lock protects
 

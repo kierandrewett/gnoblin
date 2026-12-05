@@ -4,8 +4,8 @@
 From a terminal, run:
 
 ```sh
-gnoblin                                           # the compositor and the plugins config.kdl turns on
-gnoblin --plugin ./target/debug/libmyplugin.so    # and one more plugin, for this session only
+gnoblin                       # the compositor and the plugins config.kdl turns on
+gnoblin --config ./dev.kdl    # the same, with another configuration file for this session
 ```
 
 You set the session up in [config.kdl](/guides/configuration-files). Edits to it apply when you save the file.
@@ -29,18 +29,16 @@ bindings with [Shortcuts](/guides/shortcuts). [Plugins](/plugins) shows how to t
 ## The command line
 
 ```text
-gnoblin [--plugin PATH]... [--watch]
+gnoblin [--config FILE]
 ```
 
-- `--plugin PATH` runs the plugin file at `PATH` for this session, after the plugins `config.kdl` turns on. Give it more than
-  once for several plugins. A relative path is read from the directory you run `gnoblin` in.
-- `--watch` reloads each `--plugin` file when it is rebuilt. It needs at least one `--plugin`.
+- `--config FILE` uses `FILE` for this session instead of `~/.config/gnoblin/config.kdl` (or
+  `$XDG_CONFIG_HOME/gnoblin/config.kdl`). A relative path is read from the directory you run `gnoblin` in, an `include` in
+  `FILE` is read from `FILE`'s directory, and edits to `FILE` apply when you save it. A `FILE` that does not exist starts
+  the session as a missing `config.kdl` does.
 
-A plugin given with `--plugin` is named after its file, without `lib` and `.so`: `libmyplugin.so` is `myplugin` in
-`gnoblinctl plugin list`.
-
-A `PATH` that is not a file stops the start with exit 1, before anything runs. To run a plugin in every session, give it a
-block in `config.kdl` instead; see [Add a plugin](/plugins#add-a-plugin).
+Plugins come only from the configuration: see [Add a plugin](/plugins#add-a-plugin). `gnoblinctl plugin list` shows what
+runs, and `gnoblinctl config validate` with no file checks the file the running session uses.
 
 ## Run in a window or on hardware
 
@@ -72,23 +70,21 @@ fails, and any other value stops the start and names the accepted ones. The comp
 GNOBLIN_BACKEND=nested gnoblin
 ```
 
-You can move, resize and fullscreen the window. Closing the last window logs the session out; closing one of several removes
-that output. If the host is not reachable, the start stops and names the socket.
+You can fullscreen the window, and move and resize it with the frame the host draws. Closing the last window logs the session
+out; closing one of several removes that output. If the host is not reachable, the start stops and names the socket.
 
-The `compositor.nested-*` settings choose the host socket, the number of windows, the starting size and the frame. They are
-read at start, so a change needs a new session.
+The `compositor.nested-*` settings choose the host socket, the number of windows and the starting size. They are read at
+start, so a change needs a new session.
 
-| Setting              | Accepted values                                                        | Default                    |
-| -------------------- | ---------------------------------------------------------------------- | -------------------------- |
-| `nested-display`     | A Wayland socket name, or an absolute path                             | The `WAYLAND_DISPLAY` used |
-| `nested-outputs`     | `1` to `8` windows                                                     | `1`                        |
-| `nested-width`       | `64` to `16384` pixels                                                 | `1024`                     |
-| `nested-height`      | `64` to `16384` pixels                                                 | `768`                      |
-| `nested-decorations` | `auto` (draw a frame when the host draws none), `off` (never draw one) | `auto`                     |
+| Setting          | Accepted values                            | Default                    |
+| ---------------- | ------------------------------------------ | -------------------------- |
+| `nested-display` | A Wayland socket name, or an absolute path | The `WAYLAND_DISPLAY` used |
+| `nested-outputs` | `1` to `8` windows                         | `1`                        |
+| `nested-width`   | `64` to `16384` pixels                     | `1024`                     |
+| `nested-height`  | `64` to `16384` pixels                     | `768`                      |
 
-The session asks the host to draw each window's frame and follows the answer. A host that draws its own frame gets none from
-Gnoblin. Otherwise Gnoblin draws a small one with a title, minimise, maximise and close buttons, and a border to resize from.
-Sway answers server-side; GNOME offers no `xdg-decoration`, so Gnoblin draws its own there.
+Each window asks the host to draw its frame and has the host's frame when the host offers one. Gnoblin draws no frame of
+its own. Sway answers server-side and draws the frame; GNOME offers no `xdg-decoration`, so there the window has no frame.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -97,8 +93,6 @@ compositor {
     nested-outputs 2
     nested-width 1280
     nested-height 800
-    // Never draw a frame of our own around a nested window.
-    nested-decorations "off"
 }
 ```
 

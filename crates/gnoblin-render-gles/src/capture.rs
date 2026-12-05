@@ -43,7 +43,9 @@ use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::gles::GlesTexture;
 
 use gnoblin_render_frame::error::RenderError;
+use gnoblin_render_frame::frame::ClientDmabuf;
 use gnoblin_render_frame::image::Image;
+use gnoblin_render_frame::yuv::{YuvEncoding, YuvPlanes};
 use gnoblin_types::{Point, Rect, Size};
 
 use crate::gl::Texture;
@@ -132,9 +134,13 @@ fn has_alpha(code: Fourcc) -> bool {
 }
 
 impl Gles {
-    /// The texture of a client's buffer, imported or cached, and the handle the passes name it by.
+    /// The texture of a client's buffer the passes draw into, imported or cached, and the handle they name it by. A YUV
+    /// buffer is refused: its planes are only ever read, through a conversion, and capture never offers one.
     fn client_texture(&mut self, dmabuf: &Dmabuf) -> Result<(GlesTexture, Texture), RenderError> {
-        let imported = self.dmabuf_texture(dmabuf).ok_or(RenderError::Failed)?;
+        if YuvPlanes::of(dmabuf.format().code).is_some() {
+            return Err(RenderError::Unavailable);
+        }
+        let imported = self.packed_texture(dmabuf).ok_or(RenderError::Failed)?;
         let handle = Texture::from_smithay(&imported).ok_or(RenderError::Unavailable)?;
         Ok((imported, handle))
     }
@@ -177,14 +183,17 @@ impl Gles {
         self.image_into_texture(texture, dmabuf.y_inverted(), image, region, from)
     }
 
-    /// Reads `dmabuf` back as a picture, top row first, with a buffer that has no alpha made opaque.
+    /// Reads `dmabuf` back as a picture, top row first, with a buffer that has no alpha made opaque. A YUV buffer is
+    /// read through its RGBA conversion in the default encoding (BT.601, narrow range): the buffer alone does not say
+    /// what its surface was told.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Failed`] when the driver refuses the import or the read, and
+    /// [`RenderError::Failed`] when the driver refuses the import, the conversion or the read, and
     /// [`RenderError::Unavailable`] when the buffer cannot be read.
     pub fn read_dmabuf(&mut self, dmabuf: &Dmabuf) -> Result<Image, RenderError> {
-        let (_held, texture) = self.client_texture(dmabuf)?;
+        let client = ClientDmabuf::new(dmabuf.clone(), YuvEncoding::default());
+        let (_held, texture) = self.dmabuf_texture(&client, None).ok_or(RenderError::Failed)?;
         self.picture_of_texture(texture, dmabuf.y_inverted(), has_alpha(dmabuf.format().code))
     }
 

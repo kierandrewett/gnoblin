@@ -9,7 +9,7 @@
 //! one renderer on its device), and [`AnyRenderer::device_draws`] and [`RendererKind::draws`] only read those answers.
 
 use gnoblin_config::{CaptureSecureTreatment, RendererChoice};
-use gnoblin_types::{Rect, Scale, Size};
+use gnoblin_types::{Orientation, Rect, Scale, Size};
 
 use gnoblin_render_frame::{
     capabilities::Draws,
@@ -409,10 +409,12 @@ impl AnyRenderer {
 
     /// What this renderer imports of a client's GPU buffers, or `None` when it imports none.
     ///
-    /// GLES imports what its display reports importable, on the render node of the context when it has one. Vulkan imports a
-    /// linear single-plane buffer in the formats its device draws (`gnoblin_render_vulkan::dmabuf_formats`), on the render
-    /// node of its device when the driver names one; a software driver names none, so clients are served version 3 of the
-    /// protocol, which names formats and no device. The software renderer reads CPU memory and imports none.
+    /// GLES imports what its display reports importable as 2D textures, and NV12 and P010 where it samples their planes
+    /// (`gnoblin_render_gles::client_formats`), on the render node of the context when it has one. Vulkan imports what
+    /// its device imports as images (any tiling it samples, NV12 and P010) and linear packed buffers
+    /// (`gnoblin_render_vulkan::VulkanDevice::dmabuf_formats`), on the render node of its device when the driver names
+    /// one; a software driver names none, so clients are served version 3 of the protocol, which names formats and no
+    /// device. The software renderer reads CPU memory and imports none.
     #[must_use]
     pub fn dmabuf_support(&mut self) -> Option<crate::DmabufSupport> {
         match self {
@@ -430,13 +432,30 @@ impl AnyRenderer {
         }
     }
 
+    /// What a capture may be written into, or `None` when this renderer writes into no client buffer: for GLES the packed
+    /// formats it imports (a YUV buffer is only ever sampled), for Vulkan the linear packed ones, which its capture writes
+    /// through the CPU (`gnoblin_render_vulkan::linear_formats`).
+    #[must_use]
+    pub fn capture_support(&mut self) -> Option<crate::DmabufSupport> {
+        match self {
+            Self::Software(_) => None,
+            #[cfg(feature = "gles")]
+            Self::Gles(_) => self.dmabuf_support().map(|support| support.for_capture()),
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(vulkan) => Some(crate::DmabufSupport::new(
+                vulkan.render_node(),
+                vulkan.capture_formats(),
+            )),
+        }
+    }
+
     /// Imports a client's GPU buffer, so a draw of it finds the texture made.
     ///
     /// # Errors
     ///
     /// [`crate::DmabufImportError::Unsupported`] for a renderer that imports none, and
-    /// [`crate::DmabufImportError::Refused`] when the renderer refuses the buffer (Vulkan: not a single linear plane in a
-    /// format it draws).
+    /// [`crate::DmabufImportError::Refused`] when the renderer refuses the buffer (a format or modifier it does not draw,
+    /// or one the driver will not import).
     pub fn import_dmabuf(
         &mut self,
         dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf,
@@ -452,42 +471,49 @@ impl AnyRenderer {
 
     /// The DRM device explicit sync may be served on, when this renderer can keep its promise.
     ///
-    /// Only Vulkan can: its timeline says when the GPU has finished each frame ([`AnyRenderer::buffers_retired`]), so a
-    /// client's release point signals after the last frame that may have read the buffer. GLES and the software renderer
-    /// report no retirement, so a client of theirs keeps implicit sync. Vulkan answers when its device names a DRM render
-    /// node whose kernel waits on a timeline point through an eventfd; a software driver names no node, so it answers `None`.
+    /// A GPU renderer can: Vulkan's timeline, and the EGL fence GLES puts after each frame, say when the GPU has finished
+    /// each frame ([`AnyRenderer::buffers_retired`]), so a client's release point signals after the last frame that may
+    /// have read the buffer. Either answers when its device names a DRM render node whose kernel waits on a timeline point
+    /// through an eventfd, and GLES only on a display that makes fences (`EGL_KHR_fence_sync`); a software driver names no
+    /// node, so it answers `None`. The software renderer reports no retirement, so a client of it keeps implicit sync.
     #[must_use]
-    pub fn explicit_sync(&self) -> Option<crate::ExplicitSync> {
-        match self {
-            Self::Software(_) => None,
+    pub fn explicit_sync(&mut self) -> Option<crate::ExplicitSync> {
+        let (kind, node): (&str, Option<u64>) = match self {
+            Self::Software(_) => return None,
             #[cfg(feature = "gles")]
-            Self::Gles(_) => None,
-            #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => match crate::ExplicitSync::on_node(vulkan.render_node()) {
-                Ok(device) => Some(device),
-                Err(refusal) => {
-                    crate::log::info!(area = "explicit-sync", %refusal, "explicit sync is not offered on this Vulkan device");
-                    None
+            Self::Gles(gles) => {
+                if !gles.fences() {
+                    crate::log::info!(
+                        area = "explicit-sync",
+                        "explicit sync is not offered: the GLES display makes no fences"
+                    );
+                    return None;
                 }
-            },
-        }
+                ("GLES", gles.render_node())
+            }
+            #[cfg(feature = "vulkan")]
+            Self::Vulkan(vulkan) => ("Vulkan", vulkan.render_node()),
+        };
+        crate::ExplicitSync::on_node(node)
+            .map_err(|refusal| {
+                crate::log::info!(area = "explicit-sync", %refusal, renderer = kind, "explicit sync is not offered on this device");
+            })
+            .ok()
     }
 
     /// How far the GPU has got through this renderer's frames; all zero for a renderer that reports none.
+    ///
+    /// Vulkan answers for its device and GLES for every GLES context of the process
+    /// (`gnoblin_render_gles::retire`): either way one count covers every output, so a buffer two outputs drew is
+    /// released after both frames.
     #[must_use]
     pub fn buffers_retired(&self) -> crate::Retirement {
         match self {
             Self::Software(_) => crate::Retirement::default(),
             #[cfg(feature = "gles")]
-            Self::Gles(_) => crate::Retirement::default(),
+            Self::Gles(_) => gnoblin_render_gles::retire::frames_retired(),
             #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => {
-                let progress = vulkan.gpu().frame_progress();
-                crate::Retirement {
-                    submitted: progress.submitted,
-                    retired: progress.completed,
-                }
-            }
+            Self::Vulkan(vulkan) => vulkan.gpu().frame_progress(),
         }
     }
 
@@ -581,20 +607,23 @@ impl AnyRenderer {
         }
     }
 
-    /// The output's target as the display shows it at `shown` pixels: a supersampled target averaged down on the GPU, with the
-    /// cursor. The software renderer has no GPU pass for it and answers [`RenderError::Unsupported`]; its caller averages
-    /// the capture on the CPU.
+    /// The output's target as a display turned by `orientation` shows it at `shown` pixels: a supersampled target
+    /// averaged down, and a turned output's frame turned, on the GPU, with the cursor. The software renderer has no GPU
+    /// pass for it and answers [`RenderError::Unsupported`]; its caller averages the capture on the CPU.
     ///
     /// # Errors
     ///
     /// [`RenderError::Unsupported`], and the renderer's own error otherwise.
-    pub fn downsampled(&mut self, shown: Size) -> Result<Image, RenderError> {
+    pub fn downsampled(&mut self, shown: Size, orientation: Orientation) -> Result<Image, RenderError> {
         match self {
-            Self::Software(_) => Err(RenderError::Unsupported),
+            Self::Software(_) => {
+                let _ = (shown, orientation);
+                Err(RenderError::Unsupported)
+            }
             #[cfg(feature = "gles")]
-            Self::Gles(gles) => gles.downsampled(shown),
+            Self::Gles(gles) => gles.downsampled(shown, orientation),
             #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => vulkan.downsampled(shown),
+            Self::Vulkan(vulkan) => vulkan.downsampled(shown, orientation),
         }
     }
 }
@@ -616,7 +645,7 @@ impl AnyRenderer {
 
 /// What a redacted capture reads: the frame last drawn, where the capture covers, and how
 /// its secure layers are treated.
-pub(crate) struct CaptureRequest<'a> {
+pub struct CaptureRequest<'a> {
     /// The frame last drawn, or `None` when it has no secure layer, in which case the read
     /// is the plain one.
     pub display: Option<&'a OutputFrame>,
@@ -637,8 +666,13 @@ pub(crate) struct CaptureRequest<'a> {
 /// into a client's buffer on the GPU. Either way the replacement is in place while it runs.
 ///
 /// The display is drawn again with full damage so the next present shows the real layers.
-/// It is restored even when the read fails.
-pub(crate) fn capture_redacted<R, T>(
+/// It is restored even when the read fails. The headless and nested targets and the hardware backend's outputs all
+/// capture through this one function, so a secure layer is treated the same on every backend.
+///
+/// # Errors
+///
+/// The read's error, else the error of drawing the display again.
+pub fn capture_redacted<R, T>(
     renderer: &mut R,
     request: CaptureRequest<'_>,
     draw: fn(&mut R, &OutputFrame, Scale) -> Result<(), RenderError>,

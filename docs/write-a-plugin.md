@@ -63,29 +63,46 @@ The [API reference](/reference) lists every class, member and event, and the gui
 
 ## Run it
 
-| To run the plugin                | Do this                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| In the running session           | Add a block with its `path` to `config.kdl`, as below, and save                              |
-| By name, in every session        | Copy it to `~/.config/gnoblin/plugins/myplugin.so`, then add `myplugin true` to `config.kdl` |
-| For one session, from a terminal | `gnoblin --plugin ./target/debug/libmyplugin.so`                                             |
+Link the build into the plugins folder once, and turn the plugin on with `watch true`:
+
+```sh
+mkdir -p ~/.config/gnoblin/plugins
+ln -s ~/dev/myplugin/target/debug/libmyplugin.so ~/.config/gnoblin/plugins/
+```
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
+myplugin {
+    watch true
+}
+```
+
+Saving `config.kdl` loads the plugin, and each `cargo build` after that reloads it in the running session. `watch` follows
+the symlink to the file Cargo writes. Check that it runs:
+
+```sh
+gnoblinctl plugin check ~/.config/gnoblin/plugins/libmyplugin.so
+gnoblinctl plugin list
+gnoblinctl log --plugin myplugin --since 5m
+```
+
+The log has the line `myplugin is running`. To try it in a session of its own, write a file that includes your
+configuration and adds the plugin, and start a nested session with it:
+
+```kdl
+// ~/dev/myplugin/dev.kdl
+include "~/.config/gnoblin/config.kdl"
 myplugin {
     path "~/dev/myplugin/target/debug/libmyplugin.so"
     watch true
 }
 ```
 
-With `watch true`, each `cargo build` reloads the plugin in the running session. Check that it runs:
-
 ```sh
-gnoblinctl plugin list
-gnoblinctl log --plugin myplugin --since 5m
+GNOBLIN_BACKEND=nested gnoblin --config ~/dev/myplugin/dev.kdl
 ```
 
-The log has the line `myplugin is running`. [Plugins](/plugins#add-a-plugin) has the directories Gnoblin searches and the
-load order.
+[Plugins](/plugins#add-a-plugin) has the directories Gnoblin searches and the load order.
 
 ## Core, std and services
 
@@ -93,7 +110,7 @@ Gnoblin has three libraries, and a plugin chooses which it uses:
 
 | Library               | Rust path                  | Required | What it provides                                                        |
 | --------------------- | -------------------------- | -------- | ----------------------------------------------------------------------- |
-| `libgnoblin-core`     | `gnoblin`                  | Yes      | Windows, outputs, input claims, programs, timers and the lock card      |
+| `libgnoblin-core`     | `gnoblin`                  | Yes      | Windows, outputs, input claims, programs, timers and the session lock   |
 | `libgnoblin-std`      | `gnoblin::std`             | No       | Workspaces, layouts, move and resize bindings, snapping and decorations |
 | `libgnoblin-services` | `gnoblin::services::power` | No       | Desktop services read from the system, such as the battery              |
 

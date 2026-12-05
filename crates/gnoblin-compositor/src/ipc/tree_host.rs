@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use gnoblin_input::GestureDelivery;
-use gnoblin_paint::SharedPainter;
 use gnoblin_proto::Envelope;
 use gnoblin_proto::tree::seat::{ChordPayload, GesturePayload, PointerButtonPayload, PointerChordPayload};
 use gnoblin_proto::tree::snapshot_node;
@@ -111,8 +110,6 @@ pub struct TreeHostHandle {
     session: Arc<Mutex<TreeSession>>,
     /// The serial of the last batch the frame published, read when a refusal answers.
     serial: Arc<AtomicU64>,
-    /// Measures text for `Canvas.measure` and paints canvases: the system fonts, found on first use.
-    painter: SharedPainter,
     /// What a write of a `shader` effect is checked against: the `compositor.user-shaders` setting, fixed for the session, and the
     /// sources the frame-cost watchdog has refused.
     shaders: ShaderWrites,
@@ -142,7 +139,6 @@ impl TreeHostHandle {
             }),
             session: Arc::new(Mutex::new(TreeSession::default())),
             serial: Arc::new(AtomicU64::new(0)),
-            painter: SharedPainter::system(),
             // The setting is on unless a document turns it off; the compositor sets it from the document before it serves.
             shaders: ShaderWrites::default().accepted(true),
         })
@@ -216,7 +212,6 @@ impl TreeHostHandle {
             queue: self.queue.clone(),
             classes: Arc::clone(&self.classes) as Arc<dyn ClassInfo + Send + Sync>,
             attached: Arc::new(move || lock(&attached_session).has_attachments()),
-            painter: self.painter.clone(),
             publish: Arc::new(move |batch: TreeBatch| {
                 host.serial.store(batch.serial, Ordering::Release);
                 let (holder, observers) = {
@@ -484,6 +479,13 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
             request: "menu".to_owned(),
             x: f64::from(x),
             y: f64::from(y),
+            ..base
+        },
+        // The workspace a `window.set_workspace` named, by the id the desktop knows it by, as the event's `text`.
+        TreeFrameInput::Workspace { ref workspace } => EventPayload {
+            kind: "request".to_owned(),
+            request: "workspace".to_owned(),
+            text: workspace.clone(),
             ..base
         },
         TreeFrameInput::Ready => EventPayload {

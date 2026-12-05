@@ -1,25 +1,27 @@
-//! The compositor's polkit authentication: the dialog's card, and the helper it runs for whoever the user is.
+//! The compositor's polkit authentication: the helper it runs for whoever the user is, and the dialog steps it asks the
+//! dialog provider to show.
 //!
 //! polkitd asks the services role's agent to authenticate somebody, and the agent offers the request to the
 //! compositor on `auth.polkit` ([`super::requests`]). Nothing that draws, and nothing a script wrote, decides
-//! whether the password was right: [`PolkitDialog`] collects it in [`PolkitUi`], runs polkit's own
-//! `polkit-agent-helper-1` for the identity the user chose with the request's cookie, shows the PAM prompts the
-//! helper sends back, and reports [`PolkitOutcome::Authenticated`] only when the helper itself says `SUCCESS`. The helper
-//! has by then told polkitd, which is the authority.
+//! whether the password was right: [`PolkitDialog`] runs polkit's own `polkit-agent-helper-1` for the identity the user
+//! chose with the request's cookie, turns each PAM prompt, message and failure the helper sends into the next step of a
+//! passphrase dialog ([`Passphrase`]), hands the answer the user typed to the helper, and reports
+//! [`PolkitOutcome::Authenticated`] only when the helper itself says `SUCCESS`. The helper has by then told polkitd, which is
+//! the authority. One request may ask several times (a password, then a token; a wrong password asks again).
 //!
-//! [`PolkitDialog`] never touches a socket or the screen. [`super::secret::SecretService`] gives it keys and the
-//! clock and draws its card; it returns what the dialog ended in.
+//! [`PolkitDialog`] never touches a socket or the screen. [`super::secret::SecretService`] sends its steps to the dialog
+//! provider and gives it the user's replies; the provider draws.
 //!
 //! # Failure modes first
 //!
-//! 1. **The helper is missing or cannot start.** The card says why and offers Close; the request ends unauthenticated
+//! 1. **The helper is missing or cannot start.** The step says why and only Close is left; the request ends unauthenticated
 //!    when the user closes it, or at its deadline: `a_missing_helper_is_said_and_fails_closed`.
 //! 2. **The password is wrong.** The helper's own message is shown and a new helper starts for the same identity,
-//!    up to [`MAX_FAILURES`] times, after which the card offers only Close:
+//!    up to [`MAX_FAILURES`] times, after which the dialog offers only Close:
 //!    `a_wrong_password_shows_the_helpers_message_and_asks_again`, `too_many_failures_end_the_attempt`.
 //! 3. **The user cancels, or the dialog is dropped** (the request timed out, polkitd cancelled it, the session
-//!    locked). The helper is killed and reaped with its session: `cancel_kills_the_helper`.
-//! 4. **The password leaks.** It is a [`gnoblin_secret::SecretText`] from the first key to the helper's input; no
+//!    locked, no provider can show it). The helper is killed and reaped with its session: `cancel_kills_the_helper`.
+//! 4. **The password leaks.** It is a [`gnoblin_secret::SecretText`] from the provider's reply to the helper's input; no
 //!    line here logs more than a request-level event: `nothing_the_dialog_formats_holds_the_password`.
 
 use std::path::PathBuf;
@@ -27,8 +29,7 @@ use std::path::PathBuf;
 use gnoblin_polkit_auth::{
     AuthIdentity, AuthRequest, HelperError, HelperEvent, HelperSession, current_uid, locate_helper,
 };
-use gnoblin_portal::{PolkitEvent, PolkitUi};
-use gnoblin_portal_core::model::ScreenKey;
+use gnoblin_portal_core::model::{Passphrase, PassphraseKind, PassphraseNotice, PassphraseReply, PassphraseState};
 
 /// How many attempts may fail before the dialog stops asking. PAM's own lockout (faillock) usually acts first; this
 /// keeps a stack that never locks out from being guessed at through an open dialog.
@@ -60,25 +61,21 @@ impl HelperPath {
 pub(crate) enum PolkitOutcome {
     /// The helper said `SUCCESS` for this identity, written as polkit writes it: `unix-user:alice`.
     Authenticated { identity: String },
-    /// The user cancelled.
-    Declined,
 }
 
 /// What one [`PolkitDialog::advance`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct PolkitStep {
-    /// The card changed, so it must be drawn again.
+    /// The dialog's step changed, so the provider must be sent it.
     pub changed: bool,
     /// How the dialog ended, once it did.
     pub outcome: Option<PolkitOutcome>,
 }
 
-/// One polkit request on screen: its card and the helper behind it.
+/// One polkit request: the step the dialog shows and the helper behind it.
 pub(crate) struct PolkitDialog {
-    ui: PolkitUi,
+    passphrase: Passphrase,
     cookie: String,
-    /// The login name behind each identity the card offers, in the card's order.
-    users: Vec<String>,
     helper: HelperPath,
     session: Option<HelperSession>,
     failures: u32,
@@ -87,8 +84,8 @@ pub(crate) struct PolkitDialog {
 }
 
 impl PolkitDialog {
-    /// The dialog for `request`, with the helper for the identity the user is most likely to be: themselves, when
-    /// polkit offered them.
+    /// The dialog for `request`, offering the identity the user is most likely to be first: themselves, when polkit offered
+    /// them. No helper runs until [`PolkitDialog::begin`].
     pub(crate) fn new(request: AuthRequest, helper: HelperPath) -> Self {
         let own = current_uid();
         let mut users: Vec<(bool, String)> = request
@@ -104,88 +101,112 @@ impl PolkitDialog {
             .collect();
         // Stable: the user's own account first, the others as polkit listed them.
         users.sort_by_key(|(other, _)| *other);
-        let users: Vec<String> = users.into_iter().map(|(_, name)| name).collect();
-        let ui = PolkitUi::new(request.message, request.requester, request.action_id, users.clone(), 0);
+        let accounts: Vec<String> = users.into_iter().map(|(_, name)| name).collect();
+        let passphrase = Passphrase {
+            kind: PassphraseKind::Authentication,
+            title: String::new(),
+            message: request.message,
+            requester: request.requester,
+            action: request.action_id,
+            accounts,
+            account: 0,
+            state: PassphraseState::Waiting,
+            notice: None,
+        };
         let mut dialog = Self {
-            ui,
+            passphrase,
             cookie: request.cookie,
-            users,
             helper,
             session: None,
             failures: 0,
             said: false,
         };
-        if dialog.users.is_empty() {
-            dialog
-                .ui
-                .fail("None of the accounts polkit offered can authenticate on this machine.");
-        } else {
-            dialog.start(0);
+        if dialog.passphrase.accounts.is_empty() {
+            dialog.fail("None of the accounts polkit offered can authenticate on this machine.");
         }
         dialog
     }
 
-    /// The card, for the plugin that draws it.
-    pub(crate) fn ui_mut(&mut self) -> &mut PolkitUi {
-        &mut self.ui
+    /// Starts the helper for the first account, once the dialog is shown.
+    pub(crate) fn begin(&mut self) {
+        if !self.failed() {
+            self.start(0);
+        }
     }
 
-    /// Whether PAM is waiting for an answer, for the service's tests.
+    /// The step the dialog shows now.
+    pub(crate) fn passphrase(&self) -> &Passphrase {
+        &self.passphrase
+    }
+
+    /// Whether the request cannot go on, so the dialog only offers Close.
+    pub(crate) fn failed(&self) -> bool {
+        matches!(self.passphrase.state, PassphraseState::Failed(_))
+    }
+
+    /// Whether PAM is waiting for an answer.
     #[cfg(test)]
     pub(crate) fn is_asking(&self) -> bool {
-        self.ui.is_asking()
+        self.passphrase.asking()
     }
 
-    /// Feeds one key to the card, as the modal's own keys do. Keys the card does not use are ignored.
-    pub(crate) fn key(&mut self, key: ScreenKey) {
-        match key {
-            ScreenKey::Escape => self.ui.cancel(),
-            ScreenKey::Enter => self.ui.submit(),
-            ScreenKey::Backspace => self.ui.backspace(),
-            ScreenKey::Space => self.ui.type_char(' '),
-            ScreenKey::Text(character) => self.ui.type_char(character),
-            ScreenKey::Tab | ScreenKey::Up | ScreenKey::Down => {}
-        }
+    /// The user ended the request: the helper is killed and reaped.
+    pub(crate) fn cancel(&mut self) {
+        self.session = None;
     }
 
-    /// Acts on what the user did and on what the helper said since the last call, without waiting.
-    pub(crate) fn advance(&mut self) -> PolkitStep {
-        let mut step = PolkitStep::default();
-        for event in self.ui.take_events() {
-            step.changed = true;
-            match event {
-                PolkitEvent::Cancel => {
+    /// What the user answered: a typed answer goes to the helper, and another account starts a helper for it.
+    pub(crate) fn reply(&mut self, reply: PassphraseReply) {
+        match reply {
+            PassphraseReply::Answer(answer) => {
+                if !self.passphrase.asking() {
+                    return;
+                }
+                // The provider's dialog waits for the next step; so does this one.
+                self.passphrase.state = PassphraseState::Waiting;
+                // The answer is wiped when it drops at the end of this arm, whether or not the helper took it.
+                let sent = self.session.as_mut().map(|session| session.respond(&answer));
+                if let Some(Err(error)) = sent {
                     self.session = None;
-                    step.outcome = Some(PolkitOutcome::Declined);
-                    return step;
-                }
-                PolkitEvent::Reply(answer) => {
-                    // The answer is wiped when it drops at the end of this arm, whether or not the helper took it.
-                    let sent = self.session.as_mut().map(|session| session.respond(&answer));
-                    if let Some(Err(error)) = sent {
-                        self.session = None;
-                        self.ui.fail(error.to_string());
-                    }
-                }
-                PolkitEvent::Identity(index) => {
-                    self.failures = 0;
-                    self.start(index);
+                    self.fail(error.to_string());
                 }
             }
+            PassphraseReply::Account(index) => {
+                if self.failed() || index >= self.passphrase.accounts.len() {
+                    return;
+                }
+                self.failures = 0;
+                self.passphrase.notice = None;
+                self.start(index);
+            }
         }
+    }
+
+    /// Acts on what the helper said since the last call, without waiting.
+    pub(crate) fn advance(&mut self) -> PolkitStep {
+        let mut step = PolkitStep::default();
         let events = self.session.as_mut().map(HelperSession::poll).unwrap_or_default();
         for event in events {
             step.changed = true;
             match event {
-                HelperEvent::Prompt { text, echo } => self.ui.ask(text, echo),
-                HelperEvent::Info(text) => self.ui.info(text),
+                HelperEvent::Prompt { text, echo } => {
+                    if !self.failed() {
+                        self.passphrase.state = PassphraseState::Asking { prompt: text, echo };
+                    }
+                }
+                HelperEvent::Info(text) => self.notice(text, false),
                 HelperEvent::Error(text) => {
                     self.said = true;
-                    self.ui.error(text);
+                    self.notice(text, true);
                 }
                 HelperEvent::Success => {
                     self.session = None;
-                    let user = self.users.get(self.ui.selected()).cloned().unwrap_or_default();
+                    let user = self
+                        .passphrase
+                        .accounts
+                        .get(self.passphrase.account)
+                        .cloned()
+                        .unwrap_or_default();
                     step.outcome = Some(PolkitOutcome::Authenticated {
                         identity: format!("unix-user:{user}"),
                     });
@@ -195,12 +216,12 @@ impl PolkitDialog {
                     self.session = None;
                     self.failures += 1;
                     if self.failures >= MAX_FAILURES {
-                        self.ui.fail("Too many failed attempts.");
+                        self.fail("Too many failed attempts.");
                     } else {
                         if !self.said {
-                            self.ui.error(TRY_AGAIN);
+                            self.notice(TRY_AGAIN.to_owned(), true);
                         }
-                        self.start(self.ui.selected());
+                        self.start(self.passphrase.account);
                     }
                 }
             }
@@ -208,25 +229,36 @@ impl PolkitDialog {
         step
     }
 
+    fn notice(&mut self, text: String, error: bool) {
+        self.passphrase.notice = Some(PassphraseNotice { text, error });
+    }
+
+    /// Ends the attempt for good: `reason` is shown and only Close is left.
+    fn fail(&mut self, reason: impl Into<String>) {
+        self.passphrase.state = PassphraseState::Failed(reason.into());
+        self.passphrase.notice = None;
+    }
+
     /// Starts the helper for the identity at `index`, replacing the one that ran. A helper that cannot start is the
-    /// card's error to show.
+    /// dialog's error to show.
     fn start(&mut self, index: usize) {
         self.session = None;
         self.said = false;
-        let Some(user) = self.users.get(index) else {
-            self.ui.fail("That account cannot authenticate.");
+        let Some(user) = self.passphrase.accounts.get(index).cloned() else {
+            self.fail("That account cannot authenticate.");
             return;
         };
+        self.passphrase.account = index;
         let started = self
             .helper
             .locate()
-            .and_then(|path| HelperSession::spawn(&path, user, &self.cookie));
+            .and_then(|path| HelperSession::spawn(&path, &user, &self.cookie));
         match started {
             Ok(session) => {
                 self.session = Some(session);
-                self.ui.wait();
+                self.passphrase.state = PassphraseState::Waiting;
             }
-            Err(error) => self.ui.fail(error.to_string()),
+            Err(error) => self.fail(error.to_string()),
         }
     }
 }
@@ -235,7 +267,7 @@ impl std::fmt::Debug for PolkitDialog {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("PolkitDialog")
-            .field("ui", &self.ui)
+            .field("passphrase", &self.passphrase)
             .field("failures", &self.failures)
             .finish_non_exhaustive()
     }
@@ -327,6 +359,8 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
+    use gnoblin_secret::SecretText;
+
     use super::fake::{Fake, me, password_helper, request};
     use super::*;
 
@@ -350,8 +384,9 @@ mod tests {
     /// that forks in the test process between the write and the close holds a copy of the descriptor for a moment.
     fn dialog(uid: u32, helper: &Fake) -> PolkitDialog {
         for _ in 0..50 {
-            let dialog = PolkitDialog::new(request(uid), helper.path());
-            if !dialog.ui.has_failed() {
+            let mut dialog = PolkitDialog::new(request(uid), helper.path());
+            dialog.begin();
+            if !dialog.failed() {
                 return dialog;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -359,11 +394,8 @@ mod tests {
         panic!("the helper never started");
     }
 
-    fn type_text(dialog: &mut PolkitDialog, text: &str) {
-        for character in text.chars() {
-            dialog.key(ScreenKey::Text(character));
-        }
-        dialog.key(ScreenKey::Enter);
+    fn answer(dialog: &mut PolkitDialog, text: &str) {
+        dialog.reply(PassphraseReply::Answer(SecretText::new(text)));
     }
 
     #[test]
@@ -371,8 +403,18 @@ mod tests {
         let (uid, name) = me();
         let fake = password_helper(&name);
         let mut dialog = dialog(uid, &fake);
-        run_until(&mut dialog, |dialog| dialog.ui.is_asking());
-        type_text(&mut dialog, "hunter2");
+        assert_eq!(
+            dialog.passphrase().state,
+            PassphraseState::Waiting,
+            "nothing is asked before PAM asks"
+        );
+        run_until(&mut dialog, PolkitDialog::is_asking_mut);
+        assert!(
+            matches!(&dialog.passphrase().state, PassphraseState::Asking { prompt, echo: false } if prompt.starts_with("Password:")),
+            "the step shows PAM's own question, hidden as typed: {:?}",
+            dialog.passphrase().state
+        );
+        answer(&mut dialog, "hunter2");
         assert_eq!(
             run_until(&mut dialog, |_| false),
             Some(PolkitOutcome::Authenticated {
@@ -386,11 +428,19 @@ mod tests {
         let (uid, name) = me();
         let fake = password_helper(&name);
         let mut dialog = dialog(uid, &fake);
-        run_until(&mut dialog, |dialog| dialog.ui.is_asking());
-        type_text(&mut dialog, "nope");
+        run_until(&mut dialog, PolkitDialog::is_asking_mut);
+        answer(&mut dialog, "nope");
         // The failure starts a new helper, which asks again, and the right password then succeeds.
-        run_until(&mut dialog, |dialog| dialog.failures == 1 && dialog.ui.is_asking());
-        type_text(&mut dialog, "hunter2");
+        run_until(&mut dialog, |dialog| dialog.failures == 1 && dialog.is_asking());
+        assert_eq!(
+            dialog.passphrase().notice,
+            Some(PassphraseNotice {
+                text: "Authentication failure".to_owned(),
+                error: true
+            }),
+            "the helper's own message"
+        );
+        answer(&mut dialog, "hunter2");
         assert!(matches!(
             run_until(&mut dialog, |_| false),
             Some(PolkitOutcome::Authenticated { .. })
@@ -402,9 +452,11 @@ mod tests {
         let (uid, _) = me();
         let fake = Fake::new("always-fails", "read cookie\nprintf 'FAILURE\\n'\nexit 1");
         let mut dialog = dialog(uid, &fake);
-        run_until(&mut dialog, |dialog| dialog.ui.has_failed());
+        run_until(&mut dialog, |dialog| dialog.failed());
         assert_eq!(dialog.failures, MAX_FAILURES);
-        assert!(!dialog.ui.is_asking());
+        assert!(!dialog.is_asking());
+        answer(&mut dialog, "late");
+        assert!(dialog.failed(), "a failed request only closes");
     }
 
     #[test]
@@ -414,14 +466,9 @@ mod tests {
             request(uid),
             HelperPath::fixed(PathBuf::from("/nonexistent/polkit-agent-helper-1")),
         );
-        assert!(dialog.ui.has_failed(), "the card says it cannot authenticate");
+        dialog.begin();
+        assert!(dialog.failed(), "the dialog says it cannot authenticate");
         assert_eq!(dialog.advance().outcome, None, "nothing authenticated");
-        dialog.key(ScreenKey::Escape);
-        assert_eq!(
-            dialog.advance().outcome,
-            Some(PolkitOutcome::Declined),
-            "closing it ends the request unauthenticated"
-        );
     }
 
     #[test]
@@ -436,8 +483,9 @@ mod tests {
                 kind: "unix-netgroup".to_owned(),
             }],
         );
-        let dialog = PolkitDialog::new(request, HelperPath::fixed(PathBuf::from("/bin/true")));
-        assert!(dialog.ui.has_failed());
+        let mut dialog = PolkitDialog::new(request, HelperPath::fixed(PathBuf::from("/bin/true")));
+        dialog.begin();
+        assert!(dialog.failed());
     }
 
     #[test]
@@ -448,15 +496,14 @@ mod tests {
             "read cookie\necho $$ > @DIR@/pid\nprintf 'PAM_PROMPT_ECHO_OFF Password: \\n'\nexec sleep 60",
         );
         let mut dialog = dialog(uid, &fake);
-        run_until(&mut dialog, |dialog| dialog.ui.is_asking());
+        run_until(&mut dialog, PolkitDialog::is_asking_mut);
         let pid: u32 = std::fs::read_to_string(fake.0.join("pid"))
             .expect("the helper wrote its pid")
             .trim()
             .parse()
             .expect("a pid");
         assert!(Path::new(&format!("/proc/{pid}")).exists());
-        dialog.key(ScreenKey::Escape);
-        assert_eq!(dialog.advance().outcome, Some(PolkitOutcome::Declined));
+        dialog.cancel();
         assert!(
             !Path::new(&format!("/proc/{pid}")).exists(),
             "the helper is killed and reaped when the user cancels"
@@ -468,15 +515,18 @@ mod tests {
         let (uid, name) = me();
         let fake = password_helper(&name);
         let mut dialog = dialog(uid, &fake);
-        run_until(&mut dialog, |dialog| dialog.ui.is_asking());
-        for character in "hunter2".chars() {
-            dialog.key(ScreenKey::Text(character));
-        }
+        run_until(&mut dialog, PolkitDialog::is_asking_mut);
+        answer(&mut dialog, "hunter2");
         let shown = format!("{dialog:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
-        dialog.key(ScreenKey::Enter);
         let step = run_until(&mut dialog, |_| false);
         let shown = format!("{dialog:?} {step:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
+    }
+
+    impl PolkitDialog {
+        fn is_asking_mut(&mut self) -> bool {
+            self.is_asking()
+        }
     }
 }

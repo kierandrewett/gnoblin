@@ -91,6 +91,11 @@ dupes:
 dupes-warn:
     cargo xtask dupes --warn
 
+# Gnoblin draws no UI: fail on a UI library outside plugins/<name>, a schema class named after drawn UI, or a package
+# named after a shell. Part of `just ci`. See xtask/src/no_ui.rs.
+no-ui:
+    cargo xtask no-ui
+
 # Fail when the C ABI and its lock files disagree (crates/gnoblin-*-abi/abi.lock), or when a golden plugin of example 12
 # (tests/modular/golden) is not the binary golden.lock records or has stopped looking like a plugin.
 abi-check:
@@ -288,7 +293,7 @@ script-tests:
     tests/check-fast.sh
 
 # The root workspace's whole gate, in the order that fails fastest.
-workspace-ci: fmt-check build clippy test deps logging dupes docs-coverage-fail abi-check native-libs gen-sdks-check deny
+workspace-ci: fmt-check build clippy test deps logging dupes no-ui docs-coverage-fail abi-check native-libs gen-sdks-check deny
 
 # Everything CI runs: the root workspace, the extension and devkit workspaces and the core build with no std providers.
 ci: workspace-ci ext-ci devkit-ci core-only

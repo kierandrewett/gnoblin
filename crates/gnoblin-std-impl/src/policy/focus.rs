@@ -21,7 +21,7 @@ use gnoblin_object::{Closure, Fail, Res, Val};
 use super::stack;
 use crate::nodes;
 use crate::object::record::{enumeration, look, record};
-use crate::ui::{Ui, ui_of};
+use crate::runtime::{Runtime, runtime_of};
 
 /// How long a pointer must rest over a window before `change_on_pointer_rest` focuses it, in milliseconds.
 const REST_DELAY: f64 = 200.0;
@@ -108,9 +108,9 @@ impl Settings {
     /// # Errors
     ///
     /// The seat's `focus_mode` is a word the library does not know.
-    pub(crate) fn of_seat(ui: &Ui) -> Result<Settings, String> {
+    pub(crate) fn of_seat(rt: &Runtime) -> Result<Settings, String> {
         let defaults = Settings::default();
-        let Some(seat) = nodes::seat(&ui.g) else {
+        let Some(seat) = nodes::seat(&rt.g) else {
             return Ok(defaults);
         };
         let mode = match seat.get_text("focus_mode").as_deref() {
@@ -196,10 +196,16 @@ impl FocusVerdict {
 
 fn decision(settings: &Settings, event: Occasion) -> FocusVerdict {
     match event {
-        Occasion::Added { from_launcher } => FocusVerdict {
-            focus: settings.opens_focused(from_launcher),
-            ..FocusVerdict::default()
-        },
+        // A window that opens focused goes to the top of its layer, as a click raises the window it focuses, so the window with the
+        // keyboard is never hidden under the others; the same rule for X11 and Wayland clients.
+        Occasion::Added { from_launcher } => {
+            let focus = settings.opens_focused(from_launcher);
+            FocusVerdict {
+                focus,
+                raise: focus,
+                ..FocusVerdict::default()
+            }
+        }
         Occasion::Press => FocusVerdict {
             focus: true,
             raise: settings.raise_on_click,
@@ -277,60 +283,60 @@ pub(crate) struct Focus {
     listening: Vec<Subscription>,
 }
 
-/// The policy's clock, in milliseconds: the plugin's, or the core's (see `Ui::core_now`).
-fn clock(ui: &Ui) -> f64 {
-    let source = ui.policy.borrow().focus.now.clone();
-    ui.clock_ms(source.as_ref(), "the focus policy's clock")
+/// The policy's clock, in milliseconds: the plugin's, or the core's (see `Runtime::core_now`).
+fn clock(rt: &Runtime) -> f64 {
+    let source = rt.policy.borrow().focus.now.clone();
+    rt.clock_ms(source.as_ref(), "the focus policy's clock")
 }
 
 /// The settings now, or none when the seat's are not ones the library knows (that is reported).
-fn settings(ui: &Ui) -> Option<Settings> {
-    match Settings::of_seat(ui) {
+fn settings(rt: &Runtime) -> Option<Settings> {
+    match Settings::of_seat(rt) {
         Ok(settings) => Some(settings),
         Err(message) => {
-            ui.warn(&message);
+            rt.warn(&message);
             None
         }
     }
 }
 
 /// Starts the policy, once.
-pub(super) fn start(ui: &Rc<Ui>) -> Res<()> {
-    if ui.policy.borrow().focus.started {
+pub(super) fn start(rt: &Rc<Runtime>) -> Res<()> {
+    if rt.policy.borrow().focus.started {
         return Ok(());
     }
     // The library holds the windows that were there before the plugin started, so a window that comes later is told from them.
-    look(ui.ctx, |_| Ok(()))?;
-    let weak = Rc::downgrade(ui);
+    look(rt.ctx, |_| Ok(()))?;
+    let weak = Rc::downgrade(rt);
     let created =
-        ui.g.on_client_created({
+        rt.g.on_client_created({
             let weak = weak.clone();
             move |_, window| {
-                if let Some(ui) = weak.upgrade() {
-                    added(&ui, window.id().0);
+                if let Some(rt) = weak.upgrade() {
+                    added(&rt, window.id().0);
                 }
             }
         })
-        .map_err(crate::ui::tree::core_fail)?;
+        .map_err(crate::runtime::core_fail)?;
     let gone =
-        ui.g.on_client_destroyed(move |_, window| {
-            if let Some(ui) = weak.upgrade() {
-                closed(&ui, window.id().0);
+        rt.g.on_client_destroyed(move |_, window| {
+            if let Some(rt) = weak.upgrade() {
+                closed(&rt, window.id().0);
             }
         })
-        .map_err(crate::ui::tree::core_fail)?;
-    let mut policy = ui.policy.borrow_mut();
+        .map_err(crate::runtime::core_fail)?;
+    let mut policy = rt.policy.borrow_mut();
     policy.focus.started = true;
     policy.focus.listening = vec![created, gone];
     drop(policy);
-    ui.schedule();
+    rt.schedule();
     Ok(())
 }
 
 /// Stops the policy and forgets what it waited for.
-pub(crate) fn stop(ui: &Rc<Ui>) {
+pub(crate) fn stop(rt: &Rc<Runtime>) {
     let listening = {
-        let mut policy = ui.policy.borrow_mut();
+        let mut policy = rt.policy.borrow_mut();
         policy.focus.started = false;
         policy.focus.pending.clear();
         policy.focus.pressed = None;
@@ -347,28 +353,28 @@ pub(crate) fn stop(ui: &Rc<Ui>) {
 }
 
 /// Whether the policy runs.
-pub(crate) fn started(ui: &Ui) -> bool {
-    ui.policy.borrow().focus.started
+pub(crate) fn started(rt: &Runtime) -> bool {
+    rt.policy.borrow().focus.started
 }
 
-/// Asks for a toolkit turn when the lock's state moves, so a window that arrived under the lock gets its turn at the unlock. Nothing runs
+/// Asks for a turn of the runtime when the lock's state moves, so a window that arrived under the lock gets its turn at the unlock. Nothing runs
 /// before then: a locked, idle session sleeps.
-fn watch_for_unlock(ui: &Rc<Ui>) {
-    if ui.policy.borrow().focus.unlock_watch.is_some() {
+fn watch_for_unlock(rt: &Rc<Runtime>) {
+    if rt.policy.borrow().focus.unlock_watch.is_some() {
         return;
     }
-    let weak = Rc::downgrade(ui);
+    let weak = Rc::downgrade(rt);
     let watch =
-        ui.g.on_class_property_changed("lock", "state", move |_, _node, _value| {
-            if let Some(ui) = weak.upgrade() {
-                ui.schedule();
+        rt.g.on_class_property_changed("lock", "state", move |_, _node, _value| {
+            if let Some(rt) = weak.upgrade() {
+                rt.schedule();
             }
         });
     match watch {
-        Ok(watch) => ui.policy.borrow_mut().focus.unlock_watch = Some(watch),
-        Err(error) => ui.warn(&format!(
+        Ok(watch) => rt.policy.borrow_mut().focus.unlock_watch = Some(watch),
+        Err(error) => rt.warn(&format!(
             "the focus policy could not watch the lock: {}",
-            crate::ui::tree::core_fail(error)
+            crate::runtime::core_fail(error)
         )),
     }
 }
@@ -376,30 +382,31 @@ fn watch_for_unlock(ui: &Rc<Ui>) {
 /// A new window: it takes focus as the settings say, unless the plugin found it already open. Under the lock it does not: the window that
 /// had the keyboard before the lock is the one the compositor gives it back to at the unlock, and a window taking it now would be the
 /// one it gives it to. The arrival takes it at the unlock instead, when no window has it then.
-fn added(ui: &Rc<Ui>, client: u64) {
-    if !started(ui) {
+fn added(rt: &Rc<Runtime>, client: u64) {
+    if !started(rt) {
         return;
     }
-    let arrival = look(ui.ctx, |st| Ok(!st.rec.get(&client).is_some_and(|rec| rec.preexisting))).unwrap_or(true);
+    let arrival = look(rt.ctx, |st| Ok(!st.rec.get(&client).is_some_and(|rec| rec.preexisting))).unwrap_or(true);
     if !arrival {
         return;
     }
-    let Some(settings) = settings(ui) else {
+    let Some(settings) = settings(rt) else {
         return;
     };
-    let from_launcher = nodes::flag(&ui.g, client, "from_launcher");
+    let from_launcher = nodes::flag(&rt.g, client, "from_launcher");
     let mut verdict = decision(&settings, Occasion::Added { from_launcher });
-    if verdict.focus && ui.lock_state() != "not-locked" {
+    if verdict.focus && rt.lock_state() != "not-locked" {
         verdict.focus = false;
-        watch_for_unlock(ui);
-        ui.policy.borrow_mut().focus.deferred = Some(client);
+        verdict.raise = false;
+        watch_for_unlock(rt);
+        rt.policy.borrow_mut().focus.deferred = Some(client);
     }
-    run(ui, client, verdict);
+    run(rt, client, verdict);
 }
 
 /// A window closed: what it waited for is cancelled.
-fn closed(ui: &Rc<Ui>, client: u64) {
-    let mut policy = ui.policy.borrow_mut();
+fn closed(rt: &Rc<Runtime>, client: u64) {
+    let mut policy = rt.policy.borrow_mut();
     policy.focus.pending.retain(|(held, _)| *held != client);
     if policy.focus.pressed == Some(client) {
         policy.focus.pressed = None;
@@ -407,11 +414,11 @@ fn closed(ui: &Rc<Ui>, client: u64) {
 }
 
 /// The pointer's edges on a window, as the compositor reports them.
-pub(crate) fn on_pointer(ui: &Rc<Ui>, client: u64, kind: &str) {
-    if !started(ui) || !stack::alive(ui, client) {
+pub(crate) fn on_pointer(rt: &Rc<Runtime>, client: u64, kind: &str) {
+    if !started(rt) || !stack::alive(rt, client) {
         return;
     }
-    let pressed = ui.policy.borrow().focus.pressed;
+    let pressed = rt.policy.borrow().focus.pressed;
     let event = match kind {
         "enter" => Occasion::Enter {
             held: pressed.is_some(),
@@ -420,48 +427,48 @@ pub(crate) fn on_pointer(ui: &Rc<Ui>, client: u64, kind: &str) {
             held: pressed.is_some(),
         },
         "leave" => {
-            ui.policy.borrow_mut().focus.pending.retain(|(held, _)| *held != client);
+            rt.policy.borrow_mut().focus.pending.retain(|(held, _)| *held != client);
             Occasion::Leave {
-                focused: stack::focused(ui) == Some(client),
+                focused: stack::focused(rt) == Some(client),
                 held_here: pressed == Some(client),
             }
         }
         "press" => {
-            ui.policy.borrow_mut().focus.pressed = Some(client);
+            rt.policy.borrow_mut().focus.pressed = Some(client);
             Occasion::Press
         }
         "release" => {
-            ui.policy.borrow_mut().focus.pressed = None;
+            rt.policy.borrow_mut().focus.pressed = None;
             return;
         }
         _ => return,
     };
-    let Some(settings) = settings(ui) else {
+    let Some(settings) = settings(rt) else {
         return;
     };
-    run(ui, client, decision(&settings, event));
+    run(rt, client, decision(&settings, event));
 }
 
 /// Does what a decision says about `client`.
-fn run(ui: &Rc<Ui>, client: u64, action: FocusVerdict) {
-    if !stack::alive(ui, client) {
+fn run(rt: &Rc<Runtime>, client: u64, action: FocusVerdict) {
+    if !stack::alive(rt, client) {
         return;
     }
     if action.clear {
-        stack::focus(ui, None);
+        stack::focus(rt, None);
     }
     if action.focus {
-        stack::focus(ui, Some(client));
+        stack::focus(rt, Some(client));
     }
     if action.raise {
-        stack::raise(ui, client);
+        stack::raise(rt, client);
     }
     if action.focus_after.is_none() && action.raise_after.is_none() {
         return;
     }
-    let now = clock(ui);
+    let now = clock(rt);
     {
-        let mut policy = ui.policy.borrow_mut();
+        let mut policy = rt.policy.borrow_mut();
         let before = policy
             .focus
             .pending
@@ -484,54 +491,55 @@ fn run(ui: &Rc<Ui>, client: u64, action: FocusVerdict) {
             None => policy.focus.pending.push((client, next)),
         }
     }
-    ui.schedule();
+    rt.schedule();
 }
 
 /// The window that arrived under the lock takes the keyboard once the session is unlocked, when no window has it then.
-fn take_deferred(ui: &Rc<Ui>) {
-    let Some(client) = ui.policy.borrow().focus.deferred else {
+fn take_deferred(rt: &Rc<Runtime>) {
+    let Some(client) = rt.policy.borrow().focus.deferred else {
         return;
     };
-    if ui.lock_state() != "not-locked" {
+    if rt.lock_state() != "not-locked" {
         return;
     }
     let watch = {
-        let mut policy = ui.policy.borrow_mut();
+        let mut policy = rt.policy.borrow_mut();
         policy.focus.deferred = None;
         policy.focus.unlock_watch.take()
     };
     if let Some(watch) = watch {
         let _ = watch.unsubscribe();
     }
-    if stack::alive(ui, client) && stack::focused(ui).is_none() {
-        stack::focus(ui, Some(client));
+    if stack::alive(rt, client) && stack::focused(rt).is_none() {
+        stack::focus(rt, Some(client));
+        stack::raise(rt, client);
     }
 }
 
-/// The timers that are due: a rest that focuses, a delayed raise. Runs once a frame of the toolkit.
-pub(crate) fn turn(ui: &Rc<Ui>) {
-    take_deferred(ui);
-    if ui.policy.borrow().focus.pending.is_empty() {
+/// The timers that are due: a rest that focuses, a delayed raise. Runs once a turn of the runtime.
+pub(crate) fn turn(rt: &Rc<Runtime>) {
+    take_deferred(rt);
+    if rt.policy.borrow().focus.pending.is_empty() {
         return;
     }
-    let now = clock(ui);
-    let pressed = ui.policy.borrow().focus.pressed;
-    let list = std::mem::take(&mut ui.policy.borrow_mut().focus.pending);
+    let now = clock(rt);
+    let pressed = rt.policy.borrow().focus.pressed;
+    let list = std::mem::take(&mut rt.policy.borrow_mut().focus.pending);
     let mut keep = Vec::new();
     for (client, mut pending) in list {
-        if !stack::alive(ui, client) {
+        if !stack::alive(rt, client) {
             continue;
         }
         if pending.focus_at.is_some_and(|at| now >= at) {
             pending.focus_at = None;
             if pressed != Some(client) {
-                stack::focus(ui, Some(client));
+                stack::focus(rt, Some(client));
             }
         }
         if pending.raise_at.is_some_and(|at| now >= at) {
             pending.raise_at = None;
-            if stack::focused(ui) == Some(client) {
-                stack::raise(ui, client);
+            if stack::focused(rt) == Some(client) {
+                stack::raise(rt, client);
             }
         }
         if pending.focus_at.is_some() || pending.raise_at.is_some() {
@@ -539,7 +547,7 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
         }
     }
     // A window the pass queued while it ran (a decision it made) is kept as well.
-    let mut policy = ui.policy.borrow_mut();
+    let mut policy = rt.policy.borrow_mut();
     let queued = std::mem::take(&mut policy.focus.pending);
     policy.focus.pending = keep;
     for (client, pending) in queued {
@@ -551,8 +559,8 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
 }
 
 /// How long until the next timer is due, in milliseconds.
-pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
-    let pending: Vec<FocusWaiting> = ui
+pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
+    let pending: Vec<FocusWaiting> = rt
         .policy
         .borrow()
         .focus
@@ -563,7 +571,7 @@ pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
     if pending.is_empty() {
         return None;
     }
-    let now = clock(ui);
+    let now = clock(rt);
     pending
         .iter()
         .flat_map(|pending| [pending.focus_at, pending.raise_at])
@@ -593,14 +601,14 @@ pub(super) fn register(builder: &mut Builder) {
         .function("leave_clears", |_cx, args| {
             Ok(Val::Bool(Settings::read(&args[0])?.leave_clears()))
         })
-        .get("started", |_, cx| Ok(Val::Bool(started(&*ui_of(cx)?))))
+        .get("started", |_, cx| Ok(Val::Bool(started(&*runtime_of(cx)?))))
         .get("settings", |_, cx| {
-            let ui = ui_of(cx)?;
-            Settings::of_seat(&ui).map(Settings::to_val).map_err(Fail::type_error)
+            let rt = runtime_of(cx)?;
+            Settings::of_seat(&rt).map(Settings::to_val).map_err(Fail::type_error)
         })
         .get("rest_delay", |_, _| Ok(Val::Double(REST_DELAY)))
         .get("now", |_, cx| {
-            Ok(ui_of(cx)?
+            Ok(runtime_of(cx)?
                 .policy
                 .borrow()
                 .focus
@@ -609,8 +617,8 @@ pub(super) fn register(builder: &mut Builder) {
                 .map_or(Val::None, Val::Closure))
         })
         .set("now", |_, cx, value| {
-            let ui = ui_of(cx)?;
-            ui.policy.borrow_mut().focus.now = if value.is_none() {
+            let rt = runtime_of(cx)?;
+            rt.policy.borrow_mut().focus.now = if value.is_none() {
                 None
             } else {
                 Some(Rc::clone(value.closure()?))
@@ -618,11 +626,11 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(())
         })
         .method("start", |_, cx, _| {
-            start(&ui_of(cx)?)?;
+            start(&runtime_of(cx)?)?;
             Ok(Val::None)
         })
         .method("stop", |_, cx, _| {
-            stop(&ui_of(cx)?);
+            stop(&runtime_of(cx)?);
             Ok(Val::None)
         });
 }

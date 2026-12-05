@@ -17,6 +17,7 @@
 //! | [`view_scene`] | a View's source subtree, for a renderer that draws it into a texture    |
 //! | [`image`]    | the RGBA8 readback a screenshot, capture and the parity probes use      |
 //! | [`dmabuf`]   | whether each plane of a client's dmabuf is a dma-buf the renderer may map |
+//! | [`yuv`]      | how a two-plane YUV buffer's samples become RGB in the renderers' conversion passes |
 //! | [`error`]    | [`error::RenderError`], the small `Copy` reason a renderer could not draw |
 //! | [`shm`]      | the one writer of a client's `wl_shm` pool                              |
 //! | [`footprint`] | the bytes a renderer holds for one output, by what holds them          |
@@ -33,6 +34,8 @@
 
 /// What a renderer draws, as the renderer states it.
 pub mod capabilities;
+/// What a surface's colours mean and how they become an output's: transfer functions, primaries, HDR.
+pub mod colour;
 /// The kernel's answer on a client's dmabuf planes, asked before a renderer maps one.
 pub mod dmabuf;
 /// What a layer's effects mean in physical pixels, read by every renderer.
@@ -54,9 +57,16 @@ pub mod grade;
 pub mod image;
 /// A renderer's request for another frame, for work that finishes after `draw` returned.
 pub mod redraw;
+/// How far the GPU has got through what a renderer submitted, read before a client's buffer is released.
+pub mod retire;
 /// The renderer-neutral half of the shader pipeline.
 pub mod shader;
 /// Writes rendered pixels into a client's `wl_shm` buffer.
 pub mod shm;
+/// A real client's `wl_shm` buffers in process, for the renderers' tests.
+#[cfg(feature = "test-support")]
+pub mod shm_client;
 /// A View's source subtree, described for a renderer that draws it on the GPU.
 pub mod view_scene;
+/// How a two-plane YUV buffer's samples become RGB.
+pub mod yuv;

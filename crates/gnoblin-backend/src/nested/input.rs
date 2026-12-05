@@ -25,14 +25,18 @@
 //! 4. **A touch that lifts is forgotten before its position is known.** The slot
 //!    remembers the output and the last position, so `Up` carries both:
 //!    `a_touch_up_keeps_its_output_and_position`.
+//! 5. **Input on a turned output lands where the window does not show it.** The parent states positions on the
+//!    window, which shows the frame turned; [`turned_back`] turns every position (pointer, touch, tablet tool) and a
+//!    relative motion's axes back into the frame: `a_turned_outputs_input_lands_where_the_window_shows_it`.
 
 use std::collections::VecDeque;
 
-use gnoblin_types::{DeviceId, OutputId, Point};
+use gnoblin_render_frame::geometry::panel_to_frame;
+use gnoblin_types::{DeviceId, Orientation, OutputId, Point, PointF, Size};
 
 use crate::{
-    DeviceCaps, DeviceInfo, DeviceKind, InputEvent, InputSource, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample,
-    TouchPhase,
+    DeviceCaps, DeviceInfo, DeviceKind, InputEvent, InputSource, Output, RawTouchpadKind, RawTouchpadPhase,
+    RawTouchpadSample, TabletEvent, TouchPhase,
 };
 
 /// The identity the seat gives the parent's keyboard once the parent says it has one.
@@ -532,6 +536,88 @@ fn axis_coordinate(value: f64) -> i32 {
     }
 }
 
+/// `event` as the session sees it. A turned output's window stands upright on the parent's desktop the way the turned
+/// panel would stand on a desk, so a position the parent states on it is turned back into the frame the output
+/// composes upright ([`panel_to_frame`], the mapping the DRM backend turns a touchscreen with), and a relative motion's
+/// axes with it. `pointer` is the output the pointer is on, which a relative motion belongs to. Everything else, and
+/// every event of an upright output, is passed on as it is.
+pub(crate) fn turned_back(event: InputEvent, outputs: &[Output], pointer: Option<OutputId>) -> InputEvent {
+    let turned = |id: OutputId| {
+        outputs
+            .iter()
+            .find(|output| output.id == id && output.orientation != Orientation::Normal)
+    };
+    let mut event = event;
+    match &mut event {
+        InputEvent::PointerMotion { output, position, .. } | InputEvent::Touch { output, position, .. } => {
+            if let Some(turned) = turned(*output) {
+                *position = pixel_back(turned, *position);
+            }
+        }
+        InputEvent::Tablet(
+            TabletEvent::ToolIn { output, position, .. } | TabletEvent::ToolMotion { output, position, .. },
+        ) => {
+            if let Some(turned) = turned(*output) {
+                *position = point_back(turned, *position);
+            }
+        }
+        InputEvent::PointerMotionRelative { dx, dy, .. } => {
+            if let Some(turned) = pointer.and_then(turned) {
+                (*dx, *dy) = delta_back(turned, *dx, *dy);
+            }
+        }
+        _ => {}
+    }
+    event
+}
+
+/// The window of `output`: its logical size with the axes the parent's window has.
+fn window_of(output: &Output) -> Size {
+    let logical = output.logical_size();
+    if output.orientation.swaps_axes() {
+        logical.swapped()
+    } else {
+        logical
+    }
+}
+
+/// A point of the window, as a fraction of it, as the fraction of the frame it shows.
+fn frame_fraction(output: &Output, x: f64, y: f64) -> [f64; 2] {
+    let window = window_of(output);
+    panel_to_frame(
+        output.orientation,
+        [x / f64::from(window.width.max(1)), y / f64::from(window.height.max(1))],
+    )
+}
+
+/// A whole logical pixel of the window, as the pixel of the frame its centre shows.
+fn pixel_back(output: &Output, at: Point) -> Point {
+    let frame = output.logical_size();
+    let [x, y] = frame_fraction(output, f64::from(at.x) + 0.5, f64::from(at.y) + 0.5);
+    Point::new(
+        axis_coordinate((x * f64::from(frame.width)).floor()),
+        axis_coordinate((y * f64::from(frame.height)).floor()),
+    )
+}
+
+/// A point of the window, as the point of the frame it shows.
+fn point_back(output: &Output, at: PointF) -> PointF {
+    let frame = output.logical_size();
+    let [x, y] = frame_fraction(output, at.x, at.y);
+    PointF::new(x * f64::from(frame.width), y * f64::from(frame.height))
+}
+
+/// A movement across the window, as the movement across the frame.
+fn delta_back(output: &Output, dx: i32, dy: i32) -> (i32, i32) {
+    let frame = output.logical_size();
+    let [ox, oy] = frame_fraction(output, 0.0, 0.0);
+    let [x, y] = frame_fraction(output, f64::from(dx), f64::from(dy));
+    (
+        axis_coordinate((x - ox) * f64::from(frame.width)),
+        axis_coordinate((y - oy) * f64::from(frame.height)),
+    )
+}
+
 /// Steps in 1/120 units for a `wl_pointer.axis` value.
 fn steps_from_units(value: f64) -> i32 {
     if !value.is_finite() {
@@ -1002,5 +1088,65 @@ mod tests {
             Some(InputEvent::PointerMotionRelative { dx, dy, .. }) => assert_eq!((dx, dy), (i32::MAX, 0)),
             other => panic!("expected a saturated motion, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_turned_outputs_input_lands_where_the_window_shows_it() {
+        // A 640x480 window showing an output turned a quarter: the frame is composed upright at 480x640, and the
+        // window's top-left shows the frame's top-right (`panel_to_frame`).
+        let mode = gnoblin_output::DisplayMode::new(640, 480, 60_000);
+        let turned = Output::new(OUTPUT, "NESTED-1", mode, gnoblin_types::Scale::IDENTITY)
+            .with_orientation(Orientation::Rotate90);
+        let upright = Output::new(OutputId::new(4), "NESTED-2", mode, gnoblin_types::Scale::IDENTITY);
+        let outputs = [turned.clone(), upright];
+        let motion = |output: OutputId, x: i32, y: i32| InputEvent::PointerMotion {
+            device: DeviceId::VIRTUAL,
+            output,
+            position: Point::new(x, y),
+        };
+        assert_eq!(
+            turned_back(motion(OUTPUT, 0, 0), &outputs, None),
+            motion(OUTPUT, 479, 0)
+        );
+        assert_eq!(
+            turned_back(motion(OUTPUT, 639, 479), &outputs, None),
+            motion(OUTPUT, 0, 639)
+        );
+        assert_eq!(
+            turned_back(motion(OutputId::new(4), 7, 9), &outputs, None),
+            motion(OutputId::new(4), 7, 9),
+            "an upright output's input is as the parent stated it"
+        );
+        let touch = InputEvent::Touch {
+            device: DeviceId::VIRTUAL,
+            output: OUTPUT,
+            slot: 1,
+            position: Point::new(100, 20),
+            phase: TouchPhase::Down,
+        };
+        assert!(matches!(
+            turned_back(touch, &outputs, None),
+            InputEvent::Touch { position, .. } if position == Point::new(459, 100)
+        ));
+        assert_eq!(
+            point_back(&turned, PointF::new(0.0, 0.0)),
+            PointF::new(480.0, 0.0),
+            "a tablet's point is turned without rounding"
+        );
+        let moved = |dx, dy| InputEvent::PointerMotionRelative {
+            device: DeviceId::VIRTUAL,
+            dx,
+            dy,
+        };
+        assert_eq!(
+            turned_back(moved(10, 0), &outputs, Some(OUTPUT)),
+            moved(0, 10),
+            "across the window is down the frame"
+        );
+        assert_eq!(turned_back(moved(0, 10), &outputs, Some(OUTPUT)), moved(-10, 0));
+        assert_eq!(
+            turned_back(moved(0, 10), &outputs, Some(OutputId::new(4))),
+            moved(0, 10)
+        );
     }
 }

@@ -233,7 +233,7 @@ struct Classes;
 
 impl ClassInfo for Classes {
     fn has_class(&self, class: &str) -> bool {
-        matches!(class, "node" | "window" | "surface" | "canvas")
+        matches!(class, "node" | "window" | "surface" | "buffer")
     }
 
     fn property(&self, _class: &str, _key: &str) -> Option<PropertyInfo> {
@@ -389,7 +389,7 @@ fn the_extent_grows_with_a_client_margin_a_plugin_frame_and_a_popup_and_shrinks_
         let mut spec = NodeSpec::new(Rect::new(0, -50, 100, 50));
         spec.parent = Some(node);
         scene.insert_as(Actor::Plugin, bar, spec).expect("the titlebar node");
-        scene.set_class(bar, Some("canvas".to_owned())).expect("class");
+        scene.set_class(bar, Some("buffer".to_owned())).expect("class");
     });
     frame(&mut composer);
     assert_eq!(extent_of(&mut composer, node), Some(vec![-20.0, -50.0, 140.0, 170.0]));

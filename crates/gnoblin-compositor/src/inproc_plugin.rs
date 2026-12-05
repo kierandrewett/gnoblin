@@ -20,9 +20,9 @@
 //! that stops draining it therefore costs nothing but its own mailbox, and that is bounded: more than
 //! [`MailboxLimits::items`] waiting, or nothing taken for [`MailboxLimits::stall`] (the socket's own limit), and the
 //! plugin is **detached**, as the dispatcher drops a socket client that does not read. The hold is released, the plugin's
-//! nodes are reaped and the compositor's window management takes the windows again. A locked session is protected by the
-//! lock lease before that (`LOCK_UI_LEASE_MS`): a plugin that stops sending heartbeats loses the lock UI to the built-in
-//! card whether it is hung or only stopped renewing.
+//! nodes are reaped and the compositor's window management takes the windows again. A locked session stays locked
+//! meanwhile and after: the compositor draws no lock screen of its own, so a plugin that stops serving its lock screen
+//! leaves the cover, with every input gated, until a lock screen runs again.
 //!
 //! # When the plugin ends
 //!

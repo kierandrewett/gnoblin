@@ -745,7 +745,6 @@ fn every_refusal_code_has_the_table_4_4_spelling() {
         (Code::NotPrivileged, "not-privileged"),
         (Code::PluginAlreadyAttached, "plugin-already-attached"),
         (Code::NotHolder, "not-holder"),
-        (Code::BadPaint, "bad-paint"),
         (Code::BadValue, "bad-value"),
         (Code::RateLimited, "rate-limited"),
     ];

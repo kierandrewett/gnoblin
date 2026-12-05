@@ -31,7 +31,12 @@ naga.workspace = true
 # A client's dmabuf plane is described by the kernel (`fstatfs`, `fstat`) before a renderer maps it; `rustix` wraps both without
 # `unsafe`.
 rustix = { workspace = true, features = ["fs"] }
+# The client side and the pool files of the in-process `wl_shm` client the renderers' tests draw from (`shm_client`,
+# `test-support` only).
+wayland-client = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 
 [features]
-# The golden scenes and their checker (`golden`), for the renderers' own tests.
-test-support = []
+# The golden scenes and their checker (`golden`) and the in-process `wl_shm` client (`shm_client`), for the renderers'
+# own tests.
+test-support = ["dep:wayland-client", "dep:tempfile"]

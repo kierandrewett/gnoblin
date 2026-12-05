@@ -1,16 +1,15 @@
 //! The portal dialog models.
 //!
-//! - [`model`]: interface names, typed payloads, and the dialog models. Plain data,
-//!   no drawing, no clock, no D-Bus. The compositor links this module for its
-//!   negotiation types, and the dialog UI crates build their screens on it.
+//! - [`model`]: interface names, typed payloads, and the dialog models (consent, the passphrase prompts of the keyring and
+//!   polkit). Plain data, no drawing, no clock, no D-Bus. The compositor links this module for its negotiation types, and a
+//!   dialog provider (the bundled `system-dialogs` plugin) draws from it.
 //!
 //! - [`negotiate`], [`outcome`] and [`queue`]: the half of the portal that decides which provider serves a request, how
 //!   it ends and whether it is admitted. The compositor drives them for every request, and a UI provider that holds its
-//!   own queue (std's dialogs) uses the same rules, so both name them here and neither carries a copy.
+//!   own queue (`gnoblin-dialog-api`'s) uses the same rules, so both name them here and neither carries a copy.
 //!
-//! The crate names no engine crate: no egui and no renderer. It names the primitive
-//! and schema crates only. The egui plugin and the `DialogUi` trait live in
-//! `gnoblin-portal-ui`, which depends on this crate; the dialog screens depend on that.
+//! The crate names no UI, paint or text library (Gnoblin draws no UI): it names the primitive, schema and secret crates
+//! only.
 
 /// The dialog models and their state, independent of any renderer.
 pub mod model;

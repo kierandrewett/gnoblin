@@ -9,6 +9,31 @@
 # to the version that ships, and from then on its entries are frozen.
 released none
 
+member | buffer.buffer_scale | property double ro | 0.2.0
+member | buffer.clip | property bool rw | 0.2.0
+member | buffer.corner_radius | property double rw,animated | 0.2.0
+member | buffer.destroyed | signal () | 0.2.0
+member | buffer.effects | property list<object:effect> rw | 0.2.0
+member | buffer.height | property double rw,animated | 0.2.0
+member | buffer.id | property uint ro | 0.2.0
+member | buffer.input | property bool rw | 0.2.0
+member | buffer.input_mode | property string rw | 0.2.0
+member | buffer.label | property string rw | 0.2.0
+member | buffer.name | property string rw | 0.2.0
+member | buffer.opacity | property double rw,animated | 0.2.0
+member | buffer.parent | property object:node ro | 0.2.0
+member | buffer.pixels | property bytes rw | 0.2.0
+member | buffer.placement | property string rw | 0.2.0
+member | buffer.rotation | property list<double> rw,animated | 0.2.0
+member | buffer.scale | property list<double> rw,animated | 0.2.0
+member | buffer.secure | property bool rw | 0.2.0
+member | buffer.skipped | property list<string> ro | 0.2.0
+member | buffer.tags | property list<string> rw | 0.2.0
+member | buffer.visible | property bool rw | 0.2.0
+member | buffer.width | property double rw,animated | 0.2.0
+member | buffer.x | property double rw,animated | 0.2.0
+member | buffer.y | property double rw,animated | 0.2.0
+member | buffer.z | property double rw,animated | 0.2.0
 member | camera.clip | property bool rw | 0.2.0
 member | camera.corner_radius | property double rw,animated | 0.2.0
 member | camera.destroyed | signal () | 0.2.0
@@ -41,30 +66,6 @@ member | camera.width | property double rw,animated | 0.2.0
 member | camera.x | property double rw,animated | 0.2.0
 member | camera.y | property double rw,animated | 0.2.0
 member | camera.z | property double rw,animated | 0.2.0
-member | canvas.clip | property bool rw | 0.2.0
-member | canvas.content | property bytes rw | 0.2.0
-member | canvas.corner_radius | property double rw,animated | 0.2.0
-member | canvas.destroyed | signal () | 0.2.0
-member | canvas.effects | property list<object:effect> rw | 0.2.0
-member | canvas.height | property double rw,animated | 0.2.0
-member | canvas.id | property uint ro | 0.2.0
-member | canvas.input | property bool rw | 0.2.0
-member | canvas.input_mode | property string rw | 0.2.0
-member | canvas.measure | method () | 0.2.0
-member | canvas.name | property string rw | 0.2.0
-member | canvas.opacity | property double rw,animated | 0.2.0
-member | canvas.parent | property object:node ro | 0.2.0
-member | canvas.placement | property string rw | 0.2.0
-member | canvas.rotation | property list<double> rw,animated | 0.2.0
-member | canvas.scale | property list<double> rw,animated | 0.2.0
-member | canvas.secure | property bool rw | 0.2.0
-member | canvas.skipped | property list<string> ro | 0.2.0
-member | canvas.tags | property list<string> rw | 0.2.0
-member | canvas.visible | property bool rw | 0.2.0
-member | canvas.width | property double rw,animated | 0.2.0
-member | canvas.x | property double rw,animated | 0.2.0
-member | canvas.y | property double rw,animated | 0.2.0
-member | canvas.z | property double rw,animated | 0.2.0
 member | change.class | property string rw | 0.2.0
 member | change.index | property int rw | 0.2.0
 member | change.key | property string rw | 0.2.0
@@ -319,6 +320,7 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
+member | seat.shown_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0
 member | seat.unclaim | method (id:int) | 0.2.0
@@ -463,6 +465,7 @@ member | window.report_presented | property bool rw | 0.2.0
 member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0
 member | window.secure | property bool rw | 0.2.0
+member | window.show_menu | method () | 0.2.0
 member | window.skipped | property list<string> ro | 0.2.0
 member | window.tags | property list<string> rw | 0.2.0
 member | window.tiled | property bool rw | 0.2.0
@@ -475,8 +478,8 @@ member | window.x | property double rw,animated | 0.2.0
 member | window.y | property double rw,animated | 0.2.0
 member | window.z | property double rw,animated | 0.2.0
 
+object | buffer | base node | 0.2.0
 object | camera | base node | 0.2.0
-object | canvas | base node | 0.2.0
 object | change | base none record | 0.2.0
 object | controller | base node | 0.2.0
 object | effect | base none record | 0.2.0

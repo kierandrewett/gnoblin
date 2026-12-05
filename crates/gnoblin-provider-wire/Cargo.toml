@@ -14,7 +14,7 @@ gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-wm-api = { path = "../gnoblin-wm-api" }
 # The UI contract and the bytes its dialogs, verdicts and keys cross as.
 gnoblin-portal-core.workspace = true
-gnoblin-portal-ui.workspace = true
+gnoblin-dialog-api.workspace = true
 gnoblin-types.workspace = true
 
 # A library that exports and calls C function pointers needs `unsafe`; the workspace table forbids it. Only the modules that

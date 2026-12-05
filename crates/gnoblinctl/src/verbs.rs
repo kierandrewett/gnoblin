@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 
 use gnoblin_client::wire::NoticeKind;
 use gnoblin_client::{Client, ClientError, Event, SessionLock, Transport};
-use gnoblin_config::document::Config;
 use gnoblin_model::{Filter, ObjectView, Snapshot, TypeKey, Value};
 use serde_json::{Value as Json, json};
 
@@ -65,7 +64,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::Version => version(client, json, out),
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
-        Verb::ConfigValidate { path } => validate(path.as_deref(), session_config_file(client), json, out),
+        Verb::ConfigValidate { path } => validate(path.as_deref(), session_report(client), json, out),
         Verb::PluginList => crate::plugin::list(client, json, out),
         Verb::PluginCall { name, arguments } => crate::plugin::call(client, name, arguments, json, out),
         Verb::PluginCheck { path } => crate::plugin::check(path, json, out),
@@ -294,35 +293,81 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
 }
 
 /// `config validate [FILE]`: read a `config.kdl` and everything it includes, and check it the way the session does.
-/// Settings a plugin does not own and `output` sections the compositor refuses are reported as warnings; they do not fail it.
-/// A valid file is followed by its plugin set: every plugin in load order, whether it is on and the load keys of its section.
+/// Settings a plugin does not own and `output` sections the compositor refuses are reported as warnings; they do not fail it:
+/// an `hdr true` the file's own `compositor.renderer` (`software`) cannot drive, and, for the session's own file, every
+/// output whose `hdr_refused` says the running session could not drive its section's `hdr`. A valid file is followed by its
+/// plugin set: every plugin in load order, whether it is on and the load keys of its section.
 ///
-/// With no `FILE` the session's configuration file is checked: `session_file`, the file the running session reports it reads
-/// (`gnoblin --config FILE`, else its `config.kdl`), or `config.kdl` in the config directory when no session answered. That one
-/// may be absent: the session then starts from the built-in configuration, which is valid. A file named on the command line
-/// must be there.
+/// With no `FILE` the session's configuration file is checked: `session.file`, the file the running session reports it
+/// reads (`gnoblin --config FILE`, else its `config.kdl`), or `config.kdl` in the config directory when no session answered.
+/// That one may be absent: the session then starts from the built-in configuration, which is valid. A file named on the
+/// command line must be there.
 pub(crate) fn validate(
     path: Option<&Path>,
-    session_file: Option<PathBuf>,
+    session: SessionReport,
     json: bool,
     out: &mut dyn Write,
 ) -> Result<u8, Failure> {
-    let default = session_file.or_else(|| gnoblin_config::Environment::from_env().config_file());
-    validate_in(path, default, json, out)
+    let default = session
+        .file
+        .or_else(|| gnoblin_config::Environment::from_env().config_file());
+    // What the session refused is about the file it reads, not about one named on the command line.
+    let refusals = if path.is_none() { session.refusals } else { Vec::new() };
+    validate_in(path, default, &refusals, json, out)
 }
 
-/// The configuration file the session at the other end of `client` reads: its `session` object's `config_file`. `None` when it
-/// cannot say: no answer, no such property, or a session with no configuration path.
-pub(crate) fn session_config_file<T: Transport>(client: &mut Client<T>) -> Option<PathBuf> {
-    let snapshot = client.subscribe(Filter::All).ok()?;
-    match find(&snapshot, "session")?.property("config_file") {
+/// What the running session says about its configuration, for `config validate`; empty when no session answered.
+#[derive(Debug, Default)]
+pub(crate) struct SessionReport {
+    /// The file it reads: its `session` object's `config_file`. `None` when it cannot say: no such property, or a session
+    /// with no configuration path.
+    pub(crate) file: Option<PathBuf>,
+    /// One warning for each `output` object whose `hdr_refused` says why the session could not drive its section's `hdr`.
+    pub(crate) refusals: Vec<String>,
+}
+
+/// [`SessionReport`] of the session at the other end of `client`, read from one snapshot.
+pub(crate) fn session_report<T: Transport>(client: &mut Client<T>) -> SessionReport {
+    let Ok(snapshot) = client.subscribe(Filter::All) else {
+        return SessionReport::default();
+    };
+    let file = match find(&snapshot, "session").and_then(|session| session.property("config_file")) {
         Some(Value::Text(path)) if !path.is_empty() => Some(PathBuf::from(path)),
         _ => None,
-    }
+    };
+    let output = TypeKey::gnoblin("output");
+    let refusals = snapshot
+        .objects()
+        .iter()
+        .filter(|view| view.ty() == &output)
+        .filter_map(|view| {
+            let Some(Value::Text(reason)) = view.property("hdr_refused") else {
+                return None;
+            };
+            let name = match view.property("name") {
+                Some(Value::Text(name)) => name.as_str(),
+                _ => "",
+            };
+            (!reason.is_empty()).then(|| hdr_refusal(name, reason))
+        })
+        .collect();
+    SessionReport { file, refusals }
 }
 
-/// [`validate`] with the default file given, so a test does not read the environment of the test runner.
-fn validate_in(path: Option<&Path>, default: Option<PathBuf>, json: bool, out: &mut dyn Write) -> Result<u8, Failure> {
+/// The warning for an output whose section's `hdr` the running session refused, with the session's reason.
+fn hdr_refusal(connector: &str, reason: &str) -> String {
+    format!("warning: output \"{connector}\": the running session refused its section's `hdr`: {reason}")
+}
+
+/// [`validate`] with the default file and the session's refusals given, so a test does not read the environment of the
+/// test runner.
+fn validate_in(
+    path: Option<&Path>,
+    default: Option<PathBuf>,
+    refusals: &[String],
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<u8, Failure> {
     let (path, note) = match path {
         Some(path) => (path.to_path_buf(), None),
         None => {
@@ -347,10 +392,11 @@ fn validate_in(path: Option<&Path>, default: Option<PathBuf>, json: bool, out: &
             (path, note)
         }
     };
-    let (warnings, plugins) = match note {
+    let (mut warnings, plugins) = match note {
         Some(_) => (Vec::new(), gnoblin_kdl::PluginSet::new(&[], gnoblin_kdl::BUNDLED)),
         None => validate_kdl(&path)?,
     };
+    warnings.extend_from_slice(refusals);
     let result = if json {
         let warnings: Vec<&str> = warnings
             .iter()
@@ -433,48 +479,53 @@ fn validate_kdl(path: &Path) -> Result<(Vec<String>, gnoblin_kdl::PluginSet), Fa
     }
     let document = gnoblin_config::kdl::read(path, &gnoblin_kdl::Options::default());
     let mut messages = document.messages();
-    if let Some(config) = document.accepted() {
-        messages.extend(output_findings(&document, config));
-    }
     if document.has_errors() || messages.iter().any(|message| message.starts_with("error: ")) {
         return Err(Failure::Refusal {
             code: "invalid-config".to_owned(),
             message: messages.join("\n"),
         });
     }
+    messages.extend(hdr_in_software(&document));
     Ok((messages, document.plugin_set()))
 }
 
-/// What the compositor will do with the `output` sections that the schema cannot say: a section the engine refuses is
-/// reported where it was written, so it is not found out only in the log.
-fn output_findings(document: &gnoblin_config::kdl::Document, config: &Config) -> Vec<String> {
-    use gnoblin_config::{OutputTransform, Path};
-    let Some(outputs) = &config.output else {
+/// A warning for each `output` section with `hdr true` in a document whose `compositor.renderer` is `software`: that
+/// renderer composes every output in SDR, so the session refuses the section's `hdr` and the output stays SDR. Each names
+/// the place `hdr` was written. Any other renderer is the session's to judge with the monitor it drives.
+fn hdr_in_software(document: &gnoblin_config::kdl::Document) -> Vec<String> {
+    let Some(config) = document.accepted() else {
         return Vec::new();
     };
-    let place = |path: &Path| {
-        document
-            .spans
-            .nearest(path)
-            .map(|span| format!("{}: ", document.loaded.sources.locate(span)))
-            .unwrap_or_default()
-    };
-    let mut findings = Vec::new();
-    for (connector, section) in &outputs.output {
-        let base = Path::root().key("output").key(connector);
-        if section
-            .transform
-            .is_some_and(|transform| transform != OutputTransform::Normal)
-        {
-            let path = base.key("transform");
-            findings.push(format!(
-                "warning: {}output.{connector}.transform: this compositor draws only `normal`, so it refuses the whole \
-                 `output \"{connector}\"` section and applies none of it",
-                place(&path)
-            ));
-        }
+    let software = config.compositor.as_ref().is_some_and(|compositor| {
+        matches!(
+            compositor.renderer,
+            Some(gnoblin_config::generated::RendererChoice::Software)
+        )
+    });
+    if !software {
+        return Vec::new();
     }
-    findings
+    config
+        .output
+        .iter()
+        .flat_map(|outputs| outputs.output.iter())
+        .filter(|(_, section)| section.hdr == Some(true))
+        .map(|(connector, _)| {
+            let written = gnoblin_config::path::Path::root()
+                .key("output")
+                .key(connector)
+                .key("hdr");
+            let place = document
+                .spans
+                .get(&written)
+                .map(|span| format!("{}: ", document.loaded.sources.locate(span)))
+                .unwrap_or_default();
+            format!(
+                "warning: {place}output \"{connector}\": `hdr true` is refused while compositor.renderer is software, \
+                 which composes every output in SDR; the output stays SDR"
+            )
+        })
+        .collect()
 }
 
 /// The first live object of a schema type, by its command name.
@@ -503,7 +554,7 @@ mod tests {
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("write the test document");
         let mut out = Vec::new();
-        let result = validate(Some(&path), None, false, &mut out);
+        let result = validate(Some(&path), SessionReport::default(), false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         (result, String::from_utf8(out).expect("UTF-8 output"))
     }
@@ -564,7 +615,7 @@ mod tests {
         std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug true\n}\n").expect("a valid include");
         std::fs::write(dir.join("conf.d/20-bad.kdl"), "\nmonitors {\n    global-scale 9\n}\n").expect("a bad include");
         let mut out = Vec::new();
-        let result = validate(Some(&dir.join("config.kdl")), None, false, &mut out);
+        let result = validate(Some(&dir.join("config.kdl")), SessionReport::default(), false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
@@ -575,18 +626,19 @@ mod tests {
     }
 
     #[test]
-    fn an_output_section_the_engine_refuses_is_reported_where_it_was_written() {
+    fn a_turned_output_section_is_valid_and_a_half_position_is_refused_where_it_was_written() {
         let (result, out) = validate_text(
             "transform",
             "output \"DP-1\" {\n    scale 1.5\n    transform \"rotate-90\"\n}\n",
         );
         assert_eq!(
-            result.expect("a refused transform is a warning, the document is valid"),
+            result.expect("every backend turns an output, so the document is valid"),
             0
         );
-        assert!(out.contains("config.kdl:3:"), "{out}");
-        assert!(out.contains("output.DP-1.transform"), "{out}");
-        assert!(out.contains("draws only `normal`"), "{out}");
+        assert!(
+            !out.contains("warning: "),
+            "a turn is no longer refused, so nothing warns: {out}"
+        );
 
         let (result, _) = validate_text("half-position", "output \"DP-1\" {\n    position x=10\n}\n");
         let (code, message) = refusal_message(result);
@@ -595,13 +647,73 @@ mod tests {
         assert!(message.contains("output.DP-1.position"), "{message}");
     }
 
+    /// `hdr true` under the software renderer is a warning at the place it was written, and the file is still valid; under
+    /// a GPU renderer it is the session's to judge, so nothing warns.
+    #[test]
+    fn hdr_under_the_software_renderer_warns_where_it_was_written() {
+        let (result, out) = validate_text(
+            "hdr-software",
+            "compositor {\n    renderer \"software\"\n}\noutput \"DP-1\" {\n    hdr true\n    sdr-white-nits 250\n}\n",
+        );
+        assert_eq!(result.expect("valid"), 0, "{out}");
+        let warning = out
+            .lines()
+            .find(|line| line.starts_with("warning: "))
+            .unwrap_or_else(|| panic!("a warning: {out}"));
+        assert!(warning.contains("config.kdl:5:"), "{warning}");
+        assert!(warning.contains("output \"DP-1\""), "{warning}");
+        assert!(warning.contains("composes every output in SDR"), "{warning}");
+
+        let (result, out) = validate_text(
+            "hdr-gles",
+            "compositor {\n    renderer \"gles\"\n}\noutput \"DP-1\" {\n    hdr true\n}\n",
+        );
+        assert_eq!(result.expect("valid"), 0, "{out}");
+        assert!(!out.contains("warning: "), "{out}");
+    }
+
+    /// What the running session refused is warned of when its own file is checked, and not for a file named on the command
+    /// line, which the session does not read.
+    #[test]
+    fn the_sessions_hdr_refusals_are_warned_of_for_its_own_file_only() {
+        let refusal = hdr_refusal(
+            "DP-1",
+            "output 1 cannot be driven in HDR10: the monitor's EDID has no HDR static metadata block; it stays in SDR",
+        );
+        let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-hdr-session", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let path = dir.join("config.kdl");
+        std::fs::write(&path, "output \"DP-1\" {\n    hdr true\n}\n").expect("a config");
+        let session = || SessionReport {
+            file: Some(path.clone()),
+            refusals: vec![refusal.clone()],
+        };
+        let mut out = Vec::new();
+        assert_eq!(validate(None, session(), false, &mut out).expect("valid"), 0);
+        let text = String::from_utf8(out).expect("UTF-8 output");
+        assert!(text.contains(&refusal), "{text}");
+        assert!(text.contains("HDR static metadata block"), "{text}");
+        let mut out = Vec::new();
+        assert_eq!(validate(None, session(), true, &mut out).expect("valid"), 0);
+        let json: Json = serde_json::from_slice(&out).expect("JSON output");
+        assert_eq!(
+            json["warnings"],
+            json!([refusal.strip_prefix("warning: ").expect("a warning")])
+        );
+        let mut out = Vec::new();
+        assert_eq!(validate(Some(&path), session(), false, &mut out).expect("valid"), 0);
+        let text = String::from_utf8(out).expect("UTF-8 output");
+        assert!(!text.contains("warning: "), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// With no FILE the user's config.kdl in the config directory is read; one that is not there is valid, and says so.
     #[test]
     fn no_file_checks_the_config_directorys_config_kdl() {
         let dir = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-default", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), &[], false, &mut out);
         assert_eq!(result.expect("an absent config.kdl is valid"), 0);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(text.starts_with("valid\nnote: there is no "), "{text}");
@@ -609,14 +721,14 @@ mod tests {
 
         std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 7\n}\n").expect("a bad config");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), &[], false, &mut out);
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
         assert!(message.contains("config.kdl:2:"), "{message}");
 
         std::fs::write(dir.join("config.kdl"), "monitors {\n    global-scale 2\n}\n").expect("a good config");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.join("config.kdl")), true, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), &[], true, &mut out);
         assert_eq!(result.expect("a valid config.kdl"), 0);
         let json: Json = serde_json::from_slice(&out).expect("JSON output");
         assert_eq!(json["valid"], json!(true));
@@ -628,7 +740,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let mut out = Vec::new();
-        let (code, _) = refusal_message(validate_in(None, None, false, &mut out));
+        let (code, _) = refusal_message(validate_in(None, None, &[], false, &mut out));
         assert_eq!(code, "no-config-dir");
     }
 
@@ -640,7 +752,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         std::os::unix::fs::symlink(dir.join("nowhere.kdl"), dir.join("config.kdl")).expect("a dangling link");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), &[], false, &mut out);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(!text.contains("there is no"), "the link is the file: {text}");
         assert!(result.is_err(), "the file cannot be read, which is an error: {text}");
@@ -655,7 +767,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::write(&dir, "not a directory").expect("a file where the directory should be");
         let mut out = Vec::new();
-        let result = validate_in(None, Some(dir.join("config.kdl")), false, &mut out);
+        let result = validate_in(None, Some(dir.join("config.kdl")), &[], false, &mut out);
         let text = String::from_utf8(out).expect("UTF-8 output");
         assert!(!text.contains("there is no"), "not reported absent: {text}");
         let (code, message) = refusal_message(result);
@@ -670,7 +782,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-absent.kdl", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut out = Vec::new();
-        let Err(Failure::Refusal { code, message }) = validate(Some(&path), None, false, &mut out) else {
+        let Err(Failure::Refusal { code, message }) = validate(Some(&path), SessionReport::default(), false, &mut out)
+        else {
             panic!("a missing file is refused");
         };
         assert_eq!(code, "io");

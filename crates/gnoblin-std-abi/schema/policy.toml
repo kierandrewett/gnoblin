@@ -664,8 +664,8 @@ returns = "bool"
 name = "client"
 type = "object:gnoblin.model.client"
 
-# The rectangles `client` returns to when it leaves maximised or fullscreen. They live here, so a plugin that reloads reads them before it goes
-# and keeps them in the next generation.
+# The rectangles `client` returns to when it leaves maximised or fullscreen. They are kept in the library's record of the window, which every
+# plugin shares and a reload keeps: a window one plugin maximised is restored to them by another.
 [[object.method]]
 name = "kept"
 since = "0.2.0"
@@ -693,6 +693,63 @@ type = "object:gnoblin.model.client"
 name = "rects"
 type = "object:kept_rects"
 
+# Starts the move drag of `client` from a press on its titlebar at `x`, `y` (the root's logical coordinates): the window takes the
+# pointer's whole way from the press, however late the plugin heard it. A maximised or snapped window first goes back to the size it
+# floated at, under the press at the same place across its width. The window follows the seat's pointer with no time limit, and a drop
+# at a screen edge tiles it when the seat's `edge_tiling` is on. The drag ends at `end_drag`. False when none starts: the window is gone
+# or fullscreen, or a tiling layout places it.
+[[object.method]]
+name = "begin_frame_move"
+since = "0.2.0"
+raises = ["not_found"]
+returns = "bool"
+
+# The window. Refused with `not_found` once it is gone.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Where the press went down, across.
+[[object.method.param]]
+name = "x"
+type = "double"
+
+# Where the press went down, down.
+[[object.method.param]]
+name = "y"
+type = "double"
+
+# Starts the resize drag of `client` from a press on a resize handle of its frame at `x`, `y` (the root's logical coordinates): the
+# corner or side is the one near the press, and the window takes the pointer's whole way from the press. It follows the seat's pointer
+# with no time limit and ends at `end_drag`. False when none starts: the window is gone, tiled, maximised or fullscreen.
+[[object.method]]
+name = "begin_frame_resize"
+since = "0.2.0"
+raises = ["not_found"]
+returns = "bool"
+
+# The window. Refused with `not_found` once it is gone.
+[[object.method.param]]
+name = "client"
+type = "object:gnoblin.model.client"
+
+# Where the press went down, across.
+[[object.method.param]]
+name = "x"
+type = "double"
+
+# Where the press went down, down.
+[[object.method.param]]
+name = "y"
+type = "double"
+
+# Ends the drag `begin_move`, `begin_resize`, `begin_frame_move` or `begin_frame_resize` started, after one last step to where the
+# pointer is: a move dropped at a screen edge tiles the window. A plugin that starts a drag from a press on its own node ends it at that
+# press's release. Does nothing when no drag is going.
+[[object.method]]
+name = "end_drag"
+since = "0.2.0"
+
 # ---- keyboard move and resize ------------------------------------------------------------------------------------------------------------
 
 # What the arrow keys do to the window of a keyboard mode: `move` carries it, `resize` changes its size.
@@ -706,12 +763,12 @@ values = [
     "resize",
 ]
 
-# The line that holds the keyboard while a window is moved or resized with it. It draws what the keys do. Return, Enter or Space keeps the new
-# place; Escape puts the window back; every other key is taken and does nothing.
+# A keyboard move or resize: the mode holds the keyboard with a tree node that draws nothing, and the plugin that began it shows what
+# the keys do. Return, Enter or Space keeps the new place; Escape puts the window back; every other key is taken and does nothing. What
+# the mode kept stays readable after it ends.
 [[object]]
 name = "reposition_grab"
 since = "0.2.0"
-base = "box"
 
 # Whether the arrow keys move or resize the window.
 [[object.property]]

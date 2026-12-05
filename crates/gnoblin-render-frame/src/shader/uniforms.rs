@@ -6,15 +6,17 @@
 //!
 //! The rules are the ones WGSL's uniform layout and GLSL's `std140` agree on, which is why
 //! one layout can serve both, and Vulkan's `std140`-compatible blocks too: every member is a
-//! `vec4` except the trailing `corner` and `opacity` scalars and the `vec2` of padding, which
+//! `vec4` except the trailing `corner` and `opacity` scalars and the `vec2` of `axes`, which
 //! is 112 bytes, a multiple of 16.
 
 use gnoblin_types::{Color, Rect};
 
+use crate::geometry::TextureMap;
+
 /// The size of the uniform block in bytes.
 ///
-/// It is the size of `Gnoblin` in `wgsl/preamble.wgsl`: six `vec4`s, two `f32`s and a
-/// `vec2` of padding.
+/// It is the size of `Gnoblin` in `wgsl/preamble.wgsl`: six `vec4`s, two `f32`s and the
+/// `vec2` of `axes`.
 pub const BLOCK_BYTES: usize = 112;
 
 /// The uniform values one pass uploads.
@@ -24,6 +26,8 @@ pub struct Uniforms {
     pub rect: [f32; 4],
     /// The texture coordinate mapping: origin and scale.
     pub src: [f32; 4],
+    /// Whether the quad's axes are exchanged before `src` maps them: [`TextureMap::swap`].
+    pub swap: bool,
     /// The pass's straight colour.
     pub colour: [f32; 4],
     /// The layer's multiplicative colour.
@@ -47,6 +51,7 @@ impl Default for Uniforms {
         Self {
             rect: [0.0; 4],
             src: [0.0; 4],
+            swap: false,
             colour: [0.0; 4],
             tint: [0.0; 4],
             params: [0.0; 4],
@@ -66,6 +71,7 @@ impl Uniforms {
         Self {
             rect: [rect.x as f32, rect.y as f32, rect.width as f32, rect.height as f32],
             src: [0.0, 0.0, 1.0, 1.0],
+            swap: false,
             colour: components(colour),
             tint: components(tint),
             params: [0.0; 4],
@@ -76,10 +82,12 @@ impl Uniforms {
     }
 
     /// The values of a textured pass: a layer's pixels, mapped, tinted and clipped.
-    pub fn surface(rect: Rect, src: [f32; 4], tint: Color, opacity: f32, corner: f32) -> Self {
+    pub fn surface(rect: Rect, map: impl Into<TextureMap>, tint: Color, opacity: f32, corner: f32) -> Self {
+        let map = map.into();
         Self {
             rect: [rect.x as f32, rect.y as f32, rect.width as f32, rect.height as f32],
-            src,
+            src: map.src,
+            swap: map.swap,
             colour: [0.0; 4],
             tint: components(tint),
             params: [0.0; 4],
@@ -124,6 +132,7 @@ impl Uniforms {
         Self {
             rect: [quad.x as f32, quad.y as f32, quad.width as f32, quad.height as f32],
             src: [0.0, 0.0, 1.0, 1.0],
+            swap: false,
             colour: components(colour),
             tint: components(tint),
             params: [grow, grow, band.0, band.1],
@@ -150,6 +159,7 @@ impl Uniforms {
         Self {
             rect: [quad.x as f32, quad.y as f32, quad.width as f32, quad.height as f32],
             src: [0.0, 0.0, 1.0, 1.0],
+            swap: false,
             colour: components(colour),
             tint: [1.0; 4],
             params: [offset[0], offset[1], blur, spread],
@@ -169,7 +179,8 @@ impl Uniforms {
         {
             write_floats(out, index * 16, part);
         }
-        write_floats(out, 96, &[self.corner, self.opacity, 0.0, 0.0]);
+        let swap = if self.swap { 1.0 } else { 0.0 };
+        write_floats(out, 96, &[self.corner, self.opacity, swap, 0.0]);
     }
 }
 
