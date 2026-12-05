@@ -68,6 +68,15 @@ pub const YUV_COMPUTE: &str = concat!(
     include_str!("wgsl/yuv_compute.wgsl")
 );
 
+/// The colour functions of `crate::colour` on the GPU (`GnoblinColour` and `gnoblin_colour_convert`), for a pass to
+/// include.
+pub const COLOUR_FUNCTIONS: &str = include_str!("wgsl/colour.wgsl");
+
+/// The pass that draws a texture into another colour space (`crate::colour::ColourTransform`): a surface's picture into
+/// its output's working space once per commit, and an HDR output's working space into its HDR10 signal at scan-out. It
+/// has its own two uniform blocks: the packed transform and the row order.
+pub const COLOUR: &str = concat!(include_str!("wgsl/colour.wgsl"), include_str!("wgsl/colour_pass.wgsl"));
+
 /// What goes in front of a user shader's source: the shared preamble, then the user pass's own uniform block, the backdrop's
 /// bindings and the `backdrop` function. The text comes first so that a refusal's line number is the user's, counted from
 /// the end of this prefix (`shader::user`).
@@ -85,6 +94,7 @@ mod tests {
         for (pass, stage) in [
             (YUV, naga::ShaderStage::Fragment),
             (YUV_COMPUTE, naga::ShaderStage::Compute),
+            (COLOUR, naga::ShaderStage::Fragment),
         ] {
             let module = naga::front::wgsl::Frontend::new()
                 .parse(pass)

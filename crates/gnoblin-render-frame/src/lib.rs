@@ -34,6 +34,8 @@
 
 /// What a renderer draws, as the renderer states it.
 pub mod capabilities;
+/// What a surface's colours mean and how they become an output's: transfer functions, primaries, HDR.
+pub mod colour;
 /// The kernel's answer on a client's dmabuf planes, asked before a renderer maps one.
 pub mod dmabuf;
 /// What a layer's effects mean in physical pixels, read by every renderer.
