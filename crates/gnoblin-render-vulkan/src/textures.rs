@@ -213,6 +213,8 @@ pub(super) struct Prepared {
     pub sets: Vec<(TextureSlot, vk::DescriptorSet)>,
     /// The size of each texture, which is what the plan lays the layers out by.
     pub sizes: Vec<(TextureSlot, (u32, u32))>,
+    /// The view of each texture, which the colour pass reads a described surface's picture from (`colour.rs`).
+    pub views: Vec<(TextureSlot, vk::ImageView)>,
     /// The uploads to record.
     pub copies: Vec<Copy>,
     /// The images made for this frame alone, retired with it.
@@ -625,6 +627,7 @@ impl TextureCache {
                 write_texture_set(frame.context, set, image.view(), sampler);
                 prepared.sets.push((wanted.slot, set));
                 prepared.sizes.push((wanted.slot, (shape.width, shape.height)));
+                prepared.views.push((wanted.slot, image.view()));
                 prepared.transient.push(image);
             }
         }
@@ -693,6 +696,7 @@ impl TextureCache {
         entry.used_value = frame.value;
         prepared.sets.push((slot, entry.set.set));
         prepared.sizes.push((slot, (entry.image.width(), entry.image.height())));
+        prepared.views.push((slot, entry.image.view()));
         prepared.keys.push(surface);
     }
 }

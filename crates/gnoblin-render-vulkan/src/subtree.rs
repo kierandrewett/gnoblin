@@ -505,7 +505,8 @@ impl Vulkan {
             return Err(RenderError::Failed);
         };
         let size = handles.size;
-        let read = self.read_back(handles.colour, size, Resting::sampled());
+        // A View's picture is eight-bit sRGB on every output.
+        let read = self.read_back(handles.colour, size, Resting::sampled(), 4);
         let bytes = read.map_err(|result| self.fail(result))?;
         self.trim();
         Image::new(size, size.width as usize * 4, bytes).ok_or(RenderError::Failed)

@@ -17,6 +17,7 @@ use gnoblin_render_software::{ViewCamera, ViewProjection, eye_pixel_matrix};
 use gnoblin_types::{Orientation, Vec3};
 
 use super::*;
+use crate::spatial::DepthExtras;
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -823,19 +824,19 @@ fn a_placed_layer_is_drawn_only_inside_the_damage_and_over_the_flat_layers() {
 fn a_placed_pipeline_is_made_when_first_drawn_with_and_once() {
     let size = Size::new(16, 16);
     let Some(mut vulkan) = renderer(size) else { return };
-    let none = || vulkan.gpu().extras.as_ref().map_or(0, DepthExtras::made);
+    let none = || vulkan.gpu().sdr.extras.as_ref().map_or(0, DepthExtras::made);
     assert_eq!(none(), 0, "a device that has drawn nothing has made none");
     let placed = || spatial_solid(Rect::new(0, 0, 16, 16), colour(255, 0, 0, 255), Mat4::IDENTITY, true);
     vulkan
         .draw(&layered_frame(Color::BLACK, size, vec![placed()]), Scale::IDENTITY)
         .expect("drawn");
-    let made = vulkan.gpu().extras.as_ref().map_or(0, DepthExtras::made);
+    let made = vulkan.gpu().sdr.extras.as_ref().map_or(0, DepthExtras::made);
     assert_eq!(made, 1, "an opaque solid makes the one pipeline it draws with");
     vulkan
         .draw(&layered_frame(Color::BLACK, size, vec![placed()]), Scale::IDENTITY)
         .expect("drawn again");
     assert_eq!(
-        vulkan.gpu().extras.as_ref().map_or(0, DepthExtras::made),
+        vulkan.gpu().sdr.extras.as_ref().map_or(0, DepthExtras::made),
         made,
         "and the next frame makes no more"
     );
@@ -966,14 +967,25 @@ fn a_supersampled_target_is_averaged_down_to_the_mode_as_the_cpu_does() {
         return;
     };
     let mut frame = frame(Color::BLACK, virtual_size);
-    // A checkerboard of one virtual pixel: every mode pixel averages two of each colour.
-    for y in 0..virtual_size.height as i32 {
-        for x in 0..virtual_size.width as i32 {
-            if (x + y) % 2 == 0 {
-                solid(&mut frame, Rect::new(x, y, 1, 1), colour(255, 255, 255, 255));
-            }
+    // A checkerboard of one virtual pixel: every mode pixel averages two of each colour. It is one client buffer drawn
+    // 1:1, not a solid a pixel: lavapipe 22 on the box took over the 10 s wait to draw 1536 solids (each with its own
+    // uniforms), which made this test time out with `Lost` on every run.
+    let (width, height) = (virtual_size.width as i32, virtual_size.height as i32);
+    let board = ShmClient::new(vec![BufferSpec::argb(width, height, |x, y| {
+        if (x + y) % 2 == 0 {
+            [255, 255, 255, 255]
+        } else {
+            [0, 0, 0, 255]
         }
-    }
+    })]);
+    frame.push_layer(surface(
+        &board,
+        0,
+        RectF::new(0.0, 0.0, f64::from(width), f64::from(height)),
+        Rect::new(0, 0, virtual_size.width, virtual_size.height),
+        1.0,
+        Color::WHITE,
+    ));
     solid(&mut frame, Rect::new(0, 0, 8, 8), colour(255, 0, 0, 255));
     vulkan.draw(&frame, Scale::IDENTITY).expect("the virtual frame");
     let averaged = vulkan.downsampled(mode, Orientation::Normal).expect("the average");

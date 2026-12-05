@@ -72,7 +72,8 @@ pub(super) fn compile(pass: &'static str, source: &str, stage: StageKind) -> Res
             .map_or_else(String::new, |place| format!("line {}: ", place.line_number));
         refused(format!("{at}{}", error.message()))
     })?;
-    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
+    // Push constants (naga's immediates) are core Vulkan; the colour pass takes its transform in them (`colour.rs`).
+    let info = Validator::new(ValidationFlags::all(), Capabilities::IMMEDIATES)
         .validate(&module)
         .map_err(|error| refused(format!("{error}")))?;
     let pipeline = PipelineOptions {

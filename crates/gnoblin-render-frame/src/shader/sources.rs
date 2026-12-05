@@ -77,6 +77,23 @@ pub const COLOUR_FUNCTIONS: &str = include_str!("wgsl/colour.wgsl");
 /// has its own two uniform blocks: the packed transform and the row order.
 pub const COLOUR: &str = concat!(include_str!("wgsl/colour.wgsl"), include_str!("wgsl/colour_pass.wgsl"));
 
+/// The Vulkan compute form of [`COLOUR`]: the conversion written into a storage image, the transform and the region in
+/// push constants. It writes `rgba8unorm`; [`colour_compute`] names another storage format.
+pub const COLOUR_COMPUTE: &str = concat!(
+    include_str!("wgsl/colour.wgsl"),
+    include_str!("wgsl/colour_compute.wgsl")
+);
+
+/// The storage image [`COLOUR_COMPUTE`] declares.
+const COLOUR_COMPUTE_OUT: &str = "texture_storage_2d<rgba8unorm, write>";
+
+/// [`COLOUR_COMPUTE`] writing a storage image of the WGSL storage format `format`: `rgba8unorm` for an SDR working space,
+/// `rgba16float` for an HDR one, `rgb10a2unorm` for an HDR10 signal.
+#[must_use]
+pub fn colour_compute(format: &str) -> String {
+    COLOUR_COMPUTE.replace(COLOUR_COMPUTE_OUT, &format!("texture_storage_2d<{format}, write>"))
+}
+
 /// What goes in front of a user shader's source: the shared preamble, then the user pass's own uniform block, the backdrop's
 /// bindings and the `backdrop` function. The text comes first so that a refusal's line number is the user's, counted from
 /// the end of this prefix (`shader::user`).
@@ -91,17 +108,33 @@ mod tests {
 
     #[test]
     fn every_pass_declares_the_entry_point() {
-        for (pass, stage) in [
+        let computes: Vec<String> = ["rgba8unorm", "rgba16float", "rgb10a2unorm"]
+            .into_iter()
+            .map(colour_compute)
+            .collect();
+        assert!(
+            COLOUR_COMPUTE.contains(COLOUR_COMPUTE_OUT),
+            "the pass declares what is replaced"
+        );
+        assert!(computes[1].contains("texture_storage_2d<rgba16float, write>"));
+        let mut passes = vec![
             (YUV, naga::ShaderStage::Fragment),
             (YUV_COMPUTE, naga::ShaderStage::Compute),
             (COLOUR, naga::ShaderStage::Fragment),
-        ] {
+        ];
+        passes.extend(computes.iter().map(|pass| (pass.as_str(), naga::ShaderStage::Compute)));
+        for (pass, stage) in passes {
             let module = naga::front::wgsl::Frontend::new()
                 .parse(pass)
                 .unwrap_or_else(|error| panic!("{}", error.emit_to_string(pass)));
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
-                .validate(&module)
-                .unwrap_or_else(|error| panic!("{error:?}"));
+            // The compute conversion takes its transform in push constants (naga's immediates), which every Vulkan device
+            // has.
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::IMMEDIATES,
+            )
+            .validate(&module)
+            .unwrap_or_else(|error| panic!("{error:?}"));
             assert!(
                 module
                     .entry_points

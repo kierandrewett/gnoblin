@@ -32,6 +32,7 @@ use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
 use gnoblin_render_software::Software;
 
 mod blur;
+mod colour;
 mod device;
 mod dmabuf;
 mod effects;

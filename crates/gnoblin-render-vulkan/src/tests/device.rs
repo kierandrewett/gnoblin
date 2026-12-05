@@ -1069,8 +1069,9 @@ fn a_device_without_a_depth_stencil_format_says_it_draws_no_view_and_every_effec
         return;
     };
     // What a device whose driver offers neither D24S8 nor D32S8 as a depth-stencil attachment is left with.
-    Rc::get_mut(&mut device)
-        .expect("the test holds the only reference to the device")
+    let held = Rc::get_mut(&mut device).expect("the test holds the only reference to the device");
+    Rc::get_mut(&mut held.sdr)
+        .expect("and no output holds its drawing")
         .extras = None;
     let narrowed = output(&device).device_draws();
     assert!(!narrowed.views, "a View is drawn on the CPU on such a device");

@@ -100,11 +100,13 @@ impl Vulkan {
         let averaged = self.average_into_shown(shown, orientation);
         self.collect();
         let image = averaged.map_err(|result| self.fail(result))?;
+        // An HDR output's average is in its working space; the picture is its SDR one, as a capture's is.
+        let format = self.drawing.passes.format;
         let bytes = self
-            .read_back(image, shown, Resting::attachment())
+            .read_back(image, shown, Resting::attachment(), super::colour::texel_bytes(format))
             .map_err(|result| self.fail(result))?;
         self.trim();
-        Image::new(shown, shown.width as usize * 4, bytes).ok_or(RenderError::Failed)
+        Image::new(shown, shown.width as usize * 4, super::colour::sdr_bytes(bytes, format)).ok_or(RenderError::Failed)
     }
 
     /// Runs the pass: the target is read whole and written over all of the averaged image, which is returned.
@@ -114,18 +116,17 @@ impl Vulkan {
         orientation: Orientation,
     ) -> Result<vk::Image, vk::Result> {
         let device = std::rc::Rc::clone(&self.device);
-        let Some(extras) = device.extras.as_ref() else {
+        let drawing = std::rc::Rc::clone(&self.drawing);
+        let Some(extras) = drawing.extras.as_ref() else {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         };
         let pipeline = extras
             .replacing(&device.pipelines, Replace::Downsample)
             .map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
-        if self
-            .shown
-            .as_ref()
-            .is_none_or(|held| Size::new(held.image.width(), held.image.height()) != shown)
-        {
-            let made = RenderTarget::new(&device.context, device.pipelines.render_pass, shown)?;
+        if self.shown.as_ref().is_none_or(|held| {
+            Size::new(held.image.width(), held.image.height()) != shown || held.image.format() != drawing.passes.format
+        }) {
+            let made = RenderTarget::new(&device.context, &drawing.passes, shown)?;
             if let Some(old) = self.shown.replace(made) {
                 // A frame in flight cannot be using it: it is only ever drawn and read inside one call. The queue may
                 // not have finished the read, though.
