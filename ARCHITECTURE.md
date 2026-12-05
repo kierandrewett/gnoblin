@@ -93,7 +93,7 @@ outlives each of them.
   `crates/gnoblin-capture`, `crates/gnoblin-pipewire-export`, `crates/gnoblin-xwayland`: input, outputs, cursors, screen
   capture and Xwayland.
 - `crates/gnoblin-lock`, `crates/gnoblin-lock-auth`: the session lock state machine and its PAM check.
-- `crates/gnoblin-wm-api`, `crates/gnoblin-std-wm`: the window-manager provider contract and the stock window manager.
+- `crates/gnoblin-wm-api`, `crates/gnoblin-std-wm`: the window-manager provider contract, and a window manager the tests register in place of a plugin (no session registers it).
 
 ### Around the compositor
 

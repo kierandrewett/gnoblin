@@ -5,10 +5,11 @@
 //! each test asserts is where the compositor says it placed them (`gnoblinctl window get`), so it is what a user would see:
 //!
 //! - **Example 17.** A core-only native plugin that holds no tree, in a session where no std is loaded (the binary and the core
-//!   copied beside no std library): window management is the core's `NullWm`, which places every window at the origin and has no
-//!   cascade.
+//!   copied beside no std library): window management is the core's `NullWm`, which places every window at the origin, has no
+//!   cascade and focuses no window.
 //! - **The stock session.** The plugin host opens `libgnoblin-std.so.1` itself for the model every plugin shares, and std registers
-//!   its window manager: the second window cascades off the first, as the default desktop always did.
+//!   no window manager: with no plugin placing or focusing windows, the core's `NullWm` puts each at the origin and gives none the
+//!   keyboard.
 //! - **A stock session on a prefix with no std.** The same binary and core copied beside no std library: the session starts,
 //!   says std is not loaded and what runs instead, and runs `NullWm`.
 //!
@@ -20,8 +21,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use support::Mapper;
 use support::native_plugin::*;
+use support::{Mapper, STATE_ACTIVATED};
 
 /// The directory of the binary under test, where `cargo xtask stage` puts the core and std libraries.
 fn stage_dir() -> PathBuf {
@@ -92,14 +93,22 @@ fn placed(session: &mut Gnoblin, app_id: &str) -> (i64, i64) {
     }
 }
 
-/// Maps two windows and returns where the compositor places each.
-fn two_windows(session: &mut Gnoblin) -> ((i64, i64), (i64, i64)) {
+/// Maps two windows and returns where the compositor places each, and whether either was given the keyboard.
+fn two_windows(session: &mut Gnoblin) -> ((i64, i64), (i64, i64), bool) {
     let mut mapper = Mapper::connect(&session.wayland());
+    let keys = mapper.keyboard();
     mapper.map_window("first", "First");
     let first = placed(session, "first");
     mapper.map_window("second", "Second");
     let second = placed(session, "second");
-    ((first.0, first.1), (second.0, second.1))
+    // A window manager that focuses a window on map does it as it places it; the wait and the roundtrip deliver what it sent.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    mapper.roundtrip();
+    let focused = keys.holding()
+        || [0, 1]
+            .into_iter()
+            .any(|window| mapper.states(window).contains(&STATE_ACTIVATED));
+    ((first.0, first.1), (second.0, second.1), focused)
 }
 
 fn is_std(path: &str) -> bool {
@@ -128,9 +137,10 @@ fn example_17_a_core_only_plugin_with_no_std_loaded_runs_nullwm() {
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_plugin_runs();
 
-    let (first, second) = two_windows(&mut session);
+    let (first, second, focused) = two_windows(&mut session);
     assert_eq!(first, (0, 0), "NullWm places a window at the origin");
     assert_eq!(second, (0, 0), "and the next one there too: it has no cascade");
+    assert!(!focused, "and gives no window the keyboard: it has no focus policy");
     assert!(
         !session.mapped_files().iter().any(|path| is_std(path)),
         "no std library is mapped: {:#?}",
@@ -144,7 +154,7 @@ fn example_17_a_core_only_plugin_with_no_std_loaded_runs_nullwm() {
 }
 
 #[test]
-fn the_stock_session_opens_std_and_its_window_manager_cascades_windows() {
+fn the_stock_session_opens_std_and_registers_no_window_manager() {
     staged_std();
     let mut session = Gnoblin::launch(Home::new(), Launch::compositor(&[]));
     session.wait_serving();
@@ -152,14 +162,18 @@ fn the_stock_session_opens_std_and_its_window_manager_cascades_windows() {
         line.contains("std's object model is shared by every plugin")
     });
 
-    let (first, second) = two_windows(&mut session);
-    assert_ne!(
-        first,
-        (0, 0),
-        "the stock window manager places the first window off the origin (the second is at {second:?})\n{}",
+    let (first, second, focused) = two_windows(&mut session);
+    assert_eq!(
+        (first, second),
+        ((0, 0), (0, 0)),
+        "std registers no window manager, so NullWm places both windows at the origin\n{}",
         session.log_text()
     );
-    assert_ne!(second, first, "and cascades the second off the first");
+    assert!(
+        !focused,
+        "and no plugin focuses windows, so neither takes the keyboard\n{}",
+        session.log_text()
+    );
     assert!(
         session.mapped_files().iter().any(|path| is_std(path)),
         "the compositor process maps std: {:#?}",
@@ -186,9 +200,10 @@ fn a_stock_session_on_a_prefix_with_no_std_says_so_and_runs_nullwm() {
         said.text
     );
 
-    let (first, second) = two_windows(&mut session);
+    let (first, second, focused) = two_windows(&mut session);
     assert_eq!(first, (0, 0), "NullWm places a window at the origin");
     assert_eq!(second, (0, 0), "and the next one there too");
+    assert!(!focused, "and gives no window the keyboard");
     assert!(
         !session.mapped_files().iter().any(|path| is_std(path)),
         "no std library is mapped: {:#?}",
