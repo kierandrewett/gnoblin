@@ -68,10 +68,14 @@ fn the_conversion_pass_applies_the_encodings_matrix() {
         return;
     };
     let planes = YuvPlanes::of(Fourcc::Nv12).expect("NV12 has two planes");
-    // A 4x2 picture, its left half `left` and its right half `right`; one chroma texel per half.
+    // A 4x2 picture, its left half `left` and its right half `right`; one chroma texel per half. The second luma row is
+    // darker (`ROW_STEP` less Y), so the picture's first memory row must be the luma plane's first row: the order a
+    // direct import keeps, which the layer's mapping assumes.
+    const ROW_STEP: u8 = 30;
+    let row_codes = |colour: Yuv, y: u8| [colour[0] - ROW_STEP * y, colour[1], colour[2]];
     let (left, right) = (RED, RED_709_FULL);
-    let luma: Vec<u8> = (0..2)
-        .flat_map(|_| [left, left, right, right])
+    let luma: Vec<u8> = (0..2u8)
+        .flat_map(|y| [left, left, right, right].map(|colour| row_codes(colour, y)))
         .flat_map(|colour| [colour[0], 0, 0, 255])
         .collect();
     let chroma: Vec<u8> = [left, right]
@@ -98,10 +102,14 @@ fn the_conversion_pass_applies_the_encodings_matrix() {
         gles.device.release(picture);
         // The outer columns read one chroma texel each; the inner two blend both, as a bilinear upsample does.
         for (x, codes) in [(0usize, left), (3, right)] {
-            for y in 0..2usize {
-                let at = (y * 4 + x) * 4;
+            for y in 0..2u8 {
+                let at = (usize::from(y) * 4 + x) * 4;
                 let got: [u8; 4] = bytes[at..at + 4].try_into().expect("a pixel");
-                assert_rgb(got, on_cpu(encoding, codes), &format!("{encoding:?} at ({x}, {y})"));
+                assert_rgb(
+                    got,
+                    on_cpu(encoding, row_codes(codes, y)),
+                    &format!("{encoding:?} at ({x}, {y})"),
+                );
             }
         }
     }

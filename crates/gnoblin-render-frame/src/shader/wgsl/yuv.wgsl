@@ -1,7 +1,10 @@
 // The GLES pass that draws a two-plane YUV buffer into an RGBA texture of its size, once per commit.
 //
-// The quad covers the whole target and `local` runs from (0, 0) to (1, 1) across it; texel row `r` of the target is
-// drawn from luma row `r`, so the RGBA texture has the rows in the order the buffer has them, as a direct import would.
+// The quad covers the whole target and `local` runs from (0, 0) at the top to (1, 1) across it, top as the compositor
+// counts. A GL framebuffer's first memory row is its bottom, so the pass reads luma row `h - 1 - r` for the target's
+// on-screen row `r`: the RGBA texture's first memory row is then the buffer's first row, as a direct import would have
+// it, and the layer is mapped exactly as an RGB buffer is (found on radeonsi and llvmpipe: drawn the other way, an
+// upright NV12 buffer showed upside down).
 //
 // Layout: `GnoblinYuv` (block 0) is the matrix, three `vec4`; `GnoblinYuvPlanes` (block 1) holds in `chroma.xy` how far
 // a chroma texture coordinate moves per luma one (`YuvPlanes::chroma_scale`). The luma plane is on the layer's texture
@@ -30,7 +33,8 @@ struct GnoblinYuvOut {
 
 @fragment
 fn gnoblin_entry(@location(0) local: vec2<f32>) -> GnoblinYuvOut {
-    let luma = textureSampleLevel(gnoblin_luma, gnoblin_luma_sampler, local, 0.0).r;
-    let chroma = textureSampleLevel(gnoblin_chroma, gnoblin_chroma_sampler, local * gnoblin_yuv_planes.chroma.xy, 0.0).rg;
+    let at = vec2<f32>(local.x, 1.0 - local.y);
+    let luma = textureSampleLevel(gnoblin_luma, gnoblin_luma_sampler, at, 0.0).r;
+    let chroma = textureSampleLevel(gnoblin_chroma, gnoblin_chroma_sampler, at * gnoblin_yuv_planes.chroma.xy, 0.0).rg;
     return GnoblinYuvOut(gnoblin_yuv_to_rgb(gnoblin_yuv.red, gnoblin_yuv.green, gnoblin_yuv.blue, luma, chroma));
 }
