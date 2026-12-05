@@ -45,24 +45,11 @@ pub(crate) struct PolicyWorld {
     reposition: reposition::KeyMode,
 }
 
-pub(crate) use requests::RestRect;
 /// The titlebar's drag: the move drag of a `move` request, from the frame's press to its release.
 pub(crate) use requests::{begin_frame_move, end_frame_move, follow_frame_move};
 /// The stock answers to maximise, unmaximise and minimise, which the titlebar's buttons and the window menu give as well, so a window
 /// maximised one way is restored the other way to the rectangle it had.
 pub(crate) use requests::{maximise, minimise, unmaximise};
-
-impl PolicyWorld {
-    /// The rectangles every window goes back to, for a reload to hand on.
-    pub(crate) fn rests(&self) -> Vec<RestRect> {
-        self.requests.rests()
-    }
-
-    /// Keeps the rectangles an earlier generation handed over.
-    pub(crate) fn restore_rests(&mut self, rests: &[RestRect]) {
-        self.requests.restore_rests(rests);
-    }
-}
 
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
@@ -129,11 +116,6 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
     reposition::watch(ui);
     focus::turn(ui);
     requests::turn(ui);
-}
-
-/// A window's frame changed the room it takes: the rectangle a maximised window returns to keeps the frame's place.
-pub(crate) fn frame_moved(ui: &Ui, client: u64, was: &crate::floating::Inset, now: &crate::floating::Inset) {
-    requests::follow_frame(ui, client, was, now);
 }
 
 /// How long until the policy needs a turn, in milliseconds.

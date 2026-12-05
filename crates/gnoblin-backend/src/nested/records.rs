@@ -33,12 +33,13 @@
 //! Each output is an [`OutputState`] and the connection is a [`ParentConnection`]. Every
 //! event either takes a row below or is refused, and each row has a named test.
 //!
-//! Output (`configure` and `prefer_scale` take a size or scale only while `Open`):
+//! Output (`configure`, `prefer_scale` and `prefer_refresh` take a size, scale or refresh rate only while `Open`):
 //!
 //! | From      | Event         | To        | Test                                                       |
 //! |-----------|---------------|-----------|------------------------------------------------------------|
 //! | `Open`    | `configure`   | `Open`    | `tests::an_open_output_takes_a_configure`                  |
 //! | `Open`    | `prefer_scale`| `Open`    | `tests::an_open_output_takes_a_scale_preference`           |
+//! | `Open`    | `prefer_refresh`| `Open`  | `tests::a_refresh_change_is_a_configure_of_its_own`        |
 //! | `Open`    | `close`       | `Closing` | `tests::a_close_request_marks_the_output_closing`          |
 //! | `Closing` | `configure`   | refused   | `tests::a_closing_output_refuses_a_configure`              |
 //! | `Closing` | `prefer_scale`| refused   | `tests::a_closing_output_refuses_a_scale_preference`       |
@@ -62,11 +63,23 @@ use gnoblin_types::{OutputId, Scale, Size};
 
 use super::input::Seat;
 
+/// What the parent gives one output's window: the logical size its configure asked for, the scale it prefers the
+/// surface drawn at, and the refresh rate of the parent output the surface is on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct ParentWindow {
+    /// The window's content, in the parent's logical pixels.
+    pub size: Size,
+    /// The scale the parent prefers the surface drawn at.
+    pub scale: Scale,
+    /// The refresh rate of the parent output the surface is on, in millihertz, or zero when the parent states none.
+    pub refresh_mhz: u32,
+}
+
 /// What the table has to tell the backend after a batch of parent events.
 #[derive(Debug, Default)]
 pub(crate) struct Changes {
-    /// Outputs whose applied size or scale changed: index, size and scale.
-    pub configured: Vec<(usize, Size, Scale)>,
+    /// Outputs whose window changed size, scale or refresh rate: index and what the parent gives the window now.
+    pub configured: Vec<(usize, ParentWindow)>,
     /// Outputs the parent asked to close.
     pub closed: Vec<usize>,
     /// Outputs the parent finished a frame on.
@@ -106,14 +119,16 @@ struct Record {
     output: OutputId,
     /// The connector name the output is reported under, such as `NESTED-1`.
     connector: String,
-    /// The size and scale the backend has been told about.
-    applied: Option<(Size, Scale)>,
+    /// What the backend has been told the parent gives the window.
+    applied: Option<ParentWindow>,
     /// The size of the latest configure the backend has not been told about yet.
     size: Option<Size>,
     /// The scale the parent last preferred, from `wp_fractional_scale_v1`, when the parent offers the protocol.
     fractional: Option<Scale>,
     /// The integer scale of the parent outputs the surface is on, or zero until the parent says which they are.
     integer: u32,
+    /// The refresh rate of the parent output the surface is on, in millihertz, or zero while the parent states none.
+    refresh_mhz: u32,
     /// Where the parent's request to close the output has got to.
     state: OutputState,
     /// Whether the parent has finished a frame for this output that has not been reported yet.
@@ -164,6 +179,7 @@ impl Table {
             size: None,
             fractional: None,
             integer: 0,
+            refresh_mhz: 0,
             state: OutputState::Open,
             frame_done: false,
             released: Vec::new(),
@@ -181,8 +197,8 @@ impl Table {
         self.records.get(index).map(|record| record.connector.as_str())
     }
 
-    /// The size and scale the backend has been told about, if it has been told.
-    pub fn applied(&self, index: usize) -> Option<(Size, Scale)> {
+    /// What the backend has been told the parent gives the window, if it has been told.
+    pub fn applied(&self, index: usize) -> Option<ParentWindow> {
         self.records.get(index).and_then(|record| record.applied)
     }
 
@@ -212,6 +228,15 @@ impl Table {
             && record.state == OutputState::Open
         {
             record.integer = factor;
+        }
+    }
+
+    /// The parent output the surface is on refreshes at `refresh_mhz`; zero is a parent that states no rate.
+    pub fn prefer_refresh(&mut self, index: usize, refresh_mhz: u32) {
+        if let Some(record) = self.records.get_mut(index)
+            && record.state == OutputState::Open
+        {
+            record.refresh_mhz = refresh_mhz;
         }
     }
 
@@ -272,13 +297,16 @@ impl Table {
             changes.disconnected = true;
         }
         for (index, record) in self.records.iter_mut().enumerate() {
-            let size = record.size.or_else(|| record.applied.map(|(size, _)| size));
+            let size = record.size.or_else(|| record.applied.map(|applied| applied.size));
             if let Some(size) = size {
-                let scale = record.scale();
-                let wanted = (size, scale);
+                let wanted = ParentWindow {
+                    size,
+                    scale: record.scale(),
+                    refresh_mhz: record.refresh_mhz,
+                };
                 if record.applied != Some(wanted) {
                     record.applied = Some(wanted);
-                    changes.configured.push((index, size, scale));
+                    changes.configured.push((index, wanted));
                 }
             }
             if record.state == OutputState::Closing {
@@ -312,6 +340,40 @@ mod tests {
         (table, index)
     }
 
+    /// A window of `size` at `scale` on a parent output that states no refresh rate.
+    fn at(size: Size, scale: Scale) -> ParentWindow {
+        ParentWindow {
+            size,
+            scale,
+            refresh_mhz: 0,
+        }
+    }
+
+    #[test]
+    fn a_refresh_change_is_a_configure_of_its_own() {
+        let (mut table, index) = table();
+        table.configure(index, Size::new(800, 600));
+        let _ = table.take_changes();
+        table.prefer_refresh(index, 144_000);
+        assert_eq!(
+            table.take_changes().configured,
+            vec![(
+                index,
+                ParentWindow {
+                    size: Size::new(800, 600),
+                    scale: Scale::IDENTITY,
+                    refresh_mhz: 144_000,
+                }
+            )],
+            "the window moved to a parent output of another rate, with no new size"
+        );
+        table.prefer_refresh(index, 144_000);
+        assert!(
+            table.take_changes().configured.is_empty(),
+            "the same rate again is no change"
+        );
+    }
+
     #[test]
     fn a_resize_storm_reports_the_latest_size_once() {
         let (mut table, index) = table();
@@ -321,7 +383,7 @@ mod tests {
         let changes = table.take_changes();
         assert_eq!(
             changes.configured,
-            vec![(index, Size::new(1024, 100), Scale::IDENTITY)],
+            vec![(index, at(Size::new(1024, 100), Scale::IDENTITY))],
             "one change, at the size the storm ended on"
         );
         assert!(
@@ -336,11 +398,11 @@ mod tests {
         table.configure(index, Size::new(800, 600));
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::IDENTITY)]
+            vec![(index, at(Size::new(800, 600), Scale::IDENTITY))]
         );
         table.configure(index, Size::new(800, 600));
         assert!(table.take_changes().configured.is_empty(), "the parent repeated itself");
-        assert_eq!(table.applied(index), Some((Size::new(800, 600), Scale::IDENTITY)));
+        assert_eq!(table.applied(index), Some(at(Size::new(800, 600), Scale::IDENTITY)));
     }
 
     #[test]
@@ -351,7 +413,7 @@ mod tests {
         table.prefer_scale(index, Scale::new(3, 2));
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::new(3, 2))],
+            vec![(index, at(Size::new(800, 600), Scale::new(3, 2)))],
             "a preferred scale with no new size still changes what the output composes at"
         );
     }
@@ -364,13 +426,13 @@ mod tests {
         table.prefer_integer_scale(index, 2);
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::integral(2))],
+            vec![(index, at(Size::new(800, 600), Scale::integral(2)))],
             "a surface on a scale-2 output composes at 2 when the parent states no fractional scale"
         );
         table.prefer_integer_scale(index, 1);
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::IDENTITY)],
+            vec![(index, at(Size::new(800, 600), Scale::IDENTITY))],
             "the scale follows the surface to another output"
         );
     }
@@ -383,7 +445,7 @@ mod tests {
         table.prefer_scale(index, Scale::new(3, 2));
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::new(3, 2))]
+            vec![(index, at(Size::new(800, 600), Scale::new(3, 2)))]
         );
         table.prefer_integer_scale(index, 3);
         assert!(
@@ -399,7 +461,7 @@ mod tests {
         table.prefer_integer_scale(index, 0);
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::IDENTITY)]
+            vec![(index, at(Size::new(800, 600), Scale::IDENTITY))]
         );
     }
 
@@ -524,7 +586,7 @@ mod tests {
         table.configure(index, Size::new(800, 600));
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::IDENTITY)]
+            vec![(index, at(Size::new(800, 600), Scale::IDENTITY))]
         );
     }
 
@@ -535,7 +597,7 @@ mod tests {
         table.prefer_scale(index, Scale::new(3, 2));
         assert_eq!(
             table.take_changes().configured,
-            vec![(index, Size::new(800, 600), Scale::new(3, 2))]
+            vec![(index, at(Size::new(800, 600), Scale::new(3, 2)))]
         );
     }
 

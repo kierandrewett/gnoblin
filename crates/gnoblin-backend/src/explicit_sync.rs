@@ -23,7 +23,7 @@
 //!    kernel lacks `DRM_IOCTL_SYNCOBJ_EVENTFD` makes [`ExplicitSync::on_node`] refuse, so no global is created and a
 //!    client keeps implicit sync: `a_session_on_a_software_vulkan_device_does_not_serve_syncobj` in
 //!    `gnoblin-wayland/tests/syncobj.rs`.
-//! 2. **A release point signals under a draw.** Only a renderer that reports [`Retirement`] is offered: Vulkan through
+//! 2. **A release point signals under a draw.** Only a renderer that reports [`Retirement`](crate::Retirement) is offered: Vulkan through
 //!    its device timeline, GLES through an EGL fence after each frame (`gnoblin_render_gles::retire`, offered only on a
 //!    display with `EGL_KHR_fence_sync`); the software renderer reports none and is never asked. On DRM the device
 //!    answers for every output it drives, so one count orders the frames of all of them.
@@ -115,19 +115,6 @@ impl ExplicitSync {
     pub fn into_device(self) -> DrmDeviceFd {
         self.device
     }
-}
-
-/// How far the GPU has got through the frames a backend submitted.
-///
-/// Both counts only grow while the device lives, and a frame is counted when it is submitted, whatever it drew. A client's
-/// buffer that any frame up to `submitted` may have read is safe to release once `retired` reaches that count. Everything
-/// zero, the default, is a backend with nothing outstanding.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Retirement {
-    /// The number of the last submission.
-    pub submitted: u64,
-    /// The number of the last submission the GPU has finished, and every one before it.
-    pub retired: u64,
 }
 
 #[cfg(test)]

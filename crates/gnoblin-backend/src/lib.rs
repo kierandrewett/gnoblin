@@ -182,7 +182,8 @@ pub use selection::{SelectionRefusal, SelectionTarget};
 pub use tablet::{PadLayout, Stylus, TabletAxes, TabletEvent, TabletTool, ToolAxes, ToolKind};
 
 pub use dmabuf::{DmabufCopy, DmabufCopyError, DmabufImportError, DmabufProvider, DmabufSource, DmabufSupport};
-pub use explicit_sync::{ExplicitSync, ExplicitSyncRefusal, Retirement};
+pub use explicit_sync::{ExplicitSync, ExplicitSyncRefusal};
+pub use gnoblin_render_frame::retire::Retirement;
 
 gnoblin_log::logger!(log = "backend");
 
@@ -1210,6 +1211,13 @@ pub trait Backend<S: Host + 'static> {
     /// output. The default is the one mode the output is in, which is every mode a virtual output has.
     fn output_modes(&self, output: OutputId) -> Vec<DisplayMode> {
         self.output(output).map(|known| vec![known.mode]).unwrap_or_default()
+    }
+
+    /// The scale `output` takes when nothing in the session sets one, or [`None`] when that is the identity scale. A
+    /// nested output's window has the scale its host prefers for it, so `monitors.global-scale` left unset, or an
+    /// `output` section's scale removed, gives the output back to its host's scale and not to one.
+    fn natural_scale(&self, _output: OutputId) -> Option<Scale> {
+        None
     }
 }
 

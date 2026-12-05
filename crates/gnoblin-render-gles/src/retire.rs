@@ -22,16 +22,8 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use gnoblin_render_frame::retire::Retirement;
 use smithay::backend::egl::fence::EGLFence;
-
-/// How many frames the process's GLES renderers have submitted, and how many of those the GPU has finished.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FrameProgress {
-    /// Frames submitted, counted from one.
-    pub submitted: u64,
-    /// The highest frame number at or below which every frame has finished.
-    pub retired: u64,
-}
 
 /// Something that says whether the GPU has passed it: an EGL fence, or a stand-in in a test.
 trait Signal {
@@ -76,7 +68,7 @@ impl<F: Signal> FrameLog<F> {
     }
 
     /// Takes off every signalled fence from the oldest on, and answers how far the frames have got.
-    fn progress(&mut self) -> FrameProgress {
+    fn progress(&mut self) -> Retirement {
         while let Some((number, fence)) = self.pending.front() {
             if !fence.signalled() {
                 break;
@@ -87,7 +79,7 @@ impl<F: Signal> FrameLog<F> {
         if self.pending.is_empty() {
             self.retired = self.submitted;
         }
-        FrameProgress {
+        Retirement {
             submitted: self.submitted,
             retired: self.retired,
         }
@@ -104,7 +96,7 @@ pub(crate) fn submit(fence: Option<EGLFence>) -> u64 {
 
 /// How far the GPU has got through every frame the process's GLES renderers drew.
 #[must_use]
-pub fn frames_retired() -> FrameProgress {
+pub fn frames_retired() -> Retirement {
     FRAMES.lock().unwrap_or_else(PoisonError::into_inner).progress()
 }
 
@@ -133,7 +125,7 @@ mod tests {
         assert_eq!(log.submit(Some(second.clone())), 2);
         assert_eq!(
             log.progress(),
-            FrameProgress {
+            Retirement {
                 submitted: 2,
                 retired: 0
             }
@@ -141,7 +133,7 @@ mod tests {
         second.0.set(true);
         assert_eq!(
             log.progress(),
-            FrameProgress {
+            Retirement {
                 submitted: 2,
                 retired: 0
             },
@@ -150,7 +142,7 @@ mod tests {
         first.0.set(true);
         assert_eq!(
             log.progress(),
-            FrameProgress {
+            Retirement {
                 submitted: 2,
                 retired: 2
             }
@@ -167,7 +159,7 @@ mod tests {
         log.submit(None);
         assert_eq!(
             log.progress(),
-            FrameProgress {
+            Retirement {
                 submitted: 3,
                 retired: 1
             }
@@ -175,7 +167,7 @@ mod tests {
         first.0.set(true);
         assert_eq!(
             log.progress(),
-            FrameProgress {
+            Retirement {
                 submitted: 3,
                 retired: 3
             }

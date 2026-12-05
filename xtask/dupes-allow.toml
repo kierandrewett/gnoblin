@@ -3084,3 +3084,81 @@ left = "gnoblin-client::Committed"
 right = "gnoblin-compositor::Accepted"
 kind = "same-shape"
 reason = "Committed is what a client is told after a configuration commit or reload; Accepted is what the compositor's dispatcher records after accepting a document; they share a revision and notices by coincidence, and the client never links the compositor"
+
+[[allow]]
+left = "gnoblin-backend::Recovery"
+right = "gnoblin-session::Recovery"
+kind = "same-name"
+reason = "the backend one is an output renderer's loss state and rebuild; the session one is the session's restart of a crashed child"
+
+[[allow]]
+left = "gnoblin-core::Host"
+right = "gnoblin-render-gles::Host"
+kind = "same-name"
+reason = "the gles one is a test-only stand-in for Smithay's renderer host; core's is the plugin-facing host"
+
+[[allow]]
+left = "gnoblin-render-gles::Host"
+right = "gnoblin-service-core::Host"
+kind = "same-name"
+reason = "the gles one is a test-only stand-in for Smithay's renderer host; service-core's hosts a service"
+
+[[allow]]
+left = "gnoblin-core::Signal"
+right = "gnoblin-render-vulkan::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; core's is a process signal"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Signal"
+right = "gnoblin-schema::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; the schema one is a declared object signal"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Signal"
+right = "gnoblin-session::Signal"
+kind = "same-name"
+reason = "the vulkan one is the private semaphore a scan-out write signals; the session one is a process signal"
+
+[[allow]]
+left = "gnoblin-output::Layout"
+right = "gnoblin-render-vulkan::Layout"
+kind = "same-name"
+reason = "the vulkan one is a private description of one dmabuf memory plane; the output one is the output arrangement"
+
+[[allow]]
+left = "gnoblin-render-vulkan::Layout"
+right = "gnoblin-std-impl::Layout"
+kind = "same-name"
+reason = "the vulkan one is a private description of one dmabuf memory plane; std's is a table layout"
+
+[[allow]]
+left = "gnoblin-pipewire-export::Plane"
+right = "gnoblin-render-vulkan::Plane"
+kind = "same-name"
+reason = "the vulkan one is an imported image's memory plane on the device; the pipewire one is a plane of a buffer handed to PipeWire; neither crate links the other"
+
+[[allow]]
+left = "gnoblin-render-frame::Range"
+right = "gnoblin-schema::Range"
+kind = "same-name"
+reason = "the render-frame one is a YUV quantisation range (full or limited); the schema one is a numeric bound of a declared value"
+
+[[allow]]
+left = "gnoblin-wayland::Cached"
+right = "gnoblin-wayland-wp-color-representation-v1::Cached"
+kind = "same-name"
+reason = "each is the double-buffered state its own protocol keeps in a surface's cached state; the protocols differ"
+
+[[allow]]
+left = "gnoblin-wayland-wp-color-representation-v1::SurfaceUserData"
+right = "gnoblin-wayland-wp-viewporter::Viewport"
+kind = "same-shape"
+reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-core-impl::Told"
+right = "gnoblin-wayland-testkit::Told"
+kind = "same-name"
+reason = "the core-impl one is what a settled operation tells its callbacks; the testkit one is what one presentation feedback told a test client; neither crate links the other"

@@ -478,7 +478,7 @@ impl AnyRenderer {
     /// node, so it answers `None`. The software renderer reports no retirement, so a client of it keeps implicit sync.
     #[must_use]
     pub fn explicit_sync(&mut self) -> Option<crate::ExplicitSync> {
-        let (kind, node) = match self {
+        let (kind, node): (&str, Option<u64>) = match self {
             Self::Software(_) => return None,
             #[cfg(feature = "gles")]
             Self::Gles(gles) => {
@@ -511,21 +511,9 @@ impl AnyRenderer {
         match self {
             Self::Software(_) => crate::Retirement::default(),
             #[cfg(feature = "gles")]
-            Self::Gles(_) => {
-                let progress = gnoblin_render_gles::retire::frames_retired();
-                crate::Retirement {
-                    submitted: progress.submitted,
-                    retired: progress.retired,
-                }
-            }
+            Self::Gles(_) => gnoblin_render_gles::retire::frames_retired(),
             #[cfg(feature = "vulkan")]
-            Self::Vulkan(vulkan) => {
-                let progress = vulkan.gpu().frame_progress();
-                crate::Retirement {
-                    submitted: progress.submitted,
-                    retired: progress.completed,
-                }
-            }
+            Self::Vulkan(vulkan) => vulkan.gpu().frame_progress(),
         }
     }
 

@@ -55,6 +55,8 @@ pub mod grade;
 pub mod image;
 /// A renderer's request for another frame, for work that finishes after `draw` returned.
 pub mod redraw;
+/// How far the GPU has got through what a renderer submitted, read before a client's buffer is released.
+pub mod retire;
 /// The renderer-neutral half of the shader pipeline.
 pub mod shader;
 /// Writes rendered pixels into a client's `wl_shm` buffer.

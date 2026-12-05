@@ -355,8 +355,8 @@ impl Default for Config {
 }
 
 /// Moves the backend's outputs from the `previous` global scale to the `next` one and returns
-/// whether anything changed. `None` is the identity scale, which is what an output has when no
-/// global scale is set.
+/// whether anything changed. `None` is the scale an output has when no global scale is set: its
+/// backend's natural scale (a nested session's window has its host's), or the identity scale.
 ///
 /// Only outputs still at the previous scale and with no scale of their own (`own_scale`, a scale their profile names) move,
 /// so a scale a person, a client of `zwlr_output_management_v1` or a configuration section set is not overwritten by a
@@ -374,17 +374,27 @@ pub(crate) fn apply_global_scale(
     if previous == next {
         return false;
     }
-    let from = gnoblin_types::Scale::integral(previous.unwrap_or(1));
-    let to = gnoblin_types::Scale::integral(next.unwrap_or(1));
     let targets: Vec<_> = backend
         .outputs()
         .iter()
-        .filter(|output| output.scale == from && !own_scale(output))
-        .map(|output| (output.id, output.mode, output.supersample, output.orientation))
+        .filter_map(|output| {
+            let natural = backend
+                .natural_scale(output.id)
+                .unwrap_or(gnoblin_types::Scale::IDENTITY);
+            let from = previous.map_or(natural, gnoblin_types::Scale::integral);
+            let to = next.map_or(natural, gnoblin_types::Scale::integral);
+            (output.scale == from && output.scale != to && !own_scale(output)).then_some((
+                output.id,
+                output.mode,
+                to,
+                output.supersample,
+                output.orientation,
+            ))
+        })
         .collect();
-    for (id, mode, supersample, orientation) in targets {
+    for (id, mode, to, supersample, orientation) in targets {
         if let Err(error) = backend.configure_output(id, mode, to, supersample, orientation) {
-            log::warn!(area = "monitors", %error, "global-scale {} refused; the output keeps its scale", next.unwrap_or(1));
+            log::warn!(area = "monitors", %error, scale = to.as_f64(), "global-scale refused; the output keeps its scale");
         }
     }
     true
@@ -958,9 +968,20 @@ impl Server {
                     control.backend_lost.store(true, std::sync::atomic::Ordering::SeqCst);
                     control.request_stop();
                 }
+                // A backend that changed an output on its own (a nested session's host moved or resized its window) is
+                // put back to what the document sets before the layout is settled: the configuration wins.
+                let resized: Vec<gnoblin_types::OutputId> = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        BackendEvent::OutputResized { output, .. } => Some(*output),
+                        _ => None,
+                    })
+                    .collect();
+                let reasserted =
+                    !resized.is_empty() && output_sections.reassert(state, backend.as_mut(), global_scale, &resized);
                 // A section that moved, turned off or mirrored an output changes the layout and the heads
                 // `zwlr_output_management_v1` publishes as much as a hotplug does.
-                let outputs_changed = outputs_moved || events.iter().any(is_output_change);
+                let outputs_changed = outputs_moved || reasserted || events.iter().any(is_output_change);
                 if outputs_changed {
                     // A hotplug, a removal or a mode change: the whole layout is
                     // recomputed from the connected set, once, rather than patched

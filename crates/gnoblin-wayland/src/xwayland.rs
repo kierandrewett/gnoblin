@@ -58,6 +58,15 @@
 //!    `a_floating_x11_window_is_granted_the_size_it_asks_for_while_a_plugin_holds_the_tree`,
 //!    `a_request_the_plugin_does_not_grant_is_answered_with_the_geometry_the_window_has` and
 //!    `a_size_asked_for_before_the_window_maps_is_granted`.
+//! 8. **An event from a session that ended is acted on.** Smithay never removes its window
+//!    manager's event source, and a worker thread keeps reading the X connection into it, so
+//!    events the old server had already sent can arrive after the attempt was replaced or
+//!    stopped (a configuration commit, a crash). The old manager is kept until its
+//!    connection reports it closed, which is the last thing the source delivers, so Smithay
+//!    can still read the event, and every callback of a manager that is not the running one
+//!    returns without touching the session
+//!    (`an_x11_event_that_arrives_after_its_session_was_replaced_is_ignored` and
+//!    `an_x11_event_that_arrives_after_its_session_was_stopped_is_ignored`).
 //!
 //! # What this slice does not do
 //!
@@ -461,10 +470,15 @@ impl Running {
     /// Ends the attempt, removes its windows and schedules the next one.
     fn fail(&mut self, state: &mut State, now: Instant, why: &str) {
         let number = self.display();
-        // The root watcher and the window manager go first: each owns a connection to the server, and dropping
-        // either stops its event source before the process handle is dropped.
+        // The root watcher goes first: dropping it removes its event source before the process handle is dropped.
+        // The window manager's source cannot be removed (Smithay keeps no handle to it), so events its connection
+        // already read still arrive; unless the connection is known closed, the manager is retired to receive them.
         self.root = None;
-        self.wm = None;
+        if let Some(wm) = self.wm.take()
+            && !self.dead
+        {
+            state.retired_xwms.push(wm);
+        }
         self.client = None;
         self.scale_client = None;
         let client = self.client_id.take();
@@ -535,9 +549,16 @@ impl State {
         if self.x11.as_ref().is_some_and(|running| !running.surfaces.is_empty()) {
             return Err("X11 windows are open; close them, then commit the settings again".to_owned());
         }
-        // Dropping the running attempt drops its server, which ends the X server process.
-        let stopped = self.x11.as_ref().and_then(|running| running.client_id.clone());
-        self.x11 = None;
+        // Dropping the running attempt drops its server, which ends the X server process. Its window manager is
+        // retired first, so the events its connection still holds are read and ignored (module doc, failure mode 8).
+        let stopped = self.x11.take().and_then(|mut running| {
+            if let Some(wm) = running.wm.take()
+                && !running.dead
+            {
+                self.retired_xwms.push(wm);
+            }
+            running.client_id.clone()
+        });
         if let Some(client) = stopped {
             self.release_client(&client);
         }
@@ -1056,25 +1077,53 @@ pub(crate) fn set_x11_selection_owner(
     Ok(())
 }
 
+/// Returns from an [`XwmHandler`] callback when the event is from a window manager that is no longer the running
+/// one. Such an event was read from a server whose attempt has ended, and what it describes is not in the session.
+macro_rules! ignore_stale_xwm {
+    ($state:expr, $xwm:expr) => {
+        if !$state.xwm_is_current($xwm) {
+            return;
+        }
+    };
+}
+
+impl State {
+    /// Whether `xwm` is the window manager of the running attempt.
+    fn xwm_is_current(&self, xwm: XwmId) -> bool {
+        self.x11
+            .as_ref()
+            .and_then(|running| running.wm.as_ref())
+            .is_some_and(|wm| wm.id() == xwm)
+    }
+}
+
 impl XwmHandler for State {
     fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
-        // The X11 events only arrive through the window manager's own source, so the
-        // manager exists whenever a callback asks for it.
-        let running = self.x11.as_mut().expect("an X11 event arrived without a session");
-        let wm = running
-            .wm
+        // Every manager that has a source in the loop is either the running one or retired until its connection
+        // closes, and a source delivers nothing after the close, so the lookup cannot miss.
+        if let Some(index) = self.retired_xwms.iter().position(|wm| wm.id() == xwm) {
+            return &mut self.retired_xwms[index];
+        }
+        self.x11
             .as_mut()
-            .expect("an X11 event arrived without a window manager");
-        debug_assert_eq!(wm.id(), xwm);
-        wm
+            .and_then(|running| running.wm.as_mut())
+            .filter(|wm| wm.id() == xwm)
+            .expect("an X11 event came from a window manager that is neither running nor retired")
     }
 
-    fn allow_selection_access(&mut self, _xwm: XwmId, selection: SelectionTarget) -> bool {
+    fn allow_selection_access(&mut self, xwm: XwmId, selection: SelectionTarget) -> bool {
+        if !self.xwm_is_current(xwm) {
+            return false;
+        }
         let allowed = self.selection_allowed();
         self.selection_owners.allow_x11_read(selection, allowed)
     }
 
-    fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
+    fn send_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
+        if !self.xwm_is_current(xwm) {
+            drop(fd);
+            return;
+        }
         let allowed = self.selection_allowed();
         if !self.selection_owners.allow_x11_read(selection, allowed) {
             // Dropping the write end is an empty read, the honest answer to a refused read.
@@ -1101,7 +1150,8 @@ impl XwmHandler for State {
         }
     }
 
-    fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+    fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+        ignore_stale_xwm!(self, xwm);
         let allowed = self.selection_allowed();
         match self
             .selection_owners
@@ -1113,24 +1163,28 @@ impl XwmHandler for State {
         }
     }
 
-    fn cleared_selection(&mut self, _xwm: XwmId, selection: SelectionTarget) {
+    fn cleared_selection(&mut self, xwm: XwmId, selection: SelectionTarget) {
+        ignore_stale_xwm!(self, xwm);
         match self.selection_owners.x11_cleared(selection) {
             ToWayland::Clear => self.clear_wayland_selection(selection),
             ToWayland::Offer(_) | ToWayland::Nothing => {}
         }
     }
 
-    fn new_window(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn new_window(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         let meta = Meta::of(&window);
         self.x11_event(WindowEvent::Created(meta.borrowed()), Some(&window));
     }
 
-    fn new_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn new_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         let meta = Meta::of(&window);
         self.x11_event(WindowEvent::Created(meta.borrowed()), Some(&window));
     }
 
-    fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn map_window_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         let meta = Meta::of(&window);
         // A window that maps holding `_NET_WM_STATE_FULLSCREEN` or `_MAXIMIZED_*`, or asking for an iconic start, is
         // asking for that state. The flags are read before the open, which tells the window the state the record
@@ -1152,26 +1206,30 @@ impl XwmHandler for State {
         }
     }
 
-    fn map_window_notify(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn map_window_notify(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Mapped(window.window_id()), Some(&window));
     }
 
-    fn mapped_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn mapped_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         let meta = Meta::of(&window);
         self.x11_event(WindowEvent::MapRequested(meta.borrowed()), Some(&window));
     }
 
-    fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn unmapped_window(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Unmapped(window.window_id()), Some(&window));
     }
 
-    fn destroyed_window(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn destroyed_window(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::Destroyed(window.window_id()), Some(&window));
     }
 
     fn configure_request(
         &mut self,
-        _xwm: XwmId,
+        xwm: XwmId,
         window: X11Surface,
         x: Option<i32>,
         y: Option<i32>,
@@ -1179,6 +1237,7 @@ impl XwmHandler for State {
         h: Option<u32>,
         _reorder: Option<Reorder>,
     ) {
+        ignore_stale_xwm!(self, xwm);
         let current = rect_of(window.geometry());
         let geometry = Rect::new(
             x.unwrap_or(current.x),
@@ -1201,11 +1260,12 @@ impl XwmHandler for State {
 
     fn configure_notify(
         &mut self,
-        _xwm: XwmId,
+        xwm: XwmId,
         window: X11Surface,
         geometry: Rectangle<i32, Logical>,
         _above: Option<u32>,
     ) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_event(
             WindowEvent::Configured {
                 x11: window.window_id(),
@@ -1215,7 +1275,8 @@ impl XwmHandler for State {
         );
     }
 
-    fn property_notify(&mut self, _xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
+    fn property_notify(&mut self, xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
+        ignore_stale_xwm!(self, xwm);
         match property {
             WmWindowProperty::Title => {
                 let title = window.title();
@@ -1250,35 +1311,42 @@ impl XwmHandler for State {
 
     fn active_window_request(
         &mut self,
-        _xwm: XwmId,
+        xwm: XwmId,
         window: X11Surface,
         _timestamp: u32,
         _currently_active_window: Option<X11Surface>,
     ) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_event(WindowEvent::ActivationRequested(window.window_id()), Some(&window));
     }
 
-    fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn maximize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Maximise(true));
     }
 
-    fn unmaximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn unmaximize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Maximise(false));
     }
 
-    fn fullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn fullscreen_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Fullscreen(true));
     }
 
-    fn unfullscreen_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn unfullscreen_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Fullscreen(false));
     }
 
-    fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn minimize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Minimise(true));
     }
 
-    fn unminimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+    fn unminimize_request(&mut self, xwm: XwmId, window: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         self.x11_ask(&window, WindowAsk::Minimise(false));
     }
 
@@ -1299,6 +1367,11 @@ impl XwmHandler for State {
     }
 
     fn disconnected(&mut self, xwm: XwmId) {
+        if let Some(index) = self.retired_xwms.iter().position(|wm| wm.id() == xwm) {
+            // The connection's last event: nothing more can arrive for this manager.
+            self.retired_xwms.swap_remove(index);
+            return;
+        }
         if let Some(running) = self.x11.as_mut()
             && running.wm.as_ref().is_some_and(|wm| wm.id() == xwm)
         {
@@ -1320,7 +1393,8 @@ impl XWaylandShellHandler for State {
     /// it names the pairing, so the commit that carried the pixels found no window; the pairing
     /// is the moment the window's node can first be given them. A surface that has not
     /// committed yet is a no-op here: its commit follows.
-    fn surface_associated(&mut self, _xwm: XwmId, wl_surface: WlSurface, _surface: X11Surface) {
+    fn surface_associated(&mut self, xwm: XwmId, wl_surface: WlSurface, _surface: X11Surface) {
+        ignore_stale_xwm!(self, xwm);
         if let Some(window) = self.window_of(&wl_surface) {
             self.x11_committed(window, &wl_surface);
         }

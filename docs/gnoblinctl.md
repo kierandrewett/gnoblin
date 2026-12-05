@@ -176,6 +176,22 @@ methods that exist are:
 are `ready`, `bell`, `reload_requested` and `lock_state_changed`. The `window`
 signal `menu_requested` is declared in the same way.
 
+`gnoblinctl workspace list` shows the desktop's workspaces, in its order. Each one has:
+
+- `desktop_id`: the key `config.kdl` gives it, such as `main`.
+- `name`: its name.
+- `output`: the output that shows it, or empty when no output does.
+- `active`: whether it is the active workspace.
+
+While no desktop plugin names its workspaces there is one workspace, with an empty `desktop_id`. To move a window to one of
+them, pass its id to the window's `set_workspace`. The desktop moves the window as the window menu's "Move to workspace"
+does:
+
+```sh
+gnoblinctl workspace list
+gnoblinctl window call 6 set_workspace workspace=9
+```
+
 Calling a method takes its parameters by name. Leaving out a parameter the method
 requires is refused with an error that names the ones it needs. A parameter the schema
 marks optional may be left out, and the method keeps the value it has: `output apply`
@@ -255,6 +271,8 @@ calls their exports.
 - `gnoblinctl plugin list` prints every plugin of the session in load order: its name, its state, where its file came from
   (`bundled`, `user`, `installed` or `path`), the file, the running generation and the last error.
 - `gnoblinctl plugin call NAME [ARG...]` runs the function a plugin exports as `NAME` and prints its answer.
+- `gnoblinctl plugin check FILE [--json]` loads a plugin file in a dry run, with no session, and prints `ok`, or the
+  loader's reason and exits 1. Use it before you turn a new plugin on.
 
 ```sh
 gnoblinctl plugin list

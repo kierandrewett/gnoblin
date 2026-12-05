@@ -196,10 +196,16 @@ impl FocusVerdict {
 
 fn decision(settings: &Settings, event: Occasion) -> FocusVerdict {
     match event {
-        Occasion::Added { from_launcher } => FocusVerdict {
-            focus: settings.opens_focused(from_launcher),
-            ..FocusVerdict::default()
-        },
+        // A window that opens focused goes to the top of its layer, as a click raises the window it focuses, so the window with the
+        // keyboard is never hidden under the others; the same rule for X11 and Wayland clients.
+        Occasion::Added { from_launcher } => {
+            let focus = settings.opens_focused(from_launcher);
+            FocusVerdict {
+                focus,
+                raise: focus,
+                ..FocusVerdict::default()
+            }
+        }
         Occasion::Press => FocusVerdict {
             focus: true,
             raise: settings.raise_on_click,
@@ -391,6 +397,7 @@ fn added(ui: &Rc<Ui>, client: u64) {
     let mut verdict = decision(&settings, Occasion::Added { from_launcher });
     if verdict.focus && ui.lock_state() != "not-locked" {
         verdict.focus = false;
+        verdict.raise = false;
         watch_for_unlock(ui);
         ui.policy.borrow_mut().focus.deferred = Some(client);
     }
@@ -505,6 +512,7 @@ fn take_deferred(ui: &Rc<Ui>) {
     }
     if stack::alive(ui, client) && stack::focused(ui).is_none() {
         stack::focus(ui, Some(client));
+        stack::raise(ui, client);
     }
 }
 

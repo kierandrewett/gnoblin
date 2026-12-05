@@ -30,7 +30,7 @@ use gnoblin_proto::tree_value::WireValue;
 use gnoblin_render::transaction::{TreeCall, TreeChange, TreeRefusal, TreeValue, compositor_set, validate_and_apply};
 use gnoblin_render::tree_classes::TreeClasses;
 use gnoblin_render::tree_effects::ShaderCheck;
-use gnoblin_render::tree_revision::TreeRevisions;
+use gnoblin_render::tree_revision::{TreeRevisions, schema_readonly};
 use gnoblin_render::tree_wire::{changes_payload, transaction_from_wire, tree_value};
 use gnoblin_render::{Actor, NodeSpec, Rect, Scene};
 use gnoblin_render_frame::shader;
@@ -356,7 +356,13 @@ impl Compositor {
             .map_err(|refused| refused.refusal)
             .and_then(|transaction| {
                 self.revisions
-                    .check(tx.base_serial, self.serial, &[], &transaction)
+                    .check(
+                        tx.base_serial,
+                        self.serial,
+                        &[],
+                        &transaction,
+                        &schema_readonly(&self.scene, &*CLASSES),
+                    )
                     .map(|()| transaction)
             })
             .and_then(|transaction| validate_and_apply(&mut self.scene, &*CLASSES, Actor::Plugin, transaction));
@@ -415,9 +421,11 @@ impl Compositor {
             return;
         }
         for skipped in self.serial + 1..serial {
-            self.revisions.record(skipped, &[]);
+            self.revisions
+                .record(skipped, &[], &schema_readonly(&self.scene, &*CLASSES));
         }
-        self.revisions.record(serial, changes);
+        self.revisions
+            .record(serial, changes, &schema_readonly(&self.scene, &*CLASSES));
         self.serial = serial;
     }
 

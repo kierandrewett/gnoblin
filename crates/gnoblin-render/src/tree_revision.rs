@@ -5,12 +5,32 @@
 //! an earlier transaction in the same frame changed. Nodes a transaction creates never
 //! conflict. The tree session and the frame drain both apply this rule at the moment they
 //! apply a transaction, so they cannot disagree about it.
+//!
+//! A change to a property the schema marks `readonly` does not count as changing its node:
+//! only the compositor writes such a property (the seat's `pointer_x` and `pointer_y` on every
+//! pointer frame), so no plugin op can have been built against a value it was about to
+//! overwrite. Counting them refused every desktop write on the seat while the pointer moved
+//! (gnoblin-fuum). A node created, moved or destroyed, and a writable property set, still
+//! change the node.
 
 use std::collections::{BTreeSet, VecDeque};
 
 use gnoblin_types::NodeId;
 
-use crate::transaction::{Code, TreeChange, TreeOp, TreeRefusal, TreeTransaction};
+use crate::scene::Scene;
+use crate::transaction::{ClassInfo, Code, TreeChange, TreeOp, TreeRefusal, TreeTransaction};
+
+/// Whether the property `key` of `node` is one the schema marks `readonly`, answered from the
+/// node's class in `scene`. A node the scene no longer holds has no class, so its property is
+/// not read-only and its change counts.
+pub fn schema_readonly<'a>(scene: &'a Scene, classes: &'a dyn ClassInfo) -> impl Fn(NodeId, &str) -> bool + 'a {
+    move |node, key| {
+        scene
+            .class(node)
+            .and_then(|class| classes.property(class, key))
+            .is_some_and(|info| info.readonly)
+    }
+}
 
 /// How many published batches the revision history keeps. A transaction whose base is older
 /// than the oldest kept batch cannot be checked, so it is refused `stale-base`.
@@ -32,11 +52,13 @@ impl TreeRevisions {
     }
 
     /// Records the batch published at `serial`. Call it once for every serial advance, in
-    /// order, so the history covers every serial after its oldest entry.
-    pub fn record(&mut self, serial: u64, changes: &[TreeChange]) {
+    /// order, so the history covers every serial after its oldest entry. `readonly` answers
+    /// whether a set property is read-only (see [`schema_readonly`]); such a set is not
+    /// recorded as changing its node.
+    pub fn record(&mut self, serial: u64, changes: &[TreeChange], readonly: &dyn Fn(NodeId, &str) -> bool) {
         let mut nodes = BTreeSet::new();
         for change in changes {
-            changed_nodes(change, &mut nodes);
+            changed_nodes(change, readonly, &mut nodes);
         }
         self.batches.push_back((serial, nodes));
         while self.batches.len() > TREE_REVISION_HISTORY {
@@ -48,12 +70,14 @@ impl TreeRevisions {
     /// built has already applied `pending`. `Ok` when no op of `tx` names a node changed
     /// since `base`; otherwise `stale-base` naming the first conflicting op. A `base` ahead of
     /// `current`, or older than the retained history, is `stale-base` with `failed_op` -1.
+    /// `readonly` is the same answer [`TreeRevisions::record`] takes, for `pending`.
     pub fn check(
         &self,
         base: u64,
         current: u64,
         pending: &[TreeChange],
         tx: &TreeTransaction,
+        readonly: &dyn Fn(NodeId, &str) -> bool,
     ) -> Result<(), TreeRefusal> {
         if base > current {
             return Err(stale(-1));
@@ -72,7 +96,7 @@ impl TreeRevisions {
             }
         }
         for change in pending {
-            changed_nodes(change, &mut changed);
+            changed_nodes(change, readonly, &mut changed);
         }
         if changed.is_empty() {
             return Ok(());
@@ -105,10 +129,15 @@ const fn stale(failed_op: i32) -> TreeRefusal {
     }
 }
 
-/// The nodes one change touched, added to `out`.
-fn changed_nodes(change: &TreeChange, out: &mut BTreeSet<NodeId>) {
+/// The nodes one change touched, added to `out`. A set of a read-only property touches none.
+fn changed_nodes(change: &TreeChange, readonly: &dyn Fn(NodeId, &str) -> bool, out: &mut BTreeSet<NodeId>) {
     match change {
-        TreeChange::Created { node, .. } | TreeChange::Parented { node, .. } | TreeChange::Set { node, .. } => {
+        TreeChange::Set { node, key, .. } => {
+            if !readonly(*node, key) {
+                out.insert(*node);
+            }
+        }
+        TreeChange::Created { node, .. } | TreeChange::Parented { node, .. } => {
             out.insert(*node);
         }
         TreeChange::Destroyed { node, removed } => {

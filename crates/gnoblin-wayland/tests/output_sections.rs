@@ -1002,10 +1002,10 @@ fn a_monitor_a_deleted_section_turned_off_comes_back_on() {
 }
 
 #[test]
-fn a_section_applies_at_the_scale_in_force_when_the_backend_refuses_the_global_scale() {
+fn the_global_scale_applies_to_a_nested_output_with_a_placed_section() {
     nested_host::Session::start().run(|host| {
-        // The session is a compositor on a nested backend: its output keeps the scale its host gives it, so it refuses
-        // any other.
+        // The session is a compositor on a nested backend: its output follows the host's scale until the configuration
+        // names one, and `monitors.global-scale` is a scale the configuration names.
         let socket = host.socket().to_path_buf();
         let (up, ready) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1032,13 +1032,13 @@ fn a_section_applies_at_the_scale_in_force_when_the_backend_refuses_the_global_s
         };
         let before = until("the nested output's place", rect);
 
-        // The global scale is refused for the nested output; the position does not depend on it and applies at the scale
-        // the output keeps.
+        // The global scale reaches the nested output, and the section's position applies at that scale: the output covers
+        // half the logical pixels at scale 2.
         control.set_monitors(
             Some(2),
             sections([(gnoblin_backend::nested::DEFAULT_CONNECTOR, placed(20, 0))]),
         );
-        let moved = Rect::new(20, 0, before.width, before.height);
+        let moved = Rect::new(20, 0, before.width / 2, before.height / 2);
         until(&format!("the nested output at {moved:?}"), || {
             (rect() == Some(moved)).then_some(())
         });

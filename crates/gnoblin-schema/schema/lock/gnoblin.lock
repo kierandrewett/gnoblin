@@ -128,8 +128,12 @@ member | window.unresponsive | property bool rw | 0.2.0
 member | window.width | property uint rw | 0.2.0
 member | window.x | property int rw | 0.2.0
 member | window.y | property int rw | 0.2.0
+member | workspace.active | property bool rw | 0.2.0
 member | workspace.created | signal (workspace:object:workspace) | 0.2.0
+member | workspace.desktop_id | property string rw | 0.2.0
 member | workspace.id | property uint rw | 0.2.0
+member | workspace.name | property string rw | 0.2.0
+member | workspace.output | property string rw | 0.2.0
 member | workspace.removed | signal (workspace_id:uint, last:object:workspace) | 0.2.0
 
 object | config | base none | 0.2.0

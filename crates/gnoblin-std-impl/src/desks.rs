@@ -295,10 +295,11 @@ impl State {
         self.ws.get(&shown).map(|ws| ws.id().to_owned())
     }
 
-    /// Writes the workspaces of the list, one `id:name` item each, to the seat's `desktop_workspaces`, and the id of the workspace the
-    /// primary output shows to its `active_workspace`; the compositor serves both to a client of `ext-workspace-v1`, the list as its
-    /// workspaces and the id as the `active` state of one. Each is written when it changes, and once a plugin uses the workspace
-    /// classes; a seat without the properties, or none, is left alone.
+    /// Writes the workspaces of the list, one `id:name` item each, to the seat's `desktop_workspaces`, which workspace each output
+    /// shows, one `connector:id` item each, to its `shown_workspaces`, and the id of the workspace the primary output shows to its
+    /// `active_workspace`; the compositor serves the list and the active id to a client of `ext-workspace-v1`, and publishes all three
+    /// as the `gnoblin.workspace` objects `gnoblinctl workspace list` shows. Each is written when it changes, and once a plugin uses
+    /// the workspace classes; a seat without the properties, or none, is left alone.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {
             return;
@@ -319,6 +320,22 @@ impl State {
             && seat.set("desktop_workspaces", Value::Texts(listed.clone())).is_ok()
         {
             self.list_written = Some(listed);
+        }
+        // An output whose desk is parked, or spanned by another desk's workspace, shows no workspace of its own.
+        let shown: Vec<String> = self
+            .desks
+            .iter()
+            .filter(|desk| !desk.parked && desk.spanned_by.is_none())
+            .filter_map(|desk| {
+                let output = desk.output?;
+                let ws = self.ws.get(&desk.shown?)?;
+                Some(format!("{}:{}", nodes::text(&self.g, output, "connector"), ws.id()))
+            })
+            .collect();
+        if self.shown_written.as_ref() != Some(&shown)
+            && seat.set("shown_workspaces", Value::Texts(shown.clone())).is_ok()
+        {
+            self.shown_written = Some(shown);
         }
         let Some(id) = self.primary_workspace_id() else {
             return;

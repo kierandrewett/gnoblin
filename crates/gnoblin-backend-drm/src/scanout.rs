@@ -221,13 +221,7 @@ impl Device {
     /// frame being over: no renderer is left that could read a client's buffer.
     pub(crate) fn buffers_retired(&mut self) -> Retirement {
         match self.api {
-            DeviceApi::Gles { .. } => {
-                let progress = gnoblin_render_gles::retire::frames_retired();
-                Retirement {
-                    submitted: progress.submitted,
-                    retired: progress.retired,
-                }
-            }
+            DeviceApi::Gles { .. } => gnoblin_render_gles::retire::frames_retired(),
             DeviceApi::Vulkan { .. } => self
                 .vulkan_probe()
                 .map_or_else(|_| Retirement::default(), |probe| probe.buffers_retired()),

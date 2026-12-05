@@ -71,8 +71,9 @@ wayland-client.workspace = true
 # keyboard shortcut inhibitor and the pointer gestures a nested session asks its parent for.
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # A selection transfer makes a pipe for the data to cross by and waits on both ends with `poll(2)`, so a pipe nobody
-# reads cannot hold a thread for ever.
-rustix = { workspace = true, features = ["event", "pipe"] }
+# reads cannot hold a thread for ever. A nested output whose refresh rate the configuration chose is woken for its next
+# frame by a `timerfd`.
+rustix = { workspace = true, features = ["event", "pipe", "time"] }
 # The GLES renderer (feature `gles`), whose EGL bootstrap and every GL call are `unsafe` and confined to that
 # crate.
 gnoblin-render-gles = { path = "../gnoblin-render-gles", optional = true }

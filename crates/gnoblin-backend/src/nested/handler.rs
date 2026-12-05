@@ -431,7 +431,11 @@ impl Handler {
             decoration,
             frame: HostFrame::new(title, self.initial_size),
         }));
-        self.table.add(output, connector)
+        let added = self.table.add(output, connector);
+        // The parent's outputs may have stated their modes already, so the window starts at the rate of the first one
+        // until the parent says which output it is on.
+        self.rerate(added);
+        added
     }
 
     /// The session's clients now hold the pointer to `wanted`: ask the parent to hold it the same way.
@@ -546,22 +550,36 @@ impl Handler {
         self.format
     }
 
-    /// The refresh rate of the parent output a surface is on, in millihertz, or of the first output that reports one
-    /// when it is on none yet. Zero when the parent has not said.
-    pub fn refresh_mhz(&self, index: usize) -> u32 {
-        let entered = self
-            .objects
-            .get(index)
-            .and_then(Option::as_ref)
-            .map(|objects| &objects.entered);
-        entered
-            .into_iter()
-            .flatten()
+    /// Tells the table the refresh rate of the parent output a surface is on: the highest rate of the outputs it has
+    /// entered, or, before the parent has said which those are, the first output that states one. Zero when no output
+    /// of the parent states a rate.
+    fn rerate(&mut self, index: usize) {
+        let Some(objects) = self.objects.get(index).and_then(Option::as_ref) else {
+            return;
+        };
+        let entered = objects
+            .entered
+            .iter()
             .filter_map(|id| self.host_outputs.iter().find(|output| output.proxy.id() == *id))
-            .chain(self.host_outputs.iter())
             .map(|output| output.refresh_mhz)
-            .find(|refresh| *refresh > 0)
-            .unwrap_or(0)
+            .max()
+            .filter(|refresh| *refresh > 0);
+        let refresh = entered
+            .or_else(|| {
+                self.host_outputs
+                    .iter()
+                    .map(|output| output.refresh_mhz)
+                    .find(|refresh| *refresh > 0)
+            })
+            .unwrap_or(0);
+        self.table.prefer_refresh(index, refresh);
+    }
+
+    /// Tells the table the refresh rate of every surface: an output of the parent changed its mode, or went away.
+    fn rerate_all(&mut self) {
+        for index in 0..self.objects.len() {
+            self.rerate(index);
+        }
     }
 
     /// Whether the parent granted the shortcut inhibitor of one output: [`None`] when the parent does not offer the
@@ -864,6 +882,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Handler {
                 for index in 0..state.objects.len() {
                     state.rescale(index);
                 }
+                state.rerate_all();
             }
             _ => {}
         }
@@ -895,12 +914,14 @@ impl Dispatch<wl_surface::WlSurface, ()> for Handler {
                     objects.entered.push(output.id());
                 }
                 state.rescale(index);
+                state.rerate(index);
             }
             wl_surface::Event::Leave { output } => {
                 if let Some(Some(objects)) = state.objects.get_mut(index) {
                     objects.entered.retain(|entered| *entered != output.id());
                 }
                 state.rescale(index);
+                state.rerate(index);
             }
             _ => {}
         }
@@ -1019,9 +1040,12 @@ impl Dispatch<wl_output::WlOutput, ()> for Handler {
                 refresh,
                 ..
             } if flags.contains(wl_output::Mode::Current) => {
+                // The window's refresh rate is the rate of the parent output it is on, so a surface on this output, or
+                // one on no output yet, is told.
                 if let Some(known) = state.host_outputs.iter_mut().find(|known| known.proxy.id() == id) {
                     known.refresh_mhz = u32::try_from(refresh).unwrap_or(0);
                 }
+                state.rerate_all();
             }
             _ => {}
         }

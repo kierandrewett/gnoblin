@@ -320,6 +320,9 @@ pub struct State {
     pub(crate) keyboard_grab_state: Option<XWaylandKeyboardGrabState>,
     /// The Xwayland session, when one is configured.
     pub(crate) x11: Option<crate::xwayland::Running>,
+    /// The X11 window managers of attempts that ended while their connection still had events in flight, until the
+    /// connection reports it closed. See [`crate::xwayland`] for why they outlive the attempt.
+    pub(crate) retired_xwms: Vec<smithay::xwayland::xwm::X11Wm>,
     /// The layer shell, which places bars and docks against output edges and feeds
     /// their exclusive zones to the window manager as reserved insets.
     pub(crate) layer_shell_state: WlrLayerShellState,
@@ -476,6 +479,13 @@ pub struct State {
     pub(crate) titlebar_actions: TitlebarActions,
     /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
     pub(crate) workspace_names: Vec<String>,
+    /// The identity the object graph gives each workspace the desktop has named, by the desktop's id for it, so one desktop
+    /// workspace keeps one `workspace` object across snapshots. They count up after [`IMPLICIT_WORKSPACE`] and are never given
+    /// to another workspace: one the desktop drops gets its number back should it return.
+    workspace_ids: BTreeMap<String, WorkspaceId>,
+    /// The workspaces the last snapshot published, so a frame whose transactions changed what they are (the desktop's seat
+    /// lists) publishes again.
+    published_workspaces: Vec<crate::observation::ObservedWorkspace>,
     /// How many times a client rang the bell. The count is published so a reader can
     /// see that it happened; the visual bell is `gnoblin-a11y`'s and the audible one
     /// is the plugin's.
@@ -842,6 +852,7 @@ impl State {
             xwayland_shell_state,
             keyboard_grab_state,
             x11: None,
+            retired_xwms: Vec::new(),
             layer_shell_state,
             foreign_toplevel_list_state,
             activation_state,
@@ -892,6 +903,8 @@ impl State {
             activation: XdgActivationV1::default(),
             titlebar_actions,
             workspace_names: Vec::new(),
+            workspace_ids: BTreeMap::new(),
+            published_workspaces: Vec::new(),
             bells: 0,
             menu_requests: VecDeque::new(),
             menu_seq: 0,
@@ -1001,6 +1014,7 @@ impl State {
             return Err(WindowChangeRefusal::Gone);
         };
         let current = self.geometry_of(window).unwrap_or(managed.geometry);
+        let transient_for = managed.transient_for;
         match change {
             WindowChange::Close => {
                 if self.close_window(window) {
@@ -1030,12 +1044,41 @@ impl State {
                     ..current
                 },
             ),
-            // The compositor keeps one implicit workspace: naming it changes nothing, and any other is the
-            // plugin's, which moves a window with `Window:move_to`.
-            WindowChange::Workspace(workspace) if workspace == IMPLICIT_WORKSPACE => Ok(()),
-            WindowChange::Workspace(_) => Err(WindowChangeRefusal::UnknownTarget),
+            WindowChange::Workspace(workspace) => self.move_to_workspace_by_command(window, transient_for, workspace),
             WindowChange::Output(output) => self.move_to_output_by_command(window, output),
         }
+    }
+
+    /// Moves a window to a workspace for a control request (`window.set_workspace`). While no desktop names its workspaces the
+    /// compositor keeps one implicit workspace, and naming it changes nothing. One of the desktop's workspaces (the objects
+    /// `gnoblinctl workspace list` shows while it names them) is the desktop's to move the window to: the request reaches it as a
+    /// `workspace` request on the window's node, with the id the desktop knows the workspace by, and it moves the window as its
+    /// window menu's "Move to workspace" does. A transient is refused: it shares its parent's workspace. A workspace no longer
+    /// published is an unknown target.
+    fn move_to_workspace_by_command(
+        &mut self,
+        window: WindowId,
+        transient_for: Option<WindowId>,
+        workspace: WorkspaceId,
+    ) -> Result<(), WindowChangeRefusal> {
+        let Some(published) = self.published_workspaces.iter().find(|known| known.id == workspace) else {
+            return Err(WindowChangeRefusal::UnknownTarget);
+        };
+        if published.desktop_id.is_empty() {
+            return Ok(());
+        }
+        if transient_for.is_some() {
+            return Err(WindowChangeRefusal::TransientFollowsParent);
+        }
+        let id = published.desktop_id.clone();
+        let node = match self.composer.window_node(window) {
+            Some(node) if self.decider(window) == Decider::Plugin => node,
+            // The desktop's workspaces are the desktop's: while it does not decide for the window (the session is locked),
+            // nothing moves it.
+            _ => return Err(WindowChangeRefusal::Refused),
+        };
+        self.tree.move_to_workspace(node, id);
+        Ok(())
     }
 
     /// Applies one plugin visual request from the IPC. A closed window is `Gone`, and a locked
@@ -2554,10 +2597,54 @@ impl State {
         }
     }
 
-    /// The workspaces the object graph publishes: the one the compositor keeps. The plugin's workspaces are
-    /// nodes of its own tree, and the plugin owns them.
-    fn observed_workspaces() -> Vec<crate::observation::ObservedWorkspace> {
-        vec![crate::observation::ObservedWorkspace { id: IMPLICIT_WORKSPACE }]
+    /// The workspaces the object graph publishes. While the desktop that holds the tree names its workspaces on the main seat
+    /// (`desktop_workspaces`), they are the desktop's, in its order: each with the output `shown_workspaces` says shows it, and
+    /// active as a client of `ext-workspace-v1` is told (`active_workspace`). While it names none, the one the compositor keeps.
+    fn observed_workspaces(&mut self) -> Vec<crate::observation::ObservedWorkspace> {
+        let listed = self.composer.desktop_workspaces();
+        if listed.is_empty() {
+            return vec![crate::observation::ObservedWorkspace {
+                id: IMPLICIT_WORKSPACE,
+                active: true,
+                ..crate::observation::ObservedWorkspace::default()
+            }];
+        }
+        let shown = self.composer.shown_workspaces();
+        let output_of = |id: &str| {
+            shown
+                .iter()
+                .filter_map(|item| item.split_once(':'))
+                .find_map(|(connector, shown)| (shown == id).then(|| connector.to_owned()))
+                .unwrap_or_default()
+        };
+        let listings = gnoblin_wayland_protocols::ext_workspace_v1::workspaces_of(
+            &listed,
+            self.composer.active_workspace().as_deref(),
+        );
+        let mut seen = HashSet::new();
+        let mut workspaces = Vec::with_capacity(listings.len());
+        for listing in listings {
+            // The desktop lists each id once; a repeat would be a second object for the same workspace.
+            if !seen.insert(listing.id.clone()) {
+                continue;
+            }
+            let next = IMPLICIT_WORKSPACE
+                .get()
+                .saturating_add(1)
+                .saturating_add(u64::try_from(self.workspace_ids.len()).unwrap_or(u64::MAX));
+            let id = *self
+                .workspace_ids
+                .entry(listing.id.clone())
+                .or_insert(WorkspaceId::new(next));
+            workspaces.push(crate::observation::ObservedWorkspace {
+                id,
+                output: output_of(&listing.id),
+                desktop_id: listing.id,
+                name: listing.name,
+                active: listing.active,
+            });
+        }
+        workspaces
     }
 
     /// Every output with the properties the `output` object publishes.
@@ -3333,7 +3420,8 @@ impl State {
         // compositor's own.
         self.sync_authority_lock();
         self.sync_foreign_toplevels();
-        let workspaces = Self::observed_workspaces();
+        let workspaces = self.observed_workspaces();
+        self.published_workspaces.clone_from(&workspaces);
         let output_details = self.observed_outputs();
         let mut snapshot = SessionSnapshot {
             outputs: self.outputs.iter().map(|entry| entry.backend).collect(),
@@ -4267,8 +4355,10 @@ impl Host for State {
         self.deliver_seat_inputs();
         // Placement follows the plugin's hold as the drain left it. A hand-over moves windows, and the places the
         // observation and the lists publish are read after this frame, so they are published now and not as a side
-        // effect of whichever frame is presented next.
-        if self.composer.follow_placement() {
+        // effect of whichever frame is presented next. So are the workspaces when the desktop wrote to the seat what they
+        // are called, where they are shown or which is active.
+        let placed = self.composer.follow_placement();
+        if placed || self.observed_workspaces() != self.published_workspaces {
             self.publish();
         }
         // A node whose effects the renderer cannot draw says so in its read-only `skipped` list.

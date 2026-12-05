@@ -1,5 +1,10 @@
 # The `workspace` object: one workspace the window manager arranges. `id` is its identity,
 # stable for its lifetime.
+#
+# While a desktop (the module that holds the tree) names its workspaces, there is one object for each of them, in its order:
+# the seat's `desktop_workspaces`, `shown_workspaces` and `active_workspace` say what each one is called, which output
+# shows it and which is active. While none does, there is one object, the compositor's own implicit workspace, with an
+# empty `desktop_id` and `name`.
 namespace = "gnoblin"
 version = "0.2.0"
 
@@ -11,6 +16,35 @@ since = "0.2.0"
 [[object.property]]
 name = "id"
 type = "uint"
+since = "0.2.0"
+
+# The id the desktop knows the workspace by: the key `config.kdl` gives it (`workspace "main"`), or the one the desktop
+# chose when the configuration declares none. Rules and scripts name the workspace by it. Empty for the implicit
+# workspace. Appended after `id` so existing field numbers stay put.
+[[object.property]]
+name = "desktop_id"
+type = "string"
+since = "0.2.0"
+
+# The name shown for the workspace: the `name` `config.kdl` gives it, else its `desktop_id`. Empty for the implicit
+# workspace.
+[[object.property]]
+name = "name"
+type = "string"
+since = "0.2.0"
+
+# The connector of the output that shows the workspace (`DP-1`), or empty when no output shows it. A workspace stretched
+# over several outputs names the one it is placed on.
+[[object.property]]
+name = "output"
+type = "string"
+since = "0.2.0"
+
+# Whether it is the desktop's active workspace: the one the primary output shows, as the seat's `active_workspace`
+# names it, and the one a client of `ext-workspace-v1` is told is active. With one workspace, it is active.
+[[object.property]]
+name = "active"
+type = "bool"
 since = "0.2.0"
 
 # A workspace was created. `workspace` is the new object; its `id` is already set when the
