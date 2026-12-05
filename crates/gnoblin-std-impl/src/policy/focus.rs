@@ -357,6 +357,12 @@ pub(crate) fn started(rt: &Runtime) -> bool {
     rt.policy.borrow().focus.started
 }
 
+/// Whether the policy runs, read without waiting on the policy's borrow: a policy whose state is held at the moment is one running
+/// its own code.
+pub(super) fn runs(rt: &Runtime) -> bool {
+    rt.policy.try_borrow().map_or(true, |policy| policy.focus.started)
+}
+
 /// Asks for a turn of the runtime when the lock's state moves, so a window that arrived under the lock gets its turn at the unlock. Nothing runs
 /// before then: a locked, idle session sleeps.
 fn watch_for_unlock(rt: &Rc<Runtime>) {

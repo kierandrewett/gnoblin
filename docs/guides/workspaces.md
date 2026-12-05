@@ -54,7 +54,8 @@ nothing of them is drawn and they take no pointer input until you come back.
 ## Several monitors
 
 `Super+1` to `Super+9` act on the monitor under the pointer. When the workspace you ask for is already shown on another
-monitor, it stays there and the keyboard moves to that monitor. Nothing swaps, so each monitor keeps what it shows.
+monitor, it stays there and the keyboard moves to that monitor. Nothing swaps, so each monitor keeps what it shows. The
+keyboard moves because the bundled `window-state` plugin runs the focus policy; without it, the keyboard stays where it is.
 
 ## Workspaces in a plugin
 
@@ -131,6 +132,11 @@ windows to one. To place windows when they open, see [Window rules](/guides/wind
 - Removing a workspace moves its windows to the workspace before it (the one after, for the first) and shows that one where
   the removed one was shown. The last workspace is refused, and `remove` answers `false`.
 - `workspace.walk(step)` moves the focus along the workspace's windows.
+- While a plugin runs the focus policy (the bundled `window-state` plugin does), the library also moves the keyboard in
+  three cases. Showing a workspace another monitor already shows gives that monitor's topmost
+  window the keyboard. A focused window moved to a workspace on no monitor, or on another monitor, hands the keyboard to
+  the first window left on its old workspace. A monitor that comes back to a workspace that waited hidden gives its first
+  window the keyboard when no window has it. With no plugin running the policy, none of these move the keyboard.
 - Maximised, snapped and floating windows are refitted when a bar changes the work area.
 - A reload keeps the desktop where you left it: which window is on which workspace, which workspace each monitor shows,
   where you left a floating window, its snap, and the rectangles that a maximised or fullscreen window returns to.

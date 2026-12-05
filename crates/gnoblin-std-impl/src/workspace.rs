@@ -647,8 +647,12 @@ impl State {
         Ok(())
     }
 
-    /// Hands the keyboard to the first window still showing on `workspace`, or to nobody. A tree with no seat has none.
+    /// Hands the keyboard to the first window still showing on `workspace`, or to nobody. A tree with no seat has none. Only while a
+    /// plugin runs the focus policy: with none, the keyboard stays where it is.
     pub(crate) fn pass_focus_from(&mut self, workspace: Option<Id>, leaving: NodeId) {
+        if !crate::policy::focus_runs(self.ctx) {
+            return;
+        }
         let Some(seat) = nodes::seat(&self.g) else {
             return;
         };
