@@ -23,6 +23,13 @@
 //! for a compositor that presents on request. A request that arrives before the first
 //! frame has been drawn has nothing to copy and is answered with the protocol's failure.
 //!
+//! While the PipeWire screen casts are all that read the cache, a frame is not read back when it is drawn: a cast
+//! reads its output's newest frame at the end of the turn its interval (the output's refresh) is up in
+//! ([`crate::State::pump_casts`]), so a session that draws faster than its output refreshes is read back at the
+//! casts' rate, and a cast never reads the picture with the cursor. The casts' PipeWire connection is watched by the
+//! loop ([`crate::State::pump_casts`]): what the daemon sends (a format a consumer took, a consumer that resumed) wakes
+//! the loop, and the turn it wakes pumps the casts, so a picture that waited on the daemon goes when it answers.
+//!
 //! ## The embargo
 //!
 //! Every capture protocol asks `gnoblin-capture` at every frame, and that crate applies the
@@ -70,7 +77,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{Interest, Mode, PostAction, RegistrationToken};
 use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::{ClientId as WaylandClientId, GlobalId};
@@ -120,6 +131,9 @@ pub(super) struct Cached {
     cursored: Option<Image>,
     /// The tick the frame was presented at.
     tick: Tick,
+    /// Whether it was read back for the PipeWire casts alone, which never show the cursor: no picture with the cursor
+    /// was read, so a screencopy that opens later has it read again.
+    for_casts: bool,
 }
 
 impl Cached {
@@ -261,6 +275,15 @@ pub(crate) struct CaptureTables {
     image_copy_global: GlobalId,
     /// The PipeWire streams of the granted capture sessions.
     pipewire: PipewireExport,
+    /// The tick each View's picture last changed at: which picture a cast of the View sent last is told by it.
+    view_drawn: BTreeMap<NodeId, Tick>,
+    /// When the timer that wakes the loop for a cast's next frame fires, while one is armed.
+    cast_wake: Option<Instant>,
+    /// The PipeWire connection the loop watches for the casts ([`PipewireExport::events_fd`]): its number, and the
+    /// watch's token (none when the watch could not be made).
+    cast_events: Option<(u64, Option<RegistrationToken>)>,
+    /// What the casts cost, for the debug log.
+    cast_stats: CastStats,
     /// The directory a View still may be written under: the session's runtime directory, or `None` when the session
     /// has none of its own and stills have nowhere to go.
     still_root: Option<std::path::PathBuf>,
@@ -302,6 +325,10 @@ impl CaptureTables {
             output_source,
             toplevel_source,
             pipewire: PipewireExport::new(),
+            view_drawn: BTreeMap::new(),
+            cast_wake: None,
+            cast_events: None,
+            cast_stats: CastStats::new(Instant::now()),
             still_root: None,
         }
     }
@@ -470,6 +497,67 @@ impl CaptureTables {
         log::debug!(area = "capture", "every session stopped for the lock");
         true
     }
+
+    /// Whether the PipeWire casts are all that read the frame cache: no screencopy frame waits and every session is a
+    /// cast's. A cast reads an output's frame only when its interval is up, so the cache is then read back for the
+    /// casts alone ([`State::pump_casts`]) and not on every frame drawn.
+    fn casts_only(&self) -> bool {
+        self.screencopy_frames.is_empty() && self.table.sessions().all(|session| self.pipewire.serves(session.id()))
+    }
+}
+
+/// How often what the casts cost is written to the debug log.
+const CAST_STATS_PERIOD: Duration = Duration::from_secs(10);
+
+/// What the casts cost the loop since the last report: the frames the outputs drew, the frames read back for the
+/// casts and the time that took, and the frames sent and the time the pumps that sent them took.
+#[derive(Debug)]
+struct CastStats {
+    since: Instant,
+    drawn: u32,
+    read_back: u32,
+    reading: Duration,
+    sent: u32,
+    pumping: Duration,
+}
+
+impl CastStats {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            drawn: 0,
+            read_back: 0,
+            reading: Duration::ZERO,
+            sent: 0,
+            pumping: Duration::ZERO,
+        }
+    }
+
+    /// Writes the period's costs to the debug log once it is over, and starts the next.
+    fn report(&mut self, now: Instant) {
+        let period = now.saturating_duration_since(self.since);
+        if period < CAST_STATS_PERIOD {
+            return;
+        }
+        let seconds = period.as_secs_f64();
+        let per = |total: Duration, count: u32| {
+            if count == 0 {
+                0.0
+            } else {
+                total.as_secs_f64() * 1000.0 / f64::from(count)
+            }
+        };
+        log::debug!(
+            area = "capture",
+            sent_per_second = f64::from(self.sent) / seconds,
+            drawn_per_second = f64::from(self.drawn) / seconds,
+            read_back_per_second = f64::from(self.read_back) / seconds,
+            read_back_ms = per(self.reading, self.read_back),
+            pump_ms_per_frame_sent = per(self.pumping, self.sent),
+            "cast: frames sent, frames the outputs drew, frames read back for the casts and what each cost"
+        );
+        *self = Self::new(now);
+    }
 }
 
 /// The session number stored in a session object's user data.
@@ -573,11 +661,26 @@ struct PlanePixels<'a> {
     targets: Targets,
     /// The last frame of every output.
     frames: &'a BTreeMap<OutputId, Cached>,
+    /// The tick each output last presented a frame at.
+    presented: &'a BTreeMap<OutputId, Tick>,
+    /// The tick each View's picture last changed at.
+    view_drawn: &'a BTreeMap<NodeId, Tick>,
 }
 
 impl PlaneSource for PlanePixels<'_> {
     fn bounds(&self, target: Target) -> Option<Rect> {
         self.targets.bounds(target)
+    }
+
+    /// An output's or a window's picture is the output's last presented frame; a View's is the one it last drew.
+    fn drawn_at(&self, target: Target) -> Option<Tick> {
+        match target {
+            Target::View(view) => self.view_drawn.get(&view).copied(),
+            Target::Output(_) | Target::Window(_) => self
+                .targets
+                .output(target)
+                .and_then(|output| self.presented.get(&output).copied()),
+        }
     }
 
     fn copy_into(&mut self, target: Target, region: Rect, format: Format, plane: &mut [u8]) -> Copied {
@@ -592,7 +695,13 @@ impl PlaneSource for PlanePixels<'_> {
         let Some(output) = self.targets.output(target) else {
             return Copied::Nothing;
         };
-        let Some(cached) = self.frames.get(&output) else {
+        // Only the frame on screen is sent: a cached frame older than it (its read-back failed) is not passed off as
+        // the newest picture, and the stream tries again on its next interval.
+        let Some(cached) = self
+            .frames
+            .get(&output)
+            .filter(|cached| self.presented.get(&output) == Some(&cached.tick))
+        else {
             return Copied::Nothing;
         };
         let origin = self.targets.origin(target);
@@ -674,7 +783,18 @@ impl State {
         let origin = Point::new(layout.x, layout.y);
         let owner = self.capture.portal_owner(client);
         let session = self.capture.table.open(owner, target, CaptureStream::Granted, format);
-        match self.capture.pipewire.start(&self.capture.table, session, owner) {
+        // The stream is paced at the refresh of the output its target is drawn on; a View has none, and takes the
+        // export's default.
+        let refresh_mhz = self
+            .capture_targets()
+            .output(target)
+            .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
+            .map_or(0, |entry| entry.mode.refresh_mhz);
+        match self
+            .capture
+            .pipewire
+            .start(&self.capture.table, session, owner, refresh_mhz)
+        {
             Ok(node) => {
                 log::info!(area = "capture", %target, node, "a screen cast started");
                 self.publish();
@@ -738,7 +858,8 @@ impl State {
     }
 
     /// Runs once per loop iteration: advances the capture tick and cuts every session the
-    /// lock has covered.
+    /// lock has covered. The casts are pumped at the end of the turn ([`State::pump_casts`]), after the frame they
+    /// send is drawn.
     pub(crate) fn poll_capture(&mut self) {
         self.capture.tick = self.capture.tick.saturating_add(1);
         self.capture.views = self.composer.views().into_iter().collect();
@@ -747,17 +868,138 @@ impl State {
         if (!self.capture_allowed() && self.capture.stop_all()) || views_gone {
             self.publish();
         }
-        if self.capture.pipewire.is_live() {
-            let capture = self.lock_capture(CaptureStream::Granted);
-            let tick = self.capture.tick;
-            let mut source = PlanePixels {
-                targets: self.capture_targets(),
-                frames: &self.capture.pixels,
-            };
-            self.capture
-                .pipewire
-                .pump(&mut self.capture.table, tick, capture, &mut source);
+    }
+
+    /// Sends the casts' frames, at the end of the loop's turn, from the frames the turn drew.
+    ///
+    /// A cast sends a frame when its output presented one it has not sent and its interval (the output's refresh) is
+    /// up. While the casts are all that read the frame cache, an output's frame is read back here, for the casts whose
+    /// interval is up, and not on every frame drawn: a session that draws faster than its output refreshes costs one
+    /// read-back per frame sent. A frame drawn before the interval was up is sent when it is: a one-shot timer wakes
+    /// the loop for that moment, so a session that then goes still does not keep its last frame from the cast. A cast
+    /// that waits on the daemon (a consumer that paused, or a renegotiation) is woken by the daemon's answer on the
+    /// connection the loop watches.
+    pub(crate) fn pump_casts(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>) {
+        self.watch_cast_connection();
+        if !self.capture.pipewire.is_live() {
+            return;
         }
+        let targets = self.capture_targets();
+        let started = Instant::now();
+        let due: BTreeSet<OutputId> = self
+            .capture
+            .pipewire
+            .due_targets(&self.capture.table)
+            .into_iter()
+            .filter_map(|target| targets.output(target))
+            .collect();
+        let cursor = !self.capture.casts_only();
+        for output in due {
+            let Some(tick) = self.capture.presented.get(&output).copied() else {
+                continue;
+            };
+            if self
+                .capture
+                .pixels
+                .get(&output)
+                .is_some_and(|cached| cached.tick == tick)
+            {
+                continue;
+            }
+            self.read_back_frame(backend, output, tick, cursor);
+            self.capture.cast_stats.read_back += 1;
+        }
+        let read = Instant::now();
+        self.capture.cast_stats.reading += read - started;
+        let capture = self.lock_capture(CaptureStream::Granted);
+        let tick = self.capture.tick;
+        let mut source = PlanePixels {
+            targets,
+            frames: &self.capture.pixels,
+            presented: &self.capture.presented,
+            view_drawn: &self.capture.view_drawn,
+        };
+        let sent = self
+            .capture
+            .pipewire
+            .pump(&mut self.capture.table, tick, capture, &mut source);
+        let next = self.capture.pipewire.next_due(&self.capture.table, &source);
+        let now = Instant::now();
+        let stats = &mut self.capture.cast_stats;
+        stats.sent += u32::try_from(sent).unwrap_or(u32::MAX);
+        stats.pumping += now - read;
+        stats.report(now);
+        if let Some(at) = next {
+            self.arm_cast_wake(at);
+        }
+    }
+
+    /// Arms a one-shot timer that wakes the loop at `at`, when a cast's next frame is due, unless one that fires no
+    /// later is armed already. The timer does no work of its own: the turn it wakes pumps the casts.
+    fn arm_cast_wake(&mut self, at: Instant) {
+        if self.capture.cast_wake.is_some_and(|armed| armed <= at) {
+            return;
+        }
+        let Some(handle) = self.loop_handle.clone() else {
+            return;
+        };
+        let inserted = handle.insert_source(Timer::from_deadline(at), |_, (), state: &mut State| {
+            if state.capture.cast_wake.is_some_and(|armed| armed <= Instant::now()) {
+                state.capture.cast_wake = None;
+            }
+            TimeoutAction::Drop
+        });
+        match inserted {
+            Ok(_) => self.capture.cast_wake = Some(at),
+            Err(error) => log::warn!(
+                area = "capture",
+                ?error,
+                "the timer for a screen cast's next frame could not be armed"
+            ),
+        }
+    }
+
+    /// Makes the loop watch the casts' PipeWire connection while one is open, and stop when it closes or another
+    /// replaced it. The watch handles what the daemon sent; the turn that follows pumps the casts.
+    fn watch_cast_connection(&mut self) {
+        let open = self.capture.pipewire.events_fd().map(|(number, _)| number);
+        if self.capture.cast_events.as_ref().map(|(number, _)| *number) == open {
+            return;
+        }
+        let Some(handle) = self.loop_handle.clone() else {
+            return;
+        };
+        if let Some((_, Some(token))) = self.capture.cast_events.take() {
+            handle.remove(token);
+        }
+        let Some((number, fd)) = self.capture.pipewire.events_fd() else {
+            return;
+        };
+        let watched = fd
+            .try_clone_to_owned()
+            .map_err(|error| error.to_string())
+            .and_then(|fd| {
+                handle
+                    .insert_source(
+                        Generic::new(fd, Interest::READ, Mode::Level),
+                        |_, _, state: &mut State| {
+                            state.capture.pipewire.dispatch();
+                            Ok(PostAction::Continue)
+                        },
+                    )
+                    .map_err(|error| error.error.to_string())
+            });
+        let token = watched
+            .map_err(|error| {
+                log::warn!(
+                    area = "capture",
+                    %error,
+                    "the screen casts' PipeWire connection is not watched; a cast waiting on the daemon is pumped on \
+                     the loop's next turn"
+                );
+            })
+            .ok();
+        self.capture.cast_events = Some((number, token));
     }
 
     /// Publishes the picture each View drew this frame, and tells capture that a View
@@ -774,6 +1016,7 @@ impl State {
                 .map(|(view, (_, picture))| (*view, Arc::clone(picture))),
         );
         if !self.capture.table.is_empty() {
+            let tick = self.capture.tick;
             for (view, picture) in &pictures {
                 let unchanged = self
                     .capture
@@ -784,9 +1027,11 @@ impl State {
                     self.capture
                         .table
                         .note_damage(Target::View(*view), Rect::from_size(picture.size()));
+                    self.capture.view_drawn.insert(*view, tick);
                 }
             }
         }
+        self.capture.view_drawn.retain(|view, _| pictures.contains_key(view));
         self.capture.view_pictures = pictures;
     }
 
@@ -795,7 +1040,9 @@ impl State {
     /// The frame hook calls this after the output presented. With no session open and no screencopy frame waiting,
     /// nothing is read back and the output's cached frame, now stale, is dropped: a readback per drawn frame for a
     /// cache nobody reads cost the software renderer two whole-buffer copies a frame and a GPU renderer two stalls. A
-    /// session opened before the next frame is given the frame on screen by [`State::refresh_capture_cache`].
+    /// session opened before the next frame is given the frame on screen by [`State::refresh_capture_cache`]. While
+    /// the screen casts are all that read the cache, nothing is read back here either: a cast reads the frame when its
+    /// interval is up ([`State::pump_casts`]).
     pub(crate) fn capture_frame(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>, output: OutputId) {
         let tick = self.capture.tick;
         self.capture.presented.insert(output, tick);
@@ -803,43 +1050,72 @@ impl State {
             self.capture.pixels.remove(&output);
             return;
         }
-        self.read_back_frame(backend, output, tick);
+        if self.capture.casts_only() {
+            self.capture.cast_stats.drawn += 1;
+            return;
+        }
+        self.read_back_frame(backend, output, tick, true);
     }
 
     /// Makes the frame cache match what reads it, at the end of the loop's turn: emptied when nothing does, and
     /// filled for each output that has presented but has no frame cached when something does. A session or screencopy
     /// frame opened during the turn is given the frame on screen this way, read from the backend's last drawn frame,
-    /// before its client can ask for a copy.
+    /// before its client can ask for a copy. A frame cached for the casts alone, or one older than the frame on screen
+    /// (the casts did not read every frame), is read again then. While the casts are all that read the cache, they
+    /// read it themselves.
     pub(crate) fn refresh_capture_cache(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>) {
         if !self.capture_in_use() {
             self.capture.pixels.clear();
             return;
         }
-        let missing: Vec<(OutputId, Tick)> = self
+        if self.capture.casts_only() {
+            return;
+        }
+        let stale: Vec<(OutputId, Tick)> = self
             .capture
             .presented
             .iter()
-            .filter(|(output, _)| !self.capture.pixels.contains_key(output))
+            .filter(|(output, tick)| {
+                self.capture
+                    .pixels
+                    .get(output)
+                    .is_none_or(|cached| cached.for_casts || cached.tick != **tick)
+            })
             .map(|(output, tick)| (*output, *tick))
             .collect();
-        for (output, tick) in missing {
-            self.read_back_frame(backend, output, tick);
+        for (output, tick) in stale {
+            self.read_back_frame(backend, output, tick, true);
         }
     }
 
-    /// Reads `output`'s last drawn frame back into the cache, stamped with the tick it was presented at.
-    fn read_back_frame(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>, output: OutputId, tick: Tick) {
+    /// Reads `output`'s last drawn frame back into the cache, stamped with the tick it was presented at, and the same
+    /// frame with the cursor when `cursor` is set (a screencopy may ask for it; a cast never does).
+    fn read_back_frame(
+        &mut self,
+        backend: &mut dyn gnoblin_backend::Backend<State>,
+        output: OutputId,
+        tick: Tick,
+        cursor: bool,
+    ) {
         let Some(image) = backend.capture(output, false) else {
             return;
         };
         // The cursor is only drawn on an output the pointer is over, so the second
         // readback is paid only there.
-        let cursored = if self.pointer_cursor(output).is_some() {
+        let cursored = if cursor && self.pointer_cursor(output).is_some() {
             backend.capture(output, true)
         } else {
             None
         };
-        self.capture.pixels.insert(output, Cached { image, cursored, tick });
+        self.capture.pixels.insert(
+            output,
+            Cached {
+                image,
+                cursored,
+                tick,
+                for_casts: !cursor,
+            },
+        );
     }
 
     /// The bytes capture keeps of `output`'s last presented frame: zero for an output that has not presented.

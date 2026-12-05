@@ -416,6 +416,9 @@ pub fn render(
     // The frame cache follows what reads it: a capture opened this turn is given the frame on screen before its client
     // can ask for a copy, and a cache nothing reads any more is dropped.
     state.refresh_capture_cache(backend);
+    // The screen casts send what this turn drew, now that it is drawn and read: a cast whose interval is up reads its
+    // output's newest frame and sends it, so a frame is not held back for the next turn.
+    state.pump_casts(backend);
     // What the renderers and capture hold is measured after the frame, which is when the next turn's admissions read
     // it.
     state.measure_gpu_memory(&*backend);

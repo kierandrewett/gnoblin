@@ -32,7 +32,9 @@
 //!   `wgpu` renderer would be a second GPU stack for the same.
 //!
 //! What winit does not offer, the devkit does on winit's own `wl_display` ([`host`]): raw evdev keys (egui has no Super
-//! key and maps keys through a layout) and the keyboard-shortcuts inhibitor behind *Grab input*.
+//! key and maps keys through a layout) and the keyboard-shortcuts inhibitor behind *Grab input*. Each output's cast is
+//! drawn from a GL texture of its own ([`texture`]): the session's `BGRx` bytes are uploaded as they are and read through a
+//! channel swizzle, where egui's own textures would take a conversion of every pixel first.
 //!
 //! winit loads libwayland (`wayland-backend`'s `client_system` feature), and Cargo unifies features across a workspace,
 //! so the devkit is a workspace of its own (its `Cargo.toml`): in the root workspace that feature would switch every
@@ -42,6 +44,7 @@
 
 mod app;
 mod host;
+mod texture;
 mod worker;
 
 use std::ffi::OsString;
