@@ -1968,6 +1968,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-lock-screen"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "iced_core",
+ "iced_renderer",
+ "iced_runtime",
+ "iced_widget",
+]
+
+[[package]]
 name = "gnoblin-plugin-lookup"
 version = "0.2.0-alpha.0"
 dependencies = [

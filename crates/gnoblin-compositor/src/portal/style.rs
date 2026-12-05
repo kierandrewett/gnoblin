@@ -1,8 +1,8 @@
 //! The look the compositor's own dialogs are drawn with, from a committed configuration.
 //!
-//! The lock card, the secret and polkit prompts and the portal's dialogs draw with one style. The lock card is core's, so
-//! the translation from the document's `dialogs.style` to a clamped style is core's too; the dialogs of std are given the
-//! result through `UiProvider::set_style`, so they read no document.
+//! The secret and polkit prompts and the portal's dialogs draw with one style. The secret and polkit prompts are core's,
+//! so the translation from the document's `dialogs.style` to a clamped style is core's too; the dialogs of std are given
+//! the result through `UiProvider::set_style`, so they read no document.
 
 use gnoblin_config::appearance::Accent;
 use gnoblin_config::{Config, DialogButtonLayout};
@@ -13,8 +13,8 @@ use crate::log;
 // `dialogs.style` is plain data in the document (`gnoblin-config`); what a dialog may do with it is decided here and in
 // `gnoblin_dialog_api::style`: every number is clamped to what a dialog can be drawn with and still be trusted, and the
 // accent is corrected against the dialog's colour when the dialog is drawn. This section only translates the document's
-// section into that crate's request, so the clamping rules live in exactly one place. Core's lock card, secret and
-// polkit prompts draw with the same look (`crate::portal::dialog_style`).
+// section into that crate's request, so the clamping rules live in exactly one place. Core's secret and polkit prompts
+// draw with the same look (`crate::portal::dialog_style`).
 
 /// What `dialogs.style` asks for, before it is clamped. `None` when the document names no style.
 fn request_of(config: &Config) -> Option<StyleRequest> {

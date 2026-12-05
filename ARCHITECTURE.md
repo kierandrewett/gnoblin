@@ -143,7 +143,8 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   calls return `E_RETIRED`. A native module is never `dlclose`d; each reload loads a unique copy. One plugin's reload or failure never touches
   another plugin's generation chain.
 - **Policy is std's, mechanism is the core's.** The test: can a complete tiling plugin be written without it? If yes, it
-  belongs in std. The lock card is the exception: it stays in the core so a locked session with no plugin still unlocks.
+  belongs in std. The core draws no UI: a locked session with no lock screen shows the blank cover and takes no input, and
+  the bundled `lock-screen` plugin draws the password entry.
 - **No custom Wayland protocols.** The server speaks standard protocols only; Gnoblin's own surface is the tree over the
   plugin ABI and the IPC.
 - **Secrets stay secret.** Values the schema marks secret are copied into wiped buffers and never appear in logs, errors

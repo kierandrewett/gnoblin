@@ -2,15 +2,14 @@
 #
 # The compositor's tree has one `lock` node. Its `state` is `not-locked`, `pending` or `locked`; the plugin records that its lock screen is
 # up with `engage`, and asks the compositor to check a password with `authenticate`. The compositor answers later, and unlocks the session
-# itself on an accepted check: nothing here can unlock. The stock lock screen is `gnoblin.std`'s (`lock`); a plugin with none leaves the
-# compositor's own lock card in charge ([the lock screen guide](/docs/guides/lock-screen)).
+# itself on an accepted check: nothing here can unlock. The stock lock screen is the bundled `lock-screen` plugin; with no lock screen a
+# locked session shows the blank cover and no input reaches a window ([the lock screen guide](/docs/guides/lock-screen)).
 #
 # The password is the call's secret text. It goes straight into the transaction, which wipes it once it is sent, and is never kept, logged
 # or put in a retry. The copy a script held is the script's to clear.
 #
-# The screen is alive only while the compositor says so: it renews a lease with `heartbeat`, and a check the compositor does not answer
-# within 30 seconds is answered `failed` here. Without either, a lock screen that hung or lost a check would hold the lock UI with
-# nothing to type into.
+# A check the compositor does not answer within 30 seconds is answered `failed` here, so a lock screen never waits forever on a lost
+# check.
 namespace = "gnoblin.model"
 version = "0.2.0"
 local = true
@@ -108,8 +107,8 @@ name = "password"
 type = "string"
 secret = true
 
-# Renews the lease the compositor gives the screen. A screen that stops renewing it (hung, or failing every frame) loses the password
-# entry to the compositor's own lock card. At most twice a second is sent; a call that comes sooner does nothing.
+# Says the screen is alive. The compositor draws no lock screen of its own, so it takes the call and changes nothing; it is kept for the
+# screens that send it. At most twice a second is sent; a call that comes sooner does nothing.
 [[object.method]]
 name = "heartbeat"
 since = "0.2.0"

@@ -175,8 +175,8 @@ carries no std code and no cargo feature chooses between the two:
 | `window-management`, `accessibility` and `compositor` sections (policy, titlebar gestures, magnifier, colour filter, visual bell) | the configuration observer in `crates/gnoblin-std-impl/src/providers.rs`, calling `setting_set` | not read; the settings keep their defaults                                                   |
 
 `crates/gnoblin-provider-wire` is the one place that knows both ends of each vtable: std exports a Rust provider as a
-vtable, and the core wraps a registered vtable as the trait the compositor drives. The lock card, the slot mechanism and
-the portal's request queue and reply validation stay in core.
+vtable, and the core wraps a registered vtable as the trait the compositor drives. The slot mechanism and the portal's
+request queue and reply validation stay in core.
 
 `libgnoblin-services.so.1` registers no provider. It serves the classes of `gnoblin.services` and depends on the core alone,
 and no crate of the core or of std names one of its crates: `cargo xtask deps` fails the edge (`services-beside-std`). The call

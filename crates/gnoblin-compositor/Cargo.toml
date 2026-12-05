@@ -62,8 +62,8 @@ gnoblin-client = { path = "../gnoblin-client" }
 # The in-process plugin's link: the compositor serves a plugin on its own thread through the same `TreeLink` a socket plugin uses,
 # so both read one translation of the wire (`inproc_plugin`).
 gnoblin-tree-client = { path = "../gnoblin-tree-client" }
-# The portal's built-in dialog screens. The lock card, the secret prompt and the polkit prompt draw with them; the portal's
-# own dialogs are std's provider (`gnoblin-std-portal`).
+# The portal's built-in dialog screens. The secret prompt and the polkit prompt draw with them; the portal's own dialogs
+# are std's provider (`gnoblin-std-portal`).
 gnoblin-portal = { path = "../gnoblin-portal" }
 gnoblin-portal-core = { path = "../gnoblin-portal-core" }
 gnoblin-dialog-api = { path = "../gnoblin-dialog-api" }

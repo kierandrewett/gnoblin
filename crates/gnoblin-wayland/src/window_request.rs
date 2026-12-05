@@ -90,8 +90,8 @@ impl State {
 
     /// Who decides this window's requests, placement and focus: the plugin while the session is unlocked, a holder is
     /// attached to the tree and the window has a node, the window-manager provider otherwise. It is the one place
-    /// that asks the question for a window; a question about the holder alone (the lock card's lease, a control
-    /// request) reads the scene's `holder_attached`.
+    /// that asks the question for a window; a question about the holder alone (a control request) reads the scene's
+    /// `holder_attached`.
     pub(crate) fn decider(&self, window: WindowId) -> Decider {
         decide(
             self.lock.state() == gnoblin_lock::State::Unlocked,

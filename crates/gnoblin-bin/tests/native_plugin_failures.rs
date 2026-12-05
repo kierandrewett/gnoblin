@@ -3,10 +3,11 @@
 //! The plugin runs on a thread of the compositor process, so it can fail in ways a separate process cannot take the compositor
 //! down with. What each test pins is what the session does while it has:
 //!
-//! 1. **A hung callback does not stall the compositor or the lock.** The plugin's thread is stuck inside a callback for good. The
-//!    compositor's tree keeps answering, and the session lock, which the plugin held by renewing a lease, goes to the built-in
-//!    card when the lease lapses. The time is measured from this test, on its own clock, from the moment the plugin wrote that
-//!    it hung to the moment the card's line was read: it is not the plugin's own measure (the plugin cannot be asked anything).
+//! 1. **A hung callback does not stall the compositor or open the lock.** The plugin's thread is stuck inside a callback for good,
+//!    holding the lock screen. The compositor's tree keeps answering and a window that opens is shown, and the session stays
+//!    locked behind its cover: the compositor draws no lock screen of its own, so a hung screen leaves nothing to type into and
+//!    nothing that unlocks. Editing the plugin's block in `config.kdl` does not bring it back either: the plugin host's thread is
+//!    the one that is stuck, and it is the thread that would load it again.
 //! 2. **A panic in a callback is contained.** The plugin's next callback runs, and the next window is placed by it.
 //! 3. **A call from a retired generation does nothing.** A thread the plugin started calls the core after the plugin asked to
 //!    exit and was retired; the core answers `Retired` and the session goes on.
@@ -14,17 +15,36 @@
 //!    shows it `failed` with the code, the compositor's own window management takes the windows, and the session goes on.
 //! 5. **A plugin that cannot load is the same.** The `init` that fails is logged with its reason, `plugin list` shows it `failed`,
 //!    and the session runs without it.
+//! 6. **The lock screen's failures never open the lock.** With the fixture holding the lock screen and the session locked:
+//!    - a panic in one of its callbacks is contained; the screen stays up and its password check still answers;
+//!    - callbacks past the budget degrade it; its generation retires (its screen goes) and it loads again after the back-off and
+//!      puts its screen up again, whose password check answers;
+//!    - a lock screen that cannot load leaves the blank cover; editing its block in `config.kdl` (from another virtual terminal or
+//!      over SSH) loads it again and its screen comes up.
+//!
+//!    In every case the session stays locked meanwhile and nothing typed reaches a window. The shipped binary checks passwords
+//!    with PAM, so no right password can be typed here: what is asserted is that the screen's check reaches the compositor and is
+//!    answered while the session stays locked. That an accepted check unlocks is `tests/lock_cover.rs` and
+//!    `gnoblin-compositor`'s `tests/lock_screen.rs`, which script the password check.
 
+use std::fs;
 use std::time::{Duration, Instant};
 
 mod support;
-use support::lock_session::{CARD_WITHIN, SLACK, view};
+use support::lock_session::{LockView, view};
 use support::native_plugin::*;
-use support::{Mapper, scene, take_lock};
+use support::{KeyLog, Mapper, scene, take_lock};
 
 /// What a read of the compositor's tree may take while the plugin is stuck. It takes milliseconds when nothing is wrong; this is
 /// what a machine that other tests keep busy may take, and well under the seconds a compositor that waited for the plugin would.
 const SERVE_WITHIN: Duration = Duration::from_secs(2);
+
+/// How long the test watches a locked session whose lock screen hangs: past the two seconds of the lease and the second of grace
+/// after which the compositor's own lock card used to take the password, with room for a loaded machine.
+const HELD_LOCKED: Duration = Duration::from_secs(6);
+
+/// How long a test types at a locked session to see that nothing reaches a window.
+const TYPED_FOR: Duration = Duration::from_secs(2);
 
 /// Where the fixture plugin puts the nth window it places.
 fn plugin_place(n: u32) -> (f64, f64) {
@@ -43,25 +63,119 @@ fn started(start: Start, prepared: &[(&str, &str)]) -> Gnoblin {
     session
 }
 
+/// A client with a mapped window that has the keyboard: a key the typist taps reaches it.
+#[track_caller]
+fn window_with_the_keyboard(session: &Gnoblin, typist: &mut Typist) -> (Mapper, KeyLog) {
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("org.example.app", "App");
+    let keys = mapper.keyboard();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        typist.tap(KEY_A);
+        let mut waited = Duration::ZERO;
+        while waited < Duration::from_millis(500) && !keys.pressed().contains(&KEY_A) {
+            mapper.roundtrip();
+            std::thread::sleep(Duration::from_millis(20));
+            waited += Duration::from_millis(20);
+        }
+        if keys.pressed().contains(&KEY_A) {
+            return (mapper, keys);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the window never heard a key typed before the lock"
+        );
+    }
+}
+
+/// Types at the locked session for [`TYPED_FOR`] and asserts that it stays locked and that the window hears none of it.
+#[track_caller]
+fn typing_at_the_lock_reaches_nothing(session: &Gnoblin, typist: &mut Typist, mapper: &mut Mapper, keys: &KeyLog) {
+    let ipc = session.ipc();
+    let heard_before = keys.pressed().len();
+    let until = Instant::now() + TYPED_FOR;
+    while Instant::now() < until {
+        typist.tap(KEY_B);
+        std::thread::sleep(Duration::from_millis(200));
+        mapper.roundtrip();
+        let seen = view(&ipc);
+        assert_eq!(seen.state, "locked", "the session unlocked: {seen:?}");
+    }
+    mapper.roundtrip();
+    assert_eq!(
+        keys.pressed().len(),
+        heard_before,
+        "the window heard what was typed at the locked session: {:?}",
+        keys.pressed()
+    );
+}
+
+/// Edits the fixture's block in `config.kdl` the way an editor saves it: the block now also says `watch true`.
+fn edit_the_block(session: &Gnoblin) {
+    let config = session.home().config().join("config.kdl");
+    let text = fs::read_to_string(&config).expect("config.kdl");
+    let fault = &plugins().fault;
+    let name = plugin_name(fault);
+    let before = plugin_block(&name, fault, false);
+    assert!(text.contains(&before), "config.kdl has the fixture's block: {text}");
+    save_over(&config, &text.replace(&before, &plugin_block(&name, fault, true)));
+}
+
+/// Waits until the session is locked and the plugin's screen is up under the lock node, engaged.
+fn the_screen_is_up(session: &Gnoblin, what: &str, also: impl Fn(&LockView) -> bool) -> LockView {
+    let ipc = session.ipc();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let seen = view(&ipc);
+        if seen.state == "locked" && seen.engaged && !seen.screen.is_empty() && also(&seen) {
+            return seen;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never reached: {what}; the lock is {seen:?}\n{}",
+            session.log_text()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Sends a wrong password through the plugin's lock screen and returns the compositor's answer (`TOKEN RESULT ERROR`). The
+/// answer says the screen's check reached the compositor and came back; the session stays locked.
+#[track_caller]
+fn the_screen_checks_a_password(session: &mut Gnoblin) -> String {
+    for old in ["authenticating", "answered"] {
+        let _ = fs::remove_file(session.fixture().join(old));
+    }
+    session.command("authenticate", "not the password");
+    let token = session.wait_noted("authenticating");
+    assert!(
+        token.parse::<u64>().is_ok(),
+        "the lock refused the screen's check: {token}"
+    );
+    let answer = session.wait_noted("answered");
+    assert!(
+        answer.starts_with(&format!("{token} ")),
+        "the answer {answer:?} is not the one to check {token}"
+    );
+    let seen = view(&session.ipc());
+    assert_eq!(
+        seen.state, "locked",
+        "a wrong password unlocked the session ({answer}): {seen:?}"
+    );
+    answer
+}
+
 #[test]
-fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_bound() {
+fn a_hung_callback_neither_stalls_the_compositor_nor_opens_the_lock() {
     let mut session = started(Start::Compositor, &[]);
     let ipc = session.ipc();
 
-    // The plugin holds the lock screen: it engages on the lock and renews its lease, as the stock screen does.
+    // The plugin holds the lock screen: it engages on the lock, as the stock screen does.
     take_lock(&ipc);
     session.wait_for("the plugin holds the lock screen", |_| {
         let seen = view(&ipc);
         seen.state == "locked" && seen.engaged
     });
-    std::thread::sleep(Duration::from_millis(900));
-    assert!(
-        session
-            .find(|line| line.contains("the built-in lock card is up"))
-            .is_none(),
-        "the card is up while the plugin holds the screen:\n{}",
-        session.log_text()
-    );
 
     // The callback never returns. `since` is read after the plugin wrote that it hung, so it is never earlier than the hang.
     session.command("hang", "");
@@ -85,32 +199,38 @@ fn a_hung_callback_lets_the_lock_lease_lapse_and_the_card_takes_over_within_the_
         |session| scene(&session.ipc()).iter().any(|window| window.app_id == "during"),
     );
 
-    // The lease lapses two seconds after the last beat (the plugin beat at most 400 ms before it hung) and the card follows a second
-    // after the lapse: between the two seconds, and the bound with the slack a loaded machine needs.
-    let card = session.wait_log("the built-in card takes the lock", |line| {
-        line.contains("no plugin holds the lock screen: the built-in lock card is up")
-    });
-    let took = card.at.duration_since(since);
-    assert!(
-        took >= Duration::from_secs(2),
-        "the card took over {took:?} after the hang, before the lease could have lapsed"
-    );
-    assert!(
-        took <= CARD_WITHIN + SLACK,
-        "the card took {took:?} after the hang, past the bound of {:?}",
-        CARD_WITHIN + SLACK
-    );
-    assert_eq!(
-        view(&ipc).state,
-        "locked",
-        "the session stays locked while the plugin hangs"
-    );
+    // Nothing takes the lock screen over: the compositor draws none of its own, so the session stays locked behind its cover
+    // while the plugin hangs, past the time the old built-in card waited.
+    while since.elapsed() < HELD_LOCKED {
+        assert_eq!(
+            view(&ipc).state,
+            "locked",
+            "the session stays locked while the plugin hangs"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
     // The budget saw it too: a callback that never returns is a strike the moment it passes two seconds, while it still runs.
     session.wait_log("the budget counts the hung callback", |line| {
         line.contains("timer_add of generation")
             && line.contains("ran past its")
             && line.contains("strike 1 within 30 s")
     });
+
+    // Editing the plugin's block, as a user would from another virtual terminal or over SSH, does not bring the screen back:
+    // the plugin host's thread is the one inside the callback, and it is the thread that would load the plugin again. The
+    // session stays locked, and the only way out left is to end the session.
+    let ticks = session.noted("ticks");
+    edit_the_block(&session);
+    let edited = Instant::now();
+    while edited.elapsed() < Duration::from_secs(3) {
+        assert_eq!(view(&ipc).state, "locked", "the session stays locked after the edit");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(
+        session.noted("ticks"),
+        ticks,
+        "the hung plugin ran again after its block was edited"
+    );
     assert!(
         session.exited().is_none(),
         "the compositor runs on:\n{}",
@@ -312,4 +432,107 @@ fn callbacks_past_the_two_second_budget_strike_and_three_in_thirty_seconds_degra
         "the compositor runs on:\n{}",
         session.log_text()
     );
+}
+
+#[test]
+fn a_panic_in_the_lock_screen_leaves_the_session_locked_and_its_screen_still_checks_passwords() {
+    let mut session = started(Start::Compositor, &[]);
+    let ipc = session.ipc();
+    let mut typist = Typist::connect(&session.wayland());
+    let (mut mapper, keys) = window_with_the_keyboard(&session, &mut typist);
+    take_lock(&ipc);
+    let up = the_screen_is_up(&session, "the plugin's lock screen is up", |_| true);
+
+    // The callback panics: the core contains it, and the plugin, with its screen, runs on.
+    session.command("panic", "");
+    session.wait_noted("panicking");
+    session.wait_log("the core records the contained panic", |line| {
+        line.contains("panicked; contained, the next event is still delivered")
+    });
+    typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
+    let seen = view(&ipc);
+    assert!(
+        seen.engaged && seen.screen == up.screen,
+        "the screen is the one that was up before the panic: {seen:?}, before {up:?}"
+    );
+    the_screen_checks_a_password(&mut session);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_lock_screen_degraded_by_slow_callbacks_loads_again_and_puts_its_screen_back_while_the_session_stays_locked() {
+    let mut session = started(Start::Compositor, &[]);
+    let ipc = session.ipc();
+    let mut typist = Typist::connect(&session.wayland());
+    let (mut mapper, keys) = window_with_the_keyboard(&session, &mut typist);
+    let before = wait_plugin_state(&mut session, "fixture_plugin_fault", "running")["generation"].clone();
+    take_lock(&ipc);
+    let up = the_screen_is_up(&session, "the plugin's lock screen is up", |_| true);
+
+    // Three callbacks past the budget within 30 s degrade the plugin.
+    for strike in 1..=3 {
+        let _ = fs::remove_file(session.fixture().join("slowed"));
+        session.command("slow", "2400");
+        session.wait_log("the strike is counted", |line| {
+            line.contains("timer_add of generation") && line.contains(&format!("strike {strike} within 30 s"))
+        });
+        session.wait_noted("slowed");
+    }
+    session.wait_log("the host retires the degraded lock screen", |line| {
+        line.contains("the plugin fixture_plugin_fault is degraded and its generation retired")
+            && line.contains("restarts in 1 s")
+    });
+
+    // Retired, its screen goes with its generation. The session stays locked behind the cover and nothing typed reaches the
+    // window, whether the plugin is down or loading again.
+    typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
+    session.wait_log("the plugin loads again after its back-off", |line| {
+        line.contains("the plugin fixture_plugin_fault loads again: its back-off has passed")
+    });
+    let again = wait_plugin_state(&mut session, "fixture_plugin_fault", "running");
+    assert!(
+        again["generation"].as_u64() > before.as_u64(),
+        "a new generation: {before} then {again}"
+    );
+    // The new generation puts its own screen up under the lock and takes the keyboard again.
+    let back = the_screen_is_up(&session, "the restarted plugin's screen is up", |seen| {
+        seen.screen.iter().all(|node| !up.screen.contains(node))
+    });
+    typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
+    the_screen_checks_a_password(&mut session);
+    assert!(view(&ipc).screen == back.screen, "the restarted screen stays up");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_lock_screen_that_cannot_load_leaves_the_cover_until_its_block_is_edited() {
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().fault, &[], &[("fail-init", "")]);
+    session.wait_serving();
+    let ipc = session.ipc();
+    wait_plugin_state(&mut session, "fixture_plugin_fault", "failed");
+    let mut typist = Typist::connect(&session.wayland());
+    // No plugin runs to give the window the keyboard; the fixture does once it loads, under the lock.
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("org.example.app", "App");
+    let keys = mapper.keyboard();
+    take_lock(&ipc);
+    session.wait_for("the session locked", |_| view(&ipc).state == "locked");
+
+    // Nobody draws a lock screen: the blank cover is all there is, nothing typed reaches the window and nothing unlocks.
+    typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
+    let seen = view(&ipc);
+    assert!(
+        !seen.engaged && seen.screen.is_empty(),
+        "a lock screen is up although the plugin failed to load: {seen:?}"
+    );
+
+    // The way back, from another virtual terminal or over SSH: fix the plugin and edit its block in config.kdl. The host loads a
+    // failed plugin again when its block changes, and its screen comes up under the lock.
+    fs::remove_file(session.fixture().join("fail-init")).expect("the fixture can load again");
+    edit_the_block(&session);
+    wait_plugin_state(&mut session, "fixture_plugin_fault", "running");
+    the_screen_is_up(&session, "the plugin's lock screen is up", |_| true);
+    typing_at_the_lock_reaches_nothing(&session, &mut typist, &mut mapper, &keys);
+    the_screen_checks_a_password(&mut session);
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }

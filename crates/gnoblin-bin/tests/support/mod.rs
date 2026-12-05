@@ -90,6 +90,12 @@ fn attach_observer(ipc: &Path) -> (UnixStream, Vec<snapshot_node::Properties>) {
 
 /// [`attach_observer`], and the serial the attach was answered at.
 fn observe_at(ipc: &Path) -> (UnixStream, Vec<snapshot_node::Properties>, u64) {
+    attach_at(ipc, "observer")
+}
+
+/// Attaches a fresh connection in `mode` (`observer`, or `holder`, which holds the tree as a plugin host does) and reads its
+/// snapshot. Returns the stream, the nodes and the serial the attach was answered at.
+fn attach_at(ipc: &Path, mode: &str) -> (UnixStream, Vec<snapshot_node::Properties>, u64) {
     let transport = UnixTransport::connect(ipc).expect("the session is listening");
     let mut stream = Client::connect(transport, version())
         .expect("the handshake")
@@ -107,7 +113,7 @@ fn observe_at(ipc: &Path) -> (UnixStream, Vec<snapshot_node::Properties>, u64) {
             1,
             &AttachArgs {
                 version: 1,
-                mode: "observer".to_owned(),
+                mode: mode.to_owned(),
             },
         ),
     )
@@ -211,6 +217,76 @@ pub fn take_lock(ipc: &Path) {
             let reply: gnoblin_proto::tree::tree::ReplyPayload = envelope.payload_as().expect("the reply decodes");
             assert!(reply.applied, "an observer takes the lock: {reply:?}");
             return;
+        }
+    }
+}
+
+/// Unlocks the locked session the way a lock screen does: a connection that holds the tree asks the compositor to check
+/// `password` (the lock node's `authenticate`) and waits until the lock's state is `not-locked`. The connection is dropped
+/// afterwards, so the tree is free again. Panics when the session is not unlocked within a minute.
+pub fn unlock_as_a_lock_screen(ipc: &Path, password: &str) {
+    use gnoblin_proto::tree::op::Properties as Op;
+    use gnoblin_proto::tree::tree::{ReplyPayload, TransactArgs};
+    let (mut stream, nodes, mut serial) = attach_at(ipc, "holder");
+    let lock = nodes
+        .iter()
+        .find(|node| node.class == "lock")
+        .expect("the tree has a lock node")
+        .id;
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    let mut unlocked = false;
+    // The compositor writes the lock's own state, so a transaction on an older serial is refused `stale-base` and sent
+    // again on the newer one, as a plugin does.
+    let mut request = 30;
+    let mut asked = false;
+    while !unlocked {
+        assert!(std::time::Instant::now() < deadline, "the session never unlocked");
+        if !asked {
+            request += 1;
+            write_frame(
+                &mut stream,
+                &Envelope::request_message(
+                    "tree",
+                    "transact",
+                    request,
+                    &TransactArgs {
+                        base_serial: serial,
+                        serial: serial + 1,
+                        ops: vec![Op {
+                            kind: "call".to_owned(),
+                            node: lock,
+                            method: "authenticate".to_owned(),
+                            text: password.to_owned(),
+                            ..Default::default()
+                        }],
+                    },
+                ),
+            )
+            .expect("the authenticate call");
+            asked = true;
+        }
+        let envelope = read_frame(&mut stream).expect("a frame").expect("the session answers");
+        match envelope.member.as_str() {
+            "changes" => {
+                let batch: ChangesPayload = envelope.payload_as().expect("the changes decode");
+                serial = serial.max(batch.serial);
+                unlocked |= batch
+                    .changes
+                    .iter()
+                    .any(|change| change.node == lock && change.key == "state" && change.value_text == "not-locked");
+            }
+            "transact" => {
+                let reply: ReplyPayload = envelope.payload_as().expect("the reply decodes");
+                serial = serial.max(reply.serial);
+                if !reply.applied {
+                    assert_eq!(
+                        reply.code, "stale-base",
+                        "the lock screen asks for the check: {reply:?}"
+                    );
+                    asked = false;
+                }
+            }
+            _ => {}
         }
     }
 }
