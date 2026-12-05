@@ -158,8 +158,6 @@ mod error;
 mod external;
 mod formats;
 mod frame;
-#[cfg(test)]
-mod harness;
 mod import;
 mod memory;
 mod pipeline;

@@ -22,6 +22,15 @@ fn the_shared_scenes_match_their_goldens_on_gles() {
 }
 
 #[test]
+fn described_surfaces_match_their_goldens_on_gles() {
+    golden::check_cases("GLES", &golden::COLOUR_CASES, |frame| {
+        let mut renderer = gles(golden::SIZE)?;
+        renderer.draw(frame, Scale::IDENTITY).expect("drawn");
+        Some(renderer.screenshot().expect("a readback"))
+    });
+}
+
+#[test]
 fn the_scenes_the_software_renderer_draws_match_the_same_goldens() {
     for case in golden::CASES.iter().filter(|case| case.software) {
         let mut renderer = Software::new(golden::SIZE).expect("a software renderer");

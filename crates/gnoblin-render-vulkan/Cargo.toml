@@ -40,12 +40,10 @@ gnoblin-log = { path = "../gnoblin-log" }
 naga = { workspace = true, features = ["spv-out"] }
 
 [dev-dependencies]
-# The golden scenes both GPU renderers are checked against.
+# The golden scenes both GPU renderers are checked against, and the in-process `wl_shm` client the tests draw from.
 gnoblin-render-frame = { path = "../gnoblin-render-frame", features = ["test-support"] }
-# The shared-memory files of the in-process Wayland client (`harness.rs`).
+# The pipeline cache test's directory.
 tempfile.workspace = true
-# The client side of `wl_shm` for the in-process client, and the software renderer whose
-# readbacks the parity tests compare with. Its `test-support` feature exposes the composed
+# The software renderer whose readbacks the parity tests compare with. Its `test-support` feature exposes the composed
 # readback the overlay parity test reads.
-wayland-client.workspace = true
 gnoblin-render-software = { path = "../gnoblin-render-software", features = ["test-support"] }

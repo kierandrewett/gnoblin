@@ -1994,6 +1994,8 @@ dependencies = [
  "naga",
  "rustix 1.1.6",
  "smithay",
+ "tempfile",
+ "wayland-client",
 ]
 
 [[package]]
@@ -2036,7 +2038,6 @@ dependencies = [
  "rustix 1.1.6",
  "smithay",
  "tempfile",
- "wayland-client",
 ]
 
 [[package]]

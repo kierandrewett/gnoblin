@@ -63,6 +63,9 @@ pub mod retire;
 pub mod shader;
 /// Writes rendered pixels into a client's `wl_shm` buffer.
 pub mod shm;
+/// A real client's `wl_shm` buffers in process, for the renderers' tests.
+#[cfg(feature = "test-support")]
+pub mod shm_client;
 /// A View's source subtree, described for a renderer that draws it on the GPU.
 pub mod view_scene;
 /// How a two-plane YUV buffer's samples become RGB.

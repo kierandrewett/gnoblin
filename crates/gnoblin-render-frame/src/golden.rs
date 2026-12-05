@@ -26,16 +26,20 @@
 //! [`graded_levels`] for the shader grade against [`grade::apply`].
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gnoblin_render::{BlurParams, Border, Effects, FilterParams, Pass, Shadow, Vec3};
 use gnoblin_types::{Color, Rect, RectF, Size};
 use smithay::utils::Transform;
 
-use crate::frame::{Layer, OutputFrame, Solid, Surface, SurfaceSource};
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+
+use crate::colour::{ColourTransform, ImageDescription, Primaries, TransferFunction};
+use crate::frame::{ClientBuffer, Layer, OutputFrame, Solid, Surface, SurfaceSource};
 use crate::geometry::TextureMap;
 use crate::grade::{self, Grade};
 use crate::image::Image;
+use crate::shm_client::{BufferSpec, ShmClient};
 
 /// The tolerance of a case whose pixels are shapes and flat colour.
 pub const SHAPE_TOLERANCE: u8 = 3;
@@ -697,6 +701,168 @@ pub const CASES: [Case; 15] = [
     },
 ];
 
+/// The scenes of colour management: client buffers that describe their colours (`wp_color_management_v1`) on an SDR
+/// output. A renderer is held to them once it converts a described surface; they are kept apart from [`CASES`] so a
+/// renderer that does not yet is not (`check_cases`).
+pub const COLOUR_CASES: [Case; 1] = [Case {
+    name: "colour",
+    layers: colour_layers,
+    software: false, // Checked by the software renderer's own test once it converts (`colour_scene` there).
+    tolerance: SHAPE_TOLERANCE,
+    probes: |image| {
+        for (index, description) in DESCRIBED.iter().enumerate() {
+            let dst = described_dst(index);
+            let transform =
+                description.and_then(|description| ColourTransform::between(&description, &ImageDescription::SRGB));
+            for (block, codes) in COLOUR_BLOCKS[index].iter().enumerate() {
+                let want = match transform {
+                    Some(transform) => transform
+                        .apply(codes.map(|code| f32::from(code) / 255.0))
+                        .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8),
+                    None => *codes,
+                };
+                let (column, row) = (block as i32 % 4, block as i32 / 4);
+                assert_close(
+                    rgb(image, dst.x + 2 * column, dst.y + 3 * row + 1),
+                    want,
+                    2,
+                    &format!("described surface {index}, block {block} ({description:?})"),
+                );
+            }
+        }
+    },
+}];
+
+/// HDR10 content mastered to 1000 cd/m².
+const PQ_BT2020: ImageDescription = ImageDescription {
+    transfer: TransferFunction::St2084Pq,
+    primaries: Primaries::BT2020,
+    luminances: crate::colour::Luminances {
+        min: 0.005,
+        max: crate::colour::PQ_PEAK,
+        reference: crate::colour::HDR_REFERENCE_WHITE,
+    },
+    max_content: Some(1000.0),
+};
+
+/// Display P3: the sRGB curve on wider primaries.
+const DISPLAY_P3: ImageDescription = ImageDescription {
+    primaries: Primaries::DISPLAY_P3,
+    ..ImageDescription::SRGB
+};
+
+/// Linear light on the sRGB primaries, 1.0 at reference white (scRGB-like).
+const LINEAR: ImageDescription = ImageDescription {
+    transfer: TransferFunction::ExtLinear,
+    ..ImageDescription::SRGB
+};
+
+/// What each buffer of the `colour` scene says its pixels mean: PQ BT.2020, Display P3, linear, nothing, and sRGB
+/// named (the last two are the output's own space, so they are drawn as they are).
+const DESCRIBED: [Option<ImageDescription>; 5] = [
+    Some(PQ_BT2020),
+    Some(DISPLAY_P3),
+    Some(LINEAR),
+    None,
+    Some(ImageDescription::SRGB),
+];
+
+/// The codes of each buffer: four columns of two pixels by two rows of three. PQ: black, 100, 203 (reference white) and
+/// 1000 cd/m² grey, then BT.2020 red, green and blue at 203 cd/m² and a 4000 cd/m² white beyond the content's peak. P3:
+/// its primaries and white, two saturated colours, a grey and black. Linear: black, 0.05, 0.18, 0.5, white, red, a dark
+/// green and a blue. The last two buffers repeat the P3 codes.
+const COLOUR_BLOCKS: [[[u8; 3]; 8]; 5] = [
+    [
+        [0, 0, 0],
+        [130, 130, 130],
+        [149, 149, 149],
+        [192, 192, 192],
+        [149, 0, 0],
+        [0, 149, 0],
+        [0, 0, 149],
+        [230, 230, 230],
+    ],
+    P3_BLOCKS,
+    [
+        [0, 0, 0],
+        [13, 13, 13],
+        [46, 46, 46],
+        [128, 128, 128],
+        [255, 255, 255],
+        [255, 0, 0],
+        [0, 64, 0],
+        [20, 40, 200],
+    ],
+    P3_BLOCKS,
+    P3_BLOCKS,
+];
+
+const P3_BLOCKS: [[u8; 3]; 8] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 255],
+    [200, 60, 40],
+    [60, 200, 90],
+    [128, 128, 128],
+    [0, 0, 0],
+];
+
+/// Where buffer `index` of the `colour` scene is shown, eight by six pixels at one to one: three across the top, two
+/// below.
+fn described_dst(index: usize) -> Rect {
+    let index = index as i32;
+    Rect::new(2 + 10 * (index % 3), 2 + 11 * (index / 3), 8, 6)
+}
+
+/// The `colour` scene's buffers, made once by a client that lives as long as the process: a layer holds a `wl_buffer`,
+/// which is only alive while its server and client are, and a case's layers are made by a plain function.
+static COLOUR_BUFFERS: LazyLock<Vec<WlBuffer>> = LazyLock::new(|| {
+    let specs = COLOUR_BLOCKS
+        .iter()
+        .map(|blocks| {
+            BufferSpec::xrgb(8, 6, |x, y| {
+                let [r, g, b] = blocks[(y / 3 * 4 + x / 2) as usize];
+                [r, g, b, 255]
+            })
+        })
+        .collect();
+    let client = ShmClient::new(specs);
+    let buffers = (0..COLOUR_BLOCKS.len()).map(|index| client.buffer(index)).collect();
+    // Kept for the rest of the process: its buffers are drawn by every renderer's tests in it.
+    std::mem::forget(client);
+    buffers
+});
+
+fn colour_layers() -> Vec<Layer> {
+    COLOUR_BUFFERS
+        .iter()
+        .zip(DESCRIBED)
+        .enumerate()
+        .map(|(index, (buffer, description))| {
+            Layer::Surface(Surface {
+                source: SurfaceSource::Buffer(ClientBuffer::new(buffer.clone()).with_colour(description)),
+                src: RectF {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 8.0,
+                    height: 6.0,
+                },
+                dst: described_dst(index),
+                transform: Transform::Normal,
+                opacity: 1.0,
+                tint: Color::WHITE,
+                corner_radius: 0.0,
+                silhouette: None,
+                effects: Effects::new(),
+                model: None,
+                secure: false,
+                content: None,
+            })
+        })
+        .collect()
+}
+
 /// The eight buffer transforms, in the order the `transform` case lays them out: the turns on the top row, the flipped
 /// ones below.
 const TRANSFORMS: [Transform; 8] = [
@@ -869,10 +1035,15 @@ pub fn check(case: &Case, who: &str, image: &Image) {
     }
 }
 
-/// Draws every case with `draw` and checks each picture. `draw` returns `None` when this machine cannot draw (no
-/// device); the cases are then skipped, loudly, which is the only case a skip is allowed.
-pub fn check_all(who: &str, mut draw: impl FnMut(&OutputFrame) -> Option<Image>) {
-    for case in &CASES {
+/// Draws every case of [`CASES`] with `draw` and checks each picture. `draw` returns `None` when this machine cannot
+/// draw (no device); the cases are then skipped, loudly, which is the only case a skip is allowed.
+pub fn check_all(who: &str, draw: impl FnMut(&OutputFrame) -> Option<Image>) {
+    check_cases(who, &CASES, draw);
+}
+
+/// [`check_all`] for `cases` ([`COLOUR_CASES`], for one).
+pub fn check_cases(who: &str, cases: &[Case], mut draw: impl FnMut(&OutputFrame) -> Option<Image>) {
+    for case in cases {
         let Some(image) = draw(&frame_of(case)) else {
             println!("skipping the {who} goldens: this machine has no device for it");
             return;
@@ -963,7 +1134,11 @@ mod tests {
                 }
             })
             .collect();
-        let goldens: Vec<(&str, Vec<[u8; 4]>)> = CASES.iter().map(|case| (case.name, golden(case))).collect();
+        let goldens: Vec<(&str, Vec<[u8; 4]>)> = CASES
+            .iter()
+            .chain(&COLOUR_CASES)
+            .map(|case| (case.name, golden(case)))
+            .collect();
         for (name, golden) in &goldens {
             assert_ne!(*golden, plain_pixels, "{name} draws something over the backdrop");
             for (other, other_golden) in &goldens {
@@ -977,7 +1152,7 @@ mod tests {
 
     #[test]
     fn every_golden_passes_its_own_probes() {
-        for case in &CASES {
+        for case in CASES.iter().chain(&COLOUR_CASES) {
             let data: Vec<u8> = golden(case).into_iter().flatten().collect();
             let image = Image::new(SIZE, SIZE.width as usize * 4, data).expect("an image of the golden");
             (case.probes)(&image);

@@ -24,11 +24,11 @@ use gnoblin_render::Effects;
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
 use smithay::utils::Transform;
 
-use super::harness::{BufferSpec, ShmClient};
 use super::pipeline::ShaderSources;
 use super::*;
 use gnoblin_render_frame::frame::{Layer, Overlay, Solid, Surface, SurfaceSource};
 use gnoblin_render_frame::image::Image;
+use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
 use gnoblin_render_software::Software;
 
 mod blur;
