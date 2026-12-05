@@ -237,10 +237,11 @@ callback:
    or, with `watch true`, rebuild it.
 
 A callback that never returns cannot be stopped: native code cannot be interrupted. It holds the plugin host thread, so no
-plugin receives events until it returns, and editing `config.kdl` does not restart them. The compositor keeps drawing. A
-locked session keeps its cover and blocks input, and nothing in the session can unlock it: end the session from another
-virtual terminal or over SSH ([without a lock screen](/guides/lock-screen#without-a-lock-screen)). Keep callbacks short, and
-move long work to a thread of your own.
+plugin receives events until it returns, and editing `config.kdl` does not restart them.
+
+The compositor keeps drawing. A locked session keeps its cover and blocks input, and nothing in the session can unlock it:
+end the session from another virtual terminal or over SSH ([without a lock screen](/guides/lock-screen#without-a-lock-screen)).
+Keep callbacks short, and move long work to a thread of your own.
 
 ## Read a plugin's log
 

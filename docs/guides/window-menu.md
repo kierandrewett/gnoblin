@@ -1,9 +1,10 @@
 # Window menu
 
 Two small dialogs belong to a window: the window menu, and the alert for a window that has stopped answering. The bundled
-`window-menu` plugin draws the menu, and the `alerts` plugin draws the alert. Gnoblin itself draws neither: each plugin
-renders its picture with a UI library and hands the pixels to the compositor, so a [plugin of your own](/write-a-plugin)
-can draw them instead.
+`window-menu` plugin draws the menu, and the `alerts` plugin draws the alert.
+
+Gnoblin itself draws neither: each plugin renders its picture with a UI library and hands the pixels to the compositor, so a
+[plugin of your own](/write-a-plugin) can draw them instead.
 
 To turn either off, write `window-menu false` or `alerts false` in `config.kdl`; see [Plugins](/plugins#turn-a-plugin-off).
 
@@ -47,7 +48,7 @@ An entry that does not apply is dim and the keyboard skips it.
   starts with it.
 - Return or Space runs the selected entry. Right opens a submenu, and Left closes it. Escape closes the submenu, or the menu
   when none is open.
-- The pointer selects the entry it is over, and a left click runs it. An entry with a submenu opens it as soon as the pointer
+- The pointer selects the entry it is over, and a left click runs it. An entry with a submenu opens it when the pointer
   comes onto it. A submenu closed with Escape or Left stays closed until the pointer goes to another entry. A press anywhere
   else closes the menu and is not passed on.
 
@@ -83,9 +84,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 ## Draw your own menu
 
 Turn the bundled plugin off with `window-menu false`, then answer the `menu` request in a plugin of your own: add a
-`RequestListener` to `WindowState` and `take()` the `menu` request. Taking it stops anything else from answering. The
-request carries the window and the anchor in global logical coordinates. Use the window's own id for what the menu does,
-because focus may have moved while the menu was open.
+`RequestListener` to `WindowState` and `take()` the `menu` request. Taking it stops anything else from answering.
+
+The request carries the window and the anchor in global logical coordinates. Use the window's own id for what the menu
+does, because focus may have moved while the menu was open.
 
 Render the menu with any UI library and show it as `buffer` nodes in the compositor's tree, as `plugins/window-menu` does
 with iced. A menu you draw yourself should take the keyboard, close on a press elsewhere, and be `secure` when the window

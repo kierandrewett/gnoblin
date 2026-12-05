@@ -7,10 +7,14 @@ The bundled `system-dialogs` [plugin](/plugins) draws the dialogs that ask you s
 - The polkit password prompt, which can ask more than once in one request and offers a choice of accounts.
 
 The portal backend asks for consent before an app can capture the screen, control input, read a secret or use the accessibility
-dialog. The plugin draws the question and the compositor shows it over everything, leaves it out of screen captures, sends it
-every key and click while it is open, so no window or shortcut hears them, and focuses Deny. The compositor keeps the rules:
-it queues and checks each request, runs PAM and polkit's helper and checks the password itself, and refuses a request the
-plugin does not answer in time.
+dialog. The plugin draws the question, and the compositor shows it over everything. While it is open, the compositor:
+
+- leaves it out of screen captures;
+- sends it every key and click, so no window or shortcut hears them;
+- focuses Deny.
+
+The compositor keeps the rules: it queues and checks each request, runs PAM and polkit's helper and checks the password
+itself, and refuses a request the plugin does not answer in time.
 
 With the plugin off (`system-dialogs false`), failed or hung, nothing can ask you: every consent request is refused, the
 keyring stays locked and polkit stays unauthenticated.

@@ -121,13 +121,22 @@ not unlock it either: only a lock screen's password check does.
 The lock-screen plugin runs on the plugin host like every other plugin, so its failures follow the
 [plugin host's rules](/plugins#slow-plugins). What each one does to a locked session:
 
-| What happened                                                           | While the session is locked                                                               | How you get back in                                                                                                                                                       |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lock-screen false` in `config.kdl`, and no other lock screen runs      | The blank cover.                                                                          | From another virtual terminal or over SSH, remove `lock-screen false` from `config.kdl`. The plugin starts when you save the file, and its entry comes up over the cover. |
-| One of its callbacks panicked                                           | The plugin keeps running, and its entry stays up.                                         | Type your password as usual.                                                                                                                                              |
-| Its callbacks ran past the 2-second budget 3 times within 30 s          | The plugin is degraded and stops. The blank cover shows until it starts again by itself, 1 s later (then 2 s, then 4 s). | Wait for the entry to come back. If it degrades a third time within 30 s it stays `failed`: edit its block in `config.kdl` from another virtual terminal or over SSH.     |
-| It failed to load (`gnoblinctl plugin list` shows it `failed`)          | The blank cover.                                                                          | From another virtual terminal or over SSH, fix the cause and edit its block in `config.kdl`. The plugin loads again when you save the file.                               |
-| One of its callbacks never returns                                      | The cover and the last picture of its entry. No plugin runs, because they share the plugin host's thread. | None from inside the session. Editing `config.kdl` does not help, because the stuck thread is the one that would load the plugin again. From another virtual terminal or over SSH, end the session, for example with `loginctl terminate-session`. Unsaved work in its windows is lost. |
+| What happened                                                      | While the session is locked                                  | How you get back in                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `lock-screen false` in `config.kdl`, and no other lock screen runs | The blank cover.                                             | Remove `lock-screen false` from another virtual terminal or over SSH ([details](#how-you-get-back-in)). |
+| One of its callbacks panicked                                      | The plugin keeps running, and its entry stays up.            | Type your password as usual.                                                                            |
+| Its callbacks ran past the 2-second budget 3 times within 30 s     | The plugin is degraded and stops; the blank cover shows.     | Wait for the entry to come back ([details](#how-you-get-back-in)).                                      |
+| It failed to load (`gnoblinctl plugin list` shows it `failed`)     | The blank cover.                                             | Fix the cause and edit its block in `config.kdl` ([details](#how-you-get-back-in)).                     |
+| One of its callbacks never returns                                 | The cover and the last picture of its entry. No plugin runs. | None from inside the session ([details](#how-you-get-back-in)).                                         |
+
+#### How you get back in
+
+Every way back except typing your password needs another virtual terminal or an SSH session.
+
+- **`lock-screen false`:** remove `lock-screen false` from `config.kdl`. The plugin starts when you save the file, and its entry comes up over the cover.
+- **Callbacks over the budget:** the plugin starts again by itself 1 s after it degrades (then 2 s, then 4 s), so wait for the entry to come back. If it degrades a third time within 30 s it stays `failed`: edit its block in `config.kdl`.
+- **Failed to load:** fix the cause and edit its block in `config.kdl`. The plugin loads again when you save the file.
+- **A callback that never returns:** no plugin runs, because they share the plugin host's thread. Editing `config.kdl` does not help, because the stuck thread is the one that would load the plugin again. End the session, for example with `loginctl terminate-session`. Unsaved work in its windows is lost.
 
 To turn the plugin on again, add a block to `config.kdl` (or edit the one there):
 
