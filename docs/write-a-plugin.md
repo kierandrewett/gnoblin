@@ -211,7 +211,8 @@ change, so a block with `watch true` reloads it.
 The `examples/` directory of the Gnoblin source holds small plugins to build on:
 
 - `01-minimal-core-plugin` and `08-no-workspaces` use the core alone.
-- `06-rust-layout` arranges windows with a layout of its own.
+- `06-rust-layout` arranges windows with a layout of its own and starts std's focus policy, so its windows take the
+  keyboard.
 - `10-hot-reload` is built for reloading while it runs.
 
 The source of each bundled plugin is in `plugins/` of the Gnoblin source.

@@ -48,12 +48,6 @@ pub(crate) fn find(ctx: GnoblinCtx) -> Option<Rc<Runtime>> {
     crate::generation::find(ctx)?.runtime()
 }
 
-/// Every runtime of this thread, for a test that changes them all.
-#[cfg(any(test, feature = "testing"))]
-pub(crate) fn all() -> Vec<Rc<Runtime>> {
-    crate::generation::runtimes().into_iter().map(|(_, rt)| rt).collect()
-}
-
 /// The generation ended (`generation/`): the node a keyboard mode holds the keyboard with goes.
 pub(crate) fn end(rt: &Runtime) {
     crate::policy::end(rt);

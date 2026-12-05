@@ -387,8 +387,8 @@ pub(crate) fn hear_of_client(ctx: GnoblinCtx, node: NodeId) {
     schedule(&std);
 }
 
-/// Makes the library the generation's desktop, attaching it first when it is not: the default workspace, the adoption of windows
-/// and the window policy are the library's from here on.
+/// Makes the library the generation's desktop, attaching it first when it is not: the default workspace and the adoption of windows
+/// are the library's from here on. No window policy starts here: a plugin starts each one it wants (`focus_policy.start`, ...).
 ///
 /// # Errors
 ///
@@ -410,22 +410,7 @@ pub(crate) fn open(ctx: GnoblinCtx) -> Res<()> {
     };
     schedule(&std);
     register_providers(&g, ctx);
-    start_stock_focus(&g, ctx);
     Ok(())
-}
-
-/// Starts the stock focus policy (`policy/focus.rs`) on the generation that opened the desktop. The plugin host decides every
-/// window's focus, because the compositor's own window manager stands down for it, so a desktop the library runs has to move the keyboard:
-/// click focus, a new window taking focus and raise on click, as the seat's focus settings say. A plugin with a policy of its own calls
-/// `focus_policy.stop`. A failure is the log's business: the desktop still runs, without focus.
-fn start_stock_focus(g: &Host, ctx: GnoblinCtx) {
-    let started = crate::runtime::runtime_for(ctx).and_then(|rt| crate::policy::start_focus(&rt));
-    if let Err(fail) = started {
-        g.log_at(
-            LogLevel::Warn,
-            &format!("gnoblin-std: the stock focus policy did not start: {}", fail.message),
-        );
-    }
 }
 
 /// Attaches the library to the generation `ctx` with no desktop: it takes stock of the windows and outputs and watches the tree, which

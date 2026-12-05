@@ -15,11 +15,3 @@ pub(crate) fn note(line: &str) {
 pub fn take_diagnostics() -> Vec<String> {
     NOTES.with(|notes| std::mem::take(&mut *notes.borrow_mut()))
 }
-
-/// Stops the stock focus policy of every runtime of this thread: the test's plugin has a focus policy of its own, as the recorded
-/// TypeScript library does.
-pub fn stop_stock_focus() {
-    for rt in super::all() {
-        crate::policy::stop_focus(&rt);
-    }
-}
