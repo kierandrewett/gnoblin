@@ -6,7 +6,7 @@
 //! configure.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,9 @@ use gnoblin_types::NodeId;
 use gnoblin_wayland::{TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue};
 
 use super::TIMEOUT;
+
+/// A transaction's answer: set once by the queue's reply, which wakes the test waiting for it.
+type Answer = (Mutex<Option<Result<(), Code>>>, Condvar);
 
 /// The schema the compositor serves for a window node, as far as a request answer needs it: the three state flags and
 /// the size are the plugin's to write, and `close` is a method. The seat's `focus` names the node that has the keyboard.
@@ -519,21 +522,29 @@ impl Plugin {
     }
 
     /// Submits one transaction against the last published serial and waits for its answer.
+    ///
+    /// The answer wakes the wait: a test that drives a client right after a write must reach the compositor within the
+    /// few milliseconds a frame waits for a configured client's commit, which a 5 ms poll missed most of the time.
     fn transact(&self, transaction: TreeTransaction) -> Result<(), Code> {
-        let answer: Arc<Mutex<Option<Result<(), Code>>>> = Arc::default();
+        let answer: Arc<Answer> = Arc::default();
         let reply = Arc::clone(&answer);
         self.queue.submit(
             self.serial.load(Ordering::SeqCst),
             transaction,
             || true,
             move |_, result| {
-                *reply.lock().expect("the answer lock is not poisoned") =
+                let (slot, answered) = &*reply;
+                *slot.lock().expect("the answer lock is not poisoned") =
                     Some(result.map(|_| ()).map_err(|refusal| refusal.code));
+                answered.notify_all();
             },
         );
-        wait("the transaction's answer", || {
-            answer.lock().expect("the answer lock is not poisoned").take()
-        })
+        let (slot, answered) = &*answer;
+        let slot = slot.lock().expect("the answer lock is not poisoned");
+        let (mut slot, _) = answered
+            .wait_timeout_while(slot, TIMEOUT, |slot| slot.is_none())
+            .expect("the answer lock is not poisoned");
+        slot.take().expect("never saw the transaction's answer")
     }
 }
 
