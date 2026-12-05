@@ -23,10 +23,10 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Sense, TextureHandle, TextureOptions, Vec2, ViewportId};
-use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::launch::{LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
 use gnoblin_devkit::stream::{CastFrame, CastPixels, CastReceiver};
+use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::host::{HostFlags, HostInput};
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
@@ -63,6 +63,15 @@ const GLYPH_LINE: f32 = 2.0;
 
 /// The size of the title's text, in points: the reference's title is as wide as egui's Ubuntu Light at this size.
 const TITLE_SIZE: f32 = 14.0;
+
+/// The width of the actions menu, in points.
+const MENU_WIDTH: f32 = 300.0;
+
+/// The width of the plugin menu's state column, in points: the longest state ("switching off…") fits.
+const PLUGIN_STATE_WIDTH: f32 = 100.0;
+
+/// How often the window looks at a pending plugin switch again (to fail it once it timed out).
+const SWITCH_POLL: Duration = Duration::from_millis(250);
 
 /// The frame's colours, measured from the old nested session window.
 mod colour {
@@ -137,6 +146,10 @@ mod label {
     pub const REFRESH: &str = "Refresh";
     pub const SESSION_TITLE: &str = "Gnoblin session";
     pub const SUBTITLE_SEPARATOR: &str = " — ";
+    pub const SWITCHING_ON: &str = "switching on…";
+    pub const SWITCHING_OFF: &str = "switching off…";
+    pub const SWITCH_FAILED: &str = "switch failed";
+    pub const UNLISTED: &str = "not listed";
 
     /// Every text above.
     #[cfg(test)]
@@ -172,6 +185,10 @@ mod label {
         REFRESH,
         SESSION_TITLE,
         SUBTITLE_SEPARATOR,
+        SWITCHING_ON,
+        SWITCHING_OFF,
+        SWITCH_FAILED,
+        UNLISTED,
     ];
 }
 
@@ -265,6 +282,78 @@ fn framed(frame: Option<Rect>) -> egui::Frame {
     })
 }
 
+/// The actions menu of a title bar's menu button: under the button, its right edge at the button's, and closed only by
+/// a click outside it (or an action that closes it), so flipping a plugin's switch or refreshing the list keeps it open.
+fn actions_menu(button: &egui::Response) -> egui::Popup<'static> {
+    egui::Popup::menu(button)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+}
+
+/// The plugin menu's rows: each plugin's switch with its name, and its state beside it, in a grid whose rows are the
+/// plugins in alphabetical order ([`PluginSwitches::rows`]). Every row keeps its place, its id (salted with the
+/// plugin's name, not its position) and its size through a switch and a new list: the state column is
+/// [`PLUGIN_STATE_WIDTH`] wide and cuts a longer state, which shows whole under the pointer with the plugin's error.
+/// Answers each row's plugin and switch; the one whose switch was clicked has `changed()`.
+fn plugin_menu(ui: &mut egui::Ui, switches: &PluginSwitches) -> Vec<(String, egui::Response)> {
+    if switches.is_empty() {
+        ui.label(label::NO_PLUGINS);
+        return Vec::new();
+    }
+    let mut rows = Vec::with_capacity(switches.rows().len());
+    egui::Grid::new("plugin-rows").num_columns(2).show(ui, |ui| {
+        for row in switches.rows() {
+            let mut on = row.on();
+            let switch = ui
+                .push_id(("plugin-switch", row.name()), |ui| ui.checkbox(&mut on, row.name()))
+                .inner;
+            let (text, colour) = state_text(&row.state(), ui.visuals());
+            let state = ui
+                .push_id(("plugin-state", row.name()), |ui| {
+                    ui.set_width(PLUGIN_STATE_WIDTH);
+                    ui.add(egui::Label::new(egui::RichText::new(text).color(colour)).truncate())
+                })
+                .inner;
+            let switch = match row.detail() {
+                Some(detail) => {
+                    state.on_hover_text(detail);
+                    switch.on_hover_text(detail)
+                }
+                None => switch,
+            };
+            ui.end_row();
+            rows.push((row.name().to_owned(), switch));
+        }
+    });
+    rows
+}
+
+/// What a plugin row's state column says, and in which colour.
+fn state_text(state: &RowState, visuals: &egui::Visuals) -> (String, Color32) {
+    match state {
+        RowState::Reported(state) => {
+            let colour = match state.as_str() {
+                "running" => visuals.text_color(),
+                "disabled" => visuals.weak_text_color(),
+                _ => visuals.warn_fg_color,
+            };
+            (state.clone(), colour)
+        }
+        RowState::Pending { enabled } => (
+            if *enabled {
+                label::SWITCHING_ON
+            } else {
+                label::SWITCHING_OFF
+            }
+            .to_owned(),
+            visuals.weak_text_color(),
+        ),
+        RowState::Failed(_) => (label::SWITCH_FAILED.to_owned(), visuals.error_fg_color),
+        RowState::Unlisted => (label::UNLISTED.to_owned(), visuals.weak_text_color()),
+    }
+}
+
 /// A logical size as points. Output sides are at most 8192, which an `f32` holds exactly.
 #[allow(clippy::cast_precision_loss)]
 fn logical(side: u32) -> f32 {
@@ -319,7 +408,8 @@ struct Devkit {
     outputs: Vec<DevkitOutput>,
     streams: BTreeMap<u64, CastView>,
     windows: BTreeMap<u64, OutputWindow>,
-    plugins: Vec<PluginRow>,
+    /// The plugin menu's rows.
+    switches: PluginSwitches,
     input_ready: bool,
     touch: bool,
     grab: bool,
@@ -365,7 +455,7 @@ impl Devkit {
             outputs,
             streams: BTreeMap::new(),
             windows: BTreeMap::new(),
-            plugins: Vec::new(),
+            switches: PluginSwitches::default(),
             input_ready: false,
             touch: false,
             grab: false,
@@ -401,7 +491,8 @@ impl Devkit {
                     let texture = self.streams.remove(&number).and_then(|stream| stream.texture);
                     self.streams.insert(number, CastView { receiver, texture });
                 }
-                Update::Plugins(rows) => self.plugins = rows,
+                Update::Plugins(rows) => self.switches.report(rows),
+                Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
                 Update::Message(text) => {
                     self.session.log().push(format!("[devkit] {text}"));
@@ -416,6 +507,8 @@ impl Devkit {
                 }
             }
         }
+        // A switch the session has not applied in time fails (the window repaints while one is pending).
+        self.switches.expire(Instant::now());
         let (lines, total) = self.session.log().since(self.log_seen);
         self.log_seen = total;
         for line in lines {
@@ -454,11 +547,7 @@ impl Devkit {
             if button.clicked() {
                 self.send(SessionCommand::RefreshPlugins);
             }
-            egui::Popup::menu(&button)
-                .align(egui::RectAlign::BOTTOM_END)
-                .gap(4.0)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| self.menu(ui, &output));
+            actions_menu(&button).show(|ui| self.menu(ui, &output));
         }
         let keyboard = egui::CentralPanel::default()
             .frame(framed(frame))
@@ -489,9 +578,11 @@ impl Devkit {
         resize_edges(ui, frame);
     }
 
-    /// The menu the title bar's menu button opens: the session's actions, then the output's and the input's state.
+    /// The menu the title bar's menu button opens: the session's actions, then the output's and the input's state. It
+    /// is [`MENU_WIDTH`] wide whatever its lines say (a long line is cut, and shown whole under the pointer), so a new
+    /// status line never moves it or its submenus.
     fn menu(&mut self, ui: &mut egui::Ui, output: &DevkitOutput) {
-        ui.set_min_width(280.0);
+        ui.set_width(MENU_WIDTH);
         let number = output.number;
         let pixels = output.pixels().unwrap_or((output.width, output.height));
         let scale_percent = output.scale_percent();
@@ -571,7 +662,16 @@ impl Devkit {
             ui.close();
         }
         ui.separator();
-        ui.menu_button(label::PLUGINS, |ui| self.plugin_menu(ui));
+        ui.menu_button(label::PLUGINS, |ui| {
+            let rows = plugin_menu(ui, &self.switches);
+            if let Some((name, _)) = rows.iter().find(|(_, switch)| switch.changed()) {
+                self.toggle_plugin(name);
+            }
+            ui.separator();
+            if ui.button(label::REFRESH).clicked() {
+                self.send(SessionCommand::RefreshPlugins);
+            }
+        });
         if ui.button(label::RELOAD).on_hover_text(label::RELOAD_HINT).clicked() {
             self.send(SessionCommand::Reload);
             ui.close();
@@ -582,15 +682,26 @@ impl Devkit {
         }
         ui.checkbox(&mut self.show_log, label::SHOW_LOG);
         ui.separator();
-        let weak = ui.visuals().weak_text_color();
-        ui.colored_label(
+        let visuals = ui.visuals();
+        let (weak, warn, error, normal) = (
+            visuals.weak_text_color(),
+            visuals.warn_fg_color,
+            visuals.error_fg_color,
+            visuals.text_color(),
+        );
+        let line = |ui: &mut egui::Ui, colour: Color32, text: &str| {
+            ui.add(egui::Label::new(egui::RichText::new(text).color(colour)).truncate());
+        };
+        line(
+            ui,
             weak,
-            format!(
+            &format!(
                 "{}  {} px  scale {:.2}  {} × {} at {}, {}",
                 output.connector, output.mode, output.scale, output.width, output.height, output.x, output.y
             ),
         );
-        ui.colored_label(
+        line(
+            ui,
             weak,
             if self.input_ready {
                 label::INPUT_READY
@@ -599,7 +710,8 @@ impl Devkit {
             },
         );
         if self.grab {
-            ui.colored_label(
+            line(
+                ui,
                 weak,
                 if self.flags.grab_active.load(Ordering::Relaxed) {
                     label::SHORTCUTS_GRABBED
@@ -609,39 +721,23 @@ impl Devkit {
             );
         }
         if let Some(failure) = self.streams.get(&number).and_then(|stream| stream.receiver.failure()) {
-            ui.colored_label(ui.visuals().warn_fg_color, failure);
+            line(ui, warn, &failure);
         }
         if let Some(reason) = &self.ended {
-            ui.colored_label(ui.visuals().error_fg_color, format!("session gone: {reason}"));
+            line(ui, error, &format!("session gone: {reason}"));
         } else if !self.status.is_empty() {
-            ui.label(&self.status);
+            line(ui, normal, &self.status);
         }
     }
 
-    fn plugin_menu(&mut self, ui: &mut egui::Ui) {
-        if self.plugins.is_empty() {
-            ui.label(label::NO_PLUGINS);
-        }
-        let mut switched = None;
-        for row in &self.plugins {
-            let mut on = row.state != "disabled";
-            let label = format!("{} ({})", row.name, row.state);
-            let response = ui.checkbox(&mut on, label);
-            let response = if row.error.is_empty() {
-                response
-            } else {
-                response.on_hover_text(&row.error)
-            };
-            if response.changed() {
-                switched = Some((row.name.clone(), on));
-            }
-        }
-        if let Some((name, enabled)) = switched {
-            self.send(SessionCommand::SetPlugin { name, enabled });
-        }
-        ui.separator();
-        if ui.button(label::REFRESH).clicked() {
-            self.send(SessionCommand::RefreshPlugins);
+    /// Flips plugin `name`'s switch: its row shows the wanted state at once, pending, and the session thread writes
+    /// it to `config.kdl` (the window never waits for the file or the session).
+    fn toggle_plugin(&mut self, name: &str) {
+        if let Some(enabled) = self.switches.toggle(name, Instant::now()) {
+            self.send(SessionCommand::SetPlugin {
+                name: name.to_owned(),
+                enabled,
+            });
         }
     }
 
@@ -885,6 +981,9 @@ impl Devkit {
 impl eframe::App for Devkit {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain();
+        if self.switches.any_pending() {
+            ui.ctx().request_repaint_after(SWITCH_POLL);
+        }
         let ctx = ui.ctx().clone();
         let numbers: Vec<u64> = self.outputs.iter().map(|output| output.number).collect();
         let Some((&root, others)) = numbers.split_first() else {
@@ -1413,5 +1512,150 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.contains(&format!("StartupWMClass={APP_ID}").as_str()), "{text}");
         assert!(lines.contains(&"Exec=@PREFIX@/bin/gnoblin-devkit"), "{text}");
+    }
+
+    fn plugin(name: &str, state: &str) -> gnoblin_client::wire::PluginRow {
+        gnoblin_client::wire::PluginRow {
+            name: name.to_owned(),
+            state: state.to_owned(),
+            source: "bundled".to_owned(),
+            path: String::new(),
+            generation: 0,
+            error: String::new(),
+            status: String::new(),
+        }
+    }
+
+    /// What one frame of the menu showed.
+    struct MenuFrame {
+        button: Rect,
+        open: bool,
+        /// Each row's plugin, its switch's id, place and state.
+        rows: Vec<(String, egui::Id, Rect, bool)>,
+    }
+
+    /// Runs one frame of a menu button and its actions menu holding the plugin rows, as a title bar's, with `events`;
+    /// flips the switch the frame's click changed, as the window does.
+    fn menu_frame(ctx: &egui::Context, switches: &mut PluginSwitches, events: Vec<egui::Event>) -> MenuFrame {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut shown = MenuFrame {
+            button: Rect::NOTHING,
+            open: false,
+            rows: Vec::new(),
+        };
+        let mut changed = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.add_space(20.0);
+            let button = ui.button(label::MENU_HINT);
+            shown.button = button.rect;
+            let menu = actions_menu(&button).show(|ui| plugin_menu(ui, switches));
+            shown.open = menu.is_some();
+            let rows = menu.map(|menu| menu.inner).unwrap_or_default();
+            changed = rows
+                .iter()
+                .find(|(_, switch)| switch.changed())
+                .map(|(name, _)| name.clone());
+            shown.rows = rows
+                .iter()
+                .map(|(name, switch)| (name.clone(), switch.id, switch.rect, switches.row(name).unwrap().on()))
+                .collect();
+        });
+        // Nothing paints here: the font atlas's uploads are dropped.
+        output.textures_delta.clear();
+        if let Some(name) = changed {
+            switches.toggle(&name, Instant::now());
+        }
+        shown
+    }
+
+    /// A press and a release at `at`, over two frames.
+    fn click(ctx: &egui::Context, switches: &mut PluginSwitches, at: Pos2) -> MenuFrame {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        menu_frame(ctx, switches, vec![egui::Event::PointerMoved(at), button(true)]);
+        menu_frame(ctx, switches, vec![button(false)])
+    }
+
+    /// Each row's plugin, id and place: what must not change.
+    fn layout(frame: &MenuFrame) -> Vec<(String, egui::Id, Rect)> {
+        frame
+            .rows
+            .iter()
+            .map(|(name, id, rect, _)| (name.clone(), *id, *rect))
+            .collect()
+    }
+
+    #[test]
+    fn a_switch_and_a_list_refresh_keep_the_menu_open_and_every_row_in_its_place() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts());
+        let mut switches = PluginSwitches::default();
+        switches.report(vec![
+            plugin("window-menu", "running"),
+            plugin("dock", "running"),
+            plugin("launcher", "disabled"),
+        ]);
+        let first = menu_frame(&ctx, &mut switches, Vec::new());
+        assert!(!first.open);
+        click(&ctx, &mut switches, first.button.center());
+        menu_frame(&ctx, &mut switches, Vec::new());
+        let before = menu_frame(&ctx, &mut switches, Vec::new());
+        assert!(before.open, "the menu button opens the menu");
+        let names: Vec<&str> = before.rows.iter().map(|row| row.0.as_str()).collect();
+        assert_eq!(names, ["dock", "launcher", "window-menu"], "alphabetical");
+
+        let dock = before.rows[0].2.center();
+        let after_click = click(&ctx, &mut switches, dock);
+        assert!(after_click.open, "a switch keeps the menu open");
+        let after = menu_frame(&ctx, &mut switches, Vec::new());
+        assert!(after.open);
+        assert_eq!(
+            layout(&after),
+            layout(&before),
+            "a switch moves no row and changes no id"
+        );
+        assert!(!after.rows[0].3, "the switch shows off at once");
+        assert_eq!(
+            switches.row("dock").unwrap().state(),
+            RowState::Pending { enabled: false }
+        );
+
+        // The session lists the plugins in another order, the switched one still running, then switched.
+        for list in [
+            vec![
+                plugin("window-menu", "running"),
+                plugin("launcher", "disabled"),
+                plugin("dock", "running"),
+            ],
+            vec![plugin("launcher", "disabled"), plugin("window-menu", "running")],
+            vec![
+                plugin("launcher", "disabled"),
+                plugin("dock", "disabled"),
+                plugin("window-menu", "running"),
+            ],
+        ] {
+            switches.report(list);
+            let refreshed = menu_frame(&ctx, &mut switches, Vec::new());
+            assert!(refreshed.open, "a new list keeps the menu open");
+            assert_eq!(layout(&refreshed), layout(&before), "a new list moves no row");
+            assert!(!refreshed.rows[0].3, "and does not flick the switch back");
+        }
+        assert_eq!(
+            switches.row("dock").unwrap().state(),
+            RowState::Reported("disabled".to_owned())
+        );
+
+        // A click outside closes it, from the next frame on.
+        click(&ctx, &mut switches, Pos2::new(700.0, 550.0));
+        let closed = menu_frame(&ctx, &mut switches, Vec::new());
+        assert!(!closed.open, "a click outside closes it");
     }
 }

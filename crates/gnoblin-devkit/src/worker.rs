@@ -28,8 +28,9 @@ const TURN: Duration = Duration::from_millis(8);
 /// How long after a failure a cast or the EIS connection is tried again.
 const RETRY: Duration = Duration::from_secs(3);
 
-/// How long the plugin list is read again after a switch, waiting for the session to apply it.
-const PLUGIN_WATCH: Duration = Duration::from_secs(10);
+/// How long the plugin list is read again after a switch, waiting for the session to apply it: as long as the window
+/// waits before it fails the switch.
+const PLUGIN_WATCH: Duration = gnoblin_devkit::switches::APPLY_TIMEOUT;
 
 /// How often the plugin list is read while it is watched.
 const PLUGIN_POLL: Duration = Duration::from_millis(250);
@@ -95,6 +96,12 @@ pub enum Update {
     Cast { number: u64, receiver: Arc<CastReceiver> },
     /// The plugin list, as the session reports it.
     Plugins(Vec<PluginRow>),
+    /// The switch of plugin `name` to `enabled` was written to `config.kdl`, or why it was not.
+    PluginWritten {
+        name: String,
+        enabled: bool,
+        result: Result<(), String>,
+    },
     /// Whether input reaches the session.
     InputReady(bool),
     /// A line for the status bar (and the log).
@@ -274,14 +281,18 @@ impl SessionThread {
                 }
             }
             SessionCommand::Input(input) => self.send_input(input),
-            SessionCommand::SetPlugin { name, enabled } => match self.link.set_plugin(&name, enabled) {
-                Ok(()) => {
-                    self.message(format!("{name} {enabled} written to {}", self.link.config().display()));
-                    self.plugin_watch = Some(Instant::now() + PLUGIN_WATCH);
-                    self.next_plugin_poll = Instant::now();
+            SessionCommand::SetPlugin { name, enabled } => {
+                let result = self.link.set_plugin(&name, enabled).map_err(|error| error.to_string());
+                match &result {
+                    Ok(()) => {
+                        self.message(format!("{name} {enabled} written to {}", self.link.config().display()));
+                        self.plugin_watch = Some(Instant::now() + PLUGIN_WATCH);
+                        self.next_plugin_poll = Instant::now();
+                    }
+                    Err(error) => self.message(format!("{name} {enabled}: {error}")),
                 }
-                Err(error) => self.message(error.to_string()),
-            },
+                self.send(Update::PluginWritten { name, enabled, result });
+            }
             SessionCommand::RefreshPlugins => self.refresh_plugins(),
             SessionCommand::Reload => match self.link.reload() {
                 Ok(revision) => {

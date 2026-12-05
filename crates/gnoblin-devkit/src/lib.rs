@@ -17,9 +17,11 @@
 //! - [`input`]: the EI sender.
 //! - [`stream`]: the PipeWire consumer of one output's cast.
 //! - [`plugins`]: a plugin's switch as an edit of `config.kdl`.
+//! - [`switches`]: the plugin menu's rows, in alphabetical order, and their switches from pending to applied or failed.
 
 pub mod input;
 pub mod launch;
 pub mod link;
 pub mod plugins;
 pub mod stream;
+pub mod switches;
