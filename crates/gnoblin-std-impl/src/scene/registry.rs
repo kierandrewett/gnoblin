@@ -25,7 +25,7 @@ use crate::animation::staging::Prop;
 use crate::math::transform::PoseMatrix;
 use crate::math::vector::Point3;
 use crate::object::with_lib;
-use crate::runtime::TreeEvent;
+use crate::runtime::TreeSignal;
 
 /// The properties of a window that a mirror or a binding may follow.
 const WINDOW_PROPERTIES: [&str; 18] = [
@@ -135,7 +135,7 @@ fn subscribe(world: &Rc<SceneWorld>) -> Res<()> {
     let ctx = world.ctx;
     let g = &world.g;
     g.on_signal_named("tree", "event", move |_, event| {
-        if let (Some(world), Some(raw)) = (find(ctx), TreeEvent::read(event)) {
+        if let (Some(world), Some(raw)) = (find(ctx), TreeSignal::read(event)) {
             world.on_event(&raw);
         }
     })
@@ -344,7 +344,7 @@ impl SceneWorld {
     }
 
     /// An event the compositor sent: a pointer edge on one of our nodes.
-    fn on_event(self: &Rc<Self>, raw: &TreeEvent) {
+    fn on_event(self: &Rc<Self>, raw: &TreeSignal) {
         let Some(entry) = self.entry(raw.node) else {
             return;
         };

@@ -1171,12 +1171,6 @@ kind = "same-name"
 reason = "the clipped source and destination rectangles of a GPU copy and a session's startup plan are different things"
 
 [[allow]]
-left = "gnoblin-backend::Part"
-right = "gnoblin-types::Edge"
-kind = "same-shape"
-reason = "a strip of the nested session's window frame (the title bar is above, the others beside and below); it is positioned by the frame's layout and is not a side of a rectangle"
-
-[[allow]]
 left = "gnoblin-compat-core::Kind"
 right = "gnoblin-core::MemberKind"
 kind = "same-shape"
@@ -1499,12 +1493,6 @@ left = "gnoblin-render::EffectExtent"
 right = "gnoblin-std-impl::Inset"
 kind = "same-shape"
 reason = "four sides of room: EffectExtent is how far an effect draws beyond a node, Inset how much room a window's frame takes round its content"
-
-[[allow]]
-left = "gnoblin-backend::Inset"
-right = "gnoblin-std-impl::Inset"
-kind = "same-name"
-reason = "the library's Inset is a window frame's room round its content; the backend's is a nested window's own"
 
 [[allow]]
 left = "gnoblin-client::Inner"
@@ -2360,12 +2348,6 @@ kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
 
 [[allow]]
-left = "gnoblin-std-impl::CanvasEvent"
-right = "gnoblin-tree-client::EventFields"
-kind = "near-shape"
-reason = "the toolkit's event is the `tree.event` signal as the core hands it to a plugin (a node, a kind, strings); the tree client's is the wire's fields of the same message for the engine's mirror, and std never names the client crate"
-
-[[allow]]
 left = "gnoblin-std-impl::Point3"
 right = "gnoblin-types::Vec3"
 kind = "same-shape"
@@ -2940,12 +2922,6 @@ left = "gnoblin-service-notifications::Notification"
 right = "gnoblin-services-impl::NotificationReading"
 kind = "near-shape"
 reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a plugin reads it; the library never links the agent's crate"
-
-[[allow]]
-left = "gnoblin-backend::Part"
-right = "gnoblin-kdl::Part"
-kind = "same-name"
-reason = "a frame part is a piece of a nested window's frame; the KDL one tells the bare-flag rewrite whether a word after a slashdash is a node name or an entry"
 
 [[allow]]
 left = "gnoblin-compositor::ConfigWatcher"

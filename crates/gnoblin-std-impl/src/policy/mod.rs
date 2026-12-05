@@ -33,7 +33,7 @@ use std::rc::Rc;
 
 use gnoblin_object::server::Builder;
 
-use crate::runtime::{Runtime, TreeEvent};
+use crate::runtime::{Runtime, TreeSignal};
 
 /// What the policy keeps for one generation.
 #[derive(Default)]
@@ -75,7 +75,7 @@ pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: 
 }
 
 /// A pointer edge on a window (`enter`, `motion`, `leave`, `press`, `release`).
-pub(crate) fn on_window_event(rt: &Rc<Runtime>, raw: &TreeEvent) {
+pub(crate) fn on_window_event(rt: &Rc<Runtime>, raw: &TreeSignal) {
     if !matches!(raw.kind.as_str(), "enter" | "motion" | "leave" | "press" | "release") {
         return;
     }
@@ -84,7 +84,7 @@ pub(crate) fn on_window_event(rt: &Rc<Runtime>, raw: &TreeEvent) {
 }
 
 /// A key for the node that holds the keyboard while a window is moved or resized. Answers whether the key was used up.
-pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeEvent) -> bool {
+pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
     reposition::on_key(rt, raw)
 }
 

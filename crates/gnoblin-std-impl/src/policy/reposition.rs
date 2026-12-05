@@ -22,7 +22,7 @@ use crate::nodes;
 use crate::object::client::client_node;
 use crate::object::record::{edit, enumeration, look, record};
 use crate::plugin_state::Snap;
-use crate::runtime::{Runtime, TreeEvent, core_fail, refused, runtime_of};
+use crate::runtime::{Runtime, TreeSignal, core_fail, refused, runtime_of};
 
 /// How far an arrow key moves or resizes the window, in pixels.
 const KEY_STEP: f64 = 16.0;
@@ -295,7 +295,7 @@ pub(crate) fn end(rt: &Runtime) {
 }
 
 /// A key for the grab's node: it takes every key, pressed or released, until the mode ends. Answers whether the node is the grab's.
-pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeEvent) -> bool {
+pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
     let Some(grab) = current(rt).filter(|grab| grab.node == raw.node) else {
         return false;
     };

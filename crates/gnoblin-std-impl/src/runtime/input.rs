@@ -11,7 +11,7 @@ use super::{Runtime, core_fail, find};
 use crate::object::record::edit;
 
 /// An event of the `tree` class's `event` signal, as the compositor sent it.
-pub(crate) struct TreeEvent {
+pub(crate) struct TreeSignal {
     pub(crate) node: u64,
     pub(crate) kind: String,
     pub(crate) x: f64,
@@ -23,9 +23,9 @@ pub(crate) struct TreeEvent {
     pub(crate) pressed: bool,
 }
 
-impl TreeEvent {
+impl TreeSignal {
     /// Reads the fields of the signal in the schema's order: frame, seq, node, kind, x, y, button, key, text, dx, dy, request, pressed.
-    pub(crate) fn read(event: &SignalEvent<'_>) -> Option<TreeEvent> {
+    pub(crate) fn read(event: &SignalEvent<'_>) -> Option<TreeSignal> {
         if event.len() < 13 {
             return None;
         }
@@ -37,7 +37,7 @@ impl TreeEvent {
             Some(PluginValue::Double(value)) => value,
             _ => 0.0,
         };
-        Some(TreeEvent {
+        Some(TreeSignal {
             node: event.node().0,
             kind: text(3),
             x: number(4),
@@ -62,7 +62,7 @@ impl TreeEvent {
 pub(crate) fn subscribe(rt: &Rc<Runtime>) -> Res<()> {
     let ctx = rt.ctx;
     rt.g.on_signal_named("tree", "event", move |_, event| {
-        if let (Some(rt), Some(raw)) = (find(ctx), TreeEvent::read(event)) {
+        if let (Some(rt), Some(raw)) = (find(ctx), TreeSignal::read(event)) {
             rt.on_event(&raw);
         }
     })
@@ -72,7 +72,7 @@ pub(crate) fn subscribe(rt: &Rc<Runtime>) -> Res<()> {
 
 impl Runtime {
     /// An event the compositor sent: a request made of a window, a key for the node that holds the keyboard, or a pointer edge.
-    fn on_event(self: &Rc<Self>, raw: &TreeEvent) {
+    fn on_event(self: &Rc<Self>, raw: &TreeSignal) {
         match raw.kind.as_str() {
             "request" => self.request(raw),
             "key" => {
@@ -83,7 +83,7 @@ impl Runtime {
     }
 
     /// A request made of a window.
-    fn request(self: &Rc<Self>, raw: &TreeEvent) {
+    fn request(self: &Rc<Self>, raw: &TreeSignal) {
         // A `workspace` request (`window.set_workspace` naming one of the desktop's workspaces, its id in `text`) moves the window as
         // `client.moveToWorkspace` does: to the output that shows the workspace, or hidden with one no output shows, and the keyboard
         // passes to a window that stays.

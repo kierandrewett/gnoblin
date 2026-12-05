@@ -170,13 +170,13 @@ pub fn check_packages(graph: &Graph, root: &Path) -> Vec<String> {
 
 /// One class a schema file declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Class {
+pub struct SchemaClass {
     pub file: PathBuf,
     pub name: String,
 }
 
 /// Every `[[object]]` of the `.toml` files under `directory`, skipping the `lock` directories.
-pub fn schema_classes(directory: &Path) -> Result<Vec<Class>, String> {
+pub fn schema_classes(directory: &Path) -> Result<Vec<SchemaClass>, String> {
     let mut classes = Vec::new();
     let mut pending = vec![directory.to_path_buf()];
     while let Some(next) = pending.pop() {
@@ -198,7 +198,7 @@ pub fn schema_classes(directory: &Path) -> Result<Vec<Class>, String> {
     Ok(classes)
 }
 
-fn classes_of(path: &Path) -> Result<Vec<Class>, String> {
+fn classes_of(path: &Path) -> Result<Vec<SchemaClass>, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let document: toml::Table =
         toml::from_str(&text).map_err(|error| format!("`{}` is not valid TOML: {error}", path.display()))?;
@@ -208,7 +208,7 @@ fn classes_of(path: &Path) -> Result<Vec<Class>, String> {
     Ok(objects
         .iter()
         .filter_map(|object| object.get("name").and_then(toml::Value::as_str))
-        .map(|name| Class {
+        .map(|name| SchemaClass {
             file: path.to_path_buf(),
             name: name.to_owned(),
         })
@@ -216,7 +216,7 @@ fn classes_of(path: &Path) -> Result<Vec<Class>, String> {
 }
 
 /// The ui-class violations among `classes`.
-pub fn check_classes(classes: &[Class]) -> Vec<String> {
+pub fn check_classes(classes: &[SchemaClass]) -> Vec<String> {
     classes
         .iter()
         .filter_map(|class| {
@@ -358,8 +358,8 @@ mod tests {
         assert!(found[0].starts_with("[shell-name] `gnoblin-shell`"), "{found:?}");
     }
 
-    fn class(name: &str) -> Class {
-        Class {
+    fn class(name: &str) -> SchemaClass {
+        SchemaClass {
             file: PathBuf::from("tree/x.toml"),
             name: name.to_owned(),
         }

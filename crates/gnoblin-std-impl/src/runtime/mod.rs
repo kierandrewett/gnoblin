@@ -13,7 +13,7 @@ mod input;
 mod session;
 pub(crate) mod turn;
 
-pub(crate) use input::TreeEvent;
+pub(crate) use input::TreeSignal;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
