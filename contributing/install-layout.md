@@ -48,6 +48,10 @@ library links against, and that no library is missing.
 | `bin/gnoblin-devkit`                 | The developer viewer: a nested headless session shown in windows on your desktop. |
 | `libexec/xdg-desktop-portal-gnoblin` | The portal backend.                                                               |
 
+`gnoblin-devkit` is a Cargo workspace of its own, so `cargo build --release` at the root does not build it and
+`dist install` installs it only when it is in the target directory. `just dist` builds it; by hand, run
+`cargo build --release --manifest-path crates/gnoblin-devkit/Cargo.toml --target-dir target` before `dist install`.
+
 ## Libraries
 
 Each Gnoblin library has a SONAME with its ABI major version: `libgnoblin-core.so.1`, `libgnoblin-std.so.1` and

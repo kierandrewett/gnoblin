@@ -49,8 +49,6 @@ members = [
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
-    # The developer viewer: a client of the session with a window of its own (crates/gnoblin-devkit/src/main.rs).
-    "crates/gnoblin-devkit",
     "crates/gnoblin-portal",
     "crates/gnoblin-portal-appchooser",
     "crates/gnoblin-portal-consent",
@@ -152,7 +150,12 @@ members = [
     "xtask",
 ]
 # `extensions/` packages are separate workspaces with their own lockfiles and target dirs (extensions/README.md).
-exclude = ["extensions"]
+#
+# The developer viewer `crates/gnoblin-devkit` is a workspace of its own too, with its own `Cargo.lock`. Its window stack
+# (eframe on winit) turns on `wayland-backend`'s `client_system` feature, and Cargo unifies features across a workspace:
+# as a member it switched every crate's `wayland-client`, the nested backend's among them, to libwayland in a
+# `--workspace` build. Outside the workspace it builds with its own feature set and leaves the session's untouched.
+exclude = ["extensions", "crates/gnoblin-devkit"]
 
 [workspace.package]
 # The rewrite ships as 0.2.0 and the IPC version is exactly the Gnoblin version,

@@ -16,7 +16,7 @@
 //! Gnoblin draws no UI, so the devkit is a separate application with a third-party UI stack of its own: eframe (egui on
 //! winit, drawn with OpenGL through glow and EGL). It was chosen over the alternatives for a window on a GNOME desktop:
 //!
-//! - it is the toolkit the workspace already pins (egui 0.37), so the toolbar is ordinary egui code;
+//! - it is the toolkit the root workspace already pins (egui 0.37), so the toolbar is ordinary egui code;
 //! - winit gives real host windows (one egui viewport per output), client-side decorations on GNOME, fractional scale,
 //!   cursors and text input, which a hand-written Wayland client would have to re-implement;
 //! - EGL and libwayland are loaded at run time, so the build links nothing new and needs no system development files
@@ -26,6 +26,10 @@
 //!
 //! What winit does not offer, the devkit does on winit's own `wl_display` ([`host`]): raw evdev keys (egui has no Super
 //! key and maps keys through a layout) and the keyboard-shortcuts inhibitor behind *Grab input*.
+//!
+//! winit loads libwayland (`wayland-backend`'s `client_system` feature), and Cargo unifies features across a workspace,
+//! so the devkit is a workspace of its own (its `Cargo.toml`): in the root workspace that feature would switch every
+//! crate's Wayland client, the nested backend's among them, to libwayland.
 //!
 //! Exit codes: 0 when the window closed, 1 when the session or the window could not start, 2 for a usage error.
 

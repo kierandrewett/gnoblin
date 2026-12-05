@@ -3,7 +3,8 @@
 //!
 //! `install` copies the binaries the build wrote to `target/<profile>/` and the data files under
 //! `data/` and the portal crate's `data/` into `<destdir><prefix>`, in the layout the binaries read:
-//! `bin/gnoblin`, `libexec/xdg-desktop-portal-gnoblin`, `libexec/gnoblin-xr` when it was built, and so on. Files
+//! `bin/gnoblin`, `libexec/xdg-desktop-portal-gnoblin`, `bin/gnoblin-devkit` and `libexec/gnoblin-xr` when they were
+//! built, and so on. Files
 //! that name an absolute path (the Wayland session entry and the
 //! portal's D-Bus service) carry an `@PREFIX@` placeholder, replaced with the prefix as the file is
 //! written.
@@ -171,12 +172,11 @@ const ITEMS: &[InstallItem] = &[
         mode: FileMode::Program,
         template: false,
     },
-    // The developer viewer: a client of the session with a window of its own, which finds `bin/gnoblin` beside it.
-    InstallItem::File {
-        from: InstallSource::Built("gnoblin-devkit"),
+    // The developer viewer, from its own workspace (`crates/gnoblin-devkit`): a client of the session with a window of
+    // its own, which finds `bin/gnoblin` beside it. `just dist` builds it into the same target directory.
+    InstallItem::BuiltIfPresent {
+        name: "gnoblin-devkit",
         to: "bin/gnoblin-devkit",
-        mode: FileMode::Program,
-        template: false,
     },
     InstallItem::File {
         from: InstallSource::Built("xdg-desktop-portal-gnoblin"),
@@ -1202,7 +1202,6 @@ mod tests {
         for expected in [
             "bin/gnoblin",
             "bin/gnoblinctl",
-            "bin/gnoblin-devkit",
             "libexec/xdg-desktop-portal-gnoblin",
             "lib/security/pam_gnoblin_keyring.so",
             "lib/pam.d/gnoblin-lock",
@@ -1213,25 +1212,30 @@ mod tests {
     }
 
     #[test]
-    fn the_xr_extension_is_installed_only_when_it_was_built() {
-        let built = std::env::temp_dir().join(format!("gnoblin-dist-xr-{}", std::process::id()));
-        fs::create_dir_all(&built).unwrap();
-        let without = plan(&repo_root(), &built, "lib").unwrap();
-        assert!(
-            without.iter().all(|entry| entry.to != "libexec/gnoblin-xr"),
-            "a build without the extension installs without it"
-        );
+    fn the_programs_of_other_workspaces_are_installed_only_when_they_were_built() {
+        for (name, to) in [
+            ("gnoblin-xr", "libexec/gnoblin-xr"),
+            ("gnoblin-devkit", "bin/gnoblin-devkit"),
+        ] {
+            let built = std::env::temp_dir().join(format!("gnoblin-dist-{name}-{}", std::process::id()));
+            fs::create_dir_all(&built).unwrap();
+            let without = plan(&repo_root(), &built, "lib").unwrap();
+            assert!(
+                without.iter().all(|entry| entry.to != to),
+                "a build without `{name}` installs without it"
+            );
 
-        fs::write(built.join("gnoblin-xr"), b"binary").unwrap();
-        let with = plan(&repo_root(), &built, "lib").unwrap();
-        let entry = with
-            .iter()
-            .find(|entry| entry.to == "libexec/gnoblin-xr")
-            .expect("the built extension is installed");
-        assert_eq!(entry.content, PlannedContent::File(built.join("gnoblin-xr")));
-        assert_eq!(entry.mode, FileMode::Program);
-        assert!(!entry.template);
-        fs::remove_dir_all(&built).unwrap();
+            fs::write(built.join(name), b"binary").unwrap();
+            let with = plan(&repo_root(), &built, "lib").unwrap();
+            let entry = with
+                .iter()
+                .find(|entry| entry.to == to)
+                .unwrap_or_else(|| panic!("the built `{name}` is installed"));
+            assert_eq!(entry.content, PlannedContent::File(built.join(name)));
+            assert_eq!(entry.mode, FileMode::Program);
+            assert!(!entry.template);
+            fs::remove_dir_all(&built).unwrap();
+        }
     }
 
     #[test]
@@ -1302,12 +1306,7 @@ mod tests {
     fn fake_build(dir: &Path, launcher: Option<&Path>, core: Option<&Path>) -> PathBuf {
         let built = dir.join("target/release");
         fs::create_dir_all(&built).unwrap();
-        for name in [
-            "gnoblinctl",
-            "gnoblin-devkit",
-            "xdg-desktop-portal-gnoblin",
-            "libpam_gnoblin_keyring.so",
-        ] {
+        for name in ["gnoblinctl", "xdg-desktop-portal-gnoblin", "libpam_gnoblin_keyring.so"] {
             fs::write(built.join(name), format!("fake {name}")).unwrap();
         }
         match launcher {

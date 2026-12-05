@@ -5,7 +5,8 @@
 //! not cover, and the failure then shows up only as a build error on the runner. This check makes the link
 //! between the two explicit:
 //!
-//! - Every `-sys` crate in `Cargo.lock` (root and `extensions/gnoblin-xr`) appears in [`NATIVE`] or [`NO_NATIVE`].
+//! - Every `-sys` crate in `Cargo.lock` (root, `crates/gnoblin-devkit` and `extensions/gnoblin-xr`) appears in [`NATIVE`]
+//!   or [`NO_NATIVE`].
 //! - Every Debian package [`NATIVE`] names appears in the script's list.
 //! - Every entry in [`NATIVE`] and [`NO_NATIVE`] still appears in a lock file, so the table cannot rot.
 
@@ -15,7 +16,11 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const SCRIPT: &str = "scripts/ci-install-system-libraries.sh";
-const LOCK_FILES: &[&str] = &["Cargo.lock", "extensions/gnoblin-xr/Cargo.lock"];
+const LOCK_FILES: &[&str] = &[
+    "Cargo.lock",
+    "crates/gnoblin-devkit/Cargo.lock",
+    "extensions/gnoblin-xr/Cargo.lock",
+];
 
 /// `-sys` crates that link a system library, with the Debian packages that provide it.
 const NATIVE: &[(&str, &[&str])] = &[
@@ -35,11 +40,20 @@ const NATIVE: &[(&str, &[&str])] = &[
 /// `-sys` crates that need no system package on Linux: pure bindings, or a vendored C build that needs only the
 /// compiler, or a library opened at run time.
 const NO_NATIVE: &[&str] = &[
+    // The devkit's window stack (winit, glutin, eframe) on platforms other than Linux: Apple frameworks and the Android
+    // NDK, never built for a Linux target.
+    "core-foundation-sys",
     "inotify-sys",
+    "jni-sys",
     "js-sys",
     "kqueue-sys",
     "linux-raw-sys",
+    "ndk-sys",
+    "objc-sys",
     "openxr-sys",
+    // The RenderDoc in-application API's bindings, from eframe's optional wgpu renderer in the devkit's lock (the devkit
+    // builds the glow renderer); loaded at run time when RenderDoc injected it.
+    "renderdoc-sys",
     "web-sys",
     "windows-sys",
 ];

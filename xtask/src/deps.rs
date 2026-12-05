@@ -6,6 +6,7 @@
 //! bullet of the plan, and every violation names the edge so the fix is obvious.
 
 use std::fmt;
+use std::path::Path;
 
 use crate::metadata::{Dep, DepKind, Graph, Lints, Package};
 
@@ -928,6 +929,21 @@ fn pipewire_export_isolation(package: &Package, dep: &Dep) -> Option<String> {
 /// The developer viewer (`crates/gnoblin-devkit`): a separate application with a window of its own, a client of the session
 /// like `gnoblinctl`.
 const DEVKIT_CRATE: &str = "gnoblin-devkit";
+
+/// The devkit's own workspace, relative to the repository root. The root workspace excludes it, so that its window
+/// stack's features (`wayland-backend`'s `client_system`) are not unified into the session's crates; [`load`] reads it
+/// beside the root workspace so [`devkit_isolation`] and the lint rule still see its manifest.
+const DEVKIT_WORKSPACE: &str = "crates/gnoblin-devkit";
+
+/// The graph the rules check: the root workspace's members and the devkit workspace's, both read from the tree at
+/// `root`. Each package appears once, as each is a member of one workspace.
+pub fn load(root: &Path) -> Result<Graph, String> {
+    let mut graph = crate::metadata::load(root)?;
+    let devkit = crate::metadata::load(&root.join(DEVKIT_WORKSPACE))
+        .map_err(|error| format!("the devkit workspace `{DEVKIT_WORKSPACE}`: {error}"))?;
+    graph.packages.extend(devkit.packages);
+    Ok(graph)
+}
 
 /// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader and the
 /// plugin lookup's directories. No compositor, engine, core, std, services or plugin-host crate: it reaches the session
@@ -2935,8 +2951,12 @@ mod tests {
         // `cargo test` runs a test binary with its package root as the working
         // directory, so the workspace root is one level above xtask.
         let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let graph = crate::metadata::load(&workspace_root).expect("cargo metadata for the workspace");
+        let graph = load(&workspace_root).expect("cargo metadata for the workspace and the devkit workspace");
         assert!(!graph.packages.is_empty(), "workspace metadata lists no packages");
+        assert!(
+            graph.packages.iter().any(|package| package.name == DEVKIT_CRATE),
+            "the devkit workspace's package is checked with the root workspace's"
+        );
         let violations = check(&graph);
         let reported: Vec<String> = violations.iter().map(DepViolation::to_string).collect();
         assert!(

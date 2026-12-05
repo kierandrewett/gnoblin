@@ -118,14 +118,14 @@ fn usage_error(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Load the workspace graph and report every dependency-rule violation.
+/// Load the workspace graph (with the devkit's own workspace) and report every dependency-rule violation.
 ///
 /// The graph comes from the tree `cargo xtask` was run in, so a lane checks its
 /// own checkout rather than whichever checkout the binary was last built from.
 /// Failures are reported as data rather than panics so CI prints one line per
 /// broken edge, and so the fix names the crate pair that has to change.
 fn deps_command() -> ExitCode {
-    let graph = match metadata::load(Path::new(".")) {
+    let graph = match deps::load(Path::new(".")) {
         Ok(graph) => graph,
         Err(error) => {
             eprintln!("[deps] {error}");
