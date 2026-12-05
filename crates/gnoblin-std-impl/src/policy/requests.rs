@@ -503,6 +503,8 @@ fn draggable(rt: &Rc<Runtime>, client: u64) -> bool {
 /// a press on a frame started) ends at the frame's release and has no time limit. False when none starts.
 ///
 /// A plugin hears its press after the pointer has gone on: a drag that starts from the press's place takes the pointer's whole way.
+/// A drag of `client` that already follows the same press is kept: GTK sends its `move` request twice for one press, and starting again
+/// from the press would add the way the window has already gone to it a second time.
 fn start_drag(
     rt: &Rc<Runtime>,
     client: u64,
@@ -519,6 +521,17 @@ fn start_drag(
             Pt { x, y }
         }
     };
+    if pressed.is_some()
+        && rt
+            .policy
+            .borrow()
+            .requests
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.client == client && drag.origin == pointer && drag.by_frame == by_frame)
+    {
+        return true;
+    }
     let Ok(std) = lookup_quiet(rt.ctx) else {
         return false;
     };
