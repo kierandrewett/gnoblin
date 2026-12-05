@@ -3,9 +3,9 @@
 //!
 //! The plugin is the shipped binary on a headless backend with a Wayland client that stays connected, and what is asserted is what the compositor's
 //! tree holds (read over the socket) and what the session logs, not what the plugin believes. `compositor.user-shaders` is on by default and is a
-//! setting of the accepted configuration document, read when the compositor starts. The test of a plugin with shaders switched off starts over a
-//! last-accepted document that an earlier login committed, written to the place the binary reads it (`XDG_STATE_HOME`); `native_settings.rs`
-//! shows a plugin writing the setting itself.
+//! setting of the accepted configuration document, read when the compositor starts. The test of a plugin with shaders switched off starts over
+//! the plugin settings layer an earlier login's plugins committed, kept where the binary reads it (`XDG_STATE_HOME`) under the `config.kdl` that
+//! enables the plugin; `native_settings.rs` shows a plugin writing the setting itself.
 //!
 //! What this cannot prove is a pixel: a headless session draws with the software renderer, which has no shader compiler and lists the pass as
 //! skipped. The renderer lanes prove the drawing; the tests here assert the tree, the listing and the refusals. If the headless renderer comes to
@@ -26,14 +26,15 @@ const KEY_W: u32 = 17;
 /// The tint of the example, as its `params` say: orange, a quarter of the way.
 const TINT_PARAMS: [f64; 4] = [1.0, 0.55, 0.2, 0.25];
 
-/// A home whose last accepted configuration document says `compositor.user-shaders = user_shaders`, kept for the `config.kdl` of the
-/// configuration directory, which does not exist. Returns the home and that file's path.
+/// A home whose plugin settings layer says `compositor.user-shaders = user_shaders`, kept for the `config.kdl` of the configuration directory.
+/// Returns the home and that file's path.
 fn home_with(user_shaders: bool) -> (Home, PathBuf) {
     home_with_document(serde_json::json!({"compositor": {"user-shaders": user_shaders}}))
 }
 
-/// A home whose last accepted configuration document is `document`, kept for the `config.kdl` of the configuration directory, which
-/// does not exist (the path the binary locates when no plugin is discovered). Returns the home and that file's path.
+/// A home whose plugin settings layer is `document`: what an earlier login's plugins committed, kept beside the last accepted document for
+/// the `config.kdl` of the configuration directory, which the session lays over it. The file does not exist yet; the session writes it with
+/// the plugin's block. Returns the home and that file's path.
 pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf) {
     let home = Home::new();
     let source = home.root().join("config/gnoblin/config.kdl");
@@ -42,8 +43,9 @@ pub(crate) fn home_with_document(document: serde_json::Value) -> (Home, PathBuf)
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).expect("the state mode");
     let document = Value::from_json(&document).expect("a document");
     Store::new(&state)
+        .plugin_settings()
         .save(&source, &Config::from_value(document).expect("a valid document"))
-        .expect("the last accepted document is stored");
+        .expect("the plugin settings layer is stored");
     (home, source)
 }
 
