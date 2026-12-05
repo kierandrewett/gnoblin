@@ -470,11 +470,119 @@ fn assigning_a_viewports_content_shows_the_workspace_on_that_display_as_show_doe
 }
 
 #[test]
+fn with_no_focus_policy_showing_a_workspace_another_output_shows_leaves_the_keyboard_where_it_is() {
+    // No built-in fallback: with no plugin running the focus policy, std moves no keyboard when a workspace is shown.
+    let mut w = world(true);
+    w.two.obj("clients").call("add", &[w.rig.client(3)]);
+    w.rig.comp.create_window(4, "win2", "foot");
+    w.settle();
+    w.one.obj("clients").call("add", &[w.rig.client(4)]);
+    w.rig.comp.focus(4);
+    w.settle();
+    w.workspaces.call("show", &[w.two.val(), none()]);
+    w.settle();
+    let focus = match w.rig.comp.value(SEAT, "focus") {
+        Some(MirrorValue::Node(node)) => node,
+        _ => 0,
+    };
+    assert_eq!(focus, 4, "the keyboard stays on the window that had it");
+}
+
+/// Who holds the keyboard: the seat's focus, 0 for nobody.
+fn keyboard(w: &World) -> u64 {
+    match w.rig.comp.value(SEAT, "focus") {
+        Some(MirrorValue::Node(node)) => node,
+        _ => 0,
+    }
+}
+
+/// Window 4 holds the keyboard on workspace one (output-0) beside window 5 (window 3 is on workspace two, on output-1), and is sent
+/// to workspace three, which no output shows. The policy, when asked for, starts after the windows came and before the move, so it
+/// has nothing of its own to do: whatever moves the keyboard is the move. Answers who holds the keyboard after.
+fn send_the_focused_window_off_its_output(focus_policy: bool) -> u64 {
+    let mut w = world(true);
+    w.two.obj("clients").call("add", &[w.rig.client(3)]);
+    for window in [4, 5] {
+        w.rig.comp.create_window(window, &format!("win{window}"), "foot");
+        w.settle();
+        w.one.obj("clients").call("add", &[w.rig.client(window)]);
+    }
+    w.rig.comp.focus(4);
+    w.settle();
+    if focus_policy {
+        let _ = w.rig.make("focus_policy", &[]).call("start", &[]);
+        w.settle();
+    }
+    assert_eq!(keyboard(&w), 4, "window 4 holds the keyboard before the move");
+    let _ = w
+        .rig
+        .make("client_augment", &[])
+        .call("move_to_workspace", &[w.rig.client(4), w.three.val()]);
+    w.settle();
+    keyboard(&w)
+}
+
+#[test]
+fn with_the_focus_policy_a_focused_window_sent_off_its_output_hands_the_keyboard_to_one_that_stays() {
+    assert_eq!(send_the_focused_window_off_its_output(true), 5);
+}
+
+#[test]
+fn with_no_focus_policy_a_focused_window_sent_off_its_output_keeps_the_keyboard() {
+    // No built-in fallback: with no plugin running the focus policy, std hands the keyboard to nobody else.
+    assert_eq!(send_the_focused_window_off_its_output(false), 4);
+}
+
+/// Window 3 holds the keyboard on workspace one, on output-0, the only output. The output goes, so its desk parks (the keyboard goes
+/// with it), and an output with the same connector comes and takes the parked desk back. The policy, when asked for, starts after
+/// the window came, so it has nothing of its own to do. Answers who holds the keyboard after.
+fn bring_an_output_back(focus_policy: bool) -> u64 {
+    let mut w = world(false);
+    if focus_policy {
+        let _ = w.rig.make("focus_policy", &[]).call("start", &[]);
+    }
+    w.rig.comp.focus(3);
+    w.settle();
+    assert_eq!(w.shown(), "output-0=one");
+    w.rig.comp.destroy(A);
+    w.settle();
+    assert_eq!(
+        keyboard(&w),
+        0,
+        "nothing holds the keyboard while no output shows the workspace"
+    );
+    w.rig
+        .comp
+        .create_screen(30, "output-2", (0.0, 0.0, 1000.0, 800.0), true);
+    external(&mut w.rig, 30, "connector", mirror_text("DP-1"));
+    w.settle();
+    let back = w.workspaces.call("of_output", &[Val::Uint(30)]);
+    assert_eq!(
+        wrap(&w.rig, &back).text("id"),
+        "one",
+        "the new output takes the parked workspace back"
+    );
+    keyboard(&w)
+}
+
+#[test]
+fn with_the_focus_policy_an_output_that_comes_back_gives_its_window_the_keyboard() {
+    assert_eq!(bring_an_output_back(true), 3);
+}
+
+#[test]
+fn with_no_focus_policy_an_output_that_comes_back_focuses_nothing() {
+    // No built-in fallback: with no plugin running the focus policy, the returning output's window is not focused.
+    assert_eq!(bring_an_output_back(false), 0);
+}
+
+#[test]
 fn showing_a_workspace_another_output_shows_gives_that_output_the_keyboard_and_swaps_nothing() {
     // Super+N with std's workspace keys: as in sway, a workspace already on show on another output stays there and
     // that output takes the keyboard. It used to swap the two outputs' workspaces, so the window on the other output
-    // jumped under the pointer.
+    // jumped under the pointer. The keyboard moves only because a plugin started the focus policy.
     let mut w = world(true);
+    let _ = w.rig.make("focus_policy", &[]).call("start", &[]);
     assert_eq!(w.shown(), "output-0=one output-1=two");
     w.two.obj("clients").call("add", &[w.rig.client(3)]);
     w.rig.comp.create_window(4, "win2", "foot");

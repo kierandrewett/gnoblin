@@ -494,8 +494,11 @@ impl State {
     }
 
     /// An output that came back to a parked desk was announced: restore the windows that waited hidden by focusing one, if a seat
-    /// exists and none has the keyboard.
+    /// exists, none has the keyboard and a plugin started the focus policy (with none, the keyboard stays where it is).
     pub(crate) fn focus_returned(&mut self, output: NodeId) {
+        if !crate::policy::focus_runs(self.ctx) {
+            return;
+        }
         let Some(seat) = nodes::seat(&self.g) else {
             return;
         };
@@ -543,8 +546,8 @@ impl State {
 
     /// Shows a workspace on an output, swapping it with the one that output showed; the windows slide when `duration_ms` asks. Asked for no
     /// output in particular (a key, a gesture), a workspace another output already shows stays there and that output takes the keyboard
-    /// instead, as sway focuses it: nothing is swapped. The one the output under the pointer shows already takes the keyboard back from
-    /// another output's window.
+    /// instead (while a plugin runs the focus policy), as sway focuses it: nothing is swapped. The one the output under the pointer shows
+    /// already takes the keyboard back from another output's window.
     pub(crate) fn show_workspace(
         &mut self,
         workspace: Id,
@@ -628,8 +631,11 @@ impl State {
     }
 
     /// Gives the keyboard to the topmost window of `workspace` that shows (not minimised), or to nobody when it has none: the keyboard
-    /// goes to the output that shows it.
+    /// goes to the output that shows it. Only while a plugin runs the focus policy: with none, the keyboard stays where it is.
     fn focus_workspace(&self, workspace: Id) {
+        if !crate::policy::focus_runs(self.ctx) {
+            return;
+        }
         let Some(seat) = nodes::seat(&self.g) else {
             return;
         };
