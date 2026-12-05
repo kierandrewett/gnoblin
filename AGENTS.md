@@ -40,6 +40,12 @@ rules; put detailed procedures in `CONTRIBUTING.md` or beside the relevant code.
   surfaces (blur, shadows, rounded corners) are not UI.
 - **config.kdl is the only control** for which plugins run: a plugin is a
   `.so` in a plugins folder (or a block's `path`), enabled in config.kdl.
+- **No built-in fallback functionality.** Nothing in core, std, services or the
+  compositor stands in for a plugin. If no plugin provides a behaviour (window
+  frames, placement, focus, workspaces, shortcuts, a window manager, a lock
+  screen, dialogs, alerts, notifications), the session does not have it. A
+  request that needs a missing provider is refused or answered "none"; it is
+  never served by built-in code.
 
 ## Product boundaries and implementation
 
