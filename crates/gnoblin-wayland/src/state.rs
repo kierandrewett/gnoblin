@@ -395,6 +395,9 @@ pub struct State {
     pub(crate) keyboard_grab_state: Option<XWaylandKeyboardGrabState>,
     /// The Xwayland session, when one is configured.
     pub(crate) x11: Option<crate::xwayland::Running>,
+    /// The X11 window managers of attempts that ended while their connection still had events in flight, until the
+    /// connection reports it closed. See [`crate::xwayland`] for why they outlive the attempt.
+    pub(crate) retired_xwms: Vec<smithay::xwayland::xwm::X11Wm>,
     /// The layer shell, which places bars and docks against output edges and feeds
     /// their exclusive zones to the window manager as reserved insets.
     pub(crate) layer_shell_state: WlrLayerShellState,
@@ -922,6 +925,7 @@ impl State {
             xwayland_shell_state,
             keyboard_grab_state,
             x11: None,
+            retired_xwms: Vec::new(),
             layer_shell_state,
             foreign_toplevel_list_state,
             activation_state,

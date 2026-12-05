@@ -165,7 +165,7 @@ use gnoblin_render_frame::frame::{OutputFrame, SecureTreatment};
 use gnoblin_render_frame::image::Image;
 
 use handler::{Bound, Handler, HostOutput};
-use records::ParentWindow;
+use records::ParentGrant;
 use surface::{BufferPlan, physical_extent};
 
 use crate::log;
@@ -214,7 +214,7 @@ struct Chosen {
 }
 
 /// The mode and the scale the parent's window gives an output when the session sets neither.
-fn natural(parent: ParentWindow) -> (DisplayMode, Scale) {
+fn natural(parent: ParentGrant) -> (DisplayMode, Scale) {
     let refresh = match parent.refresh_mhz {
         0 => DEFAULT_REFRESH_MHZ,
         refresh => refresh,
@@ -1028,9 +1028,9 @@ impl Nested {
 
     /// What the parent gives `index`'s window, with the size its configure asked for: a size the session chose is the
     /// window's while it is chosen, and is not the parent's.
-    fn parent_of(&self, index: usize) -> Option<ParentWindow> {
+    fn parent_of(&self, index: usize) -> Option<ParentGrant> {
         let parent = self.handler.table().applied(index)?;
-        Some(ParentWindow {
+        Some(ParentGrant {
             size: self.handler.asked_content(index).unwrap_or(parent.size),
             ..parent
         })
@@ -1039,7 +1039,7 @@ impl Nested {
     /// How `index`'s output is driven for a parent window of `parent` and what the session `chosen`: its mode, the scale
     /// it composes at, and how its buffers are shown on the parent's surface. [`None`] for an output with no surface, and
     /// for a size the parent cannot show one to one.
-    fn drive(&self, index: usize, parent: ParentWindow, chosen: Chosen) -> Option<(DisplayMode, Scale, BufferPlan)> {
+    fn drive(&self, index: usize, parent: ParentGrant, chosen: Chosen) -> Option<(DisplayMode, Scale, BufferPlan)> {
         let objects = self.handler.objects(index)?;
         let (viewport, buffer_scale) = (objects.viewport.is_some(), objects.surface.version() >= 3);
         let (natural_mode, natural_scale) = natural(parent);
@@ -1060,12 +1060,12 @@ impl Nested {
 
     /// Applies what the parent gives one output's window: a new output, or a change of an existing one. What the
     /// session chose for the output stays as it is.
-    fn configure(&mut self, index: usize, parent: ParentWindow) {
+    fn configure(&mut self, index: usize, parent: ParentGrant) {
         let Some(id) = self.handler.table().output(index) else {
             return;
         };
         // The size the session follows is the one the parent asked for; the table holds the chosen one while there is.
-        let parent = ParentWindow {
+        let parent = ParentGrant {
             size: self.handler.asked_content(index).unwrap_or(parent.size),
             ..parent
         };
@@ -1200,7 +1200,7 @@ impl Nested {
 
     /// Logs, once until it changes, that the parent states no refresh rate for the output `index`'s window is on, so
     /// the output reports [`DEFAULT_REFRESH_MHZ`]. A rate the session chose is not the parent's to state.
-    fn note_rate(&mut self, index: usize, connector: &str, parent: ParentWindow, chosen: Chosen) {
+    fn note_rate(&mut self, index: usize, connector: &str, parent: ParentGrant, chosen: Chosen) {
         let unrated = parent.refresh_mhz == 0 && chosen.refresh_mhz.is_none();
         let Some(logged) = self.unrated.get_mut(index) else {
             return;
@@ -1839,8 +1839,8 @@ mod tests {
     }
 
     /// A parent window of 1600x900 logical pixels.
-    fn window(scale: Scale, refresh_mhz: u32) -> ParentWindow {
-        ParentWindow {
+    fn window(scale: Scale, refresh_mhz: u32) -> ParentGrant {
+        ParentGrant {
             size: Size::new(1600, 900),
             scale,
             refresh_mhz,
