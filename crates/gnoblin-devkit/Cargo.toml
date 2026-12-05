@@ -42,9 +42,12 @@ reis = { version = "0.7.1", default-features = false }
 # The PipeWire client library: one consumer stream per output cast. The same version and feature as the export.
 pipewire = { version = "0.10", features = ["v0_3_34"] }
 # `poll` over sockets, the monotonic clock EI frames carry, and signals for the session's process. This and the entries
-# below that the root workspace also pins (`clap`, `wayland-client`, `wayland-backend`, `tempfile`) carry the root's
-# version and features; `Cargo.lock` here resolves them to the same releases as the root lock.
+# below that the root workspace also pins (`clap`, `wayland-client`, `wayland-backend`, `tempfile`, `signal-hook`) carry
+# the root's version and features; `Cargo.lock` here resolves them to the same releases as the root lock.
 rustix = { version = "1.1.6", features = ["event", "process", "time"] }
+# TERM, INT and HUP turned into an orderly stop of the session the devkit started (`launch::stop_sessions_on_signals`):
+# the handler is registered in C and reported through a safe iterator, as the guardian does (`gnoblin-session`).
+signal-hook = "0.3.18"
 # The command line of the binary.
 clap = { version = "4.6.7", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 # The window: a third-party UI framework with its own window and renderer (`src/main.rs` says why this one). egui

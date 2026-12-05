@@ -6,21 +6,27 @@
 //!
 //! - an output added with `output.add` appears in the graph at the size asked for, and goes with `output.remove`;
 //! - a click sent through the devkit's EIS connection reaches a Wayland client's window in the session;
-//! - a plugin switched off and on again is written to the session's `config.kdl` and applied by the session.
+//! - a plugin switched off and on again is written to the session's `config.kdl` and applied by the session, also when
+//!   the session was started with a renderer written over the configuration's;
+//! - a renderer asked for is the one the session is started with, `auto` falls back to software on a machine without a
+//!   render node, and a GLES session starts on a machine with one (skipped, with the reason, without);
+//! - a TERM to the devkit stops its session (guardian, compositor, services) and removes its runtime directory.
 //!
 //! The launcher is `$GNOBLIN_LAUNCHER`, else the `gnoblin` in the target directory beside `gnoblin-devkit`, which
 //! `cargo build -p gnoblin-bin` writes; either needs `cargo xtask stage`, which puts the libraries and the bundled plugins
 //! beside it.
 
+use std::io::BufRead as _;
 use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use gnoblin_devkit::launch::{LaunchOptions, NestedSession};
+use gnoblin_devkit::launch::{self, LaunchOptions, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitWindow};
 use gnoblin_devkit::plugins;
+use gnoblin_devkit::renderer::{self, Renderer, RendererChoice};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
@@ -99,19 +105,35 @@ static PREFIX: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     root
 });
 
+/// The variable a test's child process (`a_term_signal_stops_…`) reads its parent's prefix from, so it does not lay out
+/// one of its own (which removes the prefixes it finds, the parent's among them).
+const PREFIX_VARIABLE: &str = "GNOBLIN_DEVKIT_TEST_PREFIX";
+
 fn prefix() -> &'static Path {
-    PREFIX.path()
+    static SHARED: LazyLock<Option<PathBuf>> = LazyLock::new(|| std::env::var_os(PREFIX_VARIABLE).map(PathBuf::from));
+    match SHARED.as_deref() {
+        Some(shared) => shared,
+        None => PREFIX.path(),
+    }
 }
 
 /// A started session in a private home, and the devkit's link to it.
 struct Fixture {
     link: DevkitLink,
     session: NestedSession,
-    _home: tempfile::TempDir,
+    /// What the session draws with, as [`launch::start_with`] answered.
+    renderer: Option<Renderer>,
+    /// What the renderer choice came to.
+    notes: Vec<String>,
+    home: tempfile::TempDir,
 }
 
 impl Fixture {
     fn start() -> Self {
+        Self::start_with(RendererChoice::Config)
+    }
+
+    fn start_with(choice: RendererChoice) -> Self {
         let gnoblin = prefix().join("bin/gnoblin");
         let home = tempfile::Builder::new()
             .prefix("gnoblin-devkit-home-")
@@ -135,20 +157,25 @@ impl Fixture {
             ("LD_LIBRARY_PATH".into(), "".into()),
         ])
         .collect();
-        let session = NestedSession::start(&LaunchOptions {
+        let options = LaunchOptions {
             gnoblin,
             config,
             // No PipeWire daemon is needed: these tests read no cast.
             pipewire: Some(root.join("no-pipewire")),
             env,
-        })
-        .unwrap_or_else(|error| panic!("the session starts: {error}"));
+            renderer: None,
+        };
+        let started =
+            launch::start_with(&options, choice).unwrap_or_else(|error| panic!("the session starts: {error}"));
+        let session = started.session;
         let link = DevkitLink::connect(session.ipc(), session.config().to_path_buf())
             .unwrap_or_else(|error| panic!("the devkit connects: {error}\n{}", session.log().tail(60)));
         Self {
             link,
             session,
-            _home: home,
+            renderer: started.renderer,
+            notes: started.notes,
+            home,
         }
     }
 
@@ -270,8 +297,167 @@ fn a_click_sent_through_the_devkits_input_reaches_a_client() {
 
 #[test]
 fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
+    plugin_switch_round_trip(&mut Fixture::start());
+}
+
+#[test]
+fn a_plugin_switch_reaches_a_session_started_with_a_renderer() {
+    let mut fixture = Fixture::start_with(RendererChoice::Fixed(Renderer::Software));
+    assert_eq!(fixture.renderer, Some(Renderer::Software));
+    // The session reads a file of its own that includes devkit.kdl; the switches still edit devkit.kdl.
+    let wrapper = fixture
+        .session
+        .runtime_dir()
+        .expect("a started session")
+        .join(launch::RENDERER_CONFIG_NAME);
+    let text = std::fs::read_to_string(&wrapper).unwrap_or_else(|error| panic!("{}: {error}", wrapper.display()));
+    assert!(text.contains("renderer \"software\""), "{text}");
+    assert_eq!(renderer::configured(&wrapper), Ok(Renderer::Software));
+    assert_ne!(fixture.session.config(), wrapper.as_path());
+    plugin_switch_round_trip(&mut fixture);
+}
+
+#[test]
+fn auto_starts_the_first_renderer_that_draws() {
+    let fixture = Fixture::start_with(RendererChoice::Auto);
+    let notes = fixture.notes.join("\n");
+    match renderer::render_node() {
+        None => {
+            assert_eq!(fixture.renderer, Some(Renderer::Software), "{notes}");
+            assert!(notes.contains("no render node"), "{notes}");
+        }
+        Some(node) => {
+            // On a GPU, GLES first; a renderer that did not start is noted with why.
+            let renderer = fixture.renderer.expect("a renderer");
+            assert!(
+                renderer == Renderer::Gles || notes.contains("OpenGL ES did not start"),
+                "{} with {node:?}: {notes}",
+                renderer.label()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gles_session_starts_on_a_machine_with_a_gpu() {
+    let Some(node) = renderer::render_node() else {
+        eprintln!("skipped: this machine has no render node in /dev/dri, so GLES has no GPU to draw on");
+        return;
+    };
+    let mut fixture = Fixture::start_with(RendererChoice::Fixed(Renderer::Gles));
+    assert_eq!(fixture.renderer, Some(Renderer::Gles), "on {node:?}");
+    fixture
+        .link
+        .wait_for("the first output", PATIENCE, |link| link.outputs().into_iter().next())
+        .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+    assert!(fixture.session.exited().is_none(), "{}", fixture.log());
+}
+
+/// What a test's child process that stands in for the devkit is told by its parent: the variable is set in it.
+const SIGNAL_CHILD: &str = "GNOBLIN_DEVKIT_TEST_SIGNAL_CHILD";
+
+/// The processes whose environment names `directory` as their runtime directory: a session's.
+fn processes_in(directory: &Path) -> Vec<String> {
+    let wanted = format!("XDG_RUNTIME_DIR={}", directory.display());
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+        })
+        .filter(|entry| {
+            std::fs::read(entry.path().join("environ"))
+                .is_ok_and(|environ| environ.split(|byte| *byte == 0).any(|pair| pair == wanted.as_bytes()))
+        })
+        .map(|entry| {
+            let cmdline = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+            format!(
+                "{} {}",
+                entry.file_name().to_string_lossy(),
+                String::from_utf8_lossy(&cmdline).replace('\0', " ")
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_term_signal_stops_the_session_and_removes_its_directory() {
+    const NAME: &str = "a_term_signal_stops_the_session_and_removes_its_directory";
+    if std::env::var_os(SIGNAL_CHILD).is_some() {
+        // The devkit stand-in: what `gnoblin-devkit` does before its window opens, then nothing until a signal.
+        launch::stop_sessions_on_signals().expect("the signals are watched");
+        let fixture = Fixture::start();
+        let directory = fixture.session.runtime_dir().expect("a started session").to_path_buf();
+        println!("HOME {}", fixture.home.path().display());
+        println!("SESSION {}", directory.display());
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+        .env(SIGNAL_CHILD, "1")
+        .env(PREFIX_VARIABLE, prefix())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the stand-in starts");
+    let mut home = None;
+    let mut directory = None;
+    let mut said = String::new();
+    let mut lines = std::io::BufReader::new(child.stdout.take().expect("its output")).lines();
+    for line in lines.by_ref() {
+        let line = line.expect("a line");
+        said.push_str(&line);
+        said.push('\n');
+        if let Some(path) = line.strip_prefix("HOME ") {
+            home = Some(PathBuf::from(path));
+        }
+        if let Some(path) = line.strip_prefix("SESSION ") {
+            directory = Some(PathBuf::from(path));
+            break;
+        }
+    }
+    // The rest of what it says is read and dropped, so its writes do not fail on a closed pipe.
+    std::thread::spawn(move || lines.for_each(drop));
+    let directory = directory.unwrap_or_else(|| panic!("the stand-in started no session:\n{said}"));
+    let running = processes_in(&directory);
+    assert!(
+        running.iter().any(|process| process.contains("--role compositor"))
+            && running.iter().any(|process| process.contains("--role services")),
+        "the session runs: {running:#?}"
+    );
+
+    let pid = rustix::process::Pid::from_raw(i32::try_from(child.id()).expect("a pid")).expect("a pid");
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).expect("TERM is sent");
+    let deadline = Instant::now() + launch::STOP_PATIENCE + PATIENCE;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("the stand-in is waited for") {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "the stand-in did not end after TERM");
+        std::thread::sleep(POLL);
+    };
+    if let Some(home) = home {
+        let _ = std::fs::remove_dir_all(home);
+    }
+    assert_eq!(
+        status.code(),
+        Some(128 + 15),
+        "it ends as TERM would have ended it: {status}"
+    );
+    assert!(!directory.exists(), "{} is removed", directory.display());
+    let left = processes_in(&directory);
+    assert!(left.is_empty(), "nothing of the session is left: {left:#?}");
+}
+
+fn plugin_switch_round_trip(fixture: &mut Fixture) {
     const PLUGIN: &str = "window-menu";
-    let mut fixture = Fixture::start();
     // Waits until the session reports the plugin `wanted` (`plugin.list` needs the link mutably, so this is a loop of
     // its own rather than `wait_for`).
     let state = |fixture: &mut Fixture, wanted: &'static str| {
@@ -293,7 +479,7 @@ fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    state(&mut fixture, "running");
+    state(fixture, "running");
     assert!(fixture.link.plugin_enabled(PLUGIN).expect("devkit.kdl reads"));
 
     fixture
@@ -303,7 +489,7 @@ fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
     let text = std::fs::read_to_string(fixture.session.config()).expect("devkit.kdl");
     assert!(text.ends_with(&format!("{PLUGIN} false\n")), "{text}");
     assert!(!fixture.link.plugin_enabled(PLUGIN).expect("devkit.kdl reads"));
-    state(&mut fixture, "disabled");
+    state(fixture, "disabled");
 
     fixture
         .link
@@ -314,7 +500,7 @@ fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
         text.ends_with(&format!("{PLUGIN} true\n")),
         "the same line, changed in place: {text}"
     );
-    state(&mut fixture, "running");
+    state(fixture, "running");
 }
 
 // ---- a Wayland client in the session ----------------------------------------------------------------------------------

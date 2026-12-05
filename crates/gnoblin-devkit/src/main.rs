@@ -1,7 +1,8 @@
 //! `gnoblin-devkit`: a developer viewer for a nested Gnoblin session, after mutter's devkit (`mutter --devkit`).
 //!
 //! ```text
-//! gnoblin-devkit [--gnoblin PATH] [--config FILE] [--size WxH] [--scale S] [-- COMMAND...]
+//! gnoblin-devkit [--gnoblin PATH] [--config FILE] [--renderer auto|gles|vulkan|software] [--size WxH] [--scale S]
+//!               [-- COMMAND...]
 //! gnoblin-devkit --attach IPC_SOCKET [--wayland SOCKET] [--config FILE]
 //! ```
 //!
@@ -10,6 +11,11 @@
 //! drawn at the output's logical size, the window's pointer and the host keyboard's evdev keys sent to the session
 //! through EIS, and a menu of session actions in the window's own title bar. Resizing a window resizes its output.
 //! Closing an output's window removes that output; closing the first window ends the devkit and the session it started.
+//! A TERM, INT or HUP ends the session it started too ([`gnoblin_devkit::launch::stop_sessions_on_signals`]).
+//!
+//! The session draws with what its `config.kdl` says (`compositor.renderer`; `auto` is software on the headless
+//! backend), or with what `--renderer` and the *Renderer* menu ask ([`gnoblin_devkit::renderer`]): `auto` is GLES on
+//! the GPU, then Vulkan, then software.
 //!
 //! # The window stack
 //!
@@ -43,9 +49,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use gnoblin_devkit::launch::{LaunchOptions, NestedSession, WAYLAND_SOCKET_NAME};
+use gnoblin_devkit::launch::{self, LaunchOptions, NestedSession, WAYLAND_SOCKET_NAME};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
 use gnoblin_devkit::plugins;
+use gnoblin_devkit::renderer::RendererChoice;
 
 /// How long the session may take to publish its first output.
 const OUTPUT_PATIENCE: Duration = Duration::from_secs(20);
@@ -66,9 +73,21 @@ struct Arguments {
     config: Option<PathBuf>,
     attach: Option<PathBuf>,
     wayland: Option<PathBuf>,
+    renderer: RendererChoice,
     size: (u32, u32),
     scale_percent: u32,
     command: Vec<OsString>,
+}
+
+/// What the devkit started its session with, to start it again with another renderer (the *Renderer* menu).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionPlan {
+    /// How the session was started (its renderer is set from `choice` at each start).
+    pub options: LaunchOptions,
+    /// The renderer asked for.
+    pub choice: RendererChoice,
+    /// The command run in it once it served, as a shell line.
+    pub command: Option<String>,
 }
 
 fn cli() -> clap::Command {
@@ -112,6 +131,14 @@ fn cli() -> clap::Command {
                 .value_name("WxH")
                 .value_parser(parse_size)
                 .help("The first output's size in pixels (default: 1280x800)"),
+        )
+        .arg(
+            Arg::new("renderer")
+                .long("renderer")
+                .value_name("RENDERER")
+                .value_parser(RendererChoice::parse)
+                .conflicts_with("attach")
+                .help("What the session draws with: auto (GLES on the GPU, then Vulkan, then software), gles, vulkan or software (default: what config.kdl says)"),
         )
         .arg(
             Arg::new("scale")
@@ -167,6 +194,10 @@ fn arguments(matches: &clap::ArgMatches) -> Arguments {
         config: matches.get_one::<PathBuf>("config").cloned(),
         attach: matches.get_one::<PathBuf>("attach").cloned(),
         wayland: matches.get_one::<PathBuf>("wayland").cloned(),
+        renderer: matches
+            .get_one::<RendererChoice>("renderer")
+            .copied()
+            .unwrap_or_default(),
         size: matches.get_one::<(u32, u32)>("size").copied().unwrap_or(DEFAULT_SIZE),
         scale_percent: matches.get_one::<u32>("scale").copied().unwrap_or(100),
         command: matches
@@ -198,8 +229,12 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: Arguments) -> Result<(), String> {
+    if let Err(error) = launch::stop_sessions_on_signals() {
+        eprintln!("gnoblin-devkit: TERM, INT and HUP will not stop the session: {error}");
+    }
     let environment = gnoblin_plugin_lookup::Environment::from_env();
-    let session = match &arguments.attach {
+    let command = (!arguments.command.is_empty()).then(|| shell_line(&arguments.command));
+    let (session, plan, renderer) = match &arguments.attach {
         Some(ipc) => {
             let config = match &arguments.config {
                 Some(config) => config.clone(),
@@ -211,7 +246,7 @@ fn run(arguments: Arguments) -> Result<(), String> {
                 .wayland
                 .clone()
                 .unwrap_or_else(|| ipc.parent().unwrap_or_else(|| Path::new("/")).join(WAYLAND_SOCKET_NAME));
-            NestedSession::attach(ipc.clone(), wayland, config)
+            (NestedSession::attach(ipc.clone(), wayland, config), None, None)
         }
         None => {
             let gnoblin = find_gnoblin(arguments.gnoblin.as_deref())?;
@@ -229,32 +264,53 @@ fn run(arguments: Arguments) -> Result<(), String> {
                     })?
                 }
             };
-            NestedSession::start(&LaunchOptions {
-                gnoblin,
-                config,
-                pipewire: None,
-                env: Vec::new(),
-            })
-            .map_err(|error| error.to_string())?
+            let plan = SessionPlan {
+                options: LaunchOptions {
+                    gnoblin,
+                    config,
+                    pipewire: None,
+                    env: Vec::new(),
+                    renderer: None,
+                },
+                choice: arguments.renderer,
+                command: command.clone(),
+            };
+            let started = launch::start_with(&plan.options, plan.choice)?;
+            for note in &started.notes {
+                eprintln!("[devkit] {note}");
+                started.session.log().push(format!("[devkit] {note}"));
+            }
+            (started.session, Some(plan), started.renderer)
         }
     };
+    let size = (arguments.size, arguments.scale_percent);
+    let (link, first) = open(&session, size, command.as_deref())?;
+    app::run(session, link, &first, plan, renderer)
+}
+
+/// Connects to `session` and waits for its first output; drives a started session's first output at `size` (pixels
+/// and scale in percent); runs `command` in it.
+pub(crate) fn open(
+    session: &NestedSession,
+    size: ((u32, u32), u32),
+    command: Option<&str>,
+) -> Result<(DevkitLink, DevkitOutput), String> {
     let mut link =
         DevkitLink::connect(session.ipc(), session.config().to_path_buf()).map_err(|error| error.to_string())?;
     let first = link
         .wait_for("an output", OUTPUT_PATIENCE, |link| link.outputs().into_iter().next())
         .map_err(|error| error.to_string())?;
     let first = if session.is_owned() {
-        size_first_output(&mut link, &first, arguments.size, arguments.scale_percent)?
+        size_first_output(&mut link, &first, size.0, size.1)?
     } else {
         first
     };
-    if !arguments.command.is_empty() {
-        let line = shell_line(&arguments.command);
+    if let Some(line) = command {
         session
-            .launch(&line)
+            .launch(line)
             .map_err(|error| format!("`{line}` could not be run in the session: {error}"))?;
     }
-    app::run(session, link, &first)
+    Ok((link, first))
 }
 
 /// Drives a started session's first output at `size` pixels and `scale_percent`, and waits until it has that mode.
@@ -365,6 +421,11 @@ mod tests {
         assert_eq!(parsed.size, (1024, 768));
         assert_eq!(parsed.scale_percent, 150);
         assert_eq!(parsed.command, ["foot", "-e", "top"].map(OsString::from));
+        assert_eq!(
+            parsed.renderer,
+            RendererChoice::Config,
+            "no flag leaves it to config.kdl"
+        );
         assert!(
             cli()
                 .try_get_matches_from(["gnoblin-devkit", "--attach", "/run/x/ipc.sock", "--size", "800x600"])
@@ -374,6 +435,31 @@ mod tests {
             cli()
                 .try_get_matches_from(["gnoblin-devkit", "--wayland", "/run/x/w.sock"])
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn the_renderer_flag_names_a_renderer_and_needs_a_started_session() {
+        use gnoblin_devkit::renderer::Renderer;
+        let parse = |value: &str| {
+            cli()
+                .try_get_matches_from(["gnoblin-devkit", "--renderer", value])
+                .map(|matches| arguments(&matches).renderer)
+        };
+        assert_eq!(parse("auto").ok(), Some(RendererChoice::Auto));
+        assert_eq!(parse("gles").ok(), Some(RendererChoice::Fixed(Renderer::Gles)));
+        assert_eq!(parse("vulkan").ok(), Some(RendererChoice::Fixed(Renderer::Vulkan)));
+        assert_eq!(parse("software").ok(), Some(RendererChoice::Fixed(Renderer::Software)));
+        let refused = parse("metal").expect_err("not a renderer");
+        assert!(
+            refused.to_string().contains("auto, gles, vulkan or software"),
+            "{refused}"
+        );
+        assert!(
+            cli()
+                .try_get_matches_from(["gnoblin-devkit", "--attach", "/run/x/ipc.sock", "--renderer", "gles"])
+                .is_err(),
+            "an attached session's renderer is its own"
         );
     }
 }

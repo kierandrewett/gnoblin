@@ -15,19 +15,26 @@
 //! - follows its size: when the area inside the frame stays a different size from the output's logical size for
 //!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
+//!
+//! The menu's *Renderer* submenu starts a session the devkit started again with another renderer (a thread of its own
+//! stops it and starts the next at the outputs' sizes, and the session thread serves the new one); the menu's status line
+//! names the renderer, the cast's frame rate and what a frame costs the window to convert and upload, which the log
+//! window also gets every [`STATS_LOG_PERIOD`].
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Sense, TextureHandle, TextureOptions, Vec2, ViewportId};
-use gnoblin_devkit::launch::{LOG_LINES, NestedSession};
+use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
+use gnoblin_devkit::renderer::{Renderer, RendererChoice};
 use gnoblin_devkit::stream::{CastFrame, CastPixels, CastReceiver};
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
+use crate::SessionPlan;
 use crate::host::{HostFlags, HostInput};
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
 
@@ -150,6 +157,12 @@ mod label {
     pub const SWITCHING_OFF: &str = "switching off…";
     pub const SWITCH_FAILED: &str = "switch failed";
     pub const UNLISTED: &str = "not listed";
+    pub const RENDERER: &str = "Renderer";
+    pub const RENDERER_HINT: &str = "Starts the session again drawing with this renderer: the programs running in it end, and the command the devkit was started with runs again";
+    pub const RENDERER_ATTACHED: &str = "An attached session draws with the renderer it was started with";
+    pub const RESTARTING: &str = "Restarting the session with ";
+    pub const AUTOMATIC: &str = "automatic";
+    pub const RENDERER_UNKNOWN: &str = "renderer unknown";
 
     /// Every text above.
     #[cfg(test)]
@@ -189,6 +202,12 @@ mod label {
         SWITCHING_OFF,
         SWITCH_FAILED,
         UNLISTED,
+        RENDERER,
+        RENDERER_HINT,
+        RENDERER_ATTACHED,
+        RESTARTING,
+        AUTOMATIC,
+        RENDERER_UNKNOWN,
     ];
 }
 
@@ -219,8 +238,15 @@ const BTN_EXTRA: u32 = 0x114;
 const DETENT: f32 = 120.0;
 
 /// Opens the first window and runs until it is closed. The session is ended (when the devkit started it) as the
-/// windows go.
-pub fn run(session: NestedSession, link: DevkitLink, first: &DevkitOutput) -> Result<(), String> {
+/// windows go. `plan` is how a started session was started, for the *Renderer* menu to start it again; `renderer` is
+/// what it draws with.
+pub fn run(
+    session: NestedSession,
+    link: DevkitLink,
+    first: &DevkitOutput,
+    plan: Option<SessionPlan>,
+    renderer: Option<Renderer>,
+) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: window_builder(&title(first), initial_size(first)),
         ..eframe::NativeOptions::default()
@@ -228,7 +254,7 @@ pub fn run(session: NestedSession, link: DevkitLink, first: &DevkitOutput) -> Re
     eframe::run_native(
         APP_ID,
         options,
-        Box::new(move |creation| Ok(Box::new(Devkit::new(creation, session, link)?))),
+        Box::new(move |creation| Ok(Box::new(Devkit::new(creation, session, link, plan, renderer)?))),
     )
     .map_err(|error| format!("the window could not be opened: {error}"))
 }
@@ -354,6 +380,94 @@ fn state_text(state: &RowState, visuals: &egui::Visuals) -> (String, Color32) {
     }
 }
 
+/// Adds `line` to the log window's lines, dropping the oldest past [`LOG_LINES`].
+fn push_line(log: &mut VecDeque<String>, line: String) {
+    if log.len() == LOG_LINES {
+        log.pop_front();
+    }
+    log.push_back(line);
+}
+
+/// How long a restarted session may take to add an output back.
+const OUTPUT_BACK_PATIENCE: Duration = Duration::from_secs(10);
+
+/// The renderer a session draws with, for the status line: its name, and how it was chosen when `auto` chose it.
+fn renderer_label(renderer: Option<Renderer>, choice: RendererChoice) -> String {
+    match (renderer, choice) {
+        (Some(renderer), RendererChoice::Auto) => format!("{} ({})", renderer.label(), label::AUTOMATIC),
+        (Some(renderer), _) => renderer.label().to_owned(),
+        (None, _) => label::RENDERER_UNKNOWN.to_owned(),
+    }
+}
+
+/// Starts the devkit's session again as `plan` says, drawing with `choice` ([`launch::start_with`]); its outputs at
+/// `sizes` (pixels and scale, the first output's first) and the command the devkit was started with run in it. When
+/// `choice` does not start, the choice in `plan` (what drew before) is started again.
+fn restart_session(plan: &SessionPlan, choice: RendererChoice, sizes: &[((u32, u32), u32)]) -> Restarted {
+    let mut notes = Vec::new();
+    match start_session(plan, choice, sizes, &mut notes) {
+        Ok((session, link, renderer)) => Restarted {
+            started: Some((session, link, renderer, choice)),
+            notes,
+            failure: None,
+        },
+        Err(error) => {
+            notes.push(format!("{} did not start the session: {error}", choice.label()));
+            let previous = plan.choice;
+            if previous == choice {
+                return Restarted {
+                    started: None,
+                    notes,
+                    failure: Some(format!("the session did not start with {}", choice.label())),
+                };
+            }
+            match start_session(plan, previous, sizes, &mut notes) {
+                Ok((session, link, renderer)) => Restarted {
+                    started: Some((session, link, renderer, previous)),
+                    notes,
+                    failure: Some(format!(
+                        "{} did not start the session (the log says why); back on {}",
+                        choice.label(),
+                        previous.label()
+                    )),
+                },
+                Err(error) => {
+                    notes.push(format!("{} did not start the session: {error}", previous.label()));
+                    Restarted {
+                        started: None,
+                        notes,
+                        failure: Some(format!(
+                            "the session did not start with {}, nor again with {}",
+                            choice.label(),
+                            previous.label()
+                        )),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One start of [`restart_session`]: the session, its first output at `sizes[0]` and the others added back, and the
+/// command; what [`launch::start_with`] noted goes to `notes`.
+fn start_session(
+    plan: &SessionPlan,
+    choice: RendererChoice,
+    sizes: &[((u32, u32), u32)],
+    notes: &mut Vec<String>,
+) -> Result<(NestedSession, DevkitLink, Option<Renderer>), String> {
+    let started = launch::start_with(&plan.options, choice)?;
+    notes.extend(started.notes);
+    let first = sizes.first().copied().unwrap_or((crate::DEFAULT_SIZE, 100));
+    let (mut link, _) = crate::open(&started.session, first, plan.command.as_deref())?;
+    for &((width, height), scale_percent) in sizes.iter().skip(1) {
+        if let Err(error) = link.add_output(width, height, scale_percent, OUTPUT_BACK_PATIENCE) {
+            notes.push(format!("a {width}x{height} output was not added back: {error}"));
+        }
+    }
+    Ok((started.session, link, started.renderer))
+}
+
 /// A logical size as points. Output sides are at most 8192, which an `f32` holds exactly.
 #[allow(clippy::cast_precision_loss)]
 fn logical(side: u32) -> f32 {
@@ -364,6 +478,57 @@ fn logical(side: u32) -> f32 {
 struct CastView {
     receiver: Arc<CastReceiver>,
     texture: Option<TextureHandle>,
+    stats: CastStats,
+}
+
+/// How often a cast's frame rate and the window's cost per frame are worked out again.
+const STATS_PERIOD: Duration = Duration::from_secs(2);
+
+/// How often they are written to the log.
+const STATS_LOG_PERIOD: Duration = Duration::from_secs(10);
+
+/// What a cast's frames cost the window: how many arrived and how long turning them into a texture took.
+struct CastStats {
+    since: Instant,
+    frames: u32,
+    busy: Duration,
+    /// The last period's frames per second and milliseconds per frame.
+    rate: Option<(f64, f64)>,
+    logged: Instant,
+}
+
+impl CastStats {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            frames: 0,
+            busy: Duration::ZERO,
+            rate: None,
+            logged: now,
+        }
+    }
+
+    /// Counts a frame that took `busy` to convert and upload at `now`; answers the period's rate when one ended and
+    /// is due in the log.
+    fn frame(&mut self, busy: Duration, now: Instant) -> Option<(f64, f64)> {
+        self.frames = self.frames.saturating_add(1);
+        self.busy += busy;
+        let period = now.saturating_duration_since(self.since);
+        if period < STATS_PERIOD {
+            return None;
+        }
+        let frames = f64::from(self.frames);
+        let rate = (frames / period.as_secs_f64(), self.busy.as_secs_f64() * 1000.0 / frames);
+        self.rate = Some(rate);
+        self.since = now;
+        self.frames = 0;
+        self.busy = Duration::ZERO;
+        if now.saturating_duration_since(self.logged) >= STATS_LOG_PERIOD {
+            self.logged = now;
+            return Some(rate);
+        }
+        None
+    }
 }
 
 /// What one output's window keeps between frames.
@@ -398,9 +563,32 @@ impl OutputWindow {
     }
 }
 
+/// A start of the session with another renderer, running on a thread of its own.
+struct Restarting {
+    choice: RendererChoice,
+    done: Receiver<Restarted>,
+}
+
+/// What a restart came to.
+struct Restarted {
+    /// The new session, its link and its renderer, and the choice it was started with; `None` when no session
+    /// started.
+    started: Option<(NestedSession, DevkitLink, Option<Renderer>, RendererChoice)>,
+    /// Lines for the log: the renderers tried, and why each one did not start.
+    notes: Vec<String>,
+    /// Why the renderer asked for is not the one drawing, when it is not.
+    failure: Option<String>,
+}
+
 /// The devkit application: the session, its thread, and the windows.
 struct Devkit {
-    session: NestedSession,
+    /// The session; `None` while a restart stops it and starts the next.
+    session: Option<NestedSession>,
+    /// How the session was started, when the devkit started it.
+    plan: Option<SessionPlan>,
+    /// What the session draws with, when the devkit knows.
+    renderer: Option<Renderer>,
+    restarting: Option<Restarting>,
     worker: Option<SessionWorker>,
     host: Option<HostInput>,
     flags: Arc<HostFlags>,
@@ -424,7 +612,13 @@ struct Devkit {
 }
 
 impl Devkit {
-    fn new(creation: &eframe::CreationContext<'_>, session: NestedSession, link: DevkitLink) -> Result<Self, String> {
+    fn new(
+        creation: &eframe::CreationContext<'_>,
+        session: NestedSession,
+        link: DevkitLink,
+        plan: Option<SessionPlan>,
+        renderer: Option<Renderer>,
+    ) -> Result<Self, String> {
         let ctx = creation.egui_ctx.clone();
         ctx.set_fonts(fonts());
         // Ctrl with + and - belong to the session while the stream has the keyboard; the menu does not zoom.
@@ -447,7 +641,10 @@ impl Devkit {
         };
         let root_title = outputs.first().map(title).unwrap_or_default();
         Ok(Self {
-            session,
+            session: Some(session),
+            plan,
+            renderer,
+            restarting: None,
             worker: Some(worker),
             host,
             flags,
@@ -475,7 +672,17 @@ impl Devkit {
         }
     }
 
-    /// Takes what the session thread sent and the log's new lines.
+    /// A line of the devkit's own for the log window, in order with the session's, and for the devkit's standard error
+    /// (where a run from a terminal, or a script, reads it).
+    fn note(&mut self, line: String) {
+        eprintln!("{line}");
+        match &self.session {
+            Some(session) => session.log().push(line),
+            None => push_line(&mut self.log, line),
+        }
+    }
+
+    /// Takes what the session thread sent, a finished restart, and the log's new lines.
     fn drain(&mut self) {
         while let Ok(update) = self.updates.try_recv() {
             match update {
@@ -489,33 +696,144 @@ impl Devkit {
                 Update::Cast { number, receiver } => {
                     // The texture stays until the new stream's first frame replaces it.
                     let texture = self.streams.remove(&number).and_then(|stream| stream.texture);
-                    self.streams.insert(number, CastView { receiver, texture });
+                    let stats = CastStats::new(Instant::now());
+                    self.streams.insert(
+                        number,
+                        CastView {
+                            receiver,
+                            texture,
+                            stats,
+                        },
+                    );
                 }
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
                 Update::Message(text) => {
-                    self.session.log().push(format!("[devkit] {text}"));
+                    self.note(format!("[devkit] {text}"));
                     self.status = text;
                 }
                 Update::Ended(reason) => {
-                    self.session
-                        .log()
-                        .push(format!("[devkit] the session connection ended: {reason}"));
-                    self.ended = Some(reason);
-                    self.worker = None;
+                    // A restart stops the session on purpose: its end is not news.
+                    if self.restarting.is_none() {
+                        self.note(format!("[devkit] the session connection ended: {reason}"));
+                        self.ended = Some(reason);
+                    }
                 }
             }
         }
+        self.finish_restart();
         // A switch the session has not applied in time fails (the window repaints while one is pending).
         self.switches.expire(Instant::now());
-        let (lines, total) = self.session.log().since(self.log_seen);
-        self.log_seen = total;
-        for line in lines {
-            if self.log.len() == LOG_LINES {
-                self.log.pop_front();
+        if let Some(session) = &self.session {
+            let (lines, total) = session.log().since(self.log_seen);
+            self.log_seen = total;
+            for line in lines {
+                push_line(&mut self.log, line);
             }
-            self.log.push_back(line);
+        }
+    }
+
+    /// Starts the session again drawing with `choice` ([`launch::start_with`]), on a thread of its own: the session
+    /// thread lets go of the session, the session is stopped, and the next one is started at the outputs' sizes with
+    /// the command the devkit was started with. When `choice` does not start, the choice before it is started again.
+    fn restart(&mut self, choice: RendererChoice, ctx: &egui::Context) {
+        let Some(plan) = self.plan.clone() else {
+            return;
+        };
+        if self.restarting.is_some() {
+            return;
+        }
+        let sizes: Vec<((u32, u32), u32)> = self
+            .outputs
+            .iter()
+            .map(|output| {
+                (
+                    output.pixels().unwrap_or((output.width, output.height)),
+                    output.scale_percent(),
+                )
+            })
+            .collect();
+        if let Some(worker) = &self.worker
+            && !worker.detach()
+        {
+            self.note("[devkit] the session thread did not let go of the session in time".to_owned());
+        }
+        // What the old session wrote last is kept; the next one's log starts at its first line.
+        if let Some(session) = &self.session {
+            let (lines, _) = session.log().since(self.log_seen);
+            for line in lines {
+                push_line(&mut self.log, line);
+            }
+        }
+        self.log_seen = 0;
+        let old = self.session.take();
+        self.streams.clear();
+        self.input_ready = false;
+        let (sender, done) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("devkit-restart".to_owned())
+            .spawn(move || {
+                drop(old);
+                let _ = sender.send(restart_session(&plan, choice, &sizes));
+                ctx.request_repaint();
+            });
+        match spawned {
+            Ok(_) => {
+                self.status = format!("{}{}…", label::RESTARTING, choice.label());
+                self.note(format!("[devkit] {}", self.status));
+                self.restarting = Some(Restarting { choice, done });
+            }
+            Err(error) => {
+                self.status = format!("the session could not be started again: {error}");
+                self.ended = Some(self.status.clone());
+            }
+        }
+    }
+
+    /// Takes a finished restart: the new session goes to the session thread, or the failure is shown.
+    fn finish_restart(&mut self) {
+        let Some(restarting) = &self.restarting else {
+            return;
+        };
+        let restarted = match restarting.done.try_recv() {
+            Ok(restarted) => restarted,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Restarted {
+                started: None,
+                notes: Vec::new(),
+                failure: Some("the restart thread ended without a session".to_owned()),
+            },
+        };
+        let asked = restarting.choice;
+        self.restarting = None;
+        for note in restarted.notes {
+            self.note(format!("[devkit] {note}"));
+        }
+        match restarted.started {
+            Some((session, link, renderer, choice)) => {
+                self.session = Some(session);
+                self.renderer = renderer;
+                if let Some(plan) = &mut self.plan {
+                    plan.choice = choice;
+                }
+                self.ended = None;
+                if let Some(worker) = &self.worker {
+                    worker.attach(link);
+                }
+                self.status = match &restarted.failure {
+                    Some(failure) => failure.clone(),
+                    None => format!("drawing with {}", renderer_label(renderer, asked)),
+                };
+            }
+            None => {
+                let failure = restarted
+                    .failure
+                    .unwrap_or_else(|| "the session did not start again".to_owned());
+                self.status.clone_from(&failure);
+                self.ended = Some(failure);
+            }
         }
     }
 
@@ -672,6 +990,7 @@ impl Devkit {
                 self.send(SessionCommand::RefreshPlugins);
             }
         });
+        self.renderer_menu(ui);
         if ui.button(label::RELOAD).on_hover_text(label::RELOAD_HINT).clicked() {
             self.send(SessionCommand::Reload);
             ui.close();
@@ -692,11 +1011,21 @@ impl Devkit {
         let line = |ui: &mut egui::Ui, colour: Color32, text: &str| {
             ui.add(egui::Label::new(egui::RichText::new(text).color(colour)).truncate());
         };
+        let cast = self
+            .streams
+            .get(&number)
+            .and_then(|stream| stream.stats.rate)
+            .map(|(fps, ms)| format!("  · {fps:.0} frames/s, {ms:.1} ms each"))
+            .unwrap_or_default();
+        let renderer = match &self.plan {
+            Some(plan) => format!("  · {}", renderer_label(self.renderer, plan.choice)),
+            None => String::new(),
+        };
         line(
             ui,
             weak,
             &format!(
-                "{}  {} px  scale {:.2}  {} × {} at {}, {}",
+                "{}  {} px  scale {:.2}  {} × {} at {}, {}{renderer}{cast}",
                 output.connector, output.mode, output.scale, output.width, output.height, output.x, output.y
             ),
         );
@@ -768,9 +1097,11 @@ impl Devkit {
         let image = Rect::from_min_size(area.min, Vec2::new(logical(output.width), logical(output.height)));
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, Color32::BLACK);
+        let mut stats_line = None;
         match self.streams.get_mut(&number) {
             Some(stream) => {
                 if let Some(frame) = stream.receiver.take_frame() {
+                    let began = Instant::now();
                     let picture = frame_image(&frame);
                     match &mut stream.texture {
                         Some(texture) => texture.set(picture, TextureOptions::LINEAR),
@@ -781,6 +1112,13 @@ impl Devkit {
                                 TextureOptions::LINEAR,
                             ));
                         }
+                    }
+                    let now = Instant::now();
+                    if let Some((fps, ms)) = stream.stats.frame(now - began, now) {
+                        stats_line = Some(format!(
+                            "[devkit] {} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to convert and upload",
+                            output.connector, frame.width, frame.height
+                        ));
                     }
                 }
                 match &stream.texture {
@@ -795,7 +1133,11 @@ impl Devkit {
                     None => waiting(&painter, area, "Waiting for the output's first frame"),
                 }
             }
+            None if self.restarting.is_some() => waiting(&painter, area, &self.status),
             None => waiting(&painter, area, "Starting the output's screen cast"),
+        }
+        if let Some(line) = stats_line {
+            self.note(line);
         }
         self.follow_size(ui.ctx(), viewport, output, area.size());
         self.forward_pointer(ui, output, image, &response, frame);
@@ -971,10 +1313,44 @@ impl Devkit {
         if line.is_empty() {
             return;
         }
-        self.status = match self.session.launch(&line) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        self.status = match session.launch(&line) {
             Ok(pid) => format!("launched `{line}` (pid {pid})"),
             Err(error) => format!("`{line}` could not be run: {error}"),
         };
+    }
+
+    /// The *Renderer* submenu: what the session draws with, and a choice that starts it again with another
+    /// ([`Self::restart`]). An attached session's renderer is its own.
+    fn renderer_menu(&mut self, ui: &mut egui::Ui) {
+        let current = self.plan.as_ref().map(|plan| plan.choice);
+        let busy = self.restarting.is_some();
+        let response = ui.add_enabled_ui(current.is_some() && !busy, |ui| {
+            ui.menu_button(label::RENDERER, |ui| {
+                for choice in RendererChoice::ALL {
+                    let text = match (choice, current) {
+                        (RendererChoice::Config, Some(RendererChoice::Config)) => {
+                            format!("{} ({})", choice.label(), renderer_label(self.renderer, choice))
+                        }
+                        _ => choice.label().to_owned(),
+                    };
+                    let picked = ui
+                        .radio(current == Some(choice), text)
+                        .on_hover_text(label::RENDERER_HINT)
+                        .clicked();
+                    if picked && current != Some(choice) {
+                        let ctx = ui.ctx().clone();
+                        self.restart(choice, &ctx);
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if current.is_none() {
+            response.response.on_disabled_hover_text(label::RENDERER_ATTACHED);
+        }
     }
 }
 
@@ -1438,6 +1814,9 @@ mod tests {
         texts.push(title_for("NESTED-1"));
         // The title's overflow mark.
         texts.push("…".to_owned());
+        texts.extend(RendererChoice::ALL.map(|choice| choice.label().to_owned()));
+        texts.push(renderer_label(Some(Renderer::Vulkan), RendererChoice::Auto));
+        texts.push("  · 60 frames/s, 1.2 ms each".to_owned());
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             let font = egui::FontId::new(14.0, family);
             for text in &texts {
@@ -1657,5 +2036,40 @@ mod tests {
         click(&ctx, &mut switches, Pos2::new(700.0, 550.0));
         let closed = menu_frame(&ctx, &mut switches, Vec::new());
         assert!(!closed.open, "a click outside closes it");
+    }
+
+    #[test]
+    fn the_status_line_names_the_renderer_and_how_it_was_chosen() {
+        assert_eq!(
+            renderer_label(Some(Renderer::Vulkan), RendererChoice::Auto),
+            "Vulkan (automatic)"
+        );
+        assert_eq!(
+            renderer_label(Some(Renderer::Gles), RendererChoice::Fixed(Renderer::Gles)),
+            "OpenGL ES"
+        );
+        assert_eq!(
+            renderer_label(Some(Renderer::Software), RendererChoice::Config),
+            "Software"
+        );
+        assert_eq!(renderer_label(None, RendererChoice::Config), label::RENDERER_UNKNOWN);
+    }
+
+    #[test]
+    fn cast_stats_count_frames_per_period_and_log_now_and_then() {
+        let start = Instant::now();
+        let mut stats = CastStats::new(start);
+        for frame in 1..=59 {
+            let at = start + Duration::from_millis(frame * 33);
+            assert_eq!(stats.frame(Duration::from_millis(2), at), None);
+        }
+        assert!(stats.rate.is_none(), "no period ended yet");
+        // The 60th frame ends the first 2 s period; the log waits for 10 s.
+        assert_eq!(stats.frame(Duration::from_millis(2), start + STATS_PERIOD), None);
+        let (fps, ms) = stats.rate.unwrap();
+        assert!((fps - 30.0).abs() < 0.01, "{fps}");
+        assert!((ms - 2.0).abs() < 0.01, "{ms}");
+        let logged = stats.frame(Duration::from_millis(4), start + STATS_LOG_PERIOD);
+        assert!(logged.is_some_and(|(_, ms)| (ms - 4.0).abs() < 0.01), "{logged:?}");
     }
 }
