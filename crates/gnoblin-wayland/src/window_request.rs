@@ -265,7 +265,9 @@ impl State {
         let tiled = self.composer.plugin_window_tiled(window);
         let bounds = if tiled { self.work_area_of(window) } else { None };
         if write_pending(&toplevel, state, size, tiled, bounds) && toplevel.is_initial_configure_sent() {
-            toplevel.send_configure();
+            let serial = toplevel.send_configure();
+            // The frame this configure goes out in waits, briefly, for the client to commit it.
+            self.configured.push((window, toplevel.clone(), serial));
         }
         log::debug!(
             area = "toplevel",

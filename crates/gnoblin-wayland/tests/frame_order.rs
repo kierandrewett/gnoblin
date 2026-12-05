@@ -6,6 +6,9 @@
 //! begun and drew at half the refresh rate: configure and frame-done reached it together every 32 ms. Both now leave
 //! before the draw.
 //!
+//! A client that answers the configure at once is waited for, briefly, before the frame is drawn, so the frame that sent
+//! the configure draws the client at its new size.
+//!
 //! The session runs on the headless backend wrapped in [`Gated`], which holds the loop once a frame has been drawn,
 //! before the loop ends its turn and flushes, until the test's client says it received what it waits for. A client
 //! that has received it by then was sent it before the draw ended.
@@ -31,7 +34,7 @@ use smithay::reexports::calloop::LoopHandle;
 const HOLD: Duration = Duration::from_secs(1);
 
 /// The hold and what the client said.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Held {
     /// The next drawn frame holds the loop.
     armed: bool,
@@ -39,6 +42,8 @@ struct Held {
     signalled: bool,
     /// Whether it had when the held frame let the loop go, once one has.
     caught: Option<bool>,
+    /// The held frame, as the backend drew it.
+    drawn: Option<Image>,
 }
 
 /// The hold and the client's word, shared by the session's thread and the test's.
@@ -76,8 +81,18 @@ impl Gate {
         held.caught.expect("a drawn frame held the loop")
     }
 
-    /// Called once a frame has been drawn: holds the loop for at most [`HOLD`] for the client's word, once.
-    fn hold(&self) {
+    /// The frame that held the loop, as it was drawn, once one has.
+    fn drawn(&self) -> Image {
+        let (mut held, _) = self
+            .changed
+            .wait_timeout_while(self.lock(), session::TIMEOUT, |held| held.caught.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        held.drawn.take().expect("the held frame was captured")
+    }
+
+    /// Called once a frame has been drawn (`drawn`, its capture): holds the loop for at most [`HOLD`] for the client's
+    /// word, once.
+    fn hold(&self, drawn: Option<Image>) {
         let held = self.lock();
         if !held.armed {
             return;
@@ -88,6 +103,7 @@ impl Gate {
             .unwrap_or_else(PoisonError::into_inner);
         held.armed = false;
         held.caught = Some(held.signalled);
+        held.drawn = drawn;
         self.changed.notify_all();
     }
 }
@@ -133,7 +149,12 @@ impl Backend<State> for Gated {
         let before = self.presents(output);
         let rendered = Backend::<State>::render(&mut self.inner, host, output);
         if self.presents(output) > before {
-            self.gate.hold();
+            let drawn = if self.gate.lock().armed {
+                Backend::<State>::capture(&mut self.inner, output, false)
+            } else {
+                None
+            };
+            self.gate.hold(drawn);
         }
         rendered
     }
@@ -245,6 +266,58 @@ fn a_frame_callback_reaches_the_client_before_the_frame_that_answers_it_has_been
         assert!(
             gate.caught(),
             "the frame callback reached the client before the frame that showed its commit had ended"
+        );
+    });
+}
+
+#[test]
+fn a_client_that_commits_its_configure_at_once_is_drawn_at_the_new_size_in_the_frame_that_sent_it() {
+    // The frame waits a few milliseconds for the commit, and a test client in a debug build on a busy machine answers in
+    // 3-5 ms, so one resize can miss the wait by chance. Without the wait no attempt can pass: the frame is drawn as
+    // soon as the configure has gone out, before any client could answer it.
+    const ATTEMPTS: i32 = 8;
+    let (session, plugin, gate) = start();
+    session.run(move |session| {
+        let (mut client, window, node) = map(session, &plugin);
+        let mut caught_in_time = 0;
+        for attempt in 1..=ATTEMPTS {
+            // Each size is 20 px larger than the last, so its bottom right corner is covered by this commit only.
+            let (width, height) = (200 + 20 * attempt, 150 + 20 * attempt);
+            // The buffer is made before the write, so the client's answer is an attach and a commit.
+            let red = client.solid_buffer(width, height, [0, 0, 255, 255]);
+            client.roundtrip();
+
+            gate.arm();
+            plugin.write(
+                node,
+                &[
+                    ("x", TreeValue::Double(40.0)),
+                    ("y", TreeValue::Double(30.0 + f64::from(attempt))),
+                    ("width", TreeValue::Double(f64::from(width))),
+                    ("height", TreeValue::Double(f64::from(height))),
+                ],
+            );
+            receive_until(&mut client, "the configure for the size the plugin wrote", |app| {
+                app.configure_log
+                    .iter()
+                    .any(|configure| configure.width == width && configure.height == height)
+            });
+            window.xdg_surface.set_window_geometry(0, 0, width, height);
+            window.surface.attach(Some(&red), 0, 0);
+            window.surface.damage(0, 0, width, height);
+            window.surface.commit();
+            client.queue.flush().expect("the commit is sent");
+            gate.signal();
+            assert!(gate.caught(), "the frame that applied the write held the loop");
+            let corner = gnoblin_types::Point::new(40 + width - 3, 30 + attempt + height - 3);
+            if gate.drawn().pixel(corner) == Some([255, 0, 0, 255]) {
+                caught_in_time += 1;
+            }
+            client.roundtrip();
+        }
+        assert!(
+            caught_in_time > 0,
+            "no frame that sent a configure drew the client's answer to it, in {ATTEMPTS} resizes"
         );
     });
 }

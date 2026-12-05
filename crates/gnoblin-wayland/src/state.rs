@@ -158,6 +158,16 @@ enum DragAnswer {
     Slow,
 }
 
+/// How long a frame that sent a window a configure waits for the client to commit it before it is drawn without the
+/// commit. A quick client (foot answers in 1-2 ms) then shows its new size in the frame the plugin's resize lands in,
+/// rather than one frame later; a client that misses it costs a frame this much of its 16 ms.
+const COMMIT_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// How many frames in a row a window may miss [`COMMIT_WAIT`] before frames stop waiting for it until the pointer's drag
+/// ends: a client that draws slower than the wait (or allocates a new GPU buffer per size, whose creation is answered on
+/// the next turn) costs at most this many waits per drag.
+const COMMIT_MISSES: u8 = 2;
+
 /// The protocol object behind a managed window.
 ///
 /// A Wayland window is its `xdg_toplevel`; an X11 window is the X11 surface the window
@@ -308,6 +318,11 @@ pub struct State {
     pub(crate) frame_due: bool,
     /// How the plugin has answered the drag in progress, which decides whether a frame waits for its answer.
     drag_answer: DragAnswer,
+    /// The windows sent a configure since the last frame began, with its serial: the frame waits for them to commit it
+    /// ([`State::await_configured_commits`]).
+    pub(crate) configured: Vec<(WindowId, ToplevelSurface, smithay::utils::Serial)>,
+    /// Per window, how many frames in a row its client missed [`COMMIT_WAIT`]; at [`COMMIT_MISSES`] no frame waits for it.
+    commit_misses: HashMap<WindowId, u8>,
     /// How the plugin paces each window's frame callbacks, and what the pacing remembers between frames.
     pub(crate) frame_pacer: CallbackPacer,
     /// Kept alive so the `wl_output` machinery stays registered. The `zxdg_output_manager_v1` global is not
@@ -851,6 +866,8 @@ impl State {
             frame_answered: false,
             frame_due: true,
             drag_answer: DragAnswer::Prompt,
+            configured: Vec::new(),
+            commit_misses: HashMap::new(),
             frame_pacer: CallbackPacer::default(),
             output_manager_state,
             xdg_outputs: gnoblin_wayland_protocols::zxdg_output_v1::XdgOutputs::default(),
@@ -2940,6 +2957,79 @@ impl State {
         }
     }
 
+    /// Waits for the clients sent a configure this frame to commit it, so the frame draws the size the plugin wrote with
+    /// the content at that size, and the edge of a resized window keeps up with the pointer.
+    ///
+    /// The configures were flushed just before. The wait dispatches the clients' requests as they arrive, until every
+    /// configured window committed its configure (or a newer one) or [`COMMIT_WAIT`] passed. Only when a backend draws
+    /// this frame; a window that misses the wait [`COMMIT_MISSES`] frames in a row is not waited for again while the
+    /// pointer stays in its drag.
+    fn await_configured_commits(&mut self) {
+        let mut waiting = std::mem::take(&mut self.configured);
+        if !self.pointer_dragging() {
+            self.commit_misses.clear();
+        }
+        if !self.frame_due {
+            return;
+        }
+        waiting.retain(|(window, toplevel, _)| {
+            toplevel.alive() && self.commit_misses.get(window).copied().unwrap_or(0) < COMMIT_MISSES
+        });
+        let deadline = Instant::now() + COMMIT_WAIT;
+        loop {
+            let misses = &mut self.commit_misses;
+            waiting.retain(|(window, toplevel, serial)| {
+                let committed = !toplevel.alive() || committed_configure(toplevel, *serial);
+                if committed {
+                    misses.remove(window);
+                }
+                !committed
+            });
+            if waiting.is_empty() {
+                return;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || !self.display_readable(left) {
+                break;
+            }
+            if let Err(error) = self.dispatch() {
+                log::warn!(%error, "dispatching the clients a frame waits for failed");
+                break;
+            }
+        }
+        for (window, ..) in waiting {
+            let misses = self.commit_misses.entry(window).or_default();
+            *misses = misses.saturating_add(1);
+            log::debug!(
+                area = "toplevel",
+                %window,
+                wait_ms = COMMIT_WAIT.as_millis(),
+                misses = *misses,
+                "a client did not commit its configure in time; the frame is drawn without it"
+            );
+        }
+    }
+
+    /// Whether a client request arrives on the display within `timeout`. A display that is taken, or a poll the kernel
+    /// refuses, answers no, so the caller stops waiting.
+    fn display_readable(&mut self, timeout: std::time::Duration) -> bool {
+        use rustix::event::{Nsecs, PollFd, PollFlags, Secs, Timespec, poll};
+        let Some(mut display) = self.take_display() else {
+            return false;
+        };
+        let wait = Timespec {
+            tv_sec: Secs::try_from(timeout.as_secs()).unwrap_or(Secs::MAX),
+            tv_nsec: Nsecs::from(timeout.subsec_nanos()),
+        };
+        let readable = {
+            let fd = display.backend().poll_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            matches!(poll(&mut fds, Some(&wait)), Ok(ready) if ready > 0)
+        };
+        self.restore_display(display);
+        readable
+    }
+
     /// The rectangle a window is drawn at, for popup positioning and the observers: where the plugin that holds the
     /// tree put it, otherwise the record's. `None` when the window closed.
     pub(crate) fn geometry_of(&self, window: WindowId) -> Option<Rect> {
@@ -4049,6 +4139,16 @@ pub(crate) fn has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
+/// Whether the toplevel's current commit carries the configure `serial` acknowledged, or a newer one.
+fn committed_configure(toplevel: &ToplevelSurface, serial: smithay::utils::Serial) -> bool {
+    toplevel.with_cached_state(|state| {
+        state
+            .last_acked
+            .as_ref()
+            .is_some_and(|acked| acked.serial.is_no_older_than(&serial))
+    })
+}
+
 /// What a surface committed right now: its buffer and how that buffer is cropped and placed.
 ///
 /// Read from the renderer's surface state for the same reason as `has_buffer`, so a lock
@@ -4328,6 +4428,8 @@ impl Host for State {
         // drawn: a client that redraws for one has the whole frame period to commit, where a flush after the draw left
         // it the remainder, and its commit missed the next frame whenever the draw took longer than that.
         self.flush();
+        // A client that answers its configure quickly commits the new size in this frame, before the damage is taken.
+        self.await_configured_commits();
         // The damage is taken once for every output, because the backend renders one
         // output at a time and a per-output take would clear the others' damage.
         self.composer.begin_frame_reading(reader);
