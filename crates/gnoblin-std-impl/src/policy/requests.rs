@@ -663,14 +663,15 @@ pub(crate) fn turn(ui: &Rc<Ui>) {
     }
 }
 
-/// The seat's pointer moved: a drag a request started follows it on the next turn, so the pointer wakes the toolkit while one runs.
+/// The seat's pointer moved: a drag a request started follows it at once, so the window's place leaves with the turn that heard the
+/// pointer rather than with a toolkit turn after it, which the compositor would draw a frame later.
 fn pointer_moved(ui: &Rc<Ui>) {
     if ui.policy.borrow().requests.drag.is_some() {
-        ui.schedule();
+        follow(ui, false);
     }
 }
 
-/// How long until the drag's limit, in milliseconds. The pointer wakes the toolkit itself (`pointer_moved`), so the limit is all a drag
+/// How long until the drag's limit, in milliseconds. The pointer moves the drag itself (`pointer_moved`), so the limit is all a drag
 /// that holds still waits for. The titlebar's drag has none.
 pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
     let started = ui
@@ -750,7 +751,7 @@ pub(super) fn register(builder: &mut Builder) {
             if ui.policy.borrow().requests.started {
                 return Ok(Val::None);
             }
-            // The seat reports the pointer; a drag a request started follows it, so each move asks for a turn while one runs.
+            // The seat reports the pointer; a drag a request started follows each move as it is heard.
             let mut listening = Vec::new();
             for property in ["pointer_x", "pointer_y"] {
                 let weak = Rc::downgrade(&ui);
