@@ -36,9 +36,12 @@ const NATIVE: &[(&str, &[&str])] = &[
 /// compiler, or a library opened at run time.
 const NO_NATIVE: &[&str] = &[
     "inotify-sys",
+    // `jni-sys` and `ndk-sys`: Android bindings that the iced plugins' dependencies name for Android targets only.
+    "jni-sys",
     "js-sys",
     "kqueue-sys",
     "linux-raw-sys",
+    "ndk-sys",
     "openxr-sys",
     "web-sys",
     "windows-sys",

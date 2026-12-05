@@ -98,8 +98,8 @@ js-outputs	/reference/core/output
 js-settings	/reference
 js-style	/docs/guides/window-effects
 js-transitions	/docs/guides/animations
-js-ui	/reference/std/ui
-js-window-frame	/reference/std/window-frame
+js-ui	/docs/write-a-plugin
+js-window-frame	/docs/recipes/window-frame
 js-window-policy	/reference/std/focus-policy
 launch-feedback	/reference/core/launches
 platform-support	/docs/installation

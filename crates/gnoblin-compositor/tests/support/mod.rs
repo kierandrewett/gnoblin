@@ -321,17 +321,19 @@ impl Drop for Session {
     }
 }
 
-/// The provider slots of the stock desktop: std's window manager and portal dialogs, registered the way the core library
-/// registers them for a session (`libgnoblin-std` through `provider_register`), here as the Rust traits the slots take. The
-/// sessions of this suite run them, so what they prove is what users get; a session that wants the core on its own clears them
-/// with [`core_only`].
+/// The provider slots of the stock desktop: std's window manager, registered the way the core library registers it for a
+/// session (`libgnoblin-std` through `provider_register`), and a dialog provider, as the bundled `system-dialogs` plugin registers one:
+/// here the plain test dialogs (`gnoblin-dialog-api`'s `testing`), served on a thread of their own as a plugin's are on its host
+/// thread. The sessions of this suite run them; a session that wants the core on its own clears them with [`core_only`].
 pub fn stock_providers() -> ProviderSlots {
     let slots = ProviderSlots::new();
     slots
         .set_window_manager(|| Box::<gnoblin_std_wm::Fallback>::default())
         .expect("the slot is free");
     slots
-        .set_ui(|| Box::new(gnoblin_std_portal::PortalUi::new(1280, 800)))
+        .set_ui(gnoblin_compositor::providers::ui_thread(), || {
+            Box::new(gnoblin_dialog_api::testing::plain(1280, 800))
+        })
         .expect("the slot is free");
     slots
 }

@@ -167,7 +167,6 @@ mod tests {
             ("seat", "claim"),
             ("seat", "claim_gesture"),
             ("seat", "claim_device"),
-            ("canvas", "measure"),
             ("view", "capture"),
             ("lock", "lock"),
         ] {

@@ -141,12 +141,12 @@ pub fn run(
             // A named file needs no session. Otherwise the session that answers says which file it reads, and which of its
             // output sections' `hdr` it refused; with none, the file is the user's `config.kdl`.
             let session = if path.is_some() {
-                verbs::SessionConfig::default()
+                verbs::SessionReport::default()
             } else {
                 connection
                     .connect()
                     .ok()
-                    .map(|mut client| verbs::session_config(&mut client))
+                    .map(|mut client| verbs::session_report(&mut client))
                     .unwrap_or_default()
             };
             match verbs::validate(path.as_deref(), session, json, out) {

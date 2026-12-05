@@ -66,12 +66,11 @@ output-crop window capture, the window-geometry crop hacks, and the `gnoblin_vie
 
 ### 2.3 Where std puts frames, titlebars, shadows, borders
 
-- Frames are children of the window node. `window_frame::outlet` makes an outlet canvas and calls `ui.mount(cid, node)` with
-  the window's node (crates/gnoblin-std-impl/src/frame/window_frame.rs:186-190); `mount` is `insert_into(parent)`
-  (std-impl/src/ui/tree.rs:240-249). The outlets are "stacked in the window's children" (frame/mod.rs:3-9).
-- Titlebar, edges and corners are canvases with `placement` `frame` (default), `over` or `under`
-  (schema/tree/canvas.toml:19-26). `window_shape` unions the window rectangle with drawn `frame` canvas children
-  (compose.rs:3264-3285); `under` canvases paint before the window (`canvases_under_windows`, compose/canvases.rs:121-146).
+- Frames are children of the window node. The bundled `window-frames` plugin renders its titlebar with iced and inserts it
+  under the window node as `buffer` nodes (plugins/window-frames/src/lib.rs). Gnoblin and std draw no frame of their own.
+- Titlebar, edges and corners are buffers with `placement` `frame` (default), `over` or `under`
+  (schema/tree/buffer.toml). `window_shape` unions the window rectangle with drawn `frame` buffer children (compose.rs);
+  `under` buffers paint before the window (`canvases_under_windows`, compose/canvases.rs).
 - Shadow, border and blur are not nodes: they are entries of the window node's `effects` (node.toml:167-180), written by
   the std style cascade (std-impl/src/style/cascade.rs:9-62). The border ring is a layer over the whole frame
   (`push_ring`, compose.rs:3292). `corner_radius` rounds content, decoration, borders and shadow as one shape
@@ -141,13 +140,13 @@ root
     surface role=toplevel core-made; the client buffer, rect = whole buffer, placed at -surface_offset
       surface role=subsurface ...   core-made, children of their parent surface; `behind` as today
       surface role=popup ...        core-made
-    canvas "titlebar"     plugin-made, placement frame
-    canvas "backdrop"     plugin-made, placement under
-    canvas "badge"        plugin-made, placement over
+    buffer "titlebar"     plugin-made, placement frame
+    buffer "backdrop"     plugin-made, placement under
+    buffer "badge"        plugin-made, placement over
     (window.effects: shadow, border; window.corner_radius)
 ```
 
-Draw order is today's: `under` canvases, the toplevel surface and its subsurfaces, `frame`/`over` canvases, the border
+Draw order is today's: `under` buffers, the toplevel surface and its subsurfaces, `frame`/`over` buffers, the border
 ring. `placement` keeps its meaning; the core reads `under` as "sorts before the toplevel surface node".
 
 ### 3.2 Rules the core enforces
@@ -183,8 +182,8 @@ Nothing. A core-only plugin places and focuses windows (examples/01-minimal-core
 already makes the window node; after this change it also makes the client's node inside it, so the window (geometry rectangle,
 client picture) is complete, and capture and XR work with zero plugin lines.
 
-A core-only plugin that wants a frame makes one canvas and inserts it under the window node: `new canvas`, set `content`,
-the tree insert: `node.insert_into(window)` (what std's `mount` uses, ui/tree.rs:246-248). A sibling of the window under
+A core-only plugin that wants a frame renders one picture, makes one `buffer` and inserts it under the window node: `new
+buffer`, set `pixels`, the tree insert `node.insert_into(window)`. A sibling of the window under
 the root is not the
 window, and the docs say so in one sentence.
 

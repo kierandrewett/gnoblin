@@ -370,15 +370,18 @@ struct Ctl {
 
 /// Serves the candidate compositor in this process, with its sockets in `directory`, until the process is killed.
 ///
-/// The stock desktop's window manager and portal dialogs, as the core library gets them from `libgnoblin-std`: the candidate is
-/// measured as the desktop users get, which is not the provider-less core.
+/// The stock desktop's window manager, as the core library gets it from `libgnoblin-std`, and a dialog provider in place of the
+/// bundled `system-dialogs` plugin (the plain dialogs of `gnoblin-dialog-api`, on a thread of their own): the candidate is measured as
+/// the desktop users get, which is not the provider-less core.
 fn stock_providers() -> gnoblin_compositor::providers::ProviderSlots {
     let slots = gnoblin_compositor::providers::ProviderSlots::new();
     slots
         .set_window_manager(|| Box::<gnoblin_std_wm::Fallback>::default())
         .expect("the slot is free");
     slots
-        .set_ui(|| Box::new(gnoblin_std_portal::PortalUi::new(1280, 800)))
+        .set_ui(gnoblin_compositor::providers::ui_thread(), || {
+            Box::new(gnoblin_dialog_api::testing::plain(1280, 800))
+        })
         .expect("the slot is free");
     slots
 }

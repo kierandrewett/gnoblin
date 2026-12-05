@@ -92,7 +92,6 @@ use smithay::backend::allocator::Buffer as _;
 use smithay::utils::Transform;
 
 use gnoblin_animation::{Easing, PropertyValue, SampledCurve, VisualProperty, VisualTransform};
-use gnoblin_paint::{SharedPainter, decode};
 use gnoblin_render::scene_ids::NodeIdAllocator;
 use gnoblin_render::transaction::{
     Animation, ClassInfo, Motion, PluginTrackEnd, TreeChange, TreeValue, TweenControl, animated_properties,
@@ -660,14 +659,10 @@ pub struct Composer {
     user_shaders: bool,
     /// The frame-cost watchdog of the shader pass and the sources a renderer could not build: see [`shader_watch`].
     shaders: shader_watch::ShaderWatch,
-    /// The pictures of the Canvas nodes, each painted from its `content` and kept until that or the node's size
-    /// changes.
+    /// The pictures of the `buffer` nodes, each kept until its `pixels` is written again.
     canvases: BTreeMap<NodeId, CanvasPicture>,
-    /// The scale each output composes at, which a canvas on it is painted at so its text and strokes are sharp.
+    /// The scale each output composes at, which a buffer on it is asked to render at so its text and strokes are sharp.
     output_scales: BTreeMap<OutputId, Scale>,
-    /// Paints the canvases. The tree answers `measure` from the same painter, so a measured string is drawn in the
-    /// extent it was measured at.
-    painter: SharedPainter,
 }
 
 impl Default for Composer {
@@ -677,21 +672,20 @@ impl Default for Composer {
 }
 
 impl Composer {
-    /// An empty scene with an opaque black background, painting canvases with the embedded font alone. It has no tree
-    /// schema, so its writes are held to the scene alone.
+    /// An empty scene with an opaque black background. It has no tree schema, so its writes are held to the scene alone.
     #[must_use]
     pub fn new() -> Self {
-        Self::build(SharedPainter::embedded(), TreeSchema::none())
+        Self::build(TreeSchema::none())
     }
 
-    /// An empty scene that paints `Canvas` nodes with `painter` and checks its own tree writes against `classes`, the
-    /// schema the plugin's transactions are checked against.
+    /// An empty scene that checks its own tree writes against `classes`, the schema the plugin's transactions are
+    /// checked against.
     #[must_use]
-    pub fn with_tree(painter: SharedPainter, classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
-        Self::build(painter, TreeSchema::new(classes))
+    pub fn with_tree(classes: Arc<dyn ClassInfo + Send + Sync>) -> Self {
+        Self::build(TreeSchema::new(classes))
     }
 
-    fn build(painter: SharedPainter, schema: TreeSchema) -> Self {
+    fn build(schema: TreeSchema) -> Self {
         let mut node_ids = NodeIdAllocator::new();
         let mut scene = Scene::new();
         // The plugin's root takes the allocator's first id, so it is the same for the session.
@@ -754,7 +748,6 @@ impl Composer {
             shaders: shader_watch::ShaderWatch::default(),
             canvases: BTreeMap::new(),
             output_scales: BTreeMap::new(),
-            painter,
         }
     }
 

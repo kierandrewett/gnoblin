@@ -27,8 +27,6 @@
 mod applied;
 mod config_watch;
 mod consent;
-mod localtime;
-mod lock_card;
 mod outbox;
 mod path;
 mod polkit;

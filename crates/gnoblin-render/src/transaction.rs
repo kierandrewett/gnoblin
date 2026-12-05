@@ -66,7 +66,7 @@
 //!
 //! [`Code::as_str`] gives each code's wire spelling.
 //! Codes that belong to other slices (`stale-base`, `invalid-serial`,
-//! `not-privileged`, `plugin-already-attached`, `not-holder`, `bad-paint`) are declared so the
+//! `not-privileged`, `plugin-already-attached`, `not-holder`) are declared so the
 //! spellings live in one place; this module never returns them. A scene refusal
 //! with no table code maps to `bad-value`.
 
@@ -155,8 +155,6 @@ pub enum Code {
     NotHolder,
     /// An observer wrote the head camera's pose faster than the compositor takes it (`ipc::tree::PoseLimiter`).
     RateLimited,
-    /// A `Canvas`'s `content` does not decode as a paint list.
-    BadPaint,
     /// A scene refusal with no table code of its own.
     BadValue,
 }
@@ -190,7 +188,6 @@ impl Code {
             Self::PluginAlreadyAttached => "plugin-already-attached",
             Self::NotHolder => "not-holder",
             Self::RateLimited => "rate-limited",
-            Self::BadPaint => "bad-paint",
             Self::BadValue => "bad-value",
         }
     }
@@ -860,12 +857,22 @@ fn set_value(
     if work.class(node) == Some("seat") && key == "focus" {
         return set_seat_focus(work, node, value, applied);
     }
-    check_value(work, classes, value, &info.kind)?;
-    check_paint(work, node, key, value)?;
+    if work.class(node) == Some("buffer") && key == "pixels" {
+        check_pixels(value)?;
+    } else {
+        check_value(work, classes, value, &info.kind)?;
+    }
+    // A picture is echoed without its rows (`pixels::echoed`); every other value as it was written.
+    let echoed = match value {
+        TreeValue::Bytes(bytes) if work.class(node) == Some("buffer") && key == "pixels" => {
+            TreeValue::Bytes(crate::pixels::echoed(bytes))
+        }
+        _ => value.clone(),
+    };
     applied.changes.push(TreeChange::Set {
         node,
         key: key.to_owned(),
-        value: value.clone(),
+        value: echoed,
     });
     let control = if work.class(node) == Some("tween") {
         tween_control(key, value)?
@@ -1115,16 +1122,20 @@ fn check_value(work: &Scene, classes: &dyn ClassInfo, value: &TreeValue, kind: &
     }
 }
 
-/// A `Canvas`'s `content` must decode as a paint list. A value that does not is refused `bad-paint` (F42), the
-/// transaction with it, so the canvas keeps the content it had.
-fn check_paint(work: &Scene, node: NodeId, key: &str, value: &TreeValue) -> Result<(), Code> {
-    if let TreeValue::Bytes(bytes) = value
-        && key == "content"
-        && work.class(node) == Some("canvas")
-    {
-        gnoblin_paint::decode(bytes).map_err(|_| Code::BadPaint)?;
+/// A `buffer`'s `pixels` must be empty or decode as one picture (`crate::pixels`). It may be larger than [`MAX_BYTES`],
+/// up to the core ABI's `BUFFER_MAX_BYTES`: a picture is the one byte value that is pixels. A value that does not decode
+/// is refused `bad-value` (`too-large` over the cap), the transaction with it, so the buffer keeps the picture it had.
+fn check_pixels(value: &TreeValue) -> Result<(), Code> {
+    let TreeValue::Bytes(bytes) = value else {
+        return Err(Code::WrongType);
+    };
+    if bytes.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    crate::pixels::decode(bytes).map(drop).map_err(|error| match error {
+        crate::pixels::PixelsError::TooLarge => Code::TooLarge,
+        _ => Code::BadValue,
+    })
 }
 
 fn finite(number: f64) -> Result<(), Code> {
@@ -1295,6 +1306,12 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
         _ => return Err(Code::WrongType),
     };
     result.map_err(|error| scene_code(&error))?;
+    if let TreeValue::Bytes(bytes) = value
+        && key == "pixels"
+        && work.class(node) == Some("buffer")
+    {
+        return work.set_pixels(node, bytes.clone()).map_err(|error| scene_code(&error));
+    }
     work.set_value(node, key, value.clone())
         .map_err(|error| scene_code(&error))
 }

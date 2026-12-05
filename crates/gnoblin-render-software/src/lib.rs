@@ -1142,9 +1142,9 @@ mod tests {
 
     #[test]
     fn a_snapshot_painted_at_the_output_scale_lands_pixel_for_pixel() {
-        // A Canvas's picture is painted at its output's scale and placed over the node's logical rectangle: at scale
+        // A buffer's picture is rendered at its output's scale and placed over the node's logical rectangle: at scale
         // two, a 4 by 4 picture over a 2 by 2 logical rectangle must reach the 4 by 4 output unresampled, or the
-        // text painted for it would be blurred again by the draw.
+        // text the plugin drew in it would be blurred again by the draw.
         let mut data = Vec::new();
         for y in 0..4u8 {
             for x in 0..4u8 {

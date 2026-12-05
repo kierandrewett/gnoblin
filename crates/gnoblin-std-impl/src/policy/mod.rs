@@ -16,8 +16,8 @@
 //! - `binding`: what those bindings share, and how one becomes a binding of the core's input matcher;
 //! - `stack`: the windows as a stack, and who holds the keyboard.
 //!
-//! The toolkit (`crate::ui`) is what hears the compositor, so the policy hangs on its frame and its events: the requests of windows, the
-//! pointer's edges on windows, the keys of the grab, and the frame that runs the timers.
+//! The runtime (`crate::runtime`) is what hears the compositor, so the policy hangs on its turn and its events: the requests of windows,
+//! the pointer's edges on windows, the keys of the keyboard mode, and the turn that runs the timers.
 
 mod binding;
 mod drags;
@@ -33,9 +33,7 @@ use std::rc::Rc;
 
 use gnoblin_object::server::Builder;
 
-pub(crate) use reposition::GrabPart;
-
-use crate::ui::{CanvasEvent, Cid, Ui};
+use crate::runtime::{Runtime, TreeSignal};
 
 /// What the policy keeps for one generation.
 #[derive(Default)]
@@ -44,12 +42,6 @@ pub(crate) struct PolicyWorld {
     requests: requests::WindowRequests,
     reposition: reposition::KeyMode,
 }
-
-/// The titlebar's drag: the move drag of a `move` request, from the frame's press to its release.
-pub(crate) use requests::{begin_frame_move, end_frame_move, follow_frame_move};
-/// The stock answers to maximise, unmaximise and minimise, which the titlebar's buttons and the window menu give as well, so a window
-/// maximised one way is restored the other way to the rectangle it had.
-pub(crate) use requests::{maximise, minimise, unmaximise};
 
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
@@ -63,79 +55,59 @@ pub(crate) fn register(builder: &mut Builder) {
     slide::register(builder);
 }
 
-/// Starts the stock focus policy for the toolkit `ui`, once. The library calls it when it becomes a generation's desktop (`events::open`),
+/// Starts the stock focus policy for the runtime `rt`, once. The library calls it when it becomes a generation's desktop (`events::open`),
 /// so a plugin that lets the library place its windows also has windows that take the keyboard; `focus_policy.stop` ends it for a plugin
 /// that has a focus policy of its own.
-pub(crate) fn start_focus(ui: &Rc<Ui>) -> gnoblin_object::Res<()> {
-    focus::start(ui)
+pub(crate) fn start_focus(rt: &Rc<Runtime>) -> gnoblin_object::Res<()> {
+    focus::start(rt)
 }
 
-/// Stops the stock focus policy for the toolkit `ui`. Only `ui::testing` calls it (the oracle records without stock focus); a plugin
+/// Stops the stock focus policy for the runtime `rt`. Only `runtime::testing` calls it (the oracle records without stock focus); a plugin
 /// stops the policy through `focus_policy.stop`.
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn stop_focus(ui: &Rc<Ui>) {
-    focus::stop(ui);
+pub(crate) fn stop_focus(rt: &Rc<Runtime>) {
+    focus::stop(rt);
 }
 
-/// A request a window made. Answers whether a listener handled it, which the window menu respects: a `menu` request a listener answered
-/// does not open the menu.
-pub(crate) fn on_request(ui: &Rc<Ui>, node: u64, request: &str, x: f64, y: f64) -> bool {
-    requests::on_request(ui, node, request, x, y)
+/// A request a window made. Answers whether a listener handled it.
+pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: f64) -> bool {
+    requests::on_request(rt, node, request, x, y)
 }
 
 /// A pointer edge on a window (`enter`, `motion`, `leave`, `press`, `release`).
-pub(crate) fn on_window_event(ui: &Rc<Ui>, raw: &CanvasEvent) {
+pub(crate) fn on_window_event(rt: &Rc<Runtime>, raw: &TreeSignal) {
     if !matches!(raw.kind.as_str(), "enter" | "motion" | "leave" | "press" | "release") {
         return;
     }
-    on_client_edge(ui, raw.node, &raw.kind);
+    requests::pointer_edge(rt, &raw.kind);
+    focus::on_pointer(rt, raw.node, &raw.kind);
 }
 
-/// A pointer edge on `client` the compositor sent for the window.
-fn on_client_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
-    requests::pointer_edge(ui, kind);
-    focus::on_pointer(ui, client, kind);
+/// A key for the node that holds the keyboard while a window is moved or resized. Answers whether the key was used up.
+pub(crate) fn on_key(rt: &Rc<Runtime>, raw: &TreeSignal) -> bool {
+    reposition::on_key(rt, raw)
 }
 
-/// A pointer edge the frame's canvas took for `client`: a press on a titlebar is a press on its window. The frame is one plugin's
-/// (`window-frames`), and the stock focus policy and the request router run in the toolkit of whichever plugin started them, so each
-/// edge goes to the toolkit that runs them, else to the frame's own.
-pub(crate) fn on_frame_edge(ui: &Rc<Ui>, client: u64, kind: &str) {
-    let runner = |started: fn(&Ui) -> bool| crate::ui::tree::serving(started).unwrap_or_else(|| Rc::clone(ui));
-    requests::pointer_edge(&runner(requests::started), kind);
-    focus::on_pointer(&runner(focus::started), client, kind);
+/// The runtime's turn: the timers that are due, the drag a request started follows the pointer, and a mode that ends with its window ends.
+pub(crate) fn turn(rt: &Rc<Runtime>) {
+    reposition::watch(rt);
+    focus::turn(rt);
+    requests::turn(rt);
 }
 
-/// A key for the canvas that holds the keyboard while a window is moved or resized. Answers whether the key was used up.
-pub(crate) fn on_key(ui: &Rc<Ui>, cid: Cid, raw: &CanvasEvent) -> bool {
-    reposition::on_key(ui, cid, raw)
-}
-
-/// The toolkit's frame: the timers that are due, the drag a request started follows the pointer, and a mode that ends with its window ends.
-pub(crate) fn turn(ui: &Rc<Ui>) {
-    reposition::watch(ui);
-    focus::turn(ui);
-    requests::turn(ui);
+/// The generation ended: the node a keyboard mode holds the keyboard with goes.
+pub(crate) fn end(rt: &Runtime) {
+    reposition::end(rt);
 }
 
 /// How long until the policy needs a turn, in milliseconds.
-pub(crate) fn wake_in(ui: &Ui) -> Option<u64> {
-    [focus::wake_in(ui), requests::wake_in(ui)].into_iter().flatten().min()
+pub(crate) fn wake_in(rt: &Runtime) -> Option<u64> {
+    [focus::wake_in(rt), requests::wake_in(rt)].into_iter().flatten().min()
 }
 
-/// Whether the toolkit has to run every frame for the policy.
-pub(crate) fn polls(ui: &Ui) -> bool {
-    reposition::polls(ui)
-}
-
-/// Whether the keyboard modes can be started: the window menu uses them for its Move and Resize.
-pub(crate) fn repositions(ui: &Ui) -> bool {
-    reposition::started(ui)
-}
-
-/// The window menu's Move (`resize` false) and Resize start the keyboard mode.
-pub(crate) fn begin_reposition(ui: &Rc<Ui>, client: u64, resize: bool) {
-    reposition::begin_from_menu(ui, client, resize);
+/// Whether the runtime has to run every frame for the policy.
+pub(crate) fn polls(rt: &Runtime) -> bool {
+    reposition::polls(rt)
 }
 
 /// `client.moveWithKeys()` (`resize` false) and `client.resizeWithKeys()`: starts the keyboard mode for the core's `Client` `client`.
@@ -147,11 +119,11 @@ pub(crate) fn reposition_with_keys(
 ) -> gnoblin_object::Res<gnoblin_object::Val> {
     let member = if resize { "resizeWithKeys" } else { "moveWithKeys" };
     let client = crate::object::client::client_node(cx.ctx(), member, client)?;
-    let ui = crate::ui::ui_of(cx)?;
+    let rt = crate::runtime::runtime_of(cx)?;
     let mode = if resize {
         reposition::MODE_RESIZE
     } else {
         reposition::MODE_MOVE
     };
-    reposition::begin(&ui, cx, client, mode).map(gnoblin_object::Val::Bool)
+    reposition::begin(&rt, cx, client, mode).map(gnoblin_object::Val::Bool)
 }

@@ -630,8 +630,6 @@ pub struct State {
     pub(crate) modal: Option<Modal>,
     /// The modal events queued since the last take, in the order they arrived.
     pub(crate) modal_events: Vec<ModalEvent>,
-    /// The built-in lock card, the keys it took and the answers it is owed (see [`crate::lock_card`]).
-    pub(crate) lock_card: crate::lock_card::LockCardTables,
     /// The output whose frame the host described last, and its damage, so the frame
     /// hook can record what was drawn.
     pub(crate) last_frame: Option<(OutputId, Vec<Rect>)>,
@@ -966,11 +964,10 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
-            composer: Composer::with_tree(tree.painter.clone(), tree.classes.clone()),
+            composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,
             modal_events: Vec::new(),
-            lock_card: crate::lock_card::LockCardTables::default(),
             last_frame: None,
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
@@ -2213,16 +2210,12 @@ impl State {
     /// key a binding consumes still counts as the user being present. A plugin's grab stands
     /// only while the plugin host holds the tree, its node is there and the lock allows it, so it is
     /// checked before the event is routed: a locked session never sends a key or button into a
-    /// grab. The lock card takes every key while it is up, ahead of the plugin and every client.
-    /// While a modal is active it takes the keys and pointer buttons, and the clients see none
+    /// grab. While a modal is active it takes the keys and pointer buttons, and the clients see none
     /// of them; the rest of the input is dropped for the same reason. While the session is
-    /// locked no modal is active, so the event goes to the lock's own focus.
+    /// locked no modal is active, so the event goes to the lock's own focus: the plugin's lock screen, or nothing.
     pub(crate) fn intercept_input(&mut self, event: &InputEvent) -> bool {
         self.record_activity();
         self.refresh_seat_grab();
-        if self.lock_card_active().is_some() && self.route_to_lock_card(event) {
-            return true;
-        }
         self.active_modal().is_some() && self.route_to_modal(event)
     }
 
@@ -3266,10 +3259,9 @@ impl State {
         }
     }
 
-    /// The modal events an input edge becomes, or `None` for an edge that is not one. The lock card takes the same
-    /// events a modal does, so both read them through here. The character a key types comes after its edge, and only
-    /// for a dialog that has an entry (`takes_text`): the keyboard's state is read for it, so the layout and Shift
-    /// decide what was typed.
+    /// The modal events an input edge becomes, or `None` for an edge that is not one. The character a key types comes
+    /// after its edge, and only for a dialog that has an entry (`takes_text`): the keyboard's state is read for it, so the
+    /// layout and Shift decide what was typed.
     pub(crate) fn modal_events_of(&mut self, event: &InputEvent, takes_text: bool) -> Option<Vec<ModalEvent>> {
         let mut events = Vec::new();
         match *event {
@@ -3618,6 +3610,25 @@ impl State {
             return None;
         }
         self.composer.plugin_node_at(PointF::new(position.x, position.y))
+    }
+
+    /// Gives the plugin the node the pointer is over now, when the tree changed under a still pointer: a node placed under it is
+    /// entered and one moved or taken from under it is left, as a move of the pointer would. The node it is still over hears
+    /// nothing. A pointer a press, a grab or a drag holds keeps what it holds.
+    fn refresh_plugin_hover(&mut self) {
+        if !self.pointer_placed
+            || self.dragged.is_some()
+            || self.pointer.is_grabbed()
+            || self.pointer_captured()
+            || self.pointer_grabbed()
+            || self.plugin_grab.is_some()
+        {
+            return;
+        }
+        let pick = self.pointer_target(self.pointer_position);
+        if pick.map(|(node, _)| node) != self.plugin_hover {
+            self.plugin_pointer(pick);
+        }
     }
 
     /// Sends the plugin the pointer edges over its nodes. A ray that enters a node, moves over it
@@ -4362,7 +4373,7 @@ impl Host for State {
                 // the plugin writes is the window focus the session comes back to. A window it names (a window that
                 // arrived under the lock and took the focus) is the one that has the keyboard at the unlock; a node
                 // of its own (the lock screen's entry) leaves the window that had the focus before the lock where it
-                // was, so an unlock through the plugin's screen gives the keyboard back as the card's does.
+                // was, so an unlock through the plugin's screen gives the keyboard back to the window that had it.
                 match written {
                     Some(window) => {
                         self.focus = Some(window);
@@ -4388,6 +4399,8 @@ impl Host for State {
         self.follow_surface_overrides();
         // The X11 windows the plugin restacked in those transactions, restacked in the X server.
         self.follow_x11_stacking();
+        // A node those transactions placed, moved or took from under a still pointer is entered or left now.
+        self.refresh_plugin_hover();
         // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
         self.follow_plugin_cursor();
         self.reconcile_seats();
@@ -4401,8 +4414,6 @@ impl Host for State {
         }
         let lock_calls = self.tree.take_lock_calls();
         self.run_lock_calls(&lock_calls);
-        let lock_beats = self.tree.take_lock_beats();
-        self.renew_lock_ui_lease(lock_beats);
         self.apply_claims(claims);
         let destroyed = self.tree.take_destroyed();
         self.release_seat_nodes(&destroyed);
@@ -4478,10 +4489,6 @@ impl Host for State {
         if let Some(modal) = self.active_modal().filter(|modal| modal.output() == output) {
             frame.push_layer(Layer::Overlay(modal.overlay().clone()));
         }
-        // The lock card is above the modal and above the plugin's lock screen: nothing a script draws covers it.
-        if let Some(card) = self.lock_card_active().filter(|card| card.output() == output) {
-            frame.push_layer(Layer::Overlay(card.overlay().clone()));
-        }
         changed
     }
 
@@ -4496,7 +4503,7 @@ impl Host for State {
     fn input(&mut self, event: InputEvent) {
         let time = InputTime::now();
         // A keyboard's layout and modifier state are not input a person made: they are the seat's, applied whatever takes
-        // the keys now (a modal, the lock card), and they count as no activity.
+        // the keys now (a modal), and they count as no activity.
         let event = match event {
             InputEvent::Keymap { keymap, .. } => return self.set_device_keymap(keymap),
             InputEvent::Modifiers {

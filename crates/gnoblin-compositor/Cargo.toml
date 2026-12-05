@@ -36,8 +36,6 @@ gnoblin-backend = { path = "../gnoblin-backend", default-features = false, featu
 # The hardware backend `compositor.backend = drm` (and `auto` on a seated login session) starts. Optional: feature `drm`.
 gnoblin-backend-drm = { path = "../gnoblin-backend-drm", optional = true }
 gnoblin-render = { path = "../gnoblin-render" }
-# The Canvas painter: system fonts for text measurement and for drawing `Canvas` nodes.
-gnoblin-paint.workspace = true
 gnoblin-render-frame = { path = "../gnoblin-render-frame" }
 # The window-manager provider contract, and the `NullWm` a session with no provider runs. Core-side by design: the stock
 # window manager is std's.
@@ -62,11 +60,10 @@ gnoblin-client = { path = "../gnoblin-client" }
 # The in-process plugin's link: the compositor serves a plugin on its own thread through the same `TreeLink` a socket plugin uses,
 # so both read one translation of the wire (`inproc_plugin`).
 gnoblin-tree-client = { path = "../gnoblin-tree-client" }
-# The portal's built-in dialog screens. The lock card, the secret prompt and the polkit prompt draw with them; the portal's
-# own dialogs are std's provider (`gnoblin-std-portal`).
-gnoblin-portal = { path = "../gnoblin-portal" }
+# The dialog models and the seam to the dialog provider. The compositor draws no dialog: the provider (the bundled `dialogs`
+# plugin) does, and the compositor shows its frame as a modal.
 gnoblin-portal-core = { path = "../gnoblin-portal-core" }
-gnoblin-portal-ui = { path = "../gnoblin-portal-ui" }
+gnoblin-dialog-api = { path = "../gnoblin-dialog-api" }
 gnoblin-input = { path = "../gnoblin-input" }
 # The still-picture seam: the output choice and the PNG encoding for `capture.screen`.
 gnoblin-capture = { path = "../gnoblin-capture" }
@@ -93,10 +90,11 @@ gnoblin-log = { path = "../gnoblin-log" }
 gnoblin-schema = { path = "../gnoblin-schema" }
 
 [dev-dependencies]
-# The stock providers the tests whose subject is the stock desktop register in a session (window management and focus,
-# the portal dialogs). The compositor itself names neither: a session with none runs `NullWm` and refuses requests `no-ui`.
+# The stock window manager the tests whose subject is the stock desktop register in a session, and a dialog provider that
+# draws plain rectangles (`testing`). The compositor itself names neither: a session with none runs `NullWm` and refuses
+# requests `no-ui`.
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }
-gnoblin-std-portal = { path = "../gnoblin-std-portal" }
+gnoblin-dialog-api = { path = "../gnoblin-dialog-api", features = ["testing"] }
 # Reads back what the compositor logs, so a test proves a typed passphrase reaches no log line.
 gnoblin-log = { path = "../gnoblin-log", features = ["capture"] }
 # The plugin host's process table, which starts every program a plugin starts: the children test starts one the way the

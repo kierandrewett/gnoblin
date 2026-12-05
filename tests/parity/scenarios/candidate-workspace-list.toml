@@ -21,5 +21,5 @@ expect = { workspaces = [
 ] }
 
 [steps.divergence.candidate]
-expect = { objects = [{ id = "<id:1>", type = "gnoblin.workspace", properties = { id = "<id:2>" } }] }
-reason = "the candidate answers in the IPC 0.2.0 object model (typed objects with properties) where the Mutter-based socket answers a `workspaces` array, and a fresh candidate declares one workspace where the Mutter-based session starts with four"
+expect = { objects = [{ id = "<id:1>", type = "gnoblin.workspace", properties = { id = "<id:3>", desktop_id = "<id:2>", name = "", output = "", active = true } }] }
+reason = "the candidate answers in the IPC 0.2.0 object model (typed objects with properties) where the Mutter-based socket answers a `workspaces` array, and a fresh candidate declares one workspace where the Mutter-based session starts with four; each workspace is the desktop's (gnoblin-2761): `desktop_id`, `name`, `output` and `active`, with an empty name and output on a fresh session"

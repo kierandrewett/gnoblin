@@ -1171,12 +1171,6 @@ kind = "same-name"
 reason = "the clipped source and destination rectangles of a GPU copy and a session's startup plan are different things"
 
 [[allow]]
-left = "gnoblin-backend::Part"
-right = "gnoblin-types::Edge"
-kind = "same-shape"
-reason = "a strip of the nested session's window frame (the title bar is above, the others beside and below); it is positioned by the frame's layout and is not a side of a rectangle"
-
-[[allow]]
 left = "gnoblin-compat-core::Kind"
 right = "gnoblin-core::MemberKind"
 kind = "same-shape"
@@ -1499,12 +1493,6 @@ left = "gnoblin-render::EffectExtent"
 right = "gnoblin-std-impl::Inset"
 kind = "same-shape"
 reason = "four sides of room: EffectExtent is how far an effect draws beyond a node, Inset how much room a window's frame takes round its content"
-
-[[allow]]
-left = "gnoblin-backend::Inset"
-right = "gnoblin-std-impl::Inset"
-kind = "same-name"
-reason = "the library's Inset is a window frame's room round its content; the backend's is a nested window's own"
 
 [[allow]]
 left = "gnoblin-client::Inner"
@@ -2330,7 +2318,7 @@ kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
 
 [[allow]]
-left = "gnoblin-render-vulkan::App"
+left = "gnoblin-render-frame::App"
 right = "gnoblin-wayland-testkit::App"
 kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
@@ -2358,12 +2346,6 @@ left = "gnoblin-wayland-testkit::Window"
 right = "gnoblin-wm-api::Window"
 kind = "same-name"
 reason = "the real-client harness names the client side of a session (its own session, handle, window and connection), which is not the type another crate of this name is"
-
-[[allow]]
-left = "gnoblin-std-impl::CanvasEvent"
-right = "gnoblin-tree-client::EventFields"
-kind = "near-shape"
-reason = "the toolkit's event is the `tree.event` signal as the core hands it to a plugin (a node, a kind, strings); the tree client's is the wire's fields of the same message for the engine's mirror, and std never names the client crate"
 
 [[allow]]
 left = "gnoblin-std-impl::Point3"
@@ -2942,12 +2924,6 @@ kind = "near-shape"
 reason = "the agent's Notification is an open notification of its store, with its expiry; the library's NotificationReading is the same notification as a plugin reads it; the library never links the agent's crate"
 
 [[allow]]
-left = "gnoblin-backend::Part"
-right = "gnoblin-kdl::Part"
-kind = "same-name"
-reason = "a frame part is a piece of a nested window's frame; the KDL one tells the bare-flag rewrite whether a word after a slashdash is a node name or an entry"
-
-[[allow]]
 left = "gnoblin-compositor::ConfigWatcher"
 right = "gnoblin-plugin-host::ConfigWatcher"
 kind = "same-name"
@@ -3216,3 +3192,207 @@ left = "gnoblin-wayland-wp-color-management-v1::SurfaceUserData"
 right = "gnoblin-wayland-wp-viewporter::Viewport"
 kind = "same-shape"
 reason = "both hold a weak reference to the surface their protocol object extends, which every per-surface protocol object does"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-launcher::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-lock-screen::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-alerts::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-lock-screen::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-launcher::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-notification-toasts::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-plugin-window-frames::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-notification-toasts::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-window-frames::Painter"
+right = "gnoblin-plugin-window-menu::Painter"
+kind = "same-name"
+reason = "each plugin vendors its own UI (no shared Gnoblin painter, PluginDecisions.md); Painter is only the glue that renders that plugin's iced widgets headless and writes the pixels to its buffer node"
+
+[[allow]]
+left = "gnoblin-plugin-window-frames::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-plugin-window-menu::Painter"
+right = "gnoblin-render-gles::Painter"
+kind = "same-name"
+reason = "the plugin's Painter renders its own iced widgets on the CPU into a buffer node; the render-gles one draws the compositor's scene with GLES; different layers, never linked together"
+
+[[allow]]
+left = "gnoblin-keyring-store::Passphrase"
+right = "gnoblin-portal-core::Passphrase"
+kind = "same-name"
+reason = "the keyring store's Passphrase is the zeroised secret that unlocks a collection; portal-core's is the passphrase dialog the compositor sends a provider (title, message, accounts, state); the dialog never carries the secret"
+
+[[allow]]
+left = "gnoblin-plugin-lock-screen::StatusLine"
+right = "gnoblin-portal-core::PassphraseNotice"
+kind = "same-shape"
+reason = "the lock-screen plugin vendors its own UI and does not link portal-core; its StatusLine is the line under its own entry, while PassphraseNotice is the dialog model's notice sent to providers; both are a text and an error flag by coincidence"
+
+[[allow]]
+left = "gnoblin-backend-drm::Wanted"
+right = "gnoblin-render-vulkan::Wanted"
+kind = "same-name"
+reason = "the drm one is the connector property values an HDR switch asks for; each vulkan one is a private request of its own module (an import, a colour picture, a texture); none leaves its crate"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-gles::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-software::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-fixture-plugin-anim::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "the fixture's is a test plugin's kept animation; each renderer's Kept is the private record of a surface's picture converted into the working space"
+
+[[allow]]
+left = "gnoblin-render-gles::Kept"
+right = "gnoblin-render-software::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (GL framebuffer, CPU bytes); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-gles::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (GL framebuffer, Vulkan image); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-software::Kept"
+right = "gnoblin-render-vulkan::Kept"
+kind = "same-name"
+reason = "each renderer keeps its own converted pictures in its own storage (CPU bytes, Vulkan image); the commit and transform they are keyed by come from gnoblin_render_frame::colour"
+
+[[allow]]
+left = "gnoblin-render-gles::ColourPictures"
+right = "gnoblin-render-vulkan::ColourPictures"
+kind = "same-name"
+reason = "each renderer's private cache of converted pictures holds its own API's objects and releases them through its own device"
+
+[[allow]]
+left = "gnoblin-render-gles::Conversions"
+right = "gnoblin-render-software::Conversions"
+kind = "same-name"
+reason = "the gles one keeps YUV buffers' RGB pictures (dmabuf.rs); the software one keeps colour-converted pixel copies; different conversions in different storage"
+
+[[allow]]
+left = "gnoblin-render::Picture"
+right = "gnoblin-render-vulkan::Picture"
+kind = "same-name"
+reason = "gnoblin-render's is a plugin buffer node's pixels; the vulkan one is a private converted image of a surface in the working space"
+
+[[allow]]
+left = "gnoblin-render-software::Conversions"
+right = "gnoblin-render-vulkan::ColourPictures"
+kind = "same-shape"
+reason = "both are a per-surface map of converted pictures and a list of the surfaces a frame read, which is every such cache's shape; the pictures are CPU bytes and Vulkan images"

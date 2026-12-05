@@ -1,0 +1,27 @@
+[package]
+name = "gnoblin-plugin-lock-screen"
+description = "Bundled plugin `lock-screen`: the clock and the password entry over the screen while the session is locked."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `liblock_screen.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "lock_screen"
+crate-type = ["cdylib"]
+
+# Gnoblin draws no UI: the plugin renders its lock card itself, with iced's tiny-skia renderer on the CPU, and hands the compositor
+# the pixels.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+iced_core = "0.14"
+# `wayland`: softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend; the plugin never
+# opens a window, and the backend loads its library with dlopen only when one is made.
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans", "wayland"] }
+iced_runtime = "0.14"
+iced_widget = { version = "0.14", default-features = false }
+
+[lints]
+workspace = true

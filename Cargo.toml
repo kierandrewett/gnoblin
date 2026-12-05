@@ -49,12 +49,8 @@ members = [
     "crates/gnoblin-plugin-host",
     "crates/gnoblin-macros",
     "crates/gnoblin-cursor",
-    "crates/gnoblin-portal",
-    "crates/gnoblin-portal-appchooser",
-    "crates/gnoblin-portal-consent",
+    "crates/gnoblin-dialog-api",
     "crates/gnoblin-portal-core",
-    "crates/gnoblin-portal-filechooser",
-    "crates/gnoblin-portal-ui",
     "crates/gnoblin-provider-wire",
     # One crate per Wayland protocol, the api seam and the aggregate (crates/protocols/api/DESIGN.md); the list
     # is `xtask/protocols.toml`, so a new protocol does not touch this manifest.
@@ -73,7 +69,6 @@ members = [
     "crates/gnoblin-object",
     "crates/gnoblin-object/fixtures/probe",
     "crates/gnoblin-output",
-    "crates/gnoblin-paint",
     "crates/gnoblin-pipewire-export",
     "crates/gnoblin-polkit-auth",
     "crates/gnoblin-parity",
@@ -100,7 +95,6 @@ members = [
     "crates/gnoblin-services-role",
     "crates/gnoblin-session",
     "crates/gnoblin-plugin-lookup",
-    "crates/gnoblin-std-portal",
     "crates/gnoblin-std-wm",
     "crates/gnoblin-std",
     "crates/gnoblin-std-abi",
@@ -123,16 +117,12 @@ members = [
     "examples/19-shader-tint",
     "examples/20-native-object",
     "examples/21-native-model",
-    "examples/22-native-ui",
     "examples/23-native-services",
     "examples/24-native-scene",
     "examples/25-native-style",
     "examples/26-native-objects",
-    "examples/27-native-frame",
     "examples/28-native-input",
-    "examples/29-native-menus",
     "examples/30-native-pointer",
-    "examples/31-native-plugin-ui",
     "examples/33-native-displays",
     "examples/34-native-workspaces",
     "examples/35-native-root",
@@ -237,12 +227,7 @@ gpu-allocator = { version = "0.28.0", default-features = false, features = ["std
 # 0.16 the pinned Smithay revision depends on, so the two cannot resolve to
 # different contexts.
 glow = "0.16"
-# The immediate-mode toolkit of the built-in portal dialogs and the recovery overlay.
-# Default features off: the core is pure math and tessellation, which the
-# headless renderer reads. `default_fonts` bundles the UI font so text renders
-# without a font lookup.
-egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
-# PNG encoding for the portal gallery example (crates/gnoblin-portal/examples).
+# PNG decoding for the tests that read a capture's pixels.
 png = "0.18.1"
 # Private temporary files and directories for tests.
 tempfile = "3.23.0"
@@ -348,8 +333,6 @@ gnoblin-types = { path = "crates/gnoblin-types", version = "0.2.0-alpha.0" }
 gnoblin-secret = { path = "crates/gnoblin-secret" }
 # The client side of the tree protocol: the mirror, its transaction builder and the socket link. Runtimes build on it.
 gnoblin-tree-client = { path = "crates/gnoblin-tree-client" }
-# The Canvas paint list: its encoding, the deterministic CPU rasteriser with text and icons, and text measurement.
-gnoblin-paint = { path = "crates/gnoblin-paint" }
 # The Rust plugin SDK, published to crates.io so a plugin builds outside this repository. Each entry carries the
 # workspace version, which a published crate needs for its dependencies on the others. In release order (each
 # depends only on crates above it): gnoblin-types, gnoblin-schema, gnoblin-core-abi, gnoblin-std-abi, gnoblin-services-abi,
@@ -368,11 +351,8 @@ gnoblin-services = { path = "crates/gnoblin-services", version = "0.2.0-alpha.0"
 gnoblin = { path = "crates/gnoblin", version = "0.2.0-alpha.0" }
 # The portal dialog models, the payload and result types the compositor negotiates with.
 gnoblin-portal-core = { path = "crates/gnoblin-portal-core" }
-gnoblin-portal-consent = { path = "crates/gnoblin-portal-consent" }
-gnoblin-portal-filechooser = { path = "crates/gnoblin-portal-filechooser" }
-gnoblin-portal-appchooser = { path = "crates/gnoblin-portal-appchooser" }
-# The egui layer of the dialogs: the DialogUi trait, the DialogFrame that runs its frames, and the CPU painter.
-gnoblin-portal-ui = { path = "crates/gnoblin-portal-ui" }
+# The dialog provider seam, the frame, the rules every dialog keeps and the clamped style, with no UI library.
+gnoblin-dialog-api = { path = "crates/gnoblin-dialog-api" }
 # D-Bus, for the services role and the compat adapters that serve an upstream bus
 # name. Only client-side crates may name it: the dependency rules in
 # `xtask/src/deps.rs` refuse `zbus` in a foundation crate, because the policy and

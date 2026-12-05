@@ -6,7 +6,6 @@
 #![allow(unsafe_code)]
 
 pub(crate) mod client;
-pub(crate) mod entry_model;
 pub(crate) mod record;
 
 use gnoblin_core::host::LogLevel;
@@ -34,7 +33,7 @@ impl Provider for Std {
     }
 }
 
-/// Runs `work` with the library that serves `gnoblin.std` on this thread: for the toolkit's turn, which acts on objects from outside
+/// Runs `work` with the library that serves `gnoblin.std` on this thread: for the runtime's turn, which acts on objects from outside
 /// a call.
 pub(crate) fn with_lib<R>(work: impl FnOnce(&Library) -> R) -> R {
     LIB.with(work)
@@ -45,18 +44,13 @@ pub(crate) static API: GnoblinObjectApi = api_table::<Std>(CATALOG_HASH);
 
 fn build() -> Library {
     let mut builder = Builder::new(&CATALOG);
-    entry_model::register(&mut builder);
     crate::policy::register(&mut builder);
-    crate::ui::register(&mut builder);
-    crate::menus::register(&mut builder);
+    crate::time_format::register(&mut builder);
     crate::scene::register(&mut builder);
     crate::style::objects::register(&mut builder);
     crate::animation::objects::register(&mut builder);
     crate::workspace_objects::register(&mut builder);
     crate::display_objects::register(&mut builder);
-    crate::frame::register(&mut builder);
-    crate::plugin::register(&mut builder);
-    crate::lock::register(&mut builder);
     crate::xr::register(&mut builder);
     crate::augment::register(&mut builder);
     builder.finish(HOOKS)

@@ -3,11 +3,13 @@
 //! The test and the plugin talk through a directory (`GNOBLIN_FIXTURE_DIR`) and nothing else, so the plugin needs no protocol:
 //!
 //! - The plugin places every window at `(300 + 20n, 200)`, so a test can tell a window the plugin placed from one the compositor's own
-//!   window management did.
-//! - When the session lock is taken (`lock.state` leaves `not-locked`) it engages its lock screen and renews its lease every 400 ms,
-//!   as the stock lock screen does, and stops renewing when the plugin hangs.
+//!   window management did, and gives it the keyboard.
+//! - When the session lock is taken (`lock.state` leaves `not-locked`) it puts up its lock screen and engages it, as the stock lock
+//!   screen does.
 //! - Every 50 ms a timer writes its count to `ticks` and looks for a command file: `hang` (the callback never returns; the plugin writes
-//!   `hanging` with the time first), `panic` (the callback panics once), `exit` (the plugin asks to exit with the code the file holds).
+//!   `hanging` with the time first), `panic` (the callback panics once), `exit` (the plugin asks to exit with the code the file holds),
+//!   `authenticate` (the plugin sends the password the file holds to the compositor's check, as a lock screen does, and writes
+//!   `authenticating` with the token; the answer is written to `answered` as `TOKEN RESULT ERROR`).
 //! - A thread the plugin started waits for the generation to retire and then calls the core, writing what came back to `late-call`.
 //! - `fail-init` in the directory makes the entry fail the load.
 //! - It exports `fault::echo`, which answers `generation N: ARGS` (each argument with the kind it arrived as, `int:5`, `text:hi`)
@@ -17,7 +19,7 @@
 //!
 //! Every file the plugin writes holds a line of text, written whole.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -26,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gnoblin::host::Rect;
-use gnoblin::{Fail, Gnoblin, Res, Val};
+use gnoblin::{Fail, Gnoblin, Res, SessionLock, Val};
 
 /// The time as the test reads it: milliseconds since the epoch.
 fn now_ms() -> u128 {
@@ -68,8 +70,9 @@ fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 }
 
 #[gnoblin::main]
-fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
+fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     let g = root.host();
+    let objects = root.objects()?;
     let dir = PathBuf::from(
         std::env::var_os("GNOBLIN_FIXTURE_DIR")
             .expect("GNOBLIN_FIXTURE_DIR names the directory the test commands the plugin through"),
@@ -85,6 +88,7 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
             let n = placed.get();
             placed.set(n + 1);
             let _ = window.set_geometry(Rect::new(300.0 + 20.0 * f64::from(n), 200.0, 400.0, 300.0));
+            let _ = window.focus();
         }
     };
     for window in g.windows()? {
@@ -92,9 +96,10 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     }
     g.on_client_created(place)?;
 
-    // The lock: when it is taken, put up a screen (a node under the lock node that has the keyboard), engage it and renew the lease
-    // on it, as the stock lock screen does. The compositor counts the screen as held only while all three are true.
+    // The lock: when it is taken, put up a screen (a node under the lock node that has the keyboard) and engage it, as the stock
+    // lock screen does. Like the stock screen, a generation that stops takes its screen down.
     let engaged = Rc::new(Cell::new(false));
+    let screen: Rc<RefCell<Option<gnoblin::host::Node>>> = Rc::default();
     let root = g.root()?;
     let find = |class: &str| {
         root.children().ok().and_then(|nodes| {
@@ -106,14 +111,16 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     if let (Some(lock), Some(seat)) = (find("lock"), find("seat")) {
         let engage = {
             let engaged = Rc::clone(&engaged);
+            let screen = Rc::clone(&screen);
             let lock = lock.clone();
             move |state: &str| {
                 if state == "not-locked" {
                     engaged.set(false);
                 } else if !engaged.get() {
                     engaged.set(true);
-                    if let Err(error) = raise_screen(g, &lock, &seat) {
-                        g.log(&format!("cannot put up the lock screen: {error}"));
+                    match raise_screen(g, &lock, &seat) {
+                        Ok(node) => *screen.borrow_mut() = Some(node),
+                        Err(error) => g.log(&format!("cannot put up the lock screen: {error}")),
                     }
                 }
             }
@@ -124,12 +131,26 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
                 engage(state);
             }
         })?;
-        let engaged = Rc::clone(&engaged);
-        g.every(400, move |_| {
-            if engaged.get() {
-                let _ = lock.call("heartbeat", &[]);
+        g.on_shutdown(move |_| {
+            if let Some(node) = screen.borrow_mut().take() {
+                let _ = node.destroy();
+                let _ = lock.set("engaged", false);
             }
         })?;
+    }
+
+    // The password check of a lock screen: a command sends a password, and the answer is written down.
+    let session_lock = Rc::new(SessionLock::get(&objects)?);
+    {
+        let answers = dir.clone();
+        let answered = session_lock.on_answered(move |_, answer| {
+            note(
+                &answers,
+                "answered",
+                &format!("{} {} {}", answer.token, answer.result, answer.error),
+            );
+        })?;
+        g.on_shutdown(move |_| drop(answered))?;
     }
 
     // A thread of the plugin's own calls the core after the generation retired.
@@ -154,6 +175,14 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     // The commands.
     let ticks = Rc::new(Cell::new(0u64));
     g.every(50, move |_| {
+        if let Ok(password) = fs::read_to_string(dir.join("authenticate")) {
+            let _ = fs::remove_file(dir.join("authenticate"));
+            let sent = match session_lock.authenticate(password.trim_end_matches('\n')) {
+                Ok(token) => token.to_string(),
+                Err(error) => format!("refused: {error}"),
+            };
+            note(&dir, "authenticating", &sent);
+        }
         ticks.set(ticks.get() + 1);
         note(&dir, "ticks", &ticks.get().to_string());
         if dir.join("hang").exists() {
@@ -187,16 +216,18 @@ fn main(root: &Gnoblin) -> gnoblin::host::Result<()> {
     Ok(())
 }
 
-/// Puts up the lock screen: a canvas under the lock node, the keyboard on it, and the lock engaged.
+/// Puts up the lock screen: a buffer under the lock node, the keyboard on it, and the lock engaged.
 fn raise_screen(
     g: &gnoblin::host::Host,
     lock: &gnoblin::host::Node,
     seat: &gnoblin::host::Node,
-) -> gnoblin::host::Result<()> {
-    let screen = g.create_node("canvas")?;
+) -> gnoblin::host::Result<gnoblin::host::Node> {
+    let screen = g.create_node("buffer")?;
     screen.set("width", 300.0)?;
     screen.set("height", 100.0)?;
+    screen.set("input", true)?;
     screen.insert_into(lock, None)?;
     seat.set("focus", screen.id())?;
-    lock.set("engaged", true)
+    lock.set("engaged", true)?;
+    Ok(screen)
 }

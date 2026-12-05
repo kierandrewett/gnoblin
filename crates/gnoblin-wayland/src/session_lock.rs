@@ -95,7 +95,6 @@ use gnoblin_types::{ClientId, Color, OutputId, Rect};
 
 use crate::State;
 use crate::lock_auth::AuthDone;
-use crate::lock_card::CARD_TOKEN;
 use gnoblin_render::transaction::TreeCall;
 
 use crate::log;
@@ -350,11 +349,6 @@ impl State {
             // the reveal completes, so the plugin reads them as locked.
             LockState::Locked | LockState::Unlocking | LockState::CoverFailed => "locked",
         });
-        // The lock card belongs to the compositor's own lock while it stands. Anything else drops it, and with it
-        // whatever was typed into it.
-        if !self.lock_card_serves() {
-            self.lock_card_gone();
-        }
         self.publish();
     }
 
@@ -377,11 +371,7 @@ impl State {
             let locked = self.lock_is_held();
             let now = self.lock_auth.now_ms();
             let password = std::mem::take(&mut call.text);
-            // The token the built-in card's checks run under is not a plugin's to use: its answer would go to the card.
-            if call.token == CARD_TOKEN {
-                self.tree
-                    .answer(call.token, String::new(), "failed: that token is reserved".to_owned());
-            } else if let Some(answer) = self.lock_auth.begin(call.token, password, locked, now) {
+            if let Some(answer) = self.lock_auth.begin(call.token, password, locked, now) {
                 self.tree.answer(answer.token, answer.result, answer.error);
             }
         }
@@ -401,12 +391,8 @@ impl State {
             let effects = self.lock.apply(LockEvent::UnlockRequested { locker });
             self.apply_lock(effects);
         }
-        if settled.answer.token == CARD_TOKEN {
-            self.lock_card_answer(&settled.answer);
-        } else {
-            self.tree
-                .answer(settled.answer.token, settled.answer.result, settled.answer.error);
-        }
+        self.tree
+            .answer(settled.answer.token, settled.answer.result, settled.answer.error);
     }
 
     /// Runs the `lock` calls the plugin or an observer made on the lock node: the compositor takes the
@@ -502,8 +488,8 @@ impl State {
                 content: None,
             }));
         }
-        // The compositor's own lock has no lock surface. What the plugin drew for it (the canvases it parented under the
-        // `lock` node, once it has engaged the lock) goes over the cover instead, and the lock card goes over that.
+        // The compositor's own lock has no lock surface. What the plugin drew for it (the nodes it parented under the
+        // `lock` node, once it has engaged the lock) goes over the cover instead; with none, the cover is all there is.
         if self.lock.locker() == Some(internal_locker()) {
             self.composer.compose_lock_ui(output, frame);
         }
@@ -734,6 +720,14 @@ impl State {
         // to be painted again rather than waiting for a window to move.
         self.damage_outputs();
         log::debug!(area = "lock", "the reveal is complete");
+    }
+
+    /// The plugin host that no longer holds the tree no longer holds the lock screen: its `engaged` is released, so the next
+    /// plugin starts from a lock nobody holds.
+    fn release_dead_lock_screen(&mut self) {
+        if !self.composer.holder_attached() && self.composer.lock_ui_engaged() {
+            self.composer.release_lock_engaged();
+        }
     }
 
     /// Forgets lock surfaces whose surface or connection is gone.

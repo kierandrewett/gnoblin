@@ -64,7 +64,7 @@ pub(crate) fn execute<T: Transport>(
         Verb::Version => version(client, json, out),
         Verb::ConfigGet => config_get(client, json, out),
         Verb::ConfigReload => config_reload(client, json, out),
-        Verb::ConfigValidate { path } => validate(path.as_deref(), session_config(client), json, out),
+        Verb::ConfigValidate { path } => validate(path.as_deref(), session_report(client), json, out),
         Verb::PluginList => crate::plugin::list(client, json, out),
         Verb::PluginCall { name, arguments } => crate::plugin::call(client, name, arguments, json, out),
         Verb::PluginCheck { path } => crate::plugin::check(path, json, out),
@@ -304,7 +304,7 @@ fn parse_committed(bytes: &[u8]) -> Result<Json, Failure> {
 /// command line must be there.
 pub(crate) fn validate(
     path: Option<&Path>,
-    session: SessionConfig,
+    session: SessionReport,
     json: bool,
     out: &mut dyn Write,
 ) -> Result<u8, Failure> {
@@ -318,7 +318,7 @@ pub(crate) fn validate(
 
 /// What the running session says about its configuration, for `config validate`; empty when no session answered.
 #[derive(Debug, Default)]
-pub(crate) struct SessionConfig {
+pub(crate) struct SessionReport {
     /// The file it reads: its `session` object's `config_file`. `None` when it cannot say: no such property, or a session
     /// with no configuration path.
     pub(crate) file: Option<PathBuf>,
@@ -326,10 +326,10 @@ pub(crate) struct SessionConfig {
     pub(crate) refusals: Vec<String>,
 }
 
-/// [`SessionConfig`] of the session at the other end of `client`, read from one snapshot.
-pub(crate) fn session_config<T: Transport>(client: &mut Client<T>) -> SessionConfig {
+/// [`SessionReport`] of the session at the other end of `client`, read from one snapshot.
+pub(crate) fn session_report<T: Transport>(client: &mut Client<T>) -> SessionReport {
     let Ok(snapshot) = client.subscribe(Filter::All) else {
-        return SessionConfig::default();
+        return SessionReport::default();
     };
     let file = match find(&snapshot, "session").and_then(|session| session.property("config_file")) {
         Some(Value::Text(path)) if !path.is_empty() => Some(PathBuf::from(path)),
@@ -351,7 +351,7 @@ pub(crate) fn session_config<T: Transport>(client: &mut Client<T>) -> SessionCon
             (!reason.is_empty()).then(|| hdr_refusal(name, reason))
         })
         .collect();
-    SessionConfig { file, refusals }
+    SessionReport { file, refusals }
 }
 
 /// The warning for an output whose section's `hdr` the running session refused, with the session's reason.
@@ -554,7 +554,7 @@ mod tests {
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("write the test document");
         let mut out = Vec::new();
-        let result = validate(Some(&path), SessionConfig::default(), false, &mut out);
+        let result = validate(Some(&path), SessionReport::default(), false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         (result, String::from_utf8(out).expect("UTF-8 output"))
     }
@@ -615,7 +615,7 @@ mod tests {
         std::fs::write(dir.join("conf.d/10-fine.kdl"), "compositor {\n    debug true\n}\n").expect("a valid include");
         std::fs::write(dir.join("conf.d/20-bad.kdl"), "\nmonitors {\n    global-scale 9\n}\n").expect("a bad include");
         let mut out = Vec::new();
-        let result = validate(Some(&dir.join("config.kdl")), SessionConfig::default(), false, &mut out);
+        let result = validate(Some(&dir.join("config.kdl")), SessionReport::default(), false, &mut out);
         let _ = std::fs::remove_dir_all(&dir);
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
@@ -684,7 +684,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("config.kdl");
         std::fs::write(&path, "output \"DP-1\" {\n    hdr true\n}\n").expect("a config");
-        let session = || SessionConfig {
+        let session = || SessionReport {
             file: Some(path.clone()),
             refusals: vec![refusal.clone()],
         };
@@ -782,7 +782,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("gnoblinctl-validate-{}-absent.kdl", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut out = Vec::new();
-        let Err(Failure::Refusal { code, message }) = validate(Some(&path), SessionConfig::default(), false, &mut out)
+        let Err(Failure::Refusal { code, message }) = validate(Some(&path), SessionReport::default(), false, &mut out)
         else {
             panic!("a missing file is refused");
         };

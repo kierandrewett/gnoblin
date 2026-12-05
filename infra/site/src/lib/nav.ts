@@ -84,7 +84,7 @@ export const NAV: NavSection[] = [
             { label: "Dwindle like Hyprland", slug: "recipes/dwindle-like-hyprland" },
             { label: "Named workspaces", slug: "recipes/named-workspaces" },
             { label: "Build a small desktop", slug: "recipes/small-desktop" },
-            { label: "Fill a window frame with your own parts", slug: "recipes/window-frame" },
+            { label: "Draw your own window frames", slug: "recipes/window-frame" },
         ],
     },
 ];

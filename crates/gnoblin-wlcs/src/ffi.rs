@@ -106,6 +106,7 @@ extensions![
     (c"wl_shm", 2),
     (c"wl_subcompositor", 1),
     (c"wp_alpha_modifier_v1", 1),
+    (c"wp_color_manager_v1", 1),
     (c"wp_color_representation_manager_v1", 1),
     (c"wp_content_type_manager_v1", 1),
     (c"wp_cursor_shape_manager_v1", 2),

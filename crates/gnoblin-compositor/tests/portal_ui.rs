@@ -8,8 +8,9 @@
 //! request. `admit` is the barrier: a test admits a dialog before it keys it. Each test owns
 //! its sockets and directory, so the tests run concurrently.
 //!
-//! The dialogs are std's `UiProvider` (`gnoblin-std-portal`), which these sessions register in their provider slots; a session
-//! with none refuses a request `no-ui` (`portal_no_ui.rs`).
+//! The dialogs are a provider in these sessions' slots (`support::stock_providers`: the plain test dialogs, on a thread of their
+//! own as the bundled `system-dialogs` plugin's are on its host thread); a session with none refuses a request `no-ui`
+//! (`portal_no_ui.rs`).
 
 mod support;
 

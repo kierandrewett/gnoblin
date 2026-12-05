@@ -1,15 +1,15 @@
 //! Example 20: the typed object API of `libgnoblin-std`.
 //!
-//! The classes of `gnoblin.std` (an entry model, the focus policy, the records and enums they take) are not functions of the library's
-//! table: they are served through one object table, and `gnoblin::std` has them as typed Rust classes written from the library's
-//! catalog. This plugin uses them the way a toolkit would:
+//! The classes of `gnoblin.std` (an output profile, the profiles the session keeps, the focus policy, the records and enums they take)
+//! are not functions of the library's table: they are served through one object table, and `gnoblin::std` has them as typed Rust classes
+//! written from the library's catalog. This plugin uses them the way a settings plugin would:
 //!
-//! - makes an [`EntryModel`] and reads its properties (`text`, `length`, `caret`, `selection`);
-//! - calls its methods (`insert`, `select_all`), which change it at once, and listens to its `changed` signal, which the library tells
-//!   from its next turn and never inside the call that caused it;
+//! - makes an [`OutputProfile`] from a record, sets its `id` and reads its properties back;
+//! - adds it to the session's profiles and listens to their `changed` signal, which the library tells from its next turn and never inside
+//!   the call that caused it;
 //! - calls a static function of the focus policy with records and an enum, and reads the record it answers with (a field the library
 //!   leaves out is an `Option`, one it always sends is the type itself);
-//! - keeps the entry in the closure of a chord: `<Super>e` types one more `!` into it.
+//! - keeps the profile in the closure of a chord: `<Super>e` takes it out of the profiles and puts it back.
 //!
 //! Every line it logs starts with `object:`. Build it with `cargo build -p gnoblin-example-native-object` and run it with
 //! `gnoblin ./target/debug/libnative_object.so`.
@@ -17,42 +17,47 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;
-use gnoblin::std::{EntryModel, FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings};
+use gnoblin::std::{FocusEvent, FocusEventKind, FocusMode, FocusPolicy, FocusSettings, OutputMatch, OutputProfile};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
+    let profiles = model.outputs()?.profiles()?;
 
-    // Made with its text; the caret starts at the end, and positions count characters, not bytes.
-    let entry = EntryModel::new(&objects, "héllo")?;
+    // Made from a record that names a connector no output of this session has, so adding it changes no screen.
+    let profile = OutputProfile::new(
+        &objects,
+        &OutputMatch {
+            connector: Some("HDMI-A-9".to_owned()),
+            ..OutputMatch::default()
+        },
+    )?;
+    profile.set_id("example")?;
     g.log(&format!(
-        "object: made an entry of {} characters with the caret at {}",
-        entry.length()?,
-        entry.caret()?
+        "object: made the profile {:?}, listed {}",
+        profile.id()?,
+        profile.listed()?
     ));
 
     // The library tells `changed` from its next turn, so these lines come after the ones above and below.
     let heard = Rc::new(Cell::new(0_u32));
     let counter = Rc::clone(&heard);
-    entry
+    profiles
         .on_changed(move |g| {
             counter.set(counter.get() + 1);
             g.log(&format!("object: heard changed #{}", counter.get()));
         })?
         .keep();
 
-    entry.insert(", world")?;
-    entry.select_all()?;
-    let selection = entry.selection()?;
+    profiles.add(&profile)?;
     g.log(&format!(
-        "object: text {:?} selected {:?} as {selection:?}",
-        entry.text()?,
-        entry.selected_text()?
+        "object: the profile is listed {}, the session holds {} profile(s)",
+        profile.listed()?,
+        profiles.length()?
     ));
-
-    // Typing over a selection replaces it, so put the caret at the end first: `extend` is an optional argument and is left out.
-    entry.end()?;
 
     // A function of the focus policy: records go in, a record comes out, and a field the caller leaves out has its default.
     let settings = FocusSettings {
@@ -71,10 +76,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
     g.bind("<Super>e", move |g| {
         let before = heard.get();
-        let typed = entry.insert("!").and_then(|()| entry.text());
-        match typed {
-            Ok(text) => g.log(&format!("object: typed, text is {text:?}, heard {before} so far")),
-            Err(error) => g.log(&format!("object: cannot edit the entry: {error}")),
+        let moved = profiles
+            .remove(&profile)
+            .and_then(|removed| profiles.add(&profile).map(|()| removed));
+        match moved {
+            Ok(removed) => g.log(&format!(
+                "object: took the profile out ({removed}) and put it back, heard {before} so far"
+            )),
+            Err(error) => g.log(&format!("object: cannot move the profile: {error}")),
         }
     })?;
 

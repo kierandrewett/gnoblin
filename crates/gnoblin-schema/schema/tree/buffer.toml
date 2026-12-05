@@ -1,0 +1,53 @@
+namespace = "tree"
+version = "0.2.0"
+
+# The `buffer` class: a visual that shows pixels the plugin rendered. Gnoblin draws no UI: a plugin that shows a titlebar,
+# a menu, a toast or a lock screen renders it with its own UI library and hands the picture over here. The compositor
+# draws the picture stretched over the node's rectangle, in the node's place in the paint order, with the node's
+# opacity, effects and corner radius. Input reaches the node as for any node (`input`, `input_mode`, the `tree.event`
+# signal, `seat.focus` for keys).
+[[object]]
+name = "buffer"
+since = "0.2.0"
+base = "node"
+
+# One picture (`BUFFER_MAGIC` in `gnoblin-core-abi` describes the bytes): a header with the picture's width and height
+# in pixels and the rectangles that changed since the last picture, then premultiplied RGBA8 rows. Size, damage and
+# pixels arrive together, so a picture is never shown half written. A picture whose size equals the last one's and that
+# names damage repaints only those rectangles on the outputs; any other repaints the node's rectangle. Refused
+# `bad-value` when the length does not match the header, a side is 0 or over `BUFFER_MAX_SIDE`, there are more than
+# `BUFFER_MAX_DAMAGE` rectangles or one leaves the picture, and `too-large` over `BUFFER_MAX_BYTES`; the buffer then
+# keeps the picture it had. Empty bytes show nothing.
+[[object.property]]
+name = "pixels"
+type = "bytes"
+since = "0.2.0"
+
+# The scale to render the picture at: the largest of the scales of the outputs the node is on (1 on none). A picture
+# of `ceil(width * buffer_scale)` by `ceil(height * buffer_scale)` pixels is sharp on each of them. Published by the
+# compositor when it changes; a plugin watches it and renders again.
+[[object.property]]
+name = "buffer_scale"
+type = "double"
+since = "0.2.0"
+default = 1.0
+readonly = true
+
+# Where a buffer that is a child of a window sits: `frame` (the default) is in front of the window's content and part of
+# the window's frame, so the shape its rounded corners, border and frame shadow follow includes the buffer (a
+# titlebar); `over` is in front and not part of the frame (a badge, a focus ring); `under` is drawn behind the window's
+# content and is not part of the frame (a backdrop, a glow). A buffer that reaches past the frame and is `over` or
+# `under` does not widen the frame. Any other word is refused `bad-value`. Under a parent that is not a window the
+# buffer is drawn in tree order and `placement` only says whether it counts as part of a frame.
+[[object.property]]
+name = "placement"
+type = "string"
+since = "0.2.0"
+default = "frame"
+
+# What the picture shows, as text: a titlebar's title, a menu's items, a toast's message. Pixels cannot be read by a
+# screen reader or a test; this can. The compositor does not draw it.
+[[object.property]]
+name = "label"
+type = "string"
+since = "0.2.0"
