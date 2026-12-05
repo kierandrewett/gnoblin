@@ -25,7 +25,7 @@ output "DP-1" {
     scale 1.25
     // Draw at this multiple of the mode and scale down: 1, 2 or 4.
     supersample 1
-    // normal is the only transform the renderers draw.
+    // normal, or a turn such as rotate-90 for a monitor stood on its side (see Rotation below).
     transform "normal"
     // Both x and y, in logical pixels. Leave it out and the output follows the row of outputs.
     position x=0 y=0
