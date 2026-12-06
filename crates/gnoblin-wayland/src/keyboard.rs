@@ -109,6 +109,9 @@ enum KeyOrigin {
 /// conversion at the boundary between the two.
 const SEAT_KEYCODE_OFFSET: u32 = 8;
 
+/// The `evdev` code of Escape (`KEY_ESC`), which cancels a client's drag and drop.
+const KEY_ESCAPE: u32 = 1;
+
 /// One layout the session can switch between, as the configuration document writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KeySource {
@@ -993,6 +996,12 @@ impl State {
             KeyState::Pressed => SmithayKeyState::Pressed,
             KeyState::Released => SmithayKeyState::Released,
         };
+        // Escape cancels a client's drag and drop and goes no further: the source is told `cancelled` and the surface
+        // under the drag `leave`, as every desktop does, and no client or binding hears the key.
+        if state == KeyState::Pressed && keycode == KEY_ESCAPE && self.cancel_client_drag() {
+            log::debug!(area = "dnd", "Escape cancelled the client drag");
+            return;
+        }
         // A backend and the configuration both name a key by its `evdev` code, and the
         // seat's keymap is an XKB one, whose key codes are the `evdev` code plus eight.
         // Smithay subtracts the eight again when it sends `wl_keyboard.key`, so a client

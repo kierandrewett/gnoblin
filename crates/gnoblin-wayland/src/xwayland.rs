@@ -85,7 +85,6 @@ use std::process::Stdio;
 use std::time::Instant;
 
 use smithay::input::Seat;
-use smithay::input::dnd::DndGrabHandler;
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::backend::ClientId;
@@ -1448,8 +1447,6 @@ impl XWaylandShellHandler for State {
         }
     }
 }
-
-impl DndGrabHandler for State {}
 
 impl XWaylandKeyboardGrabHandler for State {
     fn grab(&mut self, surface: WlSurface, seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {

@@ -14,6 +14,7 @@ mod support;
 
 mod bundled_clients;
 mod bundled_plugins;
+mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
 mod native_clients;

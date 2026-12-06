@@ -634,6 +634,8 @@ pub struct State {
     pub(crate) held_text_inputs: HashMap<ObjectId, gnoblin_wayland_protocols::zwp_text_input_v3::HeldTextInput>,
     /// The last cursor image a client set.
     pub(crate) cursor_image: CursorImageStatus,
+    /// The client drag and drop under way, if any (`glue/wl_data_device_manager.rs`).
+    pub(crate) client_drag: crate::glue::ClientDrag,
     /// Set when a client changes the pointer image; the composer is told at the next frame.
     pub(crate) cursor_shape_changed: bool,
     /// The logical cursor size in pixels, from the configuration.
@@ -1024,6 +1026,7 @@ impl State {
             announced_text_inputs: HashSet::new(),
             held_text_inputs: HashMap::new(),
             cursor_image: CursorImageStatus::default_named(),
+            client_drag: crate::glue::ClientDrag::Idle,
             cursor_shape_changed: false,
             cursor_chain: crate::cursor::cursor_chain(&cursor),
             cursor_size: cursor.size,
