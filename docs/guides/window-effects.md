@@ -260,19 +260,69 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
+## Effect programs
+
+A program is an effect of several passes, each a small WGSL function like a shader, drawn into pictures before the frame.
+It is how a plugin draws a blur, a glow or any look that needs more than one pass over what is behind a node. A plugin
+that draws its own buffer node sets a program on it with `Effect::program`:
+
+```rust
+use gnoblin::host::{Effect, Node, ProgramPass};
+
+const INVERT: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
+    let c = first(uv);
+    return vec4<f32>(c.a - c.rgb, c.a);
+}";
+
+fn invert_behind(node: &Node) -> gnoblin::Result<()> {
+    let mut half = ProgramPass::new(INVERT, "backdrop");
+    half.downscale = 2;
+    node.set_effects(&[Effect::program(vec![half, ProgramPass::new(INVERT, "pass:0")], 0.0)])?;
+    Ok(())
+}
+```
+
+Each pass draws a picture of the node's rectangle grown by the program's `pad` (in logical pixels), at full resolution or at
+a half, a quarter or an eighth. The last pass draws the node's glass: the layer under its background and content, faded
+with the node and cut to its corners. A pass defines `fn draw(uv, p, t)` and returns a premultiplied colour. Every
+coordinate is `uv` over the grown rectangle, from (0, 0) at its top-left to (1, 1) at its bottom-right, whatever the size
+of the picture.
+
+| Function                          | Answers                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `first(uv)`, `second(uv)`         | The pass's first or second input at `uv`; past the edge, the nearest edge pixel. |
+| `first_texel()`, `second_texel()` | One pixel of that input, in `uv`.                                                |
+| `target_texel()`                  | One pixel of the picture the pass draws, in `uv`.                                |
+| `logical_pixel()`                 | One logical pixel, in `uv`.                                                      |
+| `node_rect()`                     | The node's rectangle in `uv`: left, top, right, bottom.                          |
+
+An input is `backdrop` (the layers below the node, every secure window black), `content` (the node's own pixels) or
+`pass:N` (the picture of an earlier pass, counted from 0). A pass reads `second` only when it names a second input.
+
+The limits of a shader apply to each pass. A program also has these limits:
+
+- At most 20 passes, and one program on a node.
+- `pad` from 0 to 2048.
+- A pass reads only a pass before it.
+- The names `first`, `second`, `first_texel`, `second_texel`, `target_texel`, `logical_pixel` and `node_rect` belong to the
+  compositor.
+
+The compositor checks every pass when you write the list. It refuses the whole list on a bad pass, and names the pass, the
+line and the column. `user-shaders false` refuses programs too. GLES and Vulkan draw programs. The software renderer does
+not, and names the effect `program: unsupported-by-renderer` in the node's `skipped`. The slow-shader cut-off counts a
+program as one shader, the time of all its passes in a frame, and names one it switched off `program: over-budget`.
+
 ## Blur behind a panel or popup
 
 A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
-capability. This is separate from the style. Blur follows the surface's alpha, so transparent margins and shadows stay
-sharp.
+capability. This is separate from the style.
 
 1. Create a `wl_region` in surface-local coordinates.
 2. Set it as the effect's blur region.
 3. Commit the surface with the matching buffer.
 
 The compositor copies the region, keeps holes and disjoint rectangles, and clips it to the surface. A null or empty region
-removes blur on the next commit. Destroying the effect returns the surface to the blur a style gives it, if any.
+removes it on the next commit.
 
-The protocol sends a shape and no strength: client requests get a radius of 24. The blur fades with the surface's own
-alpha, so a panel's fade-in and fade-out need no help from the client. Layer surfaces in the same stack layer share one
-backdrop captured before the layer paints, so adjacent panels do not sample each other's tint.
+The protocol sends a shape and no strength. The compositor records the region and draws nothing for it itself: what a
+request looks like is up to the plugin that draws it.
