@@ -45,6 +45,15 @@ pub struct ChordEvent {
     pub state: ChordState,
 }
 
+impl ChordEvent {
+    /// Whether the chord went down (a region: the pointer has rested in it for its dwell), as opposed to a release or a
+    /// repeat. A page can test it without naming the state's type.
+    #[must_use]
+    pub fn pressed(&self) -> bool {
+        self.state == ChordState::Press
+    }
+}
+
 /// The phase of a pointer drag or a touchpad gesture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragPhase {

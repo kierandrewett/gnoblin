@@ -231,12 +231,11 @@ for 150 ms:
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::host::ChordState;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Res<()> {
     g.host().bind_region("top-left", 150, |g, event| {
-        if event.state == ChordState::Press {
+        if event.pressed() {
             g.spawn("fuzzel").ok();
         }
     })?;
