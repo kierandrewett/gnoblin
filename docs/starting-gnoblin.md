@@ -129,7 +129,7 @@ The devkit's own lines, such as the renderer that started or a cast's frame rate
 goes to the log window. Escape closes the box.
 
 The **Outputs** menu shows the output as two lines, the same as `gnoblinctl output list` shows it (see
-[how a monitor's numbers read](/guides/monitors#read-a-monitors-numbers)). Under them it sets the size, the scale and
+[how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers)). Under them it sets the size, the scale and
 the supersample factor, and adds or removes an output.
 
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
