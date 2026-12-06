@@ -133,8 +133,9 @@ The **Outputs** menu shows the output as two lines, the same as `gnoblinctl outp
 the supersample factor, and adds or removes an output.
 
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
-is see-through and takes no input, so you can still click and type in the session underneath it. It shows only what
-the devkit measured. A value it does not know is left out. In full detail it shows:
+is see-through and takes no input, so you can still click and type in the session underneath it.
+
+It shows only what the devkit measured. A value it does not know is left out. In full detail it shows:
 
 - how many new frames arrived in the last second, next to the output's refresh rate. The session sends a frame only
   when the picture changed, so a still desktop sends few;
@@ -147,6 +148,7 @@ the devkit measured. A value it does not know is left out. In full detail it sho
 - the CPU the devkit, the compositor and the whole session use, as a percentage of one core.
 
 A 95th percentile frame time longer than one and a half refresh periods, and CPU use over 80 %, are shown in amber.
+
 **Stats layout** in the menu picks the corner and switches between this full view and a compact view (the new frames
 and the output's two lines). The session never gets Ctrl+Shift+F12. The devkit remembers the overlay's corner and
 detail for next time.
