@@ -44,10 +44,30 @@
 //!
 //! Nothing here loads a plugin. The sections are read and checked, so a mistake in one is a message with a file and a line, and
 //! the host that loads the plugins reads the same values. This crate knows no core section, so the caller passes their names.
+//!
+//! ## A plugin's block
+//!
+//! A plugin reads its own keys (every child of its section that is not the host's) through the core's `config_block`, as the
+//! text [`PluginSection::block`] holds: one record per line, the fields of a record split by a tab.
+//!
+//! | Record                                     | Meaning                                                                    |
+//! | ------------------------------------------ | -------------------------------------------------------------------------- |
+//! | `N` depth name type children               | a node; depth 0 is a key of the section, `children` is `1` for a block     |
+//! | `@` line file                              | where the node before it is written (the file as messages show it)         |
+//! | `A` type value                             | the next argument of the node before it                                    |
+//! | `P` name type value                        | the next property of the node before it                                    |
+//!
+//! A type is the type annotation as written (`(u8)5`), empty for none. A value is a kind letter and its text: `s` a string, `i`
+//! a whole number, `f` a number with a fraction, `b` `true` or `false`, `n` `#null`. In a name, a type, a file and a string,
+//! `\` is written `\\`, a tab `\t`, a line feed `\n` and a
+//! carriage return `\r`. The nodes come in the order written, each followed by its place, its arguments, its properties and
+//! then its children. [`PluginSection::settings`] is the same text without the `@` records.
+
+use std::fmt::Write as _;
 
 use crate::ast::{Node, Scalar};
 use crate::diagnostic::Diagnostic;
-use crate::source::Span;
+use crate::source::{Sources, Span};
 
 /// The plugins that ship with Gnoblin and are on without a section, in their load order. Each is a crate under `plugins/` in the
 /// source tree, installed in `<libdir>/gnoblin/plugins/` (`cargo xtask dist`, `cargo xtask stage`); `name false` turns one off.
@@ -93,8 +113,12 @@ pub struct PluginSection {
     /// `isolate`: run it in a child process.
     pub isolate: Option<bool>,
     /// The plugin's own keys (every child that is not the host's), as one text that leaves out where they are written: two
-    /// readings of the section compare equal when its settings did not change, whatever moved around them.
+    /// readings of the section compare equal when its settings did not change, whatever moved around them. It is
+    /// [`PluginSection::block`] without the places.
     pub settings: String,
+    /// The plugin's own keys with the place of each, as the plugin reads them (see "A plugin's block" above). Empty for a
+    /// section written as `name true` or `name false`.
+    pub block: String,
 }
 
 impl PluginSection {
@@ -118,8 +142,9 @@ pub fn is_enabled(name: &str, section: Option<&PluginSection>, bundled: &[&str])
     }
 }
 
-/// One plugin of a [`PluginSet`]: its name, whether it is on, and the load keys of its section.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One plugin of a [`PluginSet`]: its name, whether it is on, and the load keys of its section. Two entries are equal when they
+/// differ at most in where the plugin's keys are written ([`PluginEntry::block`]).
+#[derive(Clone, Debug)]
 pub struct PluginEntry {
     /// The plugin's name.
     pub name: String,
@@ -138,6 +163,9 @@ pub struct PluginEntry {
     /// The plugin's own keys, as [`PluginSection::settings`] has them; empty without a section. An edit of them is an edit of
     /// the entry, so a plugin that failed loads again when the user edits any of its settings.
     pub settings: String,
+    /// The plugin's own keys with their places, as [`PluginSection::block`] has them: what the plugin reads. Not part of the
+    /// entry's equality, so a line added above the section is no edit of the plugin.
+    pub block: String,
 }
 
 impl PluginEntry {
@@ -151,6 +179,7 @@ impl PluginEntry {
             command: section.command.clone(),
             isolate: section.isolate == Some(true),
             settings: section.settings.clone(),
+            block: section.block.clone(),
         }
     }
 
@@ -164,9 +193,26 @@ impl PluginEntry {
             command: None,
             isolate: false,
             settings: String::new(),
+            block: String::new(),
         }
     }
 }
+
+impl PartialEq for PluginEntry {
+    fn eq(&self, other: &Self) -> bool {
+        // Every field but `block`, whose places alone may differ when `settings` is the same.
+        self.name == other.name
+            && self.enabled == other.enabled
+            && self.bundled == other.bundled
+            && self.configured == other.configured
+            && self.path == other.path
+            && self.command == other.command
+            && self.isolate == other.isolate
+            && self.settings == other.settings
+    }
+}
+
+impl Eq for PluginEntry {}
 
 /// Every plugin the session knows of, in load order: the bundled plugins with no section, in bundled order, then every plugin
 /// with a section, in the order the sections were first written. A plugin that is off is in the set too, so the set lists what
@@ -222,16 +268,22 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// Reads every top-level node of the merged tree whose name is not in `core` as a plugin section, in the order they were first
-/// written. A problem is pushed to `diagnostics`; a section with a problem is left out.
-pub fn read_sections(nodes: &[Node], core: &[&str], diagnostics: &mut Vec<Diagnostic>) -> Vec<PluginSection> {
+/// written. A problem is pushed to `diagnostics`; a section with a problem is left out. `sources` are the files the tree was read
+/// from, which give each of the plugin's keys its place.
+pub fn read_sections(
+    nodes: &[Node],
+    core: &[&str],
+    sources: &Sources,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<PluginSection> {
     nodes
         .iter()
         .filter(|node| !core.contains(&node.name.as_str()))
-        .filter_map(|node| read_section(node, diagnostics))
+        .filter_map(|node| read_section(node, sources, diagnostics))
         .collect()
 }
 
-fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<PluginSection> {
+fn read_section(node: &Node, sources: &Sources, diagnostics: &mut Vec<Diagnostic>) -> Option<PluginSection> {
     let mut found: Vec<Diagnostic> = Vec::new();
     let mut fail = |span: Span, message: String| found.push(Diagnostic::error(Some(span), message));
     if !valid_name(&node.name) {
@@ -251,6 +303,7 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         command: None,
         isolate: None,
         settings: String::new(),
+        block: String::new(),
     };
     let Some(children) = &node.children else {
         // The shorthand: `overview false`.
@@ -330,35 +383,79 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         let key = child.name.as_str();
         !RESERVED_KEYS.contains(&key) && !REMOVED_KEYS.contains(&key)
     }) {
-        write_settings(child, &mut section.settings);
+        encode(child, 0, None, &mut section.settings);
+        encode(child, 0, Some(sources), &mut section.block);
     }
     let ok = found.is_empty();
     diagnostics.extend(found);
     ok.then_some(section)
 }
 
-/// Appends `node` and everything under it to `out` without the places they are written at, so an edit that only moves a setting
-/// (a line added above the block) leaves the text as it was.
-fn write_settings(node: &Node, out: &mut String) {
-    use std::fmt::Write as _;
-    let _ = write!(out, "{:?}", node.name);
-    if let Some(ty) = &node.ty {
-        let _ = write!(out, "({ty:?})");
+/// Appends `node` and everything under it to `out` as records of a plugin's block (see "A plugin's block" above), at `depth`.
+/// With `places`, each node is followed by where it is written; without, the text leaves the places out, so an edit that only
+/// moves a setting (a line added above the block) leaves it as it was.
+fn encode(node: &Node, depth: usize, places: Option<&Sources>, out: &mut String) {
+    let _ = write!(out, "N\t{depth}\t");
+    escape(&node.name, out);
+    out.push('\t');
+    escape(node.ty.as_deref().unwrap_or(""), out);
+    out.push_str(if node.children.is_some() { "\t1\n" } else { "\t0\n" });
+    if let Some(sources) = places {
+        let line = sources.position(node.span).line;
+        let _ = write!(out, "@\t{line}\t");
+        escape(&sources.display_path(sources.path(node.span.file)), out);
+        out.push('\n');
     }
     for arg in &node.args {
-        let _ = write!(out, " {:?}{:?}", arg.ty, arg.value);
+        out.push_str("A\t");
+        escape(arg.ty.as_deref().unwrap_or(""), out);
+        out.push('\t');
+        encode_scalar(&arg.value, out);
+        out.push('\n');
     }
     for prop in &node.props {
-        let _ = write!(out, " {:?}={:?}{:?}", prop.name, prop.ty, prop.value);
+        out.push_str("P\t");
+        escape(&prop.name, out);
+        out.push('\t');
+        escape(prop.ty.as_deref().unwrap_or(""), out);
+        out.push('\t');
+        encode_scalar(&prop.value, out);
+        out.push('\n');
     }
-    if let Some(children) = &node.children {
-        out.push('{');
-        for child in children {
-            write_settings(child, out);
+    for child in node.children.iter().flatten() {
+        encode(child, depth + 1, places, out);
+    }
+}
+
+fn encode_scalar(value: &Scalar, out: &mut String) {
+    match value {
+        Scalar::Null => out.push('n'),
+        Scalar::Bool(flag) | Scalar::Bare(flag) => {
+            let _ = write!(out, "b{flag}");
         }
-        out.push('}');
+        Scalar::Int(number) => {
+            let _ = write!(out, "i{number}");
+        }
+        Scalar::Float(number) => {
+            let _ = write!(out, "f{number:?}");
+        }
+        Scalar::Str(text) => {
+            out.push('s');
+            escape(text, out);
+        }
     }
-    out.push(';');
+}
+
+fn escape(text: &str, out: &mut String) {
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
 }
 
 fn example(key: &str) -> &'static str {

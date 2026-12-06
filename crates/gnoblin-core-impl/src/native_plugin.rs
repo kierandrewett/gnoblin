@@ -399,12 +399,15 @@ impl HostThread {
         let order: Vec<PluginId> = set.plugins().iter().map(|entry| self.id_of(&entry.name)).collect();
         host::set_plugin_order(&order);
         for (entry, &id) in set.plugins().iter().zip(&order) {
+            // The block a generation of the plugin reads from now on, the one that starts below included.
+            crate::plugin_config::set_block(id, &entry.block);
             let slot = match old.iter().position(|slot| slot.entry.name == entry.name) {
                 Some(at) => {
                     let mut slot = old.remove(at);
                     let edited = slot.entry != *entry;
+                    let keys_changed = slot.entry.settings != entry.settings;
                     slot.entry = entry.clone();
-                    self.update(&mut slot, edited);
+                    self.update(&mut slot, edited, keys_changed);
                     if slot.state == PluginState::Degraded {
                         let name = slot.entry.name.clone();
                         log::info!(
@@ -426,7 +429,7 @@ impl HostThread {
                         error: None,
                         watching: None,
                     };
-                    self.update(&mut slot, true);
+                    self.update(&mut slot, true, false);
                     slot
                 }
             };
@@ -434,8 +437,9 @@ impl HostThread {
         }
     }
 
-    /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new).
-    fn update(&self, slot: &mut PluginSlot, edited: bool) {
+    /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new). `keys_changed`: the plugin's own keys
+    /// changed, which a running plugin hears through its `on_config` callbacks, or by a reload when it has none.
+    fn update(&self, slot: &mut PluginSlot, edited: bool, keys_changed: bool) {
         let name = slot.entry.name.clone();
         if !slot.entry.enabled {
             if slot.state != PluginState::Disabled {
@@ -487,6 +491,19 @@ impl HostThread {
                 if moved {
                     plugin.set_path(&found.path);
                     plugin.controller().request(host::ReloadTrigger::Config);
+                } else if keys_changed {
+                    if crate::plugin_config::changed(slot.id) {
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} was told its keys in config.kdl changed"
+                        );
+                    } else {
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
+                        );
+                        plugin.controller().request(host::ReloadTrigger::Config);
+                    }
                 }
             }
             Some(plugin) if edited || moved => {

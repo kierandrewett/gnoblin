@@ -145,6 +145,62 @@ Every plugin's callbacks run on one thread, the plugin host. A `Gnoblin` is neit
 another thread back to the plugin host with a `Poster`. A callback that runs longer than 2 seconds counts against the
 plugin; [Plugins](/plugins#slow-plugins) says what happens next.
 
+## Read your settings
+
+Your plugin's settings are the keys of its own block in `config.kdl`, written the way the user writes any section:
+
+```kdl
+myplugin {
+    greeting "hello"
+    count 3
+}
+```
+
+`g.config()` gives the block as the user wrote it: each key with its arguments, properties, children and the line it is on.
+The host's keys `enabled`, `path`, `command` and `isolate` are not in it, so do not use those names for settings of your own.
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::config::Block;
+
+fn apply(g: &Gnoblin, block: &Block) {
+    for problem in block.unknown(&["greeting", "count"]) {
+        g.report_config(&problem);
+    }
+    if let Some(key) = block.get("greeting") {
+        match key.string() {
+            Ok(greeting) => g.log(greeting),
+            Err(problem) => g.report_config(&problem),
+        }
+    }
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    apply(g, &g.config()?);
+    g.on_config(apply)?;
+    Ok(())
+}
+```
+
+Each key has typed readers that take one value (`bool`, `int`, `float`, `string`) or a list of strings (`strings`, for a
+command and its arguments). A reader returns a problem when the key has another kind of value. `report_config` logs a
+problem as a warning, with the file and line in front:
+
+```text
+config.kdl:3: `count` takes a whole number, not a string
+```
+
+Check your settings when you read them, and keep going with the ones that are right. `gnoblinctl config validate` checks
+the host's keys of a block, and not yours. It cannot load your plugin to ask it.
+
+When the user saves `config.kdl` with different settings for your plugin, the `on_config` callback runs with the new block.
+Your plugin keeps running. A plugin with no `on_config` callback is reloaded instead, and its `main` reads the new block.
+A line that only moves your block, such as a comment added above it, changes nothing.
+
+Example 44 (`examples/44-native-config`) reads its settings this way and calls another plugin's export with
+`g.call_export`.
+
 ## Export a function
 
 An export is a function other programs call by name: `gnoblinctl plugin call`, and a shortcut with `call` in

@@ -19,7 +19,7 @@ fn sections_of(main: &str, files: &[(&str, &str)]) -> (Vec<PluginSection>, Vec<S
     let loaded = home.load();
     assert_eq!(errors(&loaded), Vec::<String>::new(), "the files load");
     let mut found = Vec::new();
-    let sections = read_sections(&loaded.nodes, CORE, &mut found);
+    let sections = read_sections(&loaded.nodes, CORE, &loaded.sources, &mut found);
     let rendered = found.iter().map(|found| found.render(&loaded.sources)).collect();
     (sections, rendered)
 }
@@ -100,6 +100,34 @@ fn an_edit_of_a_plugins_own_keys_is_an_edit_of_its_entry_and_a_move_is_not() {
         first,
         "a removed host key is no setting of the plugin"
     );
+}
+
+#[test]
+fn a_plugins_block_is_its_own_keys_with_their_places_and_values_as_written() {
+    let main = "include \"more.kdl\"\n\nclock {\n    enabled true\n    format \"%H:%M\\tsharp\"\n    (u8)size 5 big=#true scale=0.5\n    zone #null {\n        name \"Europe/London\"\n    }\n}\n";
+    let (sections, errs) = sections_of(main, &[("more.kdl", "other true\n")]);
+    assert_eq!(errs, Vec::<String>::new());
+    let clock = sections.iter().find(|section| section.name == "clock").expect("clock");
+    assert_eq!(
+        clock.block,
+        "N\t0\tformat\t\t0\n@\t5\tconfig.kdl\nA\t\ts%H:%M\\tsharp\n\
+         N\t0\tsize\tu8\t0\n@\t6\tconfig.kdl\nA\t\ti5\nP\tbig\t\tbtrue\nP\tscale\t\tf0.5\n\
+         N\t0\tzone\t\t1\n@\t7\tconfig.kdl\nA\t\tn\n\
+         N\t1\tname\t\t0\n@\t8\tconfig.kdl\nA\t\tsEurope/London\n",
+        "the host's `enabled` is left out, and each node says where it is written"
+    );
+    let without_places: String = clock
+        .block
+        .lines()
+        .filter(|line| !line.starts_with('@'))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(
+        clock.settings, without_places,
+        "the settings are the block without its places"
+    );
+    let short = sections.iter().find(|section| section.name == "other").expect("other");
+    assert_eq!(short.block, "", "`name true` has no keys of its own");
 }
 
 #[test]
@@ -262,6 +290,7 @@ fn section(name: &str, enabled: Option<bool>) -> PluginSection {
         command: None,
         isolate: None,
         settings: String::new(),
+        block: String::new(),
     }
 }
 

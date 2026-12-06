@@ -17,6 +17,7 @@ mod bundled_plugins;
 mod default_desktop;
 mod desktop_windows;
 mod native_clients;
+mod native_config;
 mod native_displays;
 mod native_errors;
 mod native_focus;

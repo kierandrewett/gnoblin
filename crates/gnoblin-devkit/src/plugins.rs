@@ -105,7 +105,7 @@ pub fn devkit_config(config_dir: &Path) -> std::io::Result<PathBuf> {
 /// [`SwitchError::Read`] or [`SwitchError::Invalid`] when the configuration cannot be read.
 pub fn plugin_enabled(config: &Path, name: &str) -> Result<bool, SwitchError> {
     let loaded = load(config)?;
-    Ok(enabled_in(&loaded.nodes, name))
+    Ok(enabled_in(&loaded, name))
 }
 
 /// Turns the plugin `name` on or off in `config`, as the module docs describe.
@@ -153,7 +153,7 @@ pub fn set_plugin_enabled(config: &Path, name: &str, enabled: bool) -> Result<()
     let target = std::fs::canonicalize(config).unwrap_or_else(|_| config.to_path_buf());
     replace(&target, &written)?;
     let applied = match load(config) {
-        Ok(again) => enabled_in(&again.nodes, name) == enabled,
+        Ok(again) => enabled_in(&again, name) == enabled,
         Err(_) => false,
     };
     if !applied {
@@ -189,16 +189,18 @@ fn load(config: &Path) -> Result<gnoblin_kdl::Loaded, SwitchError> {
     Ok(loaded)
 }
 
-/// Whether the merged top-level `nodes` turn the plugin `name` on.
-fn enabled_in(nodes: &[Node], name: &str) -> bool {
+/// Whether the merged top-level nodes of `loaded` turn the plugin `name` on.
+fn enabled_in(loaded: &gnoblin_kdl::Loaded, name: &str) -> bool {
     let mut diagnostics = Vec::new();
     let sections = gnoblin_kdl::read_sections(
-        &nodes
+        &loaded
+            .nodes
             .iter()
             .filter(|node| node.name == name)
             .cloned()
             .collect::<Vec<_>>(),
         &[],
+        &loaded.sources,
         &mut diagnostics,
     );
     gnoblin_kdl::is_enabled(name, sections.first(), gnoblin_kdl::BUNDLED)

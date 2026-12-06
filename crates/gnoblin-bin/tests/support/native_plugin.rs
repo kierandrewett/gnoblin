@@ -112,6 +112,8 @@ pub struct Plugins {
     pub settings: PathBuf,
     /// Example 39: the code and target of a refused call: `already_exists`, `not_found`, and a bad argument that has no code.
     pub errors: PathBuf,
+    /// Example 44: reads its own block of `config.kdl`, reports a wrong key at its line, hears an edit and calls an export.
+    pub config: PathBuf,
     /// Example 28: key chords on the seat's input context of the core, in generation 1.
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
@@ -166,6 +168,8 @@ fn build_plugins() -> Result<Plugins, String> {
             "gnoblin-fixture-plugin-settings",
             "-p",
             "gnoblin-example-native-errors",
+            "-p",
+            "gnoblin-example-native-config",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -191,6 +195,7 @@ fn build_plugins() -> Result<Plugins, String> {
         root: debug.join("libnative_root.so"),
         settings: debug.join("libplugin_settings.so"),
         errors: debug.join("libnative_errors.so"),
+        config: debug.join("libnative_config.so"),
     })
 }
 

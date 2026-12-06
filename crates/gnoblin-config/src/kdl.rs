@@ -670,7 +670,7 @@ fn lower(loaded: &Loaded) -> Lowered {
     // lowered without a schema.
     let mut not_plugins: Vec<&str> = TOP_LEVEL_KEYS.to_vec();
     not_plugins.extend(["plugins", "plugin-sections"]);
-    let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &mut lowerer.diagnostics);
+    let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &loaded.sources, &mut lowerer.diagnostics);
     lowerer.plugin_mode = true;
     let root = Path::root().key("plugin-sections");
     let mut sections = BTreeMap::new();

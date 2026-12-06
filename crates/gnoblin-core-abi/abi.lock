@@ -586,7 +586,7 @@ field | GnoblinObjectApi.last_error_code | unsafe extern "C" fn(buf: *mut u8, ca
 field | GnoblinObjectApi.retain | unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32 @160 +8 | 1.0
 field | GnoblinObjectApi.last_failure | unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32 @168 +8 | 1.0
 
-struct | GnoblinApi | size 528 align 8 extensible | 1.0
+struct | GnoblinApi | size 552 align 8 extensible | 1.0
 
 field | GnoblinApi.size | u32 @0 +4 | 1.0
 field | GnoblinApi.major | u32 @4 +4 | 1.0
@@ -656,3 +656,6 @@ field | GnoblinApi.next_timer | unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut 
 field | GnoblinApi.operation_begin | unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinObj) -> i32 @504 +8 | 1.0
 field | GnoblinApi.operation_finish | unsafe extern "C" fn(ctx: GnoblinCtx, op: GnoblinObj, code: GnoblinStr, words: GnoblinStr) -> i32 @512 +8 | 1.0
 field | GnoblinApi.export_register | unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @520 +8 | 1.0
+field | GnoblinApi.config_block | unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32 @528 +8 | 1.0
+field | GnoblinApi.on_config | unsafe extern "C" fn(ctx: GnoblinCtx, cb: GnoblinShutdownFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @536 +8 | 1.0
+field | GnoblinApi.export_call | unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize, out: *mut GnoblinBuf) -> i32 @544 +8 | 1.0

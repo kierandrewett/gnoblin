@@ -103,6 +103,7 @@ pub fn reset_session() {
     crate::budget::reset();
     crate::document::reset();
     crate::plugin_exports::reset();
+    crate::plugin_config::reset();
 }
 
 /// What the callback budget has seen of `plugin`: the limits, its strikes, whether it is degraded, and what of it ran past its limit

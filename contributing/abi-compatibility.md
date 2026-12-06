@@ -226,6 +226,22 @@ method of its own, such as `audio.set_default`. Only the core makes and settles 
 - Both run on the plugin thread. A context that is not live fails with `E_STALE` or `E_RETIRED`.
 - A client asks `table_has` before it calls them. On a core built before them, `gnoblin_core::private` answers `Unsupported`.
 
+### The plugin block and export call functions
+
+`GnoblinApi` has three functions, `config_block(ctx, out)`, `on_config(ctx, cb, user, drop_user)` and
+`export_call(ctx, name, args, n_args, out)`, appended after `export_register` within ABI 1.0. The table grew from 528 to 552 bytes.
+
+- `config_block` writes the plugin's own block of `config.kdl` to `out` as UTF-8 records, one per line: a node (`N`), its place (`@`),
+  its arguments (`A`) and properties (`P`). `crates/gnoblin-kdl/src/plugins.rs` ("A plugin's block") is the format; a client parses it
+  and never sees KDL. The host's keys of the section are not in it.
+- `on_config` registers a callback of the `GnoblinShutdownFn` shape (`user` alone). It runs on the plugin thread when a reload changed
+  the plugin's own keys, and the callback reads the new block with `config_block`. A plugin whose serving generation has none is reloaded
+  instead.
+- `export_call` runs the export that holds `name` now, on the plugin thread, and writes its answer in words to `out`. It fails with
+  `E_ERR` and the reason as the last error.
+- The Rust surface is `Host::config`, `Host::on_config`, `Host::report_config` and `Host::call_export`, with the same calls on the
+  root `Gnoblin`. They ask `table_has` first, and a core built before the functions answers `Unsupported`.
+
 ### The begin-desktop function
 
 `GnoblinStdApi` has a function `begin_desktop(ctx)`, appended after `object_api` within ABI 1.0. The table grew from 1008 to 1016 bytes.

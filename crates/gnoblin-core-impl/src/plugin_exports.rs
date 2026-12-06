@@ -234,9 +234,14 @@ fn render(value: &Val) -> String {
     }
 }
 
-/// Runs the export that holds `name` with `args`, on the plugin host thread, and says what it answered. `Err` says why nothing
-/// ran, or how the export failed, with the plugin named.
+/// Runs the export that holds `name` with `args`, each read as a bare value of `config.kdl`, on the plugin host thread, and says
+/// what it answered. `Err` says why nothing ran, or how the export failed, with the plugin named.
 pub(crate) fn call(name: &str, args: &[String]) -> Result<String, String> {
+    call_values(name, &args.iter().map(|arg| cast(arg)).collect::<Vec<_>>())
+}
+
+/// [`call`] with the arguments as values: what a plugin's `export_call` runs.
+pub(crate) fn call_values(name: &str, values: &[Val]) -> Result<String, String> {
     let held = table()
         .holder(name)
         .map(|claim| (claim.invoke, claim.user, claim.generation));
@@ -244,7 +249,6 @@ pub(crate) fn call(name: &str, args: &[String]) -> Result<String, String> {
         return Err(format!("no plugin exports {name}"));
     };
     let plugin = plugin_name(generation);
-    let values: Vec<Val> = args.iter().map(|arg| cast(arg)).collect();
     let arena = Arena::new();
     let raws: Vec<GnoblinValue> = values.iter().map(|value| to_raw(value, &arena)).collect();
     let mut out = none_value();
