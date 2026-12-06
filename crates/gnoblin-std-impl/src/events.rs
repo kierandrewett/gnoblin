@@ -76,6 +76,7 @@ impl State {
             graveyard: Vec::new(),
             slides: Vec::new(),
             holding: HashMap::new(),
+            slide_rest: HashMap::new(),
             policy: Policy::default(),
             wm: crate::policy::WmSettings::default(),
             last_focus: None,
@@ -166,6 +167,7 @@ impl State {
         let root = self.roots[0];
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
         self.rec.remove(&id);
+        self.slide_rest.remove(&id);
         crate::object::client::forget_client(self.ctx, id);
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }

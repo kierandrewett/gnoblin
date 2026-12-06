@@ -13,7 +13,8 @@
 //! one.
 //!
 //! It exports functions for the window that has the keyboard, which a `call` shortcut binds to keys (`exports`): close, maximise,
-//! fullscreen, minimise, keep above, sticky, snap to a half, a quarter or all of the work area, restore and centre.
+//! fullscreen, minimise, keep above, sticky, snap to a half, a quarter or all of the work area, restore and centre. It holds which
+//! windows are sticky: `window-rules` gives its rules' word through `window-state::sticky-rule`, and the sticky key wins over it.
 //!
 //! To learn from: starting std's window policies (`WindowState`, `FocusPolicy`), reading a block of `config.kdl` and adding one key
 //! of its own.

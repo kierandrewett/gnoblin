@@ -336,6 +336,11 @@ impl State {
         if let Some(target) = target {
             self.link(target, client, arrived);
         }
+        // A window a slide was carrying off its output with the workspace it left (a sticky window that goes with the one shown now)
+        // stays where it rested.
+        if let Some(rest) = self.slide_rest.remove(&client) {
+            nodes::write_num(&self.g, client, "x", rest);
+        }
         // A dialog stays with its parent: it goes wherever the parent goes.
         for dialog in self.dialogs_of(client) {
             self.move_client(dialog, target, false);

@@ -9,8 +9,9 @@
 //! - `window-state::restore`: leaves fullscreen, else maximised, else the snap.
 //! - `window-state::centre`: floats the window in the middle of its output's work area, at its size.
 //!
-//! A sticky window goes with its output: when the output shows another workspace, the window moves to it, as a window rule's
-//! `sticky` does.
+//! A sticky window goes with its output: when the output shows another workspace, the window moves to it. The plugin is the one
+//! that holds which windows are sticky: `window-state::sticky-rule WINDOW true|false` takes a rule's word for the window with the id
+//! `WINDOW` (`window-rules` calls it for its `sticky`), and the user's choice with `window-state::sticky` wins over that word.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -43,17 +44,41 @@ const ZONES: [(&str, SnapZone, &str); 9] = [
     ("full", SnapZone::Top, "snapped to the whole work area"),
 ];
 
-/// What `window-state::sticky` keeps.
+/// One window that is sticky, or that a rule or the user said something of.
+struct StickyWindow {
+    /// The id of the output it goes with.
+    output: String,
+    /// A rule's word (`window-state::sticky-rule`).
+    rule: bool,
+    /// The user's choice (`window-state::sticky`), which wins over the rule's word.
+    choice: Option<bool>,
+}
+
+impl StickyWindow {
+    fn new(output: String) -> Self {
+        Self {
+            output,
+            rule: false,
+            choice: None,
+        }
+    }
+
+    /// Whether the window is sticky now.
+    fn sticky(&self) -> bool {
+        self.choice.unwrap_or(self.rule)
+    }
+}
+
+/// What the sticky functions keep.
 #[derive(Default)]
 struct Sticky {
-    /// Each sticky window's id, and the id of the output it goes with.
-    windows: HashMap<String, String>,
-    /// The ids of the workspaces whose `shown` the plugin hears.
+    /// The windows by id.
+    windows: HashMap<String, StickyWindow>,
+    /// The ids of the workspaces whose `shown` this generation hears.
     watched: HashSet<String>,
 }
 
-/// The sticky windows of this generation. Not a thread-local: an export runs on the plugin thread and a workspace's `shown` on the
-/// library's.
+/// The sticky windows. Not a thread-local: an export runs on the plugin thread and a workspace's `shown` on the library's.
 static STICKY: LazyLock<Mutex<Sticky>> = LazyLock::new(Mutex::default);
 
 /// [`STICKY`], locked.
@@ -61,11 +86,21 @@ fn sticky_state() -> MutexGuard<'static, Sticky> {
     STICKY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Registers every export and starts moving sticky windows with their output's workspace.
+/// Registers every export and starts moving sticky windows with their output's workspace. What an earlier generation heard ended
+/// with it; the windows it kept sticky stay sticky.
 pub(crate) fn start(g: &Gnoblin) -> gnoblin::Result<()> {
-    *sticky_state() = Sticky::default();
+    sticky_state().watched.clear();
     for export in [
-        close, maximise, fullscreen, minimise, keep_above, sticky, snap, restore, centre,
+        close,
+        maximise,
+        fullscreen,
+        minimise,
+        keep_above,
+        sticky,
+        sticky_rule,
+        snap,
+        restore,
+        centre,
     ] {
         g.export(export)?;
     }
@@ -115,7 +150,8 @@ fn bring_sticky(g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Res
     let windows: Vec<(String, String)> = sticky_state()
         .windows
         .iter()
-        .map(|(id, on)| (id.clone(), on.clone()))
+        .filter(|(_, window)| window.sticky())
+        .map(|(id, window)| (id.clone(), window.output.clone()))
         .collect();
     let clients = g.clients()?;
     for (id, went_with) in windows {
@@ -123,11 +159,7 @@ fn bring_sticky(g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Res
             sticky_state().windows.remove(&id);
             continue;
         };
-        let on = client
-            .output()?
-            .map(|shown| shown.id())
-            .transpose()?
-            .unwrap_or(went_with);
+        let on = output_of(&client)?.unwrap_or(went_with);
         if on == output && client.move_to_workspace(workspace)? {
             g.host().log_at(
                 gnoblin::host::LogLevel::Debug,
@@ -137,9 +169,16 @@ fn bring_sticky(g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Res
                 ),
             );
         }
-        sticky_state().windows.insert(id, on);
+        if let Some(window) = sticky_state().windows.get_mut(&id) {
+            window.output = on;
+        }
     }
     Ok(())
+}
+
+/// The id of the output that shows `client`, if one does.
+fn output_of(client: &Client) -> gnoblin::Result<Option<String>> {
+    client.output()?.map(|output| output.id()).transpose()
 }
 
 /// Refuses arguments for an export that takes none.
@@ -245,22 +284,46 @@ fn sticky(g: &Gnoblin, args: &[Val]) -> Res<Val> {
         // A workspace a plugin added before this one started hearing the list is heard from now.
         watch_all(&Workspaces::get(&g.objects()?.std()?)?)?;
         let id = client.id()?;
-        let output = client
-            .output()?
-            .map(|output| output.id())
-            .transpose()?
-            .unwrap_or_default();
+        let output = output_of(client)?.unwrap_or_default();
         let now = {
             let mut state = sticky_state();
-            if state.windows.remove(&id).is_some() {
-                false
-            } else {
-                state.windows.insert(id, output);
-                true
-            }
+            let window = state.windows.entry(id).or_insert_with(|| StickyWindow::new(output));
+            let now = !window.sticky();
+            window.choice = Some(now);
+            now
         };
         Ok(if now { "sticky" } else { "no longer sticky" })
     })
+}
+
+/// A rule's word that the window with the id in the first argument is sticky (`true`) or not (`false`). It counts while the user made
+/// no choice with `window-state::sticky`.
+#[gnoblin::export("window-state::sticky-rule")]
+fn sticky_rule(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+    let (id, word) = match args {
+        [Val::Text(id), Val::Bool(word)] => (id.clone(), *word),
+        [Val::Int(id), Val::Bool(word)] => (id.to_string(), *word),
+        [Val::Uint(id), Val::Bool(word)] => (id.to_string(), *word),
+        _ => {
+            return Err(Fail::err(format!(
+                "window-state::sticky-rule takes a window id and true or false; it was given {args:?}"
+            )));
+        }
+    };
+    let client = g
+        .clients()?
+        .get_by_id(&id)?
+        .filter(|client| client.alive().unwrap_or(false))
+        .ok_or_else(|| Fail::err(format!("window-state::sticky-rule: there is no window {id}")))?;
+    watch_all(&Workspaces::get(&g.objects()?.std()?)?)?;
+    let output = output_of(&client)?.unwrap_or_default();
+    let now = {
+        let mut state = sticky_state();
+        let window = state.windows.entry(id).or_insert_with(|| StickyWindow::new(output));
+        window.rule = word;
+        window.sticky()
+    };
+    Ok(Val::Text(if now { "sticky" } else { "not sticky" }.to_owned()))
 }
 
 #[gnoblin::export("window-state::snap")]

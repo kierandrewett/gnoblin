@@ -195,6 +195,9 @@ A `call` property is one string: the function's name, then its arguments, split 
 | `window-state::restore`     | Leaves fullscreen, else leaves maximised, else takes it out of its snap zone              |
 | `window-state::centre`      | Floats it in the middle of its monitor's work area, at the size it has                    |
 
+`window-state::sticky` also works on a window that a [window rule](/guides/window-rules) makes sticky: the key turns
+it off, and pressed again turns it back on. What you choose with the key wins over the rule until the window closes.
+
 The zones of `window-state::snap`:
 
 | Zone                          | Part of the work area                 |

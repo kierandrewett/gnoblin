@@ -107,7 +107,13 @@ fn click_corner(session: &mut Gnoblin, pointer: &mut Pointer, app: &str) {
     let (x, y, width, height) = rect_of(session, app).expect("the window");
     let right = (x + width - 5.0).min(f64::from(SCREEN.0) - 5.0);
     let bottom = (y + height - 5.0).min(f64::from(SCREEN.1) - 5.0);
-    pointer.move_to(right as u32, bottom as u32);
+    click_at(session, pointer, app, (right as u32, bottom as u32));
+}
+
+/// Clicks at `at`, a point inside the window of `app`, and waits until it has the keyboard.
+#[track_caller]
+fn click_at(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, at: (u32, u32)) {
+    pointer.move_to(at.0, at.1);
     pointer.click(BUTTON_LEFT);
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !flag_of(&session.ipc(), app, "focused") {
@@ -126,12 +132,106 @@ fn click_corner(session: &mut Gnoblin, pointer: &mut Pointer, app: &str) {
                 })
                 .collect();
             panic!(
-                "a click at {right},{bottom} on {app} {:?} gave it no keyboard; windows: {windows:#?}",
-                (x, y, width, height)
+                "a click at {at:?} on {app} {:?} gave it no keyboard; windows: {windows:#?}\n{}",
+                rect_of(session, app),
+                session.log_text()
             );
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A point 20 pixels inside the top-left corner of the window of `app`, below its titlebar.
+fn inside_top_left(session: &Gnoblin, app: &str) -> (u32, u32) {
+    let (x, y, _, _) = rect_of(session, app).expect("the window");
+    ((x + 20.0) as u32, (y + 20.0) as u32)
+}
+
+/// A point 20 pixels inside the bottom-right corner of the window of `app`.
+fn inside_bottom_right(session: &Gnoblin, app: &str) -> (u32, u32) {
+    let (x, y, width, height) = rect_of(session, app).expect("the window");
+    ((x + width - 20.0) as u32, (y + height - 20.0) as u32)
+}
+
+/// Super+2 then at once Super+1, before the slide away from workspace 1 ended, and a sticky window taken along to workspace 2 and
+/// back: the windows come back where they were, not a screen's width away, the sticky window stays where it is on workspace 2, and a
+/// click on each window gives it the keyboard.
+#[test]
+fn a_click_after_a_round_trip_to_another_workspace_gives_the_window_the_keyboard() {
+    let keys_block = "shortcuts {\n    sticky binding=\"Super+Shift+s\" call=\"window-state::sticky\"\n    centre \
+                      binding=\"Super+Shift+c\" call=\"window-state::centre\"\n}\n";
+    let (_prefix, mut session) = start_keys(&format!("{FOUR}{keys_block}{FOCUS_NEW}"));
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("workspace 1 shows", |_| panel.active() == ["1"]);
+    let _under = open(&mut session, "under", (300, 200));
+    let _over = open(&mut session, "over", (500, 400));
+    wait_focused(&mut session, "over");
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    // Centred, over has floating bounds, so the floating layout of workspace 2 leaves it where it is when it goes along there (a
+    // window with none is placed afresh on a workspace it arrives on). The two windows overlap: each is clicked where the other is
+    // not, under at its top left and over at its bottom right.
+    let placed = rect_of(&session, "over");
+    keys.super_shift_plus(KEY_C);
+    session.wait_for("centre moves over", |session| rect_of(session, "over") != placed);
+    std::thread::sleep(QUIET);
+    let (under_rect, over_rect) = (rect_of(&session, "under"), rect_of(&session, "over"));
+    let (under_at, over_at) = (
+        inside_top_left(&session, "under"),
+        inside_bottom_right(&session, "over"),
+    );
+    let in_place = |session: &Gnoblin| rect_of(session, "under") == under_rect && rect_of(session, "over") == over_rect;
+    // Before any switch, a click moves the keyboard each way.
+    click_at(&mut session, &mut pointer, "under", under_at);
+    click_at(&mut session, &mut pointer, "over", over_at);
+
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
+    keys.super_plus(KEY_1);
+    session.wait_for(
+        "Super+1 shows workspace 1 again, its windows where they were",
+        |session| panel.active() == ["1"] && shown(session, "under") && shown(session, "over") && in_place(session),
+    );
+    std::thread::sleep(QUIET);
+    assert!(
+        in_place(&session),
+        "the windows moved after the slide back: {:?} {:?}",
+        rect_of(&session, "under"),
+        rect_of(&session, "over")
+    );
+    click_at(&mut session, &mut pointer, "under", under_at);
+    click_at(&mut session, &mut pointer, "over", over_at);
+
+    // over goes along to workspace 2 and stays where it is; back on workspace 1, both are where they were.
+    keys.super_shift_plus(KEY_S);
+    // Nothing in the tree says a window is sticky: give the plugin time to hear the key before the switch.
+    std::thread::sleep(QUIET);
+    keys.super_plus(KEY_2);
+    session.wait_for("the sticky window shows on workspace 2", |session| {
+        panel.active() == ["2"] && shown(session, "over") && !shown(session, "under")
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(
+        rect_of(&session, "over"),
+        over_rect,
+        "the sticky window moved\n{}",
+        session.log_text()
+    );
+    click_at(&mut session, &mut pointer, "over", over_at);
+    keys.super_plus(KEY_1);
+    session.wait_for("back on workspace 1, both windows show", |session| {
+        panel.active() == ["1"] && shown(session, "under") && shown(session, "over")
+    });
+    std::thread::sleep(QUIET);
+    assert!(
+        in_place(&session),
+        "the windows moved after the slide back: {:?} {:?}",
+        rect_of(&session, "under"),
+        rect_of(&session, "over")
+    );
+    click_at(&mut session, &mut pointer, "under", under_at);
+    click_at(&mut session, &mut pointer, "over", over_at);
+    assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
 #[test]

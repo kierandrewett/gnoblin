@@ -225,6 +225,9 @@ pub(crate) struct State {
     pub(crate) slides: Vec<Slide>,
     /// Workspaces whose windows stay drawn until a slide away from them ends.
     pub(crate) holding: HashMap<Id, u32>,
+    /// Where each window a slide is carrying off its output rests: its `x` before that slide moved it a screen's width away. The
+    /// slide's end, a slide that brings it back, or a move to another workspace gives it that place again.
+    pub(crate) slide_rest: HashMap<NodeId, f64>,
     pub(crate) policy: Policy,
     /// The window management settings a plugin gave (`focus_policy.settings`, `window_state.edge_tiling` and the rest): one value that
     /// every plugin's policy and titlebar reads.

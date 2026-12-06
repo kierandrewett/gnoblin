@@ -88,7 +88,9 @@ Some settings apply when a window opens, and others apply while the window match
   changes, or you move the window, the rule doesn't move it back.
 - **While the window matches:** `opacity`, `corner-radius`, `background`, `border`, `shadow`, `keep-above`, `sticky`,
   `decoration` and `idle-inhibit` follow the window. When its title or app ID changes so that the rule matches, the window
-  gets the setting. When it stops matching, the window loses it.
+  gets the setting. When it stops matching, the window loses it. For `keep-above` and `sticky`, your own choice wins
+  over the rule: the window menu's **Always on top**, or a key bound to
+  [`window-state::sticky`](/guides/window-management#window-keys).
 
 When you save `config.kdl`, settings that apply while a window matches are applied again to every open window. Settings
 that apply when a window opens affect only windows opened after you save. To apply them again to the windows that are
@@ -151,6 +153,9 @@ draw its own titlebar.
 A window with `keep-above` stays above the other windows of its workspace. It doesn't stay above windows on other
 workspaces. A fullscreen window on the same workspace covers it. When that window leaves fullscreen, the kept-above window
 is on top again.
+
+The `window-state` plugin keeps track of which windows are sticky, and the rule tells it. With `window-state false` in
+`config.kdl`, `sticky` does nothing, and the log says why.
 
 `keep-above` is the rule's choice. If you turn **Always on top** on or off in the [window menu](/guides/window-menu), your
 choice wins for that window from then on: a title change or a saved `config.kdl` doesn't change it back.

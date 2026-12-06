@@ -730,6 +730,10 @@ impl State {
     /// Starts the slides `show` asked for, once the layout has put every window at rest: the windows of the workspace that comes in
     /// start a screen's width away on the side it comes from, and the windows of the one that leaves move a screen's width the other
     /// way. Returns the writes that carry them to where they rest.
+    ///
+    /// Where a window rests is its `x` now, unless a slide that has not ended is carrying it off its output: its `x` is then the place
+    /// that slide takes it to, and its rest is the one that slide noted (`slide_rest`). A workspace shown again before the slide away
+    /// from it ends gets its windows back where they were, not a screen's width away.
     fn start_slides(&mut self) -> Vec<Play> {
         let mut plays = Vec::new();
         for slide in std::mem::take(&mut self.slides) {
@@ -740,13 +744,19 @@ impl State {
             let travel = slide.direction * area.width;
             let mut moves = Vec::new();
             for client in self.workspace_clients(slide.to) {
-                let rest = nodes::number(&self.g, client, "x");
+                let rest = self
+                    .slide_rest
+                    .remove(&client)
+                    .unwrap_or_else(|| nodes::number(&self.g, client, "x"));
                 nodes::write_num(&self.g, client, "x", rest + travel * (1.0 - slide.progress));
                 moves.push((client, rest));
             }
             let mut resting = Vec::new();
             for client in self.workspace_clients(slide.from) {
-                let rest = nodes::number(&self.g, client, "x");
+                let rest = *self
+                    .slide_rest
+                    .entry(client)
+                    .or_insert_with(|| nodes::number(&self.g, client, "x"));
                 resting.push((client, rest));
                 if slide.progress > 0.0 {
                     nodes::write_num(&self.g, client, "x", rest - travel * slide.progress);
@@ -770,8 +780,10 @@ fn play_slide(std: &Rc<Std>, g: &Host, play: Play) {
     let ctx = std.st.borrow().ctx;
     let duration = play.duration_ms;
     let moves = play.moves;
+    let leaving: BTreeSet<NodeId> = play.resting.iter().map(|(client, _)| *client).collect();
     // The offsets were written this turn; the timed writes start from them once they have been sent: each window's `x` goes to where
-    // it rests along the CSS `ease-out` curve, all of them as one transition.
+    // it rests along the CSS `ease-out` curve, all of them as one transition. A window that is no longer leaving by then (it went to
+    // another workspace, as a sticky window goes with the one shown, or a later slide brings it back) has its place already.
     let started = g.flush(move |_serial| {
         if let Some(std) = state::find(ctx) {
             let samples = Easing::EaseOut.samples();
@@ -779,7 +791,10 @@ fn play_slide(std: &Rc<Std>, g: &Host, play: Play) {
                 let mut st = std.st.borrow_mut();
                 let entries: Vec<Staged> = moves
                     .iter()
-                    .filter(|(client, _)| nodes::alive(&st.g, *client))
+                    .filter(|(client, _)| {
+                        nodes::alive(&st.g, *client)
+                            && (!leaving.contains(client) || st.slide_rest.contains_key(client))
+                    })
                     .map(|(client, target)| Staged {
                         node: *client,
                         key: "x".to_owned(),
@@ -822,11 +837,15 @@ fn play_slide(std: &Rc<Std>, g: &Host, play: Play) {
             }
             st.holding.remove(&from);
             for (client, rest) in &resting {
-                let here = st.rec.get(client).and_then(|rec| rec.workspace) == Some(from);
-                if nodes::alive(&st.g, *client) && here && !st.is_shown(from) {
-                    st.write_shown(*client, false);
-                    nodes::write_num(&st.g, *client, "x", *rest);
+                // A window a later slide brought back, or that went to another workspace meanwhile, has its place back already.
+                if st.slide_rest.remove(client).is_none() || !nodes::alive(&st.g, *client) {
+                    continue;
                 }
+                let here = st.rec.get(client).and_then(|rec| rec.workspace) == Some(from);
+                if here && !st.is_shown(from) {
+                    st.write_shown(*client, false);
+                }
+                nodes::write_num(&st.g, *client, "x", *rest);
             }
         }
         std.drain();
