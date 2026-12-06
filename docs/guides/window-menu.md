@@ -37,7 +37,7 @@ The menu offers:
 | Maximise, Restore | Maximises the window. Restore leaves maximise or fullscreen.   |
 | Minimise          | Minimises the window.                                          |
 | Move, Resize      | Starts the keyboard mode. Off for a maximised or tiled window. |
-| Always on top     | Keeps the window over the others of its workspace. Wins over a window rule's `keep-above`. |
+| Always on top     | Keeps the window over the others of its workspace. A fullscreen window there covers it until it leaves fullscreen. Wins over a window rule's `keep-above`. |
 | Move to workspace | Opens a submenu with a workspace on each line.                 |
 | Close             | Asks the window to close.                                      |
 

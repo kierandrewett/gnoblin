@@ -1912,6 +1912,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
  "gnoblin-kdl",
+ "gnoblin-window-match",
  "regex",
 ]
 
@@ -3060,6 +3061,15 @@ dependencies = [
  "gnoblin-types",
  "gnoblin-wayland-api",
  "smithay",
+]
+
+[[package]]
+name = "gnoblin-window-match"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "regex",
 ]
 
 [[package]]

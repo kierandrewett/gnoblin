@@ -170,25 +170,7 @@ fn names(rules: &[Rule]) -> String {
 
 /// What a rule can test of `client`, as it is now.
 fn facts(client: &Client) -> Facts {
-    Facts {
-        app_id: client.app_id().unwrap_or_default(),
-        title: client.title().unwrap_or_default(),
-        class: client.x11_class().unwrap_or_default(),
-        instance: client.x11_instance().unwrap_or_default(),
-        kind: client.kind().unwrap_or_default(),
-        xwayland: client.xwayland().unwrap_or(false),
-        parent_app_id: client
-            .parent_window()
-            .ok()
-            .flatten()
-            .and_then(|parent| parent.app_id().ok()),
-        workspace: client
-            .workspace()
-            .ok()
-            .flatten()
-            .and_then(|workspace| workspace.id().ok()),
-        output: client.output().ok().flatten().and_then(|output| output.name().ok()),
-    }
+    Facts::of(client)
 }
 
 /// A window mapped: what it gets when it opens, then what it has while it matches. std puts the windows kept above back over it.

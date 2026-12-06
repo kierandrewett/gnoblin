@@ -2,9 +2,9 @@
 //! a [`Problem`] with the file and line it was written on; a rule with a mistake is left out, the others are used.
 
 use gnoblin::config::{Block, Node, Problem, Value};
-use regex::Regex;
+use gnoblin_window_match::Match;
 
-use crate::rules::{Border, IdleInhibit, Length, Match, OnOpen, Rule, Shadow, Text, WhileMatched};
+use crate::rules::{Border, IdleInhibit, Length, OnOpen, Rule, Shadow, WhileMatched};
 
 /// The name of the block, the plugin's name.
 pub(crate) const SECTION: &str = "window-rules";
@@ -102,12 +102,7 @@ impl Reader {
             "maximised" => *maximised = Some(self.flag(node)?),
             "keep-above" => *keep_above = Some(self.flag(node)?),
             "sticky" => *sticky = Some(self.flag(node)?),
-            "decoration" => {
-                *frameless = Some(match self.word(node, &["none", "default"])? {
-                    "none" => true,
-                    _ => false,
-                });
-            }
+            "decoration" => *frameless = Some(self.word(node, &["none", "default"])? == "none"),
             "idle-inhibit" => {
                 *idle_inhibit = Some(match self.word(node, &["open", "focused", "fullscreen"])? {
                     "open" => IdleInhibit::Open,
@@ -144,72 +139,12 @@ impl Reader {
         Ok(())
     }
 
-    /// The tests of `match`: its properties.
+    /// The tests of `match`, in the property form, the child form, or both (`gnoblin-window-match`).
     fn test(&mut self, node: &Node) -> Result<Match, Refused> {
-        if node.props().is_empty() || !node.args().is_empty() || node.has_block() {
-            self.error(
-                node,
-                "`match` takes properties: `match app-id=\"foot\" title-regex=\"^~\"`".to_owned(),
-            );
-            return Err(Refused);
-        }
-        let mut test = Match::default();
-        for (key, value) in node.props() {
-            let (field, regex) = match key.strip_suffix("-regex") {
-                Some(field) => (field, true),
-                None => (key.as_str(), false),
-            };
-            let slot = match field {
-                "app-id" => &mut test.app_id,
-                "title" => &mut test.title,
-                "class" => &mut test.class,
-                "instance" => &mut test.instance,
-                "parent-app-id" => &mut test.parent_app_id,
-                "type" if !regex => {
-                    test.kind = Some(
-                        self.word_of(node, key, value, &["normal", "dialog", "modal"])?
-                            .to_owned(),
-                    );
-                    continue;
-                }
-                "xwayland" if !regex => {
-                    test.xwayland = Some(self.flag_of(node, key, value)?);
-                    continue;
-                }
-                "workspace" if !regex => {
-                    test.workspace = Some(self.name_of(node, key, value)?);
-                    continue;
-                }
-                "output" if !regex => {
-                    test.output = Some(self.name_of(node, key, value)?);
-                    continue;
-                }
-                _ => {
-                    self.error(node, format!("`{key}` is not something `match` tests"));
-                    return Err(Refused);
-                }
-            };
-            if slot.is_some() {
-                self.error(
-                    node,
-                    format!("`{field}` is tested twice: write `{field}` or `{field}-regex`"),
-                );
-                return Err(Refused);
-            }
-            let text = self.text_of(node, key, value)?;
-            *slot = Some(if regex {
-                match Regex::new(text) {
-                    Ok(compiled) => Text::Regex(compiled),
-                    Err(error) => {
-                        self.error(node, format!("`{key}` is not a regular expression: {error}"));
-                        return Err(Refused);
-                    }
-                }
-            } else {
-                Text::Exact(text.to_owned())
-            });
-        }
-        Ok(test)
+        Match::parse(node).map_err(|problem| {
+            self.errors.push(problem);
+            Refused
+        })
     }
 
     /// The one value of a key that takes one: `opacity 0.5`.
@@ -521,7 +456,7 @@ mod tests {
             errors
                 .iter()
                 .any(|error| error.contains("config.kdl:6:")
-                    && error.contains("`colour` is not something `match` tests")),
+                    && error.contains("`colour` is not something a match tests")),
             "{errors:?}"
         );
     }

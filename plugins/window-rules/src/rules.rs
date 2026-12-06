@@ -1,75 +1,7 @@
 //! The rules as data: what a rule matches, what it does, and what the rules that match one window add up to. Nothing here touches
 //! the session, so every case is a unit test.
 
-use regex::Regex;
-
-/// What a rule can test of a window, read from the window when it is matched.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Facts {
-    pub(crate) app_id: String,
-    pub(crate) title: String,
-    /// The class and instance of an X11 window's `WM_CLASS`; empty for a Wayland window.
-    pub(crate) class: String,
-    pub(crate) instance: String,
-    /// `normal`, `dialog` or `modal`.
-    pub(crate) kind: String,
-    pub(crate) xwayland: bool,
-    /// The app id of the window this one is a dialog of.
-    pub(crate) parent_app_id: Option<String>,
-    /// The id of the window's workspace, and the name of the output that shows it.
-    pub(crate) workspace: Option<String>,
-    pub(crate) output: Option<String>,
-}
-
-/// A test of one text: equal to a string, or found by a regular expression.
-#[derive(Clone, Debug)]
-pub(crate) enum Text {
-    Exact(String),
-    Regex(Regex),
-}
-
-impl Text {
-    fn matches(&self, text: &str) -> bool {
-        match self {
-            Self::Exact(want) => want == text,
-            Self::Regex(regex) => regex.is_match(text),
-        }
-    }
-}
-
-/// The tests of a rule's `match`: a window matches when every test that is given holds. A rule with none matches every window.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Match {
-    pub(crate) app_id: Option<Text>,
-    pub(crate) title: Option<Text>,
-    pub(crate) class: Option<Text>,
-    pub(crate) instance: Option<Text>,
-    pub(crate) kind: Option<String>,
-    pub(crate) xwayland: Option<bool>,
-    pub(crate) parent_app_id: Option<Text>,
-    pub(crate) workspace: Option<String>,
-    pub(crate) output: Option<String>,
-}
-
-impl Match {
-    pub(crate) fn matches(&self, facts: &Facts) -> bool {
-        let text = |test: &Option<Text>, value: &str| test.as_ref().is_none_or(|test| test.matches(value));
-        text(&self.app_id, &facts.app_id)
-            && text(&self.title, &facts.title)
-            && text(&self.class, &facts.class)
-            && text(&self.instance, &facts.instance)
-            // `dialog` takes in a modal dialog too: a modal dialog is a dialog that also blocks its parent.
-            && self.kind.as_ref().is_none_or(|kind| {
-                kind == &facts.kind || (kind == "dialog" && facts.kind == "modal")
-            })
-            && self.xwayland.is_none_or(|xwayland| xwayland == facts.xwayland)
-            && self.parent_app_id.as_ref().is_none_or(|test| {
-                facts.parent_app_id.as_deref().is_some_and(|parent| test.matches(parent))
-            })
-            && self.workspace.as_ref().is_none_or(|want| facts.workspace.as_ref() == Some(want))
-            && self.output.as_ref().is_none_or(|want| facts.output.as_ref() == Some(want))
-    }
-}
+pub(crate) use gnoblin_window_match::{Facts, Match};
 
 /// A length on the work area: pixels, or a share of the work area's width or height.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -219,6 +151,9 @@ pub(crate) fn resolve<'a>(rules: impl IntoIterator<Item = &'a Rule>, facts: &Fac
 
 #[cfg(test)]
 mod tests {
+    use gnoblin_window_match::Text;
+    use regex::Regex;
+
     use super::*;
 
     fn facts(app_id: &str, title: &str) -> Facts {

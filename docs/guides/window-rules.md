@@ -42,7 +42,21 @@ window-rules {
 
 ## Choose which windows
 
-`match` takes properties. A window matches when all of them hold:
+`match` takes properties, child nodes, or both. These two rules match the same windows:
+
+```kdl
+rule "pip" {
+    match app-id="firefox" title-regex="^Picture"
+}
+rule "pip" {
+    match {
+        app-id "firefox"
+        title-regex "^Picture"
+    }
+}
+```
+
+A window matches when all of the tests hold:
 
 | Property         | Matches                                                                         |
 | ---------------- | ------------------------------------------------------------------------------- |
@@ -119,7 +133,11 @@ The look settings go through the same [style](/guides/window-effects#choose-whic
 sets the style of one window overrides the rules for that window.
 
 A window with `decoration "none"` gets no frame from the bundled `window-frames` plugin, and the app is still told not to
-draw its own titlebar. A fullscreen window stays above a window that is kept above.
+draw its own titlebar.
+
+A window with `keep-above` stays above the other windows of its workspace. It doesn't stay above windows on other
+workspaces. A fullscreen window on the same workspace covers it. When that window leaves fullscreen, the kept-above window
+is on top again.
 
 `keep-above` is the rule's choice. If you turn **Always on top** on or off in the [window menu](/guides/window-menu), your
 choice wins for that window from then on: a title change or a saved `config.kdl` doesn't change it back.

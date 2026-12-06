@@ -104,6 +104,7 @@ members = [
     "crates/gnoblin-types",
     "crates/gnoblin-wayland",
     "crates/gnoblin-wlcs",
+    "crates/gnoblin-window-match",
     "crates/gnoblin-wm-api",
     "crates/gnoblin-xwayland",
     "crates/gnoblinctl",

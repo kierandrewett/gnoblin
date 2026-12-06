@@ -15,12 +15,14 @@ crate-type = ["cdylib"]
 # The block comes from the core (`g.config()`), with the place each key was written, so a mistake is logged with its line.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
-# The `*-regex` matches.
-regex.workspace = true
+# What `match` tests, shared with other plugins that let config.kdl pick windows.
+gnoblin-window-match = { path = "../../crates/gnoblin-window-match" }
 
-# The unit tests read a config.kdl as the session does and hand its block over in the core's records.
+# The unit tests read a config.kdl as the session does and hand its block over in the core's records; their matches are built
+# by hand with `-regex` tests.
 [dev-dependencies]
 gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+regex.workspace = true
 
 [lints]
 workspace = true

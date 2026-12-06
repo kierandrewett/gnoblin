@@ -1,0 +1,20 @@
+[package]
+name = "gnoblin-window-match"
+description = "Which windows a plugin's config.kdl setting is for: a window match (app id, title, X11 class and instance, kind, Xwayland, parent, workspace, output) read from a config node and tested against a window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gnoblin = { path = "../gnoblin" }
+# The `*-regex` tests.
+regex.workspace = true
+
+# The unit tests read a config.kdl as the session does and hand its block over in the core's records.
+[dev-dependencies]
+gnoblin-kdl = { path = "../gnoblin-kdl" }
+
+[lints]
+workspace = true
