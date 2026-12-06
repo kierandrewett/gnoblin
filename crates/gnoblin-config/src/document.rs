@@ -11,11 +11,10 @@
 //! returns them in one [`Report`]; a user fixes a document, not a document per
 //! reload.
 //!
-//! Four sections are *carried*: `keybindings`, `portals`, `animations` and `plugin-sections` (the sections of `config.kdl`
-//! that belong to plugins). Their values are callbacks, declarations and plugin settings that the window-management crate and the
-//! plugins own; this layer keeps them in the document, rewrites nothing inside them, and
-//! validates nothing inside them. Carrying them is not the same as accepting them: a consumer that cannot use a rule still
-//! refuses it, and that refusal happens where the meaning is known.
+//! One section is *carried*: `plugin-sections`, the sections of `config.kdl` that belong to plugins. Their values are plugin
+//! settings the plugins own; this layer keeps them in the document, rewrites nothing inside them, and validates nothing
+//! inside them. Carrying them is not the same as accepting them: a plugin that cannot use a value still refuses it, and that
+//! refusal happens where the meaning is known.
 
 use std::collections::BTreeMap;
 

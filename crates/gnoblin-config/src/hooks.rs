@@ -114,7 +114,7 @@ pub fn valid_mode(mode: &str) -> bool {
 
 /// `xwayland`: a scale is `0` or at least `0.5`.
 ///
-/// Mutter rounds the value and converts it to `int`; anything between 0 and 0.5
+/// The X11 scale is rounded to a whole number; anything between 0 and 0.5
 /// would round to zero, which is not a scale.
 pub(crate) fn xwayland(section: &mut Xwayland, _map: &BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> bool {
     if let Some(scale) = section.scaling_factor

@@ -49,8 +49,8 @@
 //!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
 //!
-//! Four sections are carried but not interpreted: `keybindings`, `portals`, `animations` and `plugin-sections`, where
-//! `config.kdl` keeps the sections that belong to plugins.
+//! One section is carried but not interpreted: `plugin-sections`, where `config.kdl` keeps the sections that belong to
+//! plugins.
 
 /// Accent and colour rules for the `appearance` table.
 pub mod appearance;

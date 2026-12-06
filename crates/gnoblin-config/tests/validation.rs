@@ -187,7 +187,14 @@ fn a_key_an_older_release_had_is_an_unknown_key_like_any_other() {
             table([("window-management", table([("workspace-ids", some_list())]))]),
             "window-management.workspace-ids",
         ),
-        (table([("shell", table([("animations", flag(true))]))]), "shell"),
+        (table([("shell", table([("enabled", flag(true))]))]), "shell"),
+        (table([("animations", table([("open", flag(true))]))]), "animations"),
+        (table([("keybindings", table([("close", flag(true))]))]), "keybindings"),
+        (table([("portals", table([("screencast", flag(true))]))]), "portals"),
+        (
+            table([("window-management", table([("disable-workarounds", flag(true))]))]),
+            "window-management.disable-workarounds",
+        ),
         (
             table([(
                 "extensions",

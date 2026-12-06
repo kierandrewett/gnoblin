@@ -344,7 +344,7 @@ doc = "How much of the compatibility surface answers."
 variants = [
     { spelling = "off", doc = "No compatibility adapter owns its upstream name." },
     { spelling = "portal", doc = "Reads answer; state changes and capture go through the portal." },
-    { spelling = "unmediated", doc = "The upstream names answer as Mutter answers, as far as the matrix allows." },
+    { spelling = "unmediated", doc = "The upstream names answer with the session's own state, as far as the matrix allows." },
 ]
 
 [[enum]]
@@ -668,7 +668,7 @@ since = "0.2.0"
 
 [[record]]
 name = "Accessibility"
-doc = "Keyboard accessibility features, as Mutter names them."
+doc = "Keyboard accessibility features: sticky, slow, bounce, toggle and mouse keys, and the shortcuts that turn them on."
 
 [[record.field]]
 key = "shortcuts-enabled"
@@ -1806,14 +1806,6 @@ doc = "Place modal dialogs with their parent."
 since = "0.2.0"
 
 [[section.field]]
-key = "disable-workarounds"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Turn off Mutter's compatibility workarounds for X11 clients."
-since = "0.2.0"
-
-[[section.field]]
 key = "constrain-drag-to-work-area"
 kind = "bool"
 accepted = "a boolean"
@@ -2267,7 +2259,7 @@ min = 0.0
 max = 2147483520.0
 accepted = "0, or a finite number from 0.5 through 2147483520"
 default = { int = 0 }
-doc = "0 for automatic scaling, otherwise the scale Mutter is told."
+doc = "The scale X11 apps are drawn at: 0 follows the monitors, any other value is used as it is."
 since = "0.2.0"
 
 [[section]]
@@ -2295,15 +2287,6 @@ kind = "record-list"
 record = "Gesture"
 accepted = "a list of gesture tables"
 doc = "The gesture bindings."
-
-# --- Carried sections -------------------------------------------------------
-# Recognised so a typo is still a typo, but not interpreted here: the values are
-# callbacks and rule declarations, which the plugin and window management own.
-
-[[section]]
-key = "animations"
-doc = "Named animation declarations."
-carried = true
 
 [[section]]
 key = "logging"
@@ -2366,16 +2349,6 @@ record = "AutostartEntry"
 id = "name"
 accepted = "a table of autostart entry tables, keyed by a name of 1 to 64 letters, digits, underscores or dashes"
 doc = "Each entry, in name order."
-
-[[section]]
-key = "keybindings"
-doc = "Callbacks and Mutter action overrides by binding name."
-carried = true
-
-[[section]]
-key = "portals"
-doc = "Which portal implementation serves each interface."
-carried = true
 
 [[section]]
 key = "shortcuts"

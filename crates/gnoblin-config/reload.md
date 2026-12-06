@@ -40,8 +40,6 @@ that already applies; it never hides one that does not.
 | Setting                                          | Status  | Applied by, or why not                                                                                        |
 | ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `autostart.*`                                    | live    | The guardian starts new entries, keeps unchanged ones and asks removed ones to exit (`reconcile_autostart`).  |
-| `keybindings.*`                                  | unused  | A carried section: nothing reads it.                                                                          |
-| `portals.*`                                      | unused  | A carried section: nothing reads it.                                                                          |
 | `shortcuts.*`                                    | live    | `ControlHandle::set_shortcuts`; a refused table keeps the previous one, and plugins' seat claims survive.     |
 | `compositor.debug`                               | unused  | Nothing reads it.                                                                                             |
 | `compositor.locate-pointer`                      | unused  | Nothing reads it.                                                                                             |
@@ -69,7 +67,6 @@ that already applies; it never hides one that does not.
 | `window-management.check-alive-timeout`          | live    | Same; zero stops the pings and clears every unresponsive mark.                                                |
 | `window-management.edge-tiling`                  | live    | Same.                                                                                                         |
 | `window-management.attach-modal-dialogs`         | unused  | Nothing reads it.                                                                                             |
-| `window-management.disable-workarounds`          | unused  | Nothing reads it.                                                                                             |
 | `window-management.constrain-drag-to-work-area`  | live    | Same as `focus-mode`.                                                                                         |
 | `window-management.action-double-click-titlebar` | live    | std's configuration observer sets the titlebar gestures.                                                      |
 | `window-management.action-middle-click-titlebar` | live    | Same.                                                                                                         |
@@ -120,7 +117,6 @@ that already applies; it never hides one that does not.
 | `xwayland.scaling-factor`                        | live    | Same.                                                                                                         |
 | `workspaces.*`                                   | restart | See below.                                                                                                    |
 | `touchpad-gestures.*`                            | live    | `ControlHandle::set_touchpad_gestures`; a table that cannot be built keeps the previous one.                  |
-| `animations.*`                                   | unused  | A carried section: validated by nobody and read by nobody.                                                    |
 | `logging.console`                                | restart | See below.                                                                                                    |
 | `logging.level`                                  | restart | Same.                                                                                                         |
 | `logging.file`                                   | restart | Same.                                                                                                         |

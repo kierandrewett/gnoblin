@@ -159,8 +159,7 @@ The `alerts` plugin then shows the alert with Wait and Force quit; see
 
 ## Settings with no effect
 
-`attach-modal-dialogs` and `disable-workarounds` are accepted and checked, and change nothing. A reload that changes one
-says so in a note.
+`attach-modal-dialogs` is accepted and checked, and changes nothing. A reload that changes it says so in a note.
 
 ## Next: the window menu
 

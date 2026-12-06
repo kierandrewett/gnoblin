@@ -1258,14 +1258,15 @@ fn a_bare_word_is_refused_where_a_string_is_expected_as_a_hash_one_is() {
 }
 
 #[test]
-fn a_carried_section_keeps_a_bare_word_as_a_boolean_like_a_hash_one() {
-    let document =
-        document("animations {\n    bare true\n    hash #true\n    quoted \"true\"\n}\nportals {\n    bare false\n}\n");
+fn a_plugin_section_keeps_a_bare_word_as_a_boolean_like_a_hash_one() {
+    let document = document(
+        "my-plugin {\n    bare true\n    hash #true\n    quoted \"true\"\n}\nother-plugin {\n    bare false\n}\n",
+    );
     for (path, expect) in [
-        (["animations", "bare"], Value::Bool(true)),
-        (["animations", "hash"], Value::Bool(true)),
-        (["animations", "quoted"], Value::string("true")),
-        (["portals", "bare"], Value::Bool(false)),
+        (["plugin-sections", "my-plugin", "bare"], Value::Bool(true)),
+        (["plugin-sections", "my-plugin", "hash"], Value::Bool(true)),
+        (["plugin-sections", "my-plugin", "quoted"], Value::string("true")),
+        (["plugin-sections", "other-plugin", "bare"], Value::Bool(false)),
     ] {
         assert_eq!(value_at(&document.value, &path), &expect, "{path:?}");
     }

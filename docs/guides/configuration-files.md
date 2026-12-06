@@ -278,7 +278,6 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
 | `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |
 | `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter) |
-| `animations`          | Nothing reads it                                     | None       | [Animations](/guides/animations)                             |
 | `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                       |
 | `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)      |
 | `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)     |

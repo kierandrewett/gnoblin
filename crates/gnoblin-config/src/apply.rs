@@ -188,7 +188,6 @@ pub const RULES: &[ApplyRule] = &[
     live("window-management", "check-alive-timeout"),
     live("window-management", "edge-tiling"),
     unused("window-management", "attach-modal-dialogs", "nothing reads it yet"),
-    unused("window-management", "disable-workarounds", "nothing reads it yet"),
     live("window-management", "constrain-drag-to-work-area"),
     live("window-management", "action-double-click-titlebar"),
     live("window-management", "action-middle-click-titlebar"),
@@ -315,7 +314,6 @@ pub const RULES: &[ApplyRule] = &[
         "the workspaces are published to the plugins when the compositor starts, and the workspaces plugin builds its desks from them once",
     ),
     live("touchpad-gestures", "*"),
-    unused("animations", "*", "nothing reads the animations section"),
     restart(
         "logging",
         "console",
@@ -347,8 +345,6 @@ pub const RULES: &[ApplyRule] = &[
         "the log sinks are opened when the process starts",
     ),
     live("autostart", "*"),
-    unused("keybindings", "*", "nothing reads the keybindings section"),
-    unused("portals", "*", "nothing reads the portals section"),
     live("shortcuts", "*"),
 ];
 

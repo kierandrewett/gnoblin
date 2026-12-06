@@ -189,8 +189,6 @@ Check a copy with `gnoblinctl config validate ./config.kdl` before you put it in
 `file:line:column: text`. Saving applies most sections at once; [Configuration files](/guides/configuration-files#the-sections)
 lists which ones wait for the next login, and links to the page that has every setting of each section.
 
-The `animations` section is left out because nothing reads it; see [Animations](/guides/animations).
-
 For a bar, notifications and a launcher with less to read, see [Build a small desktop](/recipes/small-desktop).
 
 ## Next: troubleshooting

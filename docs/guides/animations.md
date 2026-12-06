@@ -31,8 +31,7 @@ appearance {
 }
 ```
 
-[Appearance](/guides/appearance#light-and-dark) has the rest of the section. `config.kdl` also accepts an `animations`
-section and checks that it is well formed, but nothing reads it, so it changes no animation.
+[Appearance](/guides/appearance#light-and-dark) has the rest of the section.
 
 To stop only the compositor's own fades and placement tweens, for a plugin that animates windows itself, turn off
 `builtin_motion`. It takes effect for changes that start after the write, and the compositor turns it on again when the

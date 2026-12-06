@@ -102,8 +102,8 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
 }
 
 /// The desktop's window motion: the compositor's built-in fades and placement tween last as long as the stock look says. The core's own
-/// default is none (a core-only plugin moves its windows itself), so this is std's policy, set for every session that has std. The
-/// document has nothing to say about it yet (`animations` is a carried section that nothing reads).
+/// default is none (a core-only plugin moves its windows itself), so this is std's policy, set for every session that has std.
+/// `config.kdl` has no setting for these durations.
 const fn stock_motion() -> ObserverSettings {
     ObserverSettings {
         map_fade_ms: STOCK_MOTION_MS,
