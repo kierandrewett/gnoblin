@@ -106,3 +106,7 @@ workspace up in the `on_added` handler.
 - Placement happens when a window is added. You can move the window afterwards, and the rule does not run again for it.
 
 See [Workspaces](/guides/workspaces) and [Window rules](/guides/window-rules#send-a-window-to-a-workspace).
+
+## Next: dim unfocused windows
+
+[Dim unfocused windows](/recipes/dim-unfocused-windows) is a plugin that fades every window you are not using.

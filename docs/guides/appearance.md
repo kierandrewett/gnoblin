@@ -225,3 +225,7 @@ autostart {
 When an app asks to set a wallpaper, the portal backend can show a confirmation preview. After you approve, it copies the
 image to `$XDG_CONFIG_HOME/background` and updates `org.gnome.desktop.background`. Your wallpaper client has to read those
 settings and show the image.
+
+## Next: autostart
+
+[Autostart](/guides/autostart) starts your bar, wallpaper and other programs when you log in.

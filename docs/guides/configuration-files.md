@@ -181,7 +181,7 @@ my-tiler {
 }
 ```
 
-Gnoblin checks the keys `enabled`, `path`, `command`, `isolate` and `watch`: a mistake in one is an error that leaves no
+Gnoblin checks the keys `enabled`, `path` and `watch`: a mistake in one is an error that leaves no
 document (see [Reload config.kdl](#reload-config-kdl)). Every other key in a plugin section belongs to the plugin and is
 kept as written.
 
@@ -235,8 +235,8 @@ A reload applies the new document like this:
       word), a boolean setting with no value, `#null`, a number too large for a setting, a key chord that does not parse,
       or a key written both as a property and as a child
     - a plugin section: a section named `plugins` or `plugin-sections`, a name that is not letters, digits, `-` and `_`, a
-      shorthand that is not one `true` or `false`, a section block with a key, an `enabled`, `isolate` or `watch` that is
-      not `true` or `false`, or a `path` or `command` that is not a non-empty string
+      shorthand that is not one `true` or `false`, a section block with a key, an `enabled` or `watch` that is not `true`
+      or `false`, or a `path` that is not a non-empty string
 - A section that reads but does not validate (a value out of range, an unknown key, an unknown name) is salvaged, not fatal. At
   login the section is dropped and the rest is used. In a running session the section keeps the value it had in the last
   accepted document (a section that had none is dropped), and the reload exits 0 with a note that names the file, line and
@@ -292,3 +292,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 
 The visual bell of `compositor` applies at once. A top-level node that is none of the compositor's sections is a
 [plugin section](#plugin-sections).
+
+## Next: plugins
+
+[Plugins](/plugins) turns the bundled plugins off and adds your own, in the same file.

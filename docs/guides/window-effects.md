@@ -276,3 +276,7 @@ removes blur on the next commit. Destroying the effect returns the surface to th
 The protocol sends a shape and no strength: client requests get a radius of 24. The blur fades with the surface's own
 alpha, so a panel's fade-in and fade-out need no help from the client. Layer surfaces in the same stack layer share one
 backdrop captured before the layer paints, so adjacent panels do not sample each other's tint.
+
+## Next: animations
+
+[Animations](/guides/animations) moves a window from one state to the next over time.

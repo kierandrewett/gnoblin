@@ -1,37 +1,38 @@
 <script lang="ts">
     // Home: a centred hero (mark, headline, supporting line, buttons, screenshot), three plain points, then a
-    // left-aligned 720 px document column in the restrained style of mutter.gnome.org. Links in the accent colour.
+    // left-aligned 720 px document column that follows the reader: start, set up, get help, write plugins. Links in the
+    // accent colour.
     import Screenshot from "#lib/components/content/Screenshot.svelte";
     import Mark from "#lib/components/ui/Mark.svelte";
     import { docsHref } from "#lib/nav.ts";
-    import { BINGUX_REPO, PROJECT_LINKS } from "#lib/site.ts";
+    import { BINGUX_REPO, PROJECT_LINKS, REPO } from "#lib/site.ts";
 
     const GUIDES = [
         {
             title: "Configuration files",
             href: docsHref("guides/configuration-files"),
-            text: "Where the files live, how they load and how to reload them.",
+            text: "Write config.kdl, split it into files, and see when each change applies.",
         },
         {
-            title: "Animations",
-            href: docsHref("guides/animations"),
-            text: "What moves on its own, how to turn it off and how to animate a window yourself.",
+            title: "Plugins",
+            href: docsHref("plugins"),
+            text: "The bundled plugins, how to turn one off and how to add your own.",
         },
         { title: "Shortcuts", href: docsHref("guides/shortcuts"), text: "Bind any command to a key." },
         {
-            title: "Input devices",
-            href: docsHref("guides/input-devices"),
-            text: "Keyboards, mice and touchpads.",
+            title: "Build a small desktop",
+            href: docsHref("recipes/small-desktop"),
+            text: "Start a bar, a wallpaper and notifications with the session.",
         },
         {
             title: "Monitors",
             href: docsHref("guides/monitors"),
-            text: "Settings for the screens you connect.",
+            text: "Mode, scale and position of the screens you connect.",
         },
         {
-            title: "Desktop services",
-            href: docsHref("guides/desktop-services"),
-            text: "The keyring, portals and location: which programs answer apps that ask.",
+            title: "Input devices",
+            href: docsHref("guides/input-devices"),
+            text: "Keyboards, layouts, mice, touchpads and gestures.",
         },
     ];
 </script>
@@ -40,20 +41,21 @@
     <title>Gnoblin</title>
     <meta
         name="description"
-        content="Gnoblin runs the windows and apps on your Linux desktop. Choose your own desktop and set it up in one file."
+        content="Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop. Set it up in one file."
     />
 </svelte:head>
 
 <div class="doc">
     <section class="hero">
         <div class="mark"><Mark height={48} /></div>
-        <h1>Gnoblin is a Wayland window manager for Linux.</h1>
+        <h1>Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop.</h1>
         <p class="lede">
-            Use <a href={BINGUX_REPO}>Bingux</a> for a complete desktop, or build your own from tools such as Waybar and Fuzzel.
+            The bundled plugins give you workspaces, titlebars and a launcher. Add a bar from tools such as Waybar, use
+            <a href={BINGUX_REPO}>Bingux</a> for a complete desktop, or write plugins of your own.
         </p>
         <p class="cta">
             <a class="btn primary" href={docsHref("installation")}>Install</a>
-            <a class="btn secondary" href={docsHref("starting-gnoblin")}>Docs</a>
+            <a class="btn secondary" href={docsHref("")}>Docs</a>
         </p>
         <div class="hero-shot">
             <Screenshot
@@ -67,8 +69,8 @@
 
     <ul class="points" aria-label="What Gnoblin does">
         <li>
-            <p class="t">Places and focuses windows</p>
-            <p>It also starts your desktop when you log in.</p>
+            <p class="t">Runs your windows and your session</p>
+            <p>Windows, workspaces, login, portals, the keyring and the lock screen.</p>
         </li>
         <li>
             <p class="t">Handles input and screens</p>
@@ -77,20 +79,21 @@
         <li>
             <p class="t">One settings file, and plugins in Rust</p>
             <p>
-                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply without logging out. Every
+                Settings live in <code class="inline">~/.config/gnoblin/config.kdl</code> and apply when you save it. Every
                 part of the desktop is a plugin, and a plugin of your own is a Rust library.
             </p>
         </li>
     </ul>
 
-    <h2>Documentation</h2>
+    <h2>Start here</h2>
     <ul>
-        <li><a href={docsHref("installation")}>Install</a></li>
-        <li><a href={docsHref("guides/configuration-files")}>Configure</a></li>
-        <li><a href={docsHref("troubleshooting")}>Troubleshooting</a></li>
+        <li><a href={docsHref("installation")}>Install Gnoblin</a>: from the package repository for your system.</li>
+        <li><a href={docsHref("first-session")}>Your first session</a>: what you get and the keys to know.</li>
+        <li><a href={docsHref("troubleshooting")}>Troubleshooting</a>: start from the symptom.</li>
+        <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
     </ul>
 
-    <h2>Guides</h2>
+    <h2>Set up your desktop</h2>
     <div class="pairs">
         {#each GUIDES as item (item.href)}
             <div class="card">
@@ -100,16 +103,17 @@
         {/each}
     </div>
 
-    <h2>Development</h2>
+    <h2>Write plugins</h2>
     <ul>
+        <li><a href={docsHref("write-a-plugin")}>Write a plugin</a>: build one in Rust and run it.</li>
         <li><a href="/reference">API reference</a>: every class, property, method and event.</li>
-        <li><a href={docsHref("gnoblinctl")}>gnoblinctl</a>: control a running session from a terminal.</li>
     </ul>
 
     <h2>Useful links</h2>
     <ul>
         <li><a href={PROJECT_LINKS[0]!.href}>Source code</a></li>
         {#each PROJECT_LINKS.slice(1) as link (link.label)}<li><a href={link.href}>{link.label}</a></li>{/each}
+        <li><a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contribute</a></li>
         <li><a href={BINGUX_REPO}>Bingux</a></li>
     </ul>
 </div>

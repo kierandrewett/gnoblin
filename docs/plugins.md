@@ -17,7 +17,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `alerts`              | Shows Wait and Force quit over a window that stopped answering                                    |
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                       |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                     |
-| `launcher`            | `Super+space` opens an entry that starts the command you type                                     |
+| `launcher`            | `Super+space` opens an entry that starts the program you type                                     |
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                        |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password  |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)               |
@@ -27,8 +27,8 @@ More about what some of them do:
 
 - `workspace-switcher` also binds `Super+Left` and `Super+Right`, which move the focus between the columns of a strip
   workspace.
-- `window-state` binds `Super+Shift+H`, which brings back, and focuses, the last-opened window that is still minimised. A minimised window is hidden
-  completely, so this key is the way back.
+- `window-state` binds `Super+Shift+H`, which brings back, and focuses, the last-opened window that is still minimised. A
+  minimised window is hidden completely, so this key is the way back.
 - `notification-toasts` serves `org.freedesktop.Notifications`. Another daemon that holds the name first keeps it, and the
   plugin keeps running; see [Notifications](/services/notifications).
 - `media-keys` needs `wpctl` (WirePlumber) and `playerctl` installed.
@@ -59,20 +59,17 @@ A block named after a plugin configures it. These keys belong to Gnoblin; any ot
 | `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off             |
 | `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching     |
 | `watch`   | `true`, `false`                                     | `false` | Reloads the plugin when its file changes |
-| `isolate` | `true`, `false`                                     | `false` | Gnoblin reports the plugin as `failed`   |
-| `command` | A command, as one string                            | none    | Gnoblin reports the plugin as `failed`   |
-
-Gnoblin runs every plugin in the compositor's process, so a block that sets `isolate true` or a `command` is not loaded.
-`gnoblinctl plugin list` shows it as `failed` with the reason.
 
 A relative `path` is read from the directory the session started in. Write an absolute path or one that starts with `~/`.
 
 ## Add a plugin
 
-A plugin is a native library, a `.so` file. [Write a plugin](/write-a-plugin) shows how to build one. To add one:
+A plugin is a native library, a `.so` file. To add one:
 
 1. Copy the file, or a symlink to it, into `~/.config/gnoblin/plugins/`.
-2. Turn it on in `config.kdl` with its name:
+2. Check that it loads: `gnoblinctl plugin check FILE` loads it in a dry run, without a session, and prints `ok` or the
+   reason it cannot load.
+3. Turn it on in `config.kdl` with its name:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -90,8 +87,8 @@ Gnoblin looks for a plugin in these directories, in order, and the first that ha
    `/usr/share/gnoblin/plugins/`, when the variable is unset.
 4. The bundled plugins: `gnoblin/plugins/` beside the Gnoblin libraries, such as `/usr/lib64/gnoblin/plugins/`.
 
-In a directory, the plugin `my-osd` is `libmy_osd.so`, as Cargo names it, or `my-osd.so`. `-` and `_` are the same.
-Two of those files in one directory are an error that names both.
+In a directory, the plugin `my-osd` is `libmy_osd.so` or `my-osd.so`. `-` and `_` are the same. Two of those files in one
+directory are an error that names both.
 
 A file with a bundled plugin's name in your own directory replaces the bundled plugin. The log says which file it replaced.
 
@@ -100,12 +97,11 @@ To load a file kept somewhere else, give the block a `path`:
 ```kdl
 // ~/.config/gnoblin/config.kdl
 osd {
-    path "~/dev/osd/target/debug/libosd.so"
-    watch true      // reload it each time it is rebuilt
+    path "~/plugins/libosd.so"
 }
 ```
 
-`gnoblinctl plugin check FILE` loads a plugin file in a dry run, without a session, and prints `ok` or why it cannot load.
+To build a plugin of your own, see [Write a plugin](/write-a-plugin).
 
 ## Load order
 
@@ -129,7 +125,7 @@ gnoblinctl config validate
 ```text
 valid
 plugin launcher: off, bundled
-plugin osd: on, path ~/dev/osd/target/debug/libosd.so, watch
+plugin osd: on, path ~/plugins/libosd.so
 ```
 
 ## See what runs
@@ -145,9 +141,9 @@ workspace-switcher  running   bundled    /usr/lib64/gnoblin/plugins/libworkspace
     generation 1 is running
     0 reload(s) committed, 0 failed
 launcher            disabled
-osd                 running   path       /home/me/dev/osd/target/debug/libosd.so  generation 3
-    generation 3 is running
-    2 reload(s) committed, 0 failed
+osd                 running   path       /home/me/plugins/libosd.so  generation 1
+    generation 1 is running
+    0 reload(s) committed, 0 failed
     exports: osd::show
 ```
 
@@ -160,34 +156,26 @@ one load of the plugin's file: each reload starts a new one. An error, when ther
 | `disabled` | Turned off in `config.kdl`                                                       |
 | `missing`  | No file was found for it; the error says where Gnoblin looked                    |
 | `failed`   | Its file did not load or start, or it was degraded too often; the error says why |
-| `degraded` | Its callbacks ran too long, so it was stopped; it starts again by itself         |
+| `degraded` | It was too slow, so it was stopped; it starts again by itself                    |
 | `stopped`  | It asked to stop; it loads again when its block in `config.kdl` changes          |
 
 The source is `bundled`, `user` (your config directory), `installed` (a data directory) or `path` (the block's `path`).
 
-The indented lines describe the plugin's reloads:
-
-- The reloads committed and failed, a reload that is waiting, and how the last one ended. A failed build is not shown here: `cargo xtask watch-plugin` prints the last one.
-- `exports:` lists the functions the plugin exports. One marked `dormant` is held by a plugin earlier in load order.
-- `callback budget` counts the plugin's callbacks that ran too long. The line appears after the first one; see
-  [Slow plugins](#slow-plugins).
-
-`--json` prints one object per plugin with the members `name`, `state`, `source`, `path`, `generation`, `error` and
-`status`.
+The indented lines count the plugin's reloads and list its exports. `--json` prints one object per plugin with the members
+`name`, `state`, `source`, `path`, `generation`, `error` and `status`.
 
 ## Reload a plugin
 
-A plugin reloads in place: windows stay open, and the new generation takes over in one step only if it started cleanly. A
-reload that fails leaves the running generation serving, and the plugin's row keeps the reason.
+A plugin reloads in place: windows stay open, and the new generation takes over only if it started cleanly. A reload that
+fails leaves the running generation serving, and the plugin's row keeps the reason.
 
 A plugin reloads when:
 
-- Its block has `watch true` and its file changes, such as when you rebuild it.
 - You change its `path` in `config.kdl`.
 - It was `failed` or `degraded` and you edit its block in `config.kdl`.
+- Its block has `watch true` and its file changes, such as when you install a new version.
 
-The other plugins are not touched. [Write a plugin](/write-a-plugin#what-a-reload-keeps) lists what a plugin keeps across a
-reload.
+The other plugins are not touched.
 
 ## Call a plugin's functions
 
@@ -225,23 +213,16 @@ When two plugins export the same name, the one earlier in [load order](#load-ord
 
 ## Slow plugins
 
-Every plugin's callbacks run on one thread, the plugin host, so a slow callback delays every plugin. Gnoblin watches each
-callback:
+All plugins share one thread, so a plugin that takes too long to answer delays the others. Gnoblin stops such a plugin and
+marks it `degraded`; its keys and frames go to the next plugin, and the others keep running.
 
-1. A callback that runs longer than 2 seconds is a strike against its plugin, and the log names the plugin.
-2. Three strikes within 30 seconds make the plugin `degraded`. Gnoblin stops it, and its keys, frames and layouts go to the
-   next plugin. The other plugins keep running.
-3. A degraded plugin starts again after 1 second, then 2 seconds, then 4 seconds at most. Saving `config.kdl` starts it at
-   once.
-4. A plugin degraded three times within 30 seconds is `failed`. It stays stopped until you edit its block in `config.kdl`
-   or, with `watch true`, rebuild it.
+A degraded plugin starts again by itself after a few seconds, or at once when you save `config.kdl`. One that keeps being
+slow is `failed` and stays stopped until you edit its block.
 
-A callback that never returns cannot be stopped: native code cannot be interrupted. It holds the plugin host thread, so no
-plugin receives events until it returns, and editing `config.kdl` does not restart them.
-
-The compositor keeps drawing. A locked session keeps its cover and blocks input, and nothing in the session can unlock it:
-end the session from another virtual terminal or over SSH ([without a lock screen](/guides/lock-screen#without-a-lock-screen)).
-Keep callbacks short, and move long work to a thread of your own.
+A plugin that never answers holds every plugin, and nothing in the session can unlock a locked screen until it does. End
+the session from another virtual terminal or over SSH; see
+[Without a lock screen](/guides/lock-screen#without-a-lock-screen). [Slow callbacks](/write-a-plugin#slow-callbacks) has
+the exact limits for plugin authors.
 
 ## Read a plugin's log
 
@@ -253,3 +234,7 @@ gnoblinctl log --plugin osd --since 10m
 ```
 
 [Logging](/guides/logging#read-one-plugin-s-records) has more.
+
+## Next: shortcuts
+
+[Shortcuts](/guides/shortcuts) binds keys to programs and to the functions plugins export.

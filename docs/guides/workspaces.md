@@ -148,3 +148,7 @@ windows to one. To place windows when they open, see [Window rules](/guides/wind
   generation does not declare a workspace, its windows go to the first one.
 - With several monitors, each display chooses its own workspace: set the content of each display's viewport to the
   workspace you want. See [Monitors](/guides/monitors#mirror-or-span-monitors).
+
+## Next: window management
+
+[Window management](/guides/window-management) sets how windows take the focus, raise and react to titlebar clicks.

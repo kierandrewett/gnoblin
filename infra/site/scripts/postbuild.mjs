@@ -4,7 +4,7 @@
 //    and everything else, such as docs/images, to /docs/.
 // 2. Collects the redirects of the old URLs into build/redirects.json, which the Worker (infra/terraform/worker.js) answers with a 301 for
 //    a path that has no page. The VitePress site served docs pages at the root (/config, /install-fedora); they now live under /docs/.
-//    Moved pages (redirects.tsv) keep pointing at their new place too; the build fails when a target is not a page.
+//    A removed or renamed page gets no redirect: fix the links instead.
 // 3. Builds the Pagefind search index into build/pagefind/ from the docs pages (data-pagefind-body).
 // 4. The old per-language references (/reference/typescript/, /python/ and /rust/, which TypeDoc, Sphinx and rustdoc wrote) and every page
 //    under them redirect to /reference, the one API reference of the site; so does the docs page that led to them.
@@ -76,36 +76,6 @@ function addRedirect(from, target) {
 let redirects = 0;
 for (const slug of pages) {
     if (slug !== "" && addRedirect(slug, docsUrl(slug))) redirects++;
-}
-// The moved pages: redirects.tsv lists each removed or renamed slug and where it went. A target that is itself a moved slug is
-// followed to the end, so a reader gets one redirect.
-const moved = new Map();
-for (const [at, line] of readFileSync(path.join(site, "redirects.tsv"), "utf8").split("\n").entries()) {
-    if (line.trim() === "" || line.startsWith("#")) continue;
-    const [from, to, ...extra] = line.split("\t");
-    if (!from || !to || extra.length || !/^\/(docs|reference)(\/|$|#)/.test(to))
-        throw new Error(`redirects.tsv:${at + 1}: expected "old-slug<TAB>/docs/<slug> or /reference/..."`);
-    const slug = from.replace(/^\/?(docs\/)?/, "");
-    if (pages.has(slug))
-        throw new Error(`redirects.tsv:${at + 1}: "${slug}" is a page of docs/, so it cannot also redirect`);
-    moved.set(slug, to);
-}
-const final = (to) => {
-    for (const seen = new Set(); ;) {
-        const [url, hash = ""] = to.split(/(?=#)/);
-        const next = url.startsWith("/docs/") ? moved.get(url.slice("/docs/".length)) : undefined;
-        if (next === undefined) return to;
-        if (seen.has(url)) throw new Error(`redirects.tsv: ${url} redirects in a circle`);
-        seen.add(url);
-        to = next.includes("#") ? next : next + hash;
-    }
-};
-for (const [from, to] of moved) {
-    const target = final(to);
-    if (target.startsWith("/docs/") && !pages.has(target.slice("/docs/".length).replace(/#.*/, "")))
-        throw new Error(`Redirect target ${target} does not exist (from /${from})`);
-    if (addRedirect(from, target)) redirects++;
-    if (addRedirect(`docs/${from}`, target)) redirects++;
 }
 
 // 3. Search index.

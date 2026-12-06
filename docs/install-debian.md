@@ -46,7 +46,7 @@ See [troubleshooting](troubleshooting.md) if the session does not start.
 
 - [Debian Wiki: using third-party repositories](https://wiki.debian.org/DebianRepository/UseThirdParty)
 
-## Next: Start Gnoblin
+## Next: your first session
 
-Log out, and choose **Gnoblin** in the session menu at the login screen. Then [Start Gnoblin](/starting-gnoblin) and set it
-up in [config.kdl](/guides/configuration-files).
+Log out, and choose **Gnoblin** in the session menu at the login screen. [Your first session](first-session.md) shows what
+you get and how to change it.

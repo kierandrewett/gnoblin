@@ -192,3 +192,7 @@ lists which ones wait for the next login, and links to the page that has every s
 The `animations` section is left out because nothing reads it; see [Animations](/guides/animations).
 
 For a bar, notifications and a launcher with less to read, see [Build a small desktop](/recipes/small-desktop).
+
+## Next: troubleshooting
+
+When something does not work, [Troubleshooting](/troubleshooting) starts from the symptom.

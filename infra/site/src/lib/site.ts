@@ -18,7 +18,7 @@ export const PROJECT_LINKS = [
 export type SiteArea = "docs" | "reference";
 
 export const SITE_NAV: { label: string; href: string; area: SiteArea }[] = [
-    { label: "Docs", href: docsHref("starting-gnoblin"), area: "docs" },
+    { label: "Docs", href: docsHref(""), area: "docs" },
     { label: "Reference", href: "/reference", area: "reference" },
 ];
 

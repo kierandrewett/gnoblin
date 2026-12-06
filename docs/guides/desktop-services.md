@@ -248,3 +248,7 @@ Hidden=true
 Run `systemctl --user daemon-reload`, then log out and in. A running demo agent keeps running until then. To check that GeoClue
 accepted Gnoblin, stop the service with `sudo systemctl stop geoclue`, start it by hand with
 `sudo -u geoclue env G_MESSAGES_DEBUG=Geoclue /usr/libexec/geoclue`, and look for `New agent for user ID` in its output.
+
+## Next: build a small desktop
+
+[Build a small desktop](/recipes/small-desktop) puts a bar, a wallpaper and notifications together in one `config.kdl`.

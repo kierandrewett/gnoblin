@@ -27,7 +27,7 @@ menu over the plugin's.
 Otherwise, a program hears the request as the `gnoblin.window.menu_requested` signal. It carries:
 
 - The anchor rectangle: `x`, `y`, `width` and `height`.
-- The `source`: `client`, `keyboard` or `extension`.
+- The `source`: `client` when an app asked for the menu, or `extension` when a program called `window.request_menu`.
 - The `seat`.
 
 The menu offers:
@@ -115,3 +115,7 @@ answers again or goes, and does not open while the session is locked.
 To draw your own alert, turn the `alerts` plugin off with `alerts false`, and read the window's `unresponsive` property in
 a plugin of your own. The client's `kill()` method is the call behind Force quit. The bundled plugin is in
 `plugins/alerts`.
+
+## Next: X11 apps
+
+[X11 apps](/guides/x11-apps) sets what apps that need an X server may do.

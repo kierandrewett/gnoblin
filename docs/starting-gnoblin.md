@@ -1,44 +1,29 @@
 # Start Gnoblin
 
-`gnoblin` starts the session: the compositor and its plugins. At the login screen, choose **Gnoblin** in the session menu.
-From a terminal, run:
+The usual way to start Gnoblin is the login screen: choose your user, open the session menu and choose **Gnoblin**.
+[Your first session](/first-session) shows what you get.
+
+This page covers the other ways: from a terminal, in a window of the desktop you have now, and on hardware from a text
+console. It also lists the `compositor` settings, which choose how the session draws.
+
+## From a terminal
+
+`gnoblin` starts the session: the compositor and the plugins `config.kdl` turns on.
 
 ```sh
 gnoblin                       # the compositor and the plugins config.kdl turns on
 gnoblin --config ./dev.kdl    # the same, with another configuration file for this session
 ```
 
-You set the session up in [config.kdl](/guides/configuration-files). Edits to it apply when you save the file.
+`--config FILE` uses `FILE` for this session instead of `~/.config/gnoblin/config.kdl` (or
+`$XDG_CONFIG_HOME/gnoblin/config.kdl`):
 
-## What a fresh session has
+- A relative path is read from the directory you run `gnoblin` in.
+- An `include` in `FILE` is read from `FILE`'s directory.
+- Edits to `FILE` apply when you save it.
+- A `FILE` that does not exist starts the session as a missing `config.kdl` does.
 
-A fresh install runs the [bundled plugins](/plugins#bundled-plugins), which make the desktop:
-
-- Workspaces `1` to `4`, or the ones `config.kdl` declares. `Super+1` to `Super+9` show one, and a three-finger swipe
-  slides between them. See [Workspaces](/guides/workspaces).
-- A titlebar on every window, with minimise, maximise and close buttons. A right click on it opens the
-  [window menu](/guides/window-menu).
-- `Super` and a left drag moves a window, and `Super` and a right drag resizes it. A window dropped at a screen edge snaps
-  to it. See [Window management](/guides/window-management#move-and-resize-windows).
-- `Super+space` opens a launcher entry that starts what you type.
-- The volume, microphone and media keys, and toasts for desktop notifications.
-
-There is no wallpaper and no bar. Start the programs you want for those with [Autostart](/guides/autostart), and add key
-bindings with [Shortcuts](/guides/shortcuts). [Plugins](/plugins) shows how to turn a bundled plugin off and add your own.
-
-## The command line
-
-```text
-gnoblin [--config FILE]
-```
-
-- `--config FILE` uses `FILE` for this session instead of `~/.config/gnoblin/config.kdl` (or
-  `$XDG_CONFIG_HOME/gnoblin/config.kdl`). A relative path is read from the directory you run `gnoblin` in, an `include` in
-  `FILE` is read from `FILE`'s directory, and edits to `FILE` apply when you save it. A `FILE` that does not exist starts
-  the session as a missing `config.kdl` does.
-
-Plugins come only from the configuration: see [Add a plugin](/plugins#add-a-plugin). `gnoblinctl plugin list` shows what
-runs, and `gnoblinctl config validate` with no file checks the file the running session uses.
+`gnoblinctl config validate` with no file checks the file the running session uses.
 
 ## Run in a window or on hardware
 
@@ -169,8 +154,8 @@ It draws with OpenGL ES, or with Vulkan when the `compositor` section of `config
 renderer is refused, because the CPU cannot scan out.
 
 - To drive a GPU other than the default, set `GNOBLIN_DRM_DEVICE=/dev/dri/cardN`.
-- Changing a monitor's mode is refused until the session starts with `GNOBLIN_DRM_MODESET=1`: a mode change blanks a real
-  display and has only been tested without one. Changing only the scale needs no switch.
+- Changing a monitor's mode is refused until the session starts with `GNOBLIN_DRM_MODESET=1`, because a mode change blanks
+  the display. Changing only the scale needs no switch.
 
 ### The compositor section
 
@@ -224,8 +209,6 @@ compositor {
 }
 ```
 
-## Wallpaper
+## Next: shortcuts
 
-Gnoblin paints a solid black background behind desktop surfaces so areas uncovered while windows move are repainted. It is not a
-wallpaper client: start `swaybg` or another wallpaper program with [Autostart](/guides/autostart); its layer surface sits above
-the black.
+[Shortcuts](/guides/shortcuts) binds your own keys to programs, such as a terminal, a screenshot tool or the lock screen.

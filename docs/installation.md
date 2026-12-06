@@ -1,7 +1,7 @@
 # Install Gnoblin
 
-Gnoblin is a Wayland compositor that runs plugins. Its bundled plugins give you workspaces, titlebars and a launcher; a
-bar, a dock and a wallpaper are programs you install beside it.
+Gnoblin is a Wayland compositor and session for Linux, where plugins make the desktop. Install it from the package
+repository for your system, then log in to a Gnoblin session.
 
 ## Quick setup
 
@@ -12,8 +12,11 @@ One script adds the Gnoblin repository and signing key for your system. It insta
 curl -fsSL https://repo.gnoblin.org/setup.sh | sh
 ```
 
-The script asks which repositories you want. Gnoblin is selected. Press Space to select Bingux too, then press Enter.
-The guide for your system has the same steps by hand.
+The script lists the repositories it can add, with Gnoblin selected. Press Enter. To add Bingux too, a desktop built on
+Gnoblin, press Space on its line first.
+
+Then install the `gnoblin` package with your package manager. The guide for your system shows the command, and the same
+repository steps by hand.
 
 ## Choose your system
 
@@ -28,18 +31,11 @@ The guide for your system has the same steps by hand.
 
 :::
 
-Each guide shows how to install, update and remove Gnoblin on that system.
+Each guide shows how to install, update and remove Gnoblin on that system. [Optional packages](optional-packages.md)
+lists the programs you may want beside it, such as a terminal and a bar.
 
-## After installing
+## Next: your first session
 
-Log out. At the login screen, choose your user, open the session menu and choose **Gnoblin**. Run `gnoblin --version` to see
-which version you have installed. See [troubleshooting](troubleshooting.md) if the session does not start.
-
-## Optional packages
-
-Gnoblin has optional packages for a portal backend. See
-[optional packages](optional-packages.md).
-
-## Next: Start Gnoblin
-
-[Start Gnoblin](/starting-gnoblin), then set it up in [config.kdl](/guides/configuration-files).
+Log out. At the login screen, choose your user, open the session menu and choose **Gnoblin**.
+[Your first session](first-session.md) shows what you get and how to change it. If the session does not start, see
+[Troubleshooting](troubleshooting.md#the-session-returns-to-the-login-screen).

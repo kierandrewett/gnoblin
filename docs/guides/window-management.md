@@ -161,3 +161,7 @@ The `alerts` plugin then shows the alert with Wait and Force quit; see
 
 `attach-modal-dialogs` and `disable-workarounds` are accepted and checked, and change nothing. A reload that changes one
 says so in a note.
+
+## Next: the window menu
+
+[Window menu](/guides/window-menu) covers the menu a right click on a titlebar opens.

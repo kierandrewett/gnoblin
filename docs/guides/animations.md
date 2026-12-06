@@ -9,7 +9,7 @@ The std library sets the desktop's look, so the bundled plugins have these anima
 std library (a core-only plugin) animates its own windows.
 
 - **Workspace switch.** The windows of the workspace being left slide off one side and the new workspace's windows slide in
-  from the same side, by one output width over 200 ms with an ease-out cubic curve. The side follows the workspace order.
+  from the same side, by one output width over 250 ms with an ease-out cubic curve. The side follows the workspace order.
   A second switch during a slide starts from where the windows are drawn. A three-finger swipe on the touchpad drags the
   slide with your fingers.
 - **Hide and close.** Hiding a window, as minimising does, fades its last picture out over 200 ms. Restoring it during the
@@ -177,3 +177,7 @@ The reference lists every member: [Transition](/reference/std/transition) and
 
 When two transitions write one property, the one that began second owns it and the earlier one goes on with the properties it
 still owns. One that has lost every property ends `cancelled`, and so does one a plain write takes a property from.
+
+## Next: named workspaces
+
+[Named workspaces](/recipes/named-workspaces) is a complete plugin that names workspaces and routes windows to them.

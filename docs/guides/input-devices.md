@@ -372,3 +372,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 A binding made with a device's `bind` and its `only` option makes the device binding-only: its keys reach no client and
 fire only the bindings made for it or for every device. That suits a macro pad. Setting `binding_only` to `false` gives the
 claim up. The [Keyboard](/reference/core/keyboard) page has an example.
+
+## Next: appearance
+
+[Appearance](/guides/appearance) chooses dark or light, the cursor and the wallpaper.

@@ -200,3 +200,7 @@ A replacement dialog cannot waive these rules:
 
 The `prompt.secret` slot works the same way for the keyring's passphrase prompt. With no claimant, or when the claimant
 leaves, the built-in passphrase prompt serves the request.
+
+## Next: desktop services
+
+[Desktop services](/guides/desktop-services) covers the keyring, portals and location that answer apps.

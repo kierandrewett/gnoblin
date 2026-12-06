@@ -183,3 +183,7 @@ layout. Each returns `Result<bool>`, false when there was nothing to do (no focu
 
 For the layout's place among the others see [Workspaces](/guides/workspaces), and for the drags that resize and swap tiles see
 [SwapBinding](/reference/std/swap-binding) and [SplitResizeBinding](/reference/std/split-resize-binding).
+
+## Next: draw your own window frames
+
+[Draw your own window frames](/recipes/window-frame) replaces the bundled titlebars with a plugin of your own.

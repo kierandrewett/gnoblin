@@ -145,3 +145,7 @@ fullscreen, close, move or resize.
 A window that draws its own titlebar handles titlebar clicks itself, and GTK apps usually do. On a titlebar Gnoblin draws,
 the clicks do what the [window-management section](/guides/window-management#titlebar-clicks) says: by default a double
 click toggles maximise and a right click opens the [window menu](/guides/window-menu).
+
+## Next: window effects
+
+[Window effects](/guides/window-effects) sets opacity, corners, shadows and blur on the windows a rule picks.

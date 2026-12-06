@@ -86,3 +86,7 @@ Gnoblin does not read XDG autostart `.desktop` files. A program that starts gnom
 from Gnoblin's keyring; see [Desktop services](/guides/desktop-services#apps-reach-gnome-keyring-instead).
 
 To start a program on a key instead, see [Shortcuts](/guides/shortcuts).
+
+## Next: the lock screen
+
+[Lock screen](/guides/lock-screen) shows how to lock the session and use the locker you prefer.

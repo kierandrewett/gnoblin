@@ -22,13 +22,13 @@ xwayland {
 
 ## Settings
 
-| Setting                      | Accepted values                                           | Default     |
-| ---------------------------- | --------------------------------------------------------- | ----------- |
-| `allow-grabs`                | `true`, `false`                                           | `false`     |
-| `grab-access-rules`          | A list of patterns, each a string                         | empty       |
-| `allow-byte-swapped-clients` | `true`, `false`                                           | `false`     |
-| `disable-extensions`         | A list of `security` and `xtest`                          | empty       |
-| `scaling-factor`             | `0`, or a number from `0.5` up                            | `0`         |
+| Setting                      | Accepted values                   | Default |
+| ---------------------------- | --------------------------------- | ------- |
+| `allow-grabs`                | `true`, `false`                   | `false` |
+| `grab-access-rules`          | A list of patterns, each a string | empty   |
+| `allow-byte-swapped-clients` | `true`, `false`                   | `false` |
+| `disable-extensions`         | A list of `security` and `xtest`  | empty   |
+| `scaling-factor`             | `0`, or a number from `0.5` up    | `0`     |
 
 ### Keyboard grabs
 
@@ -58,3 +58,7 @@ With `allow-grabs true`, `grab-access-rules` says which apps may:
 
 [Troubleshooting](/troubleshooting#x11-apps-closed-but-wayland-apps-kept-running) covers an X server that stops and an X11
 app that opens at 1 by 1 pixel.
+
+## Next: monitors
+
+[Monitors](/guides/monitors) sets the mode, scale and position of each screen.

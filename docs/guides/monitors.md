@@ -336,3 +336,7 @@ The reference has every member: [OutputProfile](/reference/std/output-profile), 
 [OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and
 [DisplayManager](/reference/std/display-manager). To change a connected output once, without keeping a profile, call `apply`
 on the [Output](/reference/core/output).
+
+## Next: input devices
+
+[Input devices](/guides/input-devices) sets up your keyboard, mouse and touchpad.

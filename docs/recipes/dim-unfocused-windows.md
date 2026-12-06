@@ -69,3 +69,7 @@ Opacity affects text and controls too. For a translucent panel with opaque text,
 background instead. Remove the listener and rebuild to go back to full opacity.
 
 See [Window effects](/guides/window-effects) for the style properties.
+
+## Next: dwindle like Hyprland
+
+[Dwindle like Hyprland](/recipes/dwindle-like-hyprland) is a plugin that tiles windows by splitting the space in two.

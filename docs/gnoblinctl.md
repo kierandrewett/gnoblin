@@ -19,7 +19,7 @@ gnoblinctl --version
 ```
 
 ```text
-gnoblinctl 0.2.0-alpha.0
+gnoblinctl VERSION
 ```
 
 `gnoblinctl version` asks the running compositor for the Gnoblin version and the
@@ -30,8 +30,8 @@ gnoblinctl version
 ```
 
 ```text
-gnoblin 0.2.0
-ipc 0.2.0
+gnoblin VERSION
+ipc VERSION
 ```
 
 ## Connection problems
@@ -292,7 +292,7 @@ launcher       disabled
 The state is one of `running`, `disabled`, `missing`, `failed`, `degraded` or `stopped`; [See what runs](/plugins#see-what-runs)
 says what each means. Indented under each loaded plugin are:
 
-- Its reloads committed and failed, a reload that is waiting, and the last reload's outcome. A failed build is not listed here: `cargo xtask watch-plugin` prints the last one.
+- Its reloads committed and failed, a reload that is waiting, and the last reload's outcome.
 - `exports:` and the names of the functions it exports, with `dormant` on a name a plugin earlier in load order holds.
 - `callback budget`, once one of its callbacks has run past the budget: its strikes in the last 30 seconds and its overruns
   in all. See [Slow plugins](/plugins#slow-plugins).
@@ -396,3 +396,7 @@ your shell reads completions from.
 
 `gnoblinctl --help` lists the commands. `gnoblinctl COMMAND --help` describes one
 command and its arguments.
+
+## Next: write a plugin
+
+To change what the desktop does beyond `config.kdl`, [write a plugin](/write-a-plugin) in Rust.

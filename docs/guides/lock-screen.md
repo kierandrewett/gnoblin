@@ -162,3 +162,7 @@ monitor stream that was already running is stopped: its client receives `stopped
 A capture session or cast of a View stops when the lock begins, and a plugin's `View.capture` is answered `locked`. Remote
 keyboard and pointer input is routed only to the active lock surface, and only after the lock is shown. No lock-specific portal
 setting is needed.
+
+## Next: dialogs
+
+[Dialogs](/guides/dialogs) covers the password and permission dialogs apps and the system ask for.

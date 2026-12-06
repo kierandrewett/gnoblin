@@ -10,9 +10,9 @@
     <p class="sub">Search the docs for it, or start from one of these pages.</p>
     <div class="field"><SearchField size="lg" keys={false} /></div>
     <div class="links">
+        <MoreLink href={docsHref("")}>Docs</MoreLink>
         <MoreLink href={docsHref("installation")}>Install</MoreLink>
-        <MoreLink href={docsHref("guides/configuration-files")}>Configuration files</MoreLink>
-        <MoreLink href={docsHref("starting-gnoblin")}>Start Gnoblin</MoreLink>
+        <MoreLink href={docsHref("first-session")}>Your first session</MoreLink>
     </div>
 </section>
 

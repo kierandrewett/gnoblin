@@ -148,8 +148,8 @@ choose_projects() {
         [ "$first" = 1 ] || printf '\033[8A' >/dev/tty
         first=0
         printf '\033[2K\r\n%sRepositories%s\n' "$bold" "$reset" >/dev/tty
-        draw_row 0 gnoblin "$(box "$pick_gnoblin")" "Window manager and session"
-        draw_row 1 bingux "$(box "$pick_bingux")" "Desktop shell and apps. Needs Gnoblin, so it adds both"
+        draw_row 0 gnoblin "$(box "$pick_gnoblin")" "Compositor and session"
+        draw_row 1 bingux "$(box "$pick_bingux")" "Desktop and apps. Needs Gnoblin, so it adds both"
         printf '\033[2K\r%sChannel%s\n' "$bold" "$reset" >/dev/tty
         draw_row 2 stable "$(radio stable "$pick_channel")" "Releases"
         draw_row 3 nightly "$(radio nightly "$pick_channel")" "Builds of the main branch"

@@ -157,3 +157,7 @@ gnoblinctl log --plugin myplugin --follow
 
 It combines with the other filters, such as `--level WARN`. A callback that runs past its budget is logged at `ERROR` with
 its plugin, so `gnoblinctl log --plugin NAME --level WARN` shows why a plugin was degraded.
+
+## Next: gnoblinctl
+
+[gnoblinctl](/gnoblinctl) reads and controls the running session from a terminal.
