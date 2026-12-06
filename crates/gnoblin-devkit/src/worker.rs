@@ -73,6 +73,8 @@ pub enum SessionCommand {
     },
     /// Remove output `number`.
     RemoveOutput(u64),
+    /// Compose output `number` at `percent` % of its mode on each side (100 is none).
+    Supersample { number: u64, percent: u32 },
     /// Drive output `number` at `width` by `height` pixels and `scale_percent`.
     Resize {
         number: u64,
@@ -359,6 +361,19 @@ impl SessionThread {
             },
             SessionCommand::RemoveOutput(number) => {
                 if let Err(error) = self.link.remove_output(number) {
+                    self.message(error.to_string());
+                }
+            }
+            SessionCommand::Supersample { number, percent } => {
+                let Some(object) = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.number == number)
+                    .map(|output| output.object)
+                else {
+                    return;
+                };
+                if let Err(error) = self.link.set_supersample(object, f64::from(percent) / 100.0) {
                     self.message(error.to_string());
                 }
             }

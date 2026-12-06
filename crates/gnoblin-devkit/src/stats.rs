@@ -94,12 +94,27 @@ fn millis(duration: Duration) -> f32 {
     (duration.as_secs_f64() * 1000.0) as f32
 }
 
+/// The span the frame-time numbers cover: the frames that arrived in the last two seconds.
+pub const RECENT: Duration = Duration::from_secs(2);
+
+/// The fewest new frames a second over [`RECENT`] for which frame times are worked out. The cast sends a frame only
+/// when the output drew a new picture, so a session that draws now and then sends a few frames with long gaps between
+/// them, and their intervals are the gaps between pictures, not frame times.
+pub const ACTIVE_RATE: usize = 10;
+
+/// How often the recent numbers are worked out again while frames arrive.
+const SUMMARY_PERIOD: Duration = Duration::from_millis(250);
+
 /// The frames one output's window showed in the last [`GRAPH_SPAN`].
 #[derive(Clone, Debug)]
 pub struct FrameHistory {
     start: Instant,
     last: Option<Instant>,
     samples: VecDeque<FrameSample>,
+    /// The last summary of [`RECENT`] frames that arrived at [`ACTIVE_RATE`] or more, and when (from the start).
+    active: Option<(FrameSummary, Duration)>,
+    /// When the recent numbers were last worked out (from the start).
+    summarised: Option<Duration>,
 }
 
 impl FrameHistory {
@@ -110,24 +125,56 @@ impl FrameHistory {
             start,
             last: None,
             samples: VecDeque::new(),
+            active: None,
+            summarised: None,
         }
     }
 
     /// Records a frame shown at `now` that took `present` to put on screen, when the receiver had counted `received`
-    /// frames; drops what is older than [`GRAPH_SPAN`] and past [`MAX_SAMPLES`].
+    /// frames; drops what is older than [`GRAPH_SPAN`] and past [`MAX_SAMPLES`], and works the recent numbers out again
+    /// every [`SUMMARY_PERIOD`].
     pub fn record(&mut self, now: Instant, present: Duration, received: u64) {
         let interval_ms = self.last.map(|last| millis(now.saturating_duration_since(last)));
         self.last = Some(now);
         if self.samples.len() == MAX_SAMPLES {
             self.samples.pop_front();
         }
+        let at = now.saturating_duration_since(self.start);
         self.samples.push_back(FrameSample {
-            at: now.saturating_duration_since(self.start),
+            at,
             interval_ms,
             present_ms: millis(present),
             received,
         });
         self.trim(now);
+        if self
+            .summarised
+            .is_none_or(|summarised| at.saturating_sub(summarised) >= SUMMARY_PERIOD)
+        {
+            self.summarised = Some(at);
+            let since = at.saturating_sub(RECENT);
+            let count = self.samples.iter().filter(|sample| sample.at >= since).count();
+            if count >= ACTIVE_RATE * usize::try_from(RECENT.as_secs()).unwrap_or(1)
+                && let Some(summary) = self.summary_since(since)
+            {
+                self.active = Some((summary, at));
+            }
+        }
+    }
+
+    /// New frames that arrived in the second before `now`.
+    #[must_use]
+    pub fn rate(&self, now: Instant) -> usize {
+        let since = self.elapsed(now).saturating_sub(Duration::from_secs(1));
+        self.samples.iter().filter(|sample| sample.at > since).count()
+    }
+
+    /// The numbers of the last [`RECENT`] frames that arrived at [`ACTIVE_RATE`] a second or more, and how long before
+    /// `now` they were worked out; `None` before frames ever arrived that fast.
+    #[must_use]
+    pub fn recent(&self, now: Instant) -> Option<(FrameSummary, Duration)> {
+        self.active
+            .map(|(summary, at)| (summary, self.elapsed(now).saturating_sub(at)))
     }
 
     /// Drops the frames older than [`GRAPH_SPAN`] at `now`.
@@ -153,22 +200,23 @@ impl FrameHistory {
     /// What the kept frames come to; `None` before the second frame.
     #[must_use]
     pub fn summary(&self) -> Option<FrameSummary> {
-        let first = self.samples.front()?;
-        let last = self.samples.back()?;
-        let frames = self.samples.len();
+        self.summary_since(Duration::ZERO)
+    }
+
+    /// What the frames kept from `since` (from the start) come to; `None` for fewer than two.
+    fn summary_since(&self, since: Duration) -> Option<FrameSummary> {
+        let samples: Vec<&FrameSample> = self.samples.iter().filter(|sample| sample.at >= since).collect();
+        let first = samples.first()?;
+        let last = samples.last()?;
+        let frames = samples.len();
         if frames < 2 {
             return None;
         }
         let span = last.at.saturating_sub(first.at).as_secs_f64();
         let fps = if span > 0.0 { count_f64(frames - 1) / span } else { 0.0 };
         // The first kept frame's interval reaches back before the span; it is left out with the frame before it.
-        let intervals: Vec<f32> = self
-            .samples
-            .iter()
-            .skip(1)
-            .filter_map(|sample| sample.interval_ms)
-            .collect();
-        let presents: Vec<f32> = self.samples.iter().map(|sample| sample.present_ms).collect();
+        let intervals: Vec<f32> = samples.iter().skip(1).filter_map(|sample| sample.interval_ms).collect();
+        let presents: Vec<f32> = samples.iter().map(|sample| sample.present_ms).collect();
         let arrived = last.received.saturating_sub(first.received);
         Some(FrameSummary {
             frames,
@@ -693,5 +741,57 @@ mod tests {
         let mut nowhere = PanelMemory::load(None);
         assert!(nowhere.toggle());
         nowhere.save().expect("kept nowhere, no error");
+    }
+
+    #[test]
+    fn frame_times_are_worked_out_only_while_frames_come_fast_and_kept_with_their_age() {
+        let start = Instant::now();
+        let mut history = FrameHistory::new(start);
+        // A session that draws now and then: a frame every 300 ms for 3 s. Never 10 a second: no frame times.
+        for frame in 1..=10_u64 {
+            history.record(
+                start + Duration::from_millis(frame * 300),
+                Duration::from_millis(1),
+                frame,
+            );
+        }
+        let quiet = start + Duration::from_millis(3000);
+        assert_eq!(
+            history.recent(quiet),
+            None,
+            "the gaps between pictures are not frame times"
+        );
+        assert_eq!(
+            history.rate(quiet),
+            4,
+            "four new frames in the last second (2.1, 2.4, 2.7 and 3 s)"
+        );
+
+        // Then 2 s at 50 frames a second: frame times of 20 ms.
+        let busy_start = start + Duration::from_millis(3000);
+        for frame in 1..=100_u64 {
+            history.record(
+                busy_start + Duration::from_millis(frame * 20),
+                Duration::from_millis(2),
+                10 + frame,
+            );
+        }
+        let busy_end = busy_start + Duration::from_millis(2000);
+        let (summary, age) = history.recent(busy_end).expect("frames came fast");
+        assert!(age < Duration::from_millis(300), "{age:?}");
+        assert!((summary.interval.mean - 20.0).abs() < 0.5, "{:?}", summary.interval);
+        assert!(
+            summary.interval.max < 25.0,
+            "the 300 ms gaps before are outside the recent span: {:?}",
+            summary.interval
+        );
+        assert_eq!(history.rate(busy_end), 50);
+
+        // Then nothing for 5 s: the busy numbers stay, five seconds older; no new frames a second.
+        let later = busy_end + Duration::from_secs(5);
+        let (kept, age) = history.recent(later).expect("the last busy numbers are kept");
+        assert_eq!(kept, summary);
+        assert!(age >= Duration::from_secs(5), "{age:?}");
+        assert_eq!(history.rate(later), 0);
     }
 }

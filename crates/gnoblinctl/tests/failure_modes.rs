@@ -255,6 +255,64 @@ fn list_prints_json_for_a_script() {
     assert_eq!(objects[0]["properties"]["focused"], false);
 }
 
+/// A graph with one 1280x800 output at scale 1.5, supersampled twice.
+fn one_output() -> (Graph, ObjectId) {
+    let mut graph = Graph::new(catalog());
+    let mut output = Fields::new();
+    output.insert("name".to_owned(), Value::Text("NESTED-1".to_owned()));
+    output.insert("make".to_owned(), Value::Text(String::new()));
+    output.insert("model".to_owned(), Value::Text(String::new()));
+    output.insert(
+        "modes".to_owned(),
+        Value::List(vec![Value::Text("1280x800@60.000".to_owned())]),
+    );
+    output.insert("mode".to_owned(), Value::Text("1280x800@60.000".to_owned()));
+    output.insert("scale".to_owned(), Value::Double(1.5));
+    output.insert("supersample".to_owned(), Value::Double(2.0));
+    output.insert("transform".to_owned(), Value::Uint(0));
+    output.insert("primary".to_owned(), Value::Bool(true));
+    output.insert("enabled".to_owned(), Value::Bool(true));
+    output.insert("x".to_owned(), Value::Int(0));
+    output.insert("y".to_owned(), Value::Int(0));
+    output.insert("width".to_owned(), Value::Uint(853));
+    output.insert("height".to_owned(), Value::Uint(533));
+    output.insert("hdr".to_owned(), Value::Bool(false));
+    output.insert("hdr_refused".to_owned(), Value::Text(String::new()));
+    let id = graph
+        .create(TypeKey::gnoblin("output"), output)
+        .expect("output is in the schema");
+    (graph, id)
+}
+
+#[test]
+fn an_output_is_listed_as_the_two_lines_every_place_shows() {
+    let (graph, id) = one_output();
+    let (code, out, err) = run(&["output", "list"], ModelConnection::new(graph, Vec::new()));
+    assert_eq!(code, 0, "stderr: {err}");
+    assert_eq!(
+        out,
+        format!(
+            "{}\tgnoblin.output\n\
+             NESTED-1  1280x800@60  scale 1.50  supersample 2.00\n          \
+             logical 853x533  render 2560x1600 @3.00\n",
+            id.get()
+        )
+    );
+
+    let (graph, _) = one_output();
+    let (code, out, err) = run(&["--json", "output", "list"], ModelConnection::new(graph, Vec::new()));
+    assert_eq!(code, 0, "stderr: {err}");
+    let document: serde_json::Value = serde_json::from_str(&out).expect("one JSON document");
+    let output = &document["objects"][0];
+    assert_eq!(
+        output["properties"]["mode"], "1280x800@60.000",
+        "the properties are unchanged"
+    );
+    assert_eq!(output["logical"], serde_json::json!({"width": 853, "height": 533}));
+    assert_eq!(output["render"], serde_json::json!({"width": 2560, "height": 1600}));
+    assert_eq!(output["effective_scale"], 3.0);
+}
+
 #[test]
 fn get_prints_one_property_as_its_bare_value() {
     let (graph, first, _) = two_windows();

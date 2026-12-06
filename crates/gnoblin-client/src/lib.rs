@@ -67,10 +67,12 @@
 //!     `a_request_answer_is_flagged_sensitive_and_redacts`, and
 //!     `the_request_members_are_the_schema_members` keeps the names equal.
 
+// How an output is shown to a person, the same two lines in gnoblinctl and the devkit.
 #[cfg(unix)]
 pub mod children;
 #[cfg(unix)]
 mod client;
+pub mod display;
 #[cfg(unix)]
 mod error;
 #[cfg(unix)]

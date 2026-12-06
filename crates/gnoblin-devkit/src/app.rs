@@ -17,7 +17,7 @@
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 //!
 //! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
-//! command…* (a small run dialog, also Ctrl+Shift+R); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
+//! command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
 //! with its state beside it; *Show log*, *Show stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each
 //! state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
 //! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::containers::menu::SubMenu;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
-use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
+use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
 use gnoblin_devkit::stats::{Corner, Detail, FrameHistory, PanelState};
 use gnoblin_devkit::stream::CastReceiver;
@@ -44,7 +44,7 @@ use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::SessionPlan;
 use crate::egl::Egl;
-use crate::host::{HostFlags, HostInput, RUN_SHORTCUT, STATS_SHORTCUT};
+use crate::host::{HostFlags, HostInput, STATS_SHORTCUT};
 use crate::panel::{CastPath, HudView, StatsPanel};
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::CastTexture;
@@ -105,8 +105,11 @@ const SIZE_PRESETS: &[(u32, u32)] = &[
     (3840, 2160),
 ];
 
-/// The scales the *Size* menu offers, in percent.
+/// The scales the *Outputs* menu offers, in percent.
 const SCALE_PRESETS: &[u32] = &[100, 125, 150, 175, 200];
+
+/// The supersample factors the *Outputs* menu offers, in percent (100 is off).
+const SUPERSAMPLE_PRESETS: &[u32] = &[100, 125, 150, 200];
 
 /// The fixed texts of the title bar, the menu and the log window. Every one is drawn with [`super::fonts`]; the tests
 /// check that those fonts have a glyph for each character.
@@ -122,6 +125,8 @@ mod label {
     pub const OUTPUTS: &str = "Outputs";
     pub const SIZE: &str = "Size";
     pub const SCALE: &str = "Scale";
+    pub const SUPERSAMPLE: &str = "Supersample";
+    pub const SUPERSAMPLE_OFF: &str = "Off";
     pub const INPUT: &str = "Input";
     pub const GRAB_ON: &str = "grab";
     pub const TOUCH_ON: &str = "touch";
@@ -134,7 +139,6 @@ mod label {
     pub const COMMAND_HINT: &str = "Command to run in the session";
     pub const RUN: &str = "Run";
     pub const RUN_COMMAND: &str = "Run command…";
-    pub const RUN_SHORTCUT: &str = "Ctrl+Shift+R";
     pub const RUN_TITLE: &str = "Run command";
     pub const RUN_NOTE: &str = "Runs with sh -c in the session; what it writes goes to the log";
     pub const PLUGINS: &str = "Plugins";
@@ -187,11 +191,12 @@ mod label {
         FULL,
         OUTPUTS,
         SCALE,
+        SUPERSAMPLE,
+        SUPERSAMPLE_OFF,
         INPUT,
         GRAB_ON,
         TOUCH_ON,
         RUN_COMMAND,
-        RUN_SHORTCUT,
         RUN_TITLE,
         RUN_NOTE,
         PLUGINS_ON,
@@ -349,7 +354,7 @@ enum RunOutcome {
     Close,
 }
 
-/// The run dialog (*Run command…*, Ctrl+Shift+R): a small fixed box centred under the title bar with its title and a
+/// The run dialog (*Run command…*): a small fixed box centred under the title bar with its title and a
 /// close glyph, the command field and *Run*, a note of what running does, and why the last command could not be run.
 /// Enter in the field runs the command; Escape closes the dialog. `focus` gives the field the keyboard (the dialog just
 /// opened).
@@ -417,6 +422,8 @@ fn run_dialog(ctx: &egui::Context, command: &mut String, error: Option<&str>, fo
 enum MenuAction {
     AddOutput,
     RemoveOutput,
+    /// Compose the output at this percent of its mode on each side (100 is off).
+    Supersample(u32),
     Resize {
         width: u32,
         height: u32,
@@ -464,9 +471,7 @@ struct MenuModel<'a> {
 fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuAction> {
     let mut actions = Vec::new();
     let output = model.output;
-    let pixels = output.pixels().unwrap_or((output.width, output.height));
     let weak = colour::TEXT_BACKDROP;
-    let outputs_state = format!("{} · {} %", size_label(pixels.0, pixels.1), output.scale_percent());
     let input_state = input_state(model.grab, *model.touch);
     let on = model.switches.rows().filter(|row| row.on()).count();
     let plugins_state = format!("{on}/{}{}", model.switches.rows().len(), label::PLUGINS_ON);
@@ -474,8 +479,8 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     let renderer_enabled = model.choice.is_some() && !model.restarting;
     let screenshot = Row::new(label::SCREENSHOT);
     let reload = Row::new(label::RELOAD);
-    let run = Row::new(label::RUN_COMMAND).state(label::RUN_SHORTCUT, weak);
-    let outputs = Row::new(label::OUTPUTS).state(&outputs_state, weak).submenu();
+    let run = Row::new(label::RUN_COMMAND);
+    let outputs = Row::new(label::OUTPUTS).submenu();
     let input = match &input_state {
         Some(state) => Row::new(label::INPUT).state(state, weak),
         None => Row::new(label::INPUT),
@@ -640,25 +645,47 @@ fn input_state(grab: bool, touch: bool) -> Option<String> {
     }
 }
 
-/// The *Outputs* submenu: the size presets and the scales under their headers, then adding this output's twin and
-/// removing this output (which is not offered for the session's last output). Answers what a click asked for.
+/// A supersample factor in the *Outputs* menu: `Off`, or the factor as `1.25x`.
+fn supersample_label(percent: u32) -> String {
+    if percent == 100 {
+        return label::SUPERSAMPLE_OFF.to_owned();
+    }
+    let factor = format!("{:.2}", f64::from(percent) / 100.0);
+    format!("{}x", factor.trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// The *Outputs* submenu: the output's two lines (the same as everywhere an output is shown), then the size presets,
+/// the scales and the supersample factors under their headers, then adding this output's twin and removing this output
+/// (which is not offered for the session's last output). Answers what a click asked for.
 fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Option<MenuAction> {
     let pixels = output.pixels().unwrap_or((output.width, output.height));
     let scale_percent = output.scale_percent();
+    let supersample_percent = link::percent(output.supersample);
+    let lines = output.lines();
     let sizes: Vec<String> = SIZE_PRESETS
         .iter()
         .map(|&(width, height)| size_label(width, height))
         .collect();
     let scales: Vec<String> = SCALE_PRESETS.iter().map(|&scale| scale_label(scale)).collect();
+    let supersamples: Vec<String> = SUPERSAMPLE_PRESETS
+        .iter()
+        .map(|&factor| supersample_label(factor))
+        .collect();
     let painter = ui.painter().clone();
     ui.set_width(style::menu_width(
         sizes
             .iter()
             .chain(&scales)
+            .chain(&supersamples)
             .map(|text| Row::new(text).mark(Mark::Radio(true)).width(&painter))
             .chain([label::ADD_OUTPUT, label::REMOVE_OUTPUT].map(|text| Row::new(text).width(&painter)))
-            .chain([label::SIZE, label::SCALE].map(|text| style::header_width(&painter, text))),
+            .chain([label::SIZE, label::SCALE, label::SUPERSAMPLE].map(|text| style::header_width(&painter, text)))
+            .chain(lines.iter().map(|line| style::mono_width(&painter, line))),
     ));
+    for line in &lines {
+        style::mono_line(ui, line, colour::TEXT);
+    }
+    style::separator(ui);
     let mut action = None;
     style::header(ui, label::SIZE);
     for (&(width, height), text) in SIZE_PRESETS.iter().zip(&sizes) {
@@ -679,6 +706,12 @@ fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Op
                 height: scaled(output.height, scale),
                 scale_percent: scale,
             });
+        }
+    }
+    style::header(ui, label::SUPERSAMPLE);
+    for (&factor, text) in SUPERSAMPLE_PRESETS.iter().zip(&supersamples) {
+        if style::row(ui, Row::new(text).mark(Mark::Radio(supersample_percent == factor))).clicked() {
+            action = Some(MenuAction::Supersample(factor));
         }
     }
     style::separator(ui);
@@ -1095,8 +1128,6 @@ struct Devkit {
     root_title: String,
     /// The stats panel.
     panel: StatsPanel,
-    /// How long the last egui pass took, in milliseconds (eframe's measure).
-    ui_pass_ms: Option<f32>,
 }
 
 impl Devkit {
@@ -1165,7 +1196,6 @@ impl Devkit {
             log_seen: 0,
             root_title,
             panel: StatsPanel::load(),
-            ui_pass_ms: None,
         })
     }
 
@@ -1365,9 +1395,6 @@ impl Devkit {
         if ui.input_mut(|input| input.consume_shortcut(&STATS_SHORTCUT)) {
             self.panel.toggle();
         }
-        if ui.input_mut(|input| input.consume_shortcut(&RUN_SHORTCUT)) {
-            self.open_run(number);
-        }
         let frame = resize_frame(ui);
         let subtitle = self
             .ended
@@ -1478,6 +1505,7 @@ impl Devkit {
                     scale_percent: output.scale_percent(),
                 }),
                 MenuAction::RemoveOutput => self.send(SessionCommand::RemoveOutput(number)),
+                MenuAction::Supersample(percent) => self.send(SessionCommand::Supersample { number, percent }),
                 MenuAction::Resize {
                     width,
                     height,
@@ -1855,20 +1883,13 @@ impl Devkit {
         if !self.panel.is_open() {
             return;
         }
-        let renderer = renderer_label(
-            self.renderer,
-            self.plan.as_ref().map_or(RendererChoice::Config, |plan| plan.choice),
-        );
         let stream = self.streams.get(&output.number);
         let view = HudView {
-            renderer: &renderer,
-            mode: &output.mode,
-            scale: output.scale,
+            output: output.lines(),
+            refresh: output.refresh(),
             path: stream.and_then(|stream| stream.path),
             history: stream.map(|stream| &stream.history),
-            ui_pass_ms: self.ui_pass_ms,
             cpu: self.panel.cpu(),
-            owned: self.session.as_ref().is_some_and(NestedSession::is_owned),
             now: Instant::now(),
         };
         crate::panel::paint(ctx, area, self.panel.state(), &view);
@@ -1877,7 +1898,6 @@ impl Devkit {
 
 impl eframe::App for Devkit {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.ui_pass_ms = frame.info().cpu_usage.map(|seconds| seconds * 1000.0);
         self.drain();
         self.upload_frames(frame);
         if self.switches.any_pending() {
@@ -2534,6 +2554,7 @@ mod tests {
             width: 1280,
             height: 800,
             scale: 1.0,
+            supersample: 1.0,
             mode: "1280x800@60.000".to_owned(),
         }
     }
@@ -2669,9 +2690,7 @@ mod tests {
             [
                 label::SCREENSHOT,
                 label::RELOAD,
-                label::RUN_SHORTCUT,
                 label::RUN_COMMAND,
-                "1280 × 800 · 100 %",
                 label::OUTPUTS,
                 label::GRAB_ON,
                 label::INPUT,
@@ -2726,8 +2745,15 @@ mod tests {
             });
             assert_fits("Outputs", scale, menu, &drawn, &[]);
             for text in [
+                "HEADLESS-1  1280x800@60  scale 1.00  supersample 1.00",
+                "            logical 1280x800  render 1280x800 @1.00",
                 label::SIZE,
                 label::SCALE,
+                label::SUPERSAMPLE,
+                label::SUPERSAMPLE_OFF,
+                "1.25x",
+                "1.5x",
+                "2x",
                 label::ADD_OUTPUT,
                 label::REMOVE_OUTPUT,
                 "125 %",

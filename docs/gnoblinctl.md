@@ -154,11 +154,26 @@ that a type with no methods has no `call`:
 
 ```sh
 gnoblinctl output list
+```
+
+`output list` shows each output's id and type, then two lines that give its numbers. See
+[how a monitor's numbers read](/guides/monitors#read-a-monitors-numbers):
+
+```text
+6	gnoblin.output
+NESTED-1  1280x800@60  scale 1.50  supersample 2.00
+          logical 853x533  render 2560x1600 @3.00
+```
+
+With `--json`, each output also has `logical` and `render` sizes and an `effective_scale`. One property prints as its
+bare value:
+
+```sh
 gnoblinctl output get 6 width
 ```
 
 ```text
-1024
+853
 ```
 
 `gnoblinctl OBJECT call --help` lists the methods that one type declares, with

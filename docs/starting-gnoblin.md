@@ -125,22 +125,31 @@ The devkit's own lines, such as the renderer that started or a cast's frame rate
 `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
 `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
-**Run command…** in the menu, or Ctrl+Shift+R, opens a small box. Type a command and press Enter to run it in the
-session. Its output goes to the log window. Escape closes the box.
+**Run command…** in the menu opens a small box. Type a command and press Enter to run it in the session. Its output
+goes to the log window. Escape closes the box.
+
+The **Outputs** menu shows the output as two lines, the same as `gnoblinctl output list` shows it (see
+[how a monitor's numbers read](/guides/monitors#read-a-monitors-numbers)). Under them it sets the size, the scale and
+the supersample factor, and adds or removes an output.
 
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
-is see-through and takes no input, so you can still click and type in the session underneath it. In full detail it
-shows:
+is see-through and takes no input, so you can still click and type in the session underneath it. It shows only what
+the devkit measured. A value it does not know is left out. In full detail it shows:
 
-- the frame rate and the frame time, in large type;
-- a graph of frame times over the last 10 seconds, with a line at the output's refresh;
-- the 95th percentile and longest frame time, and how long a frame takes to show;
-- the renderer, whether frames arrive as GPU buffers or shared memory, the output's mode and scale;
-- the CPU the devkit, the compositor and the whole session use.
+- how many new frames arrived in the last second, next to the output's refresh rate. The session sends a frame only
+  when the picture changed, so a still desktop sends few;
+- while frames arrive at 10 or more a second: the frame time (mean, 95th percentile and longest), any frames the
+  window replaced before it showed them, and how long a frame took to show. When frames stop, the last numbers stay,
+  marked with how many seconds ago they were measured;
+- a graph of the time between frames over the last 10 seconds, with a line at the refresh period;
+- the output's two lines;
+- whether frames arrive as GPU buffers or shared memory;
+- the CPU the devkit, the compositor and the whole session use, as a percentage of one core.
 
-Values that are bad, such as a frame rate below the refresh rate, are shown in amber. **Stats layout** in the menu picks
-the corner and switches between this full view and one compact line. The session never gets either shortcut. The devkit
-remembers the overlay's corner and detail for next time.
+A 95th percentile frame time longer than one and a half refresh periods, and CPU use over 80 %, are shown in amber.
+**Stats layout** in the menu picks the corner and switches between this full view and a compact view (the new frames
+and the output's two lines). The session never gets Ctrl+Shift+F12. The devkit remembers the overlay's corner and
+detail for next time.
 
 ### On hardware
 

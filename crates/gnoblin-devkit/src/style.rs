@@ -390,6 +390,26 @@ pub fn status_line(ui: &mut egui::Ui, text: &str, colour: Color32) -> egui::Resp
     response
 }
 
+/// The size of the monospace lines (an output's two lines), in points.
+const MONO_SIZE: f32 = 12.0;
+
+/// The width a [`mono_line`] needs for `text`.
+#[must_use]
+pub fn mono_width(painter: &egui::Painter, text: &str) -> f32 {
+    let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::monospace(MONO_SIZE), colour::TEXT);
+    LEAD + galley.size().x + TRAIL
+}
+
+/// A line of `text` in the monospace font from the row's lead, whole (the menu is as wide as it): the lines whose
+/// columns line up under each other, an output's two lines.
+pub fn mono_line(ui: &mut egui::Ui, text: &str, colour: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LINE_HEIGHT), Sense::hover());
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::monospace(MONO_SIZE), colour);
+    let at = Pos2::new(rect.min.x + LEAD, rect.center().y - galley.size().y / 2.0).round();
+    painter.galley(at, galley, colour);
+}
+
 /// A plain text button: a 1-point border, the hover and press fills, no rounding.
 pub fn flat_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let width = text_width(ui.painter(), text, TEXT_SIZE) + 20.0;
