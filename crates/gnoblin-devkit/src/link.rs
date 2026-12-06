@@ -103,6 +103,8 @@ pub struct DevkitOutput {
     pub height: u32,
     /// Its scale.
     pub scale: f64,
+    /// The factor it is composed above its mode; one is none.
+    pub supersample: f64,
     /// Its mode, `<width>x<height>@<refresh>`.
     pub mode: String,
 }
@@ -120,6 +122,19 @@ impl DevkitOutput {
     #[must_use]
     pub fn scale_percent(&self) -> u32 {
         percent(self.scale)
+    }
+
+    /// The two lines every place that shows an output uses ([`gnoblin_client::display`]).
+    #[must_use]
+    pub fn lines(&self) -> [String; 2] {
+        gnoblin_client::display::output_lines(&self.connector, &self.mode, self.scale, self.supersample)
+    }
+
+    /// The refresh rate its mode names, rounded to whole hertz.
+    #[must_use]
+    pub fn refresh(&self) -> Option<u32> {
+        gnoblin_client::display::OutputDisplay::new(&self.connector, &self.mode, self.scale, self.supersample)
+            .and_then(|display| display.refresh)
     }
 }
 
@@ -286,6 +301,7 @@ impl DevkitLink {
                     width: uint(properties, "width"),
                     height: uint(properties, "height"),
                     scale: double(properties, "scale").unwrap_or(1.0),
+                    supersample: double(properties, "supersample").unwrap_or(1.0),
                     mode: text(properties, "mode"),
                 })
             })
@@ -430,6 +446,37 @@ impl DevkitLink {
             OperationOutcome::Done | OperationOutcome::Value(_) => Ok(()),
             OperationOutcome::Failed(code) => Err(DevkitError::Failed {
                 action: "resizing an output",
+                code: code.as_str().to_owned(),
+            }),
+        }
+    }
+
+    /// Composes `output` at `factor` times its mode (1 is none), through the output's `apply` with only `supersample`
+    /// (its mode, scale and place stay), and waits for the session's answer.
+    ///
+    /// # Errors
+    ///
+    /// The session's refusal (`supersample-refused`: a factor out of range, or a size past the renderer's limit).
+    pub fn set_supersample(&mut self, output: ObjectId, factor: f64) -> Result<(), DevkitError> {
+        let mut arguments = Fields::new();
+        arguments.insert("supersample".to_owned(), Value::Double(factor));
+        let operation = self
+            .client
+            .call(output, "apply", &arguments)
+            .map_err(|error| DevkitError::Session {
+                action: "supersampling an output",
+                error,
+            })?;
+        match self
+            .client
+            .await_operation(operation)
+            .map_err(|error| DevkitError::Session {
+                action: "supersampling an output",
+                error,
+            })? {
+            OperationOutcome::Done | OperationOutcome::Value(_) => Ok(()),
+            OperationOutcome::Failed(code) => Err(DevkitError::Failed {
+                action: "supersampling an output",
                 code: code.as_str().to_owned(),
             }),
         }
@@ -695,10 +742,19 @@ mod tests {
             width: 640,
             height: 400,
             scale: 1.5,
+            supersample: 2.0,
             mode: "960x600@60".to_owned(),
         };
         assert_eq!(output.pixels(), Some((960, 600)));
         assert_eq!(output.scale_percent(), 150);
+        assert_eq!(
+            output.lines(),
+            [
+                "HEADLESS-2  960x600@60  scale 1.50  supersample 2.00",
+                "            logical 640x400  render 1920x1200 @3.00",
+            ]
+        );
+        assert_eq!(output.refresh(), Some(60));
         assert_eq!(percent(1.25), 125);
         assert_eq!(percent(f64::NAN), 100);
         let unread = DevkitOutput {

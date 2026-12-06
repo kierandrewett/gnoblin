@@ -11,7 +11,8 @@
 
 use std::io::{self, Write};
 
-use gnoblin_model::{ObjectId, ObjectView, Observation, OperationOutcome};
+use gnoblin_client::display::{OutputDisplay, output_lines};
+use gnoblin_model::{ObjectId, ObjectView, Observation, OperationOutcome, Value};
 use serde_json::{Map, Value as Json, json};
 
 use crate::tree::CliObject;
@@ -40,13 +41,40 @@ pub(crate) fn redacted(out: &mut dyn Write, json: bool) -> io::Result<()> {
     }
 }
 
-/// Every object of the type, from the subscription snapshot.
+/// Every object of the type, from the subscription snapshot. An output is shown as the two lines every place that
+/// shows an output uses ([`gnoblin_client::display`]), under its id and type; its JSON object also carries its
+/// `logical` and `render` sizes and its `effective_scale`.
 pub(crate) fn view_list(out: &mut dyn Write, object: &CliObject, views: &[&ObjectView], json: bool) -> io::Result<()> {
+    let is_output = object.namespace == "gnoblin" && object.name == "output";
     if json {
-        let objects: Vec<Json> = views.iter().map(|view| view_json(object, view)).collect();
+        let objects: Vec<Json> = views
+            .iter()
+            .map(|view| {
+                let mut member = view_json(object, view);
+                if is_output && let (Some(display), Json::Object(fields)) = (output_display(view), &mut member) {
+                    fields.insert(
+                        "logical".to_owned(),
+                        json!({"width": display.logical.0, "height": display.logical.1}),
+                    );
+                    fields.insert(
+                        "render".to_owned(),
+                        json!({"width": display.render.0, "height": display.render.1}),
+                    );
+                    fields.insert("effective_scale".to_owned(), json!(display.effective_scale));
+                }
+                member
+            })
+            .collect();
         return writeln!(out, "{}", json!({ "objects": objects }));
     }
     for view in views {
+        if is_output {
+            writeln!(out, "{}\t{}", view.id().get(), view.ty())?;
+            for line in output_text(view) {
+                writeln!(out, "{line}")?;
+            }
+            continue;
+        }
         writeln!(
             out,
             "{}\t{}\t{}",
@@ -56,6 +84,31 @@ pub(crate) fn view_list(out: &mut dyn Write, object: &CliObject, views: &[&Objec
         )?;
     }
     Ok(())
+}
+
+/// An output object's `name`, `mode`, `scale` and `supersample`.
+fn output_fields(view: &ObjectView) -> (String, String, f64, f64) {
+    let text = |name: &str| match view.properties().get(name) {
+        Some(Value::Text(text)) => text.clone(),
+        _ => String::new(),
+    };
+    let double = |name: &str| match view.properties().get(name) {
+        Some(Value::Double(value)) => *value,
+        _ => 1.0,
+    };
+    (text("name"), text("mode"), double("scale"), double("supersample"))
+}
+
+/// An output object's numbers as they are shown, when its mode is a size.
+fn output_display(view: &ObjectView) -> Option<OutputDisplay> {
+    let (name, mode, scale, supersample) = output_fields(view);
+    OutputDisplay::new(&name, &mode, scale, supersample)
+}
+
+/// An output object's two lines.
+fn output_text(view: &ObjectView) -> [String; 2] {
+    let (name, mode, scale, supersample) = output_fields(view);
+    output_lines(&name, &mode, scale, supersample)
 }
 
 /// One object.

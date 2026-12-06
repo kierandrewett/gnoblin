@@ -1,39 +1,53 @@
 //! The stats overlay: a heads-up display pinned to a corner of each output's picture, after the overlays people already
-//! read every day: MangoHud and the DXVK HUD (a big frame rate, then dense one-line label/value pairs and a frame-time
+//! read every day: MangoHud and the DXVK HUD (a big number, then dense one-line label/value pairs and a frame-time
 //! graph), Steam's performance overlay and the RivaTuner/MSI Afterburner OSD (a corner, a translucent dark box, values
-//! tinted when they are bad), and the frame-rate meter and frame rendering stats of Chrome's and Firefox's developer
-//! tools (a small sparkline of frame times with a 60 frames-a-second line).
+//! tinted when they are bad), and the frame meters of Chrome's and Firefox's developer tools (a small sparkline of frame
+//! times with a line at the refresh).
 //!
 //! It is an overlay, not a window: no title bar, no border, nothing to drag, and it takes no input. It is painted on
 //! a layer of its own above the stream after the stream has taken its input, and it allocates no widget, so a press, a
 //! scroll or a key over it goes to the session as if it were not there, and what is under it stays visible through its
 //! translucent background. Shown and hidden with *Show stats* in the menu and Ctrl+Shift+F12; its corner (top left by
-//! default) and its detail (one compact line, or full) are chosen in the menu's *Stats overlay* submenu. All three are
-//! kept in `$XDG_STATE_HOME/gnoblin/devkit-panel` ([`PanelMemory`]).
+//! default) and its detail (compact or full) are chosen in the menu's *Stats layout* submenu. All three are kept in
+//! `$XDG_STATE_HOME/gnoblin/devkit-panel` ([`PanelMemory`]).
 //!
-//! What it shows ([`gnoblin_devkit::stats`] has the numbers), for the output whose picture it is over:
+//! Every line is a measured or reported value of the running session, and answers a question someone looking at a
+//! frame problem asks; a value that is not known is not shown (no placeholder, no "not available"):
 //!
-//! - compact: `58 fps  17.2 ms  p95 31.4`;
-//! - full: that first line large, a sparkline of the last [`stats::GRAPH_SPAN`] of frame intervals (and present times)
-//!   with a 16.7 ms guide, then short lines: p95 and max frame time and the frames replaced before they were shown; the
-//!   present time and the devkit's own egui pass; the renderer and the cast path (GPU buffers or shared memory); the
-//!   mode and scale; the CPU of the devkit, the compositor and the session (a share of one core each, read from
-//!   `/proc` once a second while the overlay is shown).
+//! 1. *Is the session producing new pictures, and how often compared with the refresh?* `58 new frames/s  output
+//!    60 Hz`: the frames the cast delivered in the last second (it sends one only when the output drew a new picture,
+//!    so a still session sends few), and the output mode's refresh.
+//! 2. *How even are the frames while it draws?* `frame time  mean  17.2 ms  p95  29.7 ms  max  47.3 ms`: worked out
+//!    only over the last two seconds while frames arrive at least ten a second ([`stats::ACTIVE_RATE`]); when they do
+//!    not, the last such numbers stay with how long ago they were (`(12 s ago)`), and before there were any the line is
+//!    absent. A p95 over one and a half refresh periods is amber.
+//! 3. *Is the viewer dropping frames?* `not shown  10 frames`: frames that arrived in that span and were replaced by a
+//!    newer one before the window showed them (absent when none were).
+//! 4. *Is the viewer slow to show a frame?* `show time  mean  0.87 ms  max  5.74 ms`: what putting a frame on screen
+//!    took the window (an upload of shared memory, or a copy on the GPU).
+//! 5. *When did the hitches happen?* (full only) a sparkline of the last [`stats::GRAPH_SPAN`] of frame intervals with a
+//!    line at the refresh period.
+//! 6. *Which output, at what size and scale?* The two lines every place that shows an output uses
+//!    ([`gnoblin_client::display`]).
+//! 7. *How do frames reach the viewer?* `cast  GPU buffers (dmabuf)` or `cast  shared memory`, from the frames the
+//!    window took.
+//! 8. *Who is using the CPU?* `CPU (% of one core)  devkit  17.0  compositor 105.7  session 112.6`, read from `/proc`
+//!    once a second while the overlay is shown; over 80 % is amber. A session the devkit attached to has only the
+//!    devkit's share.
 //!
-//! Numbers are set in the monospace font at fixed widths, so they do not jiggle. A frame rate below the output's
-//! refresh, a 95th percentile longer than one and a half refresh periods and a CPU share over 80 % are tinted.
+//! The renderer is not shown: the session does not report which renderer and driver it draws with, and what the devkit
+//! asked for is not what the session reports. The compositor's own frame timing (draw time, presentation interval,
+//! missed frames) is not published over the IPC yet; its lines come when it is.
 //!
-//! The compositor publishes no frame timing of its own over the IPC (its draw time, presentation interval and missed
-//! frames); the full overlay says so on its last line.
+//! Compact shows lines 1 and 6; full shows all. Numbers are set in the monospace font at fixed widths, so they do not
+//! jiggle.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use gnoblin_devkit::launch;
-use gnoblin_devkit::stats::{
-    self, Corner, CpuMeter, Detail, FrameHistory, FrameSummary, PanelMemory, PanelState, TreeMeter,
-};
+use gnoblin_devkit::stats::{self, Corner, CpuMeter, Detail, FrameHistory, PanelMemory, PanelState, TreeMeter};
 
 use crate::style::colour;
 
@@ -52,10 +66,10 @@ const INSET: f32 = 8.0;
 /// Inside the overlay's background, round its text, in points.
 const PADDING: f32 = 6.0;
 
-/// The size of the first line's frame rate, in points.
+/// The size of the new-frame count, in points.
 const BIG: f32 = 20.0;
 
-/// The size of the other lines, in points.
+/// The size of the other text, in points.
 const SMALL: f32 = 11.5;
 
 /// The sparkline's height, in points.
@@ -64,23 +78,38 @@ const GRAPH_HEIGHT: f32 = 30.0;
 /// The overlay's background: the frame's colour at 62 %.
 const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(28, 28, 30, 158);
 
-/// The sparkline's line of present times.
-const PRESENT_COLOUR: Color32 = Color32::from_rgb(0x4f, 0xb6, 0xa8);
-
 /// A CPU share above this is tinted, in percent of one core.
 const CPU_BAD: f64 = 80.0;
 
+/// Numbers older than this are marked with their age, in seconds.
+const STALE: Duration = Duration::from_secs(1);
+
 /// The fixed texts of the overlay; the window's test checks the fonts have a glyph for each.
 pub mod label {
-    pub const GPU: &str = "GPU";
-    pub const SHARED: &str = "SHM";
-    pub const NO_FRAMES: &str = "no frames yet";
-    pub const COMPOSITOR_TIMING: &str = "compositor timing: not published yet";
-    pub const ATTACHED: &str = "attached";
+    pub const NEW_FRAMES: &str = " new frames/s";
+    pub const OUTPUT_HZ: &str = "  output ";
+    pub const HZ: &str = " Hz";
+    pub const FRAME_TIME: &str = "frame time  mean ";
+    pub const P95: &str = " ms  p95 ";
+    pub const MAX: &str = " ms  max ";
+    pub const MS: &str = " ms";
+    pub const NOT_SHOWN: &str = "not shown  ";
+    pub const FRAMES: &str = " frames";
+    pub const SHOW_TIME: &str = "show time   mean ";
+    pub const CAST: &str = "cast  ";
+    pub const GPU: &str = "GPU buffers (dmabuf)";
+    pub const SHARED: &str = "shared memory";
+    pub const CPU: &str = "CPU (% of one core)  devkit ";
+    pub const COMPOSITOR: &str = "  compositor ";
+    pub const SESSION: &str = "  session ";
+    pub const AGO: &str = " s ago)";
 
     /// Every text above.
     #[cfg(test)]
-    pub const ALL: &[&str] = &[GPU, SHARED, NO_FRAMES, COMPOSITOR_TIMING, ATTACHED];
+    pub const ALL: &[&str] = &[
+        NEW_FRAMES, OUTPUT_HZ, HZ, FRAME_TIME, P95, MAX, MS, NOT_SHOWN, FRAMES, SHOW_TIME, CAST, GPU, SHARED, CPU,
+        COMPOSITOR, SESSION, AGO,
+    ];
 }
 
 /// How a cast's frames reach the window.
@@ -112,17 +141,13 @@ pub struct CpuShown {
 
 /// What the overlay of one output shows this frame.
 pub struct HudView<'a> {
-    pub renderer: &'a str,
-    /// The output's mode, `<width>x<height>@<refresh>`.
-    pub mode: &'a str,
-    pub scale: f64,
+    /// The output's two lines ([`gnoblin_client::display`]).
+    pub output: [String; 2],
+    /// The output mode's refresh rate, in whole hertz, when the mode names one.
+    pub refresh: Option<u32>,
     pub path: Option<CastPath>,
     pub history: Option<&'a FrameHistory>,
-    /// How long the devkit's last egui pass took, in milliseconds.
-    pub ui_pass_ms: Option<f32>,
     pub cpu: CpuShown,
-    /// Whether the session is one the devkit started (its processes are the devkit's to read).
-    pub owned: bool,
     pub now: Instant,
 }
 
@@ -142,11 +167,11 @@ fn span(text: impl Into<String>, size: f32, colour: Color32) -> Span {
     }
 }
 
-/// The overlay's text: the first line, then (full only) the lines under the sparkline.
+/// The overlay's text: the lines above the sparkline and the lines under it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudText {
-    pub head: Vec<Span>,
-    pub lines: Vec<Vec<Span>>,
+    pub head: Vec<Vec<Span>>,
+    pub tail: Vec<Vec<Span>>,
 }
 
 #[cfg(test)]
@@ -154,141 +179,114 @@ impl HudText {
     /// Each line as plain text, the first first.
     #[must_use]
     pub fn plain(&self) -> Vec<String> {
-        std::iter::once(&self.head)
-            .chain(&self.lines)
+        self.head
+            .iter()
+            .chain(&self.tail)
             .map(|line| line.iter().map(|span| span.text.as_str()).collect())
             .collect()
     }
 }
 
-/// The refresh rate a mode names (`1280x800@60.000` is 60), when it names one.
-#[must_use]
-pub fn refresh_of(mode: &str) -> Option<f64> {
-    mode.split_once('@')
-        .and_then(|(_, refresh)| refresh.parse::<f64>().ok())
-        .filter(|refresh| *refresh > 0.0)
-}
-
-/// A mode as the overlay writes it: `1280x800@60` (the refresh without decimals that say nothing).
-fn short_mode(mode: &str) -> String {
-    match mode.split_once('@') {
-        Some((size, refresh)) => {
-            let refresh = refresh.trim_end_matches('0').trim_end_matches('.');
-            format!("{size}@{refresh}")
-        }
-        None => mode.to_owned(),
-    }
-}
-
-/// The overlay's text for `view` at `detail`: numbers at fixed widths, bad ones tinted.
+/// The overlay's text for `view` at `detail`: numbers at fixed widths, bad ones tinted, unknown ones absent.
 #[must_use]
 pub fn hud_text(view: &HudView<'_>, detail: Detail) -> HudText {
     let text = colour::TEXT;
     let dim = colour::TEXT_BACKDROP;
     let warn = colour::WARN;
-    let refresh = refresh_of(view.mode);
-    let period = refresh.map(|refresh| 1000.0 / refresh);
-    let summary = view.history.and_then(FrameHistory::summary);
-    let Some(summary) = summary else {
-        let size = if detail == Detail::Full { BIG * 0.7 } else { SMALL };
-        let head = vec![span(label::NO_FRAMES, size, dim)];
-        return HudText {
-            head,
-            lines: match detail {
-                Detail::Compact => Vec::new(),
-                Detail::Full => full_lines(view, None),
-            },
-        };
-    };
-    let fps_bad = refresh.is_some_and(|refresh| summary.fps < refresh * 0.95);
-    let p95_bad = period.is_some_and(|period| summary.interval.p95 > period * 1.5);
-    let fps_colour = if fps_bad { warn } else { text };
-    let p95_colour = if p95_bad { warn } else { text };
-    let head = match detail {
-        Detail::Compact => vec![
-            span(format!("{:>3.0}", summary.fps), SMALL, fps_colour),
-            span(" fps ", SMALL, dim),
-            span(format!("{:>5.1}", summary.interval.mean), SMALL, text),
-            span(" ms  p95 ", SMALL, dim),
-            span(format!("{:>5.1}", summary.interval.p95), SMALL, p95_colour),
-        ],
-        Detail::Full => vec![
-            span(format!("{:>3.0}", summary.fps), BIG, fps_colour),
-            span(" fps ", SMALL, dim),
-            span(format!("{:>5.1}", summary.interval.mean), BIG * 0.7, text),
-            span(" ms", SMALL, dim),
-        ],
-    };
-    HudText {
-        head,
-        lines: match detail {
-            Detail::Compact => Vec::new(),
-            Detail::Full => full_lines(view, Some((&summary, p95_colour))),
-        },
-    }
-}
+    let mut head = Vec::new();
+    let mut tail = Vec::new();
 
-/// The lines under the sparkline.
-fn full_lines(view: &HudView<'_>, summary: Option<(&FrameSummary, Color32)>) -> Vec<Vec<Span>> {
-    let text = colour::TEXT;
-    let dim = colour::TEXT_BACKDROP;
-    let mut lines = Vec::new();
-    if let Some((summary, p95_colour)) = summary {
-        lines.push(vec![
-            span("p95 ", SMALL, dim),
-            span(format!("{:>5.1}", summary.interval.p95), SMALL, p95_colour),
-            span("  max ", SMALL, dim),
-            span(format!("{:>5.1}", summary.interval.max), SMALL, text),
-            span(" ms  skip ", SMALL, dim),
-            span(format!("{:>3}", summary.skipped), SMALL, text),
-        ]);
-        let mut present = vec![
-            span("show ", SMALL, dim),
-            span(format!("{:>5.2}", summary.present.mean), SMALL, text),
-            span("  max ", SMALL, dim),
-            span(format!("{:>5.2}", summary.present.max), SMALL, text),
-            span(" ms", SMALL, dim),
-        ];
-        if let Some(ms) = view.ui_pass_ms {
-            present.push(span("  ui ", SMALL, dim));
-            present.push(span(format!("{ms:>4.1}"), SMALL, text));
-        }
-        lines.push(present);
+    let rate = view.history.map_or(0, |history| history.rate(view.now));
+    let size = if detail == Detail::Full { BIG } else { SMALL };
+    let mut first = vec![
+        span(format!("{rate:>3}"), size, text),
+        span(label::NEW_FRAMES, SMALL, dim),
+    ];
+    if let Some(refresh) = view.refresh {
+        first.push(span(label::OUTPUT_HZ, SMALL, dim));
+        first.push(span(format!("{refresh}"), SMALL, text));
+        first.push(span(label::HZ, SMALL, dim));
     }
-    lines.push(vec![
-        span(view.renderer, SMALL, text),
-        span(" · ", SMALL, dim),
-        span(view.path.map_or("–", CastPath::label), SMALL, text),
-        span(" · ", SMALL, dim),
-        span(format!("{} ×{:.2}", short_mode(view.mode), view.scale), SMALL, text),
-    ]);
-    let share = |value: Option<f64>| {
-        value.map_or_else(
-            || span("    –", SMALL, dim),
-            |value| {
-                span(
-                    format!("{value:>5.1}"),
-                    SMALL,
-                    if value > CPU_BAD { colour::WARN } else { text },
-                )
-            },
+    head.push(first);
+
+    let output = |lines: &mut Vec<Vec<Span>>| {
+        for line in &view.output {
+            lines.push(vec![span(line.clone(), SMALL, text)]);
+        }
+    };
+    if detail == Detail::Compact {
+        output(&mut head);
+        return HudText { head, tail };
+    }
+
+    if let Some((summary, age)) = view.history.and_then(|history| history.recent(view.now)) {
+        let period = view.refresh.map(|refresh| 1000.0 / f64::from(refresh));
+        let p95_bad = period.is_some_and(|period| summary.interval.p95 > period * 1.5);
+        let mut frame_time = vec![
+            span(label::FRAME_TIME, SMALL, dim),
+            span(format!("{:>5.1}", summary.interval.mean), SMALL, text),
+            span(label::P95, SMALL, dim),
+            span(
+                format!("{:>5.1}", summary.interval.p95),
+                SMALL,
+                if p95_bad { warn } else { text },
+            ),
+            span(label::MAX, SMALL, dim),
+            span(format!("{:>5.1}", summary.interval.max), SMALL, text),
+            span(label::MS, SMALL, dim),
+        ];
+        let stale = age_note(age);
+        if let Some(note) = &stale {
+            frame_time.push(span(note.clone(), SMALL, dim));
+        }
+        head.push(frame_time);
+        if summary.skipped > 0 {
+            head.push(vec![
+                span(label::NOT_SHOWN, SMALL, dim),
+                span(format!("{:>3}", summary.skipped), SMALL, text),
+                span(label::FRAMES, SMALL, dim),
+            ]);
+        }
+        let mut show = vec![
+            span(label::SHOW_TIME, SMALL, dim),
+            span(format!("{:>5.2}", summary.present.mean), SMALL, text),
+            span(label::MAX, SMALL, dim),
+            span(format!("{:>5.2}", summary.present.max), SMALL, text),
+            span(label::MS, SMALL, dim),
+        ];
+        if let Some(note) = stale {
+            show.push(span(note, SMALL, dim));
+        }
+        head.push(show);
+    }
+
+    output(&mut tail);
+    if let Some(path) = view.path {
+        tail.push(vec![span(label::CAST, SMALL, dim), span(path.label(), SMALL, text)]);
+    }
+    let share = |value: f64| {
+        span(
+            format!("{value:>5.1}"),
+            SMALL,
+            if value > CPU_BAD { warn } else { text },
         )
     };
-    let mut cpu = vec![span("cpu dk ", SMALL, dim), share(view.cpu.devkit)];
-    if view.owned {
-        cpu.extend([
-            span(" comp ", SMALL, dim),
-            share(view.cpu.compositor),
-            span(" sess ", SMALL, dim),
-            share(view.cpu.session),
-        ]);
-    } else {
-        cpu.push(span(format!("  {}", label::ATTACHED), SMALL, dim));
+    if let Some(devkit) = view.cpu.devkit {
+        let mut cpu = vec![span(label::CPU, SMALL, dim), share(devkit)];
+        if let Some(compositor) = view.cpu.compositor {
+            cpu.extend([span(label::COMPOSITOR, SMALL, dim), share(compositor)]);
+        }
+        if let Some(session) = view.cpu.session {
+            cpu.extend([span(label::SESSION, SMALL, dim), share(session)]);
+        }
+        tail.push(cpu);
     }
-    cpu.push(span(" %", SMALL, dim));
-    lines.push(cpu);
-    lines.push(vec![span(label::COMPOSITOR_TIMING, SMALL, dim)]);
-    lines
+    HudText { head, tail }
+}
+
+/// `  (12 s ago)` for numbers worked out [`STALE`] or longer ago.
+fn age_note(age: Duration) -> Option<String> {
+    (age >= STALE).then(|| format!("  ({}{}", age.as_secs(), label::AGO))
 }
 
 /// A line of spans laid out on one row in the monospace font.
@@ -316,16 +314,19 @@ pub fn paint(ctx: &egui::Context, area: Rect, state: PanelState, view: &HudView<
         ))
         .with_clip_rect(area);
     let text = hud_text(view, state.detail);
-    let galleys: Vec<_> = std::iter::once(&text.head)
-        .chain(&text.lines)
-        .map(|spans| painter.layout_job(line_job(spans)))
-        .collect();
+    let layout =
+        |lines: &[Vec<Span>]| -> Vec<_> { lines.iter().map(|spans| painter.layout_job(line_job(spans))).collect() };
+    let (head, tail) = (layout(&text.head), layout(&text.tail));
     let graph = state.detail == Detail::Full;
-    let text_width = galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max);
+    let text_width = head
+        .iter()
+        .chain(&tail)
+        .map(|galley| galley.size().x)
+        .fold(0.0, f32::max);
     let width = if graph { text_width.max(150.0) } else { text_width };
-    let mut height: f32 = galleys.iter().map(|galley| galley.size().y).sum();
+    let mut height: f32 = head.iter().chain(&tail).map(|galley| galley.size().y).sum();
     if graph {
-        height += GRAPH_HEIGHT + 4.0;
+        height += GRAPH_HEIGHT + 6.0;
     }
     let size = (Vec2::new(width, height) + Vec2::splat(PADDING * 2.0)).ceil();
     let min = match state.corner {
@@ -337,22 +338,25 @@ pub fn paint(ctx: &egui::Context, area: Rect, state: PanelState, view: &HudView<
     let rect = Rect::from_min_size(min.round(), size);
     painter.rect_filled(rect, 0.0, BACKGROUND);
     let mut y = rect.min.y + PADDING;
-    for (index, galley) in galleys.into_iter().enumerate() {
+    for galley in head {
         let height = galley.size().y;
         painter.galley(Pos2::new(rect.min.x + PADDING, y), galley, colour::TEXT);
         y += height;
-        if index == 0 && graph {
-            let graph_rect =
-                Rect::from_min_size(Pos2::new(rect.min.x + PADDING, y + 2.0), Vec2::new(width, GRAPH_HEIGHT));
-            sparkline(&painter, graph_rect, view);
-            y += GRAPH_HEIGHT + 4.0;
-        }
+    }
+    if graph {
+        let graph_rect = Rect::from_min_size(Pos2::new(rect.min.x + PADDING, y + 3.0), Vec2::new(width, GRAPH_HEIGHT));
+        sparkline(&painter, graph_rect, view);
+        y += GRAPH_HEIGHT + 6.0;
+    }
+    for galley in tail {
+        let height = galley.size().y;
+        painter.galley(Pos2::new(rect.min.x + PADDING, y), galley, colour::TEXT);
+        y += height;
     }
     rect
 }
 
-/// The sparkline of the frame intervals and the present times in `rect`, newest at the right, with a line at the
-/// output's refresh period.
+/// The sparkline of the frame intervals in `rect`, newest at the right, with a line at the output's refresh period.
 fn sparkline(painter: &egui::Painter, rect: Rect, view: &HudView<'_>) {
     painter.rect_filled(rect, 0.0, Color32::from_black_alpha(70));
     let Some(history) = view.history.filter(|history| !history.samples().is_empty()) else {
@@ -368,26 +372,22 @@ fn sparkline(painter: &egui::Painter, rect: Rect, view: &HudView<'_>) {
     let right = history.elapsed(view.now).as_secs_f32();
     let span = stats::GRAPH_SPAN.as_secs_f32();
     let x = |at: Duration| rect.max.x - (right - at.as_secs_f32()) / span * rect.width();
-    #[allow(clippy::cast_possible_truncation)]
-    let period = refresh_of(view.mode).map_or(1000.0 / 60.0, |refresh| (1000.0 / refresh) as f32);
-    if period < top {
-        painter.hline(
-            rect.x_range(),
-            y(period).round() + 0.5,
-            Stroke::new(1.0, colour::TEXT_BACKDROP.gamma_multiply(0.6)),
-        );
+    if let Some(refresh) = view.refresh {
+        #[allow(clippy::cast_possible_truncation)]
+        let period = (1000.0 / f64::from(refresh)) as f32;
+        if period < top {
+            painter.hline(
+                rect.x_range(),
+                y(period).round() + 0.5,
+                Stroke::new(1.0, colour::TEXT_BACKDROP.gamma_multiply(0.6)),
+            );
+        }
     }
-    let presents: Vec<Pos2> = history
-        .samples()
-        .iter()
-        .map(|sample| Pos2::new(x(sample.at), y(sample.present_ms)))
-        .collect();
     let intervals: Vec<Pos2> = history
         .samples()
         .iter()
         .filter_map(|sample| sample.interval_ms.map(|ms| Pos2::new(x(sample.at), y(ms))))
         .collect();
-    painter.line(presents, Stroke::new(1.0, PRESENT_COLOUR));
     painter.line(intervals, Stroke::new(1.0, colour::TEXT));
 }
 
@@ -525,6 +525,12 @@ impl StatsPanel {
 mod tests {
     use super::*;
 
+    const OUTPUT: [&str; 2] = [
+        "NESTED-1  1280x800@60  scale 1.50  supersample 2.00",
+        "          logical 853x533  render 2560x1600 @3.00",
+    ];
+
+    /// `frames` frames `interval_ms` apart from `start`, each shown in 0.8 ms.
     fn history(start: Instant, interval_ms: u64, frames: u64) -> FrameHistory {
         let mut history = FrameHistory::new(start);
         for frame in 1..=frames {
@@ -539,14 +545,11 @@ mod tests {
 
     fn view<'a>(history: Option<&'a FrameHistory>, cpu: CpuShown, now: Instant) -> HudView<'a> {
         HudView {
-            renderer: "OpenGL ES",
-            mode: "1280x800@60.000",
-            scale: 1.0,
+            output: OUTPUT.map(str::to_owned),
+            refresh: Some(60),
             path: Some(CastPath::Gpu),
             history,
-            ui_pass_ms: Some(1.25),
             cpu,
-            owned: true,
             now,
         }
     }
@@ -561,82 +564,109 @@ mod tests {
     }
 
     #[test]
-    fn modes_read_as_refresh_and_short_text() {
-        assert_eq!(refresh_of("1280x800@60.000"), Some(60.0));
-        assert_eq!(refresh_of("1280x800"), None);
-        assert_eq!(short_mode("1280x800@60.000"), "1280x800@60");
-        assert_eq!(short_mode("2560x1440@59.951"), "2560x1440@59.951");
-    }
-
-    #[test]
-    fn the_overlay_text_is_dense_fixed_width_and_tints_what_is_bad() {
+    fn the_overlay_says_what_was_measured_with_units_and_tints_what_is_bad() {
         let start = Instant::now();
-        let smooth = history(start, 16, 120);
-        let now = start + Duration::from_millis(16 * 120);
+        let busy = history(start, 16, 125);
+        let now = start + Duration::from_millis(16 * 125);
         let cpu = CpuShown {
             devkit: Some(7.25),
             compositor: Some(64.0),
             session: Some(71.5),
         };
-        let compact = hud_text(&view(Some(&smooth), cpu, now), Detail::Compact);
-        assert_eq!(compact.plain(), [" 62 fps  16.0 ms  p95  16.0"]);
-        assert!(compact.lines.is_empty(), "compact is one line");
-        assert!(
-            compact.head.iter().all(|span| span.colour != colour::WARN),
-            "62 fps at 60 Hz is not bad"
+        let compact = hud_text(&view(Some(&busy), cpu, now), Detail::Compact);
+        assert_eq!(
+            compact.plain(),
+            [" 63 new frames/s  output 60 Hz", OUTPUT[0], OUTPUT[1]],
+            "compact: the new frames and the output's two lines"
         );
-
-        let full = hud_text(&view(Some(&smooth), cpu, now), Detail::Full);
+        let full = hud_text(&view(Some(&busy), cpu, now), Detail::Full);
         assert_eq!(
             full.plain(),
             [
-                " 62 fps  16.0 ms",
-                "p95  16.0  max  16.0 ms  skip   0",
-                "show  0.80  max  0.80 ms  ui  1.2",
-                "OpenGL ES · GPU · 1280x800@60 ×1.00",
-                "cpu dk   7.2 comp  64.0 sess  71.5 %",
-                label::COMPOSITOR_TIMING,
+                " 63 new frames/s  output 60 Hz",
+                "frame time  mean  16.0 ms  p95  16.0 ms  max  16.0 ms",
+                "show time   mean  0.80 ms  max  0.80 ms",
+                OUTPUT[0],
+                OUTPUT[1],
+                "cast  GPU buffers (dmabuf)",
+                "CPU (% of one core)  devkit   7.2  compositor  64.0  session  71.5",
             ]
         );
         assert!(
-            full.plain().iter().all(|line| line.chars().count() <= 40),
-            "every line short"
+            full.head
+                .iter()
+                .chain(&full.tail)
+                .flatten()
+                .all(|span| span.colour != colour::WARN),
+            "nothing is bad"
         );
 
-        // 30 frames a second on a 60 Hz output, and a busy compositor: the rate, the p95 and the CPU are tinted.
-        let slow = history(start, 33, 60);
-        let busy = CpuShown {
+        // 30 frames a second on a 60 Hz output and a busy compositor: the p95 and that CPU share are amber.
+        let slow = history(start, 33, 70);
+        let busy_cpu = CpuShown {
             compositor: Some(103.0),
             ..cpu
         };
-        let full = hud_text(&view(Some(&slow), busy, start + Duration::from_secs(2)), Detail::Full);
-        assert_eq!(full.head[0].colour, colour::WARN, "30 fps below 60 Hz");
-        assert_eq!(full.lines[0][1].colour, colour::WARN, "p95 33 ms over 1.5 frames");
-        let tinted: Vec<&str> = full.lines[3]
+        let full = hud_text(
+            &view(Some(&slow), busy_cpu, start + Duration::from_millis(33 * 70)),
+            Detail::Full,
+        );
+        let tinted: Vec<&str> = full
+            .head
             .iter()
+            .chain(&full.tail)
+            .flatten()
             .filter(|span| span.colour == colour::WARN)
             .map(|span| span.text.as_str())
             .collect();
-        assert_eq!(tinted, ["103.0"], "only the busy compositor's CPU");
+        assert_eq!(
+            tinted,
+            [" 33.0", "103.0"],
+            "the p95 over 1.5 frames, and the compositor's CPU"
+        );
+    }
 
-        let none = hud_text(&view(None, CpuShown::default(), start), Detail::Compact);
-        assert_eq!(none.plain(), [label::NO_FRAMES]);
-        let attached = HudView {
-            owned: false,
+    #[test]
+    fn what_is_not_known_is_not_shown_and_old_numbers_say_how_old() {
+        let start = Instant::now();
+        // Nothing yet: the count and the output's lines; no frame time, no cast path, no CPU.
+        let empty = HudView {
+            path: None,
+            refresh: None,
             ..view(None, CpuShown::default(), start)
         };
-        let lines = hud_text(&attached, Detail::Full).plain();
+        assert_eq!(
+            hud_text(&empty, Detail::Full).plain(),
+            ["  0 new frames/s", OUTPUT[0], OUTPUT[1]]
+        );
+
+        // A session that draws now and then: new frames counted, no frame times.
+        let still = history(start, 400, 10);
+        let now = start + Duration::from_millis(4000);
+        let lines = hud_text(&view(Some(&still), CpuShown::default(), now), Detail::Full).plain();
+        assert_eq!(lines[0], "  3 new frames/s  output 60 Hz", "3.2, 3.6 and 4 s");
+        assert!(!lines.iter().any(|line| line.starts_with("frame time")), "{lines:?}");
+
+        // Busy, then still for 12 s: the busy numbers with their age.
+        let busy = history(start, 16, 125);
+        let later = start + Duration::from_millis(16 * 125) + Duration::from_secs(12);
+        let lines = hud_text(&view(Some(&busy), CpuShown::default(), later), Detail::Full).plain();
+        assert_eq!(lines[0], "  0 new frames/s  output 60 Hz");
+        assert_eq!(
+            lines[1],
+            "frame time  mean  16.0 ms  p95  16.0 ms  max  16.0 ms  (12 s ago)"
+        );
         assert!(
-            lines.contains(&format!("cpu dk     –  {} %", label::ATTACHED)),
-            "{lines:?}"
+            !lines.iter().any(|line| line.starts_with("CPU")),
+            "no reading, no CPU line: {lines:?}"
         );
     }
 
     /// One frame of a window whose whole area is the stream (a click-and-drag response, as the window's) with the
-    /// overlay painted over it, with `events`; answers the stream's response and the overlay's rectangle.
+    /// overlay painted over it, with `events`; answers whether the stream was clicked and hovered, and the overlay.
     fn frame(ctx: &egui::Context, state: PanelState, events: Vec<egui::Event>) -> (bool, bool, Rect) {
         let start = Instant::now();
-        let smooth = history(start, 16, 60);
+        let busy = history(start, 16, 60);
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
             events,
@@ -646,7 +676,7 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| {
             let area = ui.max_rect();
             let stream = ui.allocate_rect(area, egui::Sense::click_and_drag());
-            let overlay = paint(ui.ctx(), area, state, &view(Some(&smooth), CpuShown::default(), start));
+            let overlay = paint(ui.ctx(), area, state, &view(Some(&busy), CpuShown::default(), start));
             shown = (stream.clicked(), stream.hovered(), overlay);
         });
         output.textures_delta.clear();
@@ -698,6 +728,6 @@ mod tests {
             },
             Vec::new(),
         );
-        assert!(compact.height() < 30.0, "compact is one short line: {compact:?}");
+        assert!(compact.height() < 70.0, "compact is three short lines: {compact:?}");
     }
 }

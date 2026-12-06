@@ -9,6 +9,24 @@ A monitor's mode, scale, rotation, position, power and HDR are the settings of a
 Either way the settings apply whenever the monitor is connected, so they survive unplugging and hotplug. Use one of the two
 for a given monitor.
 
+## Read a monitor's numbers
+
+`gnoblinctl output list`, the devkit's **Outputs** menu and its stats overlay all show an output as the same two lines:
+
+```text
+NESTED-1  1280x800@60  scale 1.50  supersample 2.00
+          logical 853x533  render 2560x1600 @3.00
+```
+
+- `NESTED-1` is the connector name.
+- `1280x800@60` is the mode: the monitor's pixels and its refresh rate, rounded to whole hertz.
+- `scale 1.50` is how much bigger everything is drawn. Programs see the monitor at its logical size.
+- `supersample 2.00` draws the desktop at twice the mode in each direction and scales it down to the monitor, which
+  sharpens fractional scales. `1.00` means no supersampling.
+- `logical 853x533` is the size programs lay out in: the mode divided by the scale, rounded to whole pixels.
+- `render 2560x1600` is the size the compositor draws at: the mode times the supersample.
+- `@3.00` is the scale times the supersample: how many drawn pixels one logical pixel takes.
+
 ## Set a monitor in config.kdl
 
 This puts a 3440x1440 monitor at the origin at 144 Hz with a scale of 1.25, a second monitor to its right, and a third
