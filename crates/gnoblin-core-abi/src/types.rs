@@ -1441,7 +1441,8 @@ abi_structs! {
         pub interval_ns: u64,
         /// Nanoseconds the compositor spent drawing the frame (CPU side and submission).
         pub draw_ns: u64,
-        /// 1 when the interval was longer than one and a half refresh periods: a frame was missed.
+        /// 1 when the frame came more than one and a half refresh periods after the one before although the output was
+        /// drawing all along: a frame was missed.
         pub missed: u32,
         /// Zero.
         pub reserved: u32,

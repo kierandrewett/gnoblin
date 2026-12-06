@@ -715,8 +715,8 @@ pub struct State {
     pub(crate) plugin_globals: HashMap<u64, wayland_backend::server::GlobalId>,
     /// Whether the event being routed came out of the input filters already, so the routing of it does not filter it again.
     pub(crate) input_filtered: bool,
-    /// What each output's frame hooks were told (`crate::plugin_frames`).
-    pub(crate) plugin_frames: HashMap<OutputId, crate::plugin_frames::FrameClock>,
+    /// The outputs whose frame hooks asked for the next frame, due when the frame being drawn is done (`crate::plugin_frames`).
+    pub(crate) plugin_frame_redraws: HashSet<OutputId>,
 
     /// The scene the frame path composes from: window nodes, stacking and damage.
     pub(crate) composer: Composer,
@@ -1078,7 +1078,7 @@ impl State {
             plugin_hooks: crate::PluginHooks::new(),
             plugin_globals: HashMap::new(),
             input_filtered: false,
-            plugin_frames: HashMap::new(),
+            plugin_frame_redraws: HashSet::new(),
             composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,

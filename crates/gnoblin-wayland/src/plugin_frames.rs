@@ -1,36 +1,22 @@
 //! Where the frame path calls the plugins' per-frame hooks (`hook_frame`), and the frame timing they are told.
 //!
 //! Before an output's frame is composed ([`State::plugin_frame_before`], from `Host::frame`) the hooks of the output run with the
-//! last presented frame's timing, and one that asks for the next frame has the output damaged and the loop woken once this frame
-//! is drawn ([`State::plugin_frame_drawn`]), so a per-frame animation keeps the output drawing. After the frame reaches the
-//! screen ([`State::plugin_frame_presented`]: at once on a backend that shows a frame when it is drawn, at the flip on one that
-//! reports presentation) the hooks run with this frame's timing: its sequence, presentation time, the interval since the frame
-//! before, the time spent from the compose to the end of the draw, the refresh period and whether a frame was missed.
+//! last presented frame's timing ([`State::last_frame_timing`]), and one that asks for the next frame has the output damaged and
+//! the loop woken once this frame is drawn ([`State::plugin_frame_drawn`]), so a per-frame animation keeps the output drawing.
+//! After the frame reaches the screen the hooks run with this frame's [`FrameTiming`], from [`State::frame_presented`]: its
+//! sequence, presentation time, the interval since the frame before, the draw time, the refresh period and whether a frame was
+//! missed. The timing is the compositor's one measurement of presented frames (`frame_timing.rs`), the same the screen node's
+//! frame statistics count.
 //!
-//! Nothing here runs, or measures, for an output no frame hook is registered for.
+//! Nothing here runs for an output no frame hook is registered for.
+
+use std::time::Duration;
 
 use gnoblin_types::OutputId;
 
 use crate::State;
+use crate::frame_timing::FrameTiming;
 use crate::plugin_hooks::{FrameInfo, FramePhase, monotonic_ns};
-
-/// What the frame hooks of one output have been told so far.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FrameClock {
-    /// Frames presented since the output appeared.
-    sequence: u64,
-    /// When the last frame was presented, in monotonic nanoseconds.
-    presented_ns: Option<u64>,
-    /// When the frame being drawn was begun.
-    begun_ns: Option<u64>,
-    /// The time from the compose to the end of the draw of the last frame drawn.
-    draw_ns: u64,
-    /// The last presented frame's interval and whether it missed one.
-    interval_ns: u64,
-    missed: bool,
-    /// Whether a hook asked for the output's next frame.
-    redraw: bool,
-}
 
 impl State {
     /// The connector name and the refresh period (nanoseconds, zero when unknown) of `output`, when frame hooks are registered for it.
@@ -48,44 +34,33 @@ impl State {
         Some((name, refresh))
     }
 
-    /// Runs the frame hooks of `output` before its frame is composed.
+    /// Runs the frame hooks of `output` before its frame is composed, with the timing of the last frame it presented.
     pub(crate) fn plugin_frame_before(&mut self, output: OutputId) {
         let Some((name, refresh_ns)) = self.hooked_output(output) else {
             return;
         };
-        let now = monotonic_ns();
-        let clock = self.plugin_frames.entry(output).or_default();
-        clock.begun_ns = Some(now);
+        let last = self.last_frame_timing(output);
         let info = FrameInfo {
             phase: FramePhase::BeforeCompose,
             output,
             name: &name,
-            sequence: clock.sequence,
-            time_ns: now,
+            sequence: last.map_or(0, |timing| timing.sequence),
+            time_ns: monotonic_ns(),
             refresh_ns,
-            interval_ns: clock.interval_ns,
-            draw_ns: clock.draw_ns,
-            missed: clock.missed,
+            interval_ns: last.and_then(|timing| timing.interval).map_or(0, nanos),
+            draw_ns: last.map_or(0, |timing| nanos(timing.draw)),
+            missed: last.is_some_and(|timing| timing.missed),
         };
-        let redraw = self.plugin_hooks.frame(&info);
-        if redraw {
+        if self.plugin_hooks.frame(&info) {
             // Drawn now, whatever else changed; the draw's end wakes the loop for the next frame.
             self.composer.damage_output(output);
-        }
-        if let Some(clock) = self.plugin_frames.get_mut(&output) {
-            clock.redraw |= redraw;
+            self.plugin_frame_redraws.insert(output);
         }
     }
 
-    /// The frame of `output` was drawn: its draw time is taken, and a next frame a hook asked for is due.
+    /// The frame of `output` was drawn: a next frame a hook asked for is due.
     pub(crate) fn plugin_frame_drawn(&mut self, output: OutputId) {
-        let Some(clock) = self.plugin_frames.get_mut(&output) else {
-            return;
-        };
-        if let Some(begun) = clock.begun_ns.take() {
-            clock.draw_ns = monotonic_ns().saturating_sub(begun);
-        }
-        if std::mem::take(&mut clock.redraw) {
+        if self.plugin_frame_redraws.remove(&output) {
             self.composer.damage_output(output);
             if let Some(waker) = &self.redraw_waker {
                 waker();
@@ -93,29 +68,27 @@ impl State {
         }
     }
 
-    /// Runs the frame hooks of `output` after a frame reached its screen at `presented_ns` (monotonic nanoseconds).
-    pub(crate) fn plugin_frame_presented(&mut self, output: OutputId, presented_ns: u64) {
+    /// Runs the frame hooks of `output` after a frame reached its screen, with that frame's `timing`.
+    pub(crate) fn plugin_frame_presented(&mut self, output: OutputId, timing: &FrameTiming) {
         let Some((name, refresh_ns)) = self.hooked_output(output) else {
             return;
         };
-        let clock = self.plugin_frames.entry(output).or_default();
-        clock.sequence += 1;
-        clock.interval_ns = clock
-            .presented_ns
-            .map_or(0, |before| presented_ns.saturating_sub(before));
-        clock.presented_ns = Some(presented_ns);
-        clock.missed = refresh_ns != 0 && clock.interval_ns.saturating_mul(2) > refresh_ns.saturating_mul(3);
         let info = FrameInfo {
             phase: FramePhase::Presented,
             output,
             name: &name,
-            sequence: clock.sequence,
-            time_ns: presented_ns,
+            sequence: timing.sequence,
+            time_ns: timing.presented_ns,
             refresh_ns,
-            interval_ns: clock.interval_ns,
-            draw_ns: clock.draw_ns,
-            missed: clock.missed,
+            interval_ns: timing.interval.map_or(0, nanos),
+            draw_ns: nanos(timing.draw),
+            missed: timing.missed,
         };
         self.plugin_hooks.frame(&info);
     }
+}
+
+/// A duration in whole nanoseconds.
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }

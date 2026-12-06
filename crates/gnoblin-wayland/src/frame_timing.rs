@@ -112,9 +112,11 @@ impl State {
         &mut self.frame_timing.entry(output).or_default().stats
     }
 
-    /// The one place a presented frame's timing goes: it is kept as `output`'s last.
+    /// The one place a presented frame's timing goes: it is kept as `output`'s last, and the plugins' frame hooks of the
+    /// output hear it (`plugin_frames.rs`).
     pub(crate) fn frame_presented(&mut self, output: OutputId, timing: &FrameTiming) {
         self.frame_timing.entry(output).or_default().last = Some(timing.clone());
+        self.plugin_frame_presented(output, timing);
     }
 
     /// The timing of the last frame `output` presented, if it presented one.

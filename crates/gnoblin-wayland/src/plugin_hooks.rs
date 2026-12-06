@@ -130,7 +130,8 @@ pub struct FrameInfo<'a> {
     pub interval_ns: u64,
     /// Nanoseconds spent drawing the frame.
     pub draw_ns: u64,
-    /// Whether the interval was longer than one and a half refresh periods.
+    /// Whether the frame came more than one and a half refresh periods after the one before although the output was
+    /// drawing all along ([`crate::FrameTiming::missed`]).
     pub missed: bool,
 }
 
