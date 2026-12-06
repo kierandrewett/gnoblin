@@ -130,7 +130,7 @@ pub(in crate::model) struct ParsedTrigger {
     pub action: Option<&'static str>,
     /// A wheel's direction, or a gesture's.
     pub direction: Option<&'static str>,
-    /// `swipe` or `pinch`.
+    /// `swipe`, `pinch` or `hold`.
     pub gesture: Option<&'static str>,
     /// A gesture's finger count.
     pub fingers: Option<u8>,
@@ -254,25 +254,23 @@ fn is_function_key(token: &str) -> bool {
         && !digits.starts_with('0')
 }
 
-/// Whether `token` is a gesture word: `swipe` or `pinch` first, in either case.
+/// Whether `token` is a gesture word: `swipe`, `pinch` or `hold` first, in either case.
 fn starts_gesture(token: &str) -> bool {
     let lower = token.to_lowercase();
-    lower.starts_with("swipe") || lower.starts_with("pinch")
+    lower.starts_with("swipe") || lower.starts_with("pinch") || lower.starts_with("hold")
 }
 
 fn parse_gesture(what: &str, trigger: &str, token: &str) -> Result<ParsedTrigger, TriggerRefusal> {
+    const NOT_A_GESTURE: &str = "is not a gesture; expected Swipe, Pinch or Hold with a finger count";
     let lower = token.to_lowercase();
     let (gesture, rest): (&'static str, &str) = if let Some(rest) = lower.strip_prefix("swipe") {
         ("swipe", rest)
     } else if let Some(rest) = lower.strip_prefix("pinch") {
         ("pinch", rest)
+    } else if let Some(rest) = lower.strip_prefix("hold") {
+        ("hold", rest)
     } else {
-        return fail(
-            what,
-            trigger,
-            token,
-            "is not a gesture; expected Swipe or Pinch with a finger count",
-        );
+        return fail(what, trigger, token, NOT_A_GESTURE);
     };
     let digits_end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
     let (digits, suffix) = rest.split_at(digits_end);
@@ -285,21 +283,11 @@ fn parse_gesture(what: &str, trigger: &str, token: &str) -> Result<ParsedTrigger
         "in" => Some("in"),
         "out" => Some("out"),
         _ => {
-            return fail(
-                what,
-                trigger,
-                token,
-                "is not a gesture; expected Swipe or Pinch with a finger count",
-            );
+            return fail(what, trigger, token, NOT_A_GESTURE);
         }
     };
     if digits.is_empty() {
-        return fail(
-            what,
-            trigger,
-            token,
-            "is not a gesture; expected Swipe or Pinch with a finger count",
-        );
+        return fail(what, trigger, token, NOT_A_GESTURE);
     }
     let trimmed = digits.trim_start_matches('0');
     let fingers = trimmed.parse::<u64>().unwrap_or(u64::MAX);
@@ -310,6 +298,16 @@ fn parse_gesture(what: &str, trigger: &str, token: &str) -> Result<ParsedTrigger
             trigger,
             token,
             &format!("a gesture has 2 to 5 fingers, not {shown}"),
+        );
+    }
+    if gesture == "hold"
+        && let Some(direction) = direction
+    {
+        return fail(
+            what,
+            trigger,
+            token,
+            &format!("a hold has no direction, not {direction}"),
         );
     }
     let allowed: &[&str] = if gesture == "swipe" {
@@ -327,7 +325,11 @@ fn parse_gesture(what: &str, trigger: &str, token: &str) -> Result<ParsedTrigger
             &format!("a {gesture} goes {}, not {direction}", allowed.join(", ")),
         );
     }
-    let name = if gesture == "swipe" { "Swipe" } else { "Pinch" };
+    let name = match gesture {
+        "swipe" => "Swipe",
+        "pinch" => "Pinch",
+        _ => "Hold",
+    };
     let suffix = direction.map_or_else(String::new, |direction| {
         let mut chars = direction.chars();
         chars
@@ -612,6 +614,27 @@ mod tests {
                 text: "<Alt>ScrollLeft".to_owned(),
                 grab: true
             })
+        );
+    }
+
+    #[test]
+    fn a_hold_is_a_gesture_with_fingers_and_no_direction() {
+        let claim = |trigger: &str| claim_of(&parse(trigger, "trigger").expect("accepted"));
+        assert_eq!(text("hold3"), "Hold3");
+        assert_eq!(
+            claim("Hold4"),
+            Some(SeatClaim::Gesture {
+                gesture: "hold",
+                fingers: 4
+            })
+        );
+        assert_eq!(
+            refusal("Hold3Left"),
+            "trigger: a hold has no direction, not left (token \"Hold3Left\" in \"Hold3Left\")"
+        );
+        assert_eq!(
+            refusal("Hold6"),
+            "trigger: a gesture has 2 to 5 fingers, not 6 (token \"Hold6\" in \"Hold6\")"
         );
     }
 

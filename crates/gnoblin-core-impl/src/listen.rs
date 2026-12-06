@@ -141,10 +141,10 @@ fn claim_call(
             ))
         }
         abi::CLAIM_GESTURE => {
-            if !matches!(subject, "swipe" | "pinch") {
+            if !matches!(subject, "swipe" | "pinch" | "hold") {
                 return Err((
                     abi::E_ERR,
-                    format!("{what}: a gesture is `swipe` or `pinch`, not `{subject}`"),
+                    format!("{what}: a gesture is `swipe`, `pinch` or `hold`, not `{subject}`"),
                 ));
             }
             if !(2..=5).contains(&spec.fingers) {

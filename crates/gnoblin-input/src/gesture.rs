@@ -112,6 +112,9 @@ pub enum GestureKind {
     Swipe,
     /// The contacts spread or gathered.
     Pinch,
+    /// The contacts rested on a touchpad without moving (libinput's hold). Only a touchpad reports it, and it has no
+    /// updates: a begin, then an end when the fingers lift or a cancel when they start to move.
+    Hold,
 }
 
 impl GestureKind {
@@ -120,6 +123,7 @@ impl GestureKind {
         match self {
             Self::Swipe => "swipe",
             Self::Pinch => "pinch",
+            Self::Hold => "hold",
         }
     }
 
@@ -128,6 +132,7 @@ impl GestureKind {
         match name {
             "swipe" => Some(Self::Swipe),
             "pinch" => Some(Self::Pinch),
+            "hold" => Some(Self::Hold),
             _ => None,
         }
     }

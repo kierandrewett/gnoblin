@@ -169,7 +169,7 @@ type = "string"
 since = "0.2.0"
 optional = true
 
-# `swipe` or `pinch`. Only for a gesture trigger.
+# `swipe`, `pinch` or `hold`. Only for a gesture trigger.
 [[object.property]]
 name = "gesture"
 type = "string"
@@ -189,7 +189,7 @@ optional = true
 #     key      := (modifier "+")* keyname        `Super+Shift+1`, `XF86AudioMute`; a lone `Super` is a tap
 #     pointer  := (modifier "+")* button ["+" ("Drag" | "Click")]    `Super+MouseLeft+Drag`, `MouseMiddle`
 #     wheel    := (modifier "+")* "Wheel" ["Up" | "Down" | "Left" | "Right"]
-#     gesture  := ("Swipe" | "Pinch") fingers(2-5) [direction]       `Swipe3Left`, `Pinch4In`
+#     gesture  := ("Swipe" | "Pinch" | "Hold") fingers(2-5) [direction]       `Swipe3Left`, `Pinch4In`, `Hold3`; a hold has no direction
 #     modifier := Shift | Ctrl (Control, Primary) | Alt (Mod1) | Meta | Super (Logo) | Hyper
 #
 # Modifiers, button and action names are case-insensitive; key names are keysym names and keep their case, except that a single letter is the

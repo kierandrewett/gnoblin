@@ -219,6 +219,8 @@ Triggers take these forms, and the [triggers](/reference/core/triggers) page has
 - A wheel trigger is `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight` with at least one modifier. The binding runs once
   for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
 - A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
+  `Hold` and 2 to 5 fingers (`Hold3`) is fingers resting on the touchpad without moving: the binding runs when they
+  lift, and not if they start to move.
 
 ### Hot corners and screen edges
 

@@ -4,7 +4,7 @@
 //! carrying the movement since the last one, and an end that says whether it was
 //! cancelled. This adapter keeps the one gesture in flight, accumulates its movement into
 //! the path the router matches, and emits the same begin, update, end and cancel events
-//! the contact recogniser does. A hold has no [`GestureKind`], so it is not routed.
+//! the contact recogniser does. A hold is a gesture of its own kind with no updates.
 //!
 //! Nothing here reads a device or a clock: the caller passes the tick and the sample.
 
@@ -32,7 +32,7 @@ pub enum TouchpadKind {
     Swipe,
     /// Fingers spreading or gathering.
     Pinch,
-    /// Fingers held still. Not routed: there is no binding kind for it.
+    /// Fingers held still: a begin, then an end or a cancel.
     Hold,
 }
 
@@ -81,7 +81,7 @@ impl TouchpadStream {
     /// there is no gesture to continue.
     pub fn feed(&mut self, tick: Tick, sample: TouchpadSample) -> Option<GestureEvent> {
         let kind = match sample.kind {
-            TouchpadKind::Hold => return None,
+            TouchpadKind::Hold => GestureKind::Hold,
             TouchpadKind::Swipe => GestureKind::Swipe,
             TouchpadKind::Pinch => GestureKind::Pinch,
         };
@@ -234,15 +234,30 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_is_not_routed() {
+    fn a_hold_reports_a_begin_and_its_end() {
         let mut stream = TouchpadStream::default();
+        let begin = stream.feed(
+            Tick::new(1),
+            sample(TouchpadPhase::Begin, TouchpadKind::Hold, 0.0, 0.0, 1.0),
+        );
         assert!(
-            stream
-                .feed(
-                    Tick::new(1),
-                    sample(TouchpadPhase::Begin, TouchpadKind::Hold, 0.0, 0.0, 1.0)
-                )
-                .is_none()
+            matches!(
+                begin,
+                Some(GestureEvent::Begin {
+                    kind: GestureKind::Hold,
+                    fingers: 3,
+                    ..
+                })
+            ),
+            "{begin:?}"
+        );
+        let end = stream.feed(
+            Tick::new(40),
+            sample(TouchpadPhase::End, TouchpadKind::Hold, 0.0, 0.0, 1.0),
+        );
+        assert!(
+            matches!(end, Some(GestureEvent::End { kind: GestureKind::Hold, fingers: 3, travel, .. }) if travel == 0.0),
+            "{end:?}"
         );
     }
 

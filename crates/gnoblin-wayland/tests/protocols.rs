@@ -3817,6 +3817,77 @@ fn a_claimed_swipe_reaches_the_plugin_from_begin_to_end() {
 }
 
 #[test]
+fn a_claimed_hold_reaches_the_plugin_as_a_begin_and_its_end_or_cancel() {
+    use gnoblin_backend::RawTouchpadPhase::{Begin, Cancel, End};
+    use gnoblin_input::GesturePhase;
+    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        assert!(
+            apply_on_plugin(
+                &queue,
+                &mut 0,
+                TreeTransaction::new(vec![
+                    TreeOp::New {
+                        class: "seat".to_owned(),
+                        id: CLAIM_SEAT,
+                    },
+                    TreeOp::TreeCall {
+                        node: CLAIM_SEAT,
+                        method: "claim_gesture".to_owned(),
+                        args: vec![1, 3],
+                        token: 1,
+                        text: SecretText::new("hold"),
+                    },
+                ]),
+            ),
+            "the plugin's hold claim applies"
+        );
+        let hold = |phase| {
+            InputEvent::Touchpad(gnoblin_backend::RawTouchpadSample {
+                device: DeviceId::new(1),
+                phase,
+                kind: gnoblin_backend::RawTouchpadKind::Hold,
+                fingers: 3,
+                dx: 0.0,
+                dy: 0.0,
+                scale: 1.0,
+                angle: 0.0,
+            })
+        };
+        // A three-finger swipe is not the hold's; a hold that lifts ends, and one the fingers moved out of is cancelled.
+        swipe_gesture(session, 3);
+        for phase in [Begin, End, Begin, Cancel] {
+            session.control.inject_input(hold(phase));
+        }
+
+        let heard = settled_gestures(&batches, 4);
+        let shape: Vec<_> = heard
+            .iter()
+            .map(|(node, delivery)| (*node, delivery.id, delivery.kind, delivery.fingers, delivery.phase))
+            .collect();
+        let hold_of = |phase| (CLAIM_SEAT, 1, gnoblin_input::GestureKind::Hold, 3, phase);
+        assert_eq!(
+            shape,
+            [
+                hold_of(GesturePhase::Begin),
+                hold_of(GesturePhase::End),
+                hold_of(GesturePhase::Begin),
+                hold_of(GesturePhase::Cancel),
+            ]
+        );
+        assert!(
+            heard
+                .iter()
+                .all(|(_, delivery)| (delivery.dx, delivery.dy, delivery.scale) == (0.0, 0.0, 1.0)),
+            "a hold does not move: {heard:?}"
+        );
+    });
+}
+
+#[test]
 fn a_swipe_nobody_claimed_sends_the_plugin_nothing() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);

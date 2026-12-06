@@ -2091,6 +2091,31 @@ fn a_function_bound_to_a_gesture_runs_once_at_the_end_when_the_gesture_went_far_
 }
 
 #[test]
+fn a_function_bound_to_a_hold_runs_when_the_fingers_lift_and_not_when_they_move() {
+    let mut rig = Rig::new(false);
+    let input = rig.primary();
+    let heard: Seens = Rc::default();
+    rig.bind(input, "Hold3", rig.recorder(&heard, false), Val::None)
+        .expect("a hold is bound with a function");
+    rig.settle();
+    assert_eq!(
+        rig.claim_calls(),
+        vec![(1, "claim_gesture".to_owned(), "hold".to_owned())],
+        "the hold is a gesture claim"
+    );
+    // Fingers that start to move cancel the hold, which runs nothing.
+    rig.gesture("hold", 3, "begin", (0.0, 0.0));
+    rig.gesture("hold", 3, "cancel", (0.0, 0.0));
+    assert!(heard.borrow().is_empty());
+    rig.gesture("hold", 3, "begin", (0.0, 0.0));
+    rig.gesture("hold", 3, "end", (0.0, 0.0));
+    let steps = heard.borrow().clone();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].phase, Some("end"));
+    assert_eq!(steps[0].progress, Some(1.0), "a hold is whole once it ends");
+}
+
+#[test]
 fn a_drag_and_a_gesture_need_the_object_of_their_kind_and_a_trigger_of_it() {
     let mut rig = Rig::new(false);
     let input = rig.primary();

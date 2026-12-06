@@ -97,12 +97,15 @@ pub enum GestureKind {
     Swipe,
     /// Fingers moving apart or together.
     Pinch,
+    /// Fingers resting on the touchpad without moving: a `begin`, then an `end` when they lift or a `cancel` when they
+    /// start to move. Its steps report no movement.
+    Hold,
 }
 
 /// One step of a claimed touchpad gesture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GestureEvent {
-    /// `swipe` or `pinch`.
+    /// `swipe`, `pinch` or `hold`.
     pub kind: String,
     /// How many fingers.
     pub fingers: i64,
@@ -355,6 +358,7 @@ impl Host {
         let name = match kind {
             GestureKind::Swipe => "swipe",
             GestureKind::Pinch => "pinch",
+            GestureKind::Hold => "hold",
         };
         let spec = Self::claim_spec(abi::CLAIM_GESTURE, 0, i64::from(fingers), name, "", 0);
         self.claim_raw(

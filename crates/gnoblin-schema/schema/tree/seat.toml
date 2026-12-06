@@ -361,8 +361,8 @@ name = "id"
 type = "int"
 since = "0.2.0"
 
-# Claim a touchpad gesture for this seat: the compositor withholds every gesture of `kind` (`swipe` or
-# `pinch`) with `fingers` contacts (2 to 5) from the configured bindings and emits `gesture` to the owner,
+# Claim a touchpad gesture for this seat: the compositor withholds every gesture of `kind` (`swipe`, `pinch`
+# or `hold`) with `fingers` contacts (2 to 5) from the configured bindings and emits `gesture` to the owner,
 # from its begin to its end or cancel. `id` is allocated by the plugin, per connection, never reused, and
 # shares its number space with `claim`: `unclaim` removes either. One holder per kind and finger count:
 # a second claim of the same gesture is refused, and a claim of an id already held replaces it. A gesture
@@ -542,8 +542,10 @@ since = "0.2.0"
 # centroid's movement since the begin, in touchpad units (x to the right, y downward); `scale` is the
 # mean distance of the contacts from their centroid relative to the begin (1 is unchanged, above 1 a
 # spread); `rotation` is the contacts' rotation since the begin in radians, clockwise positive. A swipe
-# reports a scale of 1 and a rotation of 0. `cancel` follows a lift that libinput cancelled, a lock
-# that came up mid-gesture, and ends the gesture without an `end`.
+# reports a scale of 1 and a rotation of 0. A hold (fingers resting without moving) has no `update`: its
+# `begin` comes once the fingers rest, then `end` when they lift, or `cancel` when they start to move,
+# with no movement, a scale of 1 and a rotation of 0. `cancel` also follows a lift that libinput
+# cancelled and a lock that came up mid-gesture, and ends the gesture without an `end`.
 [[object.signal]]
 name = "gesture"
 since = "0.2.0"
