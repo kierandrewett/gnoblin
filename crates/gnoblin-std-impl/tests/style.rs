@@ -1012,6 +1012,159 @@ fn shader_filters() {
     }
 }
 
+// ---- program filters --------------------------------------------------------------------------------------------------------------
+
+const PROGRAM: u32 = 6;
+
+const REDUCE: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return first(uv); }";
+
+fn pass(source: &str, first: &str, second: &str, downscale: u64, params: &[f64]) -> Val {
+    rec_of(vec![
+        t(source),
+        t(first),
+        t(second),
+        Val::Uint(downscale),
+        list_of(params.iter().map(|p| d(*p)).collect()),
+    ])
+}
+
+fn program_filter(passes: Vec<Val>, pad: f64) -> Val {
+    rec_of(vec![en(PROGRAM), n(), n(), rec_of(vec![list_of(passes), d(pad)])])
+}
+
+/// A `ProgramFilter` of a `backdrop_filter` is held as given, reads back whole, and is one `program` effect on the window's node with
+/// its passes and pad; its checks name the path of the field they refuse. There is no TypeScript fixture: the filter is new.
+#[test]
+fn a_program_filter_is_one_program_effect_on_the_node_and_its_checks_name_the_field() {
+    let mut rig = Rig::scratch_with_windows(1000.0, 800.0, 1);
+    rig.external(21, "user_shaders", MirrorValue::Bool(true));
+    let global = clients(&rig);
+    let glass = program_filter(
+        vec![
+            pass(REDUCE, "backdrop", "", 2, &[1.0, 2.0]),
+            pass(REDUCE, "pass:0", "content", 1, &[]),
+        ],
+        17.0,
+    );
+    global.set("backdrop_filter", list_of(vec![glass]));
+    rig.settle();
+
+    // It reads back as it was given.
+    let held = global.get("backdrop_filter");
+    let entry = &held.list().expect("a list")[0];
+    assert_eq!(field(entry, 0).enum_value().expect("a kind"), PROGRAM);
+    let program = field(entry, 3);
+    assert_eq!(num(&field(&program, 1)), 17.0);
+    let passes = field(&program, 0);
+    let passes = passes.list().expect("a list");
+    assert_eq!(passes.len(), 2);
+    assert_eq!(field(&passes[0], 1).text().expect("text"), "backdrop");
+    assert_eq!(field(&passes[0], 3).uint().expect("a scale"), 2);
+    assert_eq!(field(&passes[1], 2).text().expect("text"), "content");
+
+    // The node carries one program effect with the passes.
+    let Some(MirrorValue::Effects(effects)) = rig.comp.value(3, "effects") else {
+        panic!("the window has no effects");
+    };
+    let programs: Vec<_> = effects.iter().filter(|effect| effect.kind == "program").collect();
+    assert_eq!(programs.len(), 1, "{effects:?}");
+    let written = programs[0];
+    assert_eq!(written.pad, 17.0);
+    assert_eq!(written.program.len(), 2);
+    assert_eq!(
+        (
+            written.program[0].first.as_str(),
+            written.program[0].downscale,
+            written.program[0].params.as_slice()
+        ),
+        ("backdrop", 2, &[1.0, 2.0][..])
+    );
+    assert_eq!(
+        (written.program[1].first.as_str(), written.program[1].second.as_str()),
+        ("pass:0", "content")
+    );
+    assert_eq!(written.program[1].source, REDUCE);
+    assert_eq!(warnings(&rig, 3), json!([]));
+
+    // What is refused, and the words.
+    let refusal = |list: &str, value: Val| {
+        let fail = global.try_set(list, list_of(vec![value])).expect_err("refused");
+        words(&fail).to_owned()
+    };
+    let cases: Vec<(&str, Val, &str)> = vec![
+        (
+            "backdrop_filter",
+            program_filter(Vec::new(), 0.0),
+            "backdropFilter[0].passes: holds 1 to 20 passes, got 0",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "", 1, &[]); 21], 0.0),
+            "backdropFilter[0].passes: holds 1 to 20 passes, got 21",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "", 1, &[])], 2049.0),
+            "backdropFilter[0].pad: must be finite and between 0 and 2048",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "pass:0", "", 1, &[])], 0.0),
+            "backdropFilter[0].passes[0].first: must be `backdrop`, `content` or `pass:N` of an earlier pass, got \"pass:0\"",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "glass", 1, &[])], 0.0),
+            "backdropFilter[0].passes[0].second: must be `backdrop`, `content` or `pass:N` of an earlier pass, or empty for none, got \"glass\"",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "", 3, &[])], 0.0),
+            "backdropFilter[0].passes[0].downscale: must be 1, 2, 4 or 8, got 3",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(" ", "backdrop", "", 1, &[])], 0.0),
+            "backdropFilter[0].passes[0].source: must be WGSL of 1 to 16384 bytes",
+        ),
+        (
+            "backdrop_filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "", 1, &[0.0; 9])], 0.0),
+            "backdropFilter[0].passes[0].params: holds at most 8 numbers, got 9",
+        ),
+        (
+            "filter",
+            program_filter(vec![pass(REDUCE, "backdrop", "", 1, &[])], 0.0),
+            "filter[0]: a ProgramFilter draws the glass behind the window, so only backdropFilter takes it",
+        ),
+        (
+            "backdrop_filter",
+            rec_of(vec![en(PROGRAM), n()]),
+            "a `program` filter needs its `program`",
+        ),
+    ];
+    for (list, value, tail) in cases {
+        let said = refusal(list, value);
+        assert!(said.ends_with(tail), "{said:?} does not end with {tail:?}");
+    }
+    // A refused value changes nothing.
+    assert_eq!(global.get("backdrop_filter").list().expect("a list").len(), 1);
+
+    // With custom shaders switched off the program is not drawn, and the window says why.
+    rig.external(21, "user_shaders", MirrorValue::Bool(false));
+    global.set(
+        "backdrop_filter",
+        list_of(vec![program_filter(vec![pass(REDUCE, "backdrop", "", 1, &[])], 0.0)]),
+    );
+    rig.settle();
+    let Some(MirrorValue::Effects(effects)) = rig.comp.value(3, "effects") else {
+        panic!("the window has no effects");
+    };
+    assert!(effects.iter().all(|effect| effect.kind != "program"), "{effects:?}");
+    let said = warnings(&rig, 3).to_string();
+    assert!(said.contains("a ProgramFilter is not drawn"), "{said}");
+}
+
 // ---- transitions ------------------------------------------------------------------------------------------------------------------
 
 use std::cell::{Cell, RefCell};

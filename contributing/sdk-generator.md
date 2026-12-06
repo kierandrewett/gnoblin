@@ -290,13 +290,14 @@ default = 12.0
 field = "amount"
 ```
 
-Each variant is a value class of its own, so a filter is one of five classes:
+Each variant is a value class of its own, so a filter is one of six classes:
 
 - `BlurFilter`
 - `SaturateFilter`
 - `BrightnessFilter`
 - `ContrastFilter`
 - `ShaderFilter`
+- `ProgramFilter`
 
 The family is the enum `Filter`, with `From` for each variant and a `kind()` method.
 
@@ -304,7 +305,8 @@ A call that takes the family takes a variant. A family read from the library is 
 error.
 
 The `field` of a variant's property says where the family's record carries it: a field of the family (`amount`), or a field of a record
-that field holds (`shader.source`).
+that field holds (`shader.source`). A property may be a list of records: `ProgramFilter.passes` is a `list<object:program_pass>` carried
+in `program.passes`, so the variant holds `Vec<ProgramPass>` and writes it into the family's `program` record.
 
 The wire carries the family's record and nothing else, so a variant adds no class to the object table and no byte to the encoding of a
 record. A variant's name is not a class of the namespace, and its surface is in the module's lock (`variant` and `variant_field` lines).

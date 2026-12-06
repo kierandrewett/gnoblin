@@ -344,6 +344,8 @@ abi_consts! {
     pub const STD_ENTRY_CONTRAST: u32 = 6;
     /// `GnoblinStdStyleEntry.kind`: a shader filter (`source`, `params`).
     pub const STD_ENTRY_SHADER: u32 = 7;
+    /// `GnoblinStdStyleEntry.kind`: a program filter, of a backdrop filter list only (`a` pad, `passes`).
+    pub const STD_ENTRY_PROGRAM: u32 = 8;
 
     /// `scene_new` kind: a plain node.
     pub const STD_SCENE_NODE: u32 = 1;
@@ -1273,6 +1275,25 @@ abi_structs! {
         pub reversed: u32,
     }
 
+    /// One pass of a program filter (`STD_ENTRY_PROGRAM`): a WGSL source that defines `fn draw(uv, p, t) -> vec4<f32>`, what its
+    /// `first(uv)` and `second(uv)` read (`backdrop`, `content` or `pass:N`), the scale of its picture and its numbers.
+    pub struct GnoblinStdProgramPass {
+        /// Size of this struct, set by whoever builds it.
+        pub size: u32,
+        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8.
+        pub downscale: u32,
+        /// The WGSL source, at most 16 KiB.
+        pub source: GnoblinStr,
+        /// What `first(uv)` reads.
+        pub first: GnoblinStr,
+        /// What `second(uv)` reads; empty for none.
+        pub second: GnoblinStr,
+        /// The numbers the source reads as `p[0]` to `p[7]`, `n_params` of them; null when `n_params` is zero.
+        pub params: *const f64,
+        /// How many numbers `params` points at, at most 8.
+        pub n_params: usize,
+    }
+
     /// One element of a style list: a border, a shadow or a filter. The `kind` (`STD_ENTRY_*`) says which fields are read.
     pub struct GnoblinStdStyleEntry {
         /// Size of this struct, set by whoever builds it.
@@ -1283,7 +1304,7 @@ abi_structs! {
         pub inset: u32,
         /// Zero.
         pub reserved: u32,
-        /// Border width, shadow x, filter radius or amount.
+        /// Border width, shadow x, filter radius or amount, program pad.
         pub a: f64,
         /// Border offset, shadow y.
         pub b: f64,
@@ -1299,6 +1320,11 @@ abi_structs! {
         pub params: *const f64,
         /// Shader: how many numbers `params` points at, at most 8.
         pub n_params: usize,
+        /// Program: the passes, `n_passes` of them, run in order; null when `n_passes` is zero. Appended in 0.2: an entry whose
+        /// `size` ends before this field has no passes.
+        pub passes: *const GnoblinStdProgramPass,
+        /// Program: how many passes `passes` points at, 1 to 20.
+        pub n_passes: usize,
     }
 
     /// An array of style entries the library lends for the call: `ptr` points at `len` entries, valid until the next call into the

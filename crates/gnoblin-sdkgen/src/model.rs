@@ -1450,6 +1450,27 @@ mod tests {
             .find(|variant| variant.short == "BORDER")
             .expect("BORDER");
         assert_eq!(border.fields, ["a", "b", "color", "inset"]);
+        // A program reads its pad and a list of pass records the entry lends with their count.
+        let program = entry
+            .variants
+            .iter()
+            .find(|variant| variant.short == "PROGRAM")
+            .expect("PROGRAM");
+        assert_eq!(program.fields, ["a", "passes"]);
+        let record = std.record("GnoblinStdStyleEntry").expect("the entry record");
+        let passes = record
+            .fields
+            .iter()
+            .find(|field| field.name == "passes")
+            .expect("passes");
+        assert_eq!(
+            passes.shape,
+            Shape::Array(Elem::Record("GnoblinStdProgramPass".to_owned()))
+        );
+        assert!(
+            std.record("GnoblinStdProgramPass")
+                .is_some_and(|pass| pass.extensible && pass.plain)
+        );
         assert!(std.tagged_record("GnoblinStdOption").is_some());
     }
 

@@ -412,6 +412,7 @@ mod tests {
             ("brightness", "BrightnessFilter"),
             ("contrast", "ContrastFilter"),
             ("shader", "ShaderFilter"),
+            ("program", "ProgramFilter"),
         ] {
             assert!(
                 rust.contains(&format!(
@@ -424,6 +425,55 @@ mod tests {
         assert!(rust.contains("pub enum Filter {"));
         // The family is not a class of its own, and the old record struct is gone (F6).
         assert!(!by_name.contains_key("Filter"));
+    }
+
+    /// A variant whose property is a list of records (`ProgramFilter.passes`, a `list<object:program_pass>` carried as
+    /// `program.passes`): the variant holds the list as the records' own class, writes it into the family field's record and reads it
+    /// back from there, and the record it lists is a value class of its own with its defaults.
+    #[test]
+    fn a_variant_carries_a_list_of_records_in_part_of_a_family_field() {
+        let spec = SdkSpec::load(&workspace_root()).expect("the specification loads");
+        let namespace = spec
+            .objects
+            .namespaces()
+            .into_iter()
+            .find(|namespace| namespace.as_str() == "gnoblin.std")
+            .expect("the std namespace");
+        let rust = object_api::render(&spec.objects, &namespace).expect("the Rust renders");
+        let program = rust_fields(&rust, "ProgramFilter");
+        assert_eq!(
+            program,
+            vec![
+                ("passes".to_owned(), Start::Required),
+                ("pad".to_owned(), Start::Default(Value::Number(0.0))),
+            ]
+            .into_iter()
+            .collect::<Fields>(),
+        );
+        assert!(
+            rust.contains("pub passes: Vec<ProgramPass>,"),
+            "the variant holds the records"
+        );
+        assert!(
+            rust.contains("pub fn new(passes: Vec<ProgramPass>) -> ProgramFilter"),
+            "the list is what a value is made with"
+        );
+        assert!(
+            rust.contains("go::typed::ToVal::to_val(&Program { passes: self.passes.clone(), pad: Some(self.pad) })"),
+            "the variant writes its part of the family's `program`"
+        );
+        assert!(
+            rust.contains("let part_program: Program = go::typed::arg(cx, fields, 3)?;"),
+            "the variant reads the family's `program` back"
+        );
+        let pass = rust_fields(&rust, "ProgramPass");
+        assert!(
+            pass.iter()
+                .any(|(name, start)| name == "downscale" && same_start(start, 1.0)),
+            "{pass:?}"
+        );
+        // Every value of the list is plain, so the variant compares and clones like the others.
+        assert!(rust.contains("#[derive(Clone, Debug, PartialEq)]\npub struct ProgramFilter {"));
     }
 
     fn same_start(start: &Start, default: f64) -> bool {

@@ -23,6 +23,12 @@ pub(crate) const MAX_SHADER_SOURCE_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_SHADER_PARAMS: usize = 8;
 pub(crate) const MAX_SHADERS: usize = 4;
 
+/// The renderer's limits on a program (`gnoblin-render`'s `MAX_PROGRAM_PASSES`, `MAX_PROGRAM_PAD` and `PROGRAM_DOWNSCALES`): the
+/// passes one program runs, how far around the window it reads in logical pixels, and the scales a pass's picture is drawn at.
+pub(crate) const MAX_PROGRAM_PASSES: usize = 20;
+pub(crate) const MAX_PROGRAM_PAD: f64 = 2048.0;
+pub(crate) const PROGRAM_DOWNSCALES: [u64; 4] = [1, 2, 4, 8];
+
 /// A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
 pub(crate) type Color = String;
 
@@ -119,6 +125,21 @@ pub(crate) enum Entry {
         source: String,
         params: Vec<f64>,
     },
+    /// A program the plugin wrote: its passes, run in order, and how far around the window they read.
+    Program {
+        passes: Vec<Pass>,
+        pad: f64,
+    },
+}
+
+/// One pass of a program filter, checked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pass {
+    pub(crate) source: String,
+    pub(crate) first: String,
+    pub(crate) second: String,
+    pub(crate) downscale: u32,
+    pub(crate) params: Vec<f64>,
 }
 
 /// The lists a style has.
@@ -196,6 +217,17 @@ pub(crate) struct Draft<'a> {
     pub(crate) color: &'a str,
     pub(crate) source: &'a str,
     pub(crate) params: &'a [f64],
+    /// A program's passes; none for any other kind.
+    pub(crate) passes: Vec<PassDraft<'a>>,
+}
+
+/// One pass of a program as it arrives, before it is checked.
+pub(crate) struct PassDraft<'a> {
+    pub(crate) source: &'a str,
+    pub(crate) first: &'a str,
+    pub(crate) second: &'a str,
+    pub(crate) downscale: u64,
+    pub(crate) params: &'a [f64],
 }
 
 /// Text a raw entry points at, or the failure for text that is not UTF-8.
@@ -240,6 +272,12 @@ pub(crate) fn entry_in(list: ListProp, raw: &abi::GnoblinStdStyleEntry, path: &s
         // SAFETY: the caller of the table function guarantees `n_params` readable numbers at `params`.
         unsafe { std::slice::from_raw_parts(raw.params, raw.n_params) }
     };
+    let passes = if raw.kind == abi::STD_ENTRY_PROGRAM {
+        // SAFETY: the caller of the table function guarantees the entry is `size` readable bytes, and the passes it names.
+        unsafe { raw_passes(raw, path) }?
+    } else {
+        Vec::new()
+    };
     entry_from(
         list,
         &Draft {
@@ -252,9 +290,59 @@ pub(crate) fn entry_in(list: ListProp, raw: &abi::GnoblinStdStyleEntry, path: &s
             color,
             source,
             params,
+            passes,
         },
         path,
     )
+}
+
+/// The passes of a raw program entry, before they are checked.
+///
+/// # Safety
+///
+/// `raw` must be `raw.size` readable bytes; when that covers `passes` and `n_passes`, `passes` must be null (with `n_passes` zero) or
+/// point at `n_passes` readable passes, each with its text and numbers readable as their lengths say.
+unsafe fn raw_passes<'a>(raw: &'a abi::GnoblinStdStyleEntry, path: &str) -> Res<Vec<PassDraft<'a>>> {
+    let end = core::mem::offset_of!(abi::GnoblinStdStyleEntry, n_passes) + size_of::<usize>();
+    if (raw.size as usize) < end || raw.passes.is_null() || raw.n_passes == 0 {
+        return Ok(Vec::new());
+    }
+    if raw.n_passes > MAX_PROGRAM_PASSES {
+        return Err(fail(
+            &format!("{path}.passes"),
+            &format!("holds 1 to {MAX_PROGRAM_PASSES} passes, got {}", raw.n_passes),
+        ));
+    }
+    // SAFETY: forwarded from the caller.
+    let passes = unsafe { std::slice::from_raw_parts(raw.passes, raw.n_passes) };
+    passes
+        .iter()
+        .enumerate()
+        .map(|(at, pass)| {
+            let path = format!("{path}.passes[{at}]");
+            if pass.n_params > MAX_SHADER_PARAMS || (pass.n_params > 0 && pass.params.is_null()) {
+                return Err(fail(
+                    &format!("{path}.params"),
+                    &format!("holds at most {MAX_SHADER_PARAMS} numbers, got {}", pass.n_params),
+                ));
+            }
+            Ok(PassDraft {
+                // SAFETY: forwarded from the caller.
+                source: unsafe { raw_text(pass.source.ptr, pass.source.len, &path, "source") }?,
+                // SAFETY: forwarded from the caller.
+                first: unsafe { raw_text(pass.first.ptr, pass.first.len, &path, "first") }?,
+                // SAFETY: forwarded from the caller.
+                second: unsafe { raw_text(pass.second.ptr, pass.second.len, &path, "second") }?,
+                downscale: u64::from(pass.downscale),
+                params: if pass.n_params == 0 {
+                    &[]
+                } else {
+                    // SAFETY: forwarded from the caller; checked non-null above.
+                    unsafe { std::slice::from_raw_parts(pass.params, pass.n_params) }
+                },
+            })
+        })
+        .collect()
 }
 
 /// The element a draft stands for, checked, with `path` at the front of every failure.
@@ -289,41 +377,111 @@ pub(crate) fn entry_from(list: ListProp, draft: &Draft<'_>, path: &str) -> Res<E
             Ok(Entry::Contrast(grade(&field("amount"), draft.a)?))
         }
         (ListProp::Filter | ListProp::BackdropFilter, abi::STD_ENTRY_SHADER) => shader_from(draft, path),
+        (ListProp::BackdropFilter, abi::STD_ENTRY_PROGRAM) => program_from(draft, path),
+        (ListProp::Filter, abi::STD_ENTRY_PROGRAM) => Err(fail(
+            path,
+            "a ProgramFilter draws the glass behind the window, so only backdropFilter takes it",
+        )),
         (ListProp::Borders, _) => Err(fail(path, "must be a Border")),
         (ListProp::Shadows, _) => Err(fail(path, "must be a Shadow")),
         _ => Err(fail(
             path,
-            "must be a filter: a blur, saturate, brightness, contrast or shader filter",
+            "must be a filter: a blur, saturate, brightness, contrast, shader or program filter",
         )),
     }
+}
+
+/// WGSL source of 1 to [`MAX_SHADER_SOURCE_BYTES`] bytes.
+fn wgsl(path: &str, source: &str) -> Res<String> {
+    if source.trim().is_empty() || source.len() > MAX_SHADER_SOURCE_BYTES {
+        return Err(fail(
+            &format!("{path}.source"),
+            &format!("must be WGSL of 1 to {MAX_SHADER_SOURCE_BYTES} bytes"),
+        ));
+    }
+    Ok(source.to_owned())
+}
+
+/// At most [`MAX_SHADER_PARAMS`] finite numbers.
+fn shader_params(path: &str, params: &[f64]) -> Res<Vec<f64>> {
+    if params.len() > MAX_SHADER_PARAMS {
+        return Err(fail(
+            &format!("{path}.params"),
+            &format!("holds at most {MAX_SHADER_PARAMS} numbers, got {}", params.len()),
+        ));
+    }
+    params
+        .iter()
+        .enumerate()
+        .map(|(at, value)| finite(&format!("{path}.params[{at}]"), *value))
+        .collect()
 }
 
 /// A shader filter: WGSL source of at most [`MAX_SHADER_SOURCE_BYTES`] and at most [`MAX_SHADER_PARAMS`] finite numbers. Whether the
 /// source is valid WGSL is the compositor's to say (it checks the source before it accepts it); the library cannot, for it has no
 /// shader compiler.
 fn shader_from(draft: &Draft<'_>, path: &str) -> Res<Entry> {
-    if draft.source.trim().is_empty() || draft.source.len() > MAX_SHADER_SOURCE_BYTES {
+    Ok(Entry::Shader {
+        source: wgsl(path, draft.source)?,
+        params: shader_params(path, draft.params)?,
+    })
+}
+
+/// A program filter: 1 to [`MAX_PROGRAM_PASSES`] passes and a pad from 0 to [`MAX_PROGRAM_PAD`]. Each pass is WGSL as a shader's is,
+/// reads `backdrop`, `content` or an earlier pass's picture (`pass:N`), and is drawn at a scale of [`PROGRAM_DOWNSCALES`]. As for a
+/// shader, whether a source is valid WGSL is the compositor's to say.
+fn program_from(draft: &Draft<'_>, path: &str) -> Res<Entry> {
+    if draft.passes.is_empty() || draft.passes.len() > MAX_PROGRAM_PASSES {
         return Err(fail(
-            &format!("{path}.source"),
-            &format!("must be WGSL of 1 to {MAX_SHADER_SOURCE_BYTES} bytes"),
+            &format!("{path}.passes"),
+            &format!("holds 1 to {MAX_PROGRAM_PASSES} passes, got {}", draft.passes.len()),
         ));
     }
-    if draft.params.len() > MAX_SHADER_PARAMS {
-        return Err(fail(
-            &format!("{path}.params"),
-            &format!("holds at most {MAX_SHADER_PARAMS} numbers, got {}", draft.params.len()),
-        ));
-    }
-    let params = draft
-        .params
+    let pad = finite_in(&format!("{path}.pad"), draft.a, 0.0, MAX_PROGRAM_PAD)?;
+    let passes = draft
+        .passes
         .iter()
         .enumerate()
-        .map(|(at, value)| finite(&format!("{path}.params[{at}]"), *value))
-        .collect::<Res<Vec<f64>>>()?;
-    Ok(Entry::Shader {
-        source: draft.source.to_owned(),
-        params,
-    })
+        .map(|(at, pass)| {
+            let path = format!("{path}.passes[{at}]");
+            if !PROGRAM_DOWNSCALES.contains(&pass.downscale) {
+                return Err(fail(
+                    &format!("{path}.downscale"),
+                    &format!("must be 1, 2, 4 or 8, got {}", pass.downscale),
+                ));
+            }
+            Ok(Pass {
+                source: wgsl(&path, pass.source)?,
+                first: program_input(&format!("{path}.first"), pass.first, at, false)?,
+                second: program_input(&format!("{path}.second"), pass.second, at, true)?,
+                downscale: pass.downscale as u32,
+                params: shader_params(&path, pass.params)?,
+            })
+        })
+        .collect::<Res<Vec<Pass>>>()?;
+    Ok(Entry::Program { passes, pad })
+}
+
+/// What a pass of a program reads: `backdrop`, `content` or `pass:N` of a pass before `at`; empty for none where `none` allows it.
+fn program_input(path: &str, input: &str, at: usize, none: bool) -> Res<String> {
+    let fits = match input {
+        "" => none,
+        "backdrop" | "content" => true,
+        other => other
+            .strip_prefix("pass:")
+            .and_then(|index| index.parse::<usize>().ok())
+            .is_some_and(|index| index < at),
+    };
+    if !fits {
+        return Err(fail(
+            path,
+            &format!(
+                "must be `backdrop`, `content` or `pass:N` of an earlier pass{}, got {input:?}",
+                if none { ", or empty for none" } else { "" }
+            ),
+        ));
+    }
+    Ok(input.to_owned())
 }
 
 /// The source and numbers of a shader entry as the wire carries them; empty for any other kind.
@@ -356,6 +514,7 @@ pub(crate) fn entry_out(entry: &Entry) -> (u32, bool, [f64; 4], Option<&str>) {
         Entry::Brightness(amount) => (abi::STD_ENTRY_BRIGHTNESS, false, [*amount, 0.0, 0.0, 0.0], None),
         Entry::Contrast(amount) => (abi::STD_ENTRY_CONTRAST, false, [*amount, 0.0, 0.0, 0.0], None),
         Entry::Shader { .. } => (abi::STD_ENTRY_SHADER, false, [0.0; 4], None),
+        Entry::Program { pad, .. } => (abi::STD_ENTRY_PROGRAM, false, [*pad, 0.0, 0.0, 0.0], None),
     }
 }
 

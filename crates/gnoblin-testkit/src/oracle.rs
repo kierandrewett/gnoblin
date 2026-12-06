@@ -134,7 +134,17 @@ impl Writes {
             MirrorValue::List(list) => Value::Array(list.iter().map(|item| number(*item)).collect()),
             MirrorValue::Texts(texts) => json!({ "texts": texts }),
             MirrorValue::Effects(effects) => {
-                json!({ "effects": effects.iter().map(|effect| format!("{effect:?}")).collect::<Vec<_>>() })
+                // An effect's `program` and `pad` came after the fixtures were recorded. A kind other than `program` leaves them
+                // empty, and its line is then the one the fixtures hold.
+                let lines: Vec<String> = effects
+                    .iter()
+                    .map(|effect| {
+                        let full = format!("{effect:?}");
+                        full.strip_suffix(", program: [], pad: 0.0 }")
+                            .map_or_else(|| full.clone(), |head| format!("{head} }}"))
+                    })
+                    .collect();
+                json!({ "effects": lines })
             }
             MirrorValue::Bytes(bytes) => (self.bytes)(bytes),
         }

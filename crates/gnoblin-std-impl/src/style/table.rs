@@ -5,22 +5,26 @@ use std::cell::RefCell;
 
 use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinNode, GnoblinStr};
 use gnoblin_std_abi as sabi;
-use gnoblin_std_abi::{GnoblinStdProp, GnoblinStdStyle, GnoblinStdStyleEntries, GnoblinStdStyleEntry};
+use gnoblin_std_abi::{
+    GnoblinStdProgramPass, GnoblinStdProp, GnoblinStdStyle, GnoblinStdStyleEntries, GnoblinStdStyleEntry,
+};
 
 use super::cascade::{Computed, Scalar, Scope};
 use super::edit::ScalarIn;
-use super::values::{self, Entry, Prop, Radii, ScalarProp};
+use super::values::{self, Entry, Pass, Prop, Radii, ScalarProp};
 use crate::animation::table::prop_struct;
 use crate::error::{Fail, Res};
 // The style functions need no desktop: they open the library's model alone (`state::lookup_quiet`).
 use crate::table::{call, fill_out, lent, mutate_quiet as mutate, put, read_ext, read_quiet as read};
 
-/// The entries a read lent, with the colours, shader sources and shader numbers they point at.
+/// The entries a read lent, with the colours, shader sources, shader numbers and program passes they point at.
 struct LentEntries {
     raws: Vec<GnoblinStdStyleEntry>,
     colours: Vec<String>,
     sources: Vec<String>,
     params: Vec<Vec<f64>>,
+    programs: Vec<Vec<Pass>>,
+    passes: Vec<Vec<GnoblinStdProgramPass>>,
 }
 
 thread_local! {
@@ -31,10 +35,29 @@ thread_local! {
             colours: Vec::new(),
             sources: Vec::new(),
             params: Vec::new(),
+            programs: Vec::new(),
+            passes: Vec::new(),
         })
     };
     /// The text a read lent.
     static LENT_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// A pass as the ABI lends it, pointing into `pass`.
+fn raw_pass(pass: &Pass) -> GnoblinStdProgramPass {
+    GnoblinStdProgramPass {
+        size: size_of::<GnoblinStdProgramPass>() as u32,
+        downscale: pass.downscale,
+        source: lent(&pass.source),
+        first: lent(&pass.first),
+        second: lent(&pass.second),
+        params: if pass.params.is_empty() {
+            core::ptr::null()
+        } else {
+            pass.params.as_ptr()
+        },
+        n_params: pass.params.len(),
+    }
 }
 
 /// Lends `entries` as an array valid until the next call on this thread.
@@ -46,18 +69,31 @@ fn lend_entries(entries: &[Entry]) -> GnoblinStdStyleEntries {
             colours,
             sources,
             params,
+            programs,
+            passes,
         } = &mut *held;
         raws.clear();
         colours.clear();
         sources.clear();
         params.clear();
+        programs.clear();
+        passes.clear();
         // What the pointers point into is filled first and never moved again, so the pointers stay put.
         for entry in entries {
             colours.push(values::entry_out(entry).3.unwrap_or("").to_owned());
             let (source, numbers) = values::entry_shader(entry);
             sources.push(source.to_owned());
             params.push(numbers.to_vec());
+            programs.push(match entry {
+                Entry::Program { passes, .. } => passes.clone(),
+                _ => Vec::new(),
+            });
         }
+        passes.extend(
+            programs
+                .iter()
+                .map(|program| program.iter().map(raw_pass).collect::<Vec<_>>()),
+        );
         for (at, entry) in entries.iter().enumerate() {
             let (kind, inset, [a, b, c, d], _) = values::entry_out(entry);
             raws.push(GnoblinStdStyleEntry {
@@ -77,6 +113,12 @@ fn lend_entries(entries: &[Entry]) -> GnoblinStdStyleEntries {
                     params[at].as_ptr()
                 },
                 n_params: params[at].len(),
+                passes: if passes[at].is_empty() {
+                    core::ptr::null()
+                } else {
+                    passes[at].as_ptr()
+                },
+                n_passes: passes[at].len(),
             });
         }
         GnoblinStdStyleEntries {

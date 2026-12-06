@@ -37,8 +37,8 @@ values = [
     "backdrop_filter",
 ]
 
-# What a filter does to the picture. A `blur` softens it, `saturate`, `brightness` and `contrast` grade its colours, and a `shader` is a
-# program of the plugin's own.
+# What a filter does to the picture. A `blur` softens it, `saturate`, `brightness` and `contrast` grade its colours, a `shader` is a
+# program of the plugin's own, and a `program` is the plugin's own passes drawn as the glass behind a window.
 [[enum]]
 name = "filter_kind"
 since = "0.2.0"
@@ -53,6 +53,8 @@ values = [
     "contrast",
     # A program of the plugin's own.
     "shader",
+    # Passes of the plugin's own, drawn as the glass behind the window.
+    "program",
 ]
 
 # A shadow behind a window, or inside it with `inset`. `x` and `y` move it, `blur` softens its edge and `spread` grows it, all in pixels.
@@ -168,10 +170,79 @@ type = "list<double>"
 since = "0.2.0"
 optional = true
 
+# One pass of a `program`. `source` defines `fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32>` and may add constants,
+# structs and helper functions: `uv` runs over the program's area (the window's rectangle grown by the program's `pad`) with `(0, 0)` at
+# its top left, `p` is `params`, `t` is the time in seconds, and the result is a premultiplied colour. The source may call `first(uv)`
+# and `second(uv)` for the colour of the pass's inputs, `first_texel()`, `second_texel()` and `target_texel()` (one pixel of an input or
+# of the pass's own picture, in `uv` units), `logical_pixel()` (one logical pixel in `uv` units) and `node_rect()` (the window's
+# rectangle in `uv`: left, top, right, bottom).
+[[object]]
+name = "program_pass"
+since = "0.2.0"
+kind = "record"
+
+# The WGSL source: not blank, at most 16 KiB.
+[[object.property]]
+name = "source"
+type = "string"
+since = "0.2.0"
+
+# What `first(uv)` reads: `backdrop` (what is behind the window, secure windows black), `content` (the window's own pixels,
+# transparent around it) or `pass:N` (the picture an earlier pass `N` drew, counted from 0).
+[[object.property]]
+name = "first"
+type = "string"
+since = "0.2.0"
+
+# What `second(uv)` reads, as `first`; empty for none.
+[[object.property]]
+name = "second"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8.
+[[object.property]]
+name = "downscale"
+type = "uint"
+since = "0.2.0"
+default = 1
+
+# The numbers the source reads as `p[0]` to `p[7]`: at most 8, each finite.
+[[object.property]]
+name = "params"
+type = "list<double>"
+since = "0.2.0"
+default = []
+
+# Passes of the plugin's own, run in order over offscreen pictures of the window's rectangle grown by `pad`; the last pass's picture is
+# the window's glass, drawn below its background and content, faded with its opacity and cut to its corners. The compositor draws it
+# unless `compositor.user-shaders` is switched off (it is on by default); while it is off the window's `warnings` say so. The compositor
+# checks every source, and a source it refuses leaves the window's whole effect list as it was.
+[[object]]
+name = "program"
+since = "0.2.0"
+kind = "record"
+
+# The passes, run in list order: from 1 to 20.
+[[object.property]]
+name = "passes"
+type = "list<object:program_pass>"
+since = "0.2.0"
+
+# How far around the window, in logical pixels from 0 to 2048, the passes read and draw: a blur reads what is behind the window a
+# radius beyond its edge. Left out for 0.
+[[object.property]]
+name = "pad"
+type = "double"
+since = "0.2.0"
+optional = true
+
 # One entry of a `filter` or `backdrop_filter` list: what it does is its `kind`. Of a `backdrop_filter` a `blur` is the one the compositor
-# draws. A script does not build this record: it builds one of the variants below, a class of its own in each language (`BlurFilter`,
-# `SaturateFilter`, `BrightnessFilter`, `ContrastFilter`, `ShaderFilter`), and the list takes any of them. The record is what crosses the
-# wire, so a variant carries its values in the fields below: the `radius` of a blur and the `amount` of a grade are the `amount`.
+# draws, and a `program` is only taken by a `backdrop_filter`. A script does not build this record: it builds one of the variants below, a
+# class of its own in each language (`BlurFilter`, `SaturateFilter`, `BrightnessFilter`, `ContrastFilter`, `ShaderFilter`,
+# `ProgramFilter`), and the list takes any of them. The record is what crosses the wire, so a variant carries its values in the fields
+# below: the `radius` of a blur and the `amount` of a grade are the `amount`.
 [[object]]
 name = "filter"
 since = "0.2.0"
@@ -196,6 +267,13 @@ optional = true
 [[object.property]]
 name = "shader"
 type = "object:shader"
+since = "0.2.0"
+optional = true
+
+# For a `program`, its passes. Any other kind has none.
+[[object.property]]
+name = "program"
+type = "object:program"
 since = "0.2.0"
 optional = true
 
@@ -280,6 +358,30 @@ type = "list<double>"
 since = "0.2.0"
 default = []
 field = "shader.params"
+
+# Passes of the plugin's own, drawn as the glass behind the window: the `program` record, as a filter. Only a `backdrop_filter` takes
+# it, and a window draws one: the first of its `backdrop_filter`.
+[[object.variant]]
+name = "program_filter"
+tag = "program"
+since = "0.2.0"
+
+# The passes, run in list order: from 1 to 20.
+[[object.variant.property]]
+name = "passes"
+type = "list<object:program_pass>"
+since = "0.2.0"
+field = "program.passes"
+
+# How far around the window the passes read and draw, in logical pixels from 0 to 2048.
+[[object.variant.property]]
+name = "pad"
+type = "double"
+since = "0.2.0"
+default = 0.0
+field = "program.pad"
+range = [0, 2048]
+unit = "px"
 
 # The radius of a window's corners in pixels, each 0 or more: one for all of them as `all`, or one for each corner as the four fields
 # (every one of them is then required). Giving `all` with a corner is refused. A bare number is `all`.
