@@ -1439,10 +1439,13 @@ abi_structs! {
         pub refresh_ns: u64,
         /// Nanoseconds since the presentation before; zero for the first.
         pub interval_ns: u64,
-        /// Nanoseconds the compositor spent drawing the frame (CPU side and submission).
+        /// Nanoseconds the backend took to render the frame (the compositor's own work and the renderer's
+        /// submission), the draw time the screen node's `frame_*` figures count.
         pub draw_ns: u64,
-        /// 1 when the frame came more than one and a half refresh periods after the one before although the output was
-        /// drawing all along: a frame was missed.
+        /// 1 when the frame missed a refresh: it reached the screen more than one and a half refresh periods after
+        /// the frame before although its draw began within one refresh period of that frame's presentation, so the
+        /// output was drawing all along and the display showed the frame before twice. Zero for an output's first
+        /// frame and while `refresh_ns` is zero.
         pub missed: u32,
         /// Zero.
         pub reserved: u32,

@@ -169,7 +169,9 @@ since = "0.2.0"
 default = 0.0
 unit = "ms"
 
-# The frames that missed a refresh since the output appeared: the display showed the frame before twice.
+# The frames since the output appeared that missed a refresh: each reached the screen more than one and a half
+# refresh periods after the frame before although its draw began within one refresh period of that frame's
+# presentation, so the display showed the frame before twice. An output whose mode states no refresh rate counts none.
 [[object.property]]
 name = "missed"
 type = "double"
@@ -1293,7 +1295,7 @@ type = "double"
 name = "interval_ms"
 type = "double"
 
-# Whether the frame missed a refresh.
+# Whether the frame missed a refresh, as the output's `frame_times` `missed` counts it.
 [[object.signal.field]]
 name = "missed"
 type = "bool"

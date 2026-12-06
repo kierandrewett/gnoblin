@@ -301,10 +301,13 @@ pub struct FrameInfo<'a> {
     pub refresh_ns: u64,
     /// Nanoseconds since the presentation before, zero for the first.
     pub interval_ns: u64,
-    /// Nanoseconds the compositor spent drawing the frame.
+    /// Nanoseconds the backend took to render the frame (the compositor's own work and the renderer's submission),
+    /// the draw time the screen node's `frame_*` figures count.
     pub draw_ns: u64,
-    /// Whether the frame came more than one and a half refresh periods after the one before although the output was
-    /// drawing all along: the display showed the frame before twice.
+    /// Whether the frame missed a refresh: it reached the screen more than one and a half refresh periods after the
+    /// frame before although its draw began within one refresh period of that frame's presentation, so the output was
+    /// drawing all along and the display showed the frame before twice. Never for an output's first frame or while
+    /// `refresh_ns` is zero.
     pub missed: bool,
 }
 

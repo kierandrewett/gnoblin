@@ -128,10 +128,11 @@ pub struct FrameInfo<'a> {
     pub refresh_ns: u64,
     /// Nanoseconds since the presentation before, zero for the first.
     pub interval_ns: u64,
-    /// Nanoseconds spent drawing the frame.
+    /// Nanoseconds `Backend::render` took for the frame ([`crate::FrameTiming::draw`]).
     pub draw_ns: u64,
-    /// Whether the frame came more than one and a half refresh periods after the one before although the output was
-    /// drawing all along ([`crate::FrameTiming::missed`]).
+    /// Whether the frame missed a refresh: it came more than one and a half refresh periods after the one before
+    /// although its draw began within one refresh period of that one's presentation
+    /// ([`crate::FrameTiming::missed`]).
     pub missed: bool,
 }
 

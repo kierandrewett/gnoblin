@@ -334,6 +334,10 @@ output holds the figures of the last half second in which the monitor showed new
 | `missed`          | The frames shown a refresh late since the monitor appeared.                |
 | `presented`       | The frames the monitor showed since it appeared.                           |
 
+A frame is missed when it reaches the screen more than one and a half refreshes after the frame before, although
+Gnoblin started drawing it within one refresh of that frame. The first frame after a still stretch is never missed, and
+a monitor whose mode states no refresh rate misses none.
+
 A still screen draws nothing and keeps the last figures. The tree has the same numbers on the screen node as
 `frame_draw_ms`, `frame_draw_max_ms`, `frame_interval_ms`, `frame_interval_max_ms`, `frame_missed_total` and
 `frame_presented_total`.

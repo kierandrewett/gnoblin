@@ -249,7 +249,8 @@ default = false
 # `frame_interval_max_ms` are the mean and the longest time between two presentations of the output over the period,
 # in milliseconds; the first frame after a pause starts a new count and is not part of them. `frame_missed_total` is the
 # frames since the output appeared that reached the screen more than one and a half refresh periods after the frame
-# before, although the compositor was drawing all along: the display showed the frame before twice.
+# before although their draw began within one refresh period of that frame's presentation: the compositor was drawing
+# all along, and the display showed the frame before twice. An output whose mode states no refresh rate counts none.
 # `frame_presented_total` is the frames the output presented since it appeared.
 [[object.property]]
 name = "frame_draw_ms"
