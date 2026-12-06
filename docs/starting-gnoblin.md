@@ -140,6 +140,15 @@ The devkit's own lines, such as the renderer that started or a cast's frame rate
 `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
 `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
+**Show stats** in the menu, or Ctrl+Shift+F12, shows a panel over the first window's picture. The session never gets
+that key. The panel has:
+
+- a graph of the last 10 seconds: the time between the frames the window showed, and how long each took to show;
+- for each output: its frame rate and how its picture reaches the window (GPU buffers or shared memory);
+- the renderer, and the CPU the devkit, the compositor and the whole session use.
+
+Drag the panel to move it, and drag its edges to resize it. The devkit opens it where you left it next time.
+
 ### On hardware
 
 ```sh

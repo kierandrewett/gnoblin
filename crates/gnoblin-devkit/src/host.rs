@@ -7,7 +7,8 @@
 //!
 //! - while [`HostFlags::forward`] is set (the stream of the focused window has the egui focus), sends each press and
 //!   release to the session through the session thread; keys it pressed there are released when the window loses the
-//!   keyboard or the stream loses the focus, so none stays held in the session;
+//!   keyboard or the stream loses the focus, so none stays held in the session; the devkit's own shortcut
+//!   ([`STATS_SHORTCUT`]: Ctrl+Shift+F12, which the window takes to show or hide the stats panel) never goes;
 //! - while [`HostFlags::grab`] is set, asks the desktop to inhibit its own shortcuts on the focused devkit surface
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
@@ -39,6 +40,27 @@ const SEAT_VERSION: u32 = 5;
 
 /// How long the reader waits for the desktop before it looks at the flags again, in nanoseconds.
 const TURN_NANOS: i64 = 50_000_000;
+
+/// The evdev codes of the Ctrl, Shift and F12 keys.
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_RIGHTCTRL: u32 = 97;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_RIGHTSHIFT: u32 = 54;
+const KEY_F12: u32 = 88;
+
+/// The devkit's own shortcut, which shows or hides the stats panel: Ctrl+Shift+F12, a chord a session never needs. The
+/// window takes it from egui's keys; the key reader keeps its F12 from the session.
+pub const STATS_SHORTCUT: eframe::egui::KeyboardShortcut = eframe::egui::KeyboardShortcut::new(
+    eframe::egui::Modifiers::CTRL.plus(eframe::egui::Modifiers::SHIFT),
+    eframe::egui::Key::F12,
+);
+
+/// Whether pressing `code` with the keys `down` held is the devkit's own shortcut ([`STATS_SHORTCUT`]).
+fn devkit_shortcut(code: u32, down: &BTreeSet<u32>) -> bool {
+    code == KEY_F12
+        && (down.contains(&KEY_LEFTCTRL) || down.contains(&KEY_RIGHTCTRL))
+        && (down.contains(&KEY_LEFTSHIFT) || down.contains(&KEY_RIGHTSHIFT))
+}
 
 /// What the window and the key reader share.
 #[derive(Debug, Default)]
@@ -91,6 +113,7 @@ impl HostInput {
             focus: None,
             inhibitors: Vec::new(),
             held: BTreeSet::new(),
+            down: BTreeSet::new(),
         };
         queue
             .roundtrip(&mut state)
@@ -180,6 +203,8 @@ struct HostState {
     inhibitors: Vec<(WlSurface, Inhibitor)>,
     /// The keys pressed in the session and not released yet.
     held: BTreeSet<u32>,
+    /// Every key of the host keyboard held down on a devkit surface, whether it went to the session or not.
+    down: BTreeSet<u32>,
 }
 
 impl HostState {
@@ -189,15 +214,20 @@ impl HostState {
             .send(SessionCommand::Input(SessionInput::Key { code, pressed }));
     }
 
-    /// A key of the host keyboard: a press goes to the session while keys go there, and a release goes after a press
-    /// that went, whatever the flags say now.
+    /// A key of the host keyboard: a press goes to the session while keys go there, unless it is the devkit's own
+    /// shortcut, and a release goes after a press that went, whatever the flags say now.
     fn key(&mut self, code: u32, pressed: bool) {
         if pressed {
-            if self.flags.forward.load(Ordering::Relaxed) && self.held.insert(code) {
+            let ours = devkit_shortcut(code, &self.down);
+            self.down.insert(code);
+            if !ours && self.flags.forward.load(Ordering::Relaxed) && self.held.insert(code) {
                 self.send_key(code, true);
             }
-        } else if self.held.remove(&code) {
-            self.send_key(code, false);
+        } else {
+            self.down.remove(&code);
+            if self.held.remove(&code) {
+                self.send_key(code, false);
+            }
         }
     }
 
@@ -303,6 +333,7 @@ impl Dispatch<WlKeyboard, ()> for HostState {
             }
             wl_keyboard::Event::Leave { .. } => {
                 state.focus = None;
+                state.down.clear();
                 state.release_held();
             }
             wl_keyboard::Event::Key {
@@ -375,6 +406,7 @@ mod tests {
             focus: None,
             inhibitors: Vec::new(),
             held: [30, 42].into_iter().collect(),
+            down: BTreeSet::new(),
         };
         (state, received, flags)
     }
@@ -423,5 +455,55 @@ mod tests {
             [true, false].map(|pressed| SessionCommand::Input(SessionInput::Key { code: 30, pressed })),
             "the release of a key the session has goes to it after keys stopped going there"
         );
+    }
+
+    #[test]
+    fn the_devkit_shortcut_never_reaches_the_session_and_other_chords_do() {
+        let (mut state, received, flags) = state();
+        state.held.clear();
+        flags.forward.store(true, Ordering::Relaxed);
+        let sent = |received: &std::sync::mpsc::Receiver<SessionCommand>| -> Vec<(u32, bool)> {
+            received
+                .try_iter()
+                .filter_map(|command| match command {
+                    SessionCommand::Input(SessionInput::Key { code, pressed }) => Some((code, pressed)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // Right Ctrl, left Shift, F12: the modifiers go (the session sees them pressed and released), F12 does not.
+        for (code, pressed) in [
+            (KEY_RIGHTCTRL, true),
+            (KEY_LEFTSHIFT, true),
+            (KEY_F12, true),
+            (KEY_F12, false),
+            (KEY_LEFTSHIFT, false),
+            (KEY_RIGHTCTRL, false),
+        ] {
+            state.key(code, pressed);
+        }
+        assert_eq!(
+            sent(&received),
+            [
+                (KEY_RIGHTCTRL, true),
+                (KEY_LEFTSHIFT, true),
+                (KEY_LEFTSHIFT, false),
+                (KEY_RIGHTCTRL, false)
+            ]
+        );
+        // F12 alone, and Ctrl+F12, are the session's.
+        let session_keys = [
+            (KEY_F12, true),
+            (KEY_F12, false),
+            (KEY_LEFTCTRL, true),
+            (KEY_F12, true),
+            (KEY_F12, false),
+        ];
+        for (code, pressed) in session_keys {
+            state.key(code, pressed);
+        }
+        assert_eq!(sent(&received), session_keys);
+        assert!(state.down.contains(&KEY_LEFTCTRL));
+        assert!(!devkit_shortcut(KEY_F12, &state.down), "Ctrl alone is not the chord");
     }
 }

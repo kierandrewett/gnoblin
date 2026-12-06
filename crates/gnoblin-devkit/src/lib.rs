@@ -19,6 +19,8 @@
 //! - [`plugins`]: a plugin's switch as an edit of `config.kdl`.
 //! - [`switches`]: the plugin menu's rows, in alphabetical order, and their switches from pending to applied or failed.
 //! - [`renderer`]: which renderer the session draws with: what `config.kdl` says, or what the devkit is asked for.
+//! - [`stats`]: the stats panel's numbers: each output's recent frames, the devkit's and the session's CPU, and where
+//!   the panel was left.
 
 // The component the devkit's own lines log under; the binary installs the log (`gnoblin_log::init`).
 gnoblin_log::logger!(log = "devkit");
@@ -28,5 +30,6 @@ pub mod launch;
 pub mod link;
 pub mod plugins;
 pub mod renderer;
+pub mod stats;
 pub mod stream;
 pub mod switches;
