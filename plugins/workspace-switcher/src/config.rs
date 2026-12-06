@@ -80,7 +80,7 @@ pub(crate) fn read(block: &Block) -> (Vec<Declared>, Vec<Problem>) {
             _ => {
                 problems.push(node.problem(
                     "a `workspace` takes one id of 1 to 64 letters, digits, dots, underscores or dashes, starting with a \
-                     letter or digit, as in `workspace \"web\" { }`",
+                     letter or digit, as in `workspace \"web\"`",
                 ));
                 continue;
             }
@@ -88,14 +88,6 @@ pub(crate) fn read(block: &Block) -> (Vec<Declared>, Vec<Problem>) {
         if declared.iter().any(|known| known.id == id) {
             problems.push(node.problem(format!("the workspace `{id}` is declared twice; the first one is kept")));
             continue;
-        }
-        if !node.has_block() {
-            // The merge of `config.kdl` lets a leaf replace the earlier node of its name whole, so a second `workspace "b"` would
-            // drop `workspace "a"` before the plugin sees it; a keyed block merges by its id instead.
-            problems.push(node.problem(format!(
-                "write the workspace `{id}` as a block, `workspace \"{id}\" {{ }}`: a `workspace` without braces replaces \
-                 the one written before it"
-            )));
         }
         problems.extend(node.unknown_keys(WORKSPACE_KEYS));
         let mut workspace = Declared {
@@ -297,16 +289,16 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_written_without_braces_is_declared_and_reported() {
-        // `config.kdl`'s merge keeps only the last of two leaves of one name: the plugin sees `b` alone, and says why.
-        let (declared, problems) = read_text("workspace-switcher {\n    workspace \"a\"\n    workspace \"b\"\n}\n");
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(
-            problems[0].contains("config.kdl:3")
-                && problems[0].contains("write the workspace `b` as a block, `workspace \"b\" { }`"),
-            "{problems:?}"
+    fn workspaces_written_without_braces_are_all_declared_in_order() {
+        // `config.kdl`'s merge keeps the leaves of one name one file writes, in order (gnoblin-kdl, "Plugin sections").
+        let (declared, problems) = read_text(
+            "workspace-switcher {\n    workspace \"a\"\n    workspace \"b\"\n    workspace \"c\" {\n        name \"C\"\n    }\n}\n",
         );
-        let ids: Vec<&str> = declared.iter().map(|one| one.id.as_str()).collect();
-        assert_eq!(ids, ["b"]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let ids: Vec<(&str, &str)> = declared
+            .iter()
+            .map(|one| (one.id.as_str(), one.name.as_str()))
+            .collect();
+        assert_eq!(ids, [("a", "a"), ("b", "b"), ("c", "C")]);
     }
 }

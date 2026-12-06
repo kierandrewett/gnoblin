@@ -334,6 +334,42 @@ fn a_declared_workspace_named_desktop_is_listed_and_takes_the_windows() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+#[test]
+fn bare_workspace_lines_are_all_listed_and_replace_the_list_of_a_drop_in_written_before() {
+    // gnoblin-d0od: the merge kept only the last of two bare `workspace` lines, so `a` was lost and the plugin asked for braces. Now
+    // the lines one file writes are a list, and those after the `include` replace the drop-in's list whole.
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/workspaces.kdl",
+        "workspace-switcher {\n    workspace \"x\"\n    workspace \"y\"\n}\n",
+    );
+    home.write(
+        "config/gnoblin/config.kdl",
+        "include \"workspaces.kdl\"\nworkspace-switcher {\n    workspace \"a\"\n    workspace \"b\"\n}\n",
+    );
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    for plugin in ["media-keys", "workspace-switcher"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("a and b are listed", |_| panel.workspaces() == ["a", "b"]);
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows b", |_| panel.active() == ["b"]);
+    assert_eq!(panel.workspaces(), ["a", "b"]);
+    let log = session.log_text();
+    assert!(
+        !log.contains("config.kdl:3") && !log.contains("config.kdl:4"),
+        "no problem with the bare lines: {log}"
+    );
+    assert!(session.exited().is_none(), "{log}");
+}
+
 /// With `workspace-switcher false` nothing declares a workspace: an ext-workspace client is told of none, though a window opens and
 /// is placed (std keeps its internal desk as the container, named nowhere).
 #[test]

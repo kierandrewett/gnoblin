@@ -227,6 +227,28 @@ fn entries_with_a_key_and_properties_are_keyed_entries_beside_keyed_blocks() {
 }
 
 #[test]
+fn leaves_of_one_name_in_a_plugin_section_are_a_list_in_the_order_written() {
+    // Bare entries beside a keyed one are one list (the merge used to keep only the last bare `workspace`), and so is a setting
+    // written twice, which the plugin's reader of one setting refuses.
+    let document = document(
+        "my-plugin {\n    workspace \"a\"\n    workspace \"b\"\n    workspace \"c\" {\n        name \"C\"\n    }\n    radius 5\n    radius 10\n}\n",
+    );
+    assert_eq!(errors(&document), Vec::<String>::new());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "my-plugin", "workspace"]),
+        &Value::List(vec![
+            Value::string("a"),
+            Value::string("b"),
+            Value::table([("key", Value::string("c")), ("name", Value::string("C"))]),
+        ])
+    );
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "my-plugin", "radius"]),
+        &Value::List(vec![Value::Integer(5), Value::Integer(10)])
+    );
+}
+
+#[test]
 fn null_and_a_number_too_big_for_a_setting_are_errors_with_a_place() {
     let document = document("cursor {\n    theme #null\n    size 99999999999999999999999\n}\n");
     let found = errors(&document);

@@ -40,8 +40,10 @@ Each `workspace` node is one workspace:
 
 - The id is what rules, scripts and `gnoblinctl workspace list` use to name the workspace. The id starts with a letter or
   a digit.
-- Write each workspace with braces, even with nothing in them: `workspace "chat" { }`. Without braces, a second
-  `workspace` replaces the one before it, so only the last is made, and a warning with its line says so.
+- Write a workspace with no settings on one line, `workspace "chat"`, and one with settings as a block,
+  `workspace "web" { name "Web" }`. The lines of one file are kept in order. The bare `workspace` lines of a later file
+  (or of the lines after an `include`) replace the bare lines written before them; a block merges with the block of the
+  same id in any file. See [How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge).
 - A mistake is logged with its file and line. A wrong value keeps that setting's default, a `workspace` with no valid id
   is left out, and an id written twice keeps the first one.
 - Saving the file applies the block at once: a workspace new to the block is made, and each one it declares gets the

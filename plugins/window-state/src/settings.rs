@@ -1,6 +1,7 @@
 //! The plugin's block of `config.kdl` (`g.config()`, `g.on_config`), read into std's window management settings: the focus
 //! settings (`focus_policy.settings`), the drag rules and the titlebar clicks (`window_state`). A key the block leaves out has its
-//! documented default (`docs/guides/window-management.md`), and so does a key with a mistake, which is reported with its place.
+//! documented default (`docs/guides/window-management.md`), and so does a key with a mistake or one written twice in one place,
+//! which is reported with its place.
 
 use gnoblin::config::{Block, Node, Problem};
 use gnoblin::std::{FocusMode, FocusSettings, NewWindowPolicy, TitlebarAction};
@@ -75,12 +76,16 @@ impl Default for Settings {
     }
 }
 
-/// The settings `block` says, and a problem for each mistake in it. A key written twice takes the last value.
+/// The settings `block` says, and a problem for each mistake in it. A key written twice in one file (`Block::get`) is a problem
+/// and keeps its default; a later file that writes it again replaces it.
 pub(crate) fn read(block: &Block) -> (Settings, Vec<Problem>) {
     let mut problems = block.unknown(KEYS);
     let mut settings = Settings::default();
-    for node in block.nodes() {
-        if let Err(problem) = apply(&mut settings, node) {
+    for name in KEYS {
+        let applied = block
+            .get(name)
+            .and_then(|found| found.map_or(Ok(()), |node| apply(&mut settings, node)));
+        if let Err(problem) = applied {
             problems.push(problem);
         }
     }
@@ -266,5 +271,20 @@ mod tests {
         assert!(settings.edge_tiling);
         assert!((settings.focus.auto_raise_delay - 500.0).abs() < f64::EPSILON);
         assert!(!settings.focus.raise_on_click, "the keys without a mistake still apply");
+    }
+
+    #[test]
+    fn a_key_written_twice_in_one_file_is_reported_with_both_lines_and_keeps_its_default() {
+        let (settings, problems) = read_text(
+            "window-state {\n    focus-mode \"hover\"\n    raise-on-click false\n    focus-mode \"hover\"\n}\n",
+        );
+        assert_eq!(
+            problems,
+            [
+                "config.kdl:4: `focus-mode` of this plugin's section is written twice, at config.kdl:2 and config.kdl:4; write it once"
+            ]
+        );
+        assert_eq!(settings.focus.mode, FocusMode::Click);
+        assert!(!settings.focus.raise_on_click);
     }
 }
