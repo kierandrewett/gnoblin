@@ -703,6 +703,8 @@ pub struct State {
     pub(crate) screen_switches: crate::screen_switches::ScreenSwitchState,
     /// The timing of each output's presented frames (`frame_timing.rs`).
     pub(crate) frame_timing: crate::frame_timing::FrameTimings,
+    /// What draws each output, as its screen node holds it (`renderer_identity.rs`).
+    pub(crate) renderers: crate::renderer_identity::PublishedRenderers,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -1073,6 +1075,7 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             screen_switches: crate::screen_switches::ScreenSwitchState::default(),
             frame_timing: BTreeMap::new(),
+            renderers: HashMap::new(),
             touch_points: HashMap::new(),
             dragged: None,
             plugin_hooks: crate::PluginHooks::new(),
@@ -1690,6 +1693,7 @@ impl State {
             // A frame queued for a flip on an output that is gone is never shown.
             self.answer_presentation(entry.backend, None);
             self.forget_frame_timing(entry.backend);
+            self.forget_renderer(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {

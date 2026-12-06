@@ -1417,6 +1417,10 @@ impl<S: Host + 'static> Backend<S> for Nested {
         self.target_of(output).map(NestedTarget::footprint).unwrap_or_default()
     }
 
+    fn renderer_identity(&self, output: OutputId) -> Option<&gnoblin_render_frame::identity::RendererIdentity> {
+        self.target_of(output).map(NestedTarget::identity)
+    }
+
     fn import_dmabuf(
         &mut self,
         buffer: &smithay::backend::allocator::dmabuf::Dmabuf,

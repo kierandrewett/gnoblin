@@ -49,6 +49,8 @@ use std::time::Duration;
 use ash::ext::{debug_utils, validation_features};
 use ash::{Device, Entry, Instance, vk};
 
+use gnoblin_render_frame::identity::RendererIdentity;
+
 use super::error::VulkanError;
 use super::memory::{Memory, RenderCounters};
 use super::pipeline::PipelineCacheLocation;
@@ -184,6 +186,8 @@ pub struct DeviceInfo {
     pub name: String,
     /// What kind of device it is.
     pub kind: GpuKind,
+    /// What the driver says draws on it: the API version, the device and the driver's names.
+    pub identity: RendererIdentity,
 }
 
 /// Failures a test injects into the driver calls the renderer makes.
@@ -786,6 +790,7 @@ fn choose(instance: &Instance, choice: &DeviceChoice) -> Result<Candidate, Vulka
                 0
             },
             info: DeviceInfo {
+                identity: identity_of(instance, device, properties.api_version, &name),
                 name,
                 kind: GpuKind::from_vulkan(properties.device_type),
             },
@@ -803,6 +808,32 @@ fn choose(instance: &Instance, choice: &DeviceChoice) -> Result<Candidate, Vulka
         .ok_or_else(|| VulkanError::NoDevice {
             reason: refusals.join("; "),
         })
+}
+
+/// What the driver of `device` says draws: its `apiVersion`, `deviceName` (`name`), and the `driverName` and
+/// `driverInfo` of `VkPhysicalDeviceDriverProperties`, which Vulkan 1.2 makes core.
+fn identity_of(instance: &Instance, device: vk::PhysicalDevice, api_version: u32, name: &str) -> RendererIdentity {
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    {
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+        // SAFETY: a plain query of a device this instance listed, which speaks Vulkan 1.2, where the driver properties
+        // are core.
+        unsafe { instance.get_physical_device_properties2(device, &mut properties) };
+    }
+    // SAFETY: the driver NUL-terminates both strings within their arrays.
+    let text = |chars: &[c_char]| unsafe { CStr::from_ptr(chars.as_ptr()) }.to_string_lossy().into_owned();
+    RendererIdentity {
+        kind: "vulkan",
+        api_version: format!(
+            "{}.{}.{}",
+            vk::api_version_major(api_version),
+            vk::api_version_minor(api_version),
+            vk::api_version_patch(api_version)
+        ),
+        device: name.to_owned(),
+        driver: text(&driver.driver_name),
+        driver_info: text(&driver.driver_info),
+    }
 }
 
 /// Whether the device can wait on and signal a timeline semaphore.

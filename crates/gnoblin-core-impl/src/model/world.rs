@@ -90,6 +90,11 @@ pub(super) const OUTPUT_KEYS: &[&str] = &[
     "frame_interval_max_ms",
     "frame_missed_total",
     "frame_presented_total",
+    "renderer_kind",
+    "renderer_api_version",
+    "renderer_device",
+    "renderer_driver",
+    "renderer_driver_info",
 ];
 
 /// What `where` compares: a number, text or a flag.

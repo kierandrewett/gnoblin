@@ -158,6 +158,7 @@ member | output.powered | property bool rw | 0.2.0
 member | output.primary | property bool ro | 0.2.0
 member | output.properties | property object:property_bindings ro | 0.2.0
 member | output.remove_listener | method (listener:object:output_listener) | 0.2.0
+member | output.renderer | property object:renderer ro | 0.2.0
 member | output.scale | property double ro | 0.2.0
 member | output.scale_changed | signal (output:object:output, scale:double) | 0.2.0
 member | output.supersample | property double ro | 0.2.0
@@ -174,6 +175,11 @@ member | output_config.position_y | property int rw,optional | 0.2.0
 member | output_config.scale | property double rw,optional | 0.2.0
 member | output_config.supersample | property double rw,optional | 0.2.0
 member | output_config.transform | property enum:output_transform rw,optional | 0.2.0
+member | renderer.api_version | property string rw | 0.2.0
+member | renderer.device | property string rw | 0.2.0
+member | renderer.driver | property string rw | 0.2.0
+member | renderer.driver_info | property string rw | 0.2.0
+member | renderer.kind | property string rw | 0.2.0
 
 object | client | base none | 0.2.0
 object | frame_times | base none record | 0.2.0
@@ -181,3 +187,4 @@ object | gnoblin | base none service | 0.2.0
 object | gpu_memory | base none record | 0.2.0
 object | output | base none | 0.2.0
 object | output_config | base none record | 0.2.0
+object | renderer | base none record | 0.2.0

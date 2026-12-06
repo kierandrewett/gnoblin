@@ -273,6 +273,11 @@ member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
 member | screen.powered | property bool rw | 0.2.0
 member | screen.primary | property bool rw | 0.2.0
+member | screen.renderer_api_version | property string ro | 0.2.0
+member | screen.renderer_device | property string ro | 0.2.0
+member | screen.renderer_driver | property string ro | 0.2.0
+member | screen.renderer_driver_info | property string ro | 0.2.0
+member | screen.renderer_kind | property string ro | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0
 member | screen.screen_height | property double ro | 0.2.0

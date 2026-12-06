@@ -945,6 +945,30 @@ impl Composer {
         }
     }
 
+    /// Publishes what draws an output to its screen node: `renderer_kind`, `renderer_api_version`, `renderer_device`,
+    /// `renderer_driver` and `renderer_driver_info`, as the driver reports them. Answers whether the node exists; an
+    /// output with no screen node yet publishes nothing.
+    pub fn set_output_renderer(
+        &mut self,
+        output: OutputId,
+        identity: &gnoblin_render_frame::identity::RendererIdentity,
+    ) -> bool {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return false;
+        };
+        let values = [
+            (member::screen::RENDERER_KIND, identity.kind),
+            (member::screen::RENDERER_API_VERSION, identity.api_version.as_str()),
+            (member::screen::RENDERER_DEVICE, identity.device.as_str()),
+            (member::screen::RENDERER_DRIVER, identity.driver.as_str()),
+            (member::screen::RENDERER_DRIVER_INFO, identity.driver_info.as_str()),
+        ];
+        for (key, text) in values {
+            self.write(node, key, TreeValue::Text(text.to_owned()));
+        }
+        true
+    }
+
     /// Damages an output in full, so its next frame repaints every pixel.
     ///
     /// A caller that drew something the scene does not know about — a session lock

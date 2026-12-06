@@ -365,6 +365,24 @@ The event comes one batch after the frame. When two frames reach the screen betw
 one, and `sequence` says how many it skipped. A frame event is a change in every batch, so turn `frame_events` off once
 the plugin has what it needs. Gnoblin turns it off when the plugin host stops.
 
+## Read what draws a monitor
+
+`renderer` on an output says what draws it, in the driver's own words. Gnoblin copies the values as the driver reports
+them and does not shorten or interpret them:
+
+| Field         | Meaning                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `kind`        | `gles`, `vulkan` or `software`.                                                            |
+| `api_version` | The graphics API version: `3.2` for OpenGL ES, `1.4.311` for Vulkan. Empty for `software`. |
+| `device`      | The device: `GL_RENDERER` for OpenGL ES, the device name for Vulkan. Empty for `software`. |
+| `driver`      | The driver's name for itself, such as `radeonsi` or `radv`. `pixman` for `software`.       |
+| `driver_info` | What the driver says of its version, such as `Mesa 25.1.3`.                                |
+
+A value the driver does not report is empty. An OpenGL ES driver names itself only through the EGL extension
+`EGL_MESA_query_driver`, so `driver` is empty on a driver without it. The values change only when Gnoblin makes the
+monitor's renderer again, after a GPU reset. The tree has them on the screen node as `renderer_kind`,
+`renderer_api_version`, `renderer_device`, `renderer_driver` and `renderer_driver_info`.
+
 ## Mirror or span monitors
 
 A display presents what you choose on one or several outputs: `single` shows one workspace on one output, `mirror` copies

@@ -754,6 +754,12 @@ impl Vulkan {
         self.device.info()
     }
 
+    /// What the driver says draws: the device's API version, its name and the driver's names.
+    #[must_use]
+    pub fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        &self.device.info().identity
+    }
+
     /// The GPU this output draws on, which other outputs may share.
     #[must_use]
     pub fn gpu(&self) -> &Rc<VulkanDevice> {

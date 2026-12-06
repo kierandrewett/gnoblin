@@ -88,6 +88,7 @@ use gnoblin_render_frame::footprint::{COLOUR_BYTES_PER_PIXEL, Footprint, image_b
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, OutputFrame, Overlay, Surface, SurfaceSource, View};
 use gnoblin_render_frame::geometry::physical_rect;
 use gnoblin_render_frame::grade::{self, Grade};
+use gnoblin_render_frame::identity::RendererIdentity;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::image::READBACK_FORMAT;
 
@@ -134,6 +135,8 @@ pub struct Software {
     filtered: bool,
     /// The described surfaces' pixels converted into sRGB, kept per commit (`colour.rs`).
     conversions: colour::Conversions,
+    /// What draws, for the output's screen node.
+    identity: RendererIdentity,
 }
 
 /// What the software renderer draws.
@@ -189,7 +192,14 @@ impl Software {
             clipped: Vec::new(),
             filtered: false,
             conversions: colour::Conversions::default(),
+            identity: RendererIdentity::software(),
         })
+    }
+
+    /// What draws: Pixman on the CPU ([`RendererIdentity::software`]).
+    #[must_use]
+    pub fn identity(&self) -> &RendererIdentity {
+        &self.identity
     }
 
     /// The buffer's size in physical pixels.

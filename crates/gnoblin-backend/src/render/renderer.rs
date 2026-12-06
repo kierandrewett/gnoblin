@@ -349,6 +349,12 @@ impl AnyRenderer {
         on_renderer!(self, renderer => renderer.footprint())
     }
 
+    /// What the installed renderer draws with, as its driver names it.
+    #[must_use]
+    pub fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        on_renderer!(self, renderer => renderer.identity())
+    }
+
     /// Draws a frame, repainting only its damage.
     ///
     /// # Errors

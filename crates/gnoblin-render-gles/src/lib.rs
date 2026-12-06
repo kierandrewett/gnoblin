@@ -488,6 +488,13 @@ impl Gles {
         self.device.renderer_name()
     }
 
+    /// What the driver says draws: the API version, `GL_RENDERER` and the driver's own name, read when the context was
+    /// made.
+    #[must_use]
+    pub fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        self.device.identity()
+    }
+
     /// Whether this context can say when the GPU has finished a frame without waiting for it (`EGL_KHR_fence_sync`):
     /// what explicit sync needs of a renderer before a client's release point is held against
     /// [`retire::frames_retired`].

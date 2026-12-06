@@ -53,6 +53,8 @@ pub mod geometry;
 pub mod golden;
 /// The colour grade and the grain, on the CPU, twins of the shaders'.
 pub mod grade;
+/// What draws an output, as its driver names it.
+pub mod identity;
 /// A frame's pixels, copied out of a renderer.
 pub mod image;
 /// A renderer's request for another frame, for work that finishes after `draw` returned.

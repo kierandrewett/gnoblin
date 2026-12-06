@@ -41,6 +41,7 @@ use gnoblin_types::{Color, Rect, Size};
 
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::COLOUR_BYTES_PER_PIXEL;
+use gnoblin_render_frame::identity::{RendererIdentity, gles_driver_info};
 use gnoblin_render_frame::shader::Stage;
 use gnoblin_render_frame::shader::uniforms::{BLOCK_BYTES, Uniforms};
 
@@ -202,6 +203,8 @@ pub(crate) struct GlContext {
     /// The storage of the output's target and of every picture drawn in its working space: [`Storage::Rgba8`] for an
     /// SDR output, [`Storage::Rgba16F`] for an HDR one.
     working: Storage,
+    /// What the driver says draws: read once, when the context is made.
+    identity: RendererIdentity,
 }
 
 /// `glGetGraphicsResetStatus{KHR,EXT}`.
@@ -230,6 +233,41 @@ fn reset_name(status: u32) -> &'static str {
         glow::INNOCENT_CONTEXT_RESET => "innocent",
         glow::UNKNOWN_CONTEXT_RESET => "unknown",
         _ => "unnamed",
+    }
+}
+
+/// What the driver of `renderer`'s context says draws: `GL_RENDERER`, the version from `GL_MAJOR_VERSION` and
+/// `GL_MINOR_VERSION`, the vendor part of `GL_VERSION` and the EGL display's driver name. A query the context cannot
+/// answer leaves its value empty.
+fn identity_of(renderer: &mut GlowRenderer) -> RendererIdentity {
+    let driver = crate::egl::driver_name(renderer.egl_context()).unwrap_or_default();
+    let read = renderer.with_context(|gl| unsafe {
+        // SAFETY: reading parameters needs only a current context, which `with_context` establishes, and changes no
+        // state.
+        (
+            gl.get_parameter_string(glow::RENDERER),
+            gl.get_parameter_string(glow::VERSION),
+            gl.get_parameter_i32(glow::MAJOR_VERSION),
+            gl.get_parameter_i32(glow::MINOR_VERSION),
+        )
+    });
+    let Ok((device, version, major, minor)) = read else {
+        return RendererIdentity {
+            kind: "gles",
+            driver,
+            ..RendererIdentity::default()
+        };
+    };
+    RendererIdentity {
+        kind: "gles",
+        api_version: if major > 0 {
+            format!("{major}.{minor}")
+        } else {
+            String::new()
+        },
+        device,
+        driver,
+        driver_info: gles_driver_info(&version).to_owned(),
     }
 }
 
@@ -288,6 +326,7 @@ impl GlContext {
         } else {
             None
         };
+        let identity = identity_of(&mut renderer);
         Ok(Self {
             renderer,
             white,
@@ -300,7 +339,13 @@ impl GlContext {
             reset_status,
             lost: false,
             working: Storage::Rgba8,
+            identity,
         })
+    }
+
+    /// What the driver says draws, read when the context was made.
+    pub(crate) fn identity(&self) -> &RendererIdentity {
+        &self.identity
     }
 
     /// The one-pixel texture holding `rgba` (premultiplied), for a user shader to read a solid layer's colour from.

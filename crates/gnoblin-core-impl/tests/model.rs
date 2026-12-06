@@ -2017,3 +2017,41 @@ fn an_outputs_frame_times_and_frame_event_are_the_screen_nodes_frame_values() {
     assert_eq!(rig.log.borrow().len(), 2, "the next frame is told too");
     rig.off();
 }
+
+#[test]
+fn an_outputs_renderer_is_the_screen_nodes_renderer_values() {
+    let mut rig = Rig::new("model_output_events", &[]);
+    rig.settle();
+    let output = rig.output(0);
+    for (key, value) in [
+        ("renderer_kind", "vulkan"),
+        ("renderer_api_version", "1.4.311"),
+        ("renderer_device", "AMD Radeon RX 9060 XT (RADV GFX1200)"),
+        ("renderer_driver", "radv"),
+        ("renderer_driver_info", "Mesa 25.1.3"),
+    ] {
+        rig.put(20, key, MirrorValue::Text(value.to_owned()));
+    }
+    let Val::Record { fields, .. } = rig.prop(output, "renderer") else {
+        panic!("renderer is a record");
+    };
+    let fields: Vec<String> = fields
+        .iter()
+        .map(|field| match field {
+            Val::Text(text) => text.clone(),
+            other => panic!("a renderer field is text, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "vulkan",
+            "1.4.311",
+            "AMD Radeon RX 9060 XT (RADV GFX1200)",
+            "radv",
+            "Mesa 25.1.3"
+        ],
+        "the record's fields in the catalog's order"
+    );
+    rig.off();
+}

@@ -684,6 +684,14 @@ impl Buffers {
         .plus(scan_out)
     }
 
+    /// What this output's renderer draws with, as its driver names it.
+    pub(crate) fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        match &self.renderer {
+            ScanRenderer::Gles(gles) => gles.gles_ref().identity(),
+            ScanRenderer::Vulkan(vulkan) => vulkan.identity(),
+        }
+    }
+
     /// Gives back the renderer's blur scratch, which the next frame that blurs makes again.
     pub(crate) fn release_scratch(&mut self) {
         match &mut self.renderer {

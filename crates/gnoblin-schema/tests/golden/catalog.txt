@@ -678,6 +678,11 @@ object screen since 0.2.0 secret false
   property frame_last_interval_ms type double since 0.2.0 secret false
   property frame_last_missed type bool since 0.2.0 secret false
   property frame_last_presented_ms type double since 0.2.0 secret false
+  property renderer_kind type string since 0.2.0 secret false
+  property renderer_api_version type string since 0.2.0 secret false
+  property renderer_device type string since 0.2.0 secret false
+  property renderer_driver type string since 0.2.0 secret false
+  property renderer_driver_info type string since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -2567,6 +2572,16 @@ message Screen {
     bool frame_last_missed = 61;
     // since 0.2.0
     double frame_last_presented_ms = 62;
+    // since 0.2.0
+    string renderer_kind = 63;
+    // since 0.2.0
+    string renderer_api_version = 64;
+    // since 0.2.0
+    string renderer_device = 65;
+    // since 0.2.0
+    string renderer_driver = 66;
+    // since 0.2.0
+    string renderer_driver_info = 67;
   }
 
   // Method `capture`, since 0.2.0.
