@@ -382,7 +382,7 @@ returns = "bytes"
 
 # Tells the application that the user chose the action `action_key`: the specification's `ActionInvoked`. A notification that is not
 # `resident` then closes as `dismissed`. It fails with `not_found` for a key the notification has no action for. The library sends no
-# activation token: see `design/contrib-services.md`, "Phase 4", for why a plugin cannot mint one a compositor accepts.
+# activation token: `crates/gnoblin-services-impl/DESIGN.md`, "Activation tokens", says why a plugin cannot mint one a compositor accepts.
 [[object.method]]
 name = "invoke"
 since = "0.2.0"

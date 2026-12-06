@@ -1,8 +1,8 @@
-//! The client half of the object protocol: how an SDK or a script runtime calls a library's `GnoblinObjectApi`.
+//! The client half of the object protocol: how the SDK calls a library's `GnoblinObjectApi`.
 //!
 //! [`Api`] is the table of one library for one generation, with the conversions to and from [`Val`] done once. A generated typed
-//! class holds an [`Object`] (a reference that is released when it is dropped) and calls through it; a script runtime holds the same
-//! and converts its own values to and from `Val`. Nothing here knows a class: a name is looked up once and its id is kept.
+//! class holds an [`Object`] (a reference that is released when it is dropped) and calls through it. Nothing here knows a class:
+//! a name is looked up once and its id is kept.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;

@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-services"
-description = "The Rust SDK for the optional Gnoblin desktop services library: the battery, audio and the privacy indicator (and later media players and the tray), as safe wrappers over the installed libgnoblin-services. It links the library and never contains a copy of it."
+description = "The Rust SDK for the optional Gnoblin desktop services library: power, audio, media players, notifications and the privacy indicator, as safe wrappers over the installed libgnoblin-services. It links the library and never contains a copy of it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

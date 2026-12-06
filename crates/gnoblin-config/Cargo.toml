@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-config"
-description = "Configuration document: validation, merge, salvage and the last-good store. No script runtime."
+description = "Configuration document: validation, merge, salvage and the last-good store."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

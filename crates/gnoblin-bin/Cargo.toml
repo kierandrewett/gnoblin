@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-bin"
-description = "Session entry point: plugin discovery and role dispatch for guardian, compositor, plugin and services."
+description = "Session entry point: plugin discovery and role dispatch for guardian, compositor and services."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
