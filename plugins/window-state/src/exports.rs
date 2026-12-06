@@ -12,8 +12,8 @@
 //! A sticky window goes with its output: when the output shows another workspace, the window moves to it, as a window rule's
 //! `sticky` does.
 
-use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ClientState, LayoutRect, SnapZone, WindowState, Workspace, Workspaces};
@@ -43,23 +43,34 @@ const ZONES: [(&str, SnapZone, &str); 9] = [
     ("full", SnapZone::Top, "snapped to the whole work area"),
 ];
 
-thread_local! {
-    /// The ids of the windows this generation made sticky.
-    static STICKY: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+/// What `window-state::sticky` keeps.
+#[derive(Default)]
+struct Sticky {
+    /// Each sticky window's id, and the id of the output it goes with.
+    windows: HashMap<String, String>,
+    /// The ids of the workspaces whose `shown` the plugin hears.
+    watched: HashSet<String>,
+}
+
+/// The sticky windows of this generation. Not a thread-local: an export runs on the plugin thread and a workspace's `shown` on the
+/// library's.
+static STICKY: LazyLock<Mutex<Sticky>> = LazyLock::new(Mutex::default);
+
+/// [`STICKY`], locked.
+fn sticky_state() -> MutexGuard<'static, Sticky> {
+    STICKY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Registers every export and starts moving sticky windows with their output's workspace.
 pub(crate) fn start(g: &Gnoblin) -> gnoblin::Result<()> {
-    STICKY.with(|ids| ids.borrow_mut().clear());
+    *sticky_state() = Sticky::default();
     for export in [
         close, maximise, fullscreen, minimise, keep_above, sticky, snap, restore, centre,
     ] {
         g.export(export)?;
     }
     let workspaces = Workspaces::get(&g.objects()?.std()?)?;
-    for workspace in workspaces.list()? {
-        watch(&workspace)?;
-    }
+    watch_all(&workspaces)?;
     workspaces
         .on_added(|g, workspace| {
             if let Err(error) = watch(&workspace) {
@@ -71,8 +82,20 @@ pub(crate) fn start(g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Moves the sticky windows of an output to `workspace` each time that output shows it.
+/// Hears every workspace of the list that is not heard yet.
+fn watch_all(workspaces: &Workspaces) -> gnoblin::Result<()> {
+    for workspace in workspaces.list()? {
+        watch(&workspace)?;
+    }
+    Ok(())
+}
+
+/// Moves the sticky windows of an output to `workspace` each time that output shows it. A workspace heard already is left.
 fn watch(workspace: &Workspace) -> gnoblin::Result<()> {
+    let id = workspace.id()?;
+    if !sticky_state().watched.insert(id) {
+        return Ok(());
+    }
     let shown = workspace.clone();
     workspace
         .on_shown(move |g, output| {
@@ -85,21 +108,36 @@ fn watch(workspace: &Workspace) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Moves the sticky windows on the output `output` to `workspace`, which it shows now. A window that is gone is forgotten.
+/// Moves the sticky windows of the output `output` to `workspace`, which it shows now. A sticky window goes with the output that
+/// shows it, else with the one it went with last. A window that is gone is forgotten.
 fn bring_sticky(g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Result<()> {
-    let ids: Vec<String> = STICKY.with(|ids| ids.borrow().iter().cloned().collect());
+    let output = output.to_string();
+    let windows: Vec<(String, String)> = sticky_state()
+        .windows
+        .iter()
+        .map(|(id, on)| (id.clone(), on.clone()))
+        .collect();
     let clients = g.clients()?;
-    for id in ids {
+    for (id, went_with) in windows {
         let Some(client) = clients.get_by_id(&id)?.filter(|client| client.alive().unwrap_or(false)) else {
-            STICKY.with(|ids| ids.borrow_mut().remove(&id));
+            sticky_state().windows.remove(&id);
             continue;
         };
-        let on_output = client
+        let on = client
             .output()?
-            .is_some_and(|shown| shown.id().is_ok_and(|shown| shown == output.to_string()));
-        if on_output {
-            client.move_to_workspace(workspace)?;
+            .map(|shown| shown.id())
+            .transpose()?
+            .unwrap_or(went_with);
+        if on == output && client.move_to_workspace(workspace)? {
+            g.host().log_at(
+                gnoblin::host::LogLevel::Debug,
+                &format!(
+                    "window-state: the sticky window {id} goes to the workspace {}",
+                    workspace.id()?
+                ),
+            );
         }
+        sticky_state().windows.insert(id, on);
     }
     Ok(())
 }
@@ -204,16 +242,23 @@ fn keep_above(g: &Gnoblin, args: &[Val]) -> Res<Val> {
 fn sticky(g: &Gnoblin, args: &[Val]) -> Res<Val> {
     no_arguments("window-state::sticky", args)?;
     on_focused(g, |client| {
+        // A workspace a plugin added before this one started hearing the list is heard from now.
+        watch_all(&Workspaces::get(&g.objects()?.std()?)?)?;
         let id = client.id()?;
-        let now = STICKY.with(|ids| {
-            let mut ids = ids.borrow_mut();
-            if ids.remove(&id) {
+        let output = client
+            .output()?
+            .map(|output| output.id())
+            .transpose()?
+            .unwrap_or_default();
+        let now = {
+            let mut state = sticky_state();
+            if state.windows.remove(&id).is_some() {
                 false
             } else {
-                ids.insert(id);
+                state.windows.insert(id, output);
                 true
             }
-        });
+        };
         Ok(if now { "sticky" } else { "no longer sticky" })
     })
 }

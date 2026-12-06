@@ -2,7 +2,7 @@
 //! locked, and the next input lights the monitors again. What the tests read is the compositor's tree: each `screen` node's
 //! `powered` and the `lock` node's `state`.
 
-use crate::support::native_plugin::{Gnoblin, Pointer};
+use crate::support::native_plugin::{Gnoblin, Pointer, Typist};
 use crate::support::snapshot;
 
 use super::bundled_plugins::start;
@@ -65,5 +65,29 @@ fn a_timer_with_a_mistake_is_off_and_the_mistake_is_logged_at_its_line() {
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert!(screens_powered(&session, true), "no timer switched a monitor off");
     assert_eq!(lock_state(&session), NOT_LOCKED, "no timer locked the session");
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_shortcut_calling_idle_toggle_holds_the_session_awake_and_a_second_press_lets_it_lock() {
+    const KEY_Z: u32 = 44;
+    let (_prefix, mut session) =
+        start("idle {\n    lock-after 2\n}\nshortcuts {\n    stay-awake binding=\"Alt+z\" call=\"idle::toggle\"\n}\n");
+    session.wait_log("the idle plugin read its block", |line| {
+        line.contains("idle: lock after 2 s, blank after never")
+    });
+    session.wait_log("the shortcut is bound", |line| line.contains("shortcuts: 1 bound"));
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    keys.alt_plus(KEY_Z);
+    session.wait_log("the first press holds the session awake", |line| {
+        line.contains("idle: the session is held awake (idle::toggle)")
+    });
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(lock_state(&session), NOT_LOCKED, "the held session locked");
+    keys.alt_plus(KEY_Z);
+    session.wait_log("the second press lets it idle", |line| {
+        line.contains("idle: the session may idle again (idle::toggle)")
+    });
+    session.wait_for("the session is locked", |session| lock_state(session) == "locked");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

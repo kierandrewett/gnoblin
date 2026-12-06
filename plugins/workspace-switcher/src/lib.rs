@@ -320,6 +320,10 @@ fn move_focused(
     let Some(target) = pick(g, from.as_ref())? else {
         return Ok(Val::Text("there is no such declared workspace".to_owned()));
     };
+    // Following, the workspace is shown first: the window then moves onto a workspace that shows, where it can take the keyboard.
+    if follow {
+        slide_to(&target)?;
+    }
     if !client.move_to_workspace(&target)? {
         return Ok(Val::Text(format!(
             "the window stays: it cannot move to {}",
@@ -327,7 +331,6 @@ fn move_focused(
         )));
     }
     if follow {
-        slide_to(&target)?;
         client.focus()?;
         return Ok(Val::Text(format!("moved to {} and showing it", target.id()?)));
     }

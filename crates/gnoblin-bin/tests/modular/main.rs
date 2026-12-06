@@ -18,6 +18,7 @@ mod bundled_plugins;
 mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
+mod exported_keys;
 mod idle;
 mod input_devices;
 mod layer_rules;
