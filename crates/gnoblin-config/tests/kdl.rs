@@ -985,6 +985,51 @@ fn watch_in_a_plugin_section_is_a_removed_key_a_warning_and_dropped() {
     );
 }
 
+/// The visual bell moved from `compositor` to the opt-in `visual-bell` plugin. A file with the old keys still loads; each old
+/// key is a warning that says exactly what to write at the top level, and is dropped, so the flash is not lost silently.
+#[test]
+fn the_old_visual_bell_keys_of_compositor_are_removed_keys_that_say_what_to_write() {
+    let document = document(
+        "compositor {\n    renderer \"software\"\n    visual-bell true\n    visual-bell-type \"frame-flash\"\n}\n",
+    );
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["compositor"]),
+        &Value::table([("renderer", Value::string("software"))]),
+        "the other keys of the section stay and the old ones are dropped"
+    );
+    assert_eq!(
+        warnings(&document),
+        vec![
+            "config.kdl:3:5: `compositor.visual-bell` is a removed key, and this line does nothing: the visual bell is the \
+             bundled plugin `visual-bell`, off until its section exists: write `visual-bell true` at the top level; then \
+             delete this line",
+            "config.kdl:4:5: `compositor.visual-bell-type` is a removed key, and this line does nothing: the visual bell is \
+             the bundled plugin `visual-bell`: write `visual-bell type=\"frame-flash\"` at the top level (it turns the flash \
+             on); then delete this line",
+        ]
+    );
+}
+
+/// A plugin section written as properties is the block of those keys: `visual-bell type="frame-flash"`.
+#[test]
+fn a_plugin_section_of_properties_is_the_block_of_those_keys() {
+    let document = document("visual-bell type=\"frame-flash\"\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "visual-bell"]),
+        &Value::table([("type", Value::string("frame-flash"))])
+    );
+    assert!(document.plugin_set().get("visual-bell").expect("the section").enabled);
+    assert!(
+        !self::document("")
+            .plugin_set()
+            .get("visual-bell")
+            .expect("bundled")
+            .enabled
+    );
+}
+
 #[test]
 fn a_leaf_with_a_boolean_is_a_plugin_section_that_sets_enabled() {
     let document = document("overview false\nfirefox-rules true\ndwindle {\n    enabled false\n}\n");

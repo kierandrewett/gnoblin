@@ -1,4 +1,4 @@
-//! Motion: the plugin-played animations, the window tweens and the visual bell's flash.
+//! Motion: the plugin-played animations and the window tweens.
 //!
 //! A move out of `compose.rs`: these are methods of [`Composer`] and read its fields.
 
@@ -21,31 +21,8 @@ impl Composer {
     }
 }
 
-/// How long a visual bell's flash takes to fade out, in milliseconds.
-pub(super) const FLASH_MS: u32 = 150;
-
 /// The most an animation moves on the first loop turn after it starts: one frame at 60 Hz.
 pub(super) const FIRST_STEP_MS: u32 = 16;
-
-/// The alpha a visual bell's flash starts at, before it fades.
-pub(super) const FLASH_PEAK: f32 = 0.5;
-
-/// One visual bell flash in progress.
-///
-/// It is a white rectangle drawn over everything on the output, fading out over
-/// [`FLASH_MS`]. The composer keeps no pixels for it: it is described afresh in every
-/// frame until it ends, so the damage it leaves behind is what the next frame paints.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Flash {
-    /// The rectangle flashed, in global logical coordinates, or `None` for every output
-    /// in full.
-    pub(super) area: Option<Rect>,
-    /// How long the flash has been running.
-    pub(super) elapsed_ms: u32,
-    /// Whether motion is reduced: the flash is drawn once at its peak and then ends with the frame
-    /// that draws it, instead of fading.
-    pub(super) reduced: bool,
-}
 
 /// A timed `set` of the plugin that has tracks running: one for a number, three for a `rotation` or a `scale`.
 #[derive(Clone, Debug)]
@@ -64,29 +41,7 @@ impl Composer {
         self.reduced_motion = reduced;
     }
 
-    /// Starts a visual bell's flash over `window`, or over every output when `window` is `None`
-    /// or not one the composer holds.
-    ///
-    /// A flash already running is replaced. With reduced motion the flash is drawn once at its
-    /// peak and then ends with the frame that draws it; otherwise it fades out over [`FLASH_MS`].
-    pub fn flash_window(&mut self, window: Option<WindowId>) {
-        let area = window
-            .and_then(|window| self.windows.get(&window))
-            .map(|entry| entry.geometry);
-        let flash = Flash {
-            area,
-            elapsed_ms: 0,
-            reduced: self.reduced_motion,
-        };
-        if let Some(old) = self.flash.replace(flash) {
-            self.damage_flash(old);
-        }
-        self.damage_flash(flash);
-    }
-
     /// Advances every running animation by `elapsed_ms` and forgets the ones that ended.
-    ///
-    /// It also moves a visual bell's flash on, so the next frame shows its fade.
     pub fn advance_motion(&mut self, elapsed_ms: u32) {
         self.advance_motion_capping_new(elapsed_ms, u32::MAX);
     }
@@ -107,7 +62,6 @@ impl Composer {
         self.motion
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
-        self.advance_flash(elapsed_ms, first_step_ms);
     }
 
     /// Forgets the tracks the player ended, finishing a closing window's fade and noting the end of each plugin write.
@@ -340,60 +294,6 @@ impl Composer {
     /// publish as `track_ended`.
     pub fn take_plugin_track_ends(&mut self) -> Vec<PluginTrackEnd> {
         std::mem::take(&mut self.plugin_ends)
-    }
-
-    /// Whether a visual bell's flash is still on screen, so the caller keeps frames coming.
-    #[must_use]
-    pub fn flash_running(&self) -> bool {
-        self.flash.is_some()
-    }
-
-    /// Moves the flash on by `elapsed_ms`, damaging the area it covers so the next frame repaints
-    /// it. A reduced-motion flash does not move: it is ended by the frame that draws it, in
-    /// [`Composer::end_frame`].
-    pub(super) fn advance_flash(&mut self, elapsed_ms: u32, first_step_ms: u32) {
-        let Some(mut flash) = self.flash else {
-            return;
-        };
-        if flash.reduced {
-            return;
-        }
-        self.damage_flash(flash);
-        // A flash that has not moved yet was started this turn, after the idle stretch the turn reports.
-        let elapsed_ms = if flash.elapsed_ms == 0 {
-            elapsed_ms.min(first_step_ms)
-        } else {
-            elapsed_ms
-        };
-        flash.elapsed_ms = flash.elapsed_ms.saturating_add(elapsed_ms);
-        if flash.elapsed_ms >= FLASH_MS {
-            self.flash = None;
-        } else {
-            self.flash = Some(flash);
-        }
-    }
-
-    /// Damages the area a flash covers: every output in full when it has no area.
-    pub(super) fn damage_flash(&mut self, flash: Flash) {
-        match flash.area {
-            Some(area) => self.scene.damage_rect(area),
-            None => {
-                let outputs: Vec<OutputId> = self.scene.outputs().keys().copied().collect();
-                for output in outputs {
-                    self.scene.damage_output(output);
-                }
-            }
-        }
-    }
-
-    /// The alpha a flash is drawn at: its peak, fading to nothing over [`FLASH_MS`] unless motion
-    /// is reduced.
-    pub(super) fn flash_alpha(flash: Flash) -> f32 {
-        if flash.reduced {
-            return FLASH_PEAK;
-        }
-        let remaining = FLASH_MS.saturating_sub(flash.elapsed_ms);
-        FLASH_PEAK * (remaining as f32 / FLASH_MS as f32)
     }
 
     /// Starts an animation towards each property's target that differs from the node's value, when `animate` is set

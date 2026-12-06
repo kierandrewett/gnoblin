@@ -41,6 +41,7 @@ pub use diagnostic::{Diagnostic, Severity};
 pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchSet, lexically, load, load_opened, open};
 pub use merge::{Collection, Collections, no_collections};
 pub use plugins::{
-    BUNDLED, PluginEntry, PluginSection, PluginSet, REMOVED_KEYS, RESERVED_KEYS, is_enabled, read_sections,
+    BUNDLED, OPT_IN, PluginEntry, PluginSection, PluginSet, REMOVED_KEYS, RESERVED_KEYS, is_enabled, property_key,
+    read_sections,
 };
 pub use source::{FileId, Position, Sources, Span};

@@ -7,11 +7,10 @@
 
 use std::time::Duration;
 
-use gnoblin_config::VisualBellType;
 use gnoblin_config::observer::{ObserverSettings, SettingGroup};
 pub use gnoblin_config::observer::{SettingError, SettingValue};
 use gnoblin_render_frame::frame::{MAX_ZOOM, MIN_ZOOM};
-use gnoblin_wayland::{BellFlash, ControlHandle, MotionPolicy, Setting, TitlebarActions};
+use gnoblin_wayland::{ControlHandle, MotionPolicy, Setting, TitlebarActions};
 use gnoblin_wm_api::WmOptions;
 
 /// What a key changed, for the engine to be told.
@@ -42,11 +41,10 @@ impl SettingEffect {
 }
 
 /// The groups in the order a session that attaches is told them.
-const GROUPS: [SettingGroup; 5] = [
+const GROUPS: [SettingGroup; 4] = [
     SettingGroup::WindowManagement,
     SettingGroup::Zoom,
     SettingGroup::ColourFilter,
-    SettingGroup::BellFlash,
     SettingGroup::Motion,
 ];
 
@@ -89,11 +87,6 @@ impl HeldSettings {
                 SettingEffect::Compositor(Setting::Zoom((zoom > MIN_ZOOM).then_some(zoom)))
             }
             SettingGroup::ColourFilter => SettingEffect::Compositor(Setting::ColourFilter(values.colour_filter)),
-            SettingGroup::BellFlash => SettingEffect::Compositor(Setting::BellFlash(match values.bell_flash {
-                None => BellFlash::Off,
-                Some(VisualBellType::FrameFlash) => BellFlash::Frame,
-                Some(VisualBellType::FullscreenFlash) => BellFlash::Fullscreen,
-            })),
             SettingGroup::Motion => SettingEffect::Compositor(Setting::Motion(MotionPolicy {
                 map_fade_ms: values.map_fade_ms,
                 unmap_fade_ms: values.unmap_fade_ms,
@@ -205,22 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bell_flash_takes_three_names() {
-        let mut settings = HeldSettings::default();
-        for (name, flash) in [
-            ("off", BellFlash::Off),
-            ("frame", BellFlash::Frame),
-            ("fullscreen", BellFlash::Fullscreen),
-        ] {
-            assert_eq!(
-                settings.set("bell.flash", &SettingValue::Text(name.into())),
-                Ok(SettingEffect::Compositor(Setting::BellFlash(flash)))
-            );
-        }
-        assert!(settings.set("bell.flash", &SettingValue::Text("blink".into())).is_err());
-    }
-
-    #[test]
     fn each_window_management_key_changes_one_field_and_answers_the_whole_set() {
         let mut settings = HeldSettings::default();
         settings.set("wm.edge_tiling", &SettingValue::Bool(true)).expect("sets");
@@ -276,15 +253,13 @@ mod tests {
     fn what_was_set_before_the_session_attached_is_applied_when_it_does() {
         let mut settings = HeldSettings::default();
         assert!(settings.all().is_empty(), "nothing set, nothing to apply");
-        settings
-            .set("bell.flash", &SettingValue::Text("frame".into()))
-            .expect("sets");
+        settings.set("a11y.zoom", &SettingValue::Double(2.0)).expect("sets");
         settings
             .set("wm.raise_on_click", &SettingValue::Bool(false))
             .expect("sets");
         let all = settings.all();
         assert_eq!(all.len(), 2);
-        assert!(all.contains(&SettingEffect::Compositor(Setting::BellFlash(BellFlash::Frame))));
+        assert!(all.contains(&SettingEffect::Compositor(Setting::Zoom(Some(2.0)))));
     }
 
     #[test]
@@ -317,7 +292,6 @@ mod tests {
         let written = ObserverSettings {
             zoom: 3.0,
             colour_filter: Some([[0.5; 5]; 4]),
-            bell_flash: Some(VisualBellType::FullscreenFlash),
             map_fade_ms: 40,
             ..ObserverSettings::DEFAULT
         };
@@ -332,7 +306,6 @@ mod tests {
                 settings.effect(SettingGroup::WindowManagement),
                 SettingEffect::Compositor(Setting::Zoom(Some(3.0))),
                 SettingEffect::Compositor(Setting::ColourFilter(Some([[0.5; 5]; 4]))),
-                SettingEffect::Compositor(Setting::BellFlash(BellFlash::Fullscreen)),
                 SettingEffect::Compositor(Setting::Motion(MotionPolicy {
                     map_fade_ms: 40,
                     ..MotionPolicy::INSTANT

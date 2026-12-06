@@ -43,8 +43,9 @@
 //!     `0600` file, owned by this user, or the load refuses.
 //! 11. **The config path depends on who asked.** One [`locate`] answers with one file: the session's own (`gnoblin --config
 //!     FILE`, as [`CONFIG_VARIABLE`]) or `config.kdl` in the config directory, whichever plugins run.
-//! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
-//!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
+//! 12. **A removed setting reads as a typo.** Gnoblin keeps no aliases for old keys, so a key that is not in the schema is an
+//!     unknown key, with a suggestion when one is close; the few keys that moved out of a core section into a plugin's own
+//!     (`kdl::REMOVED_CORE_KEYS`) are a warning that says what to write instead, and the line is dropped.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
 //!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
@@ -106,7 +107,7 @@ pub use generated::{
     LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton,
     PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus,
     StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad,
-    Trackball, VisualAccessibility, VisualBellType, WindowManagement, Workspace, Xwayland, XwaylandExtension,
+    Trackball, VisualAccessibility, WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};

@@ -1908,6 +1908,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-visual-bell"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-window-frames"
 version = "0.2.0-alpha.0"
 dependencies = [

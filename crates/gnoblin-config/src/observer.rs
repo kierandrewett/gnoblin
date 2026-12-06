@@ -26,7 +26,7 @@ use std::borrow::Cow;
 
 use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
 
-use crate::{TitlebarAction, VisualBellType};
+use crate::TitlebarAction;
 
 /// How long a client may take to answer a ping before the compositor offers to close it, in milliseconds, when nothing
 /// says otherwise. It is the configuration reference's own default for `window-management.check-alive-timeout`.
@@ -120,8 +120,6 @@ pub enum SettingGroup {
     Zoom,
     /// The colour filter every output is drawn through.
     ColourFilter,
-    /// Where a rung bell flashes.
-    BellFlash,
     /// How long the compositor's own window motion takes.
     Motion,
 }
@@ -143,8 +141,6 @@ pub struct ObserverSettings {
     pub zoom: f64,
     /// `a11y.filter`: the colour transform, or [`None`] for colours left alone.
     pub colour_filter: Option<ColourMatrix>,
-    /// `bell.flash`: where a rung bell flashes, or [`None`] for nowhere.
-    pub bell_flash: Option<VisualBellType>,
     /// `motion.map_fade_ms`: how long a mapping window fades in.
     pub map_fade_ms: u32,
     /// `motion.unmap_fade_ms`: how long an unmapping window fades out.
@@ -155,7 +151,7 @@ pub struct ObserverSettings {
 
 impl ObserverSettings {
     /// What the compositor has before an observer sets anything: the configuration reference's window management,
-    /// titlebar and check-alive defaults, no magnifier, no colour filter, no bell flash and instant motion.
+    /// titlebar and check-alive defaults, no magnifier, no colour filter and instant motion.
     pub const DEFAULT: Self = Self {
         wm: WmOptions::DEFAULT,
         check_alive_timeout_ms: CHECK_ALIVE_TIMEOUT_MS,
@@ -164,7 +160,6 @@ impl ObserverSettings {
         titlebar_right_click: TitlebarAction::Menu,
         zoom: 1.0,
         colour_filter: None,
-        bell_flash: None,
         map_fade_ms: 0,
         unmap_fade_ms: 0,
         retarget_ms: 0,
@@ -376,31 +371,6 @@ pub static KEYS: &[SettingKey] = &[
         },
     },
     SettingKey {
-        name: "bell.flash",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::BellFlash,
-        encode: |settings| {
-            text_of(match settings.bell_flash {
-                None => "off",
-                Some(VisualBellType::FrameFlash) => "frame",
-                Some(VisualBellType::FullscreenFlash) => "fullscreen",
-            })
-        },
-        decode: |settings, value| {
-            settings.bell_flash = match text(value)? {
-                "off" => None,
-                "frame" => Some(VisualBellType::FrameFlash),
-                "fullscreen" => Some(VisualBellType::FullscreenFlash),
-                other => {
-                    return Err(SettingError::Refused(format!(
-                        "`{other}` is not off, frame or fullscreen"
-                    )));
-                }
-            };
-            Ok(())
-        },
-    },
-    SettingKey {
         name: "motion.map_fade_ms",
         kind: SettingValueKind::Uint,
         group: SettingGroup::Motion,
@@ -534,7 +504,6 @@ mod tests {
             titlebar_right_click: TitlebarAction::Lower,
             zoom: 3.5,
             colour_filter: Some(matrix),
-            bell_flash: Some(VisualBellType::FrameFlash),
             map_fade_ms: 120,
             unmap_fade_ms: 80,
             retarget_ms: 250,

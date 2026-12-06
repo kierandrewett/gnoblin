@@ -2,7 +2,6 @@ use gnoblin_types::{Point, WindowId};
 use smithay::backend::renderer::utils::DamageBag;
 use smithay::utils::{Buffer as BufferCoord, Rectangle};
 
-use super::motion::{FLASH_MS, FLASH_PEAK};
 use super::*;
 use gnoblin_render::Actor;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo};
@@ -1790,58 +1789,6 @@ fn a_global_rectangle_becomes_local() {
     );
 }
 
-/// The solid layers `output`'s next frame draws, as their rectangle and alpha.
-fn solids_of(composer: &mut Composer, output: OutputId) -> Vec<(Rect, f32)> {
-    composer.begin_frame();
-    let mut frame = OutputFrame::new();
-    composer.compose(output, &mut frame);
-    composer.end_frame();
-    frame
-        .layers()
-        .iter()
-        .filter_map(|layer| match layer {
-            Layer::Solid(solid) => Some((solid.dst, solid.colour.a)),
-            Layer::Surface(_) => None,
-            Layer::Overlay(_) => None,
-        })
-        .collect()
-}
-
-#[test]
-fn a_flash_fades_out_over_its_duration() {
-    let (mut composer, output) = screen();
-    composer.flash_window(None);
-    let first = solids_of(&mut composer, output);
-    assert_eq!(first, vec![(Rect::new(0, 0, 800, 600), FLASH_PEAK)]);
-
-    composer.advance_motion(FLASH_MS / 2);
-    let halfway = solids_of(&mut composer, output);
-    assert_eq!(halfway.len(), 1);
-    assert!(
-        (halfway[0].1 - FLASH_PEAK / 2.0).abs() < 1e-4,
-        "half the peak after half the time"
-    );
-    assert!(composer.flash_running());
-
-    composer.advance_motion(FLASH_MS);
-    assert!(!composer.flash_running(), "the flash ends once its duration has passed");
-    assert!(
-        solids_of(&mut composer, output).is_empty(),
-        "an ended flash draws nothing"
-    );
-}
-
-#[test]
-fn a_flash_damages_every_output_it_covers() {
-    let (mut composer, output) = screen();
-    composer.flash_window(None);
-    let damage = damage_of(&mut composer, output).expect("a flash changes the output");
-    assert!(
-        covers(&damage, Rect::new(0, 0, 800, 600)),
-        "the whole output is repainted"
-    );
-}
-
 #[test]
 fn the_lock_node_is_a_compositor_node_that_publishes_only_a_state_change() {
     let mut composer = stock_composer();
@@ -2184,69 +2131,6 @@ fn the_main_seat_publishes_the_focused_window_node() {
         change,
         TreeChange::Set { node: set, key, value: TreeValue::Node(None) } if *set == seat && key == "focus"
     )));
-}
-
-#[test]
-fn a_flash_over_a_window_covers_only_that_window() {
-    let (mut composer, output) = screen();
-    let window = WindowId::new(1);
-    composer.insert_window(window, Rect::new(100, 80, 200, 150));
-    composer.flash_window(Some(window));
-    assert_eq!(
-        solids_of(&mut composer, output),
-        vec![(Rect::new(100, 80, 200, 150), FLASH_PEAK)],
-        "the flash is drawn over the window's rectangle alone"
-    );
-    composer.advance_motion(1);
-    let damage = damage_of(&mut composer, output).expect("the fade repaints the window");
-    assert!(covers(&damage, Rect::new(100, 80, 200, 150)));
-    assert!(
-        !covers(&damage, Rect::new(0, 0, 800, 600)),
-        "the rest of the output is untouched"
-    );
-}
-
-#[test]
-fn a_flash_over_an_unknown_window_falls_back_to_every_output() {
-    let (mut composer, output) = screen();
-    composer.flash_window(Some(WindowId::new(99)));
-    assert_eq!(
-        solids_of(&mut composer, output),
-        vec![(Rect::new(0, 0, 800, 600), FLASH_PEAK)]
-    );
-}
-
-#[test]
-fn a_reduced_motion_flash_is_drawn_once_at_its_peak() {
-    let (mut composer, output) = screen();
-    composer.set_reduced_motion(true);
-    composer.flash_window(None);
-    composer.advance_motion(FLASH_MS * 2);
-    assert!(
-        composer.flash_running(),
-        "a reduced flash waits for the frame that draws it"
-    );
-    assert_eq!(
-        solids_of(&mut composer, output),
-        vec![(Rect::new(0, 0, 800, 600), FLASH_PEAK)],
-        "reduced motion does not fade the flash"
-    );
-    assert!(!composer.flash_running(), "the frame that drew it ends it");
-    assert!(solids_of(&mut composer, output).is_empty());
-}
-
-#[test]
-fn a_new_flash_replaces_a_running_one() {
-    let (mut composer, output) = screen();
-    composer.flash_window(None);
-    composer.advance_motion(FLASH_MS / 2);
-    composer.flash_window(None);
-    let restarted = solids_of(&mut composer, output);
-    assert_eq!(
-        restarted,
-        vec![(Rect::new(0, 0, 800, 600), FLASH_PEAK)],
-        "a bell restarts the fade"
-    );
 }
 
 /// The window's node, which it has once content arrives.

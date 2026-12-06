@@ -1437,8 +1437,8 @@ abi_structs! {
         pub provider_register: unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, vtable: *const c_void, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Sets a compositor setting by key. The keys, the kind of value each takes, its default and its encoding are one
         /// table, `KEYS` in `gnoblin_config::observer` (`crates/gnoblin-config/src/observer.rs`): the window management keys
-        /// (`wm.*`), the magnifier (`a11y.zoom`), the colour filter (`a11y.filter`), the visual bell (`bell.flash`) and the
-        /// window motion (`motion.*`). `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind,
+        /// (`wm.*`), the magnifier (`a11y.zoom`), the colour filter (`a11y.filter`) and the window motion (`motion.*`).
+        /// `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind,
         /// `E_REFUSED` with the reason for a value out of range. Any thread.
         pub setting_set: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, value: *const GnoblinValue) -> i32,
         // ---- the guardian's reports -----------------------------------------------------------------------------------

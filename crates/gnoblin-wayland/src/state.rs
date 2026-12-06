@@ -64,7 +64,7 @@ use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 
 use gnoblin_backend::render::compose::{
-    BellFlash, BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
+    BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
 };
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
 use gnoblin_config::{Protocol, Protocols, TitlebarAction};
@@ -3769,37 +3769,14 @@ impl State {
         self.composer.set_window_opacity(window, opacity);
     }
 
-    /// Rings the session bell: counts it for the published snapshot and, when the document
-    /// asks for a visual bell, flashes the screen.
+    /// Rings the session bell: counts it for the published snapshot, which the `session` object's `bell` signal tells
+    /// plugins (the bundled `visual-bell` plugin flashes for it).
     ///
-    /// The window is the one that asked, when the protocol named one. A plugin that wanted to
-    /// say *which* application is asking reads it from the snapshot; the flash itself does
-    /// not depend on it, since a frame flash covers the focused window.
+    /// The window is the one that asked, when the protocol named one.
     pub(crate) fn ring_bell(&mut self, window: Option<WindowId>) {
         self.bells = self.bells.saturating_add(1);
         log::debug!(area = "bell", ?window, bells = self.bells, "rung");
-        self.flash_bell();
         self.publish();
-    }
-
-    /// Flashes the screen for a rung bell, when the document declares a visual bell and the
-    /// session is unlocked.
-    ///
-    /// A locked session shows nothing, so a bell cannot reveal what the lock hides. A frame
-    /// flash covers the focused window; with no focused window there is nothing to flash.
-    fn flash_bell(&mut self) {
-        if self.lock.state() != LockState::Unlocked {
-            return;
-        }
-        let target = match self.composer.bell_flash() {
-            BellFlash::Off => return,
-            BellFlash::Fullscreen => None,
-            BellFlash::Frame => match self.focus {
-                Some(window) => Some(window),
-                None => return,
-            },
-        };
-        self.composer.flash_window(target);
     }
 
     /// The managed window an X11 window id names, when Xwayland has one.

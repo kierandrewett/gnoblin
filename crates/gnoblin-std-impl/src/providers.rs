@@ -20,7 +20,6 @@
 #![allow(unsafe_code)]
 
 use gnoblin_a11y::ColourFilter;
-use gnoblin_config::VisualBellType;
 use gnoblin_config::observer::{ColourMatrix, ObserverSettings, SettingGroup, SettingValue};
 use gnoblin_config::{ColourFilter as ConfigColourFilter, Config, FocusMode as ConfiguredFocusMode, FocusNewWindows};
 use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG};
@@ -79,12 +78,6 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
     } else {
         1.0
     };
-    let compositor = config.compositor.clone().unwrap_or_default();
-    let bell_flash = if compositor.visual_bell.unwrap_or(false) {
-        Some(compositor.visual_bell_type.unwrap_or(VisualBellType::FullscreenFlash))
-    } else {
-        None
-    };
     ObserverSettings {
         wm: options,
         check_alive_timeout_ms: wm
@@ -96,7 +89,6 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
         titlebar_right_click: wm.action_right_click_titlebar.unwrap_or(table.titlebar_right_click),
         zoom,
         colour_filter: a11y.colour_filter.and_then(colour_matrix),
-        bell_flash,
         ..stock_motion()
     }
 }
@@ -266,7 +258,7 @@ mod tests {
 
     #[test]
     fn every_document_sets_the_desktops_window_motion_to_two_hundred_milliseconds() {
-        for json in ["{}", r#"{"compositor": {"visual-bell": true}}"#] {
+        for json in ["{}", r#"{"accessibility": {"magnifier": true}}"#] {
             let all = settings(json);
             for key in ["motion.map_fade_ms", "motion.unmap_fade_ms", "motion.retarget_ms"] {
                 assert_eq!(value(&all, key), SettingValue::Uint(200), "{key} in {json}");
@@ -297,7 +289,6 @@ mod tests {
         );
         assert_eq!(value(&all, "a11y.zoom"), SettingValue::Double(1.0));
         assert_eq!(value(&all, "a11y.filter"), SettingValue::Bytes(Vec::new()));
-        assert_eq!(value(&all, "bell.flash"), SettingValue::Text("off".into()));
     }
 
     #[test]
@@ -347,28 +338,6 @@ mod tests {
                 "a11y.filter"
             ),
             SettingValue::Bytes(Vec::new())
-        );
-    }
-
-    #[test]
-    fn the_visual_bell_flashes_where_the_document_says_and_the_whole_screen_by_default() {
-        assert_eq!(
-            value(&settings(r#"{"compositor": {"visual-bell": true}}"#), "bell.flash"),
-            SettingValue::Text("fullscreen".into())
-        );
-        assert_eq!(
-            value(
-                &settings(r#"{"compositor": {"visual-bell": true, "visual-bell-type": "frame-flash"}}"#),
-                "bell.flash"
-            ),
-            SettingValue::Text("frame".into())
-        );
-        assert_eq!(
-            value(
-                &settings(r#"{"compositor": {"visual-bell-type": "frame-flash"}}"#),
-                "bell.flash"
-            ),
-            SettingValue::Text("off".into())
         );
     }
 }

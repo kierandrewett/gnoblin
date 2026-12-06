@@ -158,7 +158,7 @@ mod shader_watch;
 mod motion;
 #[cfg(test)]
 use motion::MOTION_MS;
-use motion::{Flash, PluginPlay};
+use motion::PluginPlay;
 
 /// Reads a client's GPU buffer into a picture, or answers `None` when the backend cannot. A View of a window that
 /// shows a GPU buffer draws what this returns: see [`Composer::begin_frame_reading`].
@@ -241,18 +241,6 @@ impl Default for MotionPolicy {
     }
 }
 
-/// Where a visual bell's flash is drawn, or that it is not drawn at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BellFlash {
-    /// A rung bell flashes nothing. The default: a session flashes only when a provider asks.
-    #[default]
-    Off,
-    /// A rung bell flashes every output the session draws.
-    Fullscreen,
-    /// A rung bell flashes the window that has the focus; with no focused window there is nothing to flash.
-    Frame,
-}
-
 /// A compositor policy knob that is not a tree member, set through [`Composer::setting_set`].
 ///
 /// The one entry point the compositor's own configuration and, later, a provider registered through the C ABI write
@@ -268,8 +256,6 @@ pub enum Setting {
     /// The colour transform rows every output is drawn through, or `None` for colours left unchanged
     /// (`a11y.filter`).
     ColourFilter(Option<[[f32; 5]; 4]>),
-    /// Whether a rung bell flashes the screen, and where (`bell.flash`).
-    BellFlash(BellFlash),
 }
 
 /// A window's committed content: the crop to draw and its logical size.
@@ -589,13 +575,8 @@ pub struct Composer {
     zoom: Option<f32>,
     /// The colour transform rows, as the last [`Setting::ColourFilter`] set them.
     colour_filter: Option<[[f32; 5]; 4]>,
-    /// Where a rung bell flashes, as the last [`Setting::BellFlash`] set it.
-    bell_flash: BellFlash,
     /// Where the cursor was last drawn, in global layout coordinates, or `None` when hidden.
     cursor: Option<Rect>,
-    /// The visual bell's flash in progress, if any. Only one runs at a time: a bell rung
-    /// during a flash restarts it.
-    flash: Option<Flash>,
     /// The tree changes made since the frame last took them, in the order the scene took them: see [`tree_write`].
     tree_changes: Vec<TreeChange>,
     /// The schema the composer's own tree writes are checked against.
@@ -725,9 +706,7 @@ impl Composer {
             motion_policy: MotionPolicy::default(),
             zoom: None,
             colour_filter: None,
-            bell_flash: BellFlash::Off,
             cursor: None,
-            flash: None,
             tree_changes: Vec::new(),
             schema,
             skipped_published: BTreeMap::new(),
@@ -1110,11 +1089,6 @@ impl Composer {
         if let Some(mut damage) = self.damage.take() {
             damage.outputs.retain(|entry| !asked.contains(&entry.output));
             self.carried = damage;
-        }
-        // A reduced-motion flash is drawn by the one frame that began after its bell, so it
-        // ends here rather than on a timer that might pass before any frame draws it.
-        if self.flash.is_some_and(|flash| flash.reduced) {
-            self.flash = None;
         }
     }
 
@@ -2371,7 +2345,6 @@ impl Composer {
             Setting::Motion(policy) => self.motion_policy = policy,
             Setting::Zoom(zoom) => self.zoom = zoom,
             Setting::ColourFilter(rows) => self.colour_filter = rows,
-            Setting::BellFlash(flash) => self.bell_flash = flash,
         }
     }
 
@@ -2385,12 +2358,6 @@ impl Composer {
     #[must_use]
     pub fn colour_filter(&self) -> Option<[[f32; 5]; 4]> {
         self.colour_filter
-    }
-
-    /// Where a rung bell flashes now.
-    #[must_use]
-    pub fn bell_flash(&self) -> BellFlash {
-        self.bell_flash
     }
 
     /// The length of the compositor's own window motion now.
@@ -3204,17 +3171,6 @@ impl Composer {
         // layer surface are above those: a menu that opens from a bar belongs over what it opens over.
         self.push_layer_surfaces(LayerBand::above_windows, rect, frame, &mut spatial);
         self.push_layer_popups(rect, frame, &mut spatial);
-        if let Some(flash) = self.flash {
-            // The bell's flash is drawn over every window, on the part of this output it covers.
-            let covered = match flash.area {
-                Some(area) => area.intersection(rect),
-                None => Some(rect),
-            };
-            if let Some(covered) = covered {
-                let colour = Color::new(1.0, 1.0, 1.0, Self::flash_alpha(flash));
-                frame.push_layer(Layer::Solid(Solid::new(local(covered, rect), colour)));
-            }
-        }
         // A shader source the watchdog has switched off is left out, so its node draws without it.
         self.drop_switched_shaders(frame);
         // A blurred layer reads pixels around its damage, which only the backdrop may fill: it is redrawn whole.

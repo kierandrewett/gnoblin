@@ -165,8 +165,8 @@ renderer is refused, because the CPU cannot scan out.
 
 ### The compositor section
 
-The `compositor` section of `config.kdl` holds the settings above and the compositor's memory limits. Every setting in it
-except the visual bell is read when the compositor starts, so a change applies at the next login.
+The `compositor` section of `config.kdl` holds the settings above and the compositor's memory limits. Every setting in it is
+read when the compositor starts, so a change applies at the next login.
 
 | Setting                   | Accepted values                                           | Default            |
 | ------------------------- | --------------------------------------------------------- | ------------------ |
@@ -176,8 +176,6 @@ except the visual bell is read when the compositor starts, so a change applies a
 | `gpu-memory-budget-mib`   | `0` to `16777216` mebibytes; `0` turns the budget off     | `6144`             |
 | `client-memory-limit-mib` | `0` to `16777216` mebibytes; `0` turns the limit off      | `2048`             |
 | `client-surface-limit`    | `0` to `1000000` surfaces; `0` turns the limit off        | `4096`             |
-| `visual-bell`             | `true`, `false`                                           | `false`            |
-| `visual-bell-type`        | `fullscreen-flash`, `frame-flash`                         | `fullscreen-flash` |
 
 The renderers:
 
@@ -196,24 +194,43 @@ The other settings:
   [Window effects](/guides/window-effects).
 - The memory limits end a client that passes them; see
   [Troubleshooting](/troubleshooting#an-app-closes-with-out-of-memory-or-protocol-error-2-on-wl-display).
-- `visual-bell` flashes the screen when an application rings the bell, and applies at once. `fullscreen-flash` flashes the
-  whole screen, and `frame-flash` flashes the focused window.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 compositor {
-    // Read at the next login.
     backend "auto"
     renderer "vulkan"
     user-shaders true
     gpu-memory-budget-mib 6144
     client-memory-limit-mib 2048
     client-surface-limit 4096
-    // Applies at once.
-    visual-bell true
-    visual-bell-type "frame-flash"
 }
 ```
+
+### The visual bell
+
+The visual bell is the bundled plugin `visual-bell`. It is off until `config.kdl` has a `visual-bell` section, and then a
+bell an application rings flashes the screen. Saving the section applies it at once.
+
+| Key    | Accepted values                   | Default            |
+| ------ | --------------------------------- | ------------------ |
+| `type` | `fullscreen-flash`, `frame-flash` | `fullscreen-flash` |
+
+`fullscreen-flash` flashes every monitor, and `frame-flash` flashes the focused window. Nothing flashes while the session
+is locked, and a bar or other panel on the top or overlay layer stays above the flash.
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+visual-bell type="frame-flash"
+
+// The same, as a block. `visual-bell true` flashes the whole screen, and `visual-bell false` turns the bell off.
+// visual-bell {
+//     type "frame-flash"
+// }
+```
+
+`compositor { visual-bell … }` and `visual-bell-type` were the old keys. Gnoblin still loads a file that has them, logs a
+warning that says what to write instead, and leaves them out, so the bell does not flash until you write the new section.
 
 ## Wallpaper
 

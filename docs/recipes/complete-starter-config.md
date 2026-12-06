@@ -152,11 +152,8 @@ dialogs {
     }
 }
 
-// The visual bell applies at once; the rest of this section at the next login.
-compositor {
-    visual-bell true
-    visual-bell-type "frame-flash"
-}
+// The visual bell: a rung bell flashes the focused window. Without this line no bell flashes.
+visual-bell type="frame-flash"
 
 // Whether Gnoblin is the notification daemon. "auto" claims the name only when a plugin serves it.
 notifications {

@@ -115,9 +115,7 @@ pub const RULES: &[ApplyRule] = &[
     unused("compositor", "debug", "nothing reads it yet"),
     unused("compositor", "locate-pointer", "nothing reads it yet"),
     unused("compositor", "locate-pointer-key", "nothing reads it yet"),
-    live("compositor", "visual-bell"),
     unused("compositor", "audible-bell", "nothing reads it yet"),
-    live("compositor", "visual-bell-type"),
     unused("compositor", "blur", "nothing reads it yet"),
     restart(
         "compositor",

@@ -6,7 +6,8 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 ## Bundled plugins
 
-These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The name is the one you write in `config.kdl`.
+These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, which runs only when
+`config.kdl` has a `visual-bell` section. The name is the one you write in `config.kdl`.
 
 | Plugin                | What it does                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------- |
@@ -24,6 +25,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export  |
 | `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command       |
 | `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                         |
+| `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)  |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
 
 More about what some of them do:

@@ -20,9 +20,10 @@
 //! }
 //! ```
 //!
-//! Every top-level node that is not a core section is a plugin section named after its plugin. A section is a block, or a leaf
-//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, four keys are the host's and every other key
-//! is the plugin's:
+//! Every top-level node that is not a core section is a plugin section named after its plugin. A section is a block, a leaf
+//! with one boolean, which stands for `name { enabled <boolean> }`, or a leaf with properties, each of which stands for the key
+//! of the same name in the block (`visual-bell type="frame-flash"` is `visual-bell { type "frame-flash" }`). Inside a block, four
+//! keys are the host's and every other key is the plugin's:
 //!
 //! | Key       | Value  | Meaning                                                        |
 //! | --------- | ------ | -------------------------------------------------------------- |
@@ -65,7 +66,7 @@
 
 use std::fmt::Write as _;
 
-use crate::ast::{Node, Scalar};
+use crate::ast::{Arg, Node, Prop, Scalar};
 use crate::diagnostic::Diagnostic;
 use crate::source::{Sources, Span};
 
@@ -86,9 +87,14 @@ pub const BUNDLED: &[&str] = &[
     "lock-screen",
     "shortcuts",
     "touchpad-gestures",
+    "visual-bell",
     "autostart",
     "media-keys",
 ];
+
+/// The [bundled](BUNDLED) plugins that are off until their section exists: `visual-bell` turns on with `visual-bell true` or a
+/// block of its own, and stays off with no section, as the visual bell always did.
+pub const OPT_IN: &[&str] = &["visual-bell"];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin, except a [removed](REMOVED_KEYS) one.
 pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate"];
@@ -134,11 +140,11 @@ impl PluginSection {
 
 /// Whether the plugin `name` is on, given the section that names it (if any) and the list of bundled plugins.
 ///
-/// A bundled plugin is on unless its section says `enabled false`. A plugin that is not bundled is on when it has a section
-/// that does not say `enabled false`.
+/// A bundled plugin is on unless its section says `enabled false`; an [opt-in](OPT_IN) one, and a plugin that is not bundled,
+/// is on when it has a section that does not say `enabled false`.
 #[must_use]
 pub fn is_enabled(name: &str, section: Option<&PluginSection>, bundled: &[&str]) -> bool {
-    if bundled.contains(&name) {
+    if bundled.contains(&name) && !OPT_IN.contains(&name) {
         section.is_none_or(PluginSection::is_on)
     } else {
         section.is_some_and(PluginSection::is_on)
@@ -189,7 +195,7 @@ impl PluginEntry {
     fn bundled_default(name: &str) -> Self {
         Self {
             name: name.to_owned(),
-            enabled: true,
+            enabled: !OPT_IN.contains(&name),
             bundled: true,
             configured: false,
             path: None,
@@ -308,40 +314,52 @@ fn read_section(node: &Node, sources: &Sources, diagnostics: &mut Vec<Diagnostic
         settings: String::new(),
         block: String::new(),
     };
-    let Some(children) = &node.children else {
-        // The shorthand: `overview false`.
-        match (node.args.as_slice(), node.props.first()) {
-            ([arg], None) => match arg.value.flag() {
-                Ok(flag) => section.enabled = Some(flag),
-                Err(message) => fail(arg.span, message),
-            },
-            _ => fail(
-                node.span,
-                format!(
-                    "the plugin section `{name}` is a block, or a single true or false: write `{name} {{ … }}`, `{name} true` or `{name} false`",
-                    name = node.name
-                ),
-            ),
+    // The property form: `visual-bell type="frame-flash"` is `visual-bell { type "frame-flash" }`.
+    let from_props: Vec<Node>;
+    let children = match &node.children {
+        Some(children) => {
+            if let Some(arg) = node.args.first() {
+                fail(
+                    arg.span,
+                    format!(
+                        "the plugin section `{}` takes no key; its settings go in the block",
+                        node.name
+                    ),
+                );
+            }
+            if let Some(prop) = node.props.first() {
+                fail(
+                    prop.span,
+                    "properties are not allowed on a block; write them as children".to_owned(),
+                );
+            }
+            children
         }
-        let ok = found.is_empty();
-        diagnostics.extend(found);
-        return ok.then_some(section);
+        None if !node.props.is_empty() && node.args.is_empty() => {
+            from_props = node.props.iter().map(property_key).collect();
+            &from_props
+        }
+        None => {
+            // The shorthand: `overview false`.
+            match (node.args.as_slice(), node.props.first()) {
+                ([arg], None) => match arg.value.flag() {
+                    Ok(flag) => section.enabled = Some(flag),
+                    Err(message) => fail(arg.span, message),
+                },
+                _ => fail(
+                    node.span,
+                    format!(
+                        "the plugin section `{name}` is a block, a single true or false, or properties: write `{name} {{ … }}`, \
+                         `{name} true`, `{name} false` or `{name} key=value`",
+                        name = node.name
+                    ),
+                ),
+            }
+            let ok = found.is_empty();
+            diagnostics.extend(found);
+            return ok.then_some(section);
+        }
     };
-    if let Some(arg) = node.args.first() {
-        fail(
-            arg.span,
-            format!(
-                "the plugin section `{}` takes no key; its settings go in the block",
-                node.name
-            ),
-        );
-    }
-    if let Some(prop) = node.props.first() {
-        fail(
-            prop.span,
-            "properties are not allowed on a block; write them as children".to_owned(),
-        );
-    }
     for child in children
         .iter()
         .filter(|child| REMOVED_KEYS.contains(&child.name.as_str()))
@@ -392,6 +410,23 @@ fn read_section(node: &Node, sources: &Sources, diagnostics: &mut Vec<Diagnostic
     let ok = found.is_empty();
     diagnostics.extend(found);
     ok.then_some(section)
+}
+
+/// The key a property of a section's leaf stands for: `type="frame-flash"` is `type "frame-flash"`, written where the property is.
+#[must_use]
+pub fn property_key(prop: &Prop) -> Node {
+    Node {
+        name: prop.name.clone(),
+        ty: None,
+        span: prop.span,
+        args: vec![Arg {
+            value: prop.value.clone(),
+            ty: prop.ty.clone(),
+            span: prop.span,
+        }],
+        props: Vec::new(),
+        children: None,
+    }
 }
 
 /// Appends `node` and everything under it to `out` as records of a plugin's block (see "A plugin's block" above), at `depth`.

@@ -2194,7 +2194,9 @@ fn with_no_accessibility_section_the_window_pixels_are_not_filtered() {
 }
 
 #[test]
-fn a_committed_visual_bell_flashes_the_next_ring_without_a_restart() {
+fn a_ring_is_counted_and_the_core_draws_nothing_for_it() {
+    // The visual bell is the bundled `visual-bell` plugin's: the core counts the ring, which the `session` object tells
+    // plugins, and draws no flash of its own.
     let session = Session::start();
     session.run(|session| {
         let mut app = Client::app(session.socket());
@@ -2209,25 +2211,11 @@ fn a_committed_visual_bell_flashes_the_next_ring_without_a_restart() {
         let before = screencopy_window_pixel_until(&mut capture, geometry, RED);
         assert_eq!(before, RED, "the window starts unflashed");
 
-        // No visual bell is configured: a ring is counted and draws nothing.
         bell.ring(None);
         app.roundtrip();
         session.wait_for(|snapshot| snapshot.bells() == 1);
         let unflashed = screencopy_window_pixel_until(&mut capture, geometry, RED);
-        assert_eq!(unflashed, RED, "with no visual bell configured, a ring flashes nothing");
-
-        // The document now asks for a fullscreen flash; the next ring flashes without a restart.
-        session.control.setting_set(gnoblin_wayland::Setting::BellFlash(
-            gnoblin_wayland::BellFlash::Fullscreen,
-        ));
-        bell.ring(None);
-        app.roundtrip();
-        session.wait_for(|snapshot| snapshot.bells() == 2);
-        let flashed = screencopy_window_pixel_where(&mut capture, geometry, |pixel| pixel != RED);
-        assert_ne!(
-            flashed, RED,
-            "the committed visual bell flashes the screen on the next ring"
-        );
+        assert_eq!(unflashed, RED, "the core flashes nothing for a ring");
     });
 }
 

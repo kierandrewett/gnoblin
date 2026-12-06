@@ -675,6 +675,13 @@ fn lower(loaded: &Loaded) -> Lowered {
             _ => foreign.push(node),
         }
     }
+    // A removed key of a core section is a warning that names where its setting lives now, and is dropped before validation, so
+    // an old configuration still loads.
+    let core: Vec<Node> = core
+        .iter()
+        .map(|node| without_removed(node, &mut lowerer.diagnostics))
+        .collect();
+    let core: Vec<&Node> = core.iter().collect();
     let mut document = BTreeMap::new();
     lowerer.children(&core, &[], &Path::root(), &mut document);
 
@@ -691,11 +698,24 @@ fn lower(loaded: &Loaded) -> Lowered {
     // shorthand's `enabled` is put in it below.
     let block_names: Vec<&str> = foreign
         .iter()
-        .filter(|node| node.children.is_some())
+        .filter(|node| node.children.is_some() || !node.props.is_empty())
         .map(|node| node.name.as_str())
         .collect();
     for node in &foreign {
         match &node.children {
+            // `visual-bell type="frame-flash"`: each property is a key of the block (`gnoblin_kdl::property_key`).
+            None if !node.props.is_empty() && node.args.is_empty() => {
+                let mut own = (*node).clone();
+                own.props = Vec::new();
+                own.children = Some(
+                    node.props
+                        .iter()
+                        .filter(|prop| !RESERVED_KEYS.contains(&prop.name.as_str()))
+                        .map(gnoblin_kdl::property_key)
+                        .collect(),
+                );
+                blocks.push(own);
+            }
             // `overview false`: only the reserved key `enabled`, filled in below.
             None => {
                 lowerer.spans.name(root.key(&node.name), node.span);
@@ -756,6 +776,64 @@ fn lower(loaded: &Loaded) -> Lowered {
         plugins,
         diagnostics: lowerer.diagnostics,
     }
+}
+
+/// What to write instead of a removed key, given the removed line.
+pub type Instead = fn(&Node) -> String;
+
+/// The keys a core section once had and has no more: section, key, and what to write instead, given the removed line. One in a
+/// section is a warning that says what to write, and the line is dropped, so a configuration written for an older Gnoblin
+/// still loads.
+pub const REMOVED_CORE_KEYS: &[(&str, &str, Instead)] = &[
+    ("compositor", "visual-bell", |line| {
+        format!(
+            "the visual bell is the bundled plugin `visual-bell`, off until its section exists: write `visual-bell {}` at the \
+             top level",
+            first_value(line).unwrap_or_else(|| "true".to_owned())
+        )
+    }),
+    ("compositor", "visual-bell-type", |line| {
+        format!(
+            "the visual bell is the bundled plugin `visual-bell`: write `visual-bell type={}` at the top level (it turns the \
+             flash on)",
+            first_value(line).unwrap_or_else(|| "\"fullscreen-flash\"".to_owned())
+        )
+    }),
+];
+
+/// The first argument of `line`, written as KDL.
+fn first_value(line: &Node) -> Option<String> {
+    Some(match &line.args.first()?.value {
+        Scalar::Str(text) => format!("{text:?}"),
+        Scalar::Bool(flag) | Scalar::Bare(flag) => flag.to_string(),
+        Scalar::Int(number) => number.to_string(),
+        other => format!("{other:?}"),
+    })
+}
+
+/// `node` without its [removed keys](REMOVED_CORE_KEYS), with a warning for each.
+fn without_removed(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Node {
+    let mut node = node.clone();
+    let section = node.name.clone();
+    if let Some(children) = &mut node.children {
+        children.retain(|child| {
+            let Some((_, key, instead)) = REMOVED_CORE_KEYS
+                .iter()
+                .find(|(name, key, _)| *name == section && *key == child.name)
+            else {
+                return true;
+            };
+            diagnostics.push(Diagnostic::warning(
+                Some(child.span),
+                format!(
+                    "`{section}.{key}` is a removed key, and this line does nothing: {}; then delete this line",
+                    instead(child)
+                ),
+            ));
+            false
+        });
+    }
+    node
 }
 
 /// The host's keys of a plugin section, as the document keeps them beside the plugin's own.

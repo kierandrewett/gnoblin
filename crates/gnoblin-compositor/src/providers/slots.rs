@@ -322,7 +322,7 @@ mod tests {
     fn a_setting_set_before_the_session_is_kept_for_it() {
         let slots = ProviderSlots::new();
         slots
-            .setting_set("bell.flash", &SettingValue::Text("frame".into()))
+            .setting_set("a11y.zoom", &SettingValue::Double(2.0))
             .expect("sets");
         assert_eq!(
             slots.setting_set("nope", &SettingValue::Bool(true)),

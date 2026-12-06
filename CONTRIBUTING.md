@@ -170,7 +170,7 @@ carries no std code and no cargo feature chooses between the two:
 
 | Provider                                                                                                                          | Lives in                                                                                        | With no std loaded                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `window-management`, `accessibility` and `compositor` sections (policy, titlebar gestures, magnifier, colour filter, visual bell) | the configuration observer in `crates/gnoblin-std-impl/src/providers.rs`, calling `setting_set` | not read; the settings keep their defaults                                                   |
+| `window-management`, `accessibility` and `compositor` sections (policy, titlebar gestures, magnifier, colour filter)              | the configuration observer in `crates/gnoblin-std-impl/src/providers.rs`, calling `setting_set` | not read; the settings keep their defaults                                                   |
 
 std registers no window manager. Placement and focus are plugins': the bundled `window-state` plugin starts std's focus
 policy. With no plugin placing and focusing windows, `NullWm` from `gnoblin-wm-api` runs, with std loaded or not: windows

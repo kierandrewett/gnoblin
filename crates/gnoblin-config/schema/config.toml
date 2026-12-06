@@ -72,15 +72,6 @@ variants = [
 ]
 
 [[enum]]
-name = "VisualBellType"
-setting = "visual-bell-type"
-doc = "Which part of the screen the visual bell flashes."
-variants = [
-    { spelling = "fullscreen-flash", doc = "Flash the whole screen." },
-    { spelling = "frame-flash", doc = "Flash the focused window instead." },
-]
-
-[[enum]]
 name = "FocusMode"
 setting = "focus-mode"
 doc = "When pointer movement changes focus."
@@ -1385,28 +1376,11 @@ doc = "The key that triggers the pointer locator."
 since = "0.2.0"
 
 [[section.field]]
-key = "visual-bell"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Flash the screen when an application rings the visual bell."
-since = "0.2.0"
-
-[[section.field]]
 key = "audible-bell"
 kind = "bool"
 accepted = "a boolean"
 default = { bool = true }
 doc = "Play a sound when an application rings the audible bell."
-since = "0.2.0"
-
-[[section.field]]
-key = "visual-bell-type"
-kind = "enum"
-enum = "VisualBellType"
-accepted = "one of fullscreen-flash, frame-flash"
-default = { enum = "fullscreen-flash" }
-doc = "Which part of the screen the visual bell flashes."
 since = "0.2.0"
 
 [[section.field]]
