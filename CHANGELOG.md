@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+#### Plugin hooks on the compositor thread
+
+- A plugin may run native hooks on the compositor thread, as Wayfire's plugins do: input filters that see every keyboard, pointer, touch and tablet event before it is routed and rewrite, drop or inject events (`hook_input`, `Host::input_filter`), hit tests that answer what takes the pointer at a point (`hook_hit_test`, `Host::hit_test`), and per-frame hooks per output before compose and after present, with the frame's timing (`hook_frame`, `Host::frame_hook`). Hooks run in priority order, then load order. Each call is timed and one over its budget (1 ms for input and hit tests, 2 ms for frames and protocols) is logged with the plugin's name; a hook that hangs or crashes hangs or crashes the compositor. Retiring a generation removes its hooks, waiting for a call that is running.
+- A plugin may serve a Wayland protocol of its own from its XML (`protocol_serve`, `Host::serve_protocol`): the global is advertised while the plugin runs and removed when it retires, its requests reach the plugin on the compositor thread, and `protocol_send` and `protocol_post_error` (`ProtocolSender`) answer from any thread. An event that makes an object is not served.
+- Examples 44 (key remapper), 45 (hot corner from a hit test), 46 (frame-time logger) and 47 (a protocol and its client, `counter-client`).
+
 ### Changed
 
 #### Rust SDK

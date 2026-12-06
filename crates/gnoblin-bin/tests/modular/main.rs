@@ -36,6 +36,7 @@ mod native_std_root;
 mod native_style;
 mod native_workspaces;
 mod no_workspaces;
+mod plugin_hooks;
 mod services_audio;
 mod services_battery;
 mod services_media;

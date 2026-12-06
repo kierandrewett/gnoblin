@@ -89,6 +89,30 @@ abi_callbacks! {
     /// `out` and keeps valid until its next call; the core copies it and answers with it. Zero leaves `out` alone and the core
     /// answers from its tree.
     pub type GnoblinWriteStagePeekFn = unsafe extern "C" fn(user: *mut c_void, node: GnoblinNode, key: GnoblinStr, out: *mut GnoblinValue) -> i32;
+
+    // ---- Synchronous plugin hooks (`hook_input`, `hook_hit_test`, `hook_frame`, `protocol_serve`) ----
+
+    /// An input filter hook (`hook_input`). Runs on the compositor thread, synchronously, for each keyboard, pointer, touch and tablet
+    /// event before the compositor routes it, in hook order. `event` is the event as the hooks before this one left it, and the hook may
+    /// change its fields in place (a changed `kind` makes it another event). `inject` pushes events that are routed right after this
+    /// one, valid until the hook returns; they meet no filter hook. Returns `HOOK_PASS` to let the event go on to the next hook and then
+    /// to the routing, `HOOK_DROP` to drop it (no later hook sees it), or `E_PANIC` when the SDK trampoline caught a panic (the event
+    /// goes on unchanged by this hook).
+    pub type GnoblinInputHookFn = unsafe extern "C" fn(user: *mut c_void, event: *mut GnoblinInputEvent, inject: *const GnoblinInputSink) -> i32;
+    /// A hit-test hook (`hook_hit_test`). Runs on the compositor thread whenever the compositor asks what is under a point of the layout:
+    /// each pointer motion, press, release and scroll, and every refresh of the pointer's focus. Returns `HIT_DEFAULT` to leave the
+    /// answer to the next hook and then to the compositor's own pick, `HIT_NODE` with a window node or a node of a plugin written to
+    /// `out`, or `HIT_NOTHING` for "nothing takes the pointer here".
+    pub type GnoblinHitTestFn = unsafe extern "C" fn(user: *mut c_void, query: *const GnoblinHitQuery, out: *mut GnoblinNode) -> i32;
+    /// A per-frame hook (`hook_frame`). Runs on the compositor thread before the compositor composes a frame of an output
+    /// (`FRAME_BEFORE_COMPOSE`) and after the frame was presented (`FRAME_PRESENTED`). `frame` is valid until the hook returns. Returns
+    /// `FRAME_REDRAW` from `FRAME_BEFORE_COMPOSE` to have the output draw its next frame even when nothing on it changed, zero
+    /// otherwise.
+    pub type GnoblinFrameHookFn = unsafe extern "C" fn(user: *mut c_void, frame: *const GnoblinFrameInfo) -> i32;
+    /// A message of a protocol the plugin serves (`protocol_serve`): a client bound the global, sent a request, or one of the
+    /// protocol's objects was destroyed. Runs on the compositor thread inside the dispatch of the client's messages. `message` is valid
+    /// until the hook returns. Returns `E_OK`, or `E_PANIC` when the SDK trampoline caught a panic.
+    pub type GnoblinProtocolFn = unsafe extern "C" fn(user: *mut c_void, message: *const GnoblinProtocolMessage) -> i32;
 }
 
 abi_consts! {
@@ -397,6 +421,79 @@ abi_consts! {
     pub const BUFFER_MAX_DAMAGE: u32 = 64;
     /// The largest `pixels` value, header and damage included: 32 MiB.
     pub const BUFFER_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+    // ---- Synchronous plugin hooks ----
+
+    /// `GnoblinInputHookFn` result: the event goes on to the next hook and then to the routing.
+    pub const HOOK_PASS: i32 = 0;
+    /// `GnoblinInputHookFn` result: the event is dropped; no later hook sees it and nothing is routed.
+    pub const HOOK_DROP: i32 = 1;
+    /// `GnoblinInputEvent.kind`: a key; `code` is the evdev key code, `state` 1 pressed and 0 released.
+    pub const INPUT_KEY: u32 = 1;
+    /// `GnoblinInputEvent.kind`: the pointer moved to `x`, `y` in the logical pixels of the output `output`.
+    pub const INPUT_POINTER_MOTION: u32 = 2;
+    /// `GnoblinInputEvent.kind`: the pointer moved by `x`, `y` logical pixels (whole pixels; the fraction is dropped).
+    pub const INPUT_POINTER_MOTION_RELATIVE: u32 = 3;
+    /// `GnoblinInputEvent.kind`: a pointer button; `code` is the evdev button code, `state` 1 pressed and 0 released.
+    pub const INPUT_POINTER_BUTTON: u32 = 4;
+    /// `GnoblinInputEvent.kind`: a scroll; `x` horizontal and `y` vertical, in 1/120 of a wheel step (whole units).
+    pub const INPUT_POINTER_AXIS: u32 = 5;
+    /// `GnoblinInputEvent.kind`: a touch point; `code` is the slot, `state` a `TOUCH_*` phase, `x`, `y` the position on `output`.
+    pub const INPUT_TOUCH: u32 = 6;
+    /// `GnoblinInputEvent.kind`: a tablet tool came into range at `x`, `y` on `output`; `tool` is its serial.
+    pub const INPUT_TABLET_TOOL_IN: u32 = 7;
+    /// `GnoblinInputEvent.kind`: a tablet tool left range.
+    pub const INPUT_TABLET_TOOL_OUT: u32 = 8;
+    /// `GnoblinInputEvent.kind`: a tablet tool moved to `x`, `y` on `output`, with `pressure`.
+    pub const INPUT_TABLET_TOOL_MOTION: u32 = 9;
+    /// `GnoblinInputEvent.kind`: a tablet tool's tip touched (`state` 1) or left (`state` 0) the surface.
+    pub const INPUT_TABLET_TOOL_TIP: u32 = 10;
+    /// `GnoblinInputEvent.kind`: a tablet tool's button; `code` is the button, `state` 1 pressed and 0 released.
+    pub const INPUT_TABLET_TOOL_BUTTON: u32 = 11;
+    /// `GnoblinInputEvent.kind`: a tablet pad's button, ring or strip. A hook may drop it; a change to its fields is ignored.
+    pub const INPUT_TABLET_PAD: u32 = 12;
+    /// `GnoblinInputEvent.state` of `INPUT_TOUCH`: the point went down.
+    pub const TOUCH_DOWN: u32 = 1;
+    /// `GnoblinInputEvent.state` of `INPUT_TOUCH`: the point moved.
+    pub const TOUCH_MOTION: u32 = 2;
+    /// `GnoblinInputEvent.state` of `INPUT_TOUCH`: the point lifted.
+    pub const TOUCH_UP: u32 = 3;
+    /// `GnoblinInputEvent.state` of `INPUT_TOUCH`: the gesture was cancelled.
+    pub const TOUCH_CANCEL: u32 = 4;
+    /// `GnoblinHitTestFn` result: no answer; the next hook, then the compositor's own pick, decides.
+    pub const HIT_DEFAULT: i32 = 0;
+    /// `GnoblinHitTestFn` result: the node written to `out` is under the point.
+    pub const HIT_NODE: i32 = 1;
+    /// `GnoblinHitTestFn` result: nothing takes the pointer at the point.
+    pub const HIT_NOTHING: i32 = 2;
+    /// `GnoblinFrameInfo.phase`: the compositor is about to compose a frame of the output.
+    pub const FRAME_BEFORE_COMPOSE: u32 = 1;
+    /// `GnoblinFrameInfo.phase`: a frame of the output was presented.
+    pub const FRAME_PRESENTED: u32 = 2;
+    /// `GnoblinFrameHookFn` result: draw the output's next frame even when nothing on it changed.
+    pub const FRAME_REDRAW: i32 = 1;
+    /// `GnoblinProtocolMessage.kind`: a client bound the global; `object` is the new object.
+    pub const PROTOCOL_BIND: u32 = 1;
+    /// `GnoblinProtocolMessage.kind`: a client sent a request on `object`.
+    pub const PROTOCOL_REQUEST: u32 = 2;
+    /// `GnoblinProtocolMessage.kind`: `object` was destroyed (a destructor request, or the client went away); its handle is stale.
+    pub const PROTOCOL_DESTROYED: u32 = 3;
+    /// `GnoblinProtocolArg.kind`: `int` is a signed 32-bit integer.
+    pub const ARG_INT: u32 = 1;
+    /// `GnoblinProtocolArg.kind`: `int` is an unsigned 32-bit integer.
+    pub const ARG_UINT: u32 = 2;
+    /// `GnoblinProtocolArg.kind`: `number` is a fixed-point number (1/256 precision on the wire).
+    pub const ARG_FIXED: u32 = 3;
+    /// `GnoblinProtocolArg.kind`: `bytes` is UTF-8 text without the terminating zero; a null `bytes.ptr` is a null string.
+    pub const ARG_STRING: u32 = 4;
+    /// `GnoblinProtocolArg.kind`: `object` is an object handle (zero for null), `int` its protocol id and `bytes` its interface.
+    pub const ARG_OBJECT: u32 = 5;
+    /// `GnoblinProtocolArg.kind`: a new object the request made; `object` is its handle, `int` its protocol id and `bytes` its interface.
+    pub const ARG_NEW_ID: u32 = 6;
+    /// `GnoblinProtocolArg.kind`: `bytes` is the array's bytes.
+    pub const ARG_ARRAY: u32 = 7;
+    /// `GnoblinProtocolArg.kind`: `fd` is a file descriptor, borrowed for the call (`dup` it to keep it).
+    pub const ARG_FD: u32 = 8;
 }
 
 abi_structs! {
@@ -1239,6 +1336,135 @@ abi_structs! {
         pub last_failure: unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32,
     }
 
+    // ---- Synchronous plugin hooks ----
+
+    /// One input event as a filter hook sees it (`GnoblinInputHookFn`) and as it injects one. Which fields mean something depends on
+    /// `kind` (`INPUT_*`); the others are zero. A struct that starts with `size`, so it may grow: the core sets `size` on the events
+    /// it hands a hook and reads no byte past the `size` of an event a hook injects.
+    pub struct GnoblinInputEvent {
+        /// Size of this struct.
+        pub size: u32,
+        /// `INPUT_*`.
+        pub kind: u32,
+        /// The device's number, as its `device` node names it; zero for virtual input (a virtual keyboard, a remote-input client).
+        pub device: u64,
+        /// The output a position is on (absolute pointer motion, touch, tablet tools), by the backend's number; zero otherwise.
+        pub output: u64,
+        /// When the compositor took the event, in microseconds of `CLOCK_MONOTONIC`. Read only: a change is ignored.
+        pub time_us: u64,
+        /// The key or button code (evdev), the touch slot, or the tablet tool's or pad's button, ring or strip.
+        pub code: u32,
+        /// 1 pressed and 0 released for keys and buttons, 1 down and 0 up for a tablet tip, a `TOUCH_*` phase for touch.
+        pub state: u32,
+        /// The position, the motion or the horizontal scroll, as `kind` says.
+        pub x: f64,
+        /// The position, the motion or the vertical scroll, as `kind` says.
+        pub y: f64,
+        /// A tablet tool's pressure, 0 to 1; NaN when the tool reports none.
+        pub pressure: f64,
+        /// A tablet tool's serial. Read only: a change is ignored.
+        pub tool: u64,
+    }
+
+    /// Where a filter hook injects events (`GnoblinInputHookFn`'s `inject`). `push` copies `event` (read up to its `size`) and
+    /// returns `E_OK`, or `E_TYPE` for an event the compositor cannot route (an unknown `kind`, a tablet event, which a hook cannot
+    /// make up, or a key or button `state` that is not 0 or 1). Valid only during the hook call that received it.
+    pub struct GnoblinInputSink {
+        /// Size of this struct.
+        pub size: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// The core's own pointer, passed back to `push`.
+        pub sink: *mut c_void,
+        /// Queues one event to be routed after the event being filtered.
+        pub push: unsafe extern "C" fn(sink: *mut c_void, event: *const GnoblinInputEvent) -> i32,
+    }
+
+    /// What a hit-test hook is asked (`GnoblinHitTestFn`).
+    pub struct GnoblinHitQuery {
+        /// Size of this struct.
+        pub size: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// The point, in the layout's logical pixels.
+        pub x: f64,
+        /// The point, in the layout's logical pixels.
+        pub y: f64,
+    }
+
+    /// One frame of one output, as a per-frame hook is told (`GnoblinFrameHookFn`). With `FRAME_PRESENTED` the timing fields are this
+    /// frame's; with `FRAME_BEFORE_COMPOSE` they are the last presented frame's (zero before the first) and `time_ns` is now.
+    pub struct GnoblinFrameInfo {
+        /// Size of this struct.
+        pub size: u32,
+        /// `FRAME_BEFORE_COMPOSE` or `FRAME_PRESENTED`.
+        pub phase: u32,
+        /// The output, by the backend's number.
+        pub output: u64,
+        /// The output's connector name (`HEADLESS-1`, `DP-2`), as `config.kdl` names it.
+        pub name: GnoblinStr,
+        /// Frames presented on the output since it appeared, counting from 1.
+        pub sequence: u64,
+        /// `CLOCK_MONOTONIC` nanoseconds: now (`FRAME_BEFORE_COMPOSE`) or when the frame reached the screen (`FRAME_PRESENTED`).
+        pub time_ns: u64,
+        /// The output's refresh period in nanoseconds; zero when its mode does not say.
+        pub refresh_ns: u64,
+        /// Nanoseconds since the presentation before; zero for the first.
+        pub interval_ns: u64,
+        /// Nanoseconds the compositor spent drawing the frame (CPU side and submission).
+        pub draw_ns: u64,
+        /// 1 when the interval was longer than one and a half refresh periods: a frame was missed.
+        pub missed: u32,
+        /// Zero.
+        pub reserved: u32,
+    }
+
+    /// One argument of a protocol message (`GnoblinProtocolMessage.args`, `protocol_send`). Which fields mean something depends on
+    /// `kind` (`ARG_*`); the others are zero.
+    pub struct GnoblinProtocolArg {
+        /// `ARG_*`.
+        pub kind: u32,
+        /// `ARG_FD`: the descriptor.
+        pub fd: i32,
+        /// `ARG_INT`, `ARG_UINT`: the value; `ARG_OBJECT`, `ARG_NEW_ID` in a request: the object's protocol id.
+        pub int: i64,
+        /// `ARG_OBJECT`, `ARG_NEW_ID`: the object's handle; zero for a null object, and for an object of an interface the plugin's
+        /// protocol does not declare (its `int` and `bytes` still say which it is).
+        pub object: u64,
+        /// `ARG_FIXED`: the value.
+        pub number: f64,
+        /// `ARG_STRING`, `ARG_ARRAY`: the bytes; `ARG_OBJECT`, `ARG_NEW_ID` in a request: the object's interface.
+        pub bytes: GnoblinStr,
+    }
+
+    /// One message of a protocol the plugin serves (`GnoblinProtocolFn`). Everything it points at is valid until the hook returns.
+    pub struct GnoblinProtocolMessage {
+        /// Size of this struct.
+        pub size: u32,
+        /// `PROTOCOL_BIND`, `PROTOCOL_REQUEST` or `PROTOCOL_DESTROYED`.
+        pub kind: u32,
+        /// The client, by a number the core gives it for as long as it holds objects of the plugin's protocols.
+        pub client: u64,
+        /// The object's handle: what `protocol_send` and `protocol_post_error` take. Unique for the session.
+        pub object: u64,
+        /// The object's interface, as the protocol's XML names it.
+        pub interface: GnoblinStr,
+        /// The object's protocol id on the client's connection.
+        pub protocol_id: u32,
+        /// The version the client bound.
+        pub version: u32,
+        /// `PROTOCOL_REQUEST`: the request's opcode, its position among the interface's requests in the XML.
+        pub opcode: u32,
+        /// Zero.
+        pub reserved: u32,
+        /// `PROTOCOL_REQUEST`: the request's name.
+        pub request: GnoblinStr,
+        /// `PROTOCOL_REQUEST`: the arguments, in the XML's order.
+        pub args: *const GnoblinProtocolArg,
+        /// The number of `args`.
+        pub n_args: usize,
+    }
+
     /// The versioned function table. `size` is the byte size of the table the core filled in; a field is present when
     /// `offset_of(field) + size_of(field) <= size`. Fields are appended in later minors, never moved, retyped or
     /// removed within a major.
@@ -1541,6 +1767,55 @@ abi_structs! {
         /// for an empty name or a context that is not live (`user` is then not adopted). A table too short to hold this field
         /// (`table_has`) belongs to a core built before it, which has no exports. Plugin thread.
         pub export_register: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+
+        // ---- Synchronous plugin hooks. Each runs plugin code on the compositor thread: a hook that hangs or crashes hangs or
+        // crashes the compositor. Every call is timed, and one longer than its budget is logged with the plugin's name. A hook's
+        // registration ends with its generation, or with `remove`; the removal waits for a call of it that is running on the
+        // compositor thread to return, so `drop_user` never frees what a running hook uses. A staged generation's hooks run from
+        // its commit. On the compositor thread only `log`, `report_panic`, `post`, `protocol_send` and `protocol_post_error` may be
+        // called; the plugin-thread functions return `E_THREAD` there. ----
+
+        /// Registers an input filter hook of the generation `ctx`: `cb(user, event, inject)` runs on the compositor thread for every
+        /// keyboard, pointer, touch and tablet event, before the compositor routes it (before the lock gate, grabs, claims and
+        /// clients), so it sees the keys of a lock screen's password too. Hooks run in ascending `priority`, then in the load order
+        /// of their plugins, then in registration order; each sees the event as the ones before it left it. Budget: 1 ms per call.
+        /// Returns a registration that ends with the generation or with `remove`, when `drop_user` runs once on the plugin thread;
+        /// zero for a context that is not live (`user` is then not adopted). A table too short to hold this field (`table_has`)
+        /// belongs to a core built before it. Plugin thread.
+        pub hook_input: unsafe extern "C" fn(ctx: GnoblinCtx, priority: i32, cb: GnoblinInputHookFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Registers a hit-test hook of the generation `ctx`: `cb(user, query, out)` runs on the compositor thread whenever the
+        /// compositor asks what takes the pointer at a point of the layout, while the session is unlocked (a locked session's pointer
+        /// goes to the lock surface only). Hooks are asked in ascending `priority`, then load order, then registration order; the
+        /// first answer that is not `HIT_DEFAULT` decides. A node answered that is neither a window node nor a node of the tree's
+        /// holder counts as `HIT_DEFAULT`. Layer surfaces above the windows (panels, notifications) and their popups are picked
+        /// before the hooks are asked. Budget: 1 ms per call. Registration, end and failure as `hook_input`. Plugin thread.
+        pub hook_hit_test: unsafe extern "C" fn(ctx: GnoblinCtx, priority: i32, cb: GnoblinHitTestFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Registers a per-frame hook of the generation `ctx` for the output named `output` (its connector name, `DP-2`), or for every
+        /// output when `output` is empty: `cb(user, frame)` runs on the compositor thread before each frame of the output is composed
+        /// and after each is presented. Hooks of one output run in registration order. Budget: 2 ms per call. Registration, end and
+        /// failure as `hook_input`. Plugin thread.
+        pub hook_frame: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinStr, cb: GnoblinFrameHookFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Serves a Wayland protocol from the generation `ctx`: `xml` is the protocol's XML (as `wayland-scanner` reads it), and the
+        /// interface named `global` is advertised as a global at `version` (at most the interface's own) while the generation
+        /// serves; its retirement removes the global. `cb(user, message)` runs on the compositor thread for each bind, request and
+        /// destroyed object of the protocol's interfaces; a request that is a destructor in the XML destroys its object after the
+        /// call. Objects a retired generation made stay with their clients, inert: their requests are dropped. Every global is
+        /// offered to every client. Two plugins that serve one global name: the earlier in load order advertises it, and the later
+        /// takes over when it ends. Budget: 2 ms per call. Returns a registration as `hook_input` does; zero with `E_ERR` for XML
+        /// the core cannot serve (the last error says why: no such interface, a request that makes an object of an interface the XML
+        /// does not declare, an event that makes an object), or for a context that is not live. Plugin thread.
+        pub protocol_serve: unsafe extern "C" fn(ctx: GnoblinCtx, xml: GnoblinStr, global: GnoblinStr, version: u32, cb: GnoblinProtocolFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Sends the event `opcode` (its position among the interface's events in the XML) on the object `object` of a protocol the
+        /// generation `ctx` serves, with `args` (borrowed for the call: strings and arrays are copied and descriptors duplicated).
+        /// An object argument is a handle of the same client's object of one of the plugin's protocols, or zero for null where the
+        /// XML allows it. The event goes out in order with the others the plugin sent: at once when called from the protocol's
+        /// callback, otherwise on the compositor's next turn. `E_STALE` for an object that is gone, `E_TYPE` for an opcode, argument
+        /// count or argument kind the interface does not have, `E_REFUSED` for an object of another plugin's protocol, `E_RETIRED`
+        /// for a context that is not live. Any thread.
+        pub protocol_send: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, opcode: u32, args: *const GnoblinProtocolArg, n_args: usize) -> i32,
+        /// Posts the protocol error `code` with `message` on the object `object` of a protocol the generation `ctx` serves, which
+        /// disconnects its client. Errors and ordering as `protocol_send`. Any thread.
+        pub protocol_post_error: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32,
 
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]

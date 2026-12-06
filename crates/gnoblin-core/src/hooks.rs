@@ -1,0 +1,785 @@
+//! Hooks that run on the compositor thread: input filters, hit tests, frame hooks and protocols a plugin serves.
+//!
+//! Every other callback of a plugin runs on the plugin host thread, one turn later than the compositor decided. A hook runs inside
+//! the compositor's own path, synchronously, as a Wayfire plugin's signal handler does:
+//!
+//! - [`Host::input_filter`] sees each keyboard, pointer, touch and tablet event before it is routed, and may rewrite it, drop it or
+//!   inject others: a key remapper, a debounce, a precision mode for the pointer.
+//! - [`Host::hit_test`] answers what takes the pointer at a point: a window, a node of the plugin's tree, or nothing.
+//! - [`Host::frame_hook`] runs before each frame of an output is composed and after it is presented, with the frame's timing.
+//! - [`Host::serve_protocol`] serves a Wayland protocol from its XML; [`ProtocolSender`] answers its clients from any thread.
+//!
+//! A hook blocks the compositor while it runs: a slow one delays every frame and every key, a hung one hangs the session and a crash
+//! in one crashes it. Each call is timed, and one longer than its budget (1 ms for input and hit tests, 2 ms for frames and
+//! protocols) is logged with the plugin's name. Keep a hook to arithmetic and table lookups; send anything longer to the plugin
+//! thread with a [`Poster`](crate::host::Poster). A hook closure is `Send + Sync` because the compositor thread calls it, and it
+//! ends with the generation: after a reload the next generation registers its own.
+
+#![allow(unsafe_code)]
+
+use core::ffi::c_void;
+use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use gnoblin_core_abi::{
+    self as abi, GnoblinApi, GnoblinCtx, GnoblinFrameInfo, GnoblinHitQuery, GnoblinInputEvent, GnoblinInputSink,
+    GnoblinNode, GnoblinProtocolArg, GnoblinProtocolMessage, GnoblinStr,
+};
+
+use crate::error::{CoreError, ErrorKind, Result};
+use crate::gnoblin::{Host, Subscription, copy_str, drop_slot, last_text_or};
+use crate::value::NodeId;
+
+/// What an [`InputEvent`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputKind {
+    /// A key: `code` is the evdev key code, `state` 1 pressed and 0 released.
+    Key,
+    /// The pointer moved to `x`, `y` on the output `output`.
+    PointerMotion,
+    /// The pointer moved by `x`, `y` logical pixels.
+    PointerMotionRelative,
+    /// A pointer button: `code` is the evdev button code, `state` 1 pressed and 0 released.
+    PointerButton,
+    /// A scroll: `x` horizontal and `y` vertical, in 1/120 of a wheel step.
+    PointerAxis,
+    /// A touch point: `code` is the slot, `state` a [`TouchState`] as a number, `x`, `y` its position on `output`.
+    Touch,
+    /// A tablet tool came into range at `x`, `y` on `output`.
+    TabletToolIn,
+    /// A tablet tool left range.
+    TabletToolOut,
+    /// A tablet tool moved to `x`, `y` on `output`, with `pressure`.
+    TabletToolMotion,
+    /// A tablet tool's tip touched (`state` 1) or left (`state` 0).
+    TabletToolTip,
+    /// A tablet tool's button.
+    TabletToolButton,
+    /// A tablet pad's button, ring or strip: a filter may drop it, and a change to it is ignored.
+    TabletPad,
+}
+
+impl InputKind {
+    fn raw(self) -> u32 {
+        match self {
+            Self::Key => abi::INPUT_KEY,
+            Self::PointerMotion => abi::INPUT_POINTER_MOTION,
+            Self::PointerMotionRelative => abi::INPUT_POINTER_MOTION_RELATIVE,
+            Self::PointerButton => abi::INPUT_POINTER_BUTTON,
+            Self::PointerAxis => abi::INPUT_POINTER_AXIS,
+            Self::Touch => abi::INPUT_TOUCH,
+            Self::TabletToolIn => abi::INPUT_TABLET_TOOL_IN,
+            Self::TabletToolOut => abi::INPUT_TABLET_TOOL_OUT,
+            Self::TabletToolMotion => abi::INPUT_TABLET_TOOL_MOTION,
+            Self::TabletToolTip => abi::INPUT_TABLET_TOOL_TIP,
+            Self::TabletToolButton => abi::INPUT_TABLET_TOOL_BUTTON,
+            Self::TabletPad => abi::INPUT_TABLET_PAD,
+        }
+    }
+
+    fn from_raw(raw: u32) -> Option<Self> {
+        Some(match raw {
+            abi::INPUT_KEY => Self::Key,
+            abi::INPUT_POINTER_MOTION => Self::PointerMotion,
+            abi::INPUT_POINTER_MOTION_RELATIVE => Self::PointerMotionRelative,
+            abi::INPUT_POINTER_BUTTON => Self::PointerButton,
+            abi::INPUT_POINTER_AXIS => Self::PointerAxis,
+            abi::INPUT_TOUCH => Self::Touch,
+            abi::INPUT_TABLET_TOOL_IN => Self::TabletToolIn,
+            abi::INPUT_TABLET_TOOL_OUT => Self::TabletToolOut,
+            abi::INPUT_TABLET_TOOL_MOTION => Self::TabletToolMotion,
+            abi::INPUT_TABLET_TOOL_TIP => Self::TabletToolTip,
+            abi::INPUT_TABLET_TOOL_BUTTON => Self::TabletToolButton,
+            abi::INPUT_TABLET_PAD => Self::TabletPad,
+            _ => return None,
+        })
+    }
+}
+
+/// A touch point's phase, as [`InputEvent::state`] of an [`InputKind::Touch`] numbers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchState {
+    /// The point went down.
+    Down = abi::TOUCH_DOWN as isize,
+    /// The point moved.
+    Motion = abi::TOUCH_MOTION as isize,
+    /// The point lifted.
+    Up = abi::TOUCH_UP as isize,
+    /// The gesture was cancelled.
+    Cancel = abi::TOUCH_CANCEL as isize,
+}
+
+/// One input event, as a filter sees it and may change it. Which fields mean something depends on [`kind`](Self::kind).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InputEvent {
+    /// What the event is. A filter that changes it turns the event into another (a key into a button, say).
+    pub kind: InputKind,
+    /// The device's number; zero for virtual input.
+    pub device: u64,
+    /// The output a position is on, by the backend's number.
+    pub output: u64,
+    /// When the compositor took the event, in microseconds of `CLOCK_MONOTONIC`. A change is ignored.
+    pub time_us: u64,
+    /// The key or button code, the touch slot, or the tablet's button, ring or strip.
+    pub code: u32,
+    /// 1 pressed and 0 released, a tip's 1 down and 0 up, or a [`TouchState`].
+    pub state: u32,
+    /// The position, the motion or the horizontal scroll.
+    pub x: f64,
+    /// The position, the motion or the vertical scroll.
+    pub y: f64,
+    /// A tablet tool's pressure, 0 to 1; NaN when it reports none.
+    pub pressure: f64,
+    /// A tablet tool's serial. A change is ignored.
+    pub tool: u64,
+}
+
+impl InputEvent {
+    /// A key `code` (evdev) pressed or released on the virtual device: what a filter injects.
+    #[must_use]
+    pub fn key(code: u32, pressed: bool) -> Self {
+        Self {
+            code,
+            state: u32::from(pressed),
+            ..Self::blank(InputKind::Key)
+        }
+    }
+
+    /// A pointer button `code` (evdev) pressed or released on the virtual device.
+    #[must_use]
+    pub fn button(code: u32, pressed: bool) -> Self {
+        Self {
+            code,
+            state: u32::from(pressed),
+            ..Self::blank(InputKind::PointerButton)
+        }
+    }
+
+    /// A relative pointer motion by `dx`, `dy` logical pixels on the virtual device.
+    #[must_use]
+    pub fn motion_relative(dx: f64, dy: f64) -> Self {
+        Self {
+            x: dx,
+            y: dy,
+            ..Self::blank(InputKind::PointerMotionRelative)
+        }
+    }
+
+    /// A scroll by `horizontal`, `vertical` in 1/120 of a wheel step on the virtual device.
+    #[must_use]
+    pub fn axis(horizontal: f64, vertical: f64) -> Self {
+        Self {
+            x: horizontal,
+            y: vertical,
+            ..Self::blank(InputKind::PointerAxis)
+        }
+    }
+
+    /// Whether a key or button is pressed, or a tablet tip down.
+    #[must_use]
+    pub fn pressed(&self) -> bool {
+        self.state == 1
+    }
+
+    fn blank(kind: InputKind) -> Self {
+        Self {
+            kind,
+            device: 0,
+            output: 0,
+            time_us: 0,
+            code: 0,
+            state: 0,
+            x: 0.0,
+            y: 0.0,
+            pressure: f64::NAN,
+            tool: 0,
+        }
+    }
+
+    fn from_raw(raw: &GnoblinInputEvent) -> Option<Self> {
+        Some(Self {
+            kind: InputKind::from_raw(raw.kind)?,
+            device: raw.device,
+            output: raw.output,
+            time_us: raw.time_us,
+            code: raw.code,
+            state: raw.state,
+            x: raw.x,
+            y: raw.y,
+            pressure: raw.pressure,
+            tool: raw.tool,
+        })
+    }
+
+    fn raw(&self) -> GnoblinInputEvent {
+        GnoblinInputEvent {
+            size: size_of::<GnoblinInputEvent>() as u32,
+            kind: self.kind.raw(),
+            device: self.device,
+            output: self.output,
+            time_us: self.time_us,
+            code: self.code,
+            state: self.state,
+            x: self.x,
+            y: self.y,
+            pressure: self.pressure,
+            tool: self.tool,
+        }
+    }
+}
+
+/// What a filter does with the event it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// The event, as the filter left it, goes on to the next filter and then to the compositor.
+    Pass,
+    /// The event is dropped: no later filter sees it and nothing receives it.
+    Drop,
+}
+
+/// Where a filter injects events: each is routed right after the event being filtered, whatever the verdict, and meets no filter.
+pub struct Injector<'a> {
+    sink: &'a GnoblinInputSink,
+}
+
+impl Injector<'_> {
+    /// Injects `event`: a key, a pointer event or a touch point (a tablet event cannot be made up).
+    ///
+    /// # Errors
+    ///
+    /// The compositor cannot route `event`: a tablet kind, or a key or button `state` that is not 0 or 1.
+    pub fn inject(&mut self, event: InputEvent) -> Result<()> {
+        let raw = event.raw();
+        // SAFETY: the sink is the core's, valid for the hook's call, which this borrow cannot outlive; `raw` is a live local.
+        let rc = unsafe { (self.sink.push)(self.sink.sink, &raw const raw) };
+        if rc == abi::E_OK {
+            Ok(())
+        } else {
+            Err(CoreError::new(
+                ErrorKind::Failed,
+                last_text_or("the event cannot be injected"),
+            ))
+        }
+    }
+}
+
+/// A hit test's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    /// No answer: the next hit test, then the compositor's own pick, decides.
+    Default,
+    /// This node takes the pointer: a window node, or a node of the plugin's tree.
+    Node(NodeId),
+    /// Nothing takes the pointer at the point.
+    Nothing,
+}
+
+/// When a frame hook runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FramePhase {
+    /// Before the compositor composes a frame of the output.
+    BeforeCompose,
+    /// After a frame of the output was presented.
+    Presented,
+}
+
+/// One frame of one output. With [`FramePhase::Presented`] the timing is this frame's; with [`FramePhase::BeforeCompose`] it is the
+/// last presented frame's (zero before the first) and `time_ns` is now.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameInfo<'a> {
+    /// When the hook runs.
+    pub phase: FramePhase,
+    /// The output, by the backend's number.
+    pub output: u64,
+    /// The output's connector name (`DP-2`).
+    pub name: &'a str,
+    /// Frames presented on the output since it appeared, from 1.
+    pub sequence: u64,
+    /// `CLOCK_MONOTONIC` nanoseconds: now, or when the frame reached the screen.
+    pub time_ns: u64,
+    /// The refresh period in nanoseconds, zero when the mode does not say.
+    pub refresh_ns: u64,
+    /// Nanoseconds since the presentation before, zero for the first.
+    pub interval_ns: u64,
+    /// Nanoseconds the compositor spent drawing the frame.
+    pub draw_ns: u64,
+    /// Whether the interval was longer than one and a half refresh periods.
+    pub missed: bool,
+}
+
+/// What a protocol message is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProtocolEvent {
+    /// A client bound the global; the message's object is the new one.
+    Bind,
+    /// A client sent a request.
+    Request,
+    /// The object was destroyed; its handle is stale from now on.
+    Destroyed,
+}
+
+/// One argument of a request.
+#[derive(Clone, Copy, Debug)]
+pub enum Arg<'a> {
+    /// `int`.
+    Int(i32),
+    /// `uint`.
+    Uint(u32),
+    /// `fixed`.
+    Fixed(f64),
+    /// `string`, or `None` for a null one. The client's bytes.
+    Str(Option<&'a [u8]>),
+    /// `object`: its handle (zero for null, or for an object of no protocol of the plugin's), protocol id and interface.
+    Object {
+        /// The handle [`ProtocolSender::send`] takes.
+        handle: u64,
+        /// The protocol id.
+        id: u32,
+        /// The interface.
+        interface: &'a str,
+    },
+    /// `new_id`: the object the request made, as [`Arg::Object`].
+    NewId {
+        /// The handle [`ProtocolSender::send`] takes.
+        handle: u64,
+        /// The protocol id.
+        id: u32,
+        /// The interface.
+        interface: &'a str,
+    },
+    /// `array`.
+    Array(&'a [u8]),
+    /// `fd`, lent for the call: duplicate it to keep it.
+    Fd(RawFd),
+}
+
+/// One message of a protocol the plugin serves.
+#[derive(Clone, Debug)]
+pub struct ProtocolMessage<'a> {
+    /// What happened.
+    pub kind: ProtocolEvent,
+    /// The client, by a number the compositor gives it while it holds objects of the plugin's protocols.
+    pub client: u64,
+    /// The object's handle.
+    pub object: u64,
+    /// The object's interface.
+    pub interface: &'a str,
+    /// The object's protocol id.
+    pub protocol_id: u32,
+    /// The version the client bound.
+    pub version: u32,
+    /// The request's opcode.
+    pub opcode: u32,
+    /// The request's name, as the XML names it.
+    pub request: &'a str,
+    /// The request's arguments.
+    pub args: Vec<Arg<'a>>,
+}
+
+/// One argument of an event the plugin sends.
+#[derive(Clone, Copy, Debug)]
+pub enum EventArg<'a> {
+    /// `int`.
+    Int(i32),
+    /// `uint`.
+    Uint(u32),
+    /// `fixed`.
+    Fixed(f64),
+    /// `string`, or `None` for a null one.
+    Str(Option<&'a str>),
+    /// `object`: a handle of the same client's object of one of the plugin's protocols, or zero for null.
+    Object(u64),
+    /// `array`.
+    Array(&'a [u8]),
+    /// `fd`: the compositor sends a duplicate.
+    Fd(BorrowedFd<'a>),
+}
+
+/// Sends events and protocol errors on objects of the protocols the plugin serves. `Send`, `Sync` and `Copy`: call it from the
+/// protocol's handler (the event goes out when the handler returns) or from any other thread (it goes out on the compositor's
+/// next turn).
+#[derive(Clone, Copy)]
+pub struct ProtocolSender {
+    api: &'static GnoblinApi,
+    ctx: GnoblinCtx,
+}
+
+impl std::fmt::Debug for ProtocolSender {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ProtocolSender")
+            .field("ctx", &self.ctx)
+            .finish()
+    }
+}
+
+/// The bytes of `bytes` as the ABI's string.
+fn borrowed(bytes: &[u8]) -> GnoblinStr {
+    GnoblinStr {
+        ptr: bytes.as_ptr(),
+        len: bytes.len(),
+    }
+}
+
+impl ProtocolSender {
+    /// Sends the event `opcode` (its position among the interface's events in the XML) on `object` with `args`.
+    ///
+    /// # Errors
+    ///
+    /// The object is gone, belongs to another plugin, or the event or its arguments do not fit the interface; the error says which.
+    pub fn send(&self, object: u64, opcode: u32, args: &[EventArg<'_>]) -> Result<()> {
+        let raw: Vec<GnoblinProtocolArg> = args
+            .iter()
+            .map(|arg| {
+                let mut out = GnoblinProtocolArg {
+                    kind: 0,
+                    fd: -1,
+                    int: 0,
+                    object: 0,
+                    number: 0.0,
+                    bytes: GnoblinStr::EMPTY,
+                };
+                match *arg {
+                    EventArg::Int(value) => (out.kind, out.int) = (abi::ARG_INT, i64::from(value)),
+                    EventArg::Uint(value) => (out.kind, out.int) = (abi::ARG_UINT, i64::from(value)),
+                    EventArg::Fixed(value) => (out.kind, out.number) = (abi::ARG_FIXED, value),
+                    EventArg::Str(text) => {
+                        out.kind = abi::ARG_STRING;
+                        out.bytes = text.map_or(GnoblinStr::EMPTY, |text| borrowed(text.as_bytes()));
+                    }
+                    EventArg::Object(handle) => (out.kind, out.object) = (abi::ARG_OBJECT, handle),
+                    EventArg::Array(bytes) => (out.kind, out.bytes) = (abi::ARG_ARRAY, borrowed(bytes)),
+                    EventArg::Fd(fd) => (out.kind, out.fd) = (abi::ARG_FD, fd.as_raw_fd()),
+                }
+                out
+            })
+            .collect();
+        // SAFETY: `raw` and what it borrows from `args` live for the call; `protocol_send` copies what it keeps.
+        let rc = unsafe { (self.api.protocol_send)(self.ctx, object, opcode, raw.as_ptr(), raw.len()) };
+        checked(rc, "the event was not sent")
+    }
+
+    /// Posts the protocol error `code` with `message` on `object`, which disconnects its client.
+    ///
+    /// # Errors
+    ///
+    /// As [`send`](Self::send).
+    pub fn post_error(&self, object: u64, code: u32, message: &str) -> Result<()> {
+        // SAFETY: `message` is borrowed for the call.
+        let rc = unsafe { (self.api.protocol_post_error)(self.ctx, object, code, GnoblinStr::borrowed(message)) };
+        checked(rc, "the error was not posted")
+    }
+}
+
+fn checked(rc: i32, fallback: &str) -> Result<()> {
+    if rc == abi::E_OK {
+        Ok(())
+    } else {
+        let kind = CoreError::from_code(rc).kind();
+        Err(CoreError::new(kind, last_text_or(fallback)))
+    }
+}
+
+// ---- trampolines --------------------------------------------------------------------------------------------------------------
+
+unsafe extern "C" fn input_tramp<F>(
+    user: *mut c_void,
+    event: *mut GnoblinInputEvent,
+    inject: *const GnoblinInputSink,
+) -> i32
+where
+    F: Fn(&mut InputEvent, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
+{
+    // SAFETY: `user` is the `Box<F>` leaked by `input_filter`; the core keeps it alive until `drop_slot` and calls this on the
+    // compositor thread only, never twice at once.
+    let f = unsafe { &*user.cast::<F>() };
+    // SAFETY: the core passes pointers valid until this returns.
+    let (Some(raw), Some(sink)) = (unsafe { event.as_mut() }, unsafe { inject.as_ref() }) else {
+        return abi::HOOK_PASS;
+    };
+    let Some(mut view) = InputEvent::from_raw(raw) else {
+        return abi::HOOK_PASS;
+    };
+    let mut injector = Injector { sink };
+    match catch_unwind(AssertUnwindSafe(|| f(&mut view, &mut injector))) {
+        Ok(Verdict::Pass) => {
+            let size = raw.size;
+            *raw = view.raw();
+            raw.size = size;
+            abi::HOOK_PASS
+        }
+        Ok(Verdict::Drop) => abi::HOOK_DROP,
+        Err(_) => abi::E_PANIC,
+    }
+}
+
+unsafe extern "C" fn hit_tramp<F>(user: *mut c_void, query: *const GnoblinHitQuery, out: *mut GnoblinNode) -> i32
+where
+    F: Fn(f64, f64) -> Hit + Send + Sync + 'static,
+{
+    // SAFETY: as `input_tramp`, for `hit_test`'s box.
+    let f = unsafe { &*user.cast::<F>() };
+    // SAFETY: the core passes pointers valid until this returns.
+    let (Some(query), false) = (unsafe { query.as_ref() }, out.is_null()) else {
+        return abi::HIT_DEFAULT;
+    };
+    match catch_unwind(AssertUnwindSafe(|| f(query.x, query.y))) {
+        Ok(Hit::Node(node)) => {
+            // SAFETY: `out` is the core's, writable for the call.
+            unsafe { *out = node.0 };
+            abi::HIT_NODE
+        }
+        Ok(Hit::Nothing) => abi::HIT_NOTHING,
+        Ok(Hit::Default) => abi::HIT_DEFAULT,
+        Err(_) => abi::E_PANIC,
+    }
+}
+
+unsafe extern "C" fn frame_tramp<F>(user: *mut c_void, frame: *const GnoblinFrameInfo) -> i32
+where
+    F: Fn(&FrameInfo<'_>) -> bool + Send + Sync + 'static,
+{
+    // SAFETY: as `input_tramp`, for `frame_hook`'s box.
+    let f = unsafe { &*user.cast::<F>() };
+    // SAFETY: the core passes a pointer valid until this returns.
+    let Some(frame) = (unsafe { frame.as_ref() }) else {
+        return 0;
+    };
+    let name = copy_str(&frame.name);
+    let info = FrameInfo {
+        phase: if frame.phase == abi::FRAME_PRESENTED {
+            FramePhase::Presented
+        } else {
+            FramePhase::BeforeCompose
+        },
+        output: frame.output,
+        name: &name,
+        sequence: frame.sequence,
+        time_ns: frame.time_ns,
+        refresh_ns: frame.refresh_ns,
+        interval_ns: frame.interval_ns,
+        draw_ns: frame.draw_ns,
+        missed: frame.missed != 0,
+    };
+    match catch_unwind(AssertUnwindSafe(|| f(&info))) {
+        Ok(true) => abi::FRAME_REDRAW,
+        Ok(false) => 0,
+        Err(_) => abi::E_PANIC,
+    }
+}
+
+/// A borrowed string of the core as text; invalid UTF-8 (which the core never sends for names) reads as empty.
+fn text_of(raw: &GnoblinStr) -> &str {
+    if raw.ptr.is_null() || raw.len == 0 {
+        return "";
+    }
+    // SAFETY: the core lends `len` bytes at `ptr` for the call.
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(raw.ptr, raw.len) }).unwrap_or("")
+}
+
+/// Bytes the core lent for the call.
+fn bytes_of(raw: &GnoblinStr) -> &[u8] {
+    if raw.ptr.is_null() || raw.len == 0 {
+        return &[];
+    }
+    // SAFETY: the core lends `len` bytes at `ptr` for the call.
+    unsafe { std::slice::from_raw_parts(raw.ptr, raw.len) }
+}
+
+/// A protocol handler and the sender it is given.
+struct ProtocolSlot<F> {
+    f: F,
+    sender: ProtocolSender,
+}
+
+unsafe extern "C" fn protocol_tramp<F>(user: *mut c_void, message: *const GnoblinProtocolMessage) -> i32
+where
+    F: Fn(&ProtocolSender, &ProtocolMessage<'_>) + Send + Sync + 'static,
+{
+    // SAFETY: as `input_tramp`, for `serve_protocol`'s box.
+    let slot = unsafe { &*user.cast::<ProtocolSlot<F>>() };
+    // SAFETY: the core passes a pointer valid until this returns.
+    let Some(raw) = (unsafe { message.as_ref() }) else {
+        return abi::E_ERR;
+    };
+    let given: &[GnoblinProtocolArg] = if raw.n_args == 0 || raw.args.is_null() {
+        &[]
+    } else {
+        // SAFETY: the core lends `n_args` arguments at `args` for the call.
+        unsafe { std::slice::from_raw_parts(raw.args, raw.n_args) }
+    };
+    let args = given
+        .iter()
+        .map(|arg| match arg.kind {
+            abi::ARG_INT => Arg::Int(i32::try_from(arg.int).unwrap_or_default()),
+            abi::ARG_UINT => Arg::Uint(u32::try_from(arg.int).unwrap_or_default()),
+            abi::ARG_FIXED => Arg::Fixed(arg.number),
+            abi::ARG_STRING => Arg::Str((!arg.bytes.ptr.is_null()).then(|| bytes_of(&arg.bytes))),
+            abi::ARG_NEW_ID => Arg::NewId {
+                handle: arg.object,
+                id: u32::try_from(arg.int).unwrap_or_default(),
+                interface: text_of(&arg.bytes),
+            },
+            abi::ARG_ARRAY => Arg::Array(bytes_of(&arg.bytes)),
+            abi::ARG_FD => Arg::Fd(arg.fd),
+            _ => Arg::Object {
+                handle: arg.object,
+                id: u32::try_from(arg.int).unwrap_or_default(),
+                interface: text_of(&arg.bytes),
+            },
+        })
+        .collect();
+    let view = ProtocolMessage {
+        kind: match raw.kind {
+            abi::PROTOCOL_BIND => ProtocolEvent::Bind,
+            abi::PROTOCOL_DESTROYED => ProtocolEvent::Destroyed,
+            _ => ProtocolEvent::Request,
+        },
+        client: raw.client,
+        object: raw.object,
+        interface: text_of(&raw.interface),
+        protocol_id: raw.protocol_id,
+        version: raw.version,
+        opcode: raw.opcode,
+        request: text_of(&raw.request),
+        args,
+    };
+    match catch_unwind(AssertUnwindSafe(|| (slot.f)(&slot.sender, &view))) {
+        Ok(()) => abi::E_OK,
+        Err(_) => abi::E_PANIC,
+    }
+}
+
+impl Host {
+    /// Whether the installed core has the table function whose field ends at `end`, or the `Unsupported` error naming `what`.
+    fn has_hooks(&self, end: usize, what: &str) -> Result<()> {
+        if abi::table_has(self.api().size, end) {
+            Ok(())
+        } else {
+            Err(CoreError::new(
+                ErrorKind::Unsupported,
+                format!("cannot {what}: the installed core was built before plugin hooks"),
+            ))
+        }
+    }
+
+    /// Registers an input filter: `f` runs on the compositor thread for every keyboard, pointer, touch and tablet event before the
+    /// compositor routes it (before the lock screen, grabs, shortcuts and clients, so it sees a password's keys too). It may change the
+    /// event, drop it ([`Verdict::Drop`]) or inject others. Filters run in ascending `priority`, then in the plugins' load order.
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates hooks (`Unsupported`), or the generation has retired.
+    pub fn input_filter<F>(&self, priority: i32, f: F) -> Result<Subscription>
+    where
+        F: Fn(&mut InputEvent, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
+    {
+        self.has_hooks(
+            core::mem::offset_of!(GnoblinApi, hook_input) + size_of::<usize>(),
+            "filter input",
+        )?;
+        let slot = Box::into_raw(Box::new(f));
+        // SAFETY: `slot` is a leaked `Box<F>`: the core hands it to `input_tramp::<F>` on the compositor thread and to `drop_slot`
+        // once; when it refuses, `adopt` reclaims it.
+        let reg = unsafe {
+            (self.api().hook_input)(
+                self.ctx(),
+                priority,
+                input_tramp::<F>,
+                slot.cast(),
+                Some(drop_slot::<F>),
+            )
+        };
+        self.adopt(reg, slot)
+    }
+
+    /// Registers a hit test: `f(x, y)` runs on the compositor thread whenever the compositor asks what takes the pointer at a point
+    /// of the layout (in logical pixels), while the session is unlocked. The first test that answers other than [`Hit::Default`]
+    /// decides, in ascending `priority`, then load order. Panels and other layer surfaces above the windows are picked first.
+    ///
+    /// # Errors
+    ///
+    /// As [`input_filter`](Self::input_filter).
+    pub fn hit_test<F>(&self, priority: i32, f: F) -> Result<Subscription>
+    where
+        F: Fn(f64, f64) -> Hit + Send + Sync + 'static,
+    {
+        self.has_hooks(
+            core::mem::offset_of!(GnoblinApi, hook_hit_test) + size_of::<usize>(),
+            "hit-test",
+        )?;
+        let slot = Box::into_raw(Box::new(f));
+        // SAFETY: as `input_filter`.
+        let reg = unsafe {
+            (self.api().hook_hit_test)(self.ctx(), priority, hit_tramp::<F>, slot.cast(), Some(drop_slot::<F>))
+        };
+        self.adopt(reg, slot)
+    }
+
+    /// Registers a frame hook for the output named `output` (its connector name), or for every output: `f` runs on the compositor
+    /// thread before each frame is composed and after each is presented. Returning `true` before a compose draws the output's next
+    /// frame even when nothing on it changed, which keeps a per-frame animation running.
+    ///
+    /// # Errors
+    ///
+    /// As [`input_filter`](Self::input_filter).
+    pub fn frame_hook<F>(&self, output: Option<&str>, f: F) -> Result<Subscription>
+    where
+        F: Fn(&FrameInfo<'_>) -> bool + Send + Sync + 'static,
+    {
+        self.has_hooks(
+            core::mem::offset_of!(GnoblinApi, hook_frame) + size_of::<usize>(),
+            "hook frames",
+        )?;
+        let slot = Box::into_raw(Box::new(f));
+        let output = GnoblinStr::borrowed(output.unwrap_or(""));
+        // SAFETY: as `input_filter`; `output` is borrowed for the call.
+        let reg =
+            unsafe { (self.api().hook_frame)(self.ctx(), output, frame_tramp::<F>, slot.cast(), Some(drop_slot::<F>)) };
+        self.adopt(reg, slot)
+    }
+
+    /// Serves the Wayland protocol `xml` (as `wayland-scanner` reads it), advertising its interface `global` at `version` while this
+    /// generation runs. `f` runs on the compositor thread for each bind, request and destroyed object, with a [`ProtocolSender`] to
+    /// answer. An event that makes an object, and a request that makes an object of an interface the XML does not declare, are not
+    /// served.
+    ///
+    /// # Errors
+    ///
+    /// As [`input_filter`](Self::input_filter), and the XML is not a protocol the core can serve (the error says why).
+    pub fn serve_protocol<F>(&self, xml: &str, global: &str, version: u32, f: F) -> Result<Subscription>
+    where
+        F: Fn(&ProtocolSender, &ProtocolMessage<'_>) + Send + Sync + 'static,
+    {
+        self.has_hooks(
+            core::mem::offset_of!(GnoblinApi, protocol_post_error) + size_of::<usize>(),
+            "serve a protocol",
+        )?;
+        let slot = Box::into_raw(Box::new(ProtocolSlot {
+            f,
+            sender: self.protocol_sender(),
+        }));
+        // SAFETY: as `input_filter`; `xml` and `global` are borrowed for the call.
+        let reg = unsafe {
+            (self.api().protocol_serve)(
+                self.ctx(),
+                GnoblinStr::borrowed(xml),
+                GnoblinStr::borrowed(global),
+                version,
+                protocol_tramp::<F>,
+                slot.cast(),
+                Some(drop_slot::<ProtocolSlot<F>>),
+            )
+        };
+        self.adopt(reg, slot)
+    }
+
+    /// The sender of this generation's protocols, to answer from another thread.
+    #[must_use]
+    pub fn protocol_sender(&self) -> ProtocolSender {
+        ProtocolSender {
+            api: self.api(),
+            ctx: self.ctx(),
+        }
+    }
+}

@@ -197,6 +197,8 @@ fn serve() -> i32 {
     // which the session takes when it serves. Std itself is opened on the plugin host thread, where its one object model is
     // shared by every plugin.
     config.providers = crate::providers::slots();
+    // The plugins' hooks and protocols are registered in the process's table as the plugins ask, and run on the compositor thread.
+    config.wayland.hooks = crate::hooks::table();
     config.plugin_host = Some(native_plugin::spec());
     match Compositor::run(config) {
         Ok(SessionEnd::Stopped) => 0,

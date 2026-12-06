@@ -1,0 +1,19 @@
+[package]
+name = "gnoblin-example-native-protocol"
+description = "Gnoblin example plugin on the core alone: a Wayland protocol the plugin serves from its XML."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "native_protocol"
+crate-type = ["cdylib"]
+
+# The plugin depends on the SDK alone, without std. The hooks it registers are the core's (`gnoblin::hooks`).
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", default-features = false }
+
+[lints]
+workspace = true

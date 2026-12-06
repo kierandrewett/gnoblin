@@ -94,6 +94,12 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     operation_begin: api_operation_begin,
     operation_finish: api_operation_finish,
     export_register: api_export_register,
+    hook_input: api_hook_input,
+    hook_hit_test: api_hook_hit_test,
+    hook_frame: api_hook_frame,
+    protocol_serve: api_protocol_serve,
+    protocol_send: api_protocol_send,
+    protocol_post_error: api_protocol_post_error,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -928,6 +934,91 @@ unsafe extern "C" fn api_export_register(
             Err(_) => return 0,
         };
         crate::plugin_exports::register(ctx, name, invoke, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_hook_input(
+    ctx: GnoblinCtx,
+    priority: i32,
+    cb: abi::GnoblinInputHookFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "hook_input", || {
+        crate::hooks::hook_input(ctx, priority, cb, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_hook_hit_test(
+    ctx: GnoblinCtx,
+    priority: i32,
+    cb: abi::GnoblinHitTestFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "hook_hit_test", || {
+        crate::hooks::hook_hit_test(ctx, priority, cb, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_hook_frame(
+    ctx: GnoblinCtx,
+    output: GnoblinStr,
+    cb: abi::GnoblinFrameHookFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "hook_frame", || {
+        // SAFETY: the table's contract passes `output` as readable text for the call.
+        let Ok(output) = (unsafe { text(output.ptr, output.len, "hook_frame") }) else {
+            return 0;
+        };
+        crate::hooks::hook_frame(ctx, output, cb, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_protocol_serve(
+    ctx: GnoblinCtx,
+    xml: GnoblinStr,
+    global: GnoblinStr,
+    version: u32,
+    cb: abi::GnoblinProtocolFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "protocol_serve", || {
+        // SAFETY: the table's contract passes `xml` and `global` as readable text for the call.
+        let Ok(xml) = (unsafe { text(xml.ptr, xml.len, "protocol_serve") }) else {
+            return 0;
+        };
+        // SAFETY: as above.
+        let Ok(global) = (unsafe { text(global.ptr, global.len, "protocol_serve") }) else {
+            return 0;
+        };
+        crate::hooks::protocol_serve(ctx, xml, global, version, cb, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_protocol_send(
+    ctx: GnoblinCtx,
+    object: u64,
+    opcode: u32,
+    args: *const abi::GnoblinProtocolArg,
+    n_args: usize,
+) -> i32 {
+    guard(abi::E_PANIC, "protocol_send", || {
+        // SAFETY: the table's contract: `args` holds `n_args` arguments readable for the call.
+        unsafe { crate::hooks::protocol_send(ctx, object, opcode, args, n_args) }
+    })
+}
+
+unsafe extern "C" fn api_protocol_post_error(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32 {
+    guard(abi::E_PANIC, "protocol_post_error", || {
+        // SAFETY: the table's contract passes `message` as readable text for the call.
+        match unsafe { text(message.ptr, message.len, "protocol_post_error") } {
+            Ok(message) => crate::hooks::protocol_post_error(ctx, object, code, message),
+            Err(code) => code,
+        }
     })
 }
 

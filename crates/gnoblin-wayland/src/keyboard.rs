@@ -1118,10 +1118,40 @@ impl State {
         self.keyboard_tables.keymap_generation = self.keyboard_tables.keymap_generation.wrapping_add(1);
     }
 
-    /// Delivers one key edge from a virtual keyboard. A modal that stands takes it, as it
-    /// takes a physical key in `input`; otherwise the edge goes through [`Self::dispatch_key`].
+    /// Delivers one key edge from a virtual keyboard. The plugins' input filters see it first, as they see a device's key in `input`:
+    /// a key they leave a virtual key is delivered here, and anything else they make of it, or inject, is routed as a device's event
+    /// is. A modal that stands takes the key, as it takes a physical key in `input`; otherwise the edge goes through
+    /// [`Self::dispatch_key`].
     pub(crate) fn deliver_virtual_key(&mut self, keycode: u32, state: KeyState, serial: Serial, time: InputTime) {
         let pressed = state == KeyState::Pressed;
+        if !self.input_filtered {
+            let event = InputEvent::Key {
+                device: DeviceId::VIRTUAL,
+                keycode,
+                pressed,
+            };
+            let filtered = self
+                .plugin_hooks
+                .filter_input(event, crate::plugin_hooks::monotonic_us());
+            self.input_filtered = true;
+            match filtered.event {
+                Some(InputEvent::Key {
+                    device,
+                    keycode,
+                    pressed,
+                }) if device == DeviceId::VIRTUAL => {
+                    let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+                    self.deliver_virtual_key(keycode, state, serial, time);
+                }
+                Some(other) => gnoblin_backend::Host::input(self, other),
+                None => {}
+            }
+            for event in filtered.injected {
+                gnoblin_backend::Host::input(self, event);
+            }
+            self.input_filtered = false;
+            return;
+        }
         if self.active_modal().is_some()
             && self.route_to_modal(&InputEvent::Key {
                 device: DeviceId::VIRTUAL,

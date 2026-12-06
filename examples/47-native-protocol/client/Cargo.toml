@@ -1,0 +1,21 @@
+[package]
+name = "gnoblin-example-native-protocol-client"
+description = "The client of Gnoblin example 47: makes a counter of example_counter_v1, the protocol the example plugin serves, and adds to it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "counter-client"
+path = "src/main.rs"
+
+# The client's code is generated from the plugin's own `protocol.xml`, so the two can never disagree.
+[dependencies]
+wayland-client.workspace = true
+wayland-scanner.workspace = true
+wayland-backend.workspace = true
+
+[lints]
+workspace = true

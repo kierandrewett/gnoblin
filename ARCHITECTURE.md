@@ -134,19 +134,26 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
   minor degrades function by function on an older core.
 - **No Rust type crosses the ABI.** Inputs are borrowed for the call, each side frees what it allocated, and a panic is
   caught at every boundary and returned as an error code.
-- **The compositor thread never runs plugin code.** Every plugin's callbacks run on the one plugin host thread; a slow or
-  hung plugin cannot stall a frame. A callback that overruns its budget (2 s) counts a strike against its own plugin: three
-  strikes within 30 s degrade it, and it is retired and restarted after 1 s, 2 s and then 4 s, or at the next config save, while a
-  third degradation within 30 s marks it failed. The other plugins keep their own counts. A callback that never returns
-  still stops every plugin, because they share the thread.
+- **The compositor thread runs plugin hooks; everything else stays on the plugin host thread.** A plugin's input filters,
+  hit tests, per-frame hooks and protocol handlers (`hook_input`, `hook_hit_test`, `hook_frame`, `protocol_serve`) run
+  synchronously on the compositor thread (`gnoblin-wayland`'s `plugin_hooks.rs`, `plugin_protocols.rs` and
+  `plugin_frames.rs`); nothing can stop one that hangs or crashes, which hangs or crashes the compositor. Each call is timed
+  and one over its budget (1 ms for input and hit tests, 2 ms for frames and protocols) is logged with the plugin's name. A
+  hook's removal waits for its running call, so its generation's retirement removes it cleanly. Every other callback runs
+  on the one plugin host thread, where a slow or hung plugin cannot stall a frame. A callback there that overruns its
+  budget (2 s) counts a strike against its own plugin: three strikes within 30 s degrade it, and it is retired and
+  restarted after 1 s, 2 s and then 4 s, or at the next config save, while a third degradation within 30 s marks it failed.
+  The other plugins keep their own counts. A callback that never returns still stops every plugin, because they share the
+  thread.
 - **A retired generation cannot call back in.** After a reload the old generation's registrations are removed and its
   calls return `E_RETIRED`. A native module is never `dlclose`d; each reload loads a unique copy. One plugin's reload or failure never touches
   another plugin's generation chain.
 - **Policy is std's, mechanism is the core's.** The test: can a complete tiling plugin be written without it? If yes, it
   belongs in std. The core draws no UI: a locked session with no lock screen shows the blank cover and takes no input, and
   the bundled `lock-screen` plugin draws the password entry.
-- **No custom Wayland protocols.** The server speaks standard protocols only; Gnoblin's own surface is the tree over the
-  plugin ABI and the IPC.
+- **No custom Wayland protocols in the compositor; plugins may declare their own.** The server's built-in protocols are
+  standard ones, and Gnoblin's own surface is the tree over the plugin ABI and the IPC. A plugin may serve a protocol from
+  its XML (`protocol_serve`): its global is advertised while the plugin's generation serves and removed when it retires.
 - **Secrets stay secret.** Values the schema marks secret are copied into wiped buffers and never appear in logs, errors
   or traces.
 - **Generated code is not committed.** Bindings, declarations and protocol manifests are rendered from their sources at

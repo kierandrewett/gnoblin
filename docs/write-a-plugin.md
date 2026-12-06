@@ -206,6 +206,45 @@ own: a new generation that finds a version it does not understand starts from no
 Gnoblin never runs `cargo`. From a Gnoblin checkout, `cargo xtask watch-plugin PROJECT` rebuilds a Rust project on each source
 change, so a block with `watch true` reloads it.
 
+## Run code in the compositor's path
+
+Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,
+before it decides:
+
+| Hook                      | Runs                                                               | Answers                                                                    |
+| ------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `g.host().input_filter`   | for each key, pointer, touch and tablet event, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
+| `g.host().hit_test`       | each time the compositor asks what is under the pointer            | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
+| `g.host().frame_hook`     | before each frame of an output and after it is presented           | `true` to draw the next frame too                                          |
+| `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol       | events through the `ProtocolSender`                                        |
+
+```rust
+use gnoblin::hooks::{InputKind, Verdict};
+
+#[gnoblin::main]
+fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+    // CapsLock (58) is Escape (1) for every reader of the key.
+    g.host().input_filter(0, |event, _inject| {
+        if event.kind == InputKind::Key && event.code == 58 {
+            event.code = 1;
+        }
+        Verdict::Pass
+    })?;
+    Ok(())
+}
+```
+
+A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
+crashes hangs or crashes the session. Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames,
+protocols) is logged with your plugin's name. Keep a hook to arithmetic and table lookups, and post longer work to the
+plugin thread with `g.host().poster()`. An input filter sees the keys of the lock screen's password too.
+
+Filters and hit tests run in ascending priority, then in load order. A hook ends with your plugin's generation: turning
+the plugin off or reloading it removes it, after a call that is running returns.
+
+`serve_protocol` takes your protocol's XML and the interface to advertise as a global. Every client sees the global while
+your plugin runs; it goes when the plugin stops. An event that makes an object is not served.
+
 ## Examples
 
 The `examples/` directory of the Gnoblin source holds small plugins to build on:
@@ -213,6 +252,8 @@ The `examples/` directory of the Gnoblin source holds small plugins to build on:
 - `01-minimal-core-plugin` and `08-no-workspaces` use the core alone.
 - `06-rust-layout` arranges windows with a layout of its own and starts std's focus policy, so its windows take the
   keyboard.
+- `44-native-key-remap`, `45-native-hot-corner`, `46-native-frame-time` and `47-native-protocol` run hooks on the
+  compositor's thread: a key remapper, a hot corner, a frame-time logger and a protocol with its client.
 - `10-hot-reload` is built for reloading while it runs.
 
 The source of each bundled plugin is in `plugins/` of the Gnoblin source.

@@ -116,6 +116,16 @@ pub struct Plugins {
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
     pub pointer: PathBuf,
+    /// Example 44: remaps keys with an input filter on the compositor thread; `key-remap::map FROM TO` changes its table.
+    pub key_remap: PathBuf,
+    /// Example 45: a hot corner from a hit test on the compositor thread.
+    pub hot_corner: PathBuf,
+    /// Example 46: a frame-time logger from a per-frame hook on the compositor thread.
+    pub frame_time: PathBuf,
+    /// Example 47: serves the protocol `example_counter_v1` from its XML.
+    pub protocol: PathBuf,
+    /// Example 47's client: `counter-client START [AMOUNT...]` prints each total the plugin sends.
+    pub counter_client: PathBuf,
 }
 
 /// Builds the plugins into a target directory of their own, so this does not wait for the lock of the one the test run holds.
@@ -166,6 +176,16 @@ fn build_plugins() -> Result<Plugins, String> {
             "gnoblin-fixture-plugin-settings",
             "-p",
             "gnoblin-example-native-errors",
+            "-p",
+            "gnoblin-example-native-key-remap",
+            "-p",
+            "gnoblin-example-native-hot-corner",
+            "-p",
+            "gnoblin-example-native-frame-time",
+            "-p",
+            "gnoblin-example-native-protocol",
+            "-p",
+            "gnoblin-example-native-protocol-client",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -191,6 +211,11 @@ fn build_plugins() -> Result<Plugins, String> {
         root: debug.join("libnative_root.so"),
         settings: debug.join("libplugin_settings.so"),
         errors: debug.join("libnative_errors.so"),
+        key_remap: debug.join("libnative_key_remap.so"),
+        hot_corner: debug.join("libnative_hot_corner.so"),
+        frame_time: debug.join("libnative_frame_time.so"),
+        protocol: debug.join("libnative_protocol.so"),
+        counter_client: debug.join("counter-client"),
     })
 }
 

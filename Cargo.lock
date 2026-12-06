@@ -1388,7 +1388,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-example-native-frame-time"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-native-hot-corner"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-native-input"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-native-key-remap"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
@@ -1441,6 +1462,22 @@ name = "gnoblin-example-native-policy"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-native-protocol"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-example-native-protocol-client"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
 ]
 
 [[package]]
@@ -2362,10 +2399,12 @@ dependencies = [
  "gnoblin-wayland-types",
  "gnoblin-wm-api",
  "png",
+ "quick-xml",
  "rustix 1.1.6",
  "smithay",
  "tempfile",
  "thiserror 2.0.21",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
