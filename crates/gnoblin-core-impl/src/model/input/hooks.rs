@@ -10,7 +10,7 @@ use gnoblin_object::{Obj, Res, Val};
 use super::super::values::record;
 use super::keys::{applies, bounds_of, call_closure};
 use super::trigger::ParsedTrigger;
-use super::{BindingAction, seat, with};
+use super::{BindingAction, with};
 
 /// The most `delta_time` says, in seconds, so a simulation that integrates it is not thrown by a stall.
 const MAX_DELTA_TIME: f64 = 0.1;
@@ -159,11 +159,6 @@ pub(super) fn event(cx: &Cx<'_>, basis: &Basis<'_>, extra: Vec<(&'static str, Va
     }
     fields.extend(extra);
     Ok((record(cx, "binding_event", fields)?, now))
-}
-
-/// The seat's `drag_constraint` and `edge_tiling`, which a drag's events say.
-pub(super) fn drag_policy(seat_node: u64) -> (String, bool) {
-    (seat::drag_constraint(seat_node), seat::edge_tiling(seat_node))
 }
 
 /// What a call of a hook came to.

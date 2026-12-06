@@ -32,17 +32,6 @@ pub(super) fn focus(seat: u64) -> u64 {
     read(seat, "focus").node()
 }
 
-/// The seat's `drag_constraint`, `work_area` or `minimum_strip`, as the compositor configured it. Any other text is passed on as it is.
-pub(super) fn drag_constraint(seat: u64) -> String {
-    let text = read(seat, "drag_constraint").string();
-    if text.is_empty() { "work_area".to_owned() } else { text }
-}
-
-/// The seat's `edge_tiling`: whether a drop at the edge of the screen tiles a window.
-pub(super) fn edge_tiling(seat: u64) -> bool {
-    read(seat, "edge_tiling").flag()
-}
-
 /// The devices of a seat, one `id:name:caps` item each.
 pub(super) fn devices(seat: u64) -> Vec<String> {
     match read(seat, "device") {
@@ -88,18 +77,10 @@ pub(super) fn user_shaders(seat: u64) -> bool {
 /// The settings record of a seat.
 pub(super) fn settings(cx: &Cx<'_>, seat: u64) -> Res<Val> {
     let flag = |key: &str| Val::Bool(read(seat, key).flag());
-    let word = |key: &str| Val::Text(read(seat, key).string());
     values::record(
         cx,
         "seat_settings",
         vec![
-            ("edge_tiling", flag("edge_tiling")),
-            ("focus_mode", word("focus_mode")),
-            ("focus_new_windows", word("focus_new_windows")),
-            ("raise_on_click", flag("raise_on_click")),
-            ("auto_raise", flag("auto_raise")),
-            ("auto_raise_delay", Val::Double(read(seat, "auto_raise_delay").number())),
-            ("focus_change_on_pointer_rest", flag("focus_change_on_pointer_rest")),
             ("reduced_motion", flag("reduced_motion")),
             ("builtin_motion", flag("builtin_motion")),
         ],

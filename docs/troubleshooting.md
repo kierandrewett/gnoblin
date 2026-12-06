@@ -149,7 +149,7 @@ A window from an app that is not the focused app can open behind the focused win
 flag on it. The flag does not produce a notification by itself.
 
 To let such a window take the focus when it follows your own recent activity, set `focus-new-windows "allow"` in the
-[window-management section](/guides/window-management#focus). To bring one forward by hand, run
+[window-state block](/guides/window-management#focus). To bring one forward by hand, run
 `gnoblinctl window call ID focus`; `gnoblinctl window list` lists the IDs.
 
 ### `wl-copy` does not return

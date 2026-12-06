@@ -66,13 +66,16 @@ use crate::source::{Sources, Span};
 
 /// The plugins that ship with Gnoblin and are on without a section, in their load order. Each is a crate under `plugins/` in the
 /// source tree, installed in `<libdir>/gnoblin/plugins/` (`cargo xtask dist`, `cargo xtask stage`); `name false` turns one off.
-/// A name here must not be a core section of `config.kdl` (`workspaces` and `notifications` are).
+/// A name here must not be a core section of `config.kdl` (`notifications` is) or a removed one (`workspaces`).
 pub const BUNDLED: &[&str] = &[
     "workspace-switcher",
     "window-frames",
     "window-menu",
     "window-state",
     "window-rules",
+    "layer-rules",
+    "output-profiles",
+    "input-devices",
     "alerts",
     "pointer-drags",
     "workspace-slide",
@@ -80,6 +83,7 @@ pub const BUNDLED: &[&str] = &[
     "notification-toasts",
     "system-dialogs",
     "lock-screen",
+    "idle",
     "shortcuts",
     "blur",
     "touchpad-gestures",

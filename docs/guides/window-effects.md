@@ -399,6 +399,59 @@ draws it with the look of its [block](#blur-behind-windows): behind the region's
 A window a rule names is blurred whole, with its rule's settings, whatever region it asks for. A region of more than 32
 rectangles is blurred behind the one rectangle that holds them all.
 
+## Bars, docks and launchers
+
+Bars, docks, launchers and on-screen displays that apps such as waybar, fuzzel or swayosd draw are layer surfaces, not
+windows, so window rules and the style do not reach them. The bundled `layer-rules` plugin gives them a look by the
+namespace their app names them with and the layer they asked for:
+
+```kdl
+layer-rules {
+    rule "bar" {
+        match namespace="waybar" layer="top"
+        blur true
+        ignore-alpha 0.3
+        opacity 0.9
+        corner-radius 8
+    }
+    rule "dimmer" {
+        match {
+            namespace-regex "^wl-dim"
+        }
+        no-input true
+    }
+}
+```
+
+`match` takes its tests as properties or as children, and a surface matches when every test holds. A rule with no
+`match` matches every layer surface.
+
+| Test              | Value                                       |
+| ----------------- | ------------------------------------------- |
+| `namespace`       | The namespace the app gave the surface      |
+| `namespace-regex` | A regular expression the namespace contains |
+| `layer`           | `background`, `bottom`, `top` or `overlay`  |
+
+What a rule gives a surface while it matches:
+
+| Key             | Value                                                                     | Default |
+| --------------- | ------------------------------------------------------------------------- | ------- |
+| `blur`          | `true`: the [blur](#blur-behind-windows) plugin's blur behind the surface | `false` |
+| `ignore-alpha`  | 0 to 1: blur only where the surface is more opaque than this              | none    |
+| `opacity`       | 0 to 1                                                                    | 1       |
+| `corner-radius` | Logical pixels, at least 0                                                | 0       |
+| `no-input`      | `true`: the pointer passes through the surface to what is under it        | `false` |
+
+- The blur has the look of the `blur` block's settings, and needs the `blur` plugin on.
+- `ignore-alpha` keeps a bar with transparent gaps from being blurred in the gaps.
+- With `no-input`, the surface's popups still take the pointer, and the keyboard is not changed.
+- When several rules match a surface, the last one written decides each key it sets.
+
+A surface keeps the layer its app asked for: a rule cannot move a bar above or below windows.
+
+A mistake is logged with its file and line, and leaves its rule out. A saved change applies at once to every surface,
+and a key no rule gives a surface any more goes back to its default.
+
 ## Next: animations
 
 [Animations](/guides/animations) moves a window from one state to the next over time.

@@ -1181,7 +1181,6 @@ name = "gnoblin-compat-wayland-gtk-shell1"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-compat-core",
- "gnoblin-config",
  "gnoblin-log",
  "gnoblin-types",
  "gnoblin-wayland",
@@ -1852,6 +1851,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-idle"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
+name = "gnoblin-plugin-input-devices"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
 name = "gnoblin-plugin-launcher"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1860,6 +1875,15 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-layer-rules"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "regex",
 ]
 
 [[package]]
@@ -1896,6 +1920,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-output-profiles"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
 ]
 
 [[package]]
@@ -1988,6 +2020,7 @@ name = "gnoblin-plugin-window-state"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-kdl",
 ]
 
 [[package]]
@@ -2002,6 +2035,7 @@ name = "gnoblin-plugin-workspace-switcher"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-kdl",
 ]
 
 [[package]]

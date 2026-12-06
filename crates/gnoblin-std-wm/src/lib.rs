@@ -19,3 +19,10 @@ use gnoblin_wm_api::WindowManagerFactory;
 pub fn factory() -> WindowManagerFactory {
     WindowManagerFactory::new(|| Box::new(Fallback::default()))
 }
+
+/// The factory of a [`Fallback::allowing_new_windows`]: every new window takes the focus, as with a plugin's
+/// `focus-new-windows "allow"`.
+#[must_use]
+pub fn factory_allowing_new_windows() -> WindowManagerFactory {
+    WindowManagerFactory::new(|| Box::new(Fallback::allowing_new_windows()))
+}

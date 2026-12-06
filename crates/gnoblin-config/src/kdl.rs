@@ -44,6 +44,7 @@
 //! | Block: `master { … }`                         | A table of its children (a block has no properties)   |
 //! | Keyed blocks of one name in a plugin section  | A list of tables, each with its key in `key`          |
 //! | Several `NAME key=value` of one name there    | Keyed entries too, alone or beside keyed blocks       |
+//! | Several leaves of one name there              | A list in the order written; a keyed entry among them is its table with `key` |
 //! | A property and a child of one name            | An error                                              |
 //!
 //! Where the schema declares a collection ([`SHAPES`]) the schema decides the value, because `value::Map` is sorted and
@@ -53,10 +54,10 @@
 //! * a list of tables is a [`Value::List`] of the items in the order they were written;
 //! * a table of tables is a [`Value::Map`] by key.
 //!
-//! The items of a collection are written as the children of a block of its name (`workspaces { workspace "1" { … } }`), as
+//! The items of a collection are written as the children of a block of its name (`input-sources { source "us" { … } }`), as
 //! keyed blocks of its name (`output "DP-2" { … }`), or as keyed blocks of its singular name (`source "gb" { … }` in
 //! `input-sources`). The key of an item is its first argument, a string or a whole number, or for a table its node name, and
-//! it fills the item's key field (`id` of a workspace and of an input source, `name` of a gesture, `button` of a pad button).
+//! it fills the item's key field (`id` of an input source, `name` of a gesture, `button` of a pad button).
 //!
 //! The forms are one: [`read`] gives the merge in `gnoblin-kdl` the schema's collections, so the merge, which applies every
 //! node in the order it is written (an include's nodes where the include line is), merges an item with the item of the same
@@ -225,10 +226,12 @@ fn is_keyed(node: &Node) -> bool {
     node.children.is_some() && !node.args.is_empty()
 }
 
-/// An entry of a family of several in a plugin section: a key argument with a block or with properties
+/// An entry of a family of several in a plugin section: a key argument with a block, or a string key with properties
 /// (`gesture "four-up" { … }` beside `gesture "mute" gesture="pinch" fingers=3`), the property form of a keyed block.
 fn is_keyed_entry(node: &Node) -> bool {
-    !node.args.is_empty() && (node.children.is_some() || !node.props.is_empty())
+    node.args
+        .first()
+        .is_some_and(|key| node.children.is_some() || (!node.props.is_empty() && matches!(key.value, Scalar::Str(_))))
 }
 
 /// What a value has to be at its place in the schema.
@@ -475,6 +478,32 @@ impl Lowerer {
         if let [node] = nodes {
             return self.node(node, schema, path);
         }
+        // In a plugin section the leaves of one name that one stretch of a file wrote are all kept (`gnoblin_kdl`'s merge,
+        // "Plugin sections"), alone or beside keyed entries: a list in the order written, which the plugin reads.
+        if self.plugin_mode && !nodes.iter().any(|node| node.children.is_some() && node.args.is_empty()) {
+            let mut list = Vec::new();
+            for (index, node) in nodes.iter().enumerate() {
+                let at = path.entry(index);
+                if !is_keyed_entry(node) {
+                    list.extend(self.node(node, schema, &at));
+                    continue;
+                }
+                self.spans.name(at.clone(), node.span);
+                let Some(mut map) = self.block_map(node, schema, &at, 1) else {
+                    continue;
+                };
+                if map.contains_key("key") {
+                    self.error(
+                        node.span,
+                        "`key` is the name of the key here; use another name".to_owned(),
+                    );
+                    continue;
+                }
+                map.insert("key".to_owned(), Value::String(node.args[0].value.key_text()));
+                list.push(Value::Map(map));
+            }
+            return Some(Value::List(list));
+        }
         let second = nodes[1];
         self.error(
             second.span,
@@ -653,6 +682,10 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
+/// Core sections that are gone, with the bundled plugin whose block holds what they held and the node that block takes. A file
+/// that still writes one gets a warning naming the new place, and the section is dropped.
+const REMOVED_CORE_SECTIONS: &[(&str, &str, &str)] = &[("workspaces", "workspace-switcher", "workspace")];
+
 /// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
 /// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
 fn lower(loaded: &Loaded) -> Lowered {
@@ -664,6 +697,17 @@ fn lower(loaded: &Loaded) -> Lowered {
         plugin_mode: false,
     };
     for node in &loaded.nodes {
+        if let Some((_, plugin, item)) = REMOVED_CORE_SECTIONS.iter().find(|(name, _, _)| *name == node.name) {
+            lowerer.diagnostics.push(Diagnostic::warning(
+                Some(node.span),
+                format!(
+                    "`{name}` is a removed section, and it does nothing: it moved to the bundled `{plugin}` plugin's block, \
+                     `{plugin} {{ {item} ... }}`",
+                    name = node.name
+                ),
+            ));
+            continue;
+        }
         match node.name.as_str() {
             "plugins" => lowerer.error(
                 node.span,
@@ -691,6 +735,7 @@ fn lower(loaded: &Loaded) -> Lowered {
     // lowered without a schema.
     let mut not_plugins: Vec<&str> = TOP_LEVEL_KEYS.to_vec();
     not_plugins.extend(["plugins", "plugin-sections"]);
+    not_plugins.extend(REMOVED_CORE_SECTIONS.iter().map(|(name, _, _)| *name));
     let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &loaded.sources, &mut lowerer.diagnostics);
     lowerer.plugin_mode = true;
     let root = Path::root().key("plugin-sections");
@@ -806,7 +851,30 @@ pub const REMOVED_CORE_KEYS: &[(&str, &str, Instead)] = &[
             first_value(line).unwrap_or_else(|| "\"fullscreen-flash\"".to_owned())
         )
     }),
+    ("window-management", "focus-mode", to_window_state),
+    ("window-management", "focus-new-windows", to_window_state),
+    ("window-management", "focus-change-on-pointer-rest", to_window_state),
+    ("window-management", "raise-on-click", to_window_state),
+    ("window-management", "auto-raise", to_window_state),
+    ("window-management", "auto-raise-delay", to_window_state),
+    ("window-management", "edge-tiling", to_window_state),
+    ("window-management", "constrain-drag-to-work-area", to_window_state),
+    ("window-management", "action-double-click-titlebar", to_window_state),
+    ("window-management", "action-middle-click-titlebar", to_window_state),
+    ("window-management", "action-right-click-titlebar", to_window_state),
+    ("window-management", "attach-modal-dialogs", |_| {
+        "it never had an effect, and no plugin reads it".to_owned()
+    }),
 ];
+
+/// What to write instead of a `window-management` key that moved to the bundled `window-state` plugin's block.
+fn to_window_state(line: &Node) -> String {
+    format!(
+        "`{key}` is the bundled `window-state` plugin's setting now: write `window-state {{ {key} {value} }}` at the top level",
+        key = line.name,
+        value = first_value(line).unwrap_or_else(|| "...".to_owned())
+    )
+}
 
 /// The first argument of `line`, written as KDL.
 fn first_value(line: &Node) -> Option<String> {

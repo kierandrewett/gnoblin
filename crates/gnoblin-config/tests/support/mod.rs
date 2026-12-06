@@ -79,17 +79,7 @@ pub fn kitchen_sink() -> Value {
         ("monitors", table([("privacy-screen", text("inherit"))])),
         ("keyring", table([("enabled", flag(true))])),
         ("protocols", table([("wlr-screencopy", flag(false))])),
-        (
-            "window-management",
-            table([("focus-mode", text("hover")), ("edge-tiling", flag(true))]),
-        ),
-        (
-            "workspaces",
-            list(vec![
-                table([("id", text("main")), ("name", text("Main"))]),
-                table([("id", text("chat")), ("name", text("Chat"))]),
-            ]),
-        ),
+        ("window-management", table([("check-alive-timeout", int(2000))])),
         (
             "xwayland",
             table([("allow-grabs", flag(false)), ("scaling-factor", int(0))]),

@@ -57,8 +57,13 @@ fn flash_named(kind: &str) -> Option<Flash> {
 /// Where the block says a bell flashes, and the problems in it. A mistake is reported and the whole screen flashes.
 fn flash_of(block: &Block) -> (Flash, Vec<Problem>) {
     let mut problems = block.unknown(&["type"]);
-    let Some(node) = block.get("type") else {
-        return (Flash::Fullscreen, problems);
+    let node = match block.get("type") {
+        Ok(Some(node)) => node,
+        Ok(None) => return (Flash::Fullscreen, problems),
+        Err(problem) => {
+            problems.push(problem);
+            return (Flash::Fullscreen, problems);
+        }
     };
     let flash = match node.string() {
         Ok(kind) => flash_named(kind).unwrap_or_else(|| {

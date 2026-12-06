@@ -1,13 +1,17 @@
 # Window management
 
-The `window-management` section of [config.kdl](/guides/configuration-files) sets how windows take the keyboard focus, when
-they come to the front, what a click on a titlebar does and how a drag behaves. Saving the file applies it at once.
+The block of the bundled `window-state` plugin in [config.kdl](/guides/configuration-files) sets how windows take the
+keyboard focus, when they come to the front, what a click on a titlebar does and how a drag behaves. Saving the file applies
+it at once.
+
+How long Gnoblin waits for an app that does not answer is the `window-management` section's; see
+[Unresponsive windows](#unresponsive-windows).
 
 This example writes every setting with its default, except for the two lines marked as changes:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
-window-management {
+window-state {
     // Focus
     focus-mode "hover"                  // changed: focus follows the pointer
     focus-new-windows "prevent"
@@ -26,11 +30,19 @@ window-management {
     // Dragging
     edge-tiling true
     constrain-drag-to-work-area true
+}
 
-    // Unresponsive windows
+window-management {
     check-alive-timeout 10000           // changed: wait 10 seconds before the alert
 }
 ```
+
+A value that is wrong is logged with its file and line, and that setting keeps its default. With `window-state false` the
+plugin is off: windows take no focus by policy, their requests are not answered, and the settings keep their defaults for
+the plugins that read them.
+
+These settings were keys of the `window-management` section before. There they are now removed keys: each one is logged as
+a warning that names its new place, and the line does nothing. Move them into the `window-state` block as they are.
 
 ## Focus
 
@@ -87,8 +99,8 @@ Each takes one of these:
 - `menu`: open the [window menu](/guides/window-menu).
 - `none`: do nothing.
 
-These apply to the titlebars Gnoblin draws, such as those of the `window-frames` plugin. A window that draws its own titlebar
-decides for itself.
+These apply to the titlebars a plugin draws, such as those of the `window-frames` plugin, and to a GTK app's own titlebar,
+which hands its clicks to Gnoblin. Any other window that draws its own titlebar decides for itself.
 
 ## Dragging
 
@@ -149,17 +161,21 @@ panels that reserve space, minimum sizes still apply, and fullscreen and fixed-s
 
 ## Unresponsive windows
 
+The `window-management` section of `config.kdl` has one setting:
+
+```kdl
+window-management {
+    check-alive-timeout 5000
+}
+```
+
 | Setting               | Accepted values                  | Default |
 | --------------------- | -------------------------------- | ------- |
 | `check-alive-timeout` | `0` to `4294967295` milliseconds | `5000`  |
 
 Gnoblin pings a window's app, and an app that does not answer within `check-alive-timeout` milliseconds is not responding.
-The `alerts` plugin then shows the alert with Wait and Force quit; see
+`0` stops the pings. The `alerts` plugin then shows the alert with Wait and Force quit; see
 [Window menu](/guides/window-menu#the-not-responding-alert).
-
-## Settings with no effect
-
-`attach-modal-dialogs` is accepted and checked, and changes nothing. A reload that changes it says so in a note.
 
 ## Next: the window menu
 

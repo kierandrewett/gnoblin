@@ -365,10 +365,10 @@ mod tests {
     use super::*;
     use crate::Backend;
 
-    /// A document with a cursor, a workspace, a renderer and a monitor scale.
+    /// A document with a cursor, a renderer and a monitor scale.
     fn document() -> Config {
         Config::from_json_bytes(
-            br#"{"cursor":{"theme":"Adwaita","size":32},"workspaces":[{"id":"web","name":"Web"}],
+            br#"{"cursor":{"theme":"Adwaita","size":32},
                  "compositor":{"renderer":"software","user-shaders":false},"monitors":{"global-scale":2}}"#,
         )
         .expect("the document is valid")
@@ -382,7 +382,6 @@ mod tests {
             .expect("headless is chosen");
         assert_eq!(session.wayland.cursor.theme, "Adwaita");
         assert_eq!(session.wayland.cursor.size, 32);
-        assert_eq!(session.wayland.workspace_names, vec!["web:Web".to_owned()]);
         assert_eq!(session.wayland.monitors.global_scale, Some(2));
         assert_eq!(session.renderer, Some(gnoblin_config::RendererChoice::Software));
         assert!(!session.wayland.user_shaders);

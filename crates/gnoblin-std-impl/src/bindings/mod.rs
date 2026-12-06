@@ -83,7 +83,7 @@ pub(crate) struct DragCtx {
     pub(crate) work_area: Option<Rect>,
     /// `STD_CONSTRAINT_*`.
     pub(crate) constraint: u32,
-    /// The seat's `edge_tiling`.
+    /// `window_state.edge_tiling`.
     pub(crate) edge_tiling: bool,
 }
 
@@ -313,21 +313,18 @@ fn work_area_at(std: &Std, at: Pt) -> Option<Rect> {
         .or_else(|| rects.first().copied())
 }
 
-/// The seat's `drag_constraint`.
+/// `window_state.constrain_drag_to_work_area` as the drag's constraint.
 fn drag_constraint(std: &Std) -> u32 {
-    let g = std.g();
-    match nodes::seat(&g).and_then(|seat| seat.get_text("drag_constraint").ok()) {
-        Some(rule) if rule == "minimum_strip" => STD_CONSTRAINT_MINIMUM_STRIP,
-        _ => STD_CONSTRAINT_WORK_AREA,
+    if std.st.borrow().wm.constrain_drag {
+        STD_CONSTRAINT_WORK_AREA
+    } else {
+        STD_CONSTRAINT_MINIMUM_STRIP
     }
 }
 
-/// The seat's `edge_tiling`.
+/// `window_state.edge_tiling`.
 fn edge_tiling(std: &Std) -> bool {
-    let g = std.g();
-    nodes::seat(&g)
-        .and_then(|seat| seat.get_bool("edge_tiling").ok())
-        .unwrap_or(false)
+    std.st.borrow().wm.edge_tiling
 }
 
 fn ctx_of(std: &Std, press: &Press, position: Pt) -> DragCtx {

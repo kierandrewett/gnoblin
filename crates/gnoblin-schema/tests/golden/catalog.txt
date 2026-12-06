@@ -1,6 +1,7 @@
 namespace gnoblin version 0.2.0
 error too-many-inhibitors since 0.2.0
 error idle-unavailable since 0.2.0
+error invalid-device-settings since 0.2.0
 error unknown-member since 0.2.0
 error denied since 0.2.0
 error unsupported since 0.2.0
@@ -39,6 +40,15 @@ object idle since 0.2.0 secret false
     param holder type string since 0.2.0 secret false
   method uninhibit since 0.2.0 secret false function false
     param holder type string since 0.2.0 secret false
+object input_devices since 0.2.0 secret false
+  property devices type list<string> since 0.2.0 secret false
+  method set since 0.2.0 secret false function false
+    param owner type string since 0.2.0 secret false
+    param device type string since 0.2.0 secret false
+    param settings type string since 0.2.0 secret false
+  method clear since 0.2.0 secret false function false
+    param owner type string since 0.2.0 secret false
+    param device type string since 0.2.0 secret false
 object operation since 0.2.0 secret false
   signal completed since 0.2.0 secret false
     field operation_id type uint since 0.2.0 secret false
@@ -698,8 +708,11 @@ object screen since 0.2.0 secret false
   property renderer_device type string since 0.2.0 secret false
   property renderer_driver type string since 0.2.0 secret false
   property renderer_driver_info type string since 0.2.0 secret false
+  property reserved type list<double> since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
+    param text type string since 0.2.0 secret false
+  method apply_together since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
   signal mode_changed since 0.2.0 secret false
@@ -730,18 +743,6 @@ object seat since 0.2.0 secret false
   property pointer_x type double since 0.2.0 secret false
   property pointer_y type double since 0.2.0 secret false
   property device type list<string> since 0.2.0 secret false
-  property edge_tiling type bool since 0.2.0 secret false
-  property drag_constraint type string since 0.2.0 secret false
-  property focus_mode type string since 0.2.0 secret false
-  property focus_new_windows type string since 0.2.0 secret false
-  property raise_on_click type bool since 0.2.0 secret false
-  property auto_raise type bool since 0.2.0 secret false
-  property auto_raise_delay type int since 0.2.0 secret false
-  property focus_change_on_pointer_rest type bool since 0.2.0 secret false
-  property double_click type string since 0.2.0 secret false
-  property middle_click type string since 0.2.0 secret false
-  property right_click type string since 0.2.0 secret false
-  property workspaces type list<string> since 0.2.0 secret false
   property reduced_motion type bool since 0.2.0 secret false
   property effect_kinds type list<string> since 0.2.0 secret false
   property user_shaders type bool since 0.2.0 secret false
@@ -870,6 +871,7 @@ object surface since 0.2.0 secret false
   property margin type list<double> since 0.2.0 secret false
   property requested_size type list<double> since 0.2.0 secret false
   property exclusive_zone type double since 0.2.0 secret false
+  property pointer_through type bool since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
 object tween since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
@@ -986,7 +988,7 @@ object window since 0.2.0 secret false
 //
 // Namespace: gnoblin
 // Version: 0.2.0
-// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, operation.toml, output.toml, portal_ui.toml, request.toml, session.toml, settings.toml, window.toml, workspace.toml)
+// Schema: crates/gnoblin-schema/schema (config.toml, eis.toml, idle.toml, input_devices.toml, operation.toml, output.toml, portal_ui.toml, request.toml, session.toml, settings.toml, window.toml, workspace.toml)
 
 syntax = "proto3";
 
@@ -1068,6 +1070,33 @@ message Idle {
   message UninhibitArgs {
     // since 0.2.0
     string holder = 1;
+  }
+}
+
+// Object `input_devices`, since 0.2.0.
+message InputDevices {
+  // Property values, carried by a property diff. Field numbers never change.
+  message Properties {
+    // since 0.2.0; list
+    repeated string devices = 1;
+  }
+
+  // Method `set`, since 0.2.0.
+  message SetArgs {
+    // since 0.2.0
+    string owner = 1;
+    // since 0.2.0
+    string device = 2;
+    // since 0.2.0
+    string settings = 3;
+  }
+
+  // Method `clear`, since 0.2.0.
+  message ClearArgs {
+    // since 0.2.0
+    string owner = 1;
+    // since 0.2.0
+    string device = 2;
   }
 }
 
@@ -1828,25 +1857,27 @@ enum GnoblinError {
   // since 0.2.0
   GNOBLIN_IDLE_UNAVAILABLE = 2;
   // since 0.2.0
-  GNOBLIN_UNKNOWN_MEMBER = 3;
+  GNOBLIN_INVALID_DEVICE_SETTINGS = 3;
   // since 0.2.0
-  GNOBLIN_DENIED = 4;
+  GNOBLIN_UNKNOWN_MEMBER = 4;
   // since 0.2.0
-  GNOBLIN_UNSUPPORTED = 5;
+  GNOBLIN_DENIED = 5;
   // since 0.2.0
-  GNOBLIN_BUSY = 6;
+  GNOBLIN_UNSUPPORTED = 6;
   // since 0.2.0
-  GNOBLIN_UNAVAILABLE = 7;
+  GNOBLIN_BUSY = 7;
   // since 0.2.0
-  GNOBLIN_TIMED_OUT = 8;
+  GNOBLIN_UNAVAILABLE = 8;
   // since 0.2.0
-  GNOBLIN_INTERNAL = 9;
+  GNOBLIN_TIMED_OUT = 9;
   // since 0.2.0
-  GNOBLIN_NOT_FLOATING = 10;
+  GNOBLIN_INTERNAL = 10;
   // since 0.2.0
-  GNOBLIN_TRANSIENT_FOLLOWS_PARENT = 11;
+  GNOBLIN_NOT_FLOATING = 11;
   // since 0.2.0
-  GNOBLIN_REFUSED = 12;
+  GNOBLIN_TRANSIENT_FOLLOWS_PARENT = 12;
+  // since 0.2.0
+  GNOBLIN_REFUSED = 13;
 }
 -- tree.proto
 // Generated from the object schema by gnoblin-proto's build script. Do not
@@ -2657,6 +2688,8 @@ message Screen {
     string renderer_driver = 67;
     // since 0.2.0
     string renderer_driver_info = 68;
+    // since 0.2.0; list
+    repeated double reserved = 69;
   }
 
   // Method `capture`, since 0.2.0.
@@ -2664,6 +2697,12 @@ message Screen {
 
   // Method `apply`, since 0.2.0.
   message ApplyArgs {
+    // since 0.2.0
+    string text = 1;
+  }
+
+  // Method `apply_together`, since 0.2.0.
+  message ApplyTogetherArgs {
     // since 0.2.0
     string text = 1;
   }
@@ -2732,57 +2771,33 @@ message Seat {
     // since 0.2.0; list
     repeated string device = 26;
     // since 0.2.0
-    bool edge_tiling = 27;
-    // since 0.2.0
-    string drag_constraint = 28;
-    // since 0.2.0
-    string focus_mode = 29;
-    // since 0.2.0
-    string focus_new_windows = 30;
-    // since 0.2.0
-    bool raise_on_click = 31;
-    // since 0.2.0
-    bool auto_raise = 32;
-    // since 0.2.0
-    int64 auto_raise_delay = 33;
-    // since 0.2.0
-    bool focus_change_on_pointer_rest = 34;
-    // since 0.2.0
-    string double_click = 35;
-    // since 0.2.0
-    string middle_click = 36;
-    // since 0.2.0
-    string right_click = 37;
+    bool reduced_motion = 27;
     // since 0.2.0; list
-    repeated string workspaces = 38;
+    repeated string effect_kinds = 28;
     // since 0.2.0
-    bool reduced_motion = 39;
+    bool user_shaders = 29;
+    // since 0.2.0
+    bool decorations_available = 30;
+    // since 0.2.0
+    string active_workspace = 31;
+    // since 0.2.0
+    bool builtin_motion = 32;
+    // since 0.2.0
+    string grabbed = 33;
+    // since 0.2.0
+    string cursor_shape = 34;
+    // since 0.2.0
+    bytes cursor_image = 35;
+    // since 0.2.0
+    int64 cursor_hotspot_x = 36;
+    // since 0.2.0
+    int64 cursor_hotspot_y = 37;
+    // since 0.2.0
+    bool cursor_hidden = 38;
     // since 0.2.0; list
-    repeated string effect_kinds = 40;
-    // since 0.2.0
-    bool user_shaders = 41;
-    // since 0.2.0
-    bool decorations_available = 42;
-    // since 0.2.0
-    string active_workspace = 43;
-    // since 0.2.0
-    bool builtin_motion = 44;
-    // since 0.2.0
-    string grabbed = 45;
-    // since 0.2.0
-    string cursor_shape = 46;
-    // since 0.2.0
-    bytes cursor_image = 47;
-    // since 0.2.0
-    int64 cursor_hotspot_x = 48;
-    // since 0.2.0
-    int64 cursor_hotspot_y = 49;
-    // since 0.2.0
-    bool cursor_hidden = 50;
+    repeated string desktop_workspaces = 39;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 51;
-    // since 0.2.0; list
-    repeated string shown_workspaces = 52;
+    repeated string shown_workspaces = 40;
   }
 
   // Method `warp`, since 0.2.0.
@@ -3054,6 +3069,8 @@ message Surface {
     repeated double requested_size = 32;
     // since 0.2.0
     double exclusive_zone = 33;
+    // since 0.2.0
+    bool pointer_through = 34;
   }
 
   // Signal `destroyed`, since 0.2.0.

@@ -390,6 +390,16 @@ since = "0.2.0"
 default = ""
 readonly = true
 
+# The strips the output's layer surfaces reserve (their exclusive zones, or the `reserve` a plugin gave a surface it places), summed
+# per edge, in pixels: top, right, bottom, left. Read-only. The work area a window manager places windows in is the output less
+# these; std's work area also takes off the room `desks.set_insets` gave the plugin's own bars, so the two add once each.
+[[object.property]]
+name = "reserved"
+type = "list<double>"
+since = "0.2.0"
+default = [0.0, 0.0, 0.0, 0.0]
+readonly = true
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or
@@ -400,6 +410,20 @@ readonly = true
 # good arrangement in place, with the mode, scale and supersample the backend had restored.
 [[object.method]]
 name = "apply"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "text"
+type = "string"
+since = "0.2.0"
+
+# `apply` for this screen and others as one transaction: the layout is resolved with every screen's change in place (so
+# screens can trade places), nothing is driven unless the whole arrangement can be, and a backend refusal puts every screen
+# back. The text starts with this screen's `key=value` lines, as for `apply`; a line `screen=NODE` starts the lines of the
+# screen node `NODE`. The compositor answers once, under the call's token: an empty error is success, and a refusal names
+# the key and leaves every screen as it was.
+[[object.method]]
+name = "apply_together"
 since = "0.2.0"
 
 [[object.method.param]]

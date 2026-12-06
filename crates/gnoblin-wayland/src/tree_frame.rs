@@ -112,6 +112,11 @@ pub enum TreeRequest {
     Lower,
     /// An activation token the client redeemed for its window, or a taskbar picked it; the plugin decides whether it focuses.
     Activate,
+    /// The user double-clicked, middle-clicked or right-clicked the titlebar the client draws itself (`gtk_shell1`); the
+    /// plugin decides what that does.
+    TitlebarDoubleClick,
+    TitlebarMiddleClick,
+    TitlebarRightClick,
 }
 
 impl TreeRequest {
@@ -131,6 +136,9 @@ impl TreeRequest {
             Self::Raise => "raise",
             Self::Lower => "lower",
             Self::Activate => "activate",
+            Self::TitlebarDoubleClick => "titlebar_double_click",
+            Self::TitlebarMiddleClick => "titlebar_middle_click",
+            Self::TitlebarRightClick => "titlebar_right_click",
         }
     }
 }
@@ -1258,10 +1266,12 @@ impl TreeFrame {
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("view") && call.method == "capture");
                     self.view_captures.extend(captures);
-                    // An output `apply` is the compositor's to run and answer: the plugin is never handed it back.
-                    let (applies, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
-                        .into_iter()
-                        .partition(|call| scene.class(call.node) == Some("screen") && call.method == "apply");
+                    // An output `apply` (or `apply_together`) is the compositor's to run and answer: the plugin is never
+                    // handed it back.
+                    let (applies, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls.into_iter().partition(|call| {
+                        scene.class(call.node) == Some("screen")
+                            && matches!(call.method.as_str(), "apply" | "apply_together")
+                    });
                     self.output_calls.extend(applies);
                     self.authentications.extend(auths);
                     self.lock_calls.extend(locks);

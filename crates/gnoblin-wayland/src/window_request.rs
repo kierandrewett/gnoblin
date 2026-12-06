@@ -22,6 +22,7 @@ use gnoblin_types::{NodeId, OutputId, Rect, Size, WindowId};
 use gnoblin_wayland_types::window::WindowRequest;
 use gnoblin_wm_api::WindowState;
 
+use crate::extension::{Titlebar, TitlebarGesture};
 use crate::observation::{MenuAnchor, MenuSource, WindowChangeRefusal};
 use crate::state::{Managed, PendingConfigure, committed_content, set_flag, x11_geometry};
 use crate::tree_frame::TreeRequest;
@@ -110,6 +111,29 @@ impl State {
             return;
         }
         self.window_request_directly(window, request);
+    }
+
+    /// Hands a click on a window's own titlebar to the plugin, as a `titlebar_*` request on the window's node (std
+    /// answers as `window_state.titlebar_*` says). With no plugin nothing answers it: a titlebar click has no built-in
+    /// action.
+    pub(crate) fn titlebar_gesture(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar {
+        if self.window_flags(window).is_none() {
+            return Titlebar::Unavailable("the window is not managed");
+        }
+        if self.decider(window) == Decider::Plugin
+            && let Some(node) = self.composer.window_node(window)
+        {
+            self.tree.event(
+                node,
+                match gesture {
+                    TitlebarGesture::DoubleClick => TreeRequest::TitlebarDoubleClick,
+                    TitlebarGesture::MiddleClick => TreeRequest::TitlebarMiddleClick,
+                    TitlebarGesture::RightClick => TreeRequest::TitlebarRightClick,
+                },
+            );
+            return Titlebar::Performed;
+        }
+        Titlebar::Unavailable("no plugin answers titlebar clicks")
     }
 
     /// Applies a request through the record, for a session with no plugin. A request that changes nothing

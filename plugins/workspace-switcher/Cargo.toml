@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-plugin-workspace-switcher"
-description = "Bundled plugin `workspace-switcher`: the workspaces config.kdl declares (else 1 to 4), Super+1 to 9, Super+Left and Right."
+description = "Bundled plugin `workspace-switcher`: the workspaces its block of config.kdl declares (else 1 to 4), Super+1 to 9, Super+Left and Right."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
 
 [lints]
 workspace = true

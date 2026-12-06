@@ -7,7 +7,7 @@
 
 mod support;
 
-use gnoblin_config::{Config, Fault, FocusMode, Value, merge_layers, salvage};
+use gnoblin_config::{Config, Fault, Value, merge_layers, salvage};
 
 use support::{flag, int, list, number, table, text};
 
@@ -35,43 +35,49 @@ fn the_last_layer_wins_and_tables_merge_by_key() {
 
 #[test]
 fn reversing_the_layers_changes_which_value_wins() {
-    let lower = table([("window-management", table([("focus-mode", text("click"))]))]);
-    let higher = table([("window-management", table([("focus-mode", text("hover"))]))]);
+    let lower = table([("window-management", table([("check-alive-timeout", int(1000))]))]);
+    let higher = table([("window-management", table([("check-alive-timeout", int(2000))]))]);
     let forwards = Config::from_value(merge_layers(vec![lower.clone(), higher.clone()])).expect("valid");
     let backwards = Config::from_value(merge_layers(vec![higher, lower])).expect("valid");
     assert_eq!(
-        forwards.window_management.as_ref().expect("management").focus_mode,
-        Some(FocusMode::Hover)
+        forwards
+            .window_management
+            .as_ref()
+            .expect("management")
+            .check_alive_timeout,
+        Some(2000)
     );
     assert_eq!(
-        backwards.window_management.as_ref().expect("management").focus_mode,
-        Some(FocusMode::Click),
+        backwards
+            .window_management
+            .as_ref()
+            .expect("management")
+            .check_alive_timeout,
+        Some(1000),
         "precedence follows load order, so swapping the layers swaps the winner"
     );
 }
 
 #[test]
 fn a_later_list_replaces_an_earlier_one_instead_of_appending() {
+    let source = |id: &str| table([("type", text("xkb")), ("id", text(id))]);
     let defaults = table([(
-        "workspaces",
-        list(vec![
-            table([("id", text("one")), ("name", text("One"))]),
-            table([("id", text("two")), ("name", text("Two"))]),
-        ]),
+        "input-sources",
+        table([("sources", list(vec![source("us"), source("de")]))]),
     )]);
-    let user = table([(
-        "workspaces",
-        list(vec![table([("id", text("three")), ("name", text("Three"))])]),
-    )]);
+    let user = table([("input-sources", table([("sources", list(vec![source("gb")]))]))]);
     let config = Config::from_value(merge_layers(vec![defaults, user])).expect("valid");
     let ids: Vec<&str> = config
-        .workspaces
+        .input_sources
+        .as_ref()
+        .and_then(|sources| sources.sources.as_ref())
+        .expect("the sources")
         .iter()
-        .map(|workspace| workspace.id.as_deref().unwrap_or_default())
+        .map(|source| source.id.as_deref().unwrap_or_default())
         .collect();
     assert_eq!(
         ids,
-        vec!["three"],
+        vec!["gb"],
         "a list is replaced whole, so order and length come from one file"
     );
 }
@@ -98,7 +104,7 @@ fn salvage_keeps_the_sections_that_validate() {
     let document = table([
         ("compositor", table([("blur2", text("on"))])),
         ("cursor", table([("size", int(32))])),
-        ("window-management", table([("edge-tiling", flag(true))])),
+        ("window-management", table([("check-alive-timeout", int(900))])),
     ]);
     let salvaged = salvage(document);
     assert!(salvaged.config.compositor.is_none(), "the invalid section is dropped");
@@ -109,8 +115,8 @@ fn salvage_keeps_the_sections_that_validate() {
             .window_management
             .as_ref()
             .expect("management")
-            .edge_tiling,
-        Some(true)
+            .check_alive_timeout,
+        Some(900)
     );
     let report = salvaged.report.expect("dropping a section is reported");
     assert_eq!(report.problems().len(), 1);

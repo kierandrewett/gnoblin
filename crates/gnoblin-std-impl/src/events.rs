@@ -35,7 +35,7 @@ const WINDOW_PROPERTIES: [&str; 12] = [
 ];
 
 /// The screen properties whose changes the library watches.
-const SCREEN_PROPERTIES: [&str; 12] = [
+const SCREEN_PROPERTIES: [&str; 13] = [
     "x",
     "y",
     "width",
@@ -48,6 +48,9 @@ const SCREEN_PROPERTIES: [&str; 12] = [
     "make",
     "model",
     "identity",
+    // The strips the output's layer surfaces reserve: the work area changes, and each workspace computes again when its pass finds
+    // the area is not the one it computed for (`begin_compute`).
+    "reserved",
 ];
 
 impl State {
@@ -74,6 +77,7 @@ impl State {
             slides: Vec::new(),
             holding: HashMap::new(),
             policy: Policy::default(),
+            wm: crate::policy::WmSettings::default(),
             last_focus: None,
             active_written: None,
             list_written: None,

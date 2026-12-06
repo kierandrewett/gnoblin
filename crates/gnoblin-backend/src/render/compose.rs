@@ -102,7 +102,7 @@ use gnoblin_render::{
     TrackStart, TweenPlayer,
 };
 use gnoblin_types::{
-    Color, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
+    Color, Insets, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
 };
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 
@@ -496,23 +496,6 @@ struct WindowNode {
     snapshot_key: Option<Arc<ContentKey>>,
 }
 
-/// The window management policy the main seat publishes for the stock plugin to read.
-pub struct MainSeatPolicy {
-    pub edge_tiling: bool,
-    pub drag_constraint: &'static str,
-    pub focus_mode: &'static str,
-    pub focus_new_windows: &'static str,
-    pub raise_on_click: bool,
-    pub auto_raise: bool,
-    pub auto_raise_delay: i64,
-    pub focus_change_on_pointer_rest: bool,
-    pub double_click: &'static str,
-    pub middle_click: &'static str,
-    pub right_click: &'static str,
-    /// The declared workspaces, one `id:name` item each. Empty when the configuration declares none.
-    pub workspaces: Vec<String>,
-}
-
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -893,6 +876,17 @@ impl Composer {
         for (key, value) in values {
             self.write(node, key, value);
         }
+    }
+
+    /// Publishes the strips an output's layer surfaces reserve to its screen node's `reserved` (top, right, bottom, left),
+    /// announced as a `set` only when it differs from what the node holds. An output with no screen node yet publishes
+    /// nothing.
+    pub fn set_output_reserved(&mut self, output: OutputId, reserved: Insets) {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return;
+        };
+        let sides = [reserved.top, reserved.right, reserved.bottom, reserved.left].map(f64::from);
+        self.write(node, member::screen::RESERVED, TreeValue::ListDouble(sides.to_vec()));
     }
 
     /// Publishes the bytes an output's renderer holds, and the bytes capture keeps of its last frame, to its screen
@@ -2303,48 +2297,13 @@ impl Composer {
         self.publish_seat_screen();
     }
 
-    /// Publishes the main seat's window management policy, the values the stock plugin reads
-    /// from the seat. Each key is published only when its value changes.
-    pub fn publish_main_seat_policy(&mut self, policy: &MainSeatPolicy) {
+    /// Publishes the reduced-motion setting on the main seat, only when its value changes.
+    pub fn publish_main_seat_motion(&mut self) {
         let Some(seat) = self.main_seat else {
             return;
         };
         let reduced_motion = self.reduced_motion;
-        for (key, value) in [
-            (member::seat::EDGE_TILING, TreeValue::Bool(policy.edge_tiling)),
-            (member::seat::REDUCED_MOTION, TreeValue::Bool(reduced_motion)),
-            (
-                member::seat::DRAG_CONSTRAINT,
-                TreeValue::Text(policy.drag_constraint.to_owned()),
-            ),
-            (member::seat::FOCUS_MODE, TreeValue::Text(policy.focus_mode.to_owned())),
-            (
-                member::seat::FOCUS_NEW_WINDOWS,
-                TreeValue::Text(policy.focus_new_windows.to_owned()),
-            ),
-            (member::seat::RAISE_ON_CLICK, TreeValue::Bool(policy.raise_on_click)),
-            (member::seat::AUTO_RAISE, TreeValue::Bool(policy.auto_raise)),
-            (member::seat::AUTO_RAISE_DELAY, TreeValue::Int(policy.auto_raise_delay)),
-            (
-                member::seat::FOCUS_CHANGE_ON_POINTER_REST,
-                TreeValue::Bool(policy.focus_change_on_pointer_rest),
-            ),
-            (
-                member::seat::DOUBLE_CLICK,
-                TreeValue::Text(policy.double_click.to_owned()),
-            ),
-            (
-                member::seat::MIDDLE_CLICK,
-                TreeValue::Text(policy.middle_click.to_owned()),
-            ),
-            (
-                member::seat::RIGHT_CLICK,
-                TreeValue::Text(policy.right_click.to_owned()),
-            ),
-            (member::seat::WORKSPACES, TreeValue::ListText(policy.workspaces.clone())),
-        ] {
-            self.write(seat, key, value);
-        }
+        self.write(seat, member::seat::REDUCED_MOTION, TreeValue::Bool(reduced_motion));
     }
 
     /// Publishes the input devices the main seat has, one `id:name:caps` item each in the order they

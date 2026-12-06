@@ -46,10 +46,8 @@ member | binding_event.client | property object:client rw,optional | 0.2.0
 member | binding_event.context | property object:input_context rw | 0.2.0
 member | binding_event.delta_time | property double rw | 0.2.0
 member | binding_event.device | property object:device rw,optional | 0.2.0
-member | binding_event.drag_constraint | property string rw,optional | 0.2.0
 member | binding_event.dx | property double rw,optional | 0.2.0
 member | binding_event.dy | property double rw,optional | 0.2.0
-member | binding_event.edge_tiling | property bool rw,optional | 0.2.0
 member | binding_event.fingers | property uint rw,optional | 0.2.0
 member | binding_event.layout | property object:binding_collection rw,optional | 0.2.0
 member | binding_event.local_position | property object:input_point rw,optional | 0.2.0
@@ -93,6 +91,16 @@ member | device.context | property object:input_context rw | 0.2.0
 member | device.enabled | property bool rw | 0.2.0
 member | device.id | property string ro | 0.2.0
 member | device.name | property string ro | 0.2.0
+member | device_settings.acceleration | property enum:acceleration_profile rw,optional | 0.2.0
+member | device_settings.disable_while_typing | property bool rw,optional | 0.2.0
+member | device_settings.left_handed | property bool rw,optional | 0.2.0
+member | device_settings.middle_click_emulation | property bool rw,optional | 0.2.0
+member | device_settings.natural_scroll | property bool rw,optional | 0.2.0
+member | device_settings.scroll_speed | property double rw,optional | 0.2.0
+member | device_settings.speed | property double rw,optional | 0.2.0
+member | device_settings.tap_and_drag | property bool rw,optional | 0.2.0
+member | device_settings.tap_and_drag_lock | property bool rw,optional | 0.2.0
+member | device_settings.tap_to_click | property bool rw,optional | 0.2.0
 member | gesture_binding.on_begin | method (event:object:binding_event) -> bool? required | 0.2.0
 member | gesture_binding.on_cancel | method (event:object:binding_event) | 0.2.0
 member | gesture_binding.on_end | method (event:object:binding_event) | 0.2.0
@@ -124,6 +132,7 @@ member | input_context.settings | property object:seat_settings ro | 0.2.0
 member | input_hit.client | property object:client rw | 0.2.0
 member | input_hit.local_position | property object:input_point rw | 0.2.0
 member | input_manager.add_context | method (context:object:input_context) | 0.2.0
+member | input_manager.clear_device_settings | method (device:string) -> bool | 0.2.0
 member | input_manager.contexts | property list<object:input_context> ro | 0.2.0
 member | input_manager.device_added | signal (device:object:device) | 0.2.0
 member | input_manager.device_removed | signal (device:object:device) | 0.2.0
@@ -135,6 +144,7 @@ member | input_manager.find_device | method (id:string) -> object:device? | 0.2.
 member | input_manager.focused_client | property object:client ro | 0.2.0
 member | input_manager.primary | property object:input_context ro,always | 0.2.0
 member | input_manager.remove_context | method (context:object:input_context) -> bool | 0.2.0
+member | input_manager.set_device_settings | method (device:string, settings:object:device_settings) | 0.2.0
 member | input_point.x | property double rw | 0.2.0
 member | input_point.y | property double rw | 0.2.0
 member | key_binding.on_press | method (event:object:binding_event) -> bool? required | 0.2.0
@@ -173,14 +183,7 @@ member | pointer_drag_binding.on_cancel | method (event:object:binding_event) | 
 member | pointer_drag_binding.on_end | method (event:object:binding_event) | 0.2.0
 member | pointer_drag_binding.on_start | method (event:object:binding_event) -> bool? required | 0.2.0
 member | pointer_drag_binding.on_update | method (event:object:binding_event) | 0.2.0
-member | seat_settings.auto_raise | property bool rw | 0.2.0
-member | seat_settings.auto_raise_delay | property double rw | 0.2.0
 member | seat_settings.builtin_motion | property bool rw | 0.2.0
-member | seat_settings.edge_tiling | property bool rw | 0.2.0
-member | seat_settings.focus_change_on_pointer_rest | property bool rw | 0.2.0
-member | seat_settings.focus_mode | property string rw | 0.2.0
-member | seat_settings.focus_new_windows | property string rw | 0.2.0
-member | seat_settings.raise_on_click | property bool rw | 0.2.0
 member | seat_settings.reduced_motion | property bool rw | 0.2.0
 member | tablet.alive | property bool ro | 0.2.0
 member | tablet.bind | method (trigger:string, action?:callback:key_action, options?:object:binding_options) -> object:binding | 0.2.0
@@ -243,6 +246,7 @@ object | binding_info | base none record | 0.2.0
 object | binding_options | base none record | 0.2.0
 object | claim_info | base none record | 0.2.0
 object | device | base none | 0.2.0
+object | device_settings | base none record | 0.2.0
 object | gesture_binding | base none interface | 0.2.0
 object | input_context | base none ctor(name) | 0.2.0
 object | input_hit | base none record | 0.2.0

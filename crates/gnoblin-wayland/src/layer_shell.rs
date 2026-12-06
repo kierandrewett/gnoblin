@@ -397,7 +397,8 @@ impl State {
             .or_else(|| self.layers.focused_on_demand())
     }
 
-    /// Recomputes the reserved insets of every output and tells the window record.
+    /// Recomputes the reserved insets of every output, publishes them on the output's screen node (`reserved`, which std's
+    /// work area reads) and tells the window record.
     ///
     /// It runs after every layer change and every destruction, so the answer is always
     /// the sum over the surfaces that exist now: nothing has to be un-reserved
@@ -418,6 +419,9 @@ impl State {
         let outputs = self.output_ids();
         for output in &outputs {
             let reserved = totals.remove(output).unwrap_or(Insets::ZERO);
+            // Written every time: a screen node made since the last change takes the strip too (an unchanged value is not
+            // announced again).
+            self.composer.set_output_reserved(*output, reserved);
             let previous = self.layers.reserved.insert(*output, reserved);
             if previous == Some(reserved) {
                 continue;

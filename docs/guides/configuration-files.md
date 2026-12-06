@@ -32,8 +32,8 @@ input {
     }
 }
 
-// A section with one setting: focus follows the pointer.
-window-management {
+// A plugin's block with one setting: focus follows the pointer.
+window-state {
     focus-mode "hover"
 }
 
@@ -78,7 +78,7 @@ the top.
 // Defaults first: a file here can be overridden by anything below it.
 include "defaults.kdl"
 
-window-management {
+window-state {
     focus-mode "hover"
 }
 
@@ -122,7 +122,8 @@ that order, one after the other, so a line after an `include` beats what the inc
 
 - **A block** (`input { ... }`) merges with an earlier block of the same name, setting by setting, at any depth.
 - **A keyed block** (`output "DP-1" { ... }`) merges with the earlier block of the same name and key.
-- **A setting** (`scale 1.5`) replaces the earlier setting of that name whole.
+- **A setting** (`scale 1.5`) replaces the earlier setting of that name whole. Inside a plugin section, settings follow
+  the rules in [How plugin sections merge](#how-plugin-sections-merge).
 - **An entry of a list or table**, such as an output, is one entry whichever way it is written: `output "DP-1" { ... }` and
   `output { DP-1 { ... } }` merge with each other like two keyed blocks.
 - Writing one entry twice in the same stretch of a file (with no `include` line between the two) is an error, because one of
@@ -188,6 +189,36 @@ except `watch`: it is a removed key, and a line with it is a warning and is drop
 A name within two typing mistakes of one of the compositor's sections, such as `cursr`, is a warning that says what you
 probably meant. Any other name is taken as a plugin's. A plugin that is not bundled and has no file is `missing` in
 `gnoblinctl plugin list`, and the error lists where Gnoblin looked.
+
+### How plugin sections merge
+
+A plugin has no schema that tells Gnoblin which of its keys are single settings and which are lists, so a plugin section
+merges by where each line is written. A stretch is the part of one file between two `include` lines.
+
+1. Lines of one name written in one stretch are all kept, in the order written: `workspace "a"` and `workspace "b"` are
+   two workspaces.
+2. A line of that name in a later stretch (another file, or after an `include` line) replaces every earlier line of the
+   name. That is how `config.kdl` overrides a setting, or a whole list, that a drop-in wrote.
+3. A block with a key (`rule "web" { ... }`, `workspace "chat" { }`) merges with the block of the same name and key, in
+   any file, as in the compositor's sections. So does a line with a key and properties (`gesture "mute" fingers=3`).
+4. The host's keys `enabled` and `path` are single settings: a later one replaces the earlier one.
+
+A line is never keyed by a number or a boolean, so `radius 5` is the setting `radius`. A setting written twice in one
+stretch, such as `radius 5` and `radius 10` in one block, is reported by the plugin with both lines, and the plugin uses
+neither value.
+
+```kdl
+// ~/.config/gnoblin/conf.d/10-blur.kdl
+blur {
+    radius 5
+    passes 2
+}
+
+// ~/.config/gnoblin/config.kdl, after its include of conf.d: the radius is 10, the passes stay 2.
+blur {
+    radius 10
+}
+```
 
 ## Reload config.kdl
 
@@ -269,25 +300,30 @@ gnoblinctl config reload        # reload now
 Each section has its own page, with a complete example and the accepted values and default of every setting. **Applies**
 says when a change takes effect: **At once** on save or reload, **Next login** when the process that reads it starts again.
 
-| Section               | What it sets                                         | Applies    | Page                                                         |
-| --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
-| `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
-| `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
-| `workspaces`          | The workspaces `workspace-switcher` makes            | Next login | [Workspaces](/guides/workspaces)                             |
-| `window-management`   | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
-| `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
-| `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |
-| `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter) |
-| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                       |
-| `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)      |
-| `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)     |
-| `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                 |
-| `compositor`          | Backend, renderer, memory limits                     | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)    |
-| `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                 |
-| `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                     |
-| `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                   |
-| `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                   |
-| `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                 |
+| Section               | What it sets                                         | Applies    | Page                                                                         |
+| --------------------- | ---------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
+| `idle`                | Lock and switch the monitors off after idle time     | At once    | [Lock screen](/guides/lock-screen#lock-and-blank-after-a-time-without-input) |
+| `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                                               |
+| `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                                               |
+| `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                                             |
+| `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)                               |
+| `layer-rules`         | Blur, opacity and input of bars and docks            | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
+| `output-profiles`     | Settings for sets of monitors, as kanshi has them    | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
+| `input-devices`       | Settings for one mouse or touchpad                   | At once    | [Input devices](/guides/input-devices#settings-for-one-device)               |
+| `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
+| `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                                             |
+| `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)                       |
+| `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter)                 |
+| `input`               | Mouse, touchpad, trackball, pointing stick, keyboard | At once    | [Input devices](/guides/input-devices)                                       |
+| `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)                      |
+| `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)                     |
+| `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                                 |
+| `compositor`          | Backend, renderer, memory limits                     | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)                    |
+| `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                                 |
+| `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                                     |
+| `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                                   |
+| `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                                   |
+| `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                                 |
 
 A top-level node that is none of the compositor's sections is a [plugin section](#plugin-sections). `shortcuts`,
 `touchpad-gestures`, `autostart` and `visual-bell` are the blocks of the bundled plugins of those names:

@@ -548,41 +548,6 @@ pub(crate) fn inherit_record_list<T>(
     record_list(map, key, path, out, expected, parse).map(Inherit::Value)
 }
 
-/// The list a section is, for a section whose value is a list of records rather
-/// than a table of settings.
-pub(crate) fn section_records<T>(
-    value: &mut Value,
-    path: &Path,
-    out: &mut Parser,
-    expected: &'static str,
-    parse: fn(&mut BTreeMap<String, Value>, &Path, &mut Parser) -> Option<T>,
-) -> Vec<T> {
-    let Some(items) = list_value(value, path, out, expected) else {
-        return Vec::new();
-    };
-    parse_records(items.as_mut_slice(), path, out, parse)
-}
-
-/// The list at `value`, or a problem when it is not a list.
-pub(crate) fn list_value<'m>(
-    value: &'m mut Value,
-    path: &Path,
-    out: &mut Parser,
-    expected: &'static str,
-) -> Option<&'m mut Vec<Value>> {
-    if let Value::List(items) = value {
-        return Some(items);
-    }
-    out.problem(
-        path,
-        Fault::WrongType {
-            expected,
-            found: value.kind(),
-        },
-    );
-    None
-}
-
 /// Parse each entry of a list, dropping the ones that were refused.
 fn parse_records<T>(
     items: &mut [Value],

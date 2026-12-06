@@ -571,6 +571,19 @@ impl Host {
             .collect())
     }
 
+    /// Every layer-shell surface (`surface` node of `role` `layer`) the compositor has published, in the order they came into the
+    /// tree. Like windows they arrive unparented, so this lists them by class. Attaches to the tree if this generation has not.
+    pub fn layer_surfaces(&self) -> Result<Vec<Node>> {
+        let mut layers = Vec::new();
+        for id in self.class_node_ids("surface")? {
+            let node = Node::new(self.clone(), id);
+            if node.get_text("role")? == "layer" {
+                layers.push(node);
+            }
+        }
+        Ok(layers)
+    }
+
     /// The ids of every node of the class called `name` that the compositor has published, by id.
     fn class_node_ids(&self, name: &str) -> Result<Vec<NodeId>> {
         let class = self.class(name)?;

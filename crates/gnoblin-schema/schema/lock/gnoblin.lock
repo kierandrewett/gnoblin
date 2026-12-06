@@ -17,6 +17,9 @@ member | idle.idle_ms | property uint rw | 0.2.0
 member | idle.inhibit | method (holder:string) | 0.2.0
 member | idle.inhibitors | property uint rw | 0.2.0
 member | idle.uninhibit | method (holder:string) | 0.2.0
+member | input_devices.clear | method (owner:string, device:string) | 0.2.0
+member | input_devices.devices | property list<string> rw | 0.2.0
+member | input_devices.set | method (owner:string, device:string, settings:string) | 0.2.0
 member | operation.completed | signal (operation_id:uint, method:string, ok:bool, error:string, sequence:uint, time:uint) | 0.2.0
 member | output.added | signal (output_id:string, output:object:output) | 0.2.0
 member | output.apply | method (x?:int, y?:int, scale?:double, transform?:uint, enabled?:bool, mode?:string, supersample?:double) | 0.2.0
@@ -155,6 +158,7 @@ member | workspace.removed | signal (workspace_id:uint, last:object:workspace) |
 object | config | base none | 0.2.0
 object | eis | base none | 0.2.0
 object | idle | base none | 0.2.0
+object | input_devices | base none | 0.2.0
 object | operation | base none | 0.2.0
 object | output | base none | 0.2.0
 object | portal_outcome | base none | 0.2.0

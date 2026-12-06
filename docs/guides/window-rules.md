@@ -231,7 +231,7 @@ The library's focus policy runs only when a plugin starts it with `FocusPolicy::
 `window-state` plugin starts it. With no plugin starting it, no window takes the keyboard: a new window is not focused and
 a click does not move the focus.
 
-The policy follows the [window-management section](/guides/window-management#focus) of `config.kdl`: by default a click
+The policy follows the [window-state block](/guides/window-management#focus) of `config.kdl`: by default a click
 focuses and raises a window, and a window that a launcher started does not take focus from the one you are using.
 
 A plugin that decides focus itself does not start the policy. Turn `window-state` off in `config.kdl` so that only your

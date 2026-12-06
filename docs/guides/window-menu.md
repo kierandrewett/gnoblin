@@ -13,7 +13,7 @@ To turn either off, write `window-menu false` or `alerts false` in `config.kdl`;
 The menu opens when:
 
 - You right-click a titlebar. That runs `action-right-click-titlebar` of the
-  [window-management section](/guides/window-management#titlebar-clicks), which is `menu` by default.
+  [window-state block](/guides/window-management#titlebar-clicks), which is `menu` by default.
 - A client calls `xdg_toplevel.show_window_menu` with a serial the compositor gave it on an input event. A request with any
   other serial is ignored, because a menu takes the keyboard and a client could otherwise steal it.
 - You press `Alt+space`, which the `window-menu` plugin binds for the focused window

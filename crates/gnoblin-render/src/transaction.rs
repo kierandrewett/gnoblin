@@ -1252,6 +1252,13 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::NotOwner);
     }
+    // Only a layer surface lets the pointer through: a window's surfaces and the compositor's take the pointer as the protocol
+    // says.
+    if let ("pointer_through", TreeValue::Bool(true)) = (key, value)
+        && work.text(node, "role") != Some("layer")
+    {
+        return Err(Code::NotOwner);
+    }
     if let ("reserve", TreeValue::ListDouble(insets)) = (key, value)
         && !(insets.is_empty()
             || (insets.len() == 4

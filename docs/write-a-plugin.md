@@ -240,11 +240,13 @@ fn apply(g: &Gnoblin, block: &Block) {
     for problem in block.unknown(&["greeting", "count"]) {
         g.report_config(&problem);
     }
-    if let Some(key) = block.get("greeting") {
-        match key.string() {
+    match block.get("greeting") {
+        Ok(Some(key)) => match key.string() {
             Ok(greeting) => g.log(greeting),
             Err(problem) => g.report_config(&problem),
-        }
+        },
+        Ok(None) => {}
+        Err(problem) => g.report_config(&problem),
     }
 }
 
@@ -256,6 +258,13 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
+`block.get("greeting")` reads a single setting. It returns a problem that names both lines when one file writes the
+setting twice in one place. A later file that writes it again replaces it instead (see
+[How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge)).
+
+`block.all("workspace")` reads a list: every key of that name, in the order written. `node.child("name")` reads a single
+setting inside a block, as `get` does.
+
 Each key has typed readers:
 
 - `bool`, `int`, `float` and `string` take one value.
@@ -266,6 +275,7 @@ file and line in front:
 
 ```text
 config.kdl:3: `count` takes a whole number, not a string
+config.kdl:5: `count` of this plugin's section is written twice, at config.kdl:4 and config.kdl:5; write it once
 ```
 
 An entry of a list, such as one shortcut, can take its settings as properties (`terminal binding="Super+Return"`) or as

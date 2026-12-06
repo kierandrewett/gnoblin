@@ -479,7 +479,6 @@ mod tests {
 
     use gnoblin_lock::{Event as LockEvent, State as LockState};
     use gnoblin_types::ClientId;
-    use gnoblin_wm_api::WmOptions;
 
     use super::*;
 
@@ -492,12 +491,10 @@ mod tests {
             display,
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),
             &gnoblin_config::Protocols::default(),
-            crate::extension::TitlebarActions::default(),
             crate::server::CursorSettings::default(),
             &[],
             crate::lock_auth::LockAuth::new(std::sync::Arc::new(gnoblin_lock_auth::FakeAuthenticator::new()), None).0,
@@ -846,12 +843,10 @@ mod tests {
             display,
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),
             &gnoblin_config::Protocols::default(),
-            crate::extension::TitlebarActions::default(),
             crate::server::CursorSettings::default(),
             &[],
             crate::lock_auth::LockAuth::new(std::sync::Arc::new(gnoblin_lock_auth::FakeAuthenticator::new()), None).0,

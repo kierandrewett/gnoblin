@@ -20,7 +20,7 @@ use std::time::Duration;
 use gnoblin_backend::headless::Headless;
 use gnoblin_backend::{InputEvent, TouchPhase};
 use gnoblin_types::{DeviceId, OutputId, Point};
-use gnoblin_wayland::{Config, ControlHandle, NewWindowFocus, Server, SessionSnapshot, WmOptions};
+use gnoblin_wayland::{Config, ControlHandle, Server, SessionSnapshot};
 
 /// What the session thread hands back once the compositor is listening.
 type Started = Result<(ControlHandle, Arc<Mutex<SessionSnapshot>>), String>;
@@ -175,16 +175,11 @@ impl Drop for ConformanceSession {
 fn run_session(socket: PathBuf, ready: &mpsc::Sender<Started>) {
     let config = Config {
         socket_path: Some(socket),
-        // The conformance suite expects a new window to take the keyboard, as the compositors it was written for do;
-        // the document's default refuses that.
-        wm: WmOptions {
-            new_window_focus: NewWindowFocus::Allow,
-            ..WmOptions::default()
-        },
         // A client that does not answer a ping would have its windows marked unresponsive in the middle of a test.
         check_alive_timeout: Duration::ZERO,
-        // The conformance suite runs against the stock desktop: the window manager that places and focuses windows.
-        window_manager: Some(gnoblin_std_wm::factory()),
+        // The conformance suite runs against the stock desktop: the window manager that places and focuses windows. The
+        // suite expects a new window to take the keyboard, as the compositors it was written for do.
+        window_manager: Some(gnoblin_std_wm::factory_allowing_new_windows()),
         ..Config::default()
     };
     let server = match Server::new(Box::new(Headless::new()), config) {

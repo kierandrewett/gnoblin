@@ -106,14 +106,17 @@ fn rule(node: &Node, defaults: Settings, problems: &mut Vec<Problem>) -> Option<
     };
     problems.extend(node.unknown(RULE_KEYS));
     let settings = settings(|key| node.child(key), defaults, problems);
-    let window = match node.child("window").map(Match::parse) {
-        Some(Ok(window)) => window,
-        Some(Err(problem)) => {
+    let window = match node
+        .child("window")
+        .and_then(|found| found.map(Match::parse).transpose())
+    {
+        Ok(Some(window)) => window,
+        Err(problem) => {
             problems.push(problem);
             problems.push(node.problem(format!("the rule `{name}` names no window until its `window` is fixed")));
             return None;
         }
-        None => {
+        Ok(None) => {
             problems.push(node.problem(format!("the rule `{name}` needs a `window`: `window app-id=\"…\"`")));
             return None;
         }
@@ -121,13 +124,25 @@ fn rule(node: &Node, defaults: Settings, problems: &mut Vec<Problem>) -> Option<
     Some(Rule { name, window, settings })
 }
 
+/// The node a reader of one setting found; a setting written twice is a problem and keeps the value it would have had.
+fn found<'a>(result: Result<Option<&'a Node>, Problem>, problems: &mut Vec<Problem>) -> Option<&'a Node> {
+    result.unwrap_or_else(|problem| {
+        problems.push(problem);
+        None
+    })
+}
+
 /// `base` with the settings `get` finds over it; each mistake goes to `problems` and keeps the value of `base`.
-fn settings<'a>(get: impl Fn(&str) -> Option<&'a Node>, base: Settings, problems: &mut Vec<Problem>) -> Settings {
+fn settings<'a>(
+    get: impl Fn(&str) -> Result<Option<&'a Node>, Problem>,
+    base: Settings,
+    problems: &mut Vec<Problem>,
+) -> Settings {
     let mut settings = base;
-    if let Some(node) = get("radius") {
+    if let Some(node) = found(get("radius"), problems) {
         keep(&mut settings.radius, number(node, 0.0, MAX_RADIUS), problems);
     }
-    if let Some(node) = get("passes") {
+    if let Some(node) = found(get("passes"), problems) {
         let passes = whole(
             node,
             |passes| (1..=i64::from(MAX_PASSES)).contains(&passes),
@@ -135,7 +150,7 @@ fn settings<'a>(get: impl Fn(&str) -> Option<&'a Node>, base: Settings, problems
         );
         keep(&mut settings.passes, passes, problems);
     }
-    if let Some(node) = get("downscale") {
+    if let Some(node) = found(get("downscale"), problems) {
         let downscale = whole(
             node,
             |scale| DOWNSCALES.iter().any(|known| i64::from(*known) == scale),
@@ -146,13 +161,13 @@ fn settings<'a>(get: impl Fn(&str) -> Option<&'a Node>, base: Settings, problems
         );
         keep(&mut settings.downscale, downscale, problems);
     }
-    if let Some(node) = get("noise") {
+    if let Some(node) = found(get("noise"), problems) {
         keep(&mut settings.noise, number(node, 0.0, 1.0), problems);
     }
-    if let Some(node) = get("tint") {
+    if let Some(node) = found(get("tint"), problems) {
         keep(&mut settings.tint, tint(node), problems);
     }
-    if let Some(node) = get("grade") {
+    if let Some(node) = found(get("grade"), problems) {
         match grade(node) {
             Ok([saturation, brightness, contrast]) => {
                 settings.saturation = saturation;
@@ -394,10 +409,21 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_written_again_wins_as_config_kdl_merges_it() {
-        let (config, problems) = read_text("    radius 4\n    radius 8\n");
-        assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(config.settings.radius, 8.0);
+    fn a_setting_written_twice_in_one_file_is_a_problem_with_both_lines_and_keeps_its_value() {
+        // One file writes `radius` twice: one of the two is a mistake, and neither is taken (a later file that writes it again
+        // replaces it in the merge of `config.kdl` instead). The same in a rule, where the rule keeps the block's value.
+        let (config, problems) = read_text(
+            "    radius 4\n    radius 8\n    rule \"r\" {\n        window app-id=\"foot\"\n        passes 2\n        passes 4\n    }\n",
+        );
+        assert_eq!(
+            problems,
+            [
+                "config.kdl:3: `radius` of this plugin's section is written twice, at config.kdl:2 and config.kdl:3; write it once",
+                "config.kdl:7: `passes` of `rule` is written twice, at config.kdl:6 and config.kdl:7; write it once",
+            ]
+        );
+        assert_eq!(config.settings.radius, Settings::default().radius);
+        assert_eq!(config.rules[0].settings.passes, Settings::default().passes);
     }
 
     #[test]

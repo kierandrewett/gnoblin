@@ -56,8 +56,19 @@ impl Reader {
             ..Rule::default()
         };
         let before = self.errors.len();
+        let mut read: Vec<&str> = Vec::new();
         for child in node.children() {
-            let _ = self.rule_key(&mut rule, child);
+            // Each key of a rule is one setting: written twice in one place, it is a mistake with both lines (`Node::child`).
+            if read.contains(&child.name()) {
+                continue;
+            }
+            read.push(child.name());
+            match node.child(child.name()) {
+                Ok(_) => {
+                    let _ = self.rule_key(&mut rule, child);
+                }
+                Err(problem) => self.errors.push(problem),
+            }
         }
         if self.errors.len() > before {
             self.error(node, format!("the rule `{name}` is left out until it is fixed"));
@@ -457,6 +468,23 @@ mod tests {
                 .iter()
                 .any(|error| error.contains("config.kdl:6:")
                     && error.contains("`colour` is not something a match tests")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn a_key_written_twice_in_a_rule_is_reported_with_both_lines_and_the_rule_left_out() {
+        let (rules, errors) = read_text(
+            "window-rules {\n    rule \"dim\" {\n        match app-id=\"foot\"\n        opacity 0.5\n        opacity 0.8\n    }\n}\n",
+        );
+        assert!(rules.is_empty());
+        assert!(
+            errors.iter().any(|error| error
+                == "config.kdl:5: `opacity` of `rule` is written twice, at config.kdl:4 and config.kdl:5; write it once"),
+            "{errors:?}"
+        );
+        assert!(
+            errors.iter().any(|error| error.contains("the rule `dim` is left out")),
             "{errors:?}"
         );
     }

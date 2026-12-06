@@ -571,35 +571,52 @@ mod tests {
         }
     }
 
+    fn double(value: f64) -> GnoblinValue {
+        GnoblinValue {
+            size: core::mem::size_of::<GnoblinValue>() as u32,
+            kind: abi::VALUE_DOUBLE,
+            flags: 0,
+            reserved: 0,
+            bits: value.to_bits(),
+            ptr: core::ptr::null(),
+            len: 0,
+        }
+    }
+
     #[test]
     fn setting_set_names_what_went_wrong() {
         let _serial = serial();
         let slots = ProviderSlots::new();
         let generation = generation("a.so");
-        let action = text("lower");
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", &action),
+            setting_set_in(&slots, generation.ctx, "a11y.zoom", &double(2.0)),
             abi::E_OK
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", &text("blink")),
+            setting_set_in(&slots, generation.ctx, "a11y.zoom", &double(f64::NAN)),
             abi::E_REFUSED
         );
+        let word = text("frame");
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "bell.flash", &action),
+            setting_set_in(&slots, generation.ctx, "bell.flash", &word),
             abi::E_NO_SUCH_MEMBER,
             "the visual bell is the `visual-bell` plugin's, not a setting of the compositor"
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "no.such.key", &action),
+            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", &text("lower")),
+            abi::E_NO_SUCH_MEMBER,
+            "titlebar clicks are the `window-state` plugin's, not a setting of the compositor"
+        );
+        assert_eq!(
+            setting_set_in(&slots, generation.ctx, "no.such.key", &word),
             abi::E_NO_SUCH_MEMBER
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.edge_tiling", &action),
+            setting_set_in(&slots, generation.ctx, "wm.check_alive_timeout", &word),
             abi::E_TYPE
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", core::ptr::null()),
+            setting_set_in(&slots, generation.ctx, "a11y.zoom", core::ptr::null()),
             abi::E_ERR
         );
     }

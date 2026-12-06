@@ -1938,108 +1938,20 @@ fn the_main_seat_is_a_compositor_node_under_the_root() {
     )));
 }
 
-#[test]
-fn the_main_seat_publishes_its_window_management_policy() {
-    let mut composer = stock_composer();
-    let seat = composer.add_main_seat("seat0").expect("a seat node");
-    composer.with_scene(|scene| {
-        for key in ["edge_tiling", "focus_mode", "auto_raise_delay", "right_click"] {
-            assert_eq!(scene.value(seat, key), None, "{key}: the default is not stored yet");
-        }
-    });
-
-    let mut policy = MainSeatPolicy {
-        edge_tiling: true,
-        drag_constraint: "minimum_strip",
-        focus_mode: "hover",
-        focus_new_windows: "prevent",
-        raise_on_click: true,
-        auto_raise: true,
-        auto_raise_delay: 250,
-        focus_change_on_pointer_rest: false,
-        double_click: "toggle-maximize",
-        middle_click: "lower",
-        right_click: "menu",
-        workspaces: vec!["1:Workspace 1".to_owned(), "2:Workspace 2".to_owned()],
-    };
-    composer.publish_main_seat_policy(&policy);
-    composer.with_scene(|scene| {
-        assert_eq!(scene.value(seat, "edge_tiling"), Some(&TreeValue::Bool(true)));
-        assert_eq!(
-            scene.value(seat, "workspaces"),
-            Some(&TreeValue::ListText(vec![
-                "1:Workspace 1".to_owned(),
-                "2:Workspace 2".to_owned()
-            ]))
-        );
-        assert_eq!(scene.text(seat, "drag_constraint"), Some("minimum_strip"));
-        assert_eq!(scene.text(seat, "focus_mode"), Some("hover"));
-        assert_eq!(scene.text(seat, "focus_new_windows"), Some("prevent"));
-        assert_eq!(scene.value(seat, "raise_on_click"), Some(&TreeValue::Bool(true)));
-        assert_eq!(scene.value(seat, "auto_raise"), Some(&TreeValue::Bool(true)));
-        assert_eq!(scene.value(seat, "auto_raise_delay"), Some(&TreeValue::Int(250)));
-        assert_eq!(
-            scene.value(seat, "focus_change_on_pointer_rest"),
-            Some(&TreeValue::Bool(false))
-        );
-        assert_eq!(scene.text(seat, "double_click"), Some("toggle-maximize"));
-        assert_eq!(scene.text(seat, "middle_click"), Some("lower"));
-        assert_eq!(scene.text(seat, "right_click"), Some("menu"));
-    });
-    let changes = composer.take_tree_changes();
-    assert!(changes.iter().any(|change| matches!(
-        change,
-        TreeChange::Set { node, key, value: TreeValue::Bool(true) } if *node == seat && key == "edge_tiling"
-    )));
-    assert!(changes.iter().any(|change| matches!(
-        change,
-        TreeChange::Set { node, key, value: TreeValue::Int(250) } if *node == seat && key == "auto_raise_delay"
-    )));
-
-    composer.publish_main_seat_policy(&policy);
-    assert!(
-        composer.take_tree_changes().is_empty(),
-        "an unchanged policy is not republished"
-    );
-
-    policy.auto_raise_delay = 900;
-    composer.publish_main_seat_policy(&policy);
-    let changes = composer.take_tree_changes();
-    assert_eq!(changes.len(), 1, "a reload publishes only the value it changed");
-    assert!(matches!(
-        &changes[0],
-        TreeChange::Set { node, key, value: TreeValue::Int(900) } if *node == seat && key == "auto_raise_delay"
-    ));
-}
-
 /// The main seat carries the reduced-motion setting the composer honours, so the stock plugin
 /// reads the same answer the compositor applies. Only a change is published.
 #[test]
 fn the_main_seat_publishes_reduced_motion_and_republishes_it_when_it_changes() {
     let mut composer = stock_composer();
     let seat = composer.add_main_seat("seat0").expect("a seat node");
-    let policy = MainSeatPolicy {
-        edge_tiling: false,
-        drag_constraint: "work_area",
-        focus_mode: "click",
-        focus_new_windows: "prevent",
-        raise_on_click: true,
-        auto_raise: false,
-        auto_raise_delay: 500,
-        focus_change_on_pointer_rest: false,
-        double_click: "toggle-maximize",
-        middle_click: "lower",
-        right_click: "menu",
-        workspaces: Vec::new(),
-    };
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     composer.with_scene(|scene| {
         assert_eq!(scene.value(seat, "reduced_motion"), Some(&TreeValue::Bool(false)));
     });
     composer.take_tree_changes();
 
     composer.set_reduced_motion(true);
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     let changes = composer.take_tree_changes();
     assert_eq!(changes.len(), 1, "only the setting changed: {changes:?}");
     assert!(matches!(
@@ -2047,7 +1959,7 @@ fn the_main_seat_publishes_reduced_motion_and_republishes_it_when_it_changes() {
         TreeChange::Set { node, key, value: TreeValue::Bool(true) } if *node == seat && key == "reduced_motion"
     ));
 
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     assert!(
         composer.take_tree_changes().is_empty(),
         "an unchanged setting is not republished"

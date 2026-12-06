@@ -64,7 +64,7 @@ use smithay::backend::session::libseat::LibSeatSession;
 use smithay::reexports::calloop::LoopHandle;
 use smithay::reexports::input as libinput;
 
-use gnoblin_backend::input_settings::DeviceBook;
+use gnoblin_backend::input_settings::{DeviceBook, DeviceOverride};
 use gnoblin_backend::{
     DeviceCaps, DeviceInfo, DeviceKind, InputEvent, InputSource, PadLayout, RawTouchpadKind, RawTouchpadPhase,
     RawTouchpadSample, TabletAxes, TabletTool, ToolAxes, ToolKind, TouchPhase, single_line,
@@ -214,6 +214,14 @@ impl Libinput {
     /// A device that refuses a setting is reported in the log once, and the rest of its settings still apply.
     pub fn set_input_settings(&mut self, input: &Input) {
         for refused in self.book.set_input(input.clone()) {
+            refused.report();
+        }
+    }
+
+    /// Takes the per-device entries plugins set: each device one names gets its settings over its kind's, now and when it arrives
+    /// later, and a device no entry names any more goes back to its kind's. Refusals are reported as for the section.
+    pub fn set_device_overrides(&mut self, overrides: &[DeviceOverride]) {
+        for refused in self.book.set_overrides(overrides.to_vec()) {
             refused.report();
         }
     }

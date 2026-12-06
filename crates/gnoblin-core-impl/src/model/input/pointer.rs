@@ -26,7 +26,7 @@ use gnoblin_object::{Obj, Val};
 use super::binding::DEFAULT_THRESHOLD;
 use super::context::hit_client;
 use super::hooks::{self, Basis, HookAnswer, InputHook};
-use super::{BindingRegistration, ClaimEntry, Matcher, with};
+use super::{BindingRegistration, ClaimEntry, Matcher};
 use crate::events::ClaimNotice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +42,6 @@ enum PointerPressPhase {
 /// One pointer chord from its start to its end or cancel.
 pub(super) struct PointerPress {
     context: Obj,
-    seat: u64,
     spec_key: String,
     device: String,
     origin: (f64, f64),
@@ -109,13 +108,9 @@ impl Matcher for PointerMatcher {
                     // A second start before the end: the first one's end was lost. It ends as cancelled.
                     cancel(cx, &previous, false);
                 }
-                let seat = with(cx.ctx(), |table| {
-                    table.contexts.get(&context).map_or(0, |held| held.seat)
-                });
                 let client = hit_client(cx, at.0, at.1).map(|(client, ..)| client);
                 let press = Rc::new(RefCell::new(PointerPress {
                     context,
-                    seat,
                     spec_key: claim.spec_key.clone(),
                     device: claim.device.clone(),
                     origin: at,
@@ -198,13 +193,10 @@ fn event_of(
     phase: Option<&str>,
 ) -> Option<(Val, f64)> {
     let held = press.borrow();
-    let (constraint, edge_tiling) = hooks::drag_policy(held.seat);
     let mut extra = vec![
         ("button", Val::Uint(u64::try_from(held.button).unwrap_or(0))),
         ("dx", Val::Double(at.0 - held.origin.0)),
         ("dy", Val::Double(at.1 - held.origin.1)),
-        ("drag_constraint", Val::Text(constraint)),
-        ("edge_tiling", Val::Bool(edge_tiling)),
     ];
     if let Some(phase) = phase {
         extra.push(("phase", cx.enum_val("binding_phase", phase).ok()?));

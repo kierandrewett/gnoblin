@@ -33,7 +33,7 @@ impl ClassInfo for Kinds {
             "layer" => (ValueType::Int, false),
             "count" => (ValueType::Uint, false),
             "ratio" | "frame_rate" => (ValueType::Double, false),
-            "visible" | "placement_override" => (ValueType::Bool, false),
+            "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
             "reserve" => (ValueType::ListDouble, false),
             "x" | "width" => {
@@ -596,6 +596,38 @@ fn placement_override_is_refused_on_a_surface_the_plugin_may_not_place() {
         );
         assert!(
             apply(&mut scene, set(surface, "placement_override", TreeValue::Bool(false))).is_none(),
+            "{role:?}: false asks for nothing"
+        );
+    }
+}
+
+/// Only a layer surface lets the pointer through: `pointer_through` true on any other surface is refused `not-owner` and leaves
+/// no value, and false is never refused.
+#[test]
+fn pointer_through_is_refused_on_a_surface_that_is_not_a_layer_surface() {
+    let mut scene = scene();
+    let layer = compositor_surface(&mut scene, 0x220, Some("layer"));
+    assert!(apply(&mut scene, set(layer, "pointer_through", TreeValue::Bool(true))).is_none());
+    assert_eq!(scene.value(layer, "pointer_through"), Some(&TreeValue::Bool(true)));
+    for (raw, role) in [
+        (0x221, Some("toplevel")),
+        (0x222, Some("popup")),
+        (0x223, Some("subsurface")),
+        (0x224, Some("lock")),
+        (0x225, None),
+    ] {
+        let surface = compositor_surface(&mut scene, raw, role);
+        assert_refused(
+            apply(&mut scene, set(surface, "pointer_through", TreeValue::Bool(true))),
+            Code::NotOwner,
+        );
+        assert_eq!(
+            scene.value(surface, "pointer_through"),
+            None,
+            "{role:?}: a refused write leaves no value"
+        );
+        assert!(
+            apply(&mut scene, set(surface, "pointer_through", TreeValue::Bool(false))).is_none(),
             "{role:?}: false asks for nothing"
         );
     }

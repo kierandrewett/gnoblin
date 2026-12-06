@@ -25,7 +25,6 @@ use gnoblin_backend::{Backend, BackendError, BackendEvent, Host, InputSource, Ou
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::OutputId;
 use gnoblin_wayland::{ClientRole, Config, ControlHandle, LoopError, Server, TreeHooks};
-use gnoblin_wayland::{NewWindowFocus, WmOptions};
 use smithay::reexports::calloop::LoopHandle;
 use wayland_client::DispatchError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
@@ -182,7 +181,6 @@ impl Session {
             role,
             true,
             gnoblin_wayland::MonitorSettings::default(),
-            WmOptions::default(),
             TreeHooks::default(),
             Extras::default(),
         )
@@ -196,7 +194,6 @@ impl Session {
             role,
             true,
             gnoblin_wayland::MonitorSettings::default(),
-            WmOptions::default(),
             tree,
             Extras::default(),
         );
@@ -208,45 +205,14 @@ impl Session {
     /// observer told every time the compositor publishes its state (on the loop's own thread, in order) and a clock the
     /// loop reads instead of the system's.
     pub fn start_with_extras(role: Option<ClientRole>, tree: TreeHooks, extras: Extras) -> Self {
-        let session = Self::boot(
-            role,
-            true,
-            gnoblin_wayland::MonitorSettings::default(),
-            WmOptions::default(),
-            tree,
-            extras,
-        );
+        let session = Self::boot(role, true, gnoblin_wayland::MonitorSettings::default(), tree, extras);
         session.handle.control.set_reduced_motion(true);
         session
     }
 
-    /// A session where a new window takes focus, as `focus_new_windows = allow` configures it.
-    /// The default session refuses that, which is the documented default.
-    pub fn start_allowing_focus(role: Option<ClientRole>) -> Self {
-        let wm = WmOptions {
-            new_window_focus: NewWindowFocus::Allow,
-            ..WmOptions::default()
-        };
-        Self::boot(
-            role,
-            true,
-            gnoblin_wayland::MonitorSettings::default(),
-            wm,
-            TreeHooks::default(),
-            Extras::default(),
-        )
-    }
-
     /// A session whose `monitors` table sets `monitors`, as the composition root reads it.
     pub fn start_with_monitors(role: Option<ClientRole>, monitors: gnoblin_wayland::MonitorSettings) -> Self {
-        Self::boot(
-            role,
-            true,
-            monitors,
-            WmOptions::default(),
-            TreeHooks::default(),
-            Extras::default(),
-        )
+        Self::boot(role, true, monitors, TreeHooks::default(), Extras::default())
     }
 
     /// A session whose backend reports no gamma, power or mode control, so none of those protocols is advertised and
@@ -256,7 +222,6 @@ impl Session {
             role,
             false,
             gnoblin_wayland::MonitorSettings::default(),
-            WmOptions::default(),
             TreeHooks::default(),
             Extras::default(),
         )
@@ -267,7 +232,6 @@ impl Session {
         role: Option<ClientRole>,
         controls: bool,
         monitors: gnoblin_wayland::MonitorSettings,
-        wm: WmOptions,
         tree: TreeHooks,
         extras: Extras,
     ) -> Self {
@@ -276,7 +240,6 @@ impl Session {
         let config = Config {
             socket_path: Some(socket.clone()),
             monitors,
-            wm,
             tree,
             observer: extras.observer,
             lock_check: extras.lock_check,

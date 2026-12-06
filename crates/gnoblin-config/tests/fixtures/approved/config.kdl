@@ -10,7 +10,7 @@ input {
     }
 }
 window-management {
-    focus-mode "hover"
+    check-alive-timeout 8000
 }
 output "eDP-1" {
     scale 1.5

@@ -108,6 +108,15 @@ pub(crate) fn triple(g: &Host, id: Id, key: &str, fallback: [f64; 3]) -> [f64; 3
     }
 }
 
+/// A list of four numbers the compositor publishes (an output's `reserved`: top, right, bottom, left), zeros when it is not four
+/// numbers.
+pub(crate) fn sides(g: &Host, id: Id, key: &str) -> [f64; 4] {
+    match node(g, id).get(key) {
+        Ok(Value::List(list)) if list.len() == 4 => [list[0], list[1], list[2], list[3]],
+        _ => [0.0; 4],
+    }
+}
+
 /// A write of the library's own: held while a transition is staging, else made at once (and a transition that played the property lets
 /// it go).
 fn put(g: &Host, id: Id, key: &str, value: Prop) {

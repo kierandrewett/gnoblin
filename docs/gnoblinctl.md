@@ -193,14 +193,13 @@ signal `menu_requested` is declared in the same way.
 
 `gnoblinctl workspace list` shows the desktop's workspaces, in its order. Each one has:
 
-- `desktop_id`: the key `config.kdl` gives it, such as `main`.
+- `desktop_id`: the id the `workspace-switcher` block of `config.kdl` gives it, such as `main`.
 - `name`: its name.
 - `output`: the output that shows it, or empty when no output does.
 - `active`: whether it is the active workspace.
 
-While no desktop plugin names its workspaces there is one workspace, with an empty `desktop_id`. To move a window to one of
-them, pass its id to the window's `set_workspace`. The desktop moves the window as the window menu's "Move to workspace"
-does:
+While no plugin names any workspace, the list is empty. To move a window to one of them, pass its id to the window's
+`set_workspace`. The desktop moves the window as the window menu's "Move to workspace" does:
 
 ```sh
 gnoblinctl workspace list

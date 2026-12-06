@@ -123,7 +123,7 @@ pub(crate) fn apply_asked(ctx: GnoblinCtx, node: u64, token: u64) {
         if let Some(world) = worlds.borrow_mut().get_mut(&ctx)
             && let Some(output) = world.outputs.get(&node).copied()
         {
-            world.applications.insert(token, (output, None));
+            world.applications.insert(token, (vec![output], None));
         }
     });
 }

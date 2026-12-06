@@ -116,6 +116,8 @@ mod member {
     pub const IDLE_MS: &str = "idle_ms";
     /// The `idle` object's inhibitors property: how many holds keep the session awake.
     pub const INHIBITORS: &str = "inhibitors";
+    /// The `input_devices` object's devices property: the device each per-device entry in force names.
+    pub const DEVICES: &str = "devices";
     /// The `session` object's lock_state property: the lock's state as a name.
     pub const LOCK_STATE: &str = "lock_state";
     /// The `session` object's lock_available property: whether a lock state has been published.
@@ -193,6 +195,8 @@ pub struct SessionSync {
     idle: ObjectId,
     /// The `settings` object, which `publish_settings` writes from the configuration.
     settings: ObjectId,
+    /// The `input_devices` object, whose devices property `publish_device_entries` writes.
+    input_devices: ObjectId,
     /// How many bells the last snapshot counted, so `apply` raises the signal once per
     /// ring rather than once per snapshot.
     bells: u64,
@@ -253,11 +257,16 @@ impl SessionSync {
         ]);
         let idle = graph.create(TypeKey::gnoblin("idle"), idle_properties)?;
         let settings = graph.create(TypeKey::gnoblin("settings"), super::settings::defaults())?;
+        let input_devices = graph.create(
+            TypeKey::gnoblin("input_devices"),
+            Fields::from([(member::DEVICES.to_owned(), Value::List(Vec::new()))]),
+        )?;
         Ok(SessionSync {
             graph,
             session,
             idle,
             settings,
+            input_devices,
             bells: 0,
             lock_published: None,
             lock_revision: 0,
@@ -468,6 +477,13 @@ impl SessionSync {
         if let Err(error) = self.graph.set(object, property, value) {
             log::error!(area = "ipc", %error, property, "an object declares no such property");
         }
+    }
+
+    /// Writes the `input_devices` object's devices property: the device each per-device entry in force names, in the order the
+    /// entries are laid.
+    pub fn publish_device_entries(&mut self, devices: Vec<String>) {
+        let devices = Value::List(devices.into_iter().map(Value::Text).collect());
+        self.set_if_changed(self.input_devices, member::DEVICES, devices);
     }
 
     /// Writes the `idle` object's idle_ms and inhibitors properties from the snapshot.

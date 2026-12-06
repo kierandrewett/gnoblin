@@ -91,6 +91,20 @@ pub(crate) fn output_rect(g: &gnoblin_core::host::Host, output: NodeId) -> Optio
     Some(Rect::new(pick("x", "screen_x"), pick("y", "screen_y"), width, height))
 }
 
+/// The work area of an output of rectangle `output`: less `reserved` (top, right, bottom, left: what its layer surfaces reserve)
+/// and less `bars` (top, bottom: the room the plugin's own bars take), each counted once. A side that is not a finite number of at
+/// least 0 takes nothing, and the area keeps at least a pixel on each axis.
+pub(crate) fn work_area(output: &Rect, reserved: [f64; 4], bars: (f64, f64)) -> Rect {
+    let [top, right, bottom, left] = reserved.map(|side| if side.is_finite() { side.max(0.0) } else { 0.0 });
+    let (top, bottom) = (top + bars.0, bottom + bars.1);
+    Rect::new(
+        output.x + left,
+        output.y + top,
+        (output.width - left - right).max(1.0),
+        (output.height - top - bottom).max(1.0),
+    )
+}
+
 impl State {
     fn desk_index(&self, id: u64) -> Option<usize> {
         self.desks.iter().position(|desk| desk.id == id)
@@ -299,7 +313,8 @@ impl State {
     /// shows, one `connector:id` item each, to its `shown_workspaces`, and the id of the workspace the primary output shows to its
     /// `active_workspace`; the compositor serves the list and the active id to a client of `ext-workspace-v1`, and publishes all three
     /// as the `gnoblin.workspace` objects `gnoblinctl workspace list` shows. Each is written when it changes, and once a plugin uses
-    /// the workspace classes; a seat without the properties, or none, is left alone.
+    /// the workspace classes; a seat without the properties, or none, is left alone. The internal workspace is never written: while it
+    /// is the only workspace the list is empty, no output shows one and the active id is empty.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {
             return;
@@ -311,6 +326,7 @@ impl State {
             .workspaces
             .iter()
             .filter_map(|handle| self.ws.get(handle))
+            .filter(|ws| !ws.internal())
             .map(|ws| {
                 let name = if ws.name().is_empty() { ws.id() } else { ws.name() };
                 format!("{}:{name}", ws.id())
@@ -328,7 +344,7 @@ impl State {
             .filter(|desk| !desk.parked && desk.spanned_by.is_none())
             .filter_map(|desk| {
                 let output = desk.output?;
-                let ws = self.ws.get(&desk.shown?)?;
+                let ws = self.ws.get(&desk.shown?).filter(|ws| !ws.internal())?;
                 Some(format!("{}:{}", nodes::text(&self.g, output, "connector"), ws.id()))
             })
             .collect();
@@ -337,8 +353,16 @@ impl State {
         {
             self.shown_written = Some(shown);
         }
-        let Some(id) = self.primary_workspace_id() else {
+        let Some(shown) = self
+            .primary_desk()
+            .and_then(|desk| self.desk(self.effective_desk(desk))?.shown)
+        else {
             return;
+        };
+        let id = match self.ws.get(&shown) {
+            Some(ws) if !ws.internal() => ws.id().to_owned(),
+            Some(_) => String::new(),
+            None => return,
         };
         if self.active_written.as_deref() == Some(id.as_str()) {
             return;
@@ -350,17 +374,13 @@ impl State {
 
     // ---- work areas -----------------------------------------------------------------------------------------------------
 
-    /// What a layout tiles in on `output`: its rectangle less the room the plugin's own bars take from the top and the bottom
-    /// (`output_set_insets`; the panels themselves are the plugin's UI, not this library's).
+    /// What a layout tiles in on `output`: its rectangle less the strips its layer surfaces reserve (the compositor's `reserved`,
+    /// a bar's exclusive zone) and the room the plugin's own bars take from the top and the bottom (`desks.set_insets`; the panels
+    /// themselves are the plugin's UI, not this library's). Every placement, maximise, snap, refit and drag constraint reads it.
     pub(crate) fn area_of(&self, output: NodeId) -> Option<Rect> {
         let rect = output_rect(&self.g, output)?;
-        let (top, bottom) = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
-        Some(Rect::new(
-            rect.x,
-            rect.y + top,
-            rect.width,
-            (rect.height - top - bottom).max(1.0),
-        ))
+        let bars = self.insets.get(&output).copied().unwrap_or((0.0, 0.0));
+        Some(work_area(&rect, nodes::sides(&self.g, output, "reserved"), bars))
     }
 
     /// The one area a spanning desk's workspace is laid out in: the bounding box of the work areas of the outputs it covers.
@@ -862,5 +882,45 @@ impl State {
             };
             self.remove_workspace(spare);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::work_area;
+    use gnoblin_core::host::Rect;
+
+    fn sides(rect: &Rect) -> (f64, f64, f64, f64) {
+        (rect.x, rect.y, rect.width, rect.height)
+    }
+
+    #[test]
+    fn a_bar_that_reserves_the_top_moves_the_work_area_below_it() {
+        let output = Rect::new(0.0, 0.0, 1024.0, 768.0);
+        let area = work_area(&output, [40.0, 0.0, 0.0, 0.0], (0.0, 0.0));
+        assert_eq!(sides(&area), (0.0, 40.0, 1024.0, 728.0));
+    }
+
+    #[test]
+    fn every_edge_a_layer_surface_reserves_is_taken_on_an_output_away_from_the_origin() {
+        let output = Rect::new(1920.0, 100.0, 1000.0, 800.0);
+        let area = work_area(&output, [10.0, 20.0, 30.0, 40.0], (0.0, 0.0));
+        assert_eq!(sides(&area), (1960.0, 110.0, 940.0, 760.0));
+    }
+
+    #[test]
+    fn the_plugins_own_bars_and_a_layer_bar_each_count_once() {
+        let output = Rect::new(0.0, 0.0, 1024.0, 768.0);
+        let area = work_area(&output, [40.0, 0.0, 12.0, 0.0], (30.0, 8.0));
+        assert_eq!(sides(&area), (0.0, 70.0, 1024.0, 678.0));
+    }
+
+    #[test]
+    fn a_reservation_that_is_not_a_finite_number_of_at_least_0_takes_nothing_and_a_pixel_is_left() {
+        let output = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let odd = work_area(&output, [f64::NAN, -5.0, f64::INFINITY, 0.0], (0.0, 0.0));
+        assert_eq!(sides(&odd), (0.0, 0.0, 100.0, 100.0));
+        let full = work_area(&output, [400.0, 0.0, 0.0, 400.0], (0.0, 0.0));
+        assert_eq!((full.width, full.height), (1.0, 1.0));
     }
 }

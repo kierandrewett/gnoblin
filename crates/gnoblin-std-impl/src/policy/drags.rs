@@ -14,7 +14,6 @@ use gnoblin_core::{BindingEvent, PointerDragBindingHandlers};
 use gnoblin_core_abi::GnoblinCtx;
 use gnoblin_object::server::Builder;
 use gnoblin_object::{Fail, Val};
-use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
 
 use super::binding::{BindStep, Flavour, PolicyBinding, drag_handlers, members};
 use crate::bindings::steps::{DragRule, GripChoice};
@@ -138,6 +137,7 @@ fn step_of(rt: &Runtime, event: &BindingEvent) -> DragCtx {
         y: position.y - event.dy.unwrap_or(0.0),
     };
     let rect = client.map(|client| nodes::rect_of(&rt.g, client));
+    let (constraint, edge_tiling) = super::requests::drag_rules(rt);
     DragCtx {
         client,
         position,
@@ -154,12 +154,8 @@ fn step_of(rt: &Runtime, event: &BindingEvent) -> DragCtx {
             }),
         button: i64::try_from(event.button.unwrap_or(0)).unwrap_or(0),
         work_area: work_area(rt.ctx, client),
-        constraint: if event.drag_constraint.as_deref() == Some("minimum_strip") {
-            STD_CONSTRAINT_MINIMUM_STRIP
-        } else {
-            STD_CONSTRAINT_WORK_AREA
-        },
-        edge_tiling: event.edge_tiling.unwrap_or(false),
+        constraint,
+        edge_tiling,
     }
 }
 

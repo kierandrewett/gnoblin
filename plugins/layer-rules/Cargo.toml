@@ -1,0 +1,25 @@
+[package]
+name = "gnoblin-plugin-layer-rules"
+description = "Bundled plugin `layer-rules`: the rules of its config.kdl block, which give layer-shell surfaces (bars, docks, launchers) a blur, an opacity, rounded corners or no pointer input by namespace and layer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `liblayer_rules.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "layer_rules"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+# The `namespace-regex` test.
+regex.workspace = true
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
+[lints]
+workspace = true

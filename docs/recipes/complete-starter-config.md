@@ -10,8 +10,8 @@ Fuzzel, brightnessctl) are examples too: replace each with one installed on your
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// The workspaces of the workspace-switcher plugin. Super+1 shows the first, Super+2 the second, and so on. Read at the next login.
-workspaces {
+// The workspaces of the workspace-switcher plugin. Super+1 shows the first, Super+2 the second, and so on. Applied when saved.
+workspace-switcher {
     workspace "1" {
         name "Web"
     }
@@ -56,8 +56,8 @@ shortcuts {
     }
 }
 
-// Focus, raising, titlebar clicks and dragging.
-window-management {
+// Focus, raising, titlebar clicks and dragging: the bundled window-state plugin's block.
+window-state {
     focus-mode "click"
     focus-new-windows "prevent"
     raise-on-click true
@@ -65,6 +65,10 @@ window-management {
     action-middle-click-titlebar "lower"
     action-right-click-titlebar "menu"
     edge-tiling true                    // drop a window on a screen edge to tile it
+}
+
+// How long an app may leave a ping unanswered before the not-responding alert.
+window-management {
     check-alive-timeout 5000
 }
 

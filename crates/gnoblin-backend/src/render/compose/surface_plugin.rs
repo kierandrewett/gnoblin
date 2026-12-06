@@ -260,6 +260,7 @@ impl Composer {
                 (member::surface::PLACEMENT_OVERRIDE, TreeValue::Bool(false)),
                 (member::surface::STACK, TreeValue::Int(0)),
                 (member::surface::RESERVE, TreeValue::ListDouble(Vec::new())),
+                (member::surface::POINTER_THROUGH, TreeValue::Bool(false)),
             ] {
                 // Only what the plugin wrote goes back: a value nobody wrote reads as its default already.
                 if self.scene.value(node, key).is_some() {
