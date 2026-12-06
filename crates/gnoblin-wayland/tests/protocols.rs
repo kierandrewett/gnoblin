@@ -2704,7 +2704,14 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
         class == "seat"
             && matches!(
                 method,
-                "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "grab" | "ungrab" | "unclaim"
+                "claim"
+                    | "claim_gesture"
+                    | "claim_device"
+                    | "claim_pointer"
+                    | "claim_region"
+                    | "grab"
+                    | "ungrab"
+                    | "unclaim"
             )
     }
 }
@@ -4483,6 +4490,106 @@ fn a_claimed_scroll_direction_is_withheld_from_the_client_and_each_turn_reaches_
             6,
             "an unclaimed turn tells the plugin nothing"
         );
+    });
+}
+
+/// The chord event the plugin hears for the region claim `id` named `region`.
+fn region_event(
+    seat: NodeId,
+    id: i64,
+    region: &str,
+    state: gnoblin_wayland::ChordState,
+) -> (NodeId, gnoblin_wayland::ChordEvent) {
+    (
+        seat,
+        gnoblin_wayland::ChordEvent {
+            id,
+            chord: region.to_owned(),
+            state,
+        },
+    )
+}
+
+#[test]
+fn a_claimed_corner_fires_when_the_pointer_arrives_and_lets_go_when_it_leaves() {
+    use gnoblin_wayland::ChordState::{Press, Release};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        call_on_plugin(&queue, &batches, rig.seat, "claim_region", vec![1, 0], "top-left");
+
+        // Along the top edge is not the corner; the corner itself fires at once.
+        session.move_pointer(Point::new(300, 0));
+        thread::sleep(Duration::from_millis(100));
+        assert!(chord_events(&batches).is_empty(), "the top edge is not the corner");
+        session.move_pointer(Point::new(0, 0));
+        let heard = wait_for_chords(&batches, 1);
+        assert_eq!(heard, vec![region_event(rig.seat, 1, "top-left", Press)]);
+
+        // Leaving lets go, once; coming back presses again.
+        session.move_pointer(rig.at);
+        wait_for_chords(&batches, 2);
+        session.move_pointer(rig.at);
+        session.move_pointer(Point::new(0, 0));
+        let heard = wait_for_chords(&batches, 3);
+        assert_eq!(
+            heard,
+            vec![
+                region_event(rig.seat, 1, "top-left", Press),
+                region_event(rig.seat, 1, "top-left", Release),
+                region_event(rig.seat, 1, "top-left", Press),
+            ]
+        );
+
+        // Once the claim is gone, leaving and coming back tell the plugin nothing.
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![1], "");
+        session.move_pointer(rig.at);
+        session.move_pointer(Point::new(0, 0));
+        session.move_pointer(rig.at);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            chord_events(&batches).len(),
+            3,
+            "an unclaimed corner tells the plugin nothing"
+        );
+    });
+}
+
+#[test]
+fn a_claimed_edge_waits_for_the_pointer_to_rest_for_its_dwell() {
+    use gnoblin_wayland::ChordState::{Press, Release};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        call_on_plugin(&queue, &batches, rig.seat, "claim_region", vec![2, 300], "left");
+
+        // A pass along the edge that leaves before the dwell is over fires nothing.
+        session.move_pointer(Point::new(0, rig.at.y));
+        thread::sleep(Duration::from_millis(50));
+        session.move_pointer(rig.at);
+        thread::sleep(Duration::from_millis(400));
+        assert!(
+            chord_events(&batches).is_empty(),
+            "the pointer did not rest on the edge"
+        );
+
+        // Resting there fires once the dwell is over, with no further motion, and leaving lets go.
+        let arrived = Instant::now();
+        session.move_pointer(Point::new(0, rig.at.y));
+        let heard = wait_for_chords(&batches, 1);
+        assert!(
+            arrived.elapsed() >= Duration::from_millis(300),
+            "the press waited for the dwell: {:?}",
+            arrived.elapsed()
+        );
+        assert_eq!(heard, vec![region_event(rig.seat, 2, "left", Press)]);
+        session.move_pointer(rig.at);
+        let heard = wait_for_chords(&batches, 2);
+        assert_eq!(heard[1], region_event(rig.seat, 2, "left", Release));
     });
 }
 

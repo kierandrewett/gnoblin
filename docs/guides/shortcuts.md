@@ -220,6 +220,31 @@ Triggers take these forms, and the [triggers](/reference/core/triggers) page has
   for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
 - A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
 
+### Hot corners and screen edges
+
+`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor. The region is
+`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`, and the number is how many
+milliseconds the pointer must rest there first. This opens a launcher when the pointer stays in the top-left corner
+for 150 ms:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::host::ChordState;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    g.host().bind_region("top-left", 150, |g, event| {
+        if event.state == ChordState::Press {
+            g.spawn("fuzzel").ok();
+        }
+    })?;
+    Ok(())
+}
+```
+
+The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
+the pointer and the window under it behave as usual. Nothing fires while the session is locked.
+
 ### Minimise and restore
 
 `set_maximised`, `set_minimised` and `set_fullscreen` ask the compositor for the change. This binds Super+Down to restore a

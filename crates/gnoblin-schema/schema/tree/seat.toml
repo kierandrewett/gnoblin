@@ -488,6 +488,36 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
+# Claim a corner or an edge of the outputs: `region` is `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`,
+# `bottom`, `left` or `right`. Once the pointer has rested within one logical pixel of that border of the output it is on
+# for `dwell_ms` (0 to 10000; 0 fires as it arrives), the owner hears `chord` with the claim's `id`, the region's name as
+# the chord and `press`; when the pointer leaves the region it hears `release`. A region is on every output, so the pointer
+# crosses an edge two outputs share as it passes, and a claim with a dwell fires there only when the pointer rests. The claim
+# takes nothing: the pointer still moves and clients still hear it. Nothing fires while the session is not unlocked or
+# while the plugin grabs the pointer, and a region that
+# fired is released when either begins. `id` is allocated by the plugin, per connection, never reused, and shares its
+# number space with `claim`: `unclaim` removes it, and a `claim_region` of an id already held as a region replaces that
+# claim. A region name or dwell the seat refuses is logged and the claim is not made. Only the owner may claim. The claim
+# goes with the plugin that made it. On the call the text is `region` and the arguments are `id` and `dwell_ms`.
+[[object.method]]
+name = "claim_region"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "region"
+type = "string"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dwell_ms"
+type = "int"
+since = "0.2.0"
+
 # A claimed chord changed state: `state` is `press`, `release` or `repeat`.
 [[object.signal]]
 name = "chord"

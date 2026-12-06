@@ -310,6 +310,10 @@ abi_consts! {
     pub const CLAIM_POINTER: u32 = 4;
     /// `GnoblinClaim.kind`: the seat's pointer, keyboard or both (`subject`) for the plugin node `node`.
     pub const CLAIM_GRAB: u32 = 5;
+    /// `GnoblinClaim.kind`: a corner or edge of the outputs (`subject`: `top-left`, `top-right`, `bottom-left`,
+    /// `bottom-right`, `top`, `bottom`, `left` or `right`), told as a chord's `press` once the pointer has rested there for
+    /// `fingers` milliseconds and its `release` when the pointer leaves.
+    pub const CLAIM_REGION: u32 = 6;
 
     /// `GnoblinClaim.flags`: a chord claim withholds the key from clients and the seat's key state ("grab" in the schema).
     pub const CLAIM_FLAG_GRAB: u32 = 1;
@@ -763,16 +767,17 @@ abi_structs! {
     pub struct GnoblinClaim {
         /// Size of this struct, set by the caller.
         pub size: u32,
-        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER` or `CLAIM_GRAB`.
+        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER`, `CLAIM_GRAB` or `CLAIM_REGION`.
         pub kind: u32,
         /// `CLAIM_FLAG_*` flags.
         pub flags: u32,
         /// Zero.
         pub reserved: u32,
-        /// A gesture's finger count (2 to 5).
+        /// A gesture's finger count (2 to 5), or a region's dwell in milliseconds (0 to 10000).
         pub fingers: i64,
         /// The chord (`Super+Return`, or one ending in `Button1` for a pointer chord), the gesture kind (`swipe` or
-        /// `pinch`), or a grab's scope (`pointer`, `keyboard` or `both`). Empty for a device or pointer claim.
+        /// `pinch`), a grab's scope (`pointer`, `keyboard` or `both`), or a region (`top-left`). Empty for a device or
+        /// pointer claim.
         pub subject: GnoblinStr,
         /// The device a claim is scoped to (a name from the seat's `device`), empty for every device. Required for
         /// `CLAIM_DEVICE` and `CLAIM_POINTER`.

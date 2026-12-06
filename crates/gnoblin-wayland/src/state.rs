@@ -735,6 +735,8 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
+    /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
+    pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1090,6 +1092,7 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
+            hot_regions: crate::hot_region::HotRegions::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
@@ -2272,6 +2275,8 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
+        self.follow_hot_regions();
         // The magnifier centres on the pointer, so a moved pointer changes every magnified
         // output. Each output is repainted rather than waiting for other damage to reach it.
         if self.composer.zoom().is_some() {
@@ -4907,6 +4912,8 @@ impl Host for State {
         self.follow_screen_switches();
         // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
         self.follow_lingering();
+        // A corner that fired is released when the session locks or the plugin grabs the pointer.
+        self.follow_hot_regions();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();

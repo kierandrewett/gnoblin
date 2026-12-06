@@ -1047,6 +1047,7 @@ impl TreeFrame {
                                         | "claim_gesture"
                                         | "claim_device"
                                         | "claim_pointer"
+                                        | "claim_region"
                                         | "grab"
                                         | "ungrab"
                                         | "unclaim"

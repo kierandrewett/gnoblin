@@ -380,6 +380,51 @@ impl Host {
         )
     }
 
+    /// Claims a corner or edge of the outputs (`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`,
+    /// `left` or `right`) and calls `f` with a [`ChordState::Press`] once the pointer has rested there for `dwell_ms`
+    /// milliseconds (0 to 10000), and a [`ChordState::Release`] when it leaves. The event's `chord` is the region. The pointer
+    /// keeps moving and clients still hear it: a region takes nothing from them.
+    ///
+    /// ```no_run
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// use gnoblin_core::host::ChordState;
+    /// g.bind_region("top-left", 150, |g, event| {
+    ///     if event.state == ChordState::Press {
+    ///         g.spawn("fuzzel").ok();
+    ///     }
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn bind_region<F, R>(&self, region: &str, dwell_ms: u32, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &ChordEvent) -> R + 'static,
+        R: CallbackResult,
+    {
+        let spec = Self::claim_spec(abi::CLAIM_REGION, 0, i64::from(dwell_ms), region, "", 0);
+        self.claim_raw(
+            &spec,
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
+                if raw.kind != abi::CLAIM_EVENT_CHORD {
+                    return;
+                }
+                let state = if raw.state == "release" {
+                    ChordState::Release
+                } else {
+                    ChordState::Press
+                };
+                f(
+                    g,
+                    &ChordEvent {
+                        chord: raw.text.to_owned(),
+                        state,
+                    },
+                )
+                .settle(g, "bind_region");
+            }),
+        )
+    }
+
     /// Claims every pointer button of the pointers that report `device` (a name from the seat's `device`) and calls `f` for each
     /// press and release: the buttons reach no client or node while the claim stands.
     pub fn claim_pointer_buttons<F, R>(&self, device: &str, mut f: F) -> Result<Subscription>

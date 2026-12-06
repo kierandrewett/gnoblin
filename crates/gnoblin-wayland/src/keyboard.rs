@@ -562,17 +562,18 @@ impl State {
         self.rebuild_keymap();
     }
 
-    /// Applies the seat `claim`, `claim_gesture`, `claim_device`, `claim_pointer`, `grab`, `ungrab` and `unclaim` calls the
-    /// plugin's transactions made.
+    /// Applies the seat `claim`, `claim_gesture`, `claim_device`, `claim_pointer`, `claim_region`, `grab`, `ungrab` and
+    /// `unclaim` calls the plugin's transactions made.
     /// A claim binds its chord in the router, so the router delivers it before any client; a gesture claim takes its
-    /// gesture from the touchpad bindings; a device claim makes a keyboard binding-only; an unclaim removes any.
+    /// gesture from the touchpad bindings; a device claim makes a keyboard binding-only; a region claim watches a corner or
+    /// edge of the outputs; an unclaim removes any.
     pub(crate) fn apply_claims(&mut self, calls: Vec<TreeCall>) {
         let made = calls
             .iter()
             .filter(|call| {
                 matches!(
                     call.method.as_str(),
-                    "claim" | "claim_gesture" | "claim_device" | "claim_pointer"
+                    "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "claim_region"
                 )
             })
             .count();
@@ -590,6 +591,10 @@ impl State {
                 self.claim_device(&call, id);
                 continue;
             }
+            if call.method == "claim_region" {
+                self.claim_region(&call, id);
+                continue;
+            }
             if call.method == "claim_pointer" {
                 self.claim_pointer(&call, id);
                 continue;
@@ -604,6 +609,7 @@ impl State {
             }
             if call.method == "unclaim" {
                 self.touchpad_gestures.claims_mut().unclaim(call.node.get(), id);
+                self.hot_regions.unclaim(call.node, id);
                 self.end_seat_grab_of(call.node, id);
             }
             let name = claim_name(call.node, id);
@@ -702,6 +708,7 @@ impl State {
         }
         self.touchpad_gestures
             .release_where(|holder| released(NodeId::new(holder)));
+        self.hot_regions.release_where(&released);
         self.keyboard_tables
             .pressed_claims
             .retain(|_, claim| !released(claim.node));

@@ -761,6 +761,62 @@ fn gestures_pointer_chords_devices_and_grabs_are_claims_too_and_a_bad_one_is_ref
 }
 
 #[test]
+fn a_region_claim_is_a_claim_region_call_and_hears_the_chord_signal() {
+    let _serial = serial();
+    let rig = rig();
+    let ctx = rig.ctx();
+    let seen = Seen::new(ctx);
+    let spec = claim_spec(abi::CLAIM_REGION, "top-left", "", 250, 0);
+    // SAFETY: as above.
+    let reg = unsafe {
+        (api().claim)(
+            ctx,
+            SEAT,
+            &raw const spec,
+            Some(see_claim),
+            seen.user(),
+            Some(drop_seen),
+        )
+    };
+    assert_ne!(reg, 0, "{}", last_error());
+    rig.dispatch();
+    assert_eq!(rig.comp.claimed(), ["top-left"], "the claim is a call on the seat");
+    let id = rig.comp.claim_id("top-left");
+    assert_eq!(
+        rig.comp.borrow().claim_calls.last(),
+        Some(&("claim_region".to_owned(), id, 250, "top-left".to_owned())),
+        "the dwell is the call's second argument"
+    );
+    rig.comp.chord(id, "top-left", "press");
+    rig.comp.chord(id, "top-left", "release");
+    assert_eq!(rig.dispatch(), 2);
+    assert_eq!(
+        seen.lines(),
+        [
+            format!("claim kind=1 id={id} state=press text=top-left dx=0"),
+            format!("claim kind=1 id={id} state=release text=top-left dx=0"),
+        ]
+    );
+
+    // A region the seat has no name for, one scoped to a device, and a dwell out of range are refused, with nothing sent.
+    for spec in [
+        claim_spec(abi::CLAIM_REGION, "middle", "", 0, 0),
+        claim_spec(abi::CLAIM_REGION, "top", "mouse0", 0, 0),
+        claim_spec(abi::CLAIM_REGION, "left", "", 10_001, 0),
+        claim_spec(abi::CLAIM_REGION, "left", "", -1, 0),
+    ] {
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { (api().claim)(ctx, SEAT, &raw const spec, None, core::ptr::null_mut(), None) },
+            0
+        );
+    }
+    assert!(last_error().contains("dwell is 0 to 10000 ms"), "{}", last_error());
+    rig.dispatch();
+    assert_eq!(rig.comp.claimed(), ["top-left"]);
+}
+
+#[test]
 fn a_claim_dies_with_its_generation_and_a_reload_hands_the_chord_over() {
     let _serial = serial();
     let rig = rig();

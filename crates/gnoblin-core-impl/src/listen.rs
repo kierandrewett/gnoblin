@@ -177,6 +177,40 @@ fn claim_call(
                 .map_err(|_| (abi::E_ERR, format!("{what}: the grab's node id is out of range")))?;
             Ok(("grab", Some(node), subject.to_owned()))
         }
+        abi::CLAIM_REGION => {
+            const REGIONS: [&str; 8] = [
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right",
+                "top",
+                "bottom",
+                "left",
+                "right",
+            ];
+            if !REGIONS.contains(&subject) {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a region is `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or \
+                         `right`, not `{subject}`"
+                    ),
+                ));
+            }
+            if !device.is_empty() {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a region claim is for every pointer, not one device"),
+                ));
+            }
+            if !(0..=10_000).contains(&spec.fingers) {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a region's dwell is 0 to 10000 ms, not {}", spec.fingers),
+                ));
+            }
+            Ok(("claim_region", Some(spec.fingers), subject.to_owned()))
+        }
         other => Err((abi::E_UNSUPPORTED, format!("{what}: {other} is not a claim kind"))),
     }
 }

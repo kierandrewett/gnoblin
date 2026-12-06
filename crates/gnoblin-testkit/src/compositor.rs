@@ -585,7 +585,7 @@ impl Compositor {
         let id = call.args.first().copied();
         if matches!(
             method,
-            "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "grab"
+            "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "claim_region" | "grab"
         ) && let Some(id) = id
         {
             let text = call.text.expose().to_owned();
