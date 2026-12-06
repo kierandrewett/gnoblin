@@ -699,7 +699,7 @@ fn gestures_pointer_chords_devices_and_grabs_are_claims_too_and_a_bad_one_is_ref
         claim_spec(abi::CLAIM_DEVICE, "", "kbd0", 0, 0),
         claim_spec(abi::CLAIM_POINTER, "", "pad0", 0, 0),
     ];
-    let mut grab = claim_spec(abi::CLAIM_GRAB, "keyboard", "", 0, 0);
+    let mut grab = claim_spec(abi::CLAIM_GRAB, "keyboard+tablet", "", 0, 0);
     grab.node = WINDOW;
     specs.push(grab);
     for spec in &specs {
@@ -710,7 +710,7 @@ fn gestures_pointer_chords_devices_and_grabs_are_claims_too_and_a_bad_one_is_ref
     rig.dispatch();
     assert_eq!(
         rig.comp.claimed(),
-        ["swipe", "mouse0|<Super>Button1", "kbd0", "pad0", "keyboard"]
+        ["swipe", "mouse0|<Super>Button1", "kbd0", "pad0", "keyboard+tablet"]
             .map(str::to_owned)
             .to_vec()
     );
@@ -741,6 +741,7 @@ fn gestures_pointer_chords_devices_and_grabs_are_claims_too_and_a_bad_one_is_ref
         claim_spec(abi::CLAIM_GESTURE, "wave", "", 3, 0),
         claim_spec(abi::CLAIM_DEVICE, "", "", 0, 0),
         claim_spec(abi::CLAIM_GRAB, "hand", "", 0, 0),
+        claim_spec(abi::CLAIM_GRAB, "pointer+hand", "", 0, 0),
         claim_spec(abi::CLAIM_CHORD, "", "", 0, 0),
         claim_spec(99, "x", "", 0, 0),
     ];

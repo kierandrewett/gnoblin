@@ -225,7 +225,8 @@ since = "0.2.0"
 default = true
 
 # The scope of the input grab the plugin holds on this seat (the `grab` call): empty for none, else `pointer`, `keyboard` or
-# `both`. Read-only: the compositor publishes it, and it returns to empty when the grab ends, whether the plugin asked,
+# `both`, then `touch` and `tablet`, joined by `+` (`both+touch`; `touch` alone for a touch-only grab). Read-only: the
+# compositor publishes it, and it returns to empty when the grab ends, whether the plugin asked,
 # the session locked, the grab's node went, or the plugin detached. A plugin that wants to know whether its grab took
 # effect reads it: a refused `grab` leaves it as it was.
 [[object.property]]
@@ -453,15 +454,22 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
-# Take the seat's input for the plugin node `node` (a node of the plugin's own, not a window): `scope` is `pointer`,
-# `keyboard` or `both`, and `id` is allocated by the plugin, per connection, never reused, in the number space of `claim`:
-# `unclaim` ends a grab as it removes a claim. While the grab is held, no client, claim, binding or plugin node but `node`
-# hears the input it takes. The keyboard grab sends every key press and release to `node` as its `key` event (the
-# layout-resolved keysym; the plugin repeats a key itself, the compositor sends no repeats). The pointer grab sends `node`
-# every button press and release of every pointer, its motion wherever the pointer is, and the wheel, each in the node's
-# local space, as it does for a press that holds a node; the client that had the pointer is told it left, and has it
-# again when the grab ends. Touch, tablets and the touchpad's gestures are not part of the grab. The grab does not
-# take what a key or button already held when it began: its release still goes where its press went.
+# Take the seat's input for the plugin node `node` (a node of the plugin's own, not a window): `scope` is one or more of
+# `pointer`, `keyboard`, `both`, `touch` and `tablet` joined by `+` (`pointer+tablet`), and `id` is allocated by the
+# plugin, per connection, never reused, in the number space of `claim`: `unclaim` ends a grab as it removes a claim.
+# While the grab is held, no client, claim, binding or plugin node but `node` hears the input it takes. The keyboard grab
+# sends every key press and release to `node` as its `key` event (the layout-resolved keysym; the plugin repeats a key
+# itself, the compositor sends no repeats). The pointer grab sends `node` every button press and release of every
+# pointer, its motion wherever the pointer is, and the wheel, each in the node's local space, as it does for a press that
+# holds a node; the client that had the pointer is told it left, and has it again when the grab ends. The touch grab sends
+# `node` each touch point that goes down while it holds, from its `touch_down` through `touch_motion` to its `touch_up`
+# (`button` is the point's slot), and a `touch_cancel` when the touchscreen cancels its points. The tablet grab sends
+# `node` each drawing tablet tool that comes into proximity while it holds, from its `tablet_in` through
+# `tablet_motion`, `tablet_down`, `tablet_up` and `tablet_button` (`button` the tool button's code, `pressed` its edge)
+# to its `tablet_out`; a pad's buttons, rings and strips are not part of it. Touch and tablet events are in the node's
+# local space. The touchpad's gestures are not part of any grab. The grab does not take what a key, button, touch point
+# or tool already held when it began: its release still goes where its press went; a point or tool the grab took stays
+# away from clients until it lifts or leaves, even when the grab ends first.
 #
 # One grab at a time: a grab while another is held, or one whose `node` is not a live node of the plugin, is refused
 # (the call has no answer; `Seat.grabbed` stays as it was). Only the plugin host may grab, on the main seat,

@@ -135,6 +135,36 @@ impl TreeRequest {
     }
 }
 
+/// The step of a grabbed touch point, as a [`TreeInput::Touch`] tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchStep {
+    /// The point went down.
+    Down,
+    /// The point moved.
+    Motion,
+    /// The point lifted.
+    Up,
+    /// The touchscreen cancelled every point.
+    Cancel,
+}
+
+/// The step of a grabbed tablet tool, as a [`TreeInput::Tablet`] tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabletStep {
+    /// The tool came into proximity.
+    In,
+    /// The tool moved.
+    Motion,
+    /// The tip touched the tablet.
+    Down,
+    /// The tip left the tablet.
+    Up,
+    /// A tool button went down or up.
+    Button,
+    /// The tool left proximity.
+    Out,
+}
+
 /// A pointer event for a plugin node, in that node's local space. The plugin decides what a press
 /// or a scroll means; the compositor only reports where the ray landed.
 #[derive(Clone, Copy, PartialEq)]
@@ -154,6 +184,17 @@ pub enum TreeInput {
     /// A key went down or up while the node holds seat keyboard focus. The keysym is the
     /// layout-resolved symbol; the plugin reads it as `keysym` and `pressed` as the edge.
     Key { pressed: bool, keysym: Keysym },
+    /// A touch point of a grab that takes touch; `slot` names the point until it lifts.
+    Touch { step: TouchStep, slot: u32, x: f64, y: f64 },
+    /// A tablet tool of a grab that takes tablets; `button` and `pressed` are a tool button's code and edge for
+    /// [`TabletStep::Button`], and `pressed` is true for [`TabletStep::Down`].
+    Tablet {
+        step: TabletStep,
+        x: f64,
+        y: f64,
+        button: u32,
+        pressed: bool,
+    },
 }
 
 /// `Debug` by hand because a key's keysym is what was typed, which in a passphrase entry is the passphrase: a
@@ -189,6 +230,27 @@ impl std::fmt::Debug for TreeInput {
                 .field("pressed", &pressed)
                 .field("keysym", &format_args!("<redacted>"))
                 .finish(),
+            Self::Touch { step, slot, x, y } => f
+                .debug_struct("Touch")
+                .field("step", &step)
+                .field("slot", &slot)
+                .field("x", &x)
+                .field("y", &y)
+                .finish(),
+            Self::Tablet {
+                step,
+                x,
+                y,
+                button,
+                pressed,
+            } => f
+                .debug_struct("Tablet")
+                .field("step", &step)
+                .field("x", &x)
+                .field("y", &y)
+                .field("button", &button)
+                .field("pressed", &pressed)
+                .finish(),
         }
     }
 }
@@ -205,6 +267,20 @@ impl TreeInput {
             Self::Enter { .. } => "enter",
             Self::Leave => "leave",
             Self::Key { .. } => "key",
+            Self::Touch { step, .. } => match step {
+                TouchStep::Down => "touch_down",
+                TouchStep::Motion => "touch_motion",
+                TouchStep::Up => "touch_up",
+                TouchStep::Cancel => "touch_cancel",
+            },
+            Self::Tablet { step, .. } => match step {
+                TabletStep::In => "tablet_in",
+                TabletStep::Motion => "tablet_motion",
+                TabletStep::Down => "tablet_down",
+                TabletStep::Up => "tablet_up",
+                TabletStep::Button => "tablet_button",
+                TabletStep::Out => "tablet_out",
+            },
         }
     }
 }

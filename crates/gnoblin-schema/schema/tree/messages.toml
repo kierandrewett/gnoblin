@@ -168,8 +168,11 @@ since = "0.2.0"
 
 # An input event for a node in a frame. `kind` names it: `request` (a client request that needs policy, named by
 # `request`: move, resize, maximize, unmaximize, fullscreen, unfullscreen, minimize, unminimize, close, raise, lower,
-# menu, activate, workspace), or a pointer or key kind (press, release, motion, scroll, enter, leave, key). `x`, `y` are
-# node-local, `button` is the press or release button, `key` and `text` are the key event, `dx`, `dy` are the scroll
+# menu, activate, workspace), or a pointer or key kind (press, release, motion, scroll, enter, leave, key), or, for the
+# node of a `Seat.grab` that takes touch or tablets, a touch kind (touch_down, touch_motion, touch_up, touch_cancel) or a
+# tablet tool kind (tablet_in, tablet_motion, tablet_down, tablet_up, tablet_button, tablet_out). `x`, `y` are
+# node-local, `button` is the press or release button (a touch point's slot for a touch kind, the tool button's code for
+# `tablet_button`, whose `pressed` says whether it went down), `key` and `text` are the key event, `dx`, `dy` are the scroll
 # deltas. A `menu` request is the exception: its `x`, `y` are the anchor the menu opens at, in global logical
 # coordinates (the point on the client's surface for `show_window_menu`, the window's corner for the keyboard's
 # window-menu key, the caller's anchor for `window.request_menu`). The compositor sends it only when a client's serial

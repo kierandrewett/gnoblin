@@ -5283,6 +5283,10 @@ impl Host for State {
                 };
                 let rect = entry.rect;
                 let location = SmithayPoint::from((f64::from(position.x + rect.x), f64::from(position.y + rect.y)));
+                // A grab that takes touch takes a point that goes down while it holds, until that point lifts.
+                if self.route_grab_touch(slot, PointF::new(location.x, location.y), phase) {
+                    return;
+                }
                 // A touchscreen gesture a plugin claimed takes the points from its begin until the last one lifts.
                 if self.route_touch_gesture(rect, slot, (location.x, location.y), phase) {
                     return;
@@ -5297,8 +5301,12 @@ impl Host for State {
             // Taken before the gates, above.
             InputEvent::Keymap { .. } | InputEvent::Modifiers { .. } => {}
             // A drawing tablet's tool goes to the client under it and its pad to the client with the keyboard; a tool
-            // moves no pointer.
-            InputEvent::Tablet(event) => gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event),
+            // moves no pointer. A grab that takes tablets takes a tool that comes near while it holds.
+            InputEvent::Tablet(event) => {
+                if !self.route_grab_tablet(&event) {
+                    gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event);
+                }
+            }
         }
     }
 

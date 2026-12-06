@@ -781,8 +781,9 @@ abi_structs! {
         /// A gesture's finger count (2 to 5), or a region's dwell in milliseconds (0 to 10000).
         pub fingers: i64,
         /// The chord (`Super+Return`, or one ending in `Button1` for a pointer chord), the gesture kind (`swipe`, `pinch`
-        /// or `hold`), a grab's scope (`pointer`, `keyboard` or `both`), a region (`top-left`), or a touchscreen gesture
-        /// (`swipe`, `pinch`, or an edge, a line feed and `swipe`). Empty for a device or pointer claim.
+        /// or `hold`), a grab's scope (`pointer`, `keyboard`, `both`, `touch` or `tablet`, or several joined by `+`), a
+        /// region (`top-left`), or a touchscreen gesture (`swipe`, `pinch`, or an edge, a line feed and `swipe`). Empty for
+        /// a device or pointer claim.
         pub subject: GnoblinStr,
         /// The device a claim is scoped to (a name from the seat's `device`), empty for every device. Required for
         /// `CLAIM_DEVICE` and `CLAIM_POINTER`.

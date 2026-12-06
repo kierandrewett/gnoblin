@@ -553,6 +553,24 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
                     pressed,
                     ..base
                 },
+                // A grabbed touch point's slot travels as the button.
+                TreeInput::Touch { slot, x, y, .. } => EventPayload {
+                    kind,
+                    x,
+                    y,
+                    button: slot.into(),
+                    ..base
+                },
+                TreeInput::Tablet {
+                    x, y, button, pressed, ..
+                } => EventPayload {
+                    kind,
+                    x,
+                    y,
+                    button: button.into(),
+                    pressed,
+                    ..base
+                },
             }
         }
     }

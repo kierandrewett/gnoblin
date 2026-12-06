@@ -167,6 +167,10 @@ pub enum GrabScope {
     Keyboard,
     /// Both.
     Both,
+    /// Every touch point that goes down while the grab holds, until it lifts.
+    Touch,
+    /// Every drawing tablet tool that comes near while the grab holds, until it leaves.
+    Tablet,
 }
 
 impl GrabScope {
@@ -175,6 +179,8 @@ impl GrabScope {
             GrabScope::Pointer => "pointer",
             GrabScope::Keyboard => "keyboard",
             GrabScope::Both => "both",
+            GrabScope::Touch => "touch",
+            GrabScope::Tablet => "tablet",
         }
     }
 }
@@ -541,10 +547,17 @@ impl Host {
         self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 
-    /// Takes the seat's pointer, keyboard or both for `node`, a node of the plugin's own: while the grab stands, no client, claim or
-    /// other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
+    /// Takes the seat's pointer, keyboard, both, touch or tablets for `node`, a node of the plugin's own: while the grab stands, no
+    /// client, claim or other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
     pub fn grab_input(&self, node: &Node, scope: GrabScope) -> Result<Subscription> {
-        let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, scope.text(), "", node.id().0);
+        self.grab_inputs(node, &[scope])
+    }
+
+    /// Takes every scope in `scopes` for `node` as one grab, as [`Host::grab_input`] takes one: `&[GrabScope::Pointer,
+    /// GrabScope::Tablet]` takes the pointer and the tablets' tools together.
+    pub fn grab_inputs(&self, node: &Node, scopes: &[GrabScope]) -> Result<Subscription> {
+        let text = scopes.iter().map(|scope| scope.text()).collect::<Vec<_>>().join("+");
+        let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, &text, "", node.id().0);
         self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 }

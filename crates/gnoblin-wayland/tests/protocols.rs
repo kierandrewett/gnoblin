@@ -203,6 +203,12 @@ impl Handle {
             phase,
         });
     }
+
+    /// Queues one drawing tablet event, with the first output as the output a tool event names.
+    fn tablet(&self, event: impl FnOnce(gnoblin_types::OutputId) -> gnoblin_backend::tablet::TabletEvent) {
+        let output = self.snapshot().outputs().first().copied().expect("an output");
+        self.control.inject_input(InputEvent::Tablet(event(output)));
+    }
 }
 
 /// Stops the session when the worker finishes, including when it panics.
@@ -3972,11 +3978,7 @@ fn a_claimed_touchscreen_swipe_takes_the_points_from_the_client_and_reaches_the_
             "the client hears the two frames before the swipe began, then only where the points were at the cancel: {:?}",
             state.touch_motions
         );
-        assert!(
-            state.touch_ups.is_empty(),
-            "the lifts were the plugin's: {:?}",
-            state.touch_ups
-        );
+        assert!(state.touch_ups.is_empty(), "the lifts were the plugin's: {:?}", state.touch_ups);
 
         // Once every point has lifted, the next touch is the client's again.
         session.touch(0, at, TouchPhase::Down);
@@ -5333,6 +5335,10 @@ fn describe(input: &gnoblin_wayland::TreeInput) -> String {
         TreeInput::Key { pressed, keysym } => {
             format!("key {} {:#x}", if pressed { "down" } else { "up" }, keysym.get())
         }
+        TreeInput::Touch { slot, x, y, .. } => format!("{} {slot} {x:.2} {y:.2}", input.name()),
+        TreeInput::Tablet {
+            x, y, button, pressed, ..
+        } => format!("{} {x:.2} {y:.2} {button:#x} {pressed}", input.name()),
     }
 }
 
@@ -6024,6 +6030,143 @@ fn a_pointer_that_leaves_while_its_button_is_held_tells_the_owner_it_was_release
                 .collect::<Vec<_>>(),
             [(BTN_SIDE, true), (BTN_SIDE, false)],
             "the release will never come, so the owner is not left holding the button"
+        );
+    });
+}
+
+#[test]
+fn a_touch_grab_takes_the_points_that_go_down_while_it_holds_and_leaves_the_pointer() {
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        rig.client.touch_device();
+        rig.grab(&queue, &batches, 1, "touch");
+        wait_grab(&batches, rig.seat, "touch");
+
+        let (x, y) = rig.local();
+        session.touch(0, rig.at, TouchPhase::Down);
+        session.touch(0, Point::new(rig.at.x + 4, rig.at.y + 2), TouchPhase::Motion);
+        session.touch(0, Point::new(rig.at.x + 4, rig.at.y + 2), TouchPhase::Up);
+        assert_eq!(
+            wait_for_node_inputs(&batches, GRAB_NODE, 3),
+            [
+                format!("touch_down 0 {x:.2} {y:.2}"),
+                format!("touch_motion 0 {:.2} {:.2}", x + 4.0, y + 2.0),
+                format!("touch_up 0 {:.2} {:.2}", x + 4.0, y + 2.0),
+            ],
+            "the node hears the point in its own space, though it went down on the window"
+        );
+        assert_eq!(
+            rig.client.state.pointer_leaves, 0,
+            "a touch grab leaves the pointer with its client"
+        );
+
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        wait_grab(&batches, rig.seat, "");
+        session.touch(1, rig.at, TouchPhase::Down);
+        session.touch(1, rig.at, TouchPhase::Up);
+        let state = rig.client.wait_for(|state| !state.touch_downs.is_empty());
+        assert_eq!(
+            state.touch_downs.len(),
+            1,
+            "the client heard none of the grabbed point and gets the next one"
+        );
+        assert_eq!(state.touch_cancels, 0);
+        assert_eq!(
+            node_inputs(&batches, GRAB_NODE).len(),
+            3,
+            "the node hears no touch after the grab"
+        );
+    });
+}
+
+#[test]
+fn a_tablet_grab_takes_a_tool_that_comes_near_while_it_holds_until_it_leaves() {
+    use gnoblin_backend::tablet::{TabletAxes, TabletEvent, TabletTool};
+    use gnoblin_types::PointF;
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        rig.grab(&queue, &batches, 1, "pointer+tablet");
+        wait_grab(&batches, rig.seat, "pointer+tablet");
+
+        let pen = TabletTool::pen(7);
+        let device = DeviceId::VIRTUAL;
+        let at = PointF::new(f64::from(rig.at.x), f64::from(rig.at.y));
+        let moved = PointF::new(at.x + 6.0, at.y);
+        let (x, y) = rig.local();
+        session.tablet(|output| TabletEvent::ToolIn {
+            device,
+            output,
+            tool: pen,
+            position: at,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|output| TabletEvent::ToolMotion {
+            device,
+            output,
+            tool: pen,
+            position: moved,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|_| TabletEvent::ToolTip {
+            device,
+            tool: pen,
+            down: true,
+        });
+        session.tablet(|_| TabletEvent::ToolButton {
+            device,
+            tool: pen,
+            button: 0x14b,
+            pressed: true,
+        });
+        session.tablet(|_| TabletEvent::ToolTip {
+            device,
+            tool: pen,
+            down: false,
+        });
+        session.tablet(|_| TabletEvent::ToolOut { device, tool: pen });
+        let (mx, my) = (x + 6.0, y);
+        assert_eq!(
+            wait_for_node_inputs(&batches, GRAB_NODE, 6),
+            [
+                format!("tablet_in {x:.2} {y:.2} 0x0 false"),
+                format!("tablet_motion {mx:.2} {my:.2} 0x0 false"),
+                format!("tablet_down {mx:.2} {my:.2} 0x0 true"),
+                format!("tablet_button {mx:.2} {my:.2} 0x14b true"),
+                format!("tablet_up {mx:.2} {my:.2} 0x0 false"),
+                format!("tablet_out {mx:.2} {my:.2} 0x0 false"),
+            ],
+            "the node hears the tool's proximity, motion, tip and button in its own space"
+        );
+
+        // A pad is never the grab's, and a tool that came near before the grab is not either.
+        session.tablet(|_| TabletEvent::PadButton {
+            device,
+            button: 0,
+            pressed: true,
+        });
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        wait_grab(&batches, rig.seat, "");
+        session.tablet(|output| TabletEvent::ToolIn {
+            device,
+            output,
+            tool: pen,
+            position: at,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|_| TabletEvent::ToolOut { device, tool: pen });
+        // The keys come after the tablet events on the same input queue: once the client has them, the seat has routed those.
+        session.key(KEY_A, true);
+        session.key(KEY_A, false);
+        rig.client.wait_for(|state| state.key_edges.len() >= 2);
+        assert_eq!(
+            node_inputs(&batches, GRAB_NODE).len(),
+            6,
+            "the node hears no tablet event after the grab"
         );
     });
 }

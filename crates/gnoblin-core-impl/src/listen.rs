@@ -167,10 +167,15 @@ fn claim_call(
             Ok((method, None, device.to_owned()))
         }
         abi::CLAIM_GRAB => {
-            if !matches!(subject, "pointer" | "keyboard" | "both") {
+            let known = |word: &str| matches!(word, "pointer" | "keyboard" | "both" | "touch" | "tablet");
+            if !subject.split('+').all(known) {
                 return Err((
                     abi::E_ERR,
-                    format!("{what}: a grab's scope is `pointer`, `keyboard` or `both`, not `{subject}`"),
+                    format!(
+                        "{what}: a grab's scope is one or more of `pointer`, `keyboard`, `both`, `touch` and `tablet` \
+                         joined by `+`, not `{}`",
+                        subject.escape_debug()
+                    ),
                 ));
             }
             let node = i64::try_from(spec.node)
