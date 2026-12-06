@@ -2,7 +2,9 @@
 
 The block of the bundled `window-state` plugin in [config.kdl](/guides/configuration-files) sets how windows take the
 keyboard focus, when they come to the front, what a click on a titlebar does and how a drag behaves. Saving the file applies
-it at once. How long Gnoblin waits for an app that does not answer is the `window-management` section's; see
+it at once.
+
+How long Gnoblin waits for an app that does not answer is the `window-management` section's; see
 [Unresponsive windows](#unresponsive-windows).
 
 This example writes every setting with its default, except for the two lines marked as changes:

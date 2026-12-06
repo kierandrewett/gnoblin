@@ -30,10 +30,14 @@ NESTED-1  1280x800@60  scale 1.50  supersample 2.00
 ### The work area
 
 A bar or panel that reserves space at an edge of a monitor (a layer-shell exclusive zone, as waybar sets) takes that strip
-out of the monitor's work area. The output's tree node publishes the strips as `reserved`: top, right, bottom and left, in
-pixels, summed over the monitor's bars. New windows, maximised and snapped windows, and dragged windows stay inside the
-work area with their whole frame, titlebar included. The room a plugin gives its own bars with `desks.set_insets` is taken
-as well, below a reserved strip at the top and above one at the bottom.
+out of the monitor's work area:
+
+- The output's tree node publishes the strips as `reserved`: top, right, bottom and left, in pixels, summed over the
+  monitor's bars.
+- New windows, maximised and snapped windows, and dragged windows stay inside the work area with their whole frame,
+  titlebar included.
+- The room a plugin gives its own bars with `desks.set_insets` is taken as well, below a reserved strip at the top and
+  above one at the bottom.
 
 ## Set a monitor in config.kdl
 
