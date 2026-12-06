@@ -188,9 +188,28 @@ impl TouchpadGestures {
     }
 }
 
-/// Runs a fired binding: its command starts without a plugin.
+/// Runs a fired binding: its command starts without a plugin, as every program the desktop starts is
+/// ([`gnoblin_client::children::command`]): with the session's display and none of the compositor's descriptors. The child is
+/// waited on from a helper thread so that it is reaped when it exits.
 pub(crate) fn run(fire: &Fire) {
-    crate::keyboard::spawn_shortcut_command(&fire.name, &fire.command);
+    let Some((program, arguments)) = fire.command.split_first() else {
+        return;
+    };
+    match gnoblin_client::children::command(program).args(arguments).spawn() {
+        Ok(mut child) => {
+            let waiter = std::thread::Builder::new()
+                .name(format!("gesture-{}", fire.name))
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+            if waiter.is_err() {
+                log::warn!(area = "touchpad", gesture = %fire.name, "the gesture's waiter thread did not start");
+            }
+        }
+        Err(error) => {
+            log::warn!(area = "touchpad", gesture = %fire.name, ?error, "the gesture's command did not start")
+        }
+    }
 }
 
 impl State {

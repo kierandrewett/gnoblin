@@ -158,13 +158,6 @@ pub(crate) struct KeyboardTables {
     pub(crate) options: Option<String>,
     /// The delivery order: grabs, bindings and the clients' edges.
     pub(crate) router: Router,
-    /// The command each configured shortcut runs, by name. A fired binding with no entry
-    /// here or in [`Self::shortcut_calls`] does nothing.
-    pub(crate) shortcut_commands: BTreeMap<String, Vec<String>>,
-    /// The plugin export each configured `call` shortcut calls, by name: the export's name, then its arguments.
-    pub(crate) shortcut_calls: BTreeMap<String, Vec<String>>,
-    /// Where a `call` shortcut's call goes, when the compositor runs a plugin host.
-    pub(crate) export_calls: Option<crate::ExportCalls>,
     /// Which keymap the seat holds: the layout's, or a virtual keyboard's.
     pub(crate) keymap_owner: KeymapOwner,
     /// The keymap text each virtual keyboard sent, by its id, while it holds one.
@@ -209,9 +202,6 @@ impl Default for KeyboardTables {
             remembered: BTreeMap::new(),
             options: None,
             router,
-            shortcut_commands: BTreeMap::new(),
-            shortcut_calls: BTreeMap::new(),
-            export_calls: None,
             keymap_owner: KeymapOwner::Layout,
             virtual_keymaps: BTreeMap::new(),
             device_keymap: None,
@@ -320,54 +310,6 @@ pub(crate) fn modifiers_of(state: &ModifiersState) -> Modifiers {
     modifiers
 }
 
-/// Runs a configured shortcut's command directly, with no plugin, as the document says. It is started as every program the
-/// desktop starts is ([`gnoblin_client::children::command`]): with the session's display and none of the compositor's
-/// descriptors.
-///
-/// The child is waited on from a helper thread so that it is reaped when it exits, rather
-/// than staying a zombie for the rest of the session.
-pub(crate) fn spawn_shortcut_command(name: &str, argv: &[String]) {
-    let Some((program, arguments)) = argv.split_first() else {
-        return;
-    };
-    match gnoblin_client::children::command(program).args(arguments).spawn() {
-        Ok(mut child) => {
-            let waiter = std::thread::Builder::new()
-                .name(format!("shortcut-{name}"))
-                .spawn(move || {
-                    let _ = child.wait();
-                });
-            if waiter.is_err() {
-                log::warn!(
-                    area = "keyboard",
-                    shortcut = name,
-                    "the shortcut's waiter thread did not start"
-                );
-            }
-        }
-        Err(error) => log::warn!(
-            area = "keyboard",
-            shortcut = name,
-            ?error,
-            "the shortcut's command did not start"
-        ),
-    }
-}
-
-/// Builds one declaration from a configured name, chord and edge. The chord is parsed here so
-/// a bad one is refused with the shortcut named, rather than left to fail later.
-fn declare(name: &str, binding: &str, trigger: Trigger) -> Result<gnoblin_input::Declaration, String> {
-    let name_value = Name::new(name).map_err(|error| format!("the name {name:?} is not valid: {error}"))?;
-    let chord = Chord::parse(binding, ChordKind::Key, &SeatKeysyms).map_err(|error| error.message())?;
-    Ok(gnoblin_input::Declaration {
-        name: name_value,
-        chord,
-        trigger,
-        allow_when_inhibited: false,
-        device: None,
-    })
-}
-
 impl State {
     /// Applies the configuration document's `input-sources` section.
     ///
@@ -393,85 +335,6 @@ impl State {
         self.keyboard_tables.active = 0;
         self.keyboard_tables.remembered.clear();
         self.rebuild_keymap();
-    }
-
-    /// Applies the configuration document's `shortcuts` section as one set.
-    ///
-    /// The set is built in full before the table changes, so one bad shortcut, or a chord
-    /// that another shortcut already owns, refuses the lot and the bindings that worked stay
-    /// in force. The compositor binds no key of its own: every binding is a configured shortcut or a plugin's.
-    pub(crate) fn apply_shortcuts(&mut self, shortcuts: &gnoblin_config::Shortcuts) {
-        let mut declared = Vec::new();
-        let mut commands = BTreeMap::new();
-        let mut calls = BTreeMap::new();
-        for (name, shortcut) in &shortcuts.shortcuts {
-            if shortcut.enable == Some(false) {
-                continue;
-            }
-            let trigger = match shortcut.trigger {
-                Some(gnoblin_config::ShortcutTrigger::Release) => Trigger::Release,
-                _ => Trigger::Press,
-            };
-            let binding = shortcut.binding.as_deref().unwrap_or_default();
-            match declare(name, binding, trigger) {
-                Ok(declaration) => declared.push(declaration),
-                Err(reason) => {
-                    log::warn!(
-                        area = "keyboard",
-                        shortcut = name.as_str(),
-                        reason = %reason,
-                        "the shortcuts were refused; the previous bindings stay in force"
-                    );
-                    return;
-                }
-            }
-            if let Some(argv) = &shortcut.command {
-                commands.insert(name.clone(), argv.clone());
-            }
-            if let Some(call) = &shortcut.call {
-                calls.insert(name.clone(), call.clone());
-            }
-        }
-        // A plugin's seat claims live in the same table and belong to the plugin, not to the document.
-        let claims = &self.keyboard_tables.claims;
-        let next = match self
-            .keyboard_tables
-            .router
-            .bindings()
-            .reconcile_keeping(&declared, |name| claims.contains_key(name))
-        {
-            Ok(next) => next,
-            Err(conflict) => {
-                log::warn!(
-                    area = "keyboard",
-                    code = conflict.code().as_str(),
-                    conflict = %conflict,
-                    "the shortcuts were refused; the previous bindings stay in force"
-                );
-                return;
-            }
-        };
-        *self.keyboard_tables.router.bindings_mut() = next;
-        self.keyboard_tables.shortcut_commands = commands;
-        self.keyboard_tables.shortcut_calls = calls;
-        log::debug!(area = "keyboard", shortcuts = declared.len(), "the shortcuts changed");
-    }
-
-    /// Sends the call a `call` shortcut makes to the plugin host, which runs the export on its own thread: the loop never waits for
-    /// it. A session with no plugin host logs that nothing can run it.
-    fn call_shortcut_export(&self, name: &str, call: &[String]) {
-        let Some((export, args)) = call.split_first() else {
-            return;
-        };
-        match &self.keyboard_tables.export_calls {
-            Some(calls) => calls.call(name, export, args),
-            None => log::warn!(
-                area = "keyboard",
-                shortcut = name,
-                export = export.as_str(),
-                "the shortcut calls a plugin's export, but this compositor runs no plugin host"
-            ),
-        }
     }
 
     /// Applies the document's keyboard repeat settings and XKB options.
@@ -1236,23 +1099,6 @@ impl State {
                 },
             );
             consumed = true;
-        }
-        // A press that fires a configured shortcut runs its command or calls its export. A fired binding is
-        // reported only on the edge that runs it, so the release of the same chord does nothing.
-        if acts
-            && let Some(fired) = routed.fired
-            && let Some(name) = self
-                .keyboard_tables
-                .router
-                .bindings()
-                .get(fired)
-                .map(|binding| binding.name().as_str().to_owned())
-        {
-            if let Some(argv) = self.keyboard_tables.shortcut_commands.get(&name) {
-                spawn_shortcut_command(&name, argv);
-            } else if let Some(call) = self.keyboard_tables.shortcut_calls.get(&name) {
-                self.call_shortcut_export(&name, call);
-            }
         }
         consumed || origin == KeyOrigin::BindingOnly
     }

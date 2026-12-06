@@ -349,7 +349,6 @@ pub const RULES: &[ApplyRule] = &[
     live("autostart", "*"),
     unused("keybindings", "*", "nothing reads the keybindings section"),
     unused("portals", "*", "nothing reads the portals section"),
-    live("shortcuts", "*"),
 ];
 
 /// The rule for `section.key`.

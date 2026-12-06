@@ -79,6 +79,10 @@ const RETIRED_KEYS: &[(&str, &str)] = &[
         "frame-renderers",
         "the window frame protocol was deleted: Gnoblin draws window decorations itself, so a document that sets the table is refused with that explanation",
     ),
+    (
+        "shortcuts",
+        "the key chords that run a command are the bundled plugin `shortcuts`, which reads its own `shortcuts { }` block; the core binds no key",
+    ),
 ];
 
 /// Top-level keys the rewrite added, which the C reference cannot list.

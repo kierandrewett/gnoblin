@@ -1868,6 +1868,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-shortcuts"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-plugin-system-dialogs"
 version = "0.2.0-alpha.0"
 dependencies = [

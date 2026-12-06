@@ -191,6 +191,12 @@ problem as a warning, with the file and line in front:
 config.kdl:3: `count` takes a whole number, not a string
 ```
 
+An entry of a list, such as one shortcut, can take its settings as properties (`terminal binding="Super+Return"`) or as
+children, mixed in one entry. `entry.key("binding")` reads one setting from either form, and returns a problem when it is
+written twice. Its `words()` reads a command: a property string is split into words the way a shell splits them, without
+running one, and the strings of a child are taken as written. `entry.unknown_keys(&[...])` reports properties and children
+with a name you do not read.
+
 Check your settings when you read them, and keep going with the ones that are right. `gnoblinctl config validate` checks
 the host's keys of a block, and not yours. It cannot load your plugin to ask it.
 

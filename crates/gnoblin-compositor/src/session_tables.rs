@@ -33,7 +33,6 @@ pub(crate) fn apply(config: &mut SessionConfig, document: &Config) {
     config.wayland.input = document.input.clone();
     config.wayland.keyboard = document.input.as_ref().and_then(|input| input.keyboard.clone());
     config.wayland.input_sources = document.input_sources.clone();
-    config.wayland.shortcuts = document.shortcuts.clone();
     config.wayland.touchpad_gestures = document.touchpad_gestures.clone();
     log::debug!("[session tables] loaded from the last accepted configuration");
 }

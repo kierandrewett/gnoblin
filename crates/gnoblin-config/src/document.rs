@@ -22,12 +22,12 @@ use std::collections::BTreeMap;
 use crate::engine::{Parser, section_table, unknown_keys};
 use crate::generated::{
     Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Gesture, Input, InputSources,
-    KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, Shortcuts,
-    VisualAccessibility, WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart,
-    parse_capture_settings, parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input,
-    parse_input_sources, parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors,
-    parse_notifications, parse_outputs, parse_protocols, parse_shortcuts, parse_touchpad_gestures,
-    parse_visual_accessibility, parse_window_management, parse_workspaces, parse_xwayland,
+    KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, VisualAccessibility,
+    WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart, parse_capture_settings,
+    parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input, parse_input_sources,
+    parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors, parse_notifications,
+    parse_outputs, parse_protocols, parse_touchpad_gestures, parse_visual_accessibility, parse_window_management,
+    parse_workspaces, parse_xwayland,
 };
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
@@ -83,8 +83,6 @@ pub struct Config {
     pub auth: Option<Auth>,
     /// `protocols`: the protocol toggles.
     pub protocols: Option<Protocols>,
-    /// `shortcuts`: the keyboard shortcuts that run a command, by name.
-    pub shortcuts: Option<Shortcuts>,
     /// `autostart`: the programs Gnoblin starts with the session, by name.
     pub autostart: Option<Autostart>,
     /// `touchpad-gestures`: the gesture bindings, in declaration order.
@@ -169,8 +167,6 @@ impl Config {
                     .map(|table| parse_auth(table, &root.key("auth"), &mut out));
                 config.protocols = section_table(entries, "protocols", &root, &mut out)
                     .map(|table| parse_protocols(table, &root.key("protocols"), &mut out));
-                config.shortcuts = section_table(entries, "shortcuts", &root, &mut out)
-                    .map(|table| parse_shortcuts(table, &root.key("shortcuts"), &mut out));
                 config.autostart = section_table(entries, "autostart", &root, &mut out)
                     .map(|table| parse_autostart(table, &root.key("autostart"), &mut out));
                 config.window_management = section_table(entries, "window-management", &root, &mut out)
@@ -239,7 +235,6 @@ impl Config {
             logging: None,
             auth: None,
             protocols: None,
-            shortcuts: None,
             autostart: None,
             touchpad_gestures: Vec::new(),
             window_management: None,

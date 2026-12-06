@@ -275,11 +275,10 @@ fn input_sources_are_written_as_source_nodes_and_the_key_is_the_id() {
 
 #[test]
 fn a_record_map_takes_entries_by_key_or_by_node_name() {
-    let config = config(
-        "shortcuts {\n    terminal {\n        binding \"<Super>Return\"\n        command \"foot\"\n    }\n    shortcut \"files\" {\n        binding \"<Super>e\"\n        command \"nautilus\"\n    }\n}\n",
-    );
-    let names: Vec<&String> = config.shortcuts.as_ref().expect("shortcuts").shortcuts.keys().collect();
-    assert_eq!(names, vec!["files", "terminal"]);
+    let config =
+        config("output {\n    DP-1 {\n        scale 2\n    }\n    output \"DP-2\" {\n        scale 1.5\n    }\n}\n");
+    let names: Vec<&String> = config.output.as_ref().expect("outputs").output.keys().collect();
+    assert_eq!(names, vec!["DP-1", "DP-2"]);
 }
 
 #[test]
@@ -325,12 +324,11 @@ fn a_map_entry_with_no_key_is_an_error() {
 
 #[test]
 fn an_entry_written_twice_in_one_collection_is_an_error() {
-    let document = document(
-        "shortcuts {\n    a {\n        command \"x\"\n        binding \"<Super>a\"\n    }\n    shortcut \"a\" {\n        command \"y\"\n        binding \"<Super>b\"\n    }\n}\n",
-    );
+    let document =
+        document("output {\n    DP-1 {\n        scale 2\n    }\n    output \"DP-1\" {\n        scale 1.5\n    }\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("`a` is written twice in `shortcuts`"), "{found:?}");
+    assert!(found[0].contains("`DP-1` is written twice in `output`"), "{found:?}");
 }
 
 #[test]
@@ -1549,11 +1547,8 @@ fn a_table_entry_named_in_its_block_takes_no_second_key() {
         vec!["config.kdl:2:10: `DP-1` and \"x\" both name this entry of `output`; write one"]
     );
     // The collection's own name, or its singular, has its key as the argument.
-    let config = config(
-        "output {\n    output \"DP-1\" {\n        scale 2\n    }\n}\nshortcuts {\n    shortcut \"files\" {\n        binding \"<Super>e\"\n        command \"nautilus\"\n    }\n}\n",
-    );
+    let config = config("output {\n    output \"DP-1\" {\n        scale 2\n    }\n}\n");
     assert_eq!(config.output.expect("outputs").output["DP-1"].scale, Some(2.0));
-    assert!(config.shortcuts.expect("shortcuts").shortcuts.contains_key("files"));
 }
 
 #[test]

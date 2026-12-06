@@ -290,15 +290,6 @@ variants = [
 ]
 
 [[enum]]
-name = "ShortcutTrigger"
-setting = "trigger"
-doc = "The key edge that starts a shortcut's command."
-variants = [
-    { spelling = "press", doc = "When the chord is pressed." },
-    { spelling = "release", doc = "When the chord is released." },
-]
-
-[[enum]]
 name = "AutostartWhen"
 setting = "when"
 doc = "When an autostart entry starts."
@@ -1361,52 +1352,6 @@ doc = "How closely the movement must match the path."
 since = "0.2.0"
 
 [[record]]
-name = "Shortcut"
-doc = "One keyboard shortcut that runs a command or calls a function a plugin exports."
-hook = "shortcut"
-
-[[record.field]]
-key = "binding"
-kind = "text"
-required = "a key chord such as <Super>Return"
-accepted = "one key chord in the chord syntax, such as <Super>Return"
-doc = "The chord that starts the command or the call."
-since = "0.2.0"
-
-[[record.field]]
-key = "command"
-kind = "text-list"
-first_nonempty = true
-accepted = "a nonempty argv array whose first entry names the program"
-doc = "The program and its arguments, run directly with no plugin. A shortcut has a command or a call, not both."
-since = "0.2.0"
-
-[[record.field]]
-key = "call"
-kind = "text-list"
-first_nonempty = true
-accepted = "an export's name and its arguments, such as call \"osd::show\" \"Volume 40%\""
-doc = "A function a plugin exports, by its name in the session's table of exports, then its arguments, each read as a bare value is (true, false, a number, or text). The plugin earliest in load order that exports the name runs it. A shortcut has a command or a call, not both."
-since = "0.2.0"
-
-[[record.field]]
-key = "trigger"
-kind = "enum"
-enum = "ShortcutTrigger"
-accepted = "one of press, release"
-default = { enum = "press" }
-doc = "Which key edge starts the command."
-since = "0.2.0"
-
-[[record.field]]
-key = "enable"
-kind = "bool"
-accepted = "true or false"
-default = { bool = true }
-doc = "Whether the shortcut is active. Set false to keep it in the document but unbound."
-since = "0.2.0"
-
-[[record]]
 name = "AutostartEntry"
 doc = "One program Gnoblin starts with the session."
 
@@ -2376,16 +2321,3 @@ carried = true
 key = "portals"
 doc = "Which portal implementation serves each interface."
 carried = true
-
-[[section]]
-key = "shortcuts"
-type = "Shortcuts"
-doc = "The keyboard shortcuts that run a command, by name."
-
-[section.spread]
-field = "shortcuts"
-kind = "record-map"
-record = "Shortcut"
-id = "name"
-accepted = "a table of shortcut tables, keyed by a name of 1 to 64 letters, digits, underscores or dashes"
-doc = "Each shortcut, in name order."

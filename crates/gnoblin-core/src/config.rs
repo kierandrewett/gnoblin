@@ -308,6 +308,232 @@ impl Node {
             })
             .collect()
     }
+
+    /// The key `name` of this entry, written as a property (`terminal binding="Super+Return"`) or as a child
+    /// (`terminal { binding "Super+Return" }`); the two forms may be mixed in one entry. `Ok(None)` when it is not written.
+    ///
+    /// # Errors
+    ///
+    /// The key is written twice (two properties, two children, or one of each), at the line of the second.
+    pub fn key(&self, name: &str) -> Result<Option<Key<'_>>, Problem> {
+        let mut found: Option<Key<'_>> = None;
+        let props = self
+            .props
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| Key::Prop {
+                entry: self,
+                name: name.to_owned(),
+                value,
+            });
+        let children = self.children.iter().filter(|child| child.name == name).map(Key::Child);
+        for key in props.chain(children) {
+            if found.is_some() {
+                return Err(key.problem(format!("`{name}` of `{}` is written twice; write it once", self.name)));
+            }
+            found = Some(key);
+        }
+        Ok(found)
+    }
+
+    /// A problem for each property and child whose name is not in `known`: [`Node::unknown`] with the properties too.
+    #[must_use]
+    pub fn unknown_keys(&self, known: &[&str]) -> Vec<Problem> {
+        let names = known
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut problems: Vec<Problem> = self
+            .props
+            .iter()
+            .filter(|(key, _)| !known.contains(&key.as_str()))
+            .map(|(key, _)| self.problem(format!("`{key}` is no key of `{}`; the keys are {names}", self.name)))
+            .collect();
+        problems.extend(self.unknown(known));
+        problems
+    }
+}
+
+/// One key of an entry, as [`Node::key`] found it: a property of the entry or a child node.
+#[derive(Clone, Debug)]
+pub enum Key<'a> {
+    /// `name=value` on the entry.
+    Prop {
+        /// The entry it is written on, whose place it has.
+        entry: &'a Node,
+        /// The key's name.
+        name: String,
+        /// Its value.
+        value: &'a Value,
+    },
+    /// `name value…` as a child of the entry.
+    Child(&'a Node),
+}
+
+impl Key<'_> {
+    /// Where it is written: a property's place is its entry's.
+    #[must_use]
+    pub fn place(&self) -> &Place {
+        match self {
+            Key::Prop { entry, .. } => entry.place(),
+            Key::Child(node) => node.place(),
+        }
+    }
+
+    /// A [`Problem`] at its place.
+    #[must_use]
+    pub fn problem(&self, message: impl Into<String>) -> Problem {
+        match self {
+            Key::Prop { entry, .. } => entry.problem(message),
+            Key::Child(node) => node.problem(message),
+        }
+    }
+
+    fn prop(&self, wanted: &str) -> Result<&Value, Problem> {
+        match self {
+            Key::Prop { value, .. } => Ok(value),
+            Key::Child(node) => node.single(wanted),
+        }
+    }
+
+    fn wrong(&self, wanted: &str, value: &Value) -> Problem {
+        let name = match self {
+            Key::Prop { name, .. } => name.as_str(),
+            Key::Child(node) => node.name(),
+        };
+        self.problem(format!("`{name}` takes {wanted}, not {}", value.kind()))
+    }
+
+    /// The boolean.
+    ///
+    /// # Errors
+    ///
+    /// The value is of another kind, or a child has more than one value.
+    pub fn bool(&self) -> Result<bool, Problem> {
+        let value = self.prop("true or false")?;
+        value.as_bool().ok_or_else(|| self.wrong("true or false", value))
+    }
+
+    /// The whole number.
+    ///
+    /// # Errors
+    ///
+    /// As [`Key::bool`].
+    pub fn int(&self) -> Result<i64, Problem> {
+        let value = self.prop("a whole number")?;
+        value.as_int().ok_or_else(|| self.wrong("a whole number", value))
+    }
+
+    /// The number (a whole number is a number too).
+    ///
+    /// # Errors
+    ///
+    /// As [`Key::bool`].
+    pub fn float(&self) -> Result<f64, Problem> {
+        let value = self.prop("a number")?;
+        value.as_float().ok_or_else(|| self.wrong("a number", value))
+    }
+
+    /// The string.
+    ///
+    /// # Errors
+    ///
+    /// As [`Key::bool`].
+    pub fn string(&self) -> Result<String, Problem> {
+        let value = self.prop("a string")?;
+        value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| self.wrong("a string", value))
+    }
+
+    /// A program and its arguments. As a child, each string is one word exactly as written (`command "prog" "a b"`); as a
+    /// property, the one string is split into words by the shell's rules (`command="prog 'a b'"`): spaces separate words,
+    /// single and double quotes keep spaces in one word, and a backslash takes the next character as it is. No shell runs, so
+    /// `$HOME`, `~`, globs and pipes are words like any other.
+    ///
+    /// # Errors
+    ///
+    /// No word, a value that is not a string, or an unclosed quote.
+    pub fn words(&self) -> Result<Vec<String>, Problem> {
+        match self {
+            Key::Child(node) => node.strings(),
+            Key::Prop { value, .. } => {
+                let text = value.as_str().ok_or_else(|| self.wrong("a string", value))?;
+                let words = split_words(text).map_err(|why| self.problem(why))?;
+                if words.is_empty() {
+                    return Err(self.problem("the command has no word"));
+                }
+                Ok(words)
+            }
+        }
+    }
+}
+
+/// Splits `text` into words by the shell's rules, running no shell: see [`Key::words`].
+///
+/// # Errors
+///
+/// A quote is not closed, or the text ends in a lone backslash.
+pub fn split_words(text: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut chars = text.chars();
+    while let Some(character) = chars.next() {
+        match character {
+            ' ' | '\t' | '\n' => {
+                if in_word {
+                    words.push(std::mem::take(&mut word));
+                    in_word = false;
+                }
+            }
+            '\'' => {
+                in_word = true;
+                loop {
+                    match chars.next() {
+                        Some('\'') => break,
+                        Some(other) => word.push(other),
+                        None => return Err(format!("a ' is not closed in {text:?}")),
+                    }
+                }
+            }
+            '"' => {
+                in_word = true;
+                loop {
+                    match chars.next() {
+                        Some('"') => break,
+                        Some('\\') => match chars.next() {
+                            Some(next @ ('"' | '\\' | '$' | '`')) => word.push(next),
+                            Some(next) => {
+                                word.push('\\');
+                                word.push(next);
+                            }
+                            None => return Err(format!("a \" is not closed in {text:?}")),
+                        },
+                        Some(other) => word.push(other),
+                        None => return Err(format!("a \" is not closed in {text:?}")),
+                    }
+                }
+            }
+            '\\' => {
+                in_word = true;
+                match chars.next() {
+                    Some(next) => word.push(next),
+                    None => return Err(format!("{text:?} ends in a lone backslash")),
+                }
+            }
+            other => {
+                in_word = true;
+                word.push(other);
+            }
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    Ok(words)
 }
 
 /// A plugin's own block of `config.kdl`: the keys of its section that are not the host's, in the order written. Empty when the
@@ -480,7 +706,7 @@ fn unknown(nodes: &[Node], known: &[&str], within: &str) -> Vec<Problem> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Block, Place, Value};
+    use super::{Block, Place, Value, split_words};
 
     #[test]
     fn the_records_of_the_core_read_back_as_the_block_was_written() {
@@ -535,5 +761,70 @@ mod tests {
         );
         assert!(block.get("typo").unwrap().string().is_err(), "a key with no value");
         assert!(Block::decode("X\tnonsense\n").is_err());
+    }
+
+    #[test]
+    fn a_key_is_read_from_a_property_or_a_child_and_written_twice_is_a_problem() {
+        // terminal binding="Super+Return" command="foot -e 'top -d 1'" { trigger "release" }   (line 2)
+        // lock { binding "Super+Escape"; command "swaylock" "-f" }                               (lines 3-5)
+        // twice binding="a" { binding "b" }                                                      (lines 6-8)
+        let block = Block::decode(
+            "N\t0\tterminal\t\t1\n@\t2\tconfig.kdl\nP\tbinding\t\tsSuper+Return\nP\tcommand\t\tsfoot -e 'top -d 1'\n\
+             N\t1\ttrigger\t\t0\n@\t2\tconfig.kdl\nA\t\tsrelease\n\
+             N\t0\tlock\t\t1\n@\t3\tconfig.kdl\nN\t1\tbinding\t\t0\n@\t4\tconfig.kdl\nA\t\tsSuper+Escape\n\
+             N\t1\tcommand\t\t0\n@\t5\tconfig.kdl\nA\t\tsswaylock\nA\t\ts-f\n\
+             N\t0\ttwice\t\t1\n@\t6\tconfig.kdl\nP\tbinding\t\tsa\nN\t1\tbinding\t\t0\n@\t7\tconfig.kdl\nA\t\tsb\n",
+        )
+        .expect("decodes");
+        let terminal = block.get("terminal").unwrap();
+        assert_eq!(
+            terminal.key("binding").unwrap().unwrap().string().unwrap(),
+            "Super+Return"
+        );
+        assert_eq!(
+            terminal.key("command").unwrap().unwrap().words().unwrap(),
+            ["foot", "-e", "top -d 1"]
+        );
+        assert_eq!(
+            terminal.key("trigger").unwrap().unwrap().string().unwrap(),
+            "release",
+            "mixed forms"
+        );
+        assert!(terminal.key("enable").unwrap().is_none());
+        assert!(terminal.unknown_keys(&["binding", "command", "trigger"]).is_empty());
+        assert_eq!(
+            terminal.unknown_keys(&["binding", "trigger"])[0].to_string(),
+            "config.kdl:2: `command` is no key of `terminal`; the keys are `binding`, `trigger`"
+        );
+        let lock = block.get("lock").unwrap();
+        assert_eq!(
+            lock.key("command").unwrap().unwrap().words().unwrap(),
+            ["swaylock", "-f"]
+        );
+        let twice = block.get("twice").unwrap().key("binding").unwrap_err();
+        assert_eq!(
+            twice.to_string(),
+            "config.kdl:7: `binding` of `twice` is written twice; write it once"
+        );
+    }
+
+    #[test]
+    fn a_command_property_is_split_into_words_as_a_shell_would_without_one() {
+        assert_eq!(
+            split_words("brightnessctl set 5%+").unwrap(),
+            ["brightnessctl", "set", "5%+"]
+        );
+        assert_eq!(
+            split_words("foot -T \"auto start\"").unwrap(),
+            ["foot", "-T", "auto start"]
+        );
+        assert_eq!(
+            split_words("sh -c 'echo $HOME | wc'").unwrap(),
+            ["sh", "-c", "echo $HOME | wc"]
+        );
+        assert_eq!(split_words(r#"a\ b "c\"d" ''"#).unwrap(), ["a b", "c\"d", ""]);
+        assert_eq!(split_words("  ").unwrap(), Vec::<String>::new());
+        assert!(split_words("foot 'open").is_err());
+        assert!(split_words("foot \"open").is_err());
     }
 }
