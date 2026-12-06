@@ -534,7 +534,10 @@ since = "1.0.0"
         assert!(text.contains("enum GnoblinError {"), "{text}");
         assert!(text.contains("GNOBLIN_TOO_MANY_INHIBITORS = 1;"), "{text}");
         assert!(text.contains("GNOBLIN_IDLE_UNAVAILABLE = 2;"), "{text}");
-        assert!(text.contains("GNOBLIN_UNKNOWN_MEMBER = 3;"), "{text}");
+        // The numbers follow the catalog's order (the wire carries the code as text), so `input_devices.toml`'s error comes
+        // before `session.toml`'s.
+        assert!(text.contains("GNOBLIN_INVALID_DEVICE_SETTINGS = 3;"), "{text}");
+        assert!(text.contains("GNOBLIN_UNKNOWN_MEMBER = 4;"), "{text}");
         assert!(
             !text.contains("NOT_LOCKED"),
             "the lock object and its error are gone; the lock is the tree's: {text}"

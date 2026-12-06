@@ -1154,6 +1154,22 @@ pub trait Backend<S: Host + 'static> {
         Err(InputSettingsRefusal::NoDevices)
     }
 
+    /// The per-device entries plugins set, laid over the `input` section for the devices each one names, and applied to the
+    /// devices this backend has and to every device that arrives later. `overrides` is the whole list in the order it is laid:
+    /// a device no entry names any more goes back to the settings of its kind.
+    ///
+    /// A device that refuses a setting does not fail the call, as for [`Backend::set_input_settings`].
+    ///
+    /// # Errors
+    ///
+    /// [`InputSettingsRefusal`] when this backend has no devices of its own to configure, which is the default.
+    fn set_device_overrides(
+        &mut self,
+        _overrides: &[input_settings::DeviceOverride],
+    ) -> Result<(), InputSettingsRefusal> {
+        Err(InputSettingsRefusal::NoDevices)
+    }
+
     /// What this backend can control on its outputs: gamma tables and power state.
     ///
     /// The default is nothing, so a backend that does not implement the controls is

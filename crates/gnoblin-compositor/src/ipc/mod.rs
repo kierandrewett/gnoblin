@@ -27,6 +27,7 @@
 mod applied;
 mod config_watch;
 mod consent;
+mod device_entries;
 mod outbox;
 mod path;
 mod polkit;

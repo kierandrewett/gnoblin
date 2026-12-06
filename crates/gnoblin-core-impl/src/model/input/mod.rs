@@ -35,6 +35,7 @@ use crate::events::ClaimNotice;
 mod binding;
 mod claims;
 mod context;
+mod device_settings;
 mod devices;
 mod gesture;
 mod hooks;
@@ -268,6 +269,10 @@ pub(super) struct InputTable {
     pub routes: HashMap<i64, Obj>,
     /// What a plugin wrote to the settings of the devices.
     pub settings: settings::SettingsLedger,
+    /// The devices this generation gave settings of their own (`set_device_settings`), as it named them, in the order it first did.
+    pub device_entries: Vec<String>,
+    /// The owner the compositor files those entries under, set with the first of them.
+    pub device_owner: String,
 }
 
 thread_local! {
@@ -397,10 +402,13 @@ pub(super) fn register(builder: &mut Builder) {
     trigger_class(builder);
 }
 
-/// The generation ended: its input state goes with it. The claims were given up with the registrations that owned them.
+/// The generation ended: its input state goes with it, and the settings it gave single devices are taken back. The claims were given up with
+/// the registrations that owned them.
 pub(super) fn forget(ctx: GnoblinCtx) {
     MATCHERS.with(|held| held.take(ctx));
-    INPUT.with(|input| input.take(ctx));
+    if let Some(table) = INPUT.with(|input| input.take(ctx)) {
+        device_settings::forget(table.device_owner, table.device_entries);
+    }
 }
 
 /// `triggers`: the grammar as functions.

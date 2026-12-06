@@ -19,6 +19,7 @@ mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
 mod idle;
+mod input_devices;
 mod layer_rules;
 mod native_clients;
 mod native_config;

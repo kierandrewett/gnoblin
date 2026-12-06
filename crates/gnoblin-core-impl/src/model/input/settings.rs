@@ -19,7 +19,7 @@ use super::devices::InputDeviceKind;
 use super::with;
 
 /// The acceleration profiles, in the spelling of the catalog's `acceleration_profile` and of the document.
-const PROFILES: [&str; 3] = ["default", "flat", "adaptive"];
+pub(super) const PROFILES: [&str; 3] = ["default", "flat", "adaptive"];
 
 /// The colour schemes, in the spelling of the catalog's `color_scheme` and of the document.
 const SCHEMES: [&str; 3] = ["default", "prefer-dark", "prefer-light"];
@@ -278,7 +278,7 @@ pub(super) fn read(cx: &Cx<'_>, setting: DeviceSetting) -> Res<Val> {
 }
 
 /// The name among `names` that `value` is, a value of the catalog's enum `class`. `refuse` makes the failure of a value that is none of them.
-fn enum_name(
+pub(super) fn enum_name(
     cx: &Cx<'_>,
     class: &str,
     names: &[&'static str],

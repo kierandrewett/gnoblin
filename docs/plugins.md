@@ -18,6 +18,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                                                                                        |
 | `layer-rules`         | Gives bars, docks and launchers the blur, opacity, corners or pointer pass-through of [its block](/guides/window-effects#bars-docks-and-launchers)                                  |
 | `output-profiles`     | Applies the [profile](/guides/monitors#profiles-for-sets-of-monitors) of its block for exactly the connected monitors                                                               |
+| `input-devices`       | Gives single [devices](/guides/input-devices#settings-for-one-device) settings of their own, by name or vendor:product                                                              |
 | `alerts`              | Shows Wait and Force quit over a window that stopped answering                                                                                                                      |
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                         |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                       |

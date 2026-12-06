@@ -1546,6 +1546,7 @@ mod tests {
                 "config",
                 "eis",
                 "idle",
+                "input_devices",
                 "operation",
                 "output",
                 "portal_ui",

@@ -92,6 +92,7 @@ use gnoblin_wayland::{
 use super::applied::StartedDocuments;
 use super::config_watch::{ConfigWatcher, DEBOUNCE, settle};
 use super::consent::Consent;
+use super::device_entries::DeviceEntries;
 use super::outbox::{Dropped, Outbox};
 use super::polkit::HelperPath;
 use super::portal::{MALFORMED, PortalScope, PortalService, resolve_portal_scope};
@@ -351,6 +352,7 @@ impl IpcServer {
             xwayland,
             power,
             consent: Consent::new(eis),
+            devices: DeviceEntries::default(),
             plugin_host,
             file_config: config_source.map(|source| FileConfig::start(source, &events)),
             answers: events.clone(),
@@ -859,6 +861,8 @@ struct Dispatcher {
     power: Option<Box<dyn gnoblin_model::PowerBackend>>,
     /// What the portal told the compositor the user answered, and what each answer unlocked.
     consent: Consent,
+    /// The per-device input settings the connections set on the `input_devices` object.
+    devices: DeviceEntries,
     /// The `config.kdl` the session reads its configuration from, when it has one.
     file_config: Option<FileConfig>,
 }
@@ -2533,6 +2537,9 @@ impl Dispatcher {
             (Some(ty), _, _, _) if ty == "idle" && (method == "inhibit" || method == "uninhibit") => {
                 self.idle_call(client, envelope, object, &method, &arguments);
             }
+            (Some(ty), _, _, _) if ty == "input_devices" && (method == "set" || method == "clear") => {
+                self.device_settings_call(client, envelope, object, &method, &arguments);
+            }
             (Some(_), _, _, Some((output, _))) if method == "apply" => {
                 self.output_apply_call(client, envelope, object, &method, &arguments, output);
             }
@@ -2751,6 +2758,66 @@ impl Dispatcher {
         };
         self.sync();
         self.finish(object, &operation, Some(outcome));
+    }
+
+    /// Serves `input_devices.set` and `input_devices.clear` for the session owner's connections: the entry is recorded under the
+    /// calling connection, the whole list of entries is handed to the backend's devices from the loop's next turn, and the
+    /// `devices` property says what is in force. An entry ends with its connection (`Dispatcher::close` and
+    /// `Dispatcher::lost`).
+    fn device_settings_call(
+        &mut self,
+        client: ClientId,
+        envelope: &Envelope,
+        object: gnoblin_types::ObjectId,
+        method: &str,
+        arguments: &gnoblin_model::Fields,
+    ) {
+        if !self.is_owner(client) {
+            self.refuse(
+                client,
+                envelope,
+                wire::code::DENIED,
+                &format!("`input_devices.{method}` needs the session owner's connection, which this connection is not"),
+            );
+            return;
+        }
+        let operation = match self.store.graph_mut().call(object, method, arguments.clone()) {
+            Ok(operation) => operation,
+            Err(error) => {
+                let code = refusal_code(&error);
+                self.refuse(client, envelope, code, &error.to_string());
+                return;
+            }
+        };
+        self.reply_with_operation(client, envelope, &operation);
+        let owner = text_argument(arguments, "owner").unwrap_or_default();
+        let device = text_argument(arguments, "device").unwrap_or_default();
+        let outcome = if method == "set" {
+            let settings = text_argument(arguments, "settings").unwrap_or_default();
+            match self.devices.set(client, &owner, &device, &settings) {
+                Ok(()) => {
+                    self.publish_device_entries();
+                    OperationOutcome::Done
+                }
+                Err(reason) => {
+                    log::warn!(area = "input", %owner, %device, %reason, "a per-device input setting was refused");
+                    OperationOutcome::Failed(INVALID_DEVICE_SETTINGS)
+                }
+            }
+        } else {
+            if self.devices.clear(client, &owner, &device) {
+                self.publish_device_entries();
+            }
+            OperationOutcome::Done
+        };
+        self.sync();
+        self.finish(object, &operation, Some(outcome));
+    }
+
+    /// Hands the backend the per-device entries in force and publishes the devices they name.
+    fn publish_device_entries(&mut self) {
+        self.control.set_device_overrides(self.devices.overrides());
+        self.store.publish_device_entries(self.devices.devices());
     }
 
     /// Serves `window.kill`: the window's client process is sent SIGKILL, whatever its
@@ -3316,6 +3383,10 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        if self.devices.departed(client) {
+            self.publish_device_entries();
+            self.sync();
+        }
     }
 
     /// Ends one connection: its subscriptions, its writer and its reader.
@@ -3336,6 +3407,10 @@ impl Dispatcher {
         self.deliver_replies(replies);
         self.consent.departed(client, &self.control);
         self.control.release_idle_holds_of(client);
+        if self.devices.departed(client) {
+            self.publish_device_entries();
+            self.sync();
+        }
         // A peer that is gone does not need its socket shut down; a peer that is still
         // there is told, so its reader returns instead of waiting for a next frame.
         let _ = connection.writer.shutdown(if shutdown {
@@ -3668,6 +3743,9 @@ const TOO_MANY_INHIBITORS: ErrorCode = ErrorCode::from_static("too-many-inhibito
 
 /// The code an idle hold call completes with when the compositor is not serving the idle state.
 const IDLE_UNAVAILABLE: ErrorCode = ErrorCode::from_static("idle-unavailable");
+
+/// The code an `input_devices.set` call completes with when its device test or its settings cannot be read.
+const INVALID_DEVICE_SETTINGS: ErrorCode = ErrorCode::from_static("invalid-device-settings");
 
 /// A locked map, with a poisoned lock read as its contents rather than a panic.
 fn lock<T>(map: &Arc<Mutex<T>>) -> MutexGuard<'_, T> {

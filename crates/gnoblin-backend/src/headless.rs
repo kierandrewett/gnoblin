@@ -1129,6 +1129,17 @@ impl<S: Host + 'static> Backend<S> for Headless {
         Ok(())
     }
 
+    fn set_device_overrides(
+        &mut self,
+        overrides: &[crate::input_settings::DeviceOverride],
+    ) -> Result<(), crate::InputSettingsRefusal> {
+        let news = locked(&self.control).input.set_overrides(overrides.to_vec());
+        for refused in news {
+            refused.report();
+        }
+        Ok(())
+    }
+
     fn capabilities(&mut self) -> Capabilities {
         // The device the first output draws on answers, because a Vulkan device with no depth-stencil format draws no View;
         // before an output exists, what the renderer's kind draws does.
