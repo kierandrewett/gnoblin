@@ -119,7 +119,7 @@ shaders	/docs/guides/window_effects
 shell-api	/reference/concepts
 shell-api/appearance-animations	/reference/std/transition
 shell-api/authentication	/reference/core/authentication
-shell-api/canvas	/reference/std/canvas
+shell-api/canvas	/docs/write-a-plugin
 shell-api/effects	/docs/js-style
 shell-api/errors	/reference/concepts
 shell-api/find	/reference/core/client-collection
