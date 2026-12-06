@@ -320,6 +320,13 @@ since = "0.2.0"
 # `chord`. `grab` has no effect on such a claim: its release always comes back as `end`. Every button but `Button8` and
 # `Button9` needs a modifier, so a claim cannot take the ordinary click. A press with another modifier set, or while
 # the session is locked, is not the claim's and reaches the client as usual.
+#
+# A chord that ends in a scroll direction (`ScrollUp`, `ScrollDown`, `ScrollLeft`, `ScrollRight`, which are X11's wheel
+# buttons 4 to 7 and are written this way) claims each turn of the wheel that way: with exactly the chord's modifiers
+# held, each scroll event that moves along the direction's axis is withheld from clients and the plugin's nodes, and
+# the owner hears it as the chord's `press` and then `release` on `chord`. A turn the other way, a turn along the
+# other axis, and a turn while the plugin grabs the pointer or the session is locked are not the claim's. A scroll
+# direction needs a modifier, so a claim cannot take the ordinary wheel.
 [[object.method]]
 name = "claim"
 since = "0.2.0"

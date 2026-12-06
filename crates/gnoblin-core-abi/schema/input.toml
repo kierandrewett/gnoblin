@@ -194,7 +194,9 @@ optional = true
 #
 # Modifiers, button and action names are case-insensitive; key names are keysym names and keep their case, except that a single letter is the
 # key and not a shifted letter. A key is never a character that depends on the layout: `Super+1` and `Super+Shift+1` are two triggers, and
-# `Super+!` is refused (write `Super+Shift+1` or `Super+exclam`). A literal plus is `plus`. A refusal names the part that is wrong.
+# `Super+!` is refused (write `Super+Shift+1` or `Super+exclam`). A literal plus is `plus`. A refusal names the part that is wrong. A wheel
+# trigger that names a direction (`Super+WheelDown`) is pressed once for each turn of the wheel that way, and the compositor withholds that
+# turn from clients; like a press of `MouseLeft`, it needs a modifier.
 [[object]]
 name = "triggers"
 since = "0.2.0"
@@ -236,8 +238,8 @@ name = "what"
 type = "string"
 optional = true
 
-# The compositor's own spelling of the chord or gesture a trigger asks the seat for (`<Shift><Super>1`, `swipe3`), or an empty text for a trigger
-# the compositor has no claim for (a wheel). A drag and a click of one button share one claim.
+# The compositor's own spelling of the chord or gesture a trigger asks the seat for (`<Shift><Super>1`, `<Super>ScrollDown`, `swipe3`), or an
+# empty text for a trigger the compositor has no claim for (a wheel that names no direction). A drag and a click of one button share one claim.
 [[object.method]]
 name = "claim_text"
 since = "0.2.0"
@@ -748,8 +750,8 @@ readonly = true
 
 # Binds `action` to `trigger` in the collection and answers the binding. A function that answers `false` declines the press. With no function
 # the trigger is claimed and swallowed: the press reaches no client and nothing runs. A trigger the grammar refuses is a type error; one a
-# binding of the collection already has at the same priority is refused as `already_exists`; one the compositor has no claim for (a wheel) is
-# `unsupported`. A refusal leaves the collection as it was.
+# binding of the collection already has at the same priority is refused as `already_exists`; one the compositor has no claim for (a wheel that
+# names no direction) is `unsupported`. A refusal leaves the collection as it was.
 [[object.method]]
 name = "bind"
 since = "0.2.0"

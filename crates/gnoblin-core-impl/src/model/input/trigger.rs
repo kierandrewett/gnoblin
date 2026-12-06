@@ -171,9 +171,10 @@ impl SeatClaim {
     }
 }
 
-/// The seat claim a trigger needs, in the compositor's own chord spelling (`<Shift><Super>1`), or none when the compositor has no claim for
-/// it (a wheel). A drag and a click of one button share a claim: the chord's press and release both reach the plugin, and the plugin tells a
-/// drag from a click by how far the pointer went.
+/// The seat claim a trigger needs, in the compositor's own chord spelling (`<Shift><Super>1`, `<Super>ScrollDown`), or none when the
+/// compositor has no claim for it (a wheel that names no direction). A drag and a click of one button share a claim: the chord's press and
+/// release both reach the plugin, and the plugin tells a drag from a click by how far the pointer went. A wheel's direction is a chord the
+/// compositor presses and releases once for each turn of the wheel that way.
 pub(in crate::model) fn claim_of(trigger: &ParsedTrigger) -> Option<SeatClaim> {
     let modifiers: String = trigger
         .modifiers
@@ -199,7 +200,14 @@ pub(in crate::model) fn claim_of(trigger: &ParsedTrigger) -> Option<SeatClaim> {
             gesture: trigger.gesture.unwrap_or("swipe"),
             fingers: trigger.fingers.unwrap_or(3),
         }),
-        TriggerClass::Wheel => None,
+        TriggerClass::Wheel => trigger.direction.map(|direction| {
+            let mut chars = direction.chars();
+            let first = chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+            SeatClaim::Chord {
+                text: format!("{modifiers}Scroll{first}{}", chars.as_str()),
+                grab: true,
+            }
+        }),
     }
 }
 
@@ -586,7 +594,25 @@ mod tests {
                 fingers: 3
             })
         );
-        assert_eq!(claim("Super+Wheel"), None);
+        assert_eq!(
+            claim("Super+Wheel"),
+            None,
+            "a wheel that names no direction has no claim"
+        );
+        assert_eq!(
+            claim("Super+wheeldown"),
+            Some(SeatClaim::Chord {
+                text: "<Super>ScrollDown".to_owned(),
+                grab: true
+            })
+        );
+        assert_eq!(
+            claim("Alt+WheelLeft"),
+            Some(SeatClaim::Chord {
+                text: "<Alt>ScrollLeft".to_owned(),
+                grab: true
+            })
+        );
     }
 
     #[test]

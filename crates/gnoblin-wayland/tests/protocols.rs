@@ -4415,6 +4415,78 @@ fn a_press_that_holds_other_modifiers_is_not_the_claims() {
 }
 
 #[test]
+fn a_claimed_scroll_direction_is_withheld_from_the_client_and_each_turn_reaches_the_plugin() {
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = PointerRig::start(session, &batches);
+        claim_chord(&queue, &batches, rig.seat, 1, "<Super>ScrollDown");
+
+        // A notch down with no Super held is nobody's claim: the client scrolls and the plugin hears nothing.
+        session.scroll(0, 120);
+        let state = rig.client.wait_for(|state| !state.scrolls.is_empty());
+        assert_eq!(state.scroll_steps, vec![(wl_pointer::Axis::VerticalScroll, 120)]);
+
+        // With Super held: two notches down are the claim's, a notch up is not, and a diagonal turn gives the claim its
+        // downward part and the client its sideways part.
+        session.key(KEY_LEFTMETA, true);
+        session.scroll(0, 120);
+        session.scroll(0, 120);
+        session.scroll(0, -120);
+        session.scroll(-240, 120);
+        session.key(KEY_LEFTMETA, false);
+        let heard = wait_for_chords(&batches, 6);
+        let state = rig.client.wait_for(|state| state.scroll_steps.len() >= 3);
+        assert_eq!(
+            state.scroll_steps,
+            vec![
+                (wl_pointer::Axis::VerticalScroll, 120),
+                (wl_pointer::Axis::VerticalScroll, -120),
+                (wl_pointer::Axis::HorizontalScroll, -240),
+            ],
+            "the client hears the unclaimed notches and none of the claimed ones"
+        );
+        let turn = |state| {
+            (
+                rig.seat,
+                gnoblin_wayland::ChordEvent {
+                    id: 1,
+                    chord: "<Super>ScrollDown".to_owned(),
+                    state,
+                },
+            )
+        };
+        let (press, release) = (
+            turn(gnoblin_wayland::ChordState::Press),
+            turn(gnoblin_wayland::ChordState::Release),
+        );
+        assert_eq!(
+            heard,
+            vec![
+                press.clone(),
+                release.clone(),
+                press.clone(),
+                release.clone(),
+                press,
+                release
+            ],
+            "each claimed turn is the chord's press and release on the chord signal"
+        );
+
+        // Super is up again: a notch down is the client's.
+        session.scroll(0, 120);
+        let state = rig.client.wait_for(|state| state.scroll_steps.len() >= 4);
+        assert_eq!(state.scroll_steps[3], (wl_pointer::Axis::VerticalScroll, 120));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            chord_events(&batches).len(),
+            6,
+            "an unclaimed turn tells the plugin nothing"
+        );
+    });
+}
+
+#[test]
 fn a_competing_claim_of_the_chord_is_refused_and_the_first_holder_keeps_it() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);

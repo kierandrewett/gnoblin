@@ -5231,12 +5231,18 @@ impl Host for State {
             // cannot tell a wheel from a touchpad finger, so the source is the wheel: a client
             // that smooths scrolling still gets the exact fractional steps. A scroll that moved
             // nothing sends nothing, so a client never sees an empty frame.
+            // A turn a plugin's scroll claim takes (`<Super>ScrollDown`) is the plugin's and that axis reaches no client.
             InputEvent::PointerAxis {
-                horizontal, vertical, ..
-            } => self.route_scroll(
-                gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
-                time,
-            ),
+                device,
+                horizontal,
+                vertical,
+            } => {
+                let (horizontal, vertical) = self.route_scroll_claims(device, horizontal, vertical);
+                self.route_scroll(
+                    gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
+                    time,
+                );
+            }
             // A gesture a plugin claimed goes to that plugin and to no client or binding; any other is
             // routed to a configured binding and never to a client. While the session is locked it
             // fires nothing: bindings do not run on the lock screen.

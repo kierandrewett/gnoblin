@@ -39,7 +39,7 @@ impl InputTable {
     ///
     /// # Errors
     ///
-    /// The compositor has no claim for the trigger (a wheel), or the claim could not be made.
+    /// The compositor has no claim for the trigger (a wheel that names no direction), or the claim could not be made.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn register(
         &mut self,
@@ -60,7 +60,8 @@ impl InputTable {
         };
         let Some(spec) = trigger::claim_of(&parsed) else {
             return Err(Fail::unsupported(format!(
-                "Binding \"{id}\": the compositor has no claim for {}; wheel triggers cannot be bound yet",
+                "Binding \"{id}\": the compositor has no claim for {}; a wheel trigger names its direction: WheelUp, WheelDown, \
+                 WheelLeft or WheelRight",
                 parsed.text
             )));
         };

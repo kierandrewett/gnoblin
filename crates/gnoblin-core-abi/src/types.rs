@@ -299,7 +299,8 @@ abi_consts! {
     /// `GnoblinNodeEvent.kind`: a property of a node changed.
     pub const NODE_CHANGED: u32 = 3;
 
-    /// `GnoblinClaim.kind`: a key chord, or a pointer chord when it ends in `Button1` to `Button9`.
+    /// `GnoblinClaim.kind`: a key chord, or a pointer chord when it ends in `Button1` to `Button9`. A chord that ends in `ScrollUp`,
+    /// `ScrollDown`, `ScrollLeft` or `ScrollRight` is pressed and released once for each turn of the wheel that way.
     pub const CLAIM_CHORD: u32 = 1;
     /// `GnoblinClaim.kind`: a touchpad gesture of `subject` kind with `fingers` contacts.
     pub const CLAIM_GESTURE: u32 = 2;

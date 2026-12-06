@@ -204,18 +204,20 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 `focused()` on the clients collection is the window with the keyboard focus, if any. `spawn` takes the program and each
 argument as a separate string, so a space inside a string stays in that argument.
 
-A plugin's triggers also name pointer buttons and touchpad gestures:
+A plugin's triggers also name pointer buttons, the scroll wheel and touchpad gestures:
 
-| Trigger                  | Input                                      |
-| ------------------------ | ------------------------------------------ |
-| `"Super"`                | A tap of Super, with no other key          |
-| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button |
-| `"WheelUp"`              | The scroll wheel up                        |
-| `"Swipe3"`               | A three-finger swipe                       |
+| Trigger                  | Input                                                       |
+| ------------------------ | ----------------------------------------------------------- |
+| `"Super"`                | A tap of Super, with no other key                           |
+| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button                  |
+| `"Super+WheelDown"`      | Each notch the scroll wheel turns down while Super is held  |
+| `"Swipe3"`               | A three-finger swipe                                        |
 
 Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
 
 - A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
+- A wheel trigger is `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight` with at least one modifier. The binding runs once
+  for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
 - A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
 
 ### Minimise and restore

@@ -1,4 +1,5 @@
-//! Pointer-button chord claims: a plugin claims `<Super>Button1` and hears the whole drag.
+//! Pointer-button chord claims: a plugin claims `<Super>Button1` and hears the whole drag, or `<Super>ScrollDown` and
+//! hears each turn of the wheel ([`State::route_scroll_claims`]).
 //!
 //! A claim whose chord ends in a button (`Button1` to `Button9`) binds in the same router table as a key chord
 //! claim, so a competing claim of the same chord for the same device is refused the same way. What differs is the
@@ -33,7 +34,7 @@ use smithay::backend::input::InputTime;
 use crate::State;
 use crate::devices::LOCKS;
 use crate::keyboard::{Claim, claim_name, modifiers_of};
-use crate::tree_frame::{PointerChordEvent, PointerChordPhase};
+use crate::tree_frame::{ChordEvent, ChordState, PointerChordEvent, PointerChordPhase};
 
 /// The `evdev` codes of the buttons a pointer chord can name, from `linux/input-event-codes.h`.
 const BTN_LEFT: u32 = 0x110;
@@ -53,6 +54,25 @@ pub(crate) const fn button_number(code: u32) -> Option<u8> {
         BTN_SIDE => Some(8),
         BTN_EXTRA => Some(9),
         _ => None,
+    }
+}
+
+/// The wheel's buttons, X11's numbers for the directions a chord names: `ScrollUp` 4, `ScrollDown` 5, `ScrollLeft` 6,
+/// `ScrollRight` 7.
+const SCROLL_UP: u8 = 4;
+const SCROLL_DOWN: u8 = 5;
+const SCROLL_LEFT: u8 = 6;
+const SCROLL_RIGHT: u8 = 7;
+
+/// The wheel button a movement along one axis is, by its sign: a vertical movement below zero scrolls up, as
+/// `wl_pointer.axis` has it, and a horizontal one below zero scrolls left. `None` for no movement.
+const fn scroll_button(moved: i32, negative: u8, positive: u8) -> Option<u8> {
+    if moved < 0 {
+        Some(negative)
+    } else if moved > 0 {
+        Some(positive)
+    } else {
+        None
     }
 }
 
@@ -266,6 +286,71 @@ impl State {
         self.keyboard_tables
             .forwarded_buttons
             .retain(|(owner, _)| *owner != device);
+    }
+}
+
+impl State {
+    /// Routes a wheel's turn through the scroll claims (`<Super>ScrollDown`) and answers the movement left for the
+    /// client, horizontal then vertical.
+    ///
+    /// Each axis that moved is one turn of its direction: the press and the release of that direction's wheel button,
+    /// through the router like a pointer button's, so a claim of the same chord for the same device is refused the same
+    /// way. A turn a claim takes is told to the claim's owner as the chord's `press` and `release` on the `chord` signal a
+    /// key chord uses, and that axis reaches no client. A turn while the plugin holds the pointer is the grab's, a turn
+    /// while the session is not unlocked is the client's, and a turn no claim names is the client's as before.
+    pub(crate) fn route_scroll_claims(&mut self, device: DeviceId, horizontal: i32, vertical: i32) -> (i32, i32) {
+        if self.keyboard_tables.claims.is_empty() || self.pointer_grabbed() || self.lock.state() != LockState::Unlocked
+        {
+            return (horizontal, vertical);
+        }
+        let modifiers = modifiers_of(&self.keyboard.modifier_state()).remove(LOCKS);
+        let inhibit = if self.focused_shortcuts_inhibited() {
+            ShortcutInhibit::Inhibited
+        } else {
+            ShortcutInhibit::Clear
+        };
+        let mut left = (horizontal, vertical);
+        for (button, vertical_axis) in [
+            (scroll_button(horizontal, SCROLL_LEFT, SCROLL_RIGHT), false),
+            (scroll_button(vertical, SCROLL_UP, SCROLL_DOWN), true),
+        ] {
+            let Some(button) = button else {
+                continue;
+            };
+            let mut edge = |state| {
+                self.keyboard_tables.router.route(
+                    RouterEvent::Button {
+                        device,
+                        button,
+                        modifiers,
+                        state,
+                    },
+                    inhibit,
+                )
+            };
+            let pressed = edge(ButtonState::Pressed);
+            // The release goes through too, so the router holds no wheel button down.
+            edge(ButtonState::Released);
+            let Some(claim) = self.claim_of(pressed.target) else {
+                continue;
+            };
+            for state in [ChordState::Press, ChordState::Release] {
+                self.tree.chord(
+                    claim.node,
+                    ChordEvent {
+                        id: claim.id,
+                        chord: claim.chord.clone(),
+                        state,
+                    },
+                );
+            }
+            if vertical_axis {
+                left.1 = 0;
+            } else {
+                left.0 = 0;
+            }
+        }
+        left
     }
 }
 

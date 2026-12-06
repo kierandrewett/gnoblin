@@ -263,7 +263,8 @@ impl Host {
     /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most plugin authors) or the
     /// compositor's own `<Super>Return`, `<Control><Alt>Delete`. It is claimed as it is written: the compositor's parser reads both
     /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::host::CallbackResult)), so
-    /// `|g| g.spawn("foot")` is a whole callback.
+    /// `|g| g.spawn("foot")` is a whole callback. A scroll direction with a modifier, `Super+ScrollDown`, is a chord too: it is pressed
+    /// once for each notch the wheel turns that way, and that notch reaches no client.
     ///
     /// ```no_run
     /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
