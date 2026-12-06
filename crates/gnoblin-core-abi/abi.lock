@@ -685,7 +685,7 @@ struct | GnoblinProtocolArg | size 48 align 8 fixed | 1.0
 
 field | GnoblinProtocolArg.kind | u32 @0 +4 | 1.0
 field | GnoblinProtocolArg.fd | i32 @4 +4 | 1.0
-field | GnoblinProtocolArg.int | i64 @8 +8 | 1.0
+field | GnoblinProtocolArg.integer | i64 @8 +8 | 1.0
 field | GnoblinProtocolArg.object | u64 @16 +8 | 1.0
 field | GnoblinProtocolArg.number | f64 @24 +8 | 1.0
 field | GnoblinProtocolArg.bytes | GnoblinStr @32 +16 | 1.0

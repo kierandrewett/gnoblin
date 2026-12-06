@@ -1458,10 +1458,11 @@ abi_structs! {
         pub kind: u32,
         /// `ARG_FD`: the descriptor.
         pub fd: i32,
-        /// `ARG_INT`, `ARG_UINT`: the value; `ARG_OBJECT`, `ARG_NEW_ID` in a request: the object's protocol id.
-        pub int: i64,
+        /// `ARG_INT`, `ARG_UINT`: the value; `ARG_OBJECT`, `ARG_NEW_ID` in a request: the object's protocol id. Not `int`, which
+        /// C's header could not name.
+        pub integer: i64,
         /// `ARG_OBJECT`, `ARG_NEW_ID`: the object's handle; zero for a null object, and for an object of an interface the plugin's
-        /// protocol does not declare (its `int` and `bytes` still say which it is).
+        /// protocol does not declare (its `integer` and `bytes` still say which it is).
         pub object: u64,
         /// `ARG_FIXED`: the value.
         pub number: f64,

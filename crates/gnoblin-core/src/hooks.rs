@@ -438,14 +438,14 @@ impl ProtocolSender {
                 let mut out = GnoblinProtocolArg {
                     kind: 0,
                     fd: -1,
-                    int: 0,
+                    integer: 0,
                     object: 0,
                     number: 0.0,
                     bytes: GnoblinStr::EMPTY,
                 };
                 match *arg {
-                    EventArg::Int(value) => (out.kind, out.int) = (abi::ARG_INT, i64::from(value)),
-                    EventArg::Uint(value) => (out.kind, out.int) = (abi::ARG_UINT, i64::from(value)),
+                    EventArg::Int(value) => (out.kind, out.integer) = (abi::ARG_INT, i64::from(value)),
+                    EventArg::Uint(value) => (out.kind, out.integer) = (abi::ARG_UINT, i64::from(value)),
                     EventArg::Fixed(value) => (out.kind, out.number) = (abi::ARG_FIXED, value),
                     EventArg::Str(text) => {
                         out.kind = abi::ARG_STRING;
@@ -615,20 +615,20 @@ where
     let args = given
         .iter()
         .map(|arg| match arg.kind {
-            abi::ARG_INT => Arg::Int(i32::try_from(arg.int).unwrap_or_default()),
-            abi::ARG_UINT => Arg::Uint(u32::try_from(arg.int).unwrap_or_default()),
+            abi::ARG_INT => Arg::Int(i32::try_from(arg.integer).unwrap_or_default()),
+            abi::ARG_UINT => Arg::Uint(u32::try_from(arg.integer).unwrap_or_default()),
             abi::ARG_FIXED => Arg::Fixed(arg.number),
             abi::ARG_STRING => Arg::Str((!arg.bytes.ptr.is_null()).then(|| bytes_of(&arg.bytes))),
             abi::ARG_NEW_ID => Arg::NewId {
                 handle: arg.object,
-                id: u32::try_from(arg.int).unwrap_or_default(),
+                id: u32::try_from(arg.integer).unwrap_or_default(),
                 interface: text_of(&arg.bytes),
             },
             abi::ARG_ARRAY => Arg::Array(bytes_of(&arg.bytes)),
             abi::ARG_FD => Arg::Fd(arg.fd),
             _ => Arg::Object {
                 handle: arg.object,
-                id: u32::try_from(arg.int).unwrap_or_default(),
+                id: u32::try_from(arg.integer).unwrap_or_default(),
                 interface: text_of(&arg.bytes),
             },
         })

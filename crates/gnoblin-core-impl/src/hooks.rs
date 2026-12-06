@@ -606,7 +606,7 @@ fn blank_arg(kind: u32) -> GnoblinProtocolArg {
     GnoblinProtocolArg {
         kind,
         fd: -1,
-        int: 0,
+        integer: 0,
         object: 0,
         number: 0.0,
         bytes: GnoblinStr::EMPTY,
@@ -620,11 +620,11 @@ impl ProtocolHandler for ForeignProtocol {
             .iter()
             .map(|arg| match *arg {
                 InArg::Int(value) => GnoblinProtocolArg {
-                    int: i64::from(value),
+                    integer: i64::from(value),
                     ..blank_arg(abi::ARG_INT)
                 },
                 InArg::Uint(value) => GnoblinProtocolArg {
-                    int: i64::from(value),
+                    integer: i64::from(value),
                     ..blank_arg(abi::ARG_UINT)
                 },
                 InArg::Fixed(value) => GnoblinProtocolArg {
@@ -637,7 +637,7 @@ impl ProtocolHandler for ForeignProtocol {
                 },
                 InArg::Object { handle, id, interface } | InArg::NewId { handle, id, interface } => {
                     GnoblinProtocolArg {
-                        int: i64::from(id),
+                        integer: i64::from(id),
                         object: handle,
                         bytes: GnoblinStr::borrowed(interface),
                         ..blank_arg(if matches!(arg, InArg::NewId { .. }) {
@@ -718,8 +718,8 @@ unsafe fn bytes_of(text: GnoblinStr) -> Option<Vec<u8>> {
 unsafe fn out_arg(arg: &GnoblinProtocolArg, at: usize) -> Result<OutArg, (i32, String)> {
     let wrong = |words: &str| (abi::E_TYPE, format!("argument {at} {words}"));
     Ok(match arg.kind {
-        abi::ARG_INT => OutArg::Int(i32::try_from(arg.int).map_err(|_| wrong("does not fit an int"))?),
-        abi::ARG_UINT => OutArg::Uint(u32::try_from(arg.int).map_err(|_| wrong("does not fit a uint"))?),
+        abi::ARG_INT => OutArg::Int(i32::try_from(arg.integer).map_err(|_| wrong("does not fit an int"))?),
+        abi::ARG_UINT => OutArg::Uint(u32::try_from(arg.integer).map_err(|_| wrong("does not fit a uint"))?),
         abi::ARG_FIXED => OutArg::Fixed(arg.number),
         // SAFETY: forwarded.
         abi::ARG_STRING => OutArg::Str(unsafe { bytes_of(arg.bytes) }),
