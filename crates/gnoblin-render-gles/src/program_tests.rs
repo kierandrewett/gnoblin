@@ -2,7 +2,7 @@
 
 use super::tests::{gles, probe};
 use super::*;
-use gnoblin_render::{Effects, PassInput, Program, ProgramPass};
+use gnoblin_render::{Effects, PassInput, Program, ProgramPass, Shadow, Vec3};
 use gnoblin_render_frame::frame::Solid;
 
 /// How far a channel may be from what a probe expects, in levels of 255.
@@ -255,4 +255,109 @@ fn a_program_whose_pass_does_not_compile_is_reported_and_the_layer_still_draws()
             .any(|(refused, reason)| *refused == key && reason == "compile-failed"),
         "the program is reported refused: {report:?}"
     );
+}
+
+#[test]
+fn a_programs_backdrop_is_copied_from_the_frame_where_the_damage_covers_it_and_equals_the_layers_below_drawn_again() {
+    let size = Size::new(64, 64);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    // The glass reads its backdrop two pixels left of its left edge, inside its own shadow (spread 2): a backdrop taken
+    // after the layer started drawing would be dark there.
+    let scene = |secure: bool, damage: &[Rect]| {
+        let program = Program::new(vec![program_pass(LEFT_OF_NODE, PassInput::Backdrop, 1, &[2.0])], 6.0);
+        let mut glass = glass(Rect::new(16, 16, 32, 32), Color::TRANSPARENT, program);
+        if let Layer::Solid(solid) = &mut glass {
+            let mut effects = Effects::new();
+            effects
+                .push(Pass::Shadow(Shadow {
+                    offset: Vec3::new(0.0, 2.0, 0.0),
+                    blur: 1.0,
+                    spread: 2.0,
+                    opacity: 1.0,
+                    color: Color::from_rgba8(0, 0, 0, 255),
+                    frame: false,
+                    inset: false,
+                }))
+                .expect("a shadow in range");
+            for pass in solid.effects.passes() {
+                effects.push(pass.clone()).expect("the program in range");
+            }
+            solid.effects = effects;
+        }
+        let mut frame = OutputFrame::new();
+        frame.set_background(Color::BLACK);
+        for rect in damage {
+            frame.push_damage(*rect);
+        }
+        frame.push_layer(plain(Rect::new(0, 0, 64, 64), WHITE, false));
+        frame.push_layer(plain(Rect::new(0, 0, 64, 24), RED, false));
+        frame.push_layer(plain(Rect::new(40, 0, 24, 64), BLUE, false));
+        // Left of the glass, within its pad, when secure; otherwise away from both.
+        let small = if secure {
+            Rect::new(8, 40, 8, 8)
+        } else {
+            Rect::new(0, 60, 4, 4)
+        };
+        frame.push_layer(plain(small, RED, secure));
+        frame.push_layer(glass);
+        frame
+    };
+    let whole = [Rect::new(0, 0, 64, 64)];
+    // Two halves that each cut through the program's area: neither holds the whole backdrop.
+    let halves = [Rect::new(0, 0, 32, 64), Rect::new(32, 0, 32, 64)];
+
+    let before = renderer.program_backdrops_drawn;
+    let copied = render(&mut renderer, &scene(false, &whole));
+    assert_eq!(
+        renderer.program_backdrops_drawn, before,
+        "with the whole area damaged the backdrop is copied out of the frame, not drawn again"
+    );
+    let drawn = render(&mut renderer, &scene(false, &halves));
+    assert_eq!(
+        renderer.program_backdrops_drawn,
+        before + 1,
+        "with the area split across damage rectangles the layers below are drawn again"
+    );
+    for y in 0..64 {
+        for x in 0..64 {
+            let (copy, draw) = (probe(&copied, x, y), probe(&drawn, x, y));
+            assert!(
+                copy.iter()
+                    .zip(draw)
+                    .all(|(copy, draw)| copy.abs_diff(draw) <= TOLERANCE),
+                "the pixel at {x},{y} is {copy:?} from the copied backdrop and {draw:?} from the drawn one"
+            );
+        }
+    }
+    assert_pixel(
+        &copied,
+        24,
+        20,
+        RED,
+        "the red band left of the glass, without the glass's shadow",
+    );
+    assert_pixel(
+        &copied,
+        24,
+        44,
+        WHITE,
+        "the white left of the glass, without the shadow",
+    );
+
+    let secret = render(&mut renderer, &scene(true, &whole));
+    assert_eq!(
+        renderer.program_backdrops_drawn,
+        before + 2,
+        "a secure window under the area is drawn black in a backdrop of its own, never copied"
+    );
+    assert_pixel(
+        &secret,
+        24,
+        44,
+        BLACK,
+        "the secure window left of the glass reads black",
+    );
+    assert_pixel(&secret, 9, 44, RED, "and the frame itself still shows it");
 }

@@ -113,7 +113,9 @@
 //! 10. **A plugin's shader reads a secure window.** A shader that calls `backdrop` samples a texture this renderer drew
 //!     from [`OutputFrame::backdrop_input`] into a target of its own, never the frame's target, which shows the secure
 //!     layers: `shader_tests::a_secure_window_reads_as_black_in_a_backdrop` and
-//!     `shader_tests::the_lock_card_reads_as_black_in_a_backdrop`.
+//!     `shader_tests::the_lock_card_reads_as_black_in_a_backdrop`. A program copies its backdrop out of the frame's
+//!     target only when no secure layer lies under its area:
+//!     `program_tests::a_programs_backdrop_is_copied_from_the_frame_where_the_damage_covers_it_and_equals_the_layers_below_drawn_again`.
 //! 11. **A shader that does not compile stops the frame.** The failure is cached with the source's key, the layer is
 //!     drawn without the pass and the pass is reported refused:
 //!     `shader_tests::a_broken_user_shader_leaves_the_frame_drawn`.
@@ -147,6 +149,13 @@
 //! into a texture of that size. A layer below that reads a backdrop in turn is built the same way, to
 //! [`MAX_BACKDROP_DEPTH`] levels. Targets for backdrops and for the pictures between chained passes come from the
 //! context's pool ([`gl::GlContext::lease`]).
+//!
+//! A program's backdrop ([`Pass::Program`] with a pass that reads `backdrop`) is built the same way, over the program's
+//! area, unless the frame's own target holds it when the layer's turn comes: every damage rectangle the layer is drawn
+//! in covers the whole area, and no layer below is secure over it or on a 3D placement
+//! ([`Gles::program_backdrop_in_target`]). Then the painter copies the area out of the target at the layer's turn,
+//! before the layer draws its shadow or anything else of its own, and the layers below are not drawn a second time
+//! (a draw each, which is most of what a backdrop costs on a desktop of many windows).
 
 gnoblin_log::logger!(log = "render");
 
@@ -230,6 +239,10 @@ pub struct Gles {
     /// How many backdrops deep the frame being painted is: a layer whose shader reads the backdrop paints the layers
     /// below it first, and one of those may read its own. See [`MAX_BACKDROP_DEPTH`].
     backdrop_depth: u8,
+    /// How many program backdrops were made by drawing the layers below again, for the tests that prove a frame copies
+    /// them out of its target where it can ([`Gles::program_backdrop_in_target`]).
+    #[cfg(test)]
+    program_backdrops_drawn: u64,
     /// The RGBA pictures of the YUV buffers the frames draw, kept while their surfaces show the same commit.
     conversions: dmabuf::Conversions,
     /// The textures of the single-pixel buffers the frames draw, kept while each buffer lives: such a buffer never
@@ -373,6 +386,8 @@ impl Gles {
                 clock: ShaderClock::new(timer_mode),
             },
             backdrop_depth: 0,
+            #[cfg(test)]
+            program_backdrops_drawn: 0,
             conversions: dmabuf::Conversions::default(),
             single_pixels: Vec::new(),
             colour: colour::ColourPictures::default(),
@@ -950,7 +965,9 @@ impl Gles {
     }
 
     /// The pictures each layer whose shader or program reads the backdrop reads, indexed like the frame's layers (a layer
-    /// with none, or one this frame does not draw a shader or program on, has none).
+    /// with none, or one this frame does not draw a shader or program on, has none). A program whose backdrop the frame's
+    /// own target will hold at the layer's turn ([`Self::program_backdrop_in_target`]) gets no picture here, only the area
+    /// the painter copies out of the target then.
     ///
     /// A layer on a 3D placement has none, because no shader is drawn on it. A layer none of the damage reaches has
     /// none either. Past [`MAX_BACKDROP_DEPTH`] nested backdrops the list is empty and a shader or program that needs one
@@ -981,15 +998,25 @@ impl Gles {
                 Ok(shader) => shader,
                 Err(error) => return Err(self.give_back_backdrops(built, error)),
             };
-            let program = if drawn && program_reads_backdrop(layer) {
-                self.program_backdrop_of(frame, index, scale)
+            let (program, program_from_target) = if drawn && program_reads_backdrop(layer) {
+                match self.program_backdrop_in_target(frame, index, scale, damage) {
+                    Some(area) => (Ok(None), Some(area)),
+                    None => (self.program_backdrop_of(frame, index, scale), None),
+                }
             } else {
-                Ok(None)
+                (Ok(None), None)
             };
             match program {
-                Ok(program) => built.push(Backdrops { shader, program }),
+                Ok(program) => built.push(Backdrops {
+                    shader,
+                    program,
+                    program_from_target,
+                }),
                 Err(error) => {
-                    built.push(Backdrops { shader, program: None });
+                    built.push(Backdrops {
+                        shader,
+                        ..Backdrops::default()
+                    });
                     return Err(self.give_back_backdrops(built, error));
                 }
             }
@@ -1009,6 +1036,37 @@ impl Gles {
         error
     }
 
+    /// The area the program on the layer at `index` reads its backdrop from, when the frame's own target holds exactly
+    /// that backdrop when the layer's turn comes, so the painter copies it out of the target there
+    /// ([`Painter::backdrop_from_target`]) instead of drawing the layers below a second time
+    /// ([`Self::program_backdrop_of`]), which costs a draw per layer below. It does when:
+    ///
+    /// - every damage rectangle the layer is drawn in holds the whole area (which lies on the output), so all of it is
+    ///   painted again, by the layers below, before the layer's turn, and none of it is an earlier frame's pixels;
+    /// - no layer below is drawn differently in the backdrop: a secure layer over the area (black in the backdrop, shown
+    ///   in the frame) or a layer on a 3D placement (drawn after the flat layers in the frame).
+    ///
+    /// `None` otherwise, and the layers below are drawn again.
+    fn program_backdrop_in_target(
+        &self,
+        frame: &OutputFrame,
+        index: usize,
+        scale: Scale,
+        damage: &[Rect],
+    ) -> Option<Rect> {
+        let layers = frame.layers();
+        let layer = layers.get(index)?;
+        let area = program_area(layer, scale, self.physical)?.area;
+        let covered = damage
+            .iter()
+            .filter(|rect| intersects(layer, **rect, scale))
+            .all(|rect| area.is_inside(*rect));
+        let plain = layers[..index]
+            .iter()
+            .all(|below| layer_model(below).is_none() && !(is_secure(below) && intersects(below, area, scale)));
+        (covered && plain).then_some(area)
+    }
+
     /// The backdrop a program on the layer at `index` reads: [`OutputFrame::program_input`] drawn and copied, top row first,
     /// into a texture of the program's area (the layer grown by the program's `pad`, clipped to the output), as
     /// [`Self::backdrop_of`] does for a shader. Secure layers are black in it.
@@ -1024,6 +1082,10 @@ impl Gles {
         let Some(area) = program_area(&frame.layers()[index], scale, self.physical) else {
             return Ok(None);
         };
+        #[cfg(test)]
+        {
+            self.program_backdrops_drawn += 1;
+        }
         self.backdrop_over(&input.frame, scale, area.area).map(Some)
     }
 
@@ -1201,7 +1263,20 @@ impl Gles {
                     continue;
                 }
                 let texture = textures.get(index).and_then(|texture| *texture);
-                painter.layer(layer, texture, QuadPlacement::FLAT, backdrop_of(index))?;
+                let mut layer_backdrops = backdrop_of(index);
+                // Taken before the layer draws anything of its own (its shadow, its blur), as the layers below alone.
+                let copied = match backdrops.get(index).and_then(|built| built.program_from_target) {
+                    Some(area) => Some(painter.backdrop_from_target(area)?),
+                    None => None,
+                };
+                if let Some(picture) = &copied {
+                    layer_backdrops.program = Some(picture.texture());
+                }
+                let drawn = painter.layer(layer, texture, QuadPlacement::FLAT, layer_backdrops);
+                if let Some(picture) = copied {
+                    painter.device.give_back(picture);
+                }
+                drawn?;
             }
             if !order.is_empty() {
                 painter.device.clear_depth(painter.target);
@@ -1390,11 +1465,13 @@ struct LayerParts<'a> {
     program_backdrop: Option<Texture>,
 }
 
-/// The pictures [`Gles::build_backdrops`] made for one layer: a shader's backdrop and a program's.
+/// The pictures [`Gles::build_backdrops`] made for one layer: a shader's backdrop and a program's, or, for a program
+/// whose backdrop the frame's target holds at the layer's turn, the area the painter copies it from there.
 #[derive(Default)]
 struct Backdrops {
     shader: Option<Framebuffer>,
     program: Option<Framebuffer>,
+    program_from_target: Option<Rect>,
 }
 
 /// The textures of a layer's [`Backdrops`], as the painter reads them.
@@ -2012,6 +2089,15 @@ fn premultiplied_bytes(colour: Color) -> [u8; 4] {
         byte(colour.b),
         (alpha * 255.0).round() as u8,
     ]
+}
+
+/// Whether a capture, and a backdrop, show the layer as black.
+fn is_secure(layer: &Layer) -> bool {
+    match layer {
+        Layer::Solid(solid) => solid.secure,
+        Layer::Surface(surface) => surface.secure,
+        Layer::Overlay(overlay) => overlay.is_secure(),
+    }
 }
 
 /// The layer's model placement, `None` for a flat layer.

@@ -600,6 +600,26 @@ impl Painter<'_> {
         drawn.map(|()| true)
     }
 
+    /// A program's backdrop copied out of the frame's target over `area` (a [`ProgramArea`], which lies on the output),
+    /// top row first, at the layer's turn and before it draws anything of its own: the picture
+    /// [`crate::Gles::build_backdrops`] would have drawn the layers below into, where
+    /// [`crate::Gles::program_backdrop_in_target`] found the target holds exactly them over the area. The canvas is
+    /// bound again after.
+    pub(crate) fn backdrop_from_target(&mut self, area: Rect) -> Result<Framebuffer, RenderError> {
+        let picture = self.device.lease(area.size())?;
+        let copied = self
+            .device
+            .blit_between(self.target, &picture, area, Rect::from_size(area.size()), true)
+            .and_then(|()| self.rebind_canvas());
+        match copied {
+            Ok(()) => Ok(picture),
+            Err(error) => {
+                self.device.give_back(picture);
+                Err(error)
+            }
+        }
+    }
+
     /// Compiles every pass of `program` the cache does not hold, and answers whether all of them compiled. A pass that does
     /// not is cached as refused, so it is compiled once and not once a frame, and the program is reported `compile-failed`.
     fn ready_program(&mut self, program: &Program) -> bool {
