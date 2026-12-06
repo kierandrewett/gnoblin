@@ -104,3 +104,6 @@ serde_json.workspace = true
 gnoblin-service-testkit = { path = "../gnoblin-service-testkit" }
 zbus.workspace = true
 futures-lite.workspace = true
+# The drag and drop tests of `tests/modular/client_dnd.rs` drag to and from an X11 window of the session's Xwayland,
+# whose client speaks XDND over a real X connection (`tests/modular/xdnd.rs`).
+x11rb = "0.14.0"

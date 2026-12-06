@@ -89,9 +89,12 @@ pub const PROTOCOL: ProtocolInfo = ProtocolInfo {
 };
 
 /// What the protocol needs of the compositor: the pointer and keyboard it follows, and where its tables live.
-pub trait Host: SeatHandler<PointerFocus = WlSurface> + PointerConstraintsHandler + Sized + 'static {
+pub trait Host: SeatHandler + PointerConstraintsHandler + Sized + 'static {
     /// The session's pointer.
     fn pointer(&self) -> &PointerHandle<Self>;
+
+    /// The surface the pointer is over, if any: what its focus is on.
+    fn pointer_surface(&self) -> Option<WlSurface>;
 
     /// The surface that has the keyboard, if any.
     fn keyboard_focus(&self) -> Option<WlSurface>;
@@ -187,7 +190,7 @@ pub trait PointerConstraintsExt: Host {
     /// yet (its window does not have the keyboard) does not hold the pointer.
     #[must_use]
     fn locked_surface(&self) -> Option<WlSurface> {
-        let focus = self.pointer().current_focus()?;
+        let focus = self.pointer_surface()?;
         (self.active_constraint_of(&focus) == Some(ZwpPointerConstraintsV1Kind::Locked)).then_some(focus)
     }
 
@@ -201,7 +204,7 @@ pub trait PointerConstraintsExt: Host {
     /// A position is returned as it came when nothing is confined.
     #[must_use]
     fn confine(&self, position: Point<f64, Logical>) -> Point<f64, Logical> {
-        let Some(surface) = self.pointer().current_focus() else {
+        let Some(surface) = self.pointer_surface() else {
             return position;
         };
         if self.active_constraint_of(&surface) != Some(ZwpPointerConstraintsV1Kind::Confined) {
@@ -286,7 +289,7 @@ pub trait PointerConstraintsExt: Host {
         if !self.session_unlocked() {
             return None;
         }
-        let surface = self.pointer().current_focus()?;
+        let surface = self.pointer_surface()?;
         let keyboard = self.keyboard_focus()?;
         (root_of(&surface) == root_of(&keyboard)).then_some(surface)
     }

@@ -593,6 +593,8 @@ pub struct Composer {
     bell_flash: BellFlash,
     /// Where the cursor was last drawn, in global layout coordinates, or `None` when hidden.
     cursor: Option<Rect>,
+    /// Where a client's drag icon was last drawn, in global layout coordinates, or `None` when none is up.
+    drag_icon: Option<Rect>,
     /// The visual bell's flash in progress, if any. Only one runs at a time: a bell rung
     /// during a flash restarts it.
     flash: Option<Flash>,
@@ -727,6 +729,7 @@ impl Composer {
             colour_filter: None,
             bell_flash: BellFlash::Off,
             cursor: None,
+            drag_icon: None,
             flash: None,
             tree_changes: Vec::new(),
             schema,
@@ -943,6 +946,20 @@ impl Composer {
             self.scene.damage_rect(rect);
         }
         self.cursor = cursor;
+    }
+
+    /// Sets where a client's drag icon (`wl_data_device.start_drag`) is drawn, in global layout coordinates, or `None`
+    /// when none is up. The icon has no node (it is drawn over the frame by the protocol engine, as the cursor is), so
+    /// what the composer keeps is its rectangle: the old and new ones are damaged when they differ, and `redraw` damages
+    /// them even when it did not move, for a commit that changed the icon's pixels in place.
+    pub fn set_drag_icon(&mut self, icon: Option<Rect>, redraw: bool) {
+        if icon == self.drag_icon && !redraw {
+            return;
+        }
+        for rect in [self.drag_icon, icon].into_iter().flatten() {
+            self.scene.damage_rect(rect);
+        }
+        self.drag_icon = icon;
     }
 
     /// Notes that a frame was asked of `output` in this iteration, so its damage is spent and not carried to the next.

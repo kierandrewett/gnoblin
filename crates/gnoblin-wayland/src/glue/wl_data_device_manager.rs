@@ -1,10 +1,17 @@
 //! `gnoblin-wayland-wl-data-device-manager`: the selection handlers are the state's, because a paste is a decision between
 //! a client's source, the X11 window manager and the host's clipboard.
 
+use std::any::Any;
 use std::os::unix::io::OwnedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use smithay::backend::input::InputTime;
 use smithay::input::Seat;
+use smithay::input::dnd::{DnDGrab, DndAction, DndGrabHandler, DndTarget, GrabType, Source, SourceMetadata};
+use smithay::input::pointer::Focus;
 use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial};
 use smithay::wayland::selection::data_device::{
     DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, clear_data_device_selection,
     request_data_device_client_selection, set_data_device_selection,
@@ -17,6 +24,7 @@ use smithay::wayland::selection::{SelectionHandler, SelectionSource, SelectionTa
 use gnoblin_backend::selection::{self as bridge, SelectionTarget as BackendTarget};
 
 use crate::State;
+use crate::drag_icon::DragIcon;
 use crate::selection_bridge::{PasteRoute, ToX11};
 use crate::xwayland::set_x11_selection_owner;
 
@@ -90,12 +98,195 @@ impl DataDeviceHandler for State {
     }
 }
 
-/// A drag and drop started by a client.
+/// What the seat is doing with a client's drag and drop.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClientDrag {
+    /// No client drag is under way.
+    #[default]
+    Idle,
+    /// A drag started by a pointer button runs as the pointer's grab.
+    Pointer,
+    /// A drag started by a touch point runs as the touch grab; `slot` is that point (Smithay's `TouchSlot` as a number).
+    Touch { slot: i32 },
+}
+
+/// A drag and drop started by a client (`wl_data_device.start_drag`), which Smithay has checked against the implicit
+/// grab of the press or touch that the serial names. The drag becomes that input's grab: Smithay's `DnDGrab` tells the
+/// surfaces under it `enter`, `motion` and `leave`, and the one under it at the release `drop`. A release over no
+/// target, Escape (`State::cancel_client_drag`) or a grab the seat takes away cancels the source. The icon the client
+/// named is composited at the drag point until the drag ends (`drag_icon.rs`).
 ///
-/// Interactive drags belong to the input slice: a drag that arrived without a pointer
-/// grab cannot be finished by anybody, so the default (cancel the source) is what this
-/// slice states explicitly rather than leaving to a silent no-op.
-impl WaylandDndGrabHandler for State {}
+/// Smithay's default cancelled every drag, so no client drag and drop worked (gnoblin-03id).
+impl WaylandDndGrabHandler for State {
+    fn dnd_requested<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        type_: GrabType,
+    ) {
+        let source = DragSource::new(source);
+        let display = self.display_handle.clone();
+        match type_ {
+            GrabType::Pointer => {
+                let pointer = self.pointer.clone();
+                let Some(start_data) = pointer.grab_start_data() else {
+                    log::debug!(area = "dnd", "a drag with no pointer grab to start from was cancelled");
+                    source.cancel();
+                    return;
+                };
+                self.client_drag = ClientDrag::Pointer;
+                self.drag_icon = icon.map(DragIcon::new);
+                pointer.set_grab(
+                    self,
+                    DnDGrab::new_pointer(&display, start_data, source, seat),
+                    serial,
+                    Focus::Keep,
+                );
+                pointer.frame(self);
+            }
+            GrabType::Touch => {
+                let touch = self.touch.clone();
+                let Some(start_data) = touch.grab_start_data() else {
+                    log::debug!(area = "dnd", "a drag with no touch grab to start from was cancelled");
+                    source.cancel();
+                    return;
+                };
+                self.client_drag = ClientDrag::Touch {
+                    slot: i32::from(start_data.slot),
+                };
+                self.drag_icon = icon.map(DragIcon::new);
+                touch.set_grab(self, DnDGrab::new_touch(&display, start_data, source, seat), serial);
+            }
+        }
+        log::debug!(area = "dnd", drag = ?self.client_drag, "a client drag started");
+    }
+}
+
+/// A client's drag source as its drag holds it: everything Smithay tells the source reaches it, and `drop_performed`
+/// reaches it once. A drop on an X11 window is performed twice over in Smithay, by the XDND target's drop and by the
+/// grab's own, and a client must not be sent `wl_data_source.dnd_drop_performed` twice for one drop.
+struct DragSource<S> {
+    source: S,
+    performed: AtomicBool,
+}
+
+impl<S: Source> DragSource<S> {
+    const fn new(source: S) -> Self {
+        Self {
+            source,
+            performed: AtomicBool::new(false),
+        }
+    }
+}
+
+impl<S: Source> IsAlive for DragSource<S> {
+    fn alive(&self) -> bool {
+        self.source.alive()
+    }
+}
+
+impl<S: Source> Source for DragSource<S> {
+    fn is_client_local(&self, target: &dyn Any) -> bool {
+        self.source.is_client_local(target)
+    }
+
+    fn metadata(&self) -> Option<SourceMetadata> {
+        self.source.metadata()
+    }
+
+    fn accepted(&self, mime_type: Option<String>) {
+        self.source.accepted(mime_type);
+    }
+
+    fn choose_action(&self, action: DndAction) {
+        self.source.choose_action(action);
+    }
+
+    fn send(&self, mime_type: &str, fd: OwnedFd) {
+        self.source.send(mime_type, fd);
+    }
+
+    fn drop_performed(&self) {
+        if !self.performed.swap(true, Ordering::AcqRel) {
+            self.source.drop_performed();
+        }
+    }
+
+    fn cancel(&self) {
+        self.source.cancel();
+    }
+
+    fn finished(&self) {
+        self.source.finished();
+    }
+}
+
+impl DndGrabHandler for State {
+    fn dropped(
+        &mut self,
+        target: Option<DndTarget<'_, Self>>,
+        validated: bool,
+        _seat: Seat<Self>,
+        at: Point<f64, Logical>,
+    ) {
+        log::debug!(
+            area = "dnd",
+            on_target = target.is_some(),
+            validated,
+            ?at,
+            "a client drag was dropped"
+        );
+        self.end_client_drag();
+    }
+
+    fn cancelled(&mut self, _seat: Seat<Self>, at: Point<f64, Logical>) {
+        log::debug!(area = "dnd", ?at, "a client drag was cancelled");
+        self.end_client_drag();
+    }
+}
+
+impl State {
+    /// Forgets the client drag that ended, and its icon, which the next frame erases.
+    fn end_client_drag(&mut self) {
+        self.client_drag = ClientDrag::Idle;
+        self.drag_icon = None;
+    }
+
+    /// Whether a client drag holds the seat, so an interactive `move` or `resize` request (`what`) is ignored. GTK 4
+    /// asks to move its window with the same press it starts a text drag with; the plugin then moved the window
+    /// under the drag point for the whole drag, so the drag could only ever be over its own window.
+    pub(crate) fn client_drag_holds_pointer(&self, what: &str) -> bool {
+        let held = self.client_drag != ClientDrag::Idle;
+        if held {
+            log::debug!(
+                area = "dnd",
+                request = what,
+                "an interactive request during a client drag was ignored"
+            );
+        }
+        held
+    }
+
+    /// Cancels the client drag under way, as Escape does: the grab is taken away, which cancels the source and tells
+    /// the surface under the drag `leave`. Returns whether there was one.
+    pub(crate) fn cancel_client_drag(&mut self) -> bool {
+        match self.client_drag {
+            ClientDrag::Idle => return false,
+            ClientDrag::Pointer => {
+                let pointer = self.pointer.clone();
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
+                pointer.frame(self);
+            }
+            ClientDrag::Touch { .. } => {
+                let touch = self.touch.clone();
+                touch.unset_grab(self);
+            }
+        }
+        true
+    }
+}
 
 /// What the loop has to tell or ask the backend about the selections, after a turn.
 #[derive(Debug)]

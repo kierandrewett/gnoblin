@@ -1730,6 +1730,31 @@ fn a_shape_change_at_the_same_place_redraws_the_cursor() {
 }
 
 #[test]
+fn a_drag_icon_damages_where_it_was_and_is_and_where_it_redraws() {
+    let (mut composer, output) = screen();
+    let before = Rect::new(10, 10, 32, 32);
+    let after = Rect::new(200, 80, 32, 32);
+    composer.set_drag_icon(Some(before), false);
+    let damage = damage_of(&mut composer, output).expect("an icon that appears is drawn");
+    assert!(covers(&damage, before));
+    composer.set_drag_icon(Some(before), false);
+    assert!(
+        damage_of(&mut composer, output).is_none(),
+        "an icon that stays put damages nothing"
+    );
+    composer.set_drag_icon(Some(before), true);
+    let damage = damage_of(&mut composer, output).expect("an icon that committed new pixels is drawn");
+    assert!(covers(&damage, before));
+    composer.set_drag_icon(Some(after), false);
+    let damage = damage_of(&mut composer, output).expect("a moved icon is drawn");
+    assert!(covers(&damage, before), "the old icon is erased");
+    assert!(covers(&damage, after), "the new icon is painted");
+    composer.set_drag_icon(None, false);
+    let damage = damage_of(&mut composer, output).expect("an icon that goes is erased");
+    assert!(covers(&damage, after), "the gone icon is erased");
+}
+
+#[test]
 fn damage_of_an_output_nobody_asked_a_frame_of_is_kept_for_the_next_iteration() {
     let (mut composer, output) = screen();
     let first = Rect::new(10, 10, 24, 24);

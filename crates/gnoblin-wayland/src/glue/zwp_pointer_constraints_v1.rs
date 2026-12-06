@@ -15,6 +15,10 @@ impl Host for State {
         &self.pointer
     }
 
+    fn pointer_surface(&self) -> Option<WlSurface> {
+        Self::pointer_surface(self)
+    }
+
     fn keyboard_focus(&self) -> Option<WlSurface> {
         self.keyboard.current_focus()
     }
@@ -62,7 +66,7 @@ impl State {
     /// or one that has not started because its window lacks the keyboard, is not asked of the host.
     #[must_use]
     pub(crate) fn backend_pointer_constraint(&self) -> gnoblin_backend::PointerConstraint {
-        let Some(focus) = self.pointer.current_focus() else {
+        let Some(focus) = self.pointer_surface() else {
             return gnoblin_backend::PointerConstraint::Free;
         };
         match self.active_constraint_of(&focus) {

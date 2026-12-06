@@ -20,7 +20,8 @@ use gnoblin_proto::tree::tree::{AttachArgs, AttachedPayload, ChangesPayload, Sna
 use gnoblin_proto::{Envelope, Kind, Version, read_frame, write_frame};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_keyboard,
+    wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
@@ -501,6 +502,21 @@ pub const STATE_TILED_RIGHT: u32 = 6;
 pub const STATE_TILED_TOP: u32 = 7;
 pub const STATE_TILED_BOTTOM: u32 = 8;
 
+/// What a client's drag and drop has been told: as the target (its data device) and as the source (its data sources).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DragLog {
+    /// `wl_data_device.enter` events: a drag came over one of the client's surfaces.
+    pub entered: u32,
+    /// `wl_data_device.leave` events.
+    pub left: u32,
+    /// `wl_data_device.drop` events: a drag was let go over one of its surfaces.
+    pub dropped: u32,
+    /// `wl_data_source.dnd_drop_performed` events: its drag was dropped on a target that accepted it.
+    pub drop_performed: u32,
+    /// `wl_data_source.cancelled` events: its drag ended without a drop.
+    pub cancelled: u32,
+}
+
 /// What the pointer of a Wayland client has been told, shared so that a test can read it inside a wait that holds the
 /// client. The compositor gives a client the pointer events of the windows it owns, and withholds the press of a
 /// button that a claimed chord takes for the plugin, so a press that this client heard is one nobody claimed.
@@ -578,6 +594,8 @@ pub struct App {
     keys: KeyLog,
     /// How many `wl_surface.enter` events each surface was sent, by the surface's protocol id.
     surface_enters: BTreeMap<u32, u32>,
+    /// What the client's drag and drop has been told.
+    drag: DragLog,
 }
 
 /// A Wayland client that maps toplevels with a buffer, as an application does.
@@ -613,6 +631,13 @@ pub struct Mapper {
     dialogs: Vec<xdg_dialog_v1::XdgDialogV1>,
     /// The `xdg_toplevel_icon_v1` objects the client made, kept as GTK 4 keeps its windows' icons, until the client goes.
     icons: Vec<xdg_toplevel_icon_v1::XdgToplevelIconV1>,
+    /// The data device manager and the seat's data device, once the client takes part in drag and drop.
+    data: Option<(
+        wl_data_device_manager::WlDataDeviceManager,
+        wl_data_device::WlDataDevice,
+    )>,
+    /// The data sources of the drags the client started, kept until the client goes.
+    sources: Vec<wl_data_source::WlDataSource>,
 }
 
 impl Mapper {
@@ -646,6 +671,8 @@ impl Mapper {
             outputs: Vec::new(),
             dialogs: Vec::new(),
             icons: Vec::new(),
+            data: None,
+            sources: Vec::new(),
         }
     }
 
@@ -1016,6 +1043,48 @@ impl Mapper {
         (self.app.serial != 0).then_some(self.app.serial)
     }
 
+    /// Takes part in drag and drop: listens to the pointer and makes the seat's data device. A drag that comes over the
+    /// client's surfaces is accepted as `text/plain`, copied.
+    pub fn join_drag_and_drop(&mut self) {
+        self.listen_pointer();
+        let manager: wl_data_device_manager::WlDataDeviceManager = self
+            .globals
+            .bind(&self.qh, 3..=3, ())
+            .expect("the session advertises wl_data_device_manager 3");
+        let seat = self.seat.clone().expect("listen_pointer bound the seat");
+        let device = manager.get_data_device(&seat, &self.qh, ());
+        self.data = Some((manager, device));
+        self.roundtrip();
+    }
+
+    /// Starts a drag of `text/plain` from window number `window` with the serial of the last button press the client was
+    /// sent (`wl_data_device.start_drag`, no icon), as a toolkit does when its user drags a selection.
+    pub fn start_drag(&mut self, window: usize) {
+        let serial = self.press_serial().expect("the client was sent a button press");
+        let (manager, device) = self.data.as_ref().expect("join_drag_and_drop ran first");
+        let source = manager.create_data_source(&self.qh, ());
+        source.offer("text/plain".to_owned());
+        source.set_actions(wl_data_device_manager::DndAction::Copy);
+        device.start_drag(Some(&source), &self.windows[window].0, None, serial);
+        self.sources.push(source);
+        self.roundtrip();
+    }
+
+    /// Asks to move window number `window` with the serial of the last button press the client was sent
+    /// (`xdg_toplevel.move`), as GTK 4 does with the press it starts a text drag with.
+    pub fn request_move(&mut self, window: usize) {
+        let seat = self.seat.clone().expect("listen_pointer ran first");
+        let serial = self.press_serial().expect("the client was sent a button press");
+        self.windows[window].2._move(&seat, serial);
+        self.roundtrip();
+    }
+
+    /// What the client's drag and drop has been told so far, after dispatching what the session sent.
+    pub fn drag(&mut self) -> DragLog {
+        self.roundtrip();
+        self.app.drag.clone()
+    }
+
     /// Asks for the window menu the way a client does when its user right-clicks its own titlebar: `xdg_toplevel.show_window_menu` for
     /// window number `window` at (`x`, `y`) in its surface, with the serial of the last button press the client was sent.
     pub fn show_window_menu(&mut self, window: usize, x: i32, y: i32) {
@@ -1070,6 +1139,8 @@ ignore_events!(
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
     wl_buffer::WlBuffer,
+    wl_data_device_manager::WlDataDeviceManager,
+    wl_data_offer::WlDataOffer,
     xdg_activation_v1::XdgActivationV1,
     xdg_dialog_v1::XdgDialogV1,
     xdg_wm_dialog_v1::XdgWmDialogV1,
@@ -1077,6 +1148,57 @@ ignore_events!(
     xdg_toplevel_icon_v1::XdgToplevelIconV1,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
 );
+
+impl Dispatch<wl_data_device::WlDataDevice, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        event: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_data_device::Event::Enter { serial, id, .. } => {
+                app.drag.entered += 1;
+                // The drag is accepted as text, copied, as a text field accepts dropped text.
+                if let Some(offer) = id {
+                    offer.accept(serial, Some("text/plain".to_owned()));
+                    offer.set_actions(
+                        wl_data_device_manager::DndAction::Copy,
+                        wl_data_device_manager::DndAction::Copy,
+                    );
+                }
+            }
+            wl_data_device::Event::Leave => app.drag.left += 1,
+            wl_data_device::Event::Drop => app.drag.dropped += 1,
+            _ => {}
+        }
+    }
+
+    wayland_client::event_created_child!(App, wl_data_device::WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
+    ]);
+}
+
+impl Dispatch<wl_data_source::WlDataSource, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_data_source::Event::DndDropPerformed => app.drag.drop_performed += 1,
+            wl_data_source::Event::Cancelled => app.drag.cancelled += 1,
+            // The bytes a target asks for: the pipe is closed, an empty text.
+            wl_data_source::Event::Send { fd, .. } => drop(fd),
+            _ => {}
+        }
+    }
+}
 
 impl Dispatch<wl_surface::WlSurface, ()> for App {
     fn event(

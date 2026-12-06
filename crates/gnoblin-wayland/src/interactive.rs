@@ -43,6 +43,7 @@ use gnoblin_types::{Rect, WindowId};
 
 use crate::State;
 use crate::log;
+use crate::pointer_focus::PointerFocus;
 
 /// The edges of a window a resize gesture drags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,7 +185,7 @@ impl PointerGrab<State> for PointerDrag {
         &mut self,
         data: &mut State,
         handle: &mut PointerInnerHandle<'_, State>,
-        _focus: Option<(WlSurface, Point<f64, Logical>)>,
+        _focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
         // No client has the pointer while its window is dragged.
@@ -198,7 +199,7 @@ impl PointerGrab<State> for PointerDrag {
         &mut self,
         data: &mut State,
         handle: &mut PointerInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &RelativeMotionEvent,
     ) {
         handle.relative_motion(data, focus, event);
@@ -409,7 +410,7 @@ impl State {
             let Some(start_data) = pointer.grab_start_data() else {
                 return;
             };
-            if !same_client(start_data.focus.as_ref().map(|(focus, _)| focus)) {
+            if !same_client(start_data.focus.as_ref().map(|(focus, _)| focus.surface())) {
                 log::debug!(area = "xdg", %window, "an interactive request from another client's click was ignored");
                 return;
             }

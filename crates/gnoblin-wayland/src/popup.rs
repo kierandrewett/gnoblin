@@ -302,7 +302,7 @@ impl State {
                 pointer.unset_grab(self, serial, InputTime::now());
             }
         }
-        if let Some(mut focus) = self.pointer.current_focus() {
+        if let Some(mut focus) = self.pointer_surface() {
             while &focus != popup.wl_surface() {
                 let Some(parent) = get_parent(&focus) else {
                     return;
@@ -310,7 +310,9 @@ impl State {
                 focus = parent;
             }
             let position = self.pointer_position;
-            let under = self.surface_under(position);
+            let under = self
+                .surface_under(position)
+                .map(|(surface, origin)| (self.pointer_focus_of(surface), origin));
             let serial = SERIAL_COUNTER.next_serial();
             let pointer = self.pointer.clone();
             pointer.motion(
