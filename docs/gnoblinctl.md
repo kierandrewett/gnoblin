@@ -157,7 +157,7 @@ gnoblinctl output list
 ```
 
 `output list` shows each output's id and type, then two lines that give its numbers. See
-[how a monitor's numbers read](/guides/monitors#read-a-monitors-numbers):
+[how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers):
 
 ```text
 6	gnoblin.output
