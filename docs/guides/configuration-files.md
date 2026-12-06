@@ -271,6 +271,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 
 | Section               | What it sets                                         | Applies    | Page                                                         |
 | --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| `idle`                | Lock and switch the monitors off after idle time     | At once    | [Lock screen](/guides/lock-screen#lock-and-blank-after-a-time-without-input) |
 | `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
 | `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                             |

@@ -10,7 +10,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 
 | Plugin                | What it does                                                                                                |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces); `Super+1` to `Super+9` show one                                 |
+| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces) its block declares, none without one; `Super+1` to `Super+9` show one |
 | `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                      |
 | `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys           |
 | `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize; [its block](/guides/window-management) sets focus, raising, titlebar clicks and drags |
@@ -22,6 +22,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                  |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password            |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                         |
+| `idle`                | [Locks and switches the monitors off](/guides/lock-screen#lock-and-blank-after-a-time-without-input) after idle time |
 | `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export            |
 | `blur`                | Draws a blur behind windows as an [effect program](/guides/window-effects#effect-programs); none by default |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                           |

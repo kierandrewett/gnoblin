@@ -1,0 +1,23 @@
+[package]
+name = "gnoblin-plugin-idle"
+description = "Bundled plugin `idle`: the timers of its block, which lock the session and switch the monitors off after a time without input."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libidle.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "idle"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
+[lints]
+workspace = true

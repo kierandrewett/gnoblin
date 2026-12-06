@@ -79,6 +79,7 @@ pub const BUNDLED: &[&str] = &[
     "notification-toasts",
     "system-dialogs",
     "lock-screen",
+    "idle",
     "shortcuts",
     "blur",
     "media-keys",

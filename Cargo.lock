@@ -1839,6 +1839,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-idle"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
 name = "gnoblin-plugin-launcher"
 version = "0.2.0-alpha.0"
 dependencies = [

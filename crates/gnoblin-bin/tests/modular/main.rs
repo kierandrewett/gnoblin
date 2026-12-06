@@ -18,6 +18,7 @@ mod bundled_plugins;
 mod client_dnd;
 mod default_desktop;
 mod desktop_windows;
+mod idle;
 mod native_clients;
 mod native_config;
 mod native_displays;
