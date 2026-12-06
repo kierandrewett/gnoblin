@@ -6,7 +6,8 @@
 //! `get_background_effect` attaches an effect object per surface. `set_blur_region` and
 //! `unset_blur_region` are staged in the surface's cached state by Smithay and take
 //! effect on the surface's next commit. This module gates the bind through the access
-//! roster and exposes the committed region to the renderer's blur pass.
+//! roster and cuts the committed region into rectangles that do not overlap ([`disjoint`]),
+//! which the window's node publishes as `blur_region` for a plugin to draw.
 //!
 //! ## Failure modes first
 //!
@@ -96,8 +97,8 @@ where
 
 /// The committed blur region of a surface, or [`None`] when it has none.
 ///
-/// The renderer's blur pass calls this per surface; the region is read under the
-/// surface's state lock and nothing is copied.
+/// Read at every commit of a window's surface; the region is read under the surface's
+/// state lock and nothing is copied.
 pub fn with_blur_region<T>(surface: &WlSurface, f: impl FnOnce(&RegionAttributes) -> T) -> Option<T> {
     with_states(surface, |states| {
         let mut cached = states.cached_state.get::<BackgroundEffectSurfaceCachedState>();
@@ -123,4 +124,169 @@ pub fn observed(region: &RegionAttributes) -> Vec<ExtBackgroundEffectV1ObservedB
             }
         })
         .collect()
+}
+
+/// The most rectangles [`disjoint`] gives: a region cut into more is given as the one rectangle that holds them all.
+pub const MAX_RECTS: usize = 64;
+
+/// The area the pieces of a region cover, clipped to `bounds`, as rectangles that do not overlap: each added rectangle less
+/// what is held already, and each subtracted one taken out of what is held, in the client's order. A region cut into more than
+/// [`MAX_RECTS`] rectangles is the one rectangle that holds them all. Empty when the region covers nothing inside `bounds`.
+#[must_use]
+pub fn disjoint(pieces: &[ExtBackgroundEffectV1ObservedBlurRect], bounds: Rect) -> Vec<Rect> {
+    let mut held: Vec<Rect> = Vec::new();
+    for piece in pieces {
+        match *piece {
+            ExtBackgroundEffectV1ObservedBlurRect::Add(rect) => {
+                let Some(rect) = rect.intersection(bounds) else {
+                    continue;
+                };
+                let mut new = vec![rect];
+                for old in &held {
+                    new = new.into_iter().flat_map(|piece| minus(piece, *old)).collect();
+                }
+                held.extend(new);
+            }
+            ExtBackgroundEffectV1ObservedBlurRect::Subtract(rect) => {
+                held = held.into_iter().flat_map(|piece| minus(piece, rect)).collect();
+            }
+        }
+    }
+    if held.len() > MAX_RECTS {
+        return vec![bounding(&held)];
+    }
+    held
+}
+
+/// What is left of `from` once `cut` is taken out: up to four rectangles, the band above the cut, the band below it, and the
+/// pieces left and right of it between the two.
+fn minus(from: Rect, cut: Rect) -> Vec<Rect> {
+    let Some(inner) = from.intersection(cut) else {
+        return vec![from];
+    };
+    let (top, bottom) = (i64::from(from.y), from.bottom());
+    let (inner_top, inner_bottom) = (i64::from(inner.y), inner.bottom());
+    let band = |x: i64, y: i64, right: i64, bottom: i64| -> Option<Rect> {
+        let width = u32::try_from(right - x).ok().filter(|width| *width > 0)?;
+        let height = u32::try_from(bottom - y).ok().filter(|height| *height > 0)?;
+        Some(Rect::new(i32::try_from(x).ok()?, i32::try_from(y).ok()?, width, height))
+    };
+    let (left, right) = (i64::from(from.x), from.right());
+    [
+        band(left, top, right, inner_top),
+        band(left, inner_bottom, right, bottom),
+        band(left, inner_top, i64::from(inner.x), inner_bottom),
+        band(inner.right(), inner_top, right, inner_bottom),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The one rectangle that holds every rectangle of `rects` (which is not empty).
+fn bounding(rects: &[Rect]) -> Rect {
+    let left = rects.iter().map(|rect| i64::from(rect.x)).min().unwrap_or(0);
+    let top = rects.iter().map(|rect| i64::from(rect.y)).min().unwrap_or(0);
+    let right = rects.iter().map(|rect| rect.right()).max().unwrap_or(left);
+    let bottom = rects.iter().map(|rect| rect.bottom()).max().unwrap_or(top);
+    Rect::new(
+        i32::try_from(left).unwrap_or(i32::MIN),
+        i32::try_from(top).unwrap_or(i32::MIN),
+        u32::try_from(right - left).unwrap_or(u32::MAX),
+        u32::try_from(bottom - top).unwrap_or(u32::MAX),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ExtBackgroundEffectV1ObservedBlurRect::{Add, Subtract};
+
+    const SURFACE: Rect = Rect::new(0, 0, 200, 150);
+
+    fn area(rects: &[Rect]) -> u64 {
+        rects.iter().map(|rect| rect.area()).sum()
+    }
+
+    fn overlaps(rects: &[Rect]) -> bool {
+        rects
+            .iter()
+            .enumerate()
+            .any(|(at, rect)| rects[at + 1..].iter().any(|other| rect.intersects(*other)))
+    }
+
+    #[test]
+    fn one_rectangle_is_itself_and_one_outside_the_surface_is_nothing() {
+        assert_eq!(
+            disjoint(&[Add(Rect::new(10, 10, 50, 40))], SURFACE),
+            [Rect::new(10, 10, 50, 40)]
+        );
+        assert!(disjoint(&[Add(Rect::new(300, 0, 50, 50))], SURFACE).is_empty());
+        assert!(disjoint(&[], SURFACE).is_empty());
+    }
+
+    #[test]
+    fn a_rectangle_past_the_surface_is_clipped_to_it() {
+        assert_eq!(
+            disjoint(&[Add(Rect::new(150, 100, 100, 100))], SURFACE),
+            [Rect::new(150, 100, 50, 50)]
+        );
+        assert_eq!(
+            disjoint(&[Add(Rect::new(-20, -20, 40, 40))], SURFACE),
+            [Rect::new(0, 0, 20, 20)]
+        );
+    }
+
+    #[test]
+    fn overlapping_rectangles_cover_their_union_once() {
+        let rects = disjoint(
+            &[Add(Rect::new(0, 0, 100, 100)), Add(Rect::new(50, 50, 100, 100))],
+            SURFACE,
+        );
+        assert!(!overlaps(&rects), "{rects:?}");
+        assert_eq!(area(&rects), 100 * 100 + 100 * 100 - 50 * 50);
+    }
+
+    #[test]
+    fn a_subtracted_rectangle_leaves_a_hole_and_a_later_add_fills_it() {
+        let holed = disjoint(
+            &[Add(Rect::new(0, 0, 100, 100)), Subtract(Rect::new(20, 20, 60, 60))],
+            SURFACE,
+        );
+        assert_eq!(
+            holed,
+            [
+                Rect::new(0, 0, 100, 20),
+                Rect::new(0, 80, 100, 20),
+                Rect::new(0, 20, 20, 60),
+                Rect::new(80, 20, 20, 60),
+            ]
+        );
+        let filled = disjoint(
+            &[
+                Add(Rect::new(0, 0, 100, 100)),
+                Subtract(Rect::new(20, 20, 60, 60)),
+                Add(Rect::new(40, 40, 10, 10)),
+            ],
+            SURFACE,
+        );
+        assert!(!overlaps(&filled), "{filled:?}");
+        assert_eq!(area(&filled), 100 * 100 - 60 * 60 + 10 * 10);
+        assert_eq!(
+            disjoint(
+                &[Subtract(Rect::new(0, 0, 10, 10)), Add(Rect::new(0, 0, 10, 10))],
+                SURFACE
+            ),
+            [Rect::new(0, 0, 10, 10)],
+            "a subtract takes out only what is held before it"
+        );
+    }
+
+    #[test]
+    fn more_than_the_most_rectangles_is_the_one_that_holds_them() {
+        // A comb of 65 one-pixel teeth.
+        let teeth: Vec<_> = (0..65).map(|tooth| Add(Rect::new(tooth * 2, 10, 1, 5))).collect();
+        assert_eq!(disjoint(&teeth[..64], SURFACE).len(), 64);
+        assert_eq!(disjoint(&teeth, SURFACE), [Rect::new(0, 10, 129, 5)]);
+    }
 }

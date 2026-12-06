@@ -314,6 +314,20 @@ since = "0.2.0"
 default = false
 readonly = true
 
+# The region the window's client asked to have blurred behind it with `ext-background-effect-v1`
+# (`ext_background_effect_surface_v1.set_blur_region`), as of its last commit. Four numbers per rectangle, `x`, `y`,
+# `width`, `height`, in logical pixels from the window's top-left (the top-left of its window geometry, which is the
+# node's). The rectangles do not overlap: the region's subtracted rectangles are taken out and what is left is cut into
+# pieces. It is clipped to the window's surface. A region of more than 64 rectangles is given as the one rectangle that
+# holds them all. Empty (`[]`) while the client asks for no blur. The compositor draws nothing for it: a plugin that
+# draws blur reads it (the bundled `blur` plugin does). Written by the compositor, read-only to the plugin.
+[[object.property]]
+name = "blur_region"
+type = "list<double>"
+since = "0.2.0"
+default = []
+readonly = true
+
 # Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
 # lingering.
 [[object.method]]

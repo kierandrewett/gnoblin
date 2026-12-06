@@ -1,25 +1,32 @@
 //! Bundled plugin `blur`: the blur behind windows, drawn as an effect program.
 //!
 //! The plugin builds one program from its settings (`program.rs`: halvings, Gaussian sweeps and a graded, tinted, grained resolve)
-//! and gives it to the windows its `window` match names, as a `ProgramFilter` in the `backdrop_filter` of a std style selection:
-//! one selection for each blurred window, by its id, made when the window is first blurred and kept until it closes. The style
-//! cascade writes the program to the window's node, so a style of another plugin that sets the same window's `backdrop_filter`
-//! at a higher scope wins, as for any style. A translucent window shows the blur; an opaque window hides it. With no `window`
-//! no window is blurred.
+//! and gives it to windows as a `ProgramFilter` in the `backdrop_filter` of a std style selection: one selection for each blurred
+//! window, by its id, made when the window is first blurred and kept until it closes. Two kinds of window get it:
+//!
+//! - A window the block's `window` match names: the blur is behind the whole window.
+//! - Any other window whose client asks for a blur region with `ext-background-effect-v1` (the window node's `blur_region`): the
+//!   blur is behind that region only, through a resolve that draws nothing outside its rectangles
+//!   ([`program::masked_resolve`]).
+//!
+//! The style cascade writes the program to the window's node, so a style of another plugin that sets the same window's
+//! `backdrop_filter` at a higher scope wins, as for any style. A translucent window shows the blur; an opaque window hides it.
+//! With no `window` and no region no window is blurred.
 //!
 //! The settings and the match are the plugin's block of `config.kdl` (`config.rs`), which the core gives the plugin
 //! (`g.config()`); a mistake is logged with its file and line. A saved change reaches `on_config` without a reload of the plugin:
-//! the program is built again and every window is matched again. A window is matched again when its title or app id changes.
+//! the program is built again and every window is matched again. A window is matched again when its title or app id changes, and
+//! when its client commits another region.
 
 mod config;
 mod program;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::LogLevel;
+use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ClientStyle, Filter, ProgramFilter, ProgramPass, StyleQuery};
 use gnoblin::{Client, Gnoblin};
@@ -28,36 +35,54 @@ use gnoblin_window_match::{Facts, Match};
 use crate::config::Config;
 use crate::program::Plan;
 
+/// What a window is given.
+#[derive(Clone, Debug, PartialEq)]
+enum Look {
+    /// The blur behind the whole window: the `window` match names it.
+    Whole,
+    /// The blur behind these rectangles only (`[x, y, width, height]` from the window's top-left): its client asked for them.
+    Region(Vec<[f64; 4]>),
+}
+
 struct State {
-    /// The program as the style's filter; `None` for a radius of 0, which blurs nothing.
-    glass: Option<Filter>,
-    /// The windows the blur is behind: those that pass it. `None` names no window.
+    g: Gnoblin,
+    /// The program; `None` for a radius of 0, which blurs nothing.
+    plan: Option<Plan>,
+    /// The windows the blur is behind whole: those that pass it. `None` names no window.
     window: Option<Match>,
     /// The one style selection of each window the plugin blurred, by id.
     selections: HashMap<String, ClientStyle>,
-    /// The windows that have the blur now, by id.
-    blurred: HashSet<String>,
+    /// What each window that has the blur now was given, by id.
+    looks: HashMap<String, Look>,
 }
 
 type Shared = Rc<RefCell<State>>;
 
-/// The plan as the style's filter.
-fn filter(plan: &Plan) -> Filter {
-    ProgramFilter {
-        passes: plan
-            .passes
-            .iter()
-            .map(|pass| ProgramPass {
-                source: pass.source.to_owned(),
-                first: pass.first.spelling(),
-                second: String::new(),
-                downscale: u64::from(pass.downscale),
-                params: pass.params.clone(),
-            })
-            .collect(),
-        pad: plan.pad,
+/// The plan as the style's filter; `resolve`, when given, is the source of its last pass instead of the plan's.
+fn filter(plan: &Plan, resolve: Option<String>) -> Filter {
+    let mut passes: Vec<ProgramPass> = plan
+        .passes
+        .iter()
+        .map(|pass| ProgramPass {
+            source: pass.source.to_owned(),
+            first: pass.first.spelling(),
+            second: String::new(),
+            downscale: u64::from(pass.downscale),
+            params: pass.params.clone(),
+        })
+        .collect();
+    if let (Some(resolve), Some(last)) = (resolve, passes.last_mut()) {
+        last.source = resolve;
     }
-    .into()
+    ProgramFilter { passes, pad: plan.pad }.into()
+}
+
+/// The filter that draws `look`.
+fn filter_of(plan: &Plan, look: &Look) -> Filter {
+    match look {
+        Look::Whole => filter(plan, None),
+        Look::Region(rects) => filter(plan, Some(program::masked_resolve(rects))),
+    }
 }
 
 /// What `block` says; every mistake is logged with its place.
@@ -72,9 +97,9 @@ fn read(g: &Gnoblin, block: &Block) -> Config {
 /// Takes in what the block says, and logs it.
 fn take(shared: &Shared, g: &Gnoblin, config: &Config) {
     let mut state = shared.borrow_mut();
-    state.glass = program::plan(&config.settings).map(|plan| filter(&plan));
+    state.plan = program::plan(&config.settings);
     state.window.clone_from(&config.window);
-    let look = if state.glass.is_some() {
+    let look = if state.plan.is_some() {
         format!("radius {}", config.settings.radius)
     } else {
         "radius 0, no blur".to_owned()
@@ -90,10 +115,11 @@ fn take(shared: &Shared, g: &Gnoblin, config: &Config) {
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let shared: Shared = Rc::new(RefCell::new(State {
-        glass: None,
+        g: g.clone(),
+        plan: None,
         window: None,
         selections: HashMap::new(),
-        blurred: HashSet::new(),
+        looks: HashMap::new(),
     }));
     take(&shared, g, &read(g, &g.config()?));
 
@@ -115,6 +141,18 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         clients
             .on_app_id_changed(move |g, client, _| logged(g, follow(&shared, g, &client, false)))?
             .keep();
+    }
+    {
+        let shared = Rc::clone(&shared);
+        g.host()
+            .on_class_property_changed("window", "blur_region", move |_, node, _| {
+                let g = shared.borrow().g.clone();
+                let client = g.clients()?.get_by_id(&node.id().0.to_string())?;
+                match client {
+                    Some(client) => follow(&shared, &g, &client, false),
+                    None => Ok(()),
+                }
+            })?;
     }
     {
         let shared = Rc::clone(&shared);
@@ -146,34 +184,62 @@ fn every(shared: &Shared, g: &Gnoblin, again: bool) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Gives `client` the blur when a match names it, and takes it away when none does. `again` sets it even when the window has it.
+/// The blur region the client of the window `id` asks for, as its node's `blur_region` holds it; `None` for none.
+fn region(g: &Gnoblin, id: &str) -> gnoblin::Result<Option<Vec<[f64; 4]>>> {
+    let Ok(node) = id.parse::<u64>() else {
+        return Ok(None);
+    };
+    let NodeValue::List(numbers) = g.host().window(NodeId(node))?.get("blur_region")? else {
+        return Ok(None);
+    };
+    let rects: Vec<[f64; 4]> = numbers.as_chunks::<4>().0.to_vec();
+    Ok((!rects.is_empty()).then_some(rects))
+}
+
+/// Gives `client` the blur its match or its region asks for, and takes it away when neither does. `again` sets it even when the
+/// window has it.
 fn follow(shared: &Shared, g: &Gnoblin, client: &Client, again: bool) -> gnoblin::Result<()> {
     if !client.alive()? {
         return Ok(());
     }
     let id = client.id()?;
-    let facts = Facts::of(client);
-    let glass = {
+    let (blurs, whole) = {
         let state = shared.borrow();
-        state
-            .glass
-            .clone()
-            .filter(|_| state.window.as_ref().is_some_and(|test| test.matches(&facts)))
+        let facts = Facts::of(client);
+        (
+            state.plan.is_some(),
+            state.window.as_ref().is_some_and(|test| test.matches(&facts)),
+        )
     };
-    let had = shared.borrow().blurred.contains(&id);
-    match glass {
-        Some(glass) if again || !had => {
+    let look = match (blurs, whole) {
+        (false, _) => None,
+        (true, true) => Some(Look::Whole),
+        (true, false) => region(g, &id)?.map(Look::Region),
+    };
+    let had = shared.borrow().looks.get(&id).cloned();
+    if !again && look == had {
+        return Ok(());
+    }
+    match look {
+        Some(look) => {
+            let glass = {
+                let state = shared.borrow();
+                let Some(plan) = &state.plan else {
+                    return Ok(());
+                };
+                filter_of(plan, &look)
+            };
             selection(shared, g, &id)?.set_backdrop_filter(&[glass])?;
-            shared.borrow_mut().blurred.insert(id);
+            shared.borrow_mut().looks.insert(id, look);
         }
-        None if had => {
+        None if had.is_some() => {
             let kept = shared.borrow().selections.get(&id).cloned();
             if let Some(selection) = kept {
                 selection.reset()?;
             }
-            shared.borrow_mut().blurred.remove(&id);
+            shared.borrow_mut().looks.remove(&id);
         }
-        _ => {}
+        None => {}
     }
     Ok(())
 }
@@ -199,7 +265,7 @@ fn closed(shared: &Shared, client: &Client) -> gnoblin::Result<()> {
     };
     let selection = {
         let mut state = shared.borrow_mut();
-        state.blurred.remove(&id);
+        state.looks.remove(&id);
         state.selections.remove(&id)
     };
     if let Some(selection) = selection {
@@ -216,7 +282,7 @@ mod tests {
     #[test]
     fn the_filter_is_the_plan_pass_for_pass() {
         let plan = program::plan(&Settings::default()).expect("a blur");
-        let Filter::Program(program) = filter(&plan) else {
+        let Filter::Program(program) = filter_of(&plan, &Look::Whole) else {
             panic!("not a program");
         };
         assert_eq!(program.pad, plan.pad);
@@ -228,5 +294,22 @@ mod tests {
             assert_eq!(pass.downscale, u64::from(planned.downscale));
             assert_eq!(pass.params, planned.params);
         }
+    }
+
+    #[test]
+    fn a_region_changes_only_the_resolve() {
+        let plan = program::plan(&Settings::default()).expect("a blur");
+        let rects = vec![[0.0, 0.0, 40.0, 20.0]];
+        let Filter::Program(whole) = filter_of(&plan, &Look::Whole) else {
+            panic!("not a program");
+        };
+        let Filter::Program(masked) = filter_of(&plan, &Look::Region(rects.clone())) else {
+            panic!("not a program");
+        };
+        let last = masked.passes.len() - 1;
+        assert_eq!(masked.passes[..last], whole.passes[..last]);
+        assert_eq!(masked.passes[last].source, program::masked_resolve(&rects));
+        assert_eq!(masked.passes[last].params, whole.passes[last].params);
+        assert_eq!(masked.pad, whole.pad);
     }
 }

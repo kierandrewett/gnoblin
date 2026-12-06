@@ -10,7 +10,7 @@
 
 mod core;
 pub(crate) use wl_compositor::ClientState;
-mod ext_background_effect_v1;
+pub(crate) mod ext_background_effect_v1;
 mod ext_data_control_v1;
 mod ext_foreign_toplevel_list_v1;
 mod ext_idle_notify_v1;

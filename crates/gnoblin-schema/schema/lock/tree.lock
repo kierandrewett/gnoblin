@@ -456,6 +456,7 @@ member | view.z | property double rw,animated | 0.2.0
 member | window.app_id | property string ro | 0.2.0
 member | window.appmenu_path | property string ro | 0.2.0
 member | window.appmenu_service | property string ro | 0.2.0
+member | window.blur_region | property list<double> ro | 0.2.0
 member | window.clip | property bool rw | 0.2.0
 member | window.close | method () | 0.2.0
 member | window.closed | property bool ro | 0.2.0

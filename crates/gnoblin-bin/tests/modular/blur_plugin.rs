@@ -1,5 +1,6 @@
 //! The bundled `blur` plugin in a real session of the bundled plugins: it runs, and what it writes to a window's node is what its
-//! `window` matches and the window's client ask for. With no match, a window whose client asks for nothing is not blurred.
+//! `window` match and the window's client ask for. With no match, a window whose client asks for nothing is not blurred; a
+//! window whose client asks for a blur region (`ext-background-effect-v1`) gets the blur behind that region only.
 //!
 //! The session draws with the software renderer, which draws no program: what is asserted is the tree (the window node's
 //! `effects`), the plugin listing and the log, not pixels. The renderers' own tests and the plugin's parity tests prove the drawing.
@@ -31,6 +32,64 @@ fn program_pad(ipc: &Path, app: &str) -> Option<f64> {
         .iter()
         .find(|effect| effect.kind == "program")
         .map(|effect| effect.pad)
+}
+
+/// The source of the last pass (the resolve) of the program effect on the window node of `app`, or `None` when it has none.
+fn resolve_of(ipc: &Path, app: &str) -> Option<String> {
+    let node = snapshot(ipc)
+        .into_iter()
+        .find(|node| node.class == "window" && node.app_id == app)?;
+    let effects = node.props.iter().find(|prop| prop.key == "effects")?;
+    let program = effects.value_effects.iter().find(|effect| effect.kind == "program")?;
+    program.program.last().map(|pass| pass.source.clone())
+}
+
+#[test]
+fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_the_match_names_it() {
+    let (_prefix, mut session) = start(&format!("{NO_PINGS}blur {{\n    window app-id=\"glass\"\n}}\n"));
+    session.wait_log("blur read its block", |line| {
+        line.contains("blur: radius 12; a window match")
+    });
+    let mut panel = open(&mut session, "panel", (400, 300));
+    panel.blur_region(0, &[(0, 0, 400, 40), (0, 260, 100, 100)]);
+    // The second rectangle is clipped to the 300 pixel high surface.
+    session.wait_for("the panel's region is blurred", |session| {
+        resolve_of(&session.ipc(), "panel").is_some_and(|source| {
+            source.contains("fn inside(")
+                && source.contains(
+                    "array<vec4<f32>, 2>(vec4<f32>(0.000, 0.000, 400.000, 40.000), vec4<f32>(0.000, 260.000, 100.000, 300.000))",
+                )
+        })
+    });
+    assert_eq!(
+        program_pad(&session.ipc(), "panel"),
+        Some(51.0),
+        "the look of the block"
+    );
+
+    // The match names a window whole, whatever region its client asks for.
+    let mut glass = open(&mut session, "glass", (400, 300));
+    glass.blur_region(0, &[(0, 0, 50, 50)]);
+    session.wait_for("the matched window has the whole-window program", |session| {
+        resolve_of(&session.ipc(), "glass").is_some_and(|source| !source.contains("fn inside("))
+    });
+    std::thread::sleep(QUIET);
+    assert!(
+        resolve_of(&session.ipc(), "glass").is_some_and(|source| !source.contains("fn inside(")),
+        "the region does not take the place of the match"
+    );
+
+    // No region, no blur.
+    panel.blur_region(0, &[]);
+    session.wait_for("the panel's blur is gone with its region", |session| {
+        program_pad(&session.ipc(), "panel").is_none()
+    });
+    let log = session.log_text();
+    assert!(
+        !log.lines().any(|line| line.contains("blur: ") && !line.contains(READ)),
+        "no listener of the plugin failed: {log}"
+    );
+    assert!(session.exited().is_none(), "{log}");
 }
 
 /// Saves `block` as the plugin's block and waits until the plugin has read it.

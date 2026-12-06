@@ -10,8 +10,10 @@ mod owned;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use gnoblin_render::transaction::TreeValue;
 use gnoblin_types::{Rect, WindowId};
 use gnoblin_wayland::ExtBackgroundEffectV1ObservedBlurRect;
+use gnoblin_wayland_testkit::session::plugin::Plugin;
 use owned::{Connected, Handle, Session, TIMEOUT};
 use wayland_client::protocol::{wl_buffer, wl_region, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
@@ -103,6 +105,7 @@ wayland_client::delegate_noop!(App: ignore ExtBackgroundEffectSurfaceV1);
 struct Blurred {
     client: Connected<App>,
     surface: wl_surface::WlSurface,
+    xdg: xdg_surface::XdgSurface,
     effect: ExtBackgroundEffectSurfaceV1,
 }
 
@@ -129,6 +132,7 @@ impl Blurred {
         Self {
             client,
             surface,
+            xdg,
             effect,
         }
     }
@@ -312,5 +316,47 @@ fn a_region_never_reaches_another_surface() {
             ))])),
             "the first window still reads its own region"
         );
+    });
+}
+
+#[test]
+fn the_window_node_publishes_the_region_cut_clipped_and_from_the_window_geometry() {
+    let (plugin, hooks) = Plugin::new();
+    let session = Session::start_with_tree(None, hooks);
+    session.run(move |handle| {
+        plugin.attach();
+        let mut client = Blurred::start(handle);
+        let node = plugin.wait_window_node();
+        let before = plugin.published(node, "blur_region");
+        assert!(
+            before
+                .as_ref()
+                .is_none_or(|value| matches!(value, TreeValue::ListDouble(region) if region.is_empty())),
+            "no region: the node holds the schema's empty default, not {before:?}"
+        );
+
+        // The lower half of a square, and a square that reaches past the 200 by 150 surface.
+        let region = client.region(&[(0, 0, 100, 100), (150, 100, 100, 100)]);
+        region.subtract(0, 0, 100, 50);
+        client.stage(Some(&region));
+        client.commit();
+        plugin.wait_published(
+            node,
+            "blur_region",
+            &TreeValue::ListDouble(vec![0.0, 50.0, 100.0, 50.0, 150.0, 100.0, 50.0, 50.0]),
+        );
+
+        // A window geometry 10 pixels in from the surface's corner: the rectangles are given from the geometry's.
+        client.xdg.set_window_geometry(10, 10, 180, 130);
+        client.commit();
+        plugin.wait_published(
+            node,
+            "blur_region",
+            &TreeValue::ListDouble(vec![-10.0, 40.0, 100.0, 50.0, 140.0, 90.0, 50.0, 50.0]),
+        );
+
+        client.stage(None);
+        client.commit();
+        plugin.wait_published(node, "blur_region", &TreeValue::ListDouble(Vec::new()));
     });
 }

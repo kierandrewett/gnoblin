@@ -340,7 +340,9 @@ frame, and names one it switched off `program: over-budget`.
 ## Blur behind windows
 
 The bundled `blur` plugin draws a blur behind the windows its block names, as an effect program. With no `window` in
-the block, no window is blurred. A translucent window shows the blur; an opaque window hides it.
+the block, no window is blurred whole; a window whose client asks for a blur region is blurred behind that region (see
+[Blur behind a panel or popup](#blur-behind-a-panel-or-popup)). A translucent window shows the blur; an opaque window
+hides it.
 
 ```kdl
 blur {
@@ -384,11 +386,17 @@ capability. This is separate from the style.
 2. Set it as the effect's blur region.
 3. Commit the surface with the matching buffer.
 
-The compositor copies the region, keeps holes and disjoint rectangles, and clips it to the surface. A null or empty region
-removes it on the next commit.
+The compositor copies the region at the commit, takes out the subtracted rectangles, and clips it to the surface. A null or
+empty region removes it on the next commit.
 
-The protocol sends a shape and no strength. The compositor records the region and draws nothing for it itself: what a
-request looks like is up to the plugin that draws it.
+The window's node holds the region as `blur_region`: four numbers for each rectangle (`x`, `y`, `width` and `height`), in
+logical pixels from the window's top-left. The rectangles do not overlap. A region cut into more than 64 rectangles is
+given as the one rectangle that holds them all. The list is empty while the client asks for no blur.
+
+The protocol sends a shape and no strength, and the compositor draws nothing for it itself. The bundled `blur` plugin
+draws it with the look of its [block](#blur-behind-windows): behind the region's rectangles only, and nothing elsewhere.
+A window the block's `window` names is blurred whole whatever region it asks for. A region of more than 32 rectangles
+is blurred behind the one rectangle that holds them all.
 
 ## Next: animations
 

@@ -1,6 +1,7 @@
 //! The plugin's blur against the blur the renderers drew themselves (`Pass::Blur`), on GLES and on Vulkan: the same scene drawn
 //! both ways, compared pixel by pixel over the window. Each prints its largest difference. A machine with no GLES or no Vulkan
-//! prints why and skips that renderer.
+//! prints why and skips that renderer. Each renderer also draws the blur behind a region of the window only (a client's
+//! `ext-background-effect-v1` region): the whole window's blur inside it, the unblurred backdrop outside it.
 //!
 //! The two are not bit-identical, and the bound says by how much they may differ:
 //!
@@ -51,26 +52,37 @@ fn built_in(settings: &Settings) -> Pass {
     })
 }
 
-/// The blur as the plugin's program.
-fn programmed(settings: &Settings) -> Pass {
+/// The blur as the plugin's program; `resolve`, when given, is the source of the last pass instead of the plan's.
+fn programmed_with(settings: &Settings, resolve: Option<&str>) -> Pass {
     let plan = program::plan(settings).expect("a blur");
+    let last = plan.passes.len() - 1;
     let passes = plan
         .passes
         .iter()
-        .map(|pass| {
+        .enumerate()
+        .map(|(at, pass)| {
             let first = match pass.first {
                 Input::Backdrop => PassInput::Backdrop,
                 Input::Pass(index) => PassInput::Pass(index),
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
-            ProgramPass::new(pass.source, first, None, pass.downscale, &params)
+            let source = resolve.filter(|_| at == last).unwrap_or(pass.source);
+            ProgramPass::new(source, first, None, pass.downscale, &params)
         })
         .collect();
     Pass::Program(Program::new(passes, plan.pad as f32))
 }
 
-/// Stripes of six colours, four pixels wide, under a window that carries `effect` over its transparent self.
-fn scene(effect: Pass) -> OutputFrame {
+/// The blur as the plugin's program.
+fn programmed(settings: &Settings) -> Pass {
+    programmed_with(settings, None)
+}
+
+/// The region the masked check blurs behind, from the window's top-left: its left half, and a piece of its right half.
+const REGION: [[f64; 4]; 2] = [[0.0, 0.0, 40.0, 64.0], [60.0, 40.0, 20.0, 24.0]];
+
+/// Stripes of six colours, four pixels wide, under a window that carries `effect` (if any) over its transparent self.
+fn scene(effect: Option<Pass>) -> OutputFrame {
     let mut frame = OutputFrame::new();
     frame.set_background(Color::BLACK);
     frame.push_damage(Rect::new(0, 0, SIZE.width, SIZE.height));
@@ -95,7 +107,9 @@ fn scene(effect: Pass) -> OutputFrame {
     )));
     let mut window = Solid::new(WINDOW, Color::TRANSPARENT);
     let mut effects = Effects::new();
-    effects.push(effect).expect("one effect");
+    if let Some(effect) = effect {
+        effects.push(effect).expect("one effect");
+    }
     window.effects = effects;
     frame.push_layer(Layer::Solid(window));
     frame
@@ -156,8 +170,8 @@ fn cases() -> Vec<(&'static str, Settings)> {
 /// Draws the two scenes of every case with `draw` and compares them.
 fn compare(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
     for (case, settings) in cases() {
-        let reference = draw(&scene(built_in(&settings)));
-        let candidate = draw(&scene(programmed(&settings)));
+        let reference = draw(&scene(Some(built_in(&settings))));
+        let candidate = draw(&scene(Some(programmed(&settings))));
         let (difference, at) = worst(&reference, &candidate);
         println!("{renderer}, {case}: the largest difference is {difference} at {at:?}");
         assert!(
@@ -179,6 +193,53 @@ fn compare(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
     }
 }
 
+/// Draws the blur behind [`REGION`] only, with `draw`: inside the region it is the whole window's blur, outside it the window
+/// shows what is behind it unblurred.
+fn masked(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
+    let settings = Settings::default();
+    let resolve = program::masked_resolve(&REGION);
+    let whole = draw(&scene(Some(programmed(&settings))));
+    let bare = draw(&scene(None));
+    let candidate = draw(&scene(Some(programmed_with(&settings, Some(&resolve)))));
+    let mut found = (0, (0, 0));
+    for y in WINDOW.y..WINDOW.y + WINDOW.height as i32 {
+        for x in WINDOW.x..WINDOW.x + WINDOW.width as i32 {
+            let (left, top) = (f64::from(x - WINDOW.x) + 0.5, f64::from(y - WINDOW.y) + 0.5);
+            let inside = REGION
+                .iter()
+                .any(|[rx, ry, width, height]| left >= *rx && left < rx + width && top >= *ry && top < ry + height);
+            let expected = if inside { &whole } else { &bare };
+            let a = candidate.colour_at(x, y).expect("a pixel");
+            let b = expected.colour_at(x, y).expect("a pixel");
+            let difference = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+            if difference > found.0 {
+                found = (difference, (x, y));
+            }
+        }
+    }
+    let (difference, at) = found;
+    println!("{renderer}, masked: the largest difference is {difference} at {at:?}");
+    assert!(
+        difference <= TOLERANCE,
+        "{renderer}, masked: the region's blur differs by {difference} at {at:?}"
+    );
+    // The region is blurred at all, and the rest is not: the two references differ in both parts.
+    let blurred = whole.colour_at(WINDOW.x + 20, WINDOW.y + 20).expect("a pixel");
+    let sharp = bare.colour_at(WINDOW.x + 20, WINDOW.y + 20).expect("a pixel");
+    assert_ne!(blurred, sharp, "{renderer}: the blur changes the window's left half");
+    let outside = (WINDOW.x + 50, WINDOW.y + 10);
+    assert_eq!(
+        candidate.colour_at(outside.0, outside.1),
+        bare.colour_at(outside.0, outside.1),
+        "{renderer}: outside the region the stripes show unblurred"
+    );
+    assert_ne!(
+        whole.colour_at(outside.0, outside.1),
+        bare.colour_at(outside.0, outside.1),
+        "{renderer}: the whole-window blur would have changed that pixel"
+    );
+}
+
 #[test]
 fn the_plugins_blur_matches_the_built_in_blur_on_gles() {
     let mut renderer = match gnoblin_render_gles::Gles::new(SIZE) {
@@ -188,10 +249,12 @@ fn the_plugins_blur_matches_the_built_in_blur_on_gles() {
             return;
         }
     };
-    compare("GLES", |frame| {
+    let mut draw = |frame: &OutputFrame| {
         renderer.draw(frame, Scale::IDENTITY).expect("the frame");
         renderer.screenshot().expect("a readback")
-    });
+    };
+    compare("GLES", &mut draw);
+    masked("GLES", &mut draw);
 }
 
 #[test]
@@ -210,7 +273,7 @@ fn the_plugins_blur_matches_the_built_in_blur_on_vulkan() {
         }
         Err(error) => panic!("the Vulkan renderer could not be created: {error}"),
     };
-    compare("Vulkan", |frame| {
+    let mut draw = |frame: &OutputFrame| {
         // A program's pipelines are built on a worker: the frames before they are ready draw the window without it.
         for _ in 0..4000 {
             renderer.draw(frame, Scale::IDENTITY).expect("the frame");
@@ -221,5 +284,7 @@ fn the_plugins_blur_matches_the_built_in_blur_on_vulkan() {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("the program's pipelines were not built in 20 s");
-    });
+    };
+    compare("Vulkan", &mut draw);
+    masked("Vulkan", &mut draw);
 }

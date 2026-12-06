@@ -2803,6 +2803,9 @@ impl State {
                 let damage = committed_damage(surface);
                 let source = crate::glue::wp_color_representation_v1::source_of(surface, buffer);
                 self.composer.set_window_buffer(window, Some((source, damage)));
+                // The region's rectangles are clipped to the surface just committed, so they go with its content.
+                let region = crate::glue::ext_background_effect_v1::published_blur_region(surface);
+                self.composer.set_window_blur_region(window, region);
             }
             None => {
                 // An unmapped window fades its last picture out, or leaves at once when it has

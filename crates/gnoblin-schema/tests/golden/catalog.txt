@@ -923,6 +923,7 @@ object window since 0.2.0 secret false
   property x11_instance type string since 0.2.0 secret false
   property linger_ms type int since 0.2.0 secret false
   property closed type bool since 0.2.0 secret false
+  property blur_region type list<double> since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -3115,6 +3116,8 @@ message Window {
     int64 linger_ms = 45;
     // since 0.2.0
     bool closed = 46;
+    // since 0.2.0; list
+    repeated double blur_region = 47;
   }
 
   // Method `focus`, since 0.2.0.
