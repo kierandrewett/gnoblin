@@ -485,3 +485,80 @@ fn auto_on_a_host_that_names_a_render_node_presents_through_dmabuf_with_the_gpu_
         );
     });
 }
+
+/// On a real GPU, every output of a two-output session presents through the host's dmabuf, with the production presenter
+/// (GBM on the host's render node) and each GPU renderer (gnoblin-dvz6: before the Vulkan renderer copied by GPU blit,
+/// each output's first fill was refused and the output fell back to shared memory). The host draws with GLES on the
+/// same device. Without a render node (the Agent37 boxes) it says so and returns.
+#[test]
+fn every_output_of_a_two_output_session_presents_through_the_hosts_dmabuf_on_a_real_gpu() {
+    use gnoblin_backend::headless::{Headless, HeadlessConfig};
+    use gnoblin_backend::nested::OutputSpec;
+    use gnoblin_backend::render::renderer::RendererKind;
+    let render_node = std::fs::read_dir("/dev/dri")
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
+        })
+        .unwrap_or(false);
+    if !render_node {
+        println!("skipping: no render node, so no GPU buffer can be allocated here");
+        return;
+    }
+    for kind in [RendererKind::Gles, RendererKind::Vulkan] {
+        let Ok(backend) = Headless::with_config(HeadlessConfig::gles()) else {
+            println!("skipping: the host's GLES renderer does not start here");
+            return;
+        };
+        let session = Session::start_on(backend, |config| config);
+        session.run(move |host| {
+            let config = NestedConfig {
+                renderer: kind.setting(),
+                outputs: vec![OutputSpec::new("NESTED-1"), OutputSpec::new("NESTED-2")],
+                ..NestedConfig::new(host.socket())
+            };
+            let mut nested = match Nested::connect(&config) {
+                Ok(nested) if nested.renderer() == kind => nested,
+                Ok(nested) => panic!("{kind:?} was asked for and {:?} draws", nested.renderer()),
+                Err(error) => {
+                    println!("skipping {kind:?}: the session does not start ({error})");
+                    return;
+                }
+            };
+            let mut probe = Probe::drawing(RED);
+            let deadline = Instant::now() + TIMEOUT;
+            let outputs = loop {
+                nested.roundtrip().expect("the host answers a round trip");
+                let _ = nested.dispatch(&mut probe);
+                let outputs: Vec<_> = session_outputs(&nested).iter().map(|output| output.id).collect();
+                for output in &outputs {
+                    let _ = nested.render(&mut probe, *output);
+                }
+                if outputs.len() == 2 && outputs.iter().all(|output| nested.gpu_presents(*output) >= 3) {
+                    break outputs;
+                }
+                let retired: Vec<_> = outputs.iter().filter(|output| nested.gpu_retired(**output)).collect();
+                assert!(
+                    retired.is_empty(),
+                    "{kind:?}: outputs {retired:?} fell back to shared memory"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "{kind:?}: not every output presented through the host's dmabuf: {:?}",
+                    outputs
+                        .iter()
+                        .map(|output| nested.gpu_presents(*output))
+                        .collect::<Vec<_>>()
+                );
+                thread::sleep(Duration::from_millis(5));
+            };
+            for output in outputs {
+                assert!(
+                    !nested.gpu_retired(output),
+                    "{kind:?}: output {output:?} kept the GPU path"
+                );
+            }
+        });
+    }
+}
