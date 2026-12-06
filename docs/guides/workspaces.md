@@ -149,7 +149,7 @@ does not move a fullscreen window or a dialog, so check the answer when the wind
 
 Look a workspace up with `by_id(id)`, which answers nothing for an id you did not add. The
 [Named workspaces](/recipes/named-workspaces) recipe binds Super+1 to Super+4 to show four workspaces and routes editor
-windows to one. To place windows when they open, see [Window rules](/guides/window-rules#send-a-window-to-a-workspace).
+windows to one. To place windows when they open, see the `workspace` setting in [Window rules](/guides/window-rules#settings).
 
 ### What the library does for you
 
