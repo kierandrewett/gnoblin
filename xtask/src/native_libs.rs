@@ -47,7 +47,6 @@ const NO_NATIVE: &[&str] = &[
     "linux-raw-sys",
     "ndk-sys",
     "objc-sys",
-    "openxr-sys",
     // The RenderDoc in-application API's bindings, from eframe's optional wgpu renderer in the devkit's lock (the devkit
     // builds the glow renderer); loaded at run time when RenderDoc injected it.
     "renderdoc-sys",

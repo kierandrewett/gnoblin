@@ -1214,27 +1214,26 @@ mod tests {
     }
 
     #[test]
-    fn the_programs_of_other_workspaces_are_installed_only_when_they_were_built() {
-        for (name, to) in [("gnoblin-devkit", "bin/gnoblin-devkit")] {
-            let built = std::env::temp_dir().join(format!("gnoblin-dist-{name}-{}", std::process::id()));
-            fs::create_dir_all(&built).unwrap();
-            let without = plan(&repo_root(), &built, "lib").unwrap();
-            assert!(
-                without.iter().all(|entry| entry.to != to),
-                "a build without `{name}` installs without it"
-            );
+    fn the_devkit_from_its_own_workspace_is_installed_only_when_it_was_built() {
+        let (name, to) = ("gnoblin-devkit", "bin/gnoblin-devkit");
+        let built = std::env::temp_dir().join(format!("gnoblin-dist-{name}-{}", std::process::id()));
+        fs::create_dir_all(&built).unwrap();
+        let without = plan(&repo_root(), &built, "lib").unwrap();
+        assert!(
+            without.iter().all(|entry| entry.to != to),
+            "a build without `{name}` installs without it"
+        );
 
-            fs::write(built.join(name), b"binary").unwrap();
-            let with = plan(&repo_root(), &built, "lib").unwrap();
-            let entry = with
-                .iter()
-                .find(|entry| entry.to == to)
-                .unwrap_or_else(|| panic!("the built `{name}` is installed"));
-            assert_eq!(entry.content, PlannedContent::File(built.join(name)));
-            assert_eq!(entry.mode, FileMode::Program);
-            assert!(!entry.template);
-            fs::remove_dir_all(&built).unwrap();
-        }
+        fs::write(built.join(name), b"binary").unwrap();
+        let with = plan(&repo_root(), &built, "lib").unwrap();
+        let entry = with
+            .iter()
+            .find(|entry| entry.to == to)
+            .unwrap_or_else(|| panic!("the built `{name}` is installed"));
+        assert_eq!(entry.content, PlannedContent::File(built.join(name)));
+        assert_eq!(entry.mode, FileMode::Program);
+        assert!(!entry.template);
+        fs::remove_dir_all(&built).unwrap();
     }
 
     #[test]
