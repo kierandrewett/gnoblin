@@ -47,6 +47,9 @@ mod host;
 mod texture;
 mod worker;
 
+// The component the window's own lines log under (`app.rs`); the library has the same one.
+gnoblin_log::logger!(log = "devkit");
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -222,6 +225,12 @@ fn main() -> ExitCode {
             };
         }
     };
+    // The devkit's own lines (the window's notes, the signal that stops its session) go to the console the session's
+    // programs log on, filtered and formatted by the same `GNOBLIN_LOG` variables.
+    let _log = gnoblin_log::init::init(
+        gnoblin_log::ProcessRole::Devkit,
+        &gnoblin_log::init::LogOptions::from_environment(&gnoblin_log::init::LogSettings::default()),
+    );
     match run(arguments(&matches)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {

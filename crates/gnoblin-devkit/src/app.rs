@@ -683,10 +683,11 @@ impl Devkit {
         }
     }
 
-    /// A line of the devkit's own for the log window, in order with the session's, and for the devkit's standard error
-    /// (where a run from a terminal, or a script, reads it).
-    fn note(&mut self, line: String) {
-        eprintln!("{line}");
+    /// A line of the devkit's own: logged on the console the session's programs log on (where a run from a terminal,
+    /// or a script, reads it), and shown in the log window tagged `[devkit]`, in order with the session's lines.
+    fn note(&mut self, text: String) {
+        crate::log::info!("{text}");
+        let line = format!("[devkit] {text}");
         match &self.session {
             Some(session) => session.log().push(line),
             None => push_line(&mut self.log, line),
@@ -722,13 +723,13 @@ impl Devkit {
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
                 Update::Message(text) => {
-                    self.note(format!("[devkit] {text}"));
+                    self.note(text.clone());
                     self.status = text;
                 }
                 Update::Ended(reason) => {
                     // A restart stops the session on purpose: its end is not news.
                     if self.restarting.is_none() {
-                        self.note(format!("[devkit] the session connection ended: {reason}"));
+                        self.note(format!("the session connection ended: {reason}"));
                         self.ended = Some(reason);
                     }
                 }
@@ -769,7 +770,7 @@ impl Devkit {
         if let Some(worker) = &self.worker
             && !worker.detach()
         {
-            self.note("[devkit] the session thread did not let go of the session in time".to_owned());
+            self.note("the session thread did not let go of the session in time".to_owned());
         }
         // What the old session wrote last is kept; the next one's log starts at its first line.
         if let Some(session) = &self.session {
@@ -797,7 +798,7 @@ impl Devkit {
         match spawned {
             Ok(_) => {
                 self.status = format!("{}{}…", label::RESTARTING, choice.label());
-                self.note(format!("[devkit] {}", self.status));
+                self.note(self.status.clone());
                 self.restarting = Some(Restarting { choice, done });
             }
             Err(error) => {
@@ -824,7 +825,7 @@ impl Devkit {
         let asked = restarting.choice;
         self.restarting = None;
         for note in restarted.notes {
-            self.note(format!("[devkit] {note}"));
+            self.note(note);
         }
         match restarted.started {
             Some((session, link, renderer, choice)) => {
@@ -1117,7 +1118,7 @@ impl Devkit {
                         Ok(texture) => entry.insert(texture),
                         Err(reason) => {
                             if self.texture_error.as_deref() != Some(reason.as_str()) {
-                                lines.push(format!("[devkit] an output's cast cannot be shown: {reason}"));
+                                lines.push(format!("an output's cast cannot be shown: {reason}"));
                                 self.texture_error = Some(reason);
                             }
                             continue;
@@ -1135,7 +1136,7 @@ impl Devkit {
                     .find(|output| output.number == number)
                     .map_or("", |output| output.connector.as_str());
                 lines.push(format!(
-                    "[devkit] {connector} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to upload",
+                    "{connector} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to upload",
                     cast.width, cast.height
                 ));
             }

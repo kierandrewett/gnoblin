@@ -136,6 +136,10 @@ Without `--renderer`, the session draws with what `compositor.renderer` in your 
 software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
 configuration files are not changed.
 
+The devkit's own lines, such as the renderer that started or a cast's frame rate, are in the log window tagged
+`[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
+`GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
+
 ### On hardware
 
 ```sh

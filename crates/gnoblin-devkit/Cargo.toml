@@ -37,6 +37,9 @@ gnoblin-model = { path = "../gnoblin-model" }
 gnoblin-kdl = { path = "../gnoblin-kdl" }
 # The configuration directory and the `GNOBLIN_CONFIG` variable, as the session finds them.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
+# The devkit's own lines (what the log window shows tagged `[devkit]`) go through the gnoblin log, on the console the
+# session's programs use: `GNOBLIN_LOG` filters them and `GNOBLIN_LOG_FORMAT` formats them, under the role `devkit`.
+gnoblin-log = { path = "../gnoblin-log", features = ["init"] }
 # The EI protocol, client side: pointer, buttons, scroll, keys and touch sent to the session's EIS socket.
 reis = { version = "0.7.1", default-features = false }
 # The PipeWire client library: one consumer stream per output cast. The same version and feature as the export.
