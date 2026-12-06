@@ -778,6 +778,9 @@ object seat since 0.2.0 secret false
     param scope type string since 0.2.0 secret false
   method ungrab since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
+  method observe since 0.2.0 secret false function false
+    param id type int since 0.2.0 secret false
+    param kinds type string since 0.2.0 secret false
   method send_key since 0.2.0 secret false function false
     param key type int since 0.2.0 secret false
     param pressed type bool since 0.2.0 secret false
@@ -2829,6 +2832,14 @@ message Seat {
   message UngrabArgs {
     // since 0.2.0
     int64 id = 1;
+  }
+
+  // Method `observe`, since 0.2.0.
+  message ObserveArgs {
+    // since 0.2.0
+    int64 id = 1;
+    // since 0.2.0
+    string kinds = 2;
   }
 
   // Method `send_key`, since 0.2.0.

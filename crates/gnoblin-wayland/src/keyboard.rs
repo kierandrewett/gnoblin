@@ -616,6 +616,10 @@ impl State {
                 self.claim_pointer(&call, id);
                 continue;
             }
+            if call.method == "observe" {
+                self.begin_observe(&call, id);
+                continue;
+            }
             if call.method == "grab" {
                 self.begin_seat_grab(&call, id);
                 continue;
@@ -628,6 +632,7 @@ impl State {
                 self.touchpad_gestures.claims_mut().unclaim(call.node.get(), id);
                 self.hot_regions.unclaim(call.node, id);
                 self.touch_gestures.unclaim(call.node, id);
+                self.seat_observers.unclaim(call.node, id);
                 self.end_seat_grab_of(call.node, id);
             }
             let name = claim_name(call.node, id);
@@ -732,6 +737,7 @@ impl State {
             .release_where(|holder| released(NodeId::new(holder)));
         self.hot_regions.release_where(&released);
         self.touch_gestures.release_where(&released);
+        self.seat_observers.release_where(&released);
         self.keyboard_tables
             .pressed_claims
             .retain(|_, claim| !released(claim.node));
@@ -1091,6 +1097,8 @@ impl State {
             keycode,
             state,
         } = edge;
+        // An observation of keys hears every edge, wherever it goes next.
+        self.observe_key(state == KeyState::Pressed, symbol);
         let inhibit = if self.focused_shortcuts_inhibited() {
             ShortcutInhibit::Inhibited
         } else {

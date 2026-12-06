@@ -2716,6 +2716,7 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
                     | "claim_device"
                     | "claim_pointer"
                     | "claim_region"
+                    | "observe"
                     | "grab"
                     | "ungrab"
                     | "unclaim"
@@ -6167,6 +6168,151 @@ fn a_tablet_grab_takes_a_tool_that_comes_near_while_it_holds_until_it_leaves() {
             node_inputs(&batches, GRAB_NODE).len(),
             6,
             "the node hears no tablet event after the grab"
+        );
+    });
+}
+
+/// The observed copies of the seat's input `seat` was sent, in order.
+fn observed(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>, seat: NodeId) -> Vec<gnoblin_wayland::ObservedInput> {
+    batches
+        .lock()
+        .expect("the batch lock")
+        .iter()
+        .flat_map(|batch| batch.events.iter())
+        .filter(|event| event.node == seat)
+        .filter_map(|event| match event.event {
+            gnoblin_wayland::TreeFrameInput::Observed(observed) => Some(observed),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits until `seat` has been sent an observation `done` accepts, and returns every observation so far.
+fn wait_observed(
+    batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
+    seat: NodeId,
+    done: impl Fn(&[gnoblin_wayland::ObservedInput]) -> bool,
+) -> Vec<gnoblin_wayland::ObservedInput> {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let heard = observed(batches, seat);
+        if done(&heard) {
+            return heard;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the seat never heard the observation; it heard {heard:?}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn an_observation_hears_the_seats_input_takes_none_of_it_and_names_no_key_while_locked() {
+    use gnoblin_wayland::ObservedInput;
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        call_on_plugin(
+            &queue,
+            &batches,
+            rig.seat,
+            "observe",
+            vec![1],
+            "keys+buttons+motion+scroll",
+        );
+
+        session.key(KEY_A, true);
+        session.key(KEY_A, false);
+        let state = rig.client.wait_for(|state| state.key_edges.len() >= 2);
+        assert_eq!(
+            state.key_edges,
+            vec![(KEY_A, true), (KEY_A, false)],
+            "the client still has the keys"
+        );
+        button_edge(session, BTN_LEFT, true);
+        button_edge(session, BTN_LEFT, false);
+        session.move_pointer_by(5, 3);
+        session.move_pointer_by(5, 3);
+        session.scroll(0, 120);
+        session.scroll(0, 120);
+        let (x, y) = (f64::from(rig.at.x), f64::from(rig.at.y));
+        let heard = wait_observed(&batches, rig.seat, |heard| {
+            heard
+                .iter()
+                .filter_map(|observed| match *observed {
+                    ObservedInput::Scroll { dy, .. } => Some(dy),
+                    _ => None,
+                })
+                .sum::<f64>()
+                >= 30.0
+        });
+        let keysym = |symbol: u32| Some(gnoblin_types::Keysym::new(symbol));
+        assert_eq!(
+            heard[..4],
+            [
+                ObservedInput::Key {
+                    pressed: true,
+                    keysym: keysym(KEYSYM_A)
+                },
+                ObservedInput::Key {
+                    pressed: false,
+                    keysym: keysym(KEYSYM_A)
+                },
+                ObservedInput::Button {
+                    button: BTN_LEFT,
+                    pressed: true,
+                    x,
+                    y
+                },
+                ObservedInput::Button {
+                    button: BTN_LEFT,
+                    pressed: false,
+                    x,
+                    y
+                },
+            ],
+            "the keys as the layout made them, then the click at the pointer: {heard:?}"
+        );
+        // The motions of one frame are one, and so are its turns of the wheel: however the frames fell, the last motion is
+        // where the pointer went and the turns add up to both.
+        let motions: Vec<(f64, f64)> = heard
+            .iter()
+            .filter_map(|observed| match *observed {
+                ObservedInput::Motion { x, y } => Some((x, y)),
+                _ => None,
+            })
+            .collect();
+        assert!((1..=2).contains(&motions.len()), "{heard:?}");
+        assert_eq!(motions.last(), Some(&(x + 10.0, y + 6.0)), "{heard:?}");
+        let turns = heard
+            .iter()
+            .filter(|observed| matches!(observed, ObservedInput::Scroll { .. }))
+            .count();
+        assert!((1..=2).contains(&turns), "{heard:?}");
+        rig.client.wait_for(|state| state.pointer_buttons >= 2);
+
+        let (_locker, _manager, _lock) = lock_session(session);
+        session.key(KEY_B, true);
+        let heard = wait_observed(&batches, rig.seat, |heard| {
+            heard
+                .iter()
+                .filter(|observed| matches!(observed, ObservedInput::Key { .. }))
+                .count()
+                >= 3
+        });
+        assert_eq!(
+            heard
+                .iter()
+                .rev()
+                .find(|observed| matches!(observed, ObservedInput::Key { .. })),
+            Some(&ObservedInput::Key {
+                pressed: true,
+                keysym: None
+            }),
+            "a key typed at the locked session is observed as an edge with no symbol"
         );
     });
 }

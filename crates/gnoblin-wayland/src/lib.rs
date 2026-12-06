@@ -256,6 +256,7 @@ mod request_tap;
 mod screen_switches;
 mod seat_grab;
 mod seat_inject;
+mod seat_observe;
 mod selection_bridge;
 mod server;
 mod session_lock;
@@ -330,7 +331,7 @@ pub use smithay::wayland::{Dispatch2, GlobalDispatch2};
 /// The tree's frame boundary: the queue the plugin's transactions wait in, and the batch a
 /// frame publishes for the plugin's mirror.
 pub use tree_frame::{
-    ChordEvent, ChordState, FrameTreeEvent, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
+    ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
     TREE_FRAME_BUDGET, TabletStep, TouchStep, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput,
     TreeQueue, TreeRequest, keysym_name, keysym_text,
 };

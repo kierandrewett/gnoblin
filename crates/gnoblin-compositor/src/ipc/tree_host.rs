@@ -26,8 +26,8 @@ use gnoblin_render::tree_classes::TreeClasses;
 use gnoblin_render::tree_wire::{WireRefusal, changes_payload, set_record, transaction_from_wire, wire_index};
 use gnoblin_types::{ClientId, NodeId};
 use gnoblin_wayland::{
-    ChordEvent, ChordState, FrameTreeEvent, PointerButtonEvent, PointerChordEvent, TreeAnswer, TreeBatch,
-    TreeFrameInput, TreeHooks, TreeInput, TreeQueue, keysym_name, keysym_text,
+    ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, TreeAnswer,
+    TreeBatch, TreeFrameInput, TreeHooks, TreeInput, TreeQueue, keysym_name, keysym_text,
 };
 
 use super::server::IpcEvent;
@@ -526,6 +526,45 @@ pub fn event_payload(event: &FrameTreeEvent) -> EventPayload {
             kind: "pointer_button".to_owned(),
             ..base
         },
+        // An observation's copy of the seat's input, in global logical coordinates. A key observed while the session is
+        // not unlocked has no name and no text.
+        TreeFrameInput::Observed(observed) => {
+            let kind = observed.name().to_owned();
+            match observed {
+                ObservedInput::Key { pressed, keysym } => EventPayload {
+                    kind,
+                    key: keysym.map(keysym_name).unwrap_or_default(),
+                    text: keysym.map(keysym_text).unwrap_or_default(),
+                    pressed,
+                    ..base
+                },
+                ObservedInput::Button { button, pressed, x, y } => EventPayload {
+                    kind,
+                    x,
+                    y,
+                    button: button.into(),
+                    pressed,
+                    ..base
+                },
+                ObservedInput::Motion { x, y } => EventPayload { kind, x, y, ..base },
+                ObservedInput::Scroll { x, y, dx, dy } => EventPayload {
+                    kind,
+                    x,
+                    y,
+                    dx,
+                    dy,
+                    ..base
+                },
+                // The point's slot travels as the button, as a grabbed touch point's does.
+                ObservedInput::Touch { slot, x, y, .. } => EventPayload {
+                    kind,
+                    x,
+                    y,
+                    button: slot.into(),
+                    ..base
+                },
+            }
+        }
         TreeFrameInput::Input(input) => {
             let kind = input.name().to_owned();
             match input {

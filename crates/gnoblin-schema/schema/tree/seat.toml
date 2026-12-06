@@ -509,6 +509,28 @@ name = "id"
 type = "int"
 since = "0.2.0"
 
+# Hear a copy of the seat's input on this seat node: `kinds` is one or more of `keys`, `buttons`, `motion`, `scroll` and
+# `touch` joined by `+`, and `id` is allocated by the plugin, per connection, never reused, in the number space of `claim`:
+# `unclaim` ends the observation, and an observation of an id already held replaces it. An observation takes nothing:
+# the input still reaches the client, grab, claim or binding it would have reached, and the seat node also hears it as
+# an `observed_*` event, in global logical coordinates. A key is observed as the layout resolves it, from every
+# keyboard, with no `key` or `text` while the session is not unlocked. The pointer's motion is its last place in each
+# frame, and the wheel's turns in a frame are summed. Only the plugin host may observe, on the main seat; a refused call
+# is logged and has no answer. The observation goes with the plugin that made it. On the call the text is `kinds`.
+[[object.method]]
+name = "observe"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "kinds"
+type = "string"
+since = "0.2.0"
+
 # Press or release the key `key` (a Linux code, `KEY_A` is 30) as if a keyboard of the plugin's had. The input goes
 # through the session's EIS endpoint as the plugin's own EI context and meets the rules an EI client's input does: a
 # code Linux does not define, or a press of a key the plugin already holds, is refused (logged; the call has no answer),

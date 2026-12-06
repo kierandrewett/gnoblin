@@ -335,6 +335,7 @@ member | seat.input | property bool rw | 0.2.0
 member | seat.input_mode | property string rw | 0.2.0
 member | seat.middle_click | property string ro | 0.2.0
 member | seat.name | property string ro | 0.2.0
+member | seat.observe | method (id:int, kinds:string) | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
 member | seat.parent | property object:node ro | 0.2.0
 member | seat.pointer_button | signal (claim:int, button:int, state:string, x:double, y:double, time:int) | 0.2.0

@@ -741,6 +741,8 @@ pub struct State {
     pub(crate) touch_gestures: crate::touch_gesture::TouchGestures,
     /// Where the plugin's `Seat.send_*` calls go (the composition root's EIS endpoint); [`None`] refuses them.
     pub(crate) seat_injector: Option<crate::seat_inject::SeatInjector>,
+    /// The plugin's read-only copies of the seat's input: see [`crate::seat_observe`].
+    pub(crate) seat_observers: crate::seat_observe::SeatObservers,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1099,6 +1101,7 @@ impl State {
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
             seat_injector: None,
+            seat_observers: crate::seat_observe::SeatObservers::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
@@ -2281,6 +2284,7 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        self.observe_motion(position.x, position.y);
         // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
         self.follow_hot_regions();
         // The magnifier centres on the pointer, so a moved pointer changes every magnified
@@ -2411,6 +2415,11 @@ impl State {
         if scroll.is_empty() {
             return;
         }
+        // An observation of the wheel hears every turn, wherever it goes next.
+        let turned = |axis: Option<gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollAxis>| {
+            axis.map_or(0.0, |axis| axis.pixels)
+        };
+        self.observe_scroll(turned(scroll.horizontal), turned(scroll.vertical));
         // A wheel over a plugin node is the plugin's: the tree gets the pixel distance, and no client does. The
         // plugin's grab of the pointer takes the wheel wherever the pointer is.
         let picked = if self.pointer_grabbed() {
@@ -5151,6 +5160,8 @@ impl Host for State {
                 button,
                 pressed,
             } => {
+                // An observation of the buttons hears every edge, wherever it goes next.
+                self.observe_button(button, pressed);
                 // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
                 if pressed {
                     self.request_drag = false;
@@ -5286,6 +5297,14 @@ impl Host for State {
                 };
                 let rect = entry.rect;
                 let location = SmithayPoint::from((f64::from(position.x + rect.x), f64::from(position.y + rect.y)));
+                // An observation of touch hears every point, wherever it goes next.
+                let step = match phase {
+                    TouchPhase::Down => crate::tree_frame::TouchStep::Down,
+                    TouchPhase::Motion => crate::tree_frame::TouchStep::Motion,
+                    TouchPhase::Up => crate::tree_frame::TouchStep::Up,
+                    TouchPhase::Cancel => crate::tree_frame::TouchStep::Cancel,
+                };
+                self.observe_touch(step, slot, location.x, location.y);
                 // A grab that takes touch takes a point that goes down while it holds, until that point lifts.
                 if self.route_grab_touch(slot, PointF::new(location.x, location.y), phase) {
                     return;

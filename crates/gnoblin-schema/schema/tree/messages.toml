@@ -173,14 +173,17 @@ since = "0.2.0"
 # tablet tool kind (tablet_in, tablet_motion, tablet_down, tablet_up, tablet_button, tablet_out). `x`, `y` are
 # node-local, `button` is the press or release button (a touch point's slot for a touch kind, the tool button's code for
 # `tablet_button`, whose `pressed` says whether it went down), `key` and `text` are the key event, `dx`, `dy` are the scroll
-# deltas. A `menu` request is the exception: its `x`, `y` are the anchor the menu opens at, in global logical
-# coordinates (the point on the client's surface for `show_window_menu`, the window's corner for the keyboard's
-# window-menu key, the caller's anchor for `window.request_menu`). The compositor sends it only when a client's serial
-# is one it issued. A `workspace` request (`window.set_workspace` naming one of the desktop's workspaces) carries in
-# `text` the id the desktop knows the workspace by, from `desktop_workspaces`; the desktop moves the window there. A
-# window request changes nothing until the plugin answers: by writing the window's `maximised`, `fullscreen`,
-# `minimised`, `width` and `height`, which the compositor turns into the client's configure, by calling `close` or
-# `kill`, or by moving the window to the workspace.
+# deltas. For the seat node of a `Seat.observe`, an observed kind (observed_key, observed_press, observed_release,
+# observed_motion, observed_scroll, observed_touch_down, observed_touch_motion, observed_touch_up, observed_touch_cancel)
+# with `x`, `y` in global logical coordinates, `pressed` for a key or button edge, and `key` and `text` empty for a key
+# observed while the session is not unlocked. A `menu` request is the exception: its `x`, `y` are the anchor the menu
+# opens at, in global logical coordinates (the point on the client's surface for `show_window_menu`, the window's corner
+# for the keyboard's window-menu key, the caller's anchor for `window.request_menu`). The compositor sends it only when a
+# client's serial is one it issued. A `workspace` request (`window.set_workspace` naming one of the desktop's
+# workspaces) carries in `text` the id the desktop knows the workspace by, from `desktop_workspaces`; the desktop moves
+# the window there. A window request changes nothing until the plugin answers: by writing the window's `maximised`,
+# `fullscreen`, `minimised`, `width` and `height`, which the compositor turns into the client's configure, by calling
+# `close` or `kill`, or by moving the window to the workspace.
 [[object.signal]]
 name = "event"
 since = "0.2.0"
