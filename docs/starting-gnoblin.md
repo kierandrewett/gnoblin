@@ -156,24 +156,39 @@ The top right is about the system:
 
 - `Renderer`, `GPU` and `Driver`: what draws the output, in the driver's own words (see
   [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
-- `CPU`: the CPU the compositor and the devkit use, as a percentage of one core;
+- `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
 - `Mem`: the memory the compositor and the devkit hold;
 - `Cast`: whether frames arrive as GPU buffers or shared memory.
 
 The bottom left shows a chart of frame times with one bar per frame, newest at the right. A bar is green when its frame
-came on time, yellow when it was a refresh late and red when it was two or more late. Gaps while the desktop was still
-are grey. Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top. The
+came within a quarter period of on time, yellow when it was a refresh late and red when it was two or more late. A
+single frame varies around the refresh period, so a bar gets that quarter period of room. Gaps while the desktop was
+still are grey. Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top. The
 lowest, mean and highest times are written above the bars.
 
 The bottom right shows the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of
 one core.
 
-A value turns yellow or red only when it is bad:
+A value is light while it is in its range, and yellow or red when it is out of it:
 
-- The frame time is yellow a refresh late and red two or more late.
-- The draw time is yellow past half the refresh period and red past nine tenths.
-- Missed frames are yellow, and red at more than one in a hundred.
-- CPU use over 80 % is yellow.
+| Value                | Yellow                                                 | Red                                     |
+| -------------------- | ------------------------------------------------------ | --------------------------------------- |
+| fps                  | below the refresh rate less one                        | below half the refresh rate             |
+| frame time (ms)      | over one refresh period                                | over two refresh periods                |
+| `draw`, `show` (ms)  | over half a refresh period                             | over one refresh period                 |
+| `missed`             | any                                                    | more than 1 in 100 of the frames shown  |
+| `Renderer`           | `software` when the devkit asked for a GPU renderer    |                                         |
+
+These ranges have exceptions:
+
+- The fps has no range while the desktop is still (fewer than 10 new frames a second). The session sends a frame only
+  when the picture changed, so a low count then is not a problem.
+- The frame time gets 1 % of room over one refresh period. A session that keeps pace has a mean of the period itself,
+  give or take the clocks' rounding.
+- Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
+- CPU has no range. The compositor runs plugins on threads of their own, so its share of one core is not the load of
+  the single thread that draws frames.
+- Mem, the GPU, the driver, the cast and the output's lines have no range.
 
 ### On hardware
 

@@ -1811,6 +1811,12 @@ impl Devkit {
             now: Instant::now(),
             frames: output.frames,
             renderer: output.renderer.as_ref(),
+            gpu_asked: self.plan.as_ref().is_some_and(|plan| {
+                matches!(
+                    plan.choice,
+                    RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
+                )
+            }),
         };
         crate::panel::paint(ctx, area, &view);
     }

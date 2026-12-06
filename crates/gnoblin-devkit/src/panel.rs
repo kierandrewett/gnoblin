@@ -43,9 +43,6 @@ const TREE_PERIOD: Duration = Duration::from_secs(5);
 /// How many CPU readings the CPU chart keeps: a minute.
 const CPU_HISTORY: usize = 60;
 
-/// A CPU share above this is yellow, in percent of one core.
-const CPU_BAD: f64 = 80.0;
-
 /// Figures older than this are marked with their age.
 const STALE: Duration = Duration::from_secs(1);
 
@@ -183,6 +180,9 @@ pub struct HudView<'a> {
     pub frames: Option<CompositorFrames>,
     /// What draws the output, once the session reported it.
     pub renderer: Option<&'a RendererReport>,
+    /// Whether the devkit started the session asking for a GPU renderer (automatic, GLES or Vulkan), so software
+    /// drawing is a fallback.
+    pub gpu_asked: bool,
 }
 
 /// What a value's colour says.
@@ -223,9 +223,10 @@ impl Tone {
     }
 }
 
-/// How late a frame interval of `ms` is on an output that refreshes every `period` milliseconds: on time up to a
-/// quarter of a period past one refresh, a refresh late up to a quarter past two, later than that after. Plain when the
-/// refresh is not known.
+/// How late a frame interval of `ms` is on an output that refreshes every `period` milliseconds, for a bar of the frame
+/// chart: on time up to a quarter of a period past one refresh, a refresh late up to a quarter past two, later than
+/// that after. A single interval jitters around the period, so a bar gets a quarter period of room where the mean
+/// ([`frame_time`]) gets none. Plain when the refresh is not known.
 #[must_use]
 pub fn lateness(ms: f64, period: Option<f64>) -> Tone {
     match period {
@@ -236,26 +237,39 @@ pub fn lateness(ms: f64, period: Option<f64>) -> Tone {
     }
 }
 
-/// How a draw of `ms` sits in a refresh `period`: within half of it, up to nine tenths, or past that.
+/// The mean frame time `ms` against the refresh `period`: yellow over one period, red over two. The mean of a session
+/// that keeps pace is the period itself, give or take the clocks' rounding, so one period gets 1 % of room.
 #[must_use]
-pub fn budget(ms: f64, period: Option<f64>) -> Tone {
+pub fn frame_time(ms: f64, period: Option<f64>) -> Tone {
     match period {
-        None => Tone::Plain,
-        Some(period) if ms <= period * 0.5 => Tone::Good,
-        Some(period) if ms <= period * 0.9 => Tone::Warn,
-        Some(_) => Tone::Bad,
+        Some(period) if ms > period * 2.0 => Tone::Bad,
+        Some(period) if ms > period * 1.01 => Tone::Warn,
+        _ => Tone::Plain,
     }
 }
 
-/// How busy a core is at `share` percent: up to half, up to [`CPU_BAD`], or past that.
+/// A time the compositor or the window spends on a frame, `ms`, against the refresh `period`: yellow over half of it,
+/// red over all of it.
 #[must_use]
-pub fn load(share: f64) -> Tone {
-    if share <= 50.0 {
-        Tone::Good
-    } else if share <= CPU_BAD {
-        Tone::Warn
-    } else {
-        Tone::Bad
+pub fn budget(ms: f64, period: Option<f64>) -> Tone {
+    match period {
+        Some(period) if ms > period => Tone::Bad,
+        Some(period) if ms > period * 0.5 => Tone::Warn,
+        _ => Tone::Plain,
+    }
+}
+
+/// The new frames a second, `rate`, against the output's `refresh`: yellow below the refresh less one, red below half
+/// of it, but only while the session is drawing (`drawing`: frames arrive at [`stats::ACTIVE_RATE`] a second or more).
+/// The cast sends a frame only when the picture changed, so a still desktop's low count is not a problem.
+#[must_use]
+pub fn frame_rate(rate: usize, refresh: Option<u32>, drawing: bool) -> Tone {
+    #[allow(clippy::cast_precision_loss)]
+    let rate = rate as f64;
+    match refresh.map(f64::from) {
+        Some(refresh) if drawing && rate < refresh / 2.0 => Tone::Bad,
+        Some(refresh) if drawing && rate < refresh - 1.0 => Tone::Warn,
+        _ => Tone::Plain,
     }
 }
 
@@ -365,11 +379,15 @@ pub fn hud(view: &HudView<'_>) -> Hud {
 
     let recent = view.history.and_then(|history| history.recent(view.now));
     let rate = view.history.map_or(0, |history| history.rate(view.now));
-    let mut fps = vec![plain(rate.to_string()), key(label::FPS)];
+    let drawing = recent.is_some_and(|(_, age)| age < STALE);
+    let mut fps = vec![
+        toned(rate.to_string(), frame_rate(rate, view.refresh, drawing)),
+        key(label::FPS),
+    ];
     if let Some((summary, age)) = recent {
         let mean = summary.interval.mean;
         fps.push(key("  "));
-        fps.push(toned(millis(mean), lateness(mean, period)));
+        fps.push(toned(millis(mean), frame_time(mean, period)));
         fps.push(key(label::MS));
         if age >= STALE {
             fps.push(key(format!("  ({}{}", age.as_secs(), label::AGO)));
@@ -387,8 +405,9 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         if !timing.is_empty() {
             timing.push(key("  "));
         }
+        let show = summary.present.mean;
         timing.push(key(label::SHOW));
-        timing.push(plain(millis(summary.present.mean)));
+        timing.push(toned(millis(show), budget(show, period)));
         timing.push(key(label::MS));
     }
     if !timing.is_empty() {
@@ -412,7 +431,12 @@ pub fn hud(view: &HudView<'_>) -> Hud {
 
     let mut right = Vec::new();
     if let Some(renderer) = view.renderer {
-        right.push(vec![key(label::RENDERER), plain(renderer.name())]);
+        // Software drawing where a GPU renderer was asked for: the session fell back.
+        let fell_back = view.gpu_asked && renderer.kind == "software";
+        right.push(vec![
+            key(label::RENDERER),
+            toned(renderer.name(), if fell_back { Tone::Warn } else { Tone::Plain }),
+        ]);
         if !renderer.device.is_empty() {
             right.push(vec![key(label::GPU), plain(renderer.device.clone())]);
         }
@@ -425,8 +449,9 @@ pub fn hud(view: &HudView<'_>) -> Hud {
     for (share, name) in [(cpu.compositor, label::COMPOSITOR), (cpu.devkit, label::DEVKIT_PROCESS)] {
         if let Some(share) = share {
             shares.push(key(if shares.is_empty() { label::CPU } else { "  " }));
-            let tone = if share > CPU_BAD { Tone::Warn } else { Tone::Plain };
-            shares.push(toned(format!("{share:.0}"), tone));
+            // A share of one core, which may pass 100 %. The compositor runs in-process plugins on threads of their
+            // own, so its share is not the load of its one frame loop: no range, neutral, like the devkit's.
+            shares.push(plain(format!("{share:.0}")));
             shares.push(key(format!("%{name}")));
         }
     }
@@ -697,7 +722,7 @@ pub fn paint(ctx: &egui::Context, area: Rect, view: &HudView<'_>) -> Drawn {
         let most = history.iter().copied().fold(0.0, f64::max);
         #[allow(clippy::cast_possible_truncation)]
         let chart = Chart {
-            bars: history.iter().map(|&share| Some((share as f32, load(share)))).collect(),
+            bars: history.iter().map(|&share| Some((share as f32, Tone::Plain))).collect(),
             slots: CPU_HISTORY,
             pitch: CPU_BAR,
             // A core at the top, 50 % at mid-height; more when the compositor uses more than a core.
@@ -871,6 +896,7 @@ mod tests {
             now,
             frames: None,
             renderer: None,
+            gpu_asked: false,
         }
     }
 
@@ -972,28 +998,75 @@ mod tests {
     }
 
     #[test]
-    fn only_bad_values_have_a_colour() {
+    fn values_out_of_their_range_are_yellow_or_red() {
         let start = Instant::now();
         let cpu = CpuShown {
             compositor: Some(103.0),
+            devkit: Some(97.0),
             ..CpuShown::default()
         };
-        // 30 frames a second on a 60 Hz output: a refresh late; a compositor past a core.
+        // 30 frames a second on a 60 Hz output: the rate below 59, the mean over one period; CPU has no range.
         let slow = history(start, 33, 70);
-        let hud_slow = hud(&view(Some(&slow), &cpu, start + Duration::from_millis(33 * 70)));
-        assert_eq!(hud_slow.toned(Tone::Warn), ["33.0", "103"]);
-        // 20 frames a second: two refreshes late; and a draw past nine tenths of the refresh, and 13 missed of 1200.
+        let now = start + Duration::from_millis(33 * 70);
+        let hud_slow = hud(&view(Some(&slow), &cpu, now));
+        assert_eq!(hud_slow.toned(Tone::Warn), ["31", "33.0"]);
+        // 20 frames a second: below half the refresh, over two periods; a draw over a whole period; 13 missed of 1200.
         let slower = history(start, 50, 60);
         let late = HudView {
             frames: Some(CompositorFrames {
-                draw_ms: 16.0,
+                draw_ms: 17.0,
                 missed: 13,
                 ..FRAMES
             }),
             ..view(Some(&slower), &cpu, start + Duration::from_millis(50 * 60))
         };
-        assert_eq!(hud(&late).toned(Tone::Bad), ["50.0", "16.0", "13"]);
-        assert_eq!(Tone::Good.colour(), tint::TEXT, "a good value has the text's colour");
+        assert_eq!(hud(&late).toned(Tone::Bad), ["20", "50.0", "17.0", "13"]);
+        // A draw over half a period is yellow.
+        let half = HudView {
+            frames: Some(CompositorFrames { draw_ms: 9.0, ..FRAMES }),
+            ..view(None, &cpu, start)
+        };
+        assert_eq!(hud(&half).toned(Tone::Warn), ["9.00", "2"]);
+        // A still desktop's low rate is not a problem.
+        let still = history(start, 400, 10);
+        assert!(
+            hud(&view(Some(&still), &cpu, start + Duration::from_secs(4)))
+                .toned(Tone::Warn)
+                .is_empty()
+        );
+        assert_eq!(
+            frame_rate(59, Some(60), true),
+            Tone::Plain,
+            "the refresh less one is in range"
+        );
+        assert_eq!(
+            frame_time(16.8, Some(1000.0 / 60.0)),
+            Tone::Plain,
+            "a mean at the period, give or take rounding"
+        );
+        assert_eq!(frame_time(17.0, Some(1000.0 / 60.0)), Tone::Warn);
+
+        // Software where a GPU renderer was asked for is yellow; asked for or as config.kdl says, neutral.
+        let software = RendererReport {
+            kind: "software".to_owned(),
+            ..RendererReport::default()
+        };
+        let fell_back = HudView {
+            renderer: Some(&software),
+            gpu_asked: true,
+            ..view(None, &cpu, start)
+        };
+        assert_eq!(hud(&fell_back).toned(Tone::Warn), ["software"]);
+        let chosen = HudView {
+            renderer: Some(&software),
+            ..view(None, &cpu, start)
+        };
+        assert!(hud(&chosen).toned(Tone::Warn).is_empty());
+        assert_eq!(
+            Tone::Good.colour(),
+            tint::TEXT,
+            "a value in range has the text's colour"
+        );
         assert_eq!(Tone::Good.bar(), tint::GOOD, "and is green in a chart");
     }
 
@@ -1071,9 +1144,6 @@ mod tests {
             "two refresh periods: 60 FPS at mid-height"
         );
         assert_eq!(frame_top(&bars, None), 70.0, "room above the longest frame");
-        assert_eq!(load(30.0), Tone::Good);
-        assert_eq!(load(70.0), Tone::Warn);
-        assert_eq!(load(95.0), Tone::Bad);
     }
 
     /// One frame of an 800x600 window whose whole area is the stream (a click-and-drag response, as the window's) with
