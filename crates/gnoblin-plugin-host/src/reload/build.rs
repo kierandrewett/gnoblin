@@ -1,7 +1,8 @@
 //! The developer loop's build step: `cargo build` for a plugin project, and what to do with its failure.
 //!
 //! The compositor never runs a build. A developer who wants a plugin rebuilt when its source changes runs this beside it
-//! (`cargo xtask watch-plugin`): the build writes the `.so`, and the plugin host's own watcher (`watch true`) reloads it. A
+//! (`cargo xtask watch-plugin`): the build writes the `.so`, and the plugin host's own watcher (every enabled plugin's file is
+//! watched) reloads it. A
 //! failed build leaves the artifact as it was, so the running plugin stays; [`BuildStep::run`] says what went wrong, and
 //! [`ReloadController::report_build_failure`](super::ReloadController::report_build_failure) puts the compiler's output in
 //! the log.

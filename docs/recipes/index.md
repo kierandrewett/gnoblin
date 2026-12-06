@@ -2,8 +2,8 @@
 
 Short examples for common desktop setups. Two of them go in [config.kdl](/guides/configuration-files) and set up the
 [bundled plugins](/plugins#bundled-plugins). The others are [plugins](/write-a-plugin) written in Rust: the `src/lib.rs` of a
-library that runs beside the bundled plugins. Give it a block in `config.kdl` with its `path` and `watch true`, and it
-reloads each time you rebuild it.
+library that runs beside the bundled plugins. Give it a block in `config.kdl` with its `path`, and it reloads each time you
+rebuild it: Gnoblin watches the file of every plugin that is on.
 
 A recipe that does the job of a bundled plugin says which one to turn off.
 

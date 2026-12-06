@@ -1,8 +1,7 @@
-//! `cargo xtask watch-plugin PROJECT`: rebuild a native plugin when its source changes, so a session that runs it with `watch true`
-//! reloads it.
+//! `cargo xtask watch-plugin PROJECT`: rebuild a native plugin when its source changes, so a session that runs it reloads it.
 //!
-//! The plugin runs from its config.kdl block: symlink `target/debug/lib<name>.so` into `~/.config/gnoblin/plugins` and write
-//! `<name> { watch true }` (or `<name> { path "…/lib<name>.so"; watch true }` for a file kept elsewhere). The contract with the
+//! The plugin runs from its config.kdl line: symlink `target/debug/lib<name>.so` into `~/.config/gnoblin/plugins` and write
+//! `<name> true` (or `<name> { path "…/lib<name>.so" }` for a file kept elsewhere). The contract with the
 //! running session is the library file itself: the plugin host watches the module it loaded (`ModuleWatch`, following the symlink
 //! to the file the build writes) and reloads when the file changes, so this tool needs no socket and no second trigger. A build
 //! that succeeds rewrites the library and the compositor reloads it; a build that fails leaves the library as it was, so the running

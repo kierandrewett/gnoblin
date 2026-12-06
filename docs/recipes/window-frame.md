@@ -11,14 +11,13 @@ protocol draw no frame of their own, and the window's `decoration` is `none`.
 GTK 3 and GTK 4 apps draw their header bar whatever they are told; that is the app's content. Turning a frames plugin on
 or off sends every window the new answer.
 
-Turn the bundled plugin off and load yours. With `watch true` in its block, rebuilding the plugin reloads it:
+Turn the bundled plugin off and load yours. Gnoblin watches its file, so rebuilding the plugin reloads it:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
 window-frames false
 my-frames {
     path "~/dev/my-frames/target/debug/libmy_frames.so"
-    watch true
 }
 ```
 

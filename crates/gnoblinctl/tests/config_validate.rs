@@ -225,11 +225,18 @@ fn a_valid_file_prints_its_plugin_set_in_load_order() {
     let stdout = text(&run.stdout);
     // The text names the plugins the file mentions; the bundled plugins it does not mention are on and listed by `--json`.
     let expected = [
-        "plugin my-tiler: on, path /opt/t.so, watch",
+        "plugin my-tiler: on, path /opt/t.so",
         "plugin night-tint: off",
         "plugin clock: on, command uv run clock.py, isolate",
     ];
     assert_eq!(plugin_lines(&stdout), expected, "{stdout}");
+    // `watch` is a removed key: the file is valid and the line is a warning that names it.
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.contains("config.kdl:3:5: `watch` is a removed key of the plugin section `my-tiler`")),
+        "{stdout}"
+    );
 
     let run = validate(root.path(), &["--json"]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));

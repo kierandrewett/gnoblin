@@ -8,7 +8,7 @@
 //!
 //! The plugins a session runs are the ones its configuration enables (every bundled plugin unless its block says `false`, and
 //! every plugin with a block of its own). The configuration is `$XDG_CONFIG_HOME/gnoblin/config.kdl`, or the file `--config` names
-//! for this session: a developer's `dev.kdl` that includes the user's `config.kdl` and adds `myplugin { path "..."; watch true }`.
+//! for this session: a developer's `dev.kdl` that includes the user's `config.kdl` and adds `myplugin { path "..." }`.
 //!
 //! `--role` is what the guardian starts its children with, `--guardian-pid PID` is the guardian's pid it adds for the
 //! compositor and services roles to tie their lives to ([`gnoblin_proto::guardian`]), and `--check-plugin PATH` is the

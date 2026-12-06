@@ -63,7 +63,7 @@ The [API reference](/reference) lists every class, member and event, and the gui
 
 ## Run it
 
-Link the build into the plugins folder once, and turn the plugin on with `watch true`:
+Link the build into the plugins folder once, and turn the plugin on with its name:
 
 ```sh
 mkdir -p ~/.config/gnoblin/plugins
@@ -72,13 +72,11 @@ ln -s ~/dev/myplugin/target/debug/libmyplugin.so ~/.config/gnoblin/plugins/
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
-myplugin {
-    watch true
-}
+myplugin true
 ```
 
-Saving `config.kdl` loads the plugin, and each `cargo build` after that reloads it in the running session. `watch` follows
-the symlink to the file Cargo writes. Check that it runs:
+Saving `config.kdl` loads the plugin, and each `cargo build` after that reloads it in the running session: Gnoblin watches the
+file of every plugin that is on, and follows the symlink to the file Cargo writes. Check that it runs:
 
 ```sh
 gnoblinctl plugin check ~/.config/gnoblin/plugins/libmyplugin.so
@@ -94,7 +92,6 @@ configuration and adds the plugin, and start a nested session with it:
 include "~/.config/gnoblin/config.kdl"
 myplugin {
     path "~/dev/myplugin/target/debug/libmyplugin.so"
-    watch true
 }
 ```
 
@@ -204,7 +201,7 @@ twice. A key you took out stops working at the reload and reaches the focused ap
 own: a new generation that finds a version it does not understand starts from nothing.
 
 Gnoblin never runs `cargo`. From a Gnoblin checkout, `cargo xtask watch-plugin PROJECT` rebuilds a Rust project on each source
-change, so a block with `watch true` reloads it.
+change, and the session reloads the plugin when the build writes its file.
 
 ## Examples
 

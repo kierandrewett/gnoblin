@@ -54,16 +54,19 @@ workspaces stay. Delete the line, or write `true`, to turn the plugin back on.
 
 A block named after a plugin configures it. These keys belong to Gnoblin; any other key in the block is left to the plugin.
 
-| Key       | Accepted values                                     | Default | Effect                                   |
-| --------- | --------------------------------------------------- | ------- | ---------------------------------------- |
-| `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off             |
-| `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching     |
-| `watch`   | `true`, `false`                                     | `false` | Reloads the plugin when its file changes |
-| `isolate` | `true`, `false`                                     | `false` | Gnoblin reports the plugin as `failed`   |
-| `command` | A command, as one string                            | none    | Gnoblin reports the plugin as `failed`   |
+| Key       | Accepted values                                     | Default | Effect                                 |
+| --------- | --------------------------------------------------- | ------- | -------------------------------------- |
+| `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off           |
+| `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching   |
+| `isolate` | `true`, `false`                                     | `false` | Gnoblin reports the plugin as `failed` |
+| `command` | A command, as one string                            | none    | Gnoblin reports the plugin as `failed` |
 
 Gnoblin runs every plugin in the compositor's process, so a block that sets `isolate true` or a `command` is not loaded.
 `gnoblinctl plugin list` shows it as `failed` with the reason.
+
+Gnoblin watches the file of every plugin that is on, a bundled plugin's too. When the file changes, because you rebuilt it or a
+package update replaced it, the plugin reloads; no key asks for that. `watch` was such a key and is gone: a block that still
+has it loads as before, and `gnoblinctl config validate` shows a warning that names the line, which does nothing.
 
 A relative `path` is read from the directory the session started in. Write an absolute path or one that starts with `~/`.
 
@@ -101,7 +104,6 @@ To load a file kept somewhere else, give the block a `path`:
 // ~/.config/gnoblin/config.kdl
 osd {
     path "~/dev/osd/target/debug/libosd.so"
-    watch true      // reload it each time it is rebuilt
 }
 ```
 
@@ -129,7 +131,7 @@ gnoblinctl config validate
 ```text
 valid
 plugin launcher: off, bundled
-plugin osd: on, path ~/dev/osd/target/debug/libosd.so, watch
+plugin osd: on, path ~/dev/osd/target/debug/libosd.so
 ```
 
 ## See what runs
@@ -182,9 +184,9 @@ reload that fails leaves the running generation serving, and the plugin's row ke
 
 A plugin reloads when:
 
-- Its block has `watch true` and its file changes, such as when you rebuild it.
+- Its file changes, such as when you rebuild it or a package update replaces it.
 - You change its `path` in `config.kdl`.
-- It was `failed` or `degraded` and you edit its block in `config.kdl`.
+- It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
 The other plugins are not touched. [Write a plugin](/write-a-plugin#what-a-reload-keeps) lists what a plugin keeps across a
 reload.
@@ -234,7 +236,7 @@ callback:
 3. A degraded plugin starts again after 1 second, then 2 seconds, then 4 seconds at most. Saving `config.kdl` starts it at
    once.
 4. A plugin degraded three times within 30 seconds is `failed`. It stays stopped until you edit its block in `config.kdl`
-   or, with `watch true`, rebuild it.
+   or replace its file, such as by rebuilding it.
 
 A callback that never returns cannot be stopped: native code cannot be interrupted. It holds the plugin host thread, so no
 plugin receives events until it returns, and editing `config.kdl` does not restart them.

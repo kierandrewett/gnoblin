@@ -235,13 +235,13 @@ Some findings are warnings. They print after `valid`, and the exit code stays 0:
   (the monitor or its cable does not support HDR, for example). This is the `output` object's `hdr_refused`.
 
 A valid file is followed by one line for each plugin it has a block for, in [load order](/plugins#load-order): whether the
-plugin is on, whether it is bundled, and its `path` and `watch`. With `--json`, the `plugins` member lists every plugin,
-bundled ones without a block included.
+plugin is on, whether it is bundled, and its `path`. With `--json`, the `plugins` member lists every plugin, bundled ones
+without a block included. A block that still has the removed key `watch` is valid, with a warning that names the line.
 
 ```text
 valid
 plugin launcher: off, bundled
-plugin osd: on, path ~/dev/osd/target/debug/libosd.so, watch
+plugin osd: on, path ~/dev/osd/target/debug/libosd.so
 ```
 
 A `config.kdl` that is not there is valid when you did not name it. It prints a `note:` that the session starts from the

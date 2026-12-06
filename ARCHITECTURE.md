@@ -34,7 +34,7 @@ outlives each of them.
 
 ### The launcher and the libraries
 
-- `crates/gnoblin-bin` (package `gnoblin-bin`): the `gnoblin` executable. It parses the command line (`--plugin PATH` and `--watch`) and dispatches the roles
+- `crates/gnoblin-bin` (package `gnoblin-bin`): the `gnoblin` executable. It parses the command line (`--config FILE`) and dispatches the roles
   (guardian, compositor, services, check). It links `libgnoblin-core.so.1` and does not contain the compositor.
 - `crates/gnoblin-core-impl`: `libgnoblin-core.so.1`. It implements the C ABI, the in-process plugin link, the plugin host's thread and
   `gnoblin_main`, and owns the SONAME and the link flags.
@@ -155,9 +155,10 @@ These hold everywhere. Most are checked by `cargo xtask deps` or a test; breakin
 ## Cross-cutting concerns
 
 - **Discovery and startup.** The plugin host reads `config.kdl` for the plugin set and finds each enabled plugin's file
-  with the lookup crate. `gnoblin --plugin PATH` adds one file after them for a session. A plugin that does not load is
+  with the lookup crate. A plugin that does not load is
   `failed` or `missing` and the rest run; `isolate` and `command` plugins are not supported in this build and are reported
-  failed. `config.kdl` is the only control: an edit applies live, `watch true` reloads a plugin when its file changes, and
+  failed. `config.kdl` is the only control: an edit applies live, every enabled plugin's file is watched and a changed file
+  reloads that plugin, and
   `gnoblinctl plugin list`, `plugin call` and `log --plugin` only read.
 - **Plugin-to-plugin calls.** A plugin exports a function with `#[gnoblin::export("name")]` and `g.export(f)`. A shortcut in
   `config.kdl` takes `command` or `call "plugin::export"`, and `gnoblinctl plugin call` reaches the same table. The plugin

@@ -165,11 +165,7 @@ fn the_plugins_of_the_blocks_load_in_the_order_the_blocks_are_written() {
     let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
     home.write(
         "config/gnoblin/config.kdl",
-        &format!(
-            "{}{}",
-            plugin_block("tiler", &tiler, false),
-            plugin_block("minimal", &minimal, false)
-        ),
+        &format!("{}{}", plugin_block("tiler", &tiler), plugin_block("minimal", &minimal)),
     );
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]));
     started(&mut session, "minimal");

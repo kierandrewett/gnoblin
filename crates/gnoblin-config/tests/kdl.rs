@@ -925,7 +925,7 @@ fn a_boolean_that_also_takes_inherit_keeps_that_word_and_names_all_three_when_it
 #[test]
 fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() {
     let document = document(
-        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    watch true\n}\nclock-sync {\n    command \"uv run clock_sync.py\"\n    isolate true\n}\ncursor {\n    size 24\n}\n",
+        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    enabled true\n}\nclock-sync {\n    command \"uv run clock_sync.py\"\n    isolate true\n}\ncursor {\n    size 24\n}\n",
     );
     assert!(document.accepted().is_some(), "{:?}", document.messages());
     assert_eq!(
@@ -938,7 +938,7 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
         "a plugin's schema is the plugin's: the core lowers a one-argument leaf to the scalar"
     );
     assert_eq!(
-        value_at(&document.value, &["plugin-sections", "focus-dim", "watch"]),
+        value_at(&document.value, &["plugin-sections", "focus-dim", "enabled"]),
         &Value::Bool(true),
         "a reserved key is a boolean"
     );
@@ -950,6 +950,25 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
         ])
     );
     assert_eq!(warnings(&document), Vec::<String>::new());
+}
+
+/// `watch` was a host key of a plugin section; every enabled plugin's file is watched now. A file that still says it is accepted
+/// with a warning that names the key and its place, and the key is in neither the host's keys nor the plugin's.
+#[test]
+fn watch_in_a_plugin_section_is_a_removed_key_a_warning_and_dropped() {
+    let document = document("focus-dim {\n    opacity 0.8\n    watch true\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "focus-dim"]),
+        &Value::table([("opacity", Value::Float(0.8))]),
+        "the plugin's own key stays and `watch` is dropped"
+    );
+    let found = warnings(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("config.kdl:3:5: `watch` is a removed key of the plugin section `focus-dim`"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1036,7 +1055,7 @@ fn plugins_is_not_a_section() {
 #[test]
 fn plugin_sections_are_stored_and_come_back_from_the_last_good_store() {
     let document = document(
-        "mine {\n    rule \"a\" {\n        x 1\n    }\n    watch true\n}\noverview false\ncursor {\n    size 30\n}\n",
+        "mine {\n    rule \"a\" {\n        x 1\n    }\n    isolate false\n}\noverview false\ncursor {\n    size 30\n}\n",
     );
     let config = document.accepted().expect("an accepted document").clone();
     let state = tempfile::tempdir().expect("a state directory");
@@ -1137,22 +1156,15 @@ fn the_approved_sample_has_four_plugin_sections_and_the_load_keys_are_typed() {
     let plugins: Vec<_> = document
         .plugins
         .iter()
-        .map(|section| {
-            (
-                section.name.as_str(),
-                section.enabled,
-                section.path.as_deref(),
-                section.watch,
-            )
-        })
+        .map(|section| (section.name.as_str(), section.enabled, section.path.as_deref()))
         .collect();
     assert_eq!(
         plugins,
         vec![
-            ("myplugin", None, Some("~/.local/lib/gnoblin/myplugin.so"), None),
-            ("overview", Some(false), None, None),
-            ("dwindle", None, None, None),
-            ("firefox-rules", None, None, Some(true)),
+            ("myplugin", None, Some("~/.local/lib/gnoblin/myplugin.so")),
+            ("overview", Some(false), None),
+            ("dwindle", None, None),
+            ("firefox-rules", Some(true), None),
         ]
     );
     assert_eq!(
@@ -1164,8 +1176,8 @@ fn the_approved_sample_has_four_plugin_sections_and_the_load_keys_are_typed() {
         &Value::Float(0.6)
     );
     assert_eq!(
-        value_at(&document.value, &["plugin-sections", "firefox-rules", "watch"]),
-        &Value::Bool(true)
+        value_at(&document.value, &["plugin-sections", "firefox-rules"]),
+        &Value::table([("enabled", Value::Bool(true))])
     );
     assert_eq!(
         value_at(&document.value, &["plugin-sections", "myplugin", "path"]),

@@ -14,7 +14,7 @@
 //!
 //! Build it with `cargo build -p gnoblin-example-minimal-core-plugin`, link it into your plugins folder
 //! (`ln -sf "$PWD/target/debug/libminimal_core_plugin.so" ~/.config/gnoblin/plugins/`) and enable it in `config.kdl` with
-//! `minimal-core-plugin { watch true }`: saving `config.kdl` loads it, and each build reloads it.
+//! `minimal-core-plugin true`: saving `config.kdl` loads it, and each build reloads it (every enabled plugin's file is watched).
 
 use std::cell::Cell;
 use std::rc::Rc;

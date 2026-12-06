@@ -72,8 +72,8 @@ The loader's text names the cause: the library and the reason, or a different AB
 
 - The log has `the plugin NAME did not start, the others run:` and the text, and `gnoblinctl plugin list` shows the plugin
   as `failed` with the same text (`"state": "failed"` and `"error"` with `--json`).
-- A failed plugin loads again when its block in `config.kdl` is edited and saved, or, with `watch true`, when its file is
-  rebuilt.
+- A failed plugin loads again when its block in `config.kdl` is edited and saved, or when its file changes, such as when
+  you rebuild it.
 
 A reload that fails changes nothing: the running generation, its windows, keys and timers carry on, the error is logged once,
 and the next change tries again. Anything the failed plugin did outside Gnoblin, such as starting a program or writing a

@@ -10,9 +10,7 @@
 //! }
 //!
 //! // A plugin that is not bundled is on when its section exists.
-//! firefox-rules {
-//!     watch true                // reload it when the file changes
-//! }
+//! firefox-rules true
 //! clock-sync {
 //!     command "uv run clock_sync.py"
 //!     isolate true              // run it in a child process
@@ -23,7 +21,7 @@
 //! ```
 //!
 //! Every top-level node that is not a core section is a plugin section named after its plugin. A section is a block, or a leaf
-//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, five keys are the host's and every other key
+//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, four keys are the host's and every other key
 //! is the plugin's:
 //!
 //! | Key       | Value  | Meaning                                                        |
@@ -32,7 +30,10 @@
 //! | `path`    | string | the file to load instead of searching for the plugin           |
 //! | `command` | string | the program of a plugin that runs as one                       |
 //! | `isolate` | bool   | run the plugin in a child process                              |
-//! | `watch`   | bool   | reload the plugin when its artifact or a source file changes   |
+//!
+//! The host watches every enabled plugin's file and reloads the plugin when it changes, so no key asks for that. `watch`, which
+//! once did, is a removed key ([`REMOVED_KEYS`]): a section that still writes it gets a warning that names it, and the line is
+//! dropped, so the plugin never reads it as its own.
 //!
 //! Whether a plugin is on: a [`BUNDLED`] plugin is on unless its section says `enabled false`; any other plugin is on when it
 //! has a section, unless that says `enabled false`. See [`is_enabled`].
@@ -66,11 +67,15 @@ pub const BUNDLED: &[&str] = &[
     "media-keys",
 ];
 
-/// The keys of a plugin section that the host reads. Every other key belongs to the plugin.
-pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate", "watch"];
+/// The keys of a plugin section that the host reads. Every other key belongs to the plugin, except a [removed](REMOVED_KEYS) one.
+pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate"];
 
 /// The reserved keys whose value is a boolean.
-pub const FLAG_KEYS: &[&str] = &["enabled", "isolate", "watch"];
+pub const FLAG_KEYS: &[&str] = &["enabled", "isolate"];
+
+/// The keys the host once read and reads no more. One in a section is a warning that names it, and the line is dropped: it is
+/// neither the host's nor the plugin's. `watch`: every enabled plugin's file is watched now, whatever its section says.
+pub const REMOVED_KEYS: &[&str] = &["watch"];
 
 /// One plugin section, read.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,8 +92,9 @@ pub struct PluginSection {
     pub command: Option<String>,
     /// `isolate`: run it in a child process.
     pub isolate: Option<bool>,
-    /// `watch`: reload when the artifact or a source file changes.
-    pub watch: Option<bool>,
+    /// The plugin's own keys (every child that is not the host's), as one text that leaves out where they are written: two
+    /// readings of the section compare equal when its settings did not change, whatever moved around them.
+    pub settings: String,
 }
 
 impl PluginSection {
@@ -129,8 +135,9 @@ pub struct PluginEntry {
     pub command: Option<String>,
     /// `isolate`, `false` when the section does not say.
     pub isolate: bool,
-    /// `watch`, `false` when the section does not say.
-    pub watch: bool,
+    /// The plugin's own keys, as [`PluginSection::settings`] has them; empty without a section. An edit of them is an edit of
+    /// the entry, so a plugin that failed loads again when the user edits any of its settings.
+    pub settings: String,
 }
 
 impl PluginEntry {
@@ -143,7 +150,7 @@ impl PluginEntry {
             path: section.path.clone(),
             command: section.command.clone(),
             isolate: section.isolate == Some(true),
-            watch: section.watch == Some(true),
+            settings: section.settings.clone(),
         }
     }
 
@@ -156,7 +163,7 @@ impl PluginEntry {
             path: None,
             command: None,
             isolate: false,
-            watch: false,
+            settings: String::new(),
         }
     }
 }
@@ -243,7 +250,7 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         path: None,
         command: None,
         isolate: None,
-        watch: None,
+        settings: String::new(),
     };
     let Some(children) = &node.children else {
         // The shorthand: `overview false`.
@@ -281,6 +288,20 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
     }
     for child in children
         .iter()
+        .filter(|child| REMOVED_KEYS.contains(&child.name.as_str()))
+    {
+        diagnostics.push(Diagnostic::warning(
+            Some(child.span),
+            format!(
+                "`{key}` is a removed key of the plugin section `{name}`, and this line does nothing: every enabled plugin's file \
+                 is watched and a changed file reloads the plugin; delete the line",
+                key = child.name,
+                name = node.name
+            ),
+        ));
+    }
+    for child in children
+        .iter()
         .filter(|child| RESERVED_KEYS.contains(&child.name.as_str()))
     {
         let value = match (child.args.as_slice(), child.props.first(), &child.children) {
@@ -301,14 +322,43 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         match child.name.as_str() {
             "enabled" => set_flag(&mut section.enabled, value, span, &mut fail),
             "isolate" => set_flag(&mut section.isolate, value, span, &mut fail),
-            "watch" => set_flag(&mut section.watch, value, span, &mut fail),
             "path" => set_text(&mut section.path, "path", value, span, &mut fail),
             _ => set_text(&mut section.command, "command", value, span, &mut fail),
         }
     }
+    for child in children.iter().filter(|child| {
+        let key = child.name.as_str();
+        !RESERVED_KEYS.contains(&key) && !REMOVED_KEYS.contains(&key)
+    }) {
+        write_settings(child, &mut section.settings);
+    }
     let ok = found.is_empty();
     diagnostics.extend(found);
     ok.then_some(section)
+}
+
+/// Appends `node` and everything under it to `out` without the places they are written at, so an edit that only moves a setting
+/// (a line added above the block) leaves the text as it was.
+fn write_settings(node: &Node, out: &mut String) {
+    use std::fmt::Write as _;
+    let _ = write!(out, "{:?}", node.name);
+    if let Some(ty) = &node.ty {
+        let _ = write!(out, "({ty:?})");
+    }
+    for arg in &node.args {
+        let _ = write!(out, " {:?}{:?}", arg.ty, arg.value);
+    }
+    for prop in &node.props {
+        let _ = write!(out, " {:?}={:?}{:?}", prop.name, prop.ty, prop.value);
+    }
+    if let Some(children) = &node.children {
+        out.push('{');
+        for child in children {
+            write_settings(child, out);
+        }
+        out.push('}');
+    }
+    out.push(';');
 }
 
 fn example(key: &str) -> &'static str {

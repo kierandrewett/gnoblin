@@ -2218,7 +2218,7 @@ doc = "Each output, in connector name order."
 
 [[section]]
 key = "plugin-sections"
-doc = "The sections that belong to plugins, by plugin name, as the files wrote them: the host's keys (`enabled`, `path`, `command`, `isolate`, `watch`) and the plugin's own. The core does not read them; a plugin reads the one with its own name."
+doc = "The sections that belong to plugins, by plugin name, as the files wrote them: the host's keys (`enabled`, `path`, `command`, `isolate`) and the plugin's own. A removed host key (`watch`: every enabled plugin's file is watched) is a warning and is not kept. The core does not read them; a plugin reads the one with its own name."
 carried = true
 
 [[section]]
