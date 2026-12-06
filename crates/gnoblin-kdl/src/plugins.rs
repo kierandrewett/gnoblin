@@ -74,6 +74,7 @@ pub const BUNDLED: &[&str] = &[
     "window-state",
     "window-rules",
     "layer-rules",
+    "output-profiles",
     "alerts",
     "pointer-drags",
     "workspace-slide",

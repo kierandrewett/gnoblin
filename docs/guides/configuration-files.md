@@ -308,6 +308,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                                             |
 | `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)                               |
 | `layer-rules`         | Blur, opacity and input of bars and docks            | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
+| `output-profiles`     | Settings for sets of monitors, as kanshi has them    | At once    | [Monitors](/guides/monitors#profiles-for-sets-of-monitors)                   |
 | `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                                             |
 | `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)                       |

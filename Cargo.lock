@@ -1915,6 +1915,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-output-profiles"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
 name = "gnoblin-plugin-pointer-drags"
 version = "0.2.0-alpha.0"
 dependencies = [
