@@ -127,26 +127,27 @@ fn a_copy_between_two_clients_carries_the_source_bytes() {
 }
 
 #[test]
-fn a_data_control_manager_needs_a_privileged_client() {
+fn a_data_control_manager_is_hidden_from_a_sandbox() {
     let session = Session::start();
     session.run(|session| {
-        let application = Client::connect(session.socket());
+        let sandboxed = session.connect_sandboxed();
+        let application = &sandboxed.client;
         assert!(
             !application.has_global("ext_data_control_manager_v1"),
-            "an application does not see ext_data_control_manager_v1"
+            "a sandboxed application does not see ext_data_control_manager_v1"
         );
         assert!(
             !application.has_global("zwlr_data_control_manager_v1"),
-            "an application does not see zwlr_data_control_manager_v1"
+            "a sandboxed application does not see zwlr_data_control_manager_v1"
         );
         let refused: Result<ext_data_control_manager_v1::ExtDataControlManagerV1, _> =
             application.globals.bind(&application.qh, 1..=1, ());
         assert!(refused.is_err(), "and binding it is refused, not merely unanswered");
 
-        let mut manager = Client::connect(session.privileged_socket());
+        let mut manager = Client::connect(session.socket());
         assert!(
             manager.has_global("ext_data_control_manager_v1"),
-            "a privileged client sees the standard manager"
+            "a client on the session socket sees the standard manager"
         );
         let standard: ext_data_control_manager_v1::ExtDataControlManagerV1 =
             manager.globals.bind(&manager.qh, 1..=1, ()).expect("and may bind it");
@@ -156,12 +157,12 @@ fn a_data_control_manager_needs_a_privileged_client() {
         let wlroots: zwlr_data_control_manager_v1::ZwlrDataControlManagerV1 = manager
             .globals
             .bind(&manager.qh, 1..=2, ())
-            .expect("a privileged client sees the wlroots manager too");
+            .expect("and the wlroots manager too");
         let _device = wlroots.get_data_device(&manager.seat, &manager.qh, ());
         manager.roundtrip();
 
-        // The privileged manager reading the clipboard is the capability the role buys:
-        // an ordinary application kept a working clipboard the whole time.
+        // The manager reading the clipboard is what a sandbox is refused: the sandboxed application kept a working
+        // clipboard the whole time.
         assert!(
             application.has_global("wl_data_device_manager"),
             "the ordinary clipboard is not privileged"

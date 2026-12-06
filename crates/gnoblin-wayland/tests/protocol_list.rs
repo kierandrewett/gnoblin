@@ -1,12 +1,12 @@
 //! `infra/site/reference-src/wayland-protocols.md` lists the globals the compositor advertises, and this test is what keeps it true.
 //!
-//! A headless session is started, one client connects on the privileged socket and one on the ordinary socket, and
+//! A headless session is started, one client connects on the session socket and one inside an application sandbox, and
 //! each reads the registry. The table in the document is parsed and compared with what the two registries said:
 //!
-//! - every global the privileged client saw is in the table, at the version the compositor serves;
+//! - every global the session socket's client saw is in the table, at the version the compositor serves;
 //! - every row of the table is advertised, unless its notes begin with `Conditional:`, which marks a global that only
 //!   some sessions have (a GPU with a render node, an Xwayland, a tablet) and so is absent from a headless one;
-//! - a row marked `Restricted` is one the ordinary client did not see, and a row marked `Everyone` is one it did.
+//! - a row marked `Not sandboxed` is one the sandboxed client did not see, and a row marked `Everyone` is one it did.
 //!
 //! The Gnoblin-owned `gnoblin_*` globals are not part of the list: they are the session's own channels, and are left
 //! out on both sides.
@@ -25,7 +25,7 @@ use session::{Client, Session};
 #[derive(Debug)]
 struct Row {
     version: u32,
-    restricted: bool,
+    not_sandboxed: bool,
     conditional: bool,
 }
 
@@ -41,14 +41,14 @@ fn documented() -> BTreeMap<String, Row> {
         let version: u32 = cells[1]
             .parse()
             .unwrap_or_else(|_| panic!("the version of {interface} is a number, not {:?}", cells[1]));
-        let restricted = match cells[3] {
-            "Restricted" => true,
+        let not_sandboxed = match cells[3] {
+            "Not sandboxed" => true,
             "Everyone" => false,
-            other => panic!("the access of {interface} is `Everyone` or `Restricted`, not {other:?}"),
+            other => panic!("the access of {interface} is `Everyone` or `Not sandboxed`, not {other:?}"),
         };
         let row = Row {
             version,
-            restricted,
+            not_sandboxed,
             conditional: cells[4].starts_with("Conditional:"),
         };
         assert!(
@@ -71,31 +71,31 @@ fn advertised(client: &Client) -> BTreeMap<String, u32> {
         .collect()
 }
 
-/// The two registries of a headless session: the privileged socket's and the ordinary socket's.
+/// The two registries of a headless session: the session socket's and a sandboxed client's.
 fn registries() -> (BTreeMap<String, u32>, BTreeMap<String, u32>) {
     let (sender, receiver) = std::sync::mpsc::channel();
     Session::start().run(move |session| {
-        let privileged = Client::connect(session.privileged_socket());
-        let ordinary = Client::connect(session.socket());
-        let (privileged, ordinary) = (advertised(&privileged), advertised(&ordinary));
+        let session_socket = Client::connect(session.socket());
+        let sandbox = session.connect_sandboxed();
+        let (session_socket, sandboxed) = (advertised(&session_socket), advertised(&sandbox.client));
         // Captured unless the run says `--nocapture`, which is how the table in the document is written.
-        for (interface, version) in &privileged {
-            let restricted = !ordinary.contains_key(interface);
+        for (interface, version) in &session_socket {
+            let hidden = !sandboxed.contains_key(interface);
             println!(
                 "REGISTRY {interface} {version} {}",
-                if restricted { "Restricted" } else { "Everyone" }
+                if hidden { "Not sandboxed" } else { "Everyone" }
             );
         }
-        sender.send((privileged, ordinary)).expect("the test is listening");
+        sender.send((session_socket, sandboxed)).expect("the test is listening");
     });
     receiver.recv().expect("the session answered")
 }
 
 #[test]
 fn every_advertised_global_is_documented() {
-    let (privileged, _) = registries();
+    let (session_socket, _) = registries();
     let table = documented();
-    let missing: Vec<String> = privileged
+    let missing: Vec<String> = session_socket
         .iter()
         .filter(|(interface, _)| !table.contains_key(*interface))
         .map(|(interface, version)| format!("{interface} (version {version})"))
@@ -110,10 +110,10 @@ fn every_advertised_global_is_documented() {
 #[test]
 fn every_documented_global_is_advertised() {
     let table = documented();
-    let (privileged, _) = registries();
+    let (session_socket, _) = registries();
     let absent: Vec<&str> = table
         .iter()
-        .filter(|(interface, row)| !row.conditional && !privileged.contains_key(*interface))
+        .filter(|(interface, row)| !row.conditional && !session_socket.contains_key(*interface))
         .map(|(interface, _)| interface.as_str())
         .collect();
     assert!(
@@ -127,11 +127,11 @@ fn every_documented_global_is_advertised() {
 #[test]
 fn the_documented_versions_are_the_advertised_ones() {
     let table = documented();
-    let (privileged, _) = registries();
+    let (session_socket, _) = registries();
     let wrong: Vec<String> = table
         .iter()
         .filter_map(|(interface, row)| {
-            let served = *privileged.get(interface)?;
+            let served = *session_socket.get(interface)?;
             (served != row.version).then(|| format!("{interface}: documented {}, advertised {served}", row.version))
         })
         .collect();
@@ -141,17 +141,17 @@ fn the_documented_versions_are_the_advertised_ones() {
 #[test]
 fn the_documented_access_is_the_advertised_access() {
     let table = documented();
-    let (privileged, ordinary) = registries();
+    let (session_socket, sandboxed) = registries();
     let wrong: Vec<String> = table
         .iter()
-        .filter(|(interface, _)| privileged.contains_key(*interface))
+        .filter(|(interface, _)| session_socket.contains_key(*interface))
         .filter_map(|(interface, row)| {
-            let hidden = !ordinary.contains_key(interface);
-            (hidden != row.restricted).then(|| {
+            let hidden = !sandboxed.contains_key(interface);
+            (hidden != row.not_sandboxed).then(|| {
                 format!(
-                    "{interface}: documented {}, but the ordinary socket {} it",
-                    if row.restricted { "Restricted" } else { "Everyone" },
-                    if hidden { "hides" } else { "shows" }
+                    "{interface}: documented {}, but a sandboxed client {} it",
+                    if row.not_sandboxed { "Not sandboxed" } else { "Everyone" },
+                    if hidden { "does not see" } else { "sees" }
                 )
             })
         })
@@ -160,25 +160,25 @@ fn the_documented_access_is_the_advertised_access() {
 }
 
 #[test]
-fn the_ordinary_socket_sees_no_global_the_privileged_one_does_not() {
-    let (privileged, ordinary) = registries();
-    let extra: Vec<&String> = ordinary
+fn a_sandbox_sees_no_global_the_session_socket_does_not() {
+    let (session_socket, sandboxed) = registries();
+    let extra: Vec<&String> = sandboxed
         .keys()
-        .filter(|interface| !privileged.contains_key(*interface))
+        .filter(|interface| !session_socket.contains_key(*interface))
         .collect();
     assert!(
         extra.is_empty(),
-        "the privileged socket must see everything the ordinary one does: {extra:?}"
+        "the session socket must see everything a sandbox does: {extra:?}"
     );
 }
 
 #[test]
 fn every_protocol_crate_global_is_advertised_at_the_version_it_declares() {
-    let (privileged, _) = registries();
+    let (session_socket, _) = registries();
     let mut wrong = Vec::new();
     for protocol in gnoblin_wayland_protocols::ALL {
         for interface in protocol.interfaces {
-            match privileged.get(interface.name) {
+            match session_socket.get(interface.name) {
                 Some(version) if *version == interface.version => {}
                 Some(version) => wrong.push(format!(
                     "{} ({}): declares {}, advertises {version}",
@@ -200,11 +200,11 @@ fn every_protocol_crate_global_is_advertised_at_the_version_it_declares() {
 
 #[test]
 fn a_conditional_protocol_crate_global_is_never_advertised_above_its_declared_version() {
-    let (privileged, _) = registries();
+    let (session_socket, _) = registries();
     let mut wrong = Vec::new();
     for protocol in gnoblin_wayland_protocols::CONDITIONAL {
         for interface in protocol.interfaces {
-            if let Some(version) = privileged.get(interface.name)
+            if let Some(version) = session_socket.get(interface.name)
                 && *version > interface.version
             {
                 wrong.push(format!(

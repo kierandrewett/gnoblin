@@ -94,15 +94,15 @@ fn assert_pointer_at(app: &Client, (x, y): (f64, f64)) {
 }
 
 #[test]
-fn an_unprivileged_client_does_not_see_the_virtual_pointer_manager() {
+fn a_sandboxed_client_does_not_see_the_virtual_pointer_manager() {
     Session::start().run(|session| {
+        let sandboxed = session.connect_sandboxed();
+        assert!(!sandboxed.client.has_global("zwlr_virtual_pointer_manager_v1"));
         let application = Client::connect(session.socket());
-        assert!(!application.has_global("zwlr_virtual_pointer_manager_v1"));
-        let privileged = Client::connect(session.privileged_socket());
         assert_eq!(
-            privileged.state.globals.get("zwlr_virtual_pointer_manager_v1"),
+            application.state.globals.get("zwlr_virtual_pointer_manager_v1"),
             Some(&2),
-            "the privileged socket serves version 2, which carries the output"
+            "the session socket serves version 2, which carries the output"
         );
     });
 }

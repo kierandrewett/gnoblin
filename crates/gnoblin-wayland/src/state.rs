@@ -42,7 +42,7 @@ use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::pointer_gestures::PointerGesturesState;
 use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::relative_pointer::RelativePointerManagerState;
-use smithay::wayland::security_context::{SecurityContextListenerSource, SecurityContextState};
+use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::selection::ext_data_control::DataControlState as ExtDataControlState;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
@@ -591,7 +591,7 @@ pub struct State {
     /// `wp_security_context_v1` hands the compositor a listening socket during a
     /// dispatch, and only the loop can watch one, so the source is queued here and
     /// taken by [`crate::Server`] on the same turn.
-    pub(crate) pending_contexts: Vec<SecurityContextListenerSource>,
+    pub(crate) pending_contexts: Vec<gnoblin_wayland_protocols::wp_security_context_v1::PendingContext>,
     /// The session's turn counter: the only clock the protocol side reads, so a token's
     /// lifetime is measured in the work the session did rather than in seconds.
     pub(crate) turn: Tick,
@@ -1383,20 +1383,28 @@ impl State {
     /// Accepts a connection that arrived through a `wp_security_context_v1` sandbox.
     ///
     /// The connection is a client of its own — it has its own registry, its own
-    /// objects and its own resources — and it is marked sandboxed before its first
-    /// request is dispatched, so it never sees a privileged global.
-    pub(crate) fn accept_sandbox(&mut self, stream: std::os::unix::net::UnixStream) -> std::io::Result<Client> {
+    /// objects and its own resources — and it is marked sandboxed, bounded by `creator` (the role of the connection
+    /// that created the security context), before its first request is dispatched, so it never sees a privileged
+    /// global nor more than its creator.
+    pub(crate) fn accept_sandbox(
+        &mut self,
+        stream: std::os::unix::net::UnixStream,
+        creator: ClientRole,
+    ) -> std::io::Result<Client> {
         let client = self.insert_client(
             stream,
             Arc::new(crate::glue::ClientState::new(&self.access)),
             ClientRole::Sandboxed,
         )?;
-        log::debug!(area = "access", client = ?client.id(), "a sandboxed connection joined");
+        self.access.bound_by(&client.id(), creator);
+        log::debug!(area = "access", client = ?client.id(), creator = creator.as_str(), "a sandboxed connection joined");
         Ok(client)
     }
 
     /// The listeners `wp_security_context_v1` created, for the event loop to watch.
-    pub(crate) fn take_pending_contexts(&mut self) -> Vec<SecurityContextListenerSource> {
+    pub(crate) fn take_pending_contexts(
+        &mut self,
+    ) -> Vec<gnoblin_wayland_protocols::wp_security_context_v1::PendingContext> {
         std::mem::take(&mut self.pending_contexts)
     }
 

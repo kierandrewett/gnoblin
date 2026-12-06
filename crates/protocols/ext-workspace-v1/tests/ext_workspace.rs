@@ -41,12 +41,12 @@ fn present(client: &Client) -> Vec<(String, String, u32)> {
 }
 
 #[test]
-fn an_application_does_not_see_the_workspace_manager() {
+fn a_sandboxed_client_does_not_see_the_workspace_manager() {
     Session::start().run(|session| {
+        let sandboxed = session.connect_sandboxed();
+        assert!(!sandboxed.client.has_global("ext_workspace_manager_v1"));
         let application = Client::connect(session.socket());
-        assert!(!application.has_global("ext_workspace_manager_v1"));
-        let privileged = Client::connect(session.privileged_socket());
-        assert!(privileged.has_global("ext_workspace_manager_v1"));
+        assert!(application.has_global("ext_workspace_manager_v1"));
     });
 }
 

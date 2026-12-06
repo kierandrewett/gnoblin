@@ -6,9 +6,9 @@
 //! the compositor it is already connected to for a *listener*, and connects its own
 //! child processes there. Each connection that arrives on that listener is a client of
 //! its own — its own registry, its own objects — and it is marked
-//! [`gnoblin_wayland_api::access::ClientRole::Sandboxed`] before its first request is dispatched, which is
-//! what makes "a sandboxed client sees no privileged global" true rather than hoped
-//! for.
+//! [`gnoblin_wayland_api::access::ClientRole::Sandboxed`] before its first request is dispatched, and it sees the
+//! fail-closed sandbox list ([`gnoblin_wayland_api::access::APP_PROFILE_ALLOW`]) and never more than the connection
+//! that created its security context.
 //!
 //! ## Why the listener is queued
 //!
@@ -23,9 +23,9 @@
 //!    drained every turn, so a client that connects to its own sandbox socket is served
 //!    like any other: `a_sandboxed_client_sees_no_privileged_global` in `tests/access.rs`.
 //! 2. **A sandboxed connection inherits the role of its creator.** Roles are recorded per
-//!    connection, never per process, so a privileged plugin that creates a sandbox does
-//!    not make the sandboxed application privileged: the same test, from the privileged
-//!    socket's creator.
+//!    connection, never per process, so a trusted plugin that creates a sandbox does not make the
+//!    sandboxed application trusted: the creator's role only *bounds* the sandbox
+//!    ([`gnoblin_wayland_api::access::bounded`]).
 
 use gnoblin_wayland_api::access::ClientRole;
 use gnoblin_wayland_api::{Privilege, ProtocolInfo, Registrar, ServedInterface};
@@ -48,10 +48,21 @@ pub const PROTOCOL: ProtocolInfo = ProtocolInfo {
     privilege: Privilege::Core,
 };
 
+/// A listener a security context created, with the role of the connection that created it, which bounds every
+/// connection that arrives on it.
+pub struct PendingContext {
+    /// The listening socket.
+    pub source: SecurityContextListenerSource,
+    /// The creator's role when it created the context.
+    pub creator: ClientRole,
+}
+
 /// What the protocol needs of the compositor: where the listening sockets wait for the event loop.
 pub trait Host {
     /// The listeners the protocol created, not yet taken by the event loop.
-    fn pending_contexts(&mut self) -> &mut Vec<SecurityContextListenerSource>;
+    fn pending_contexts(&mut self) -> &mut Vec<PendingContext>;
+    /// The recorded role of a connection.
+    fn role_of(&self, client: &smithay::reexports::wayland_server::backend::ClientId) -> ClientRole;
 }
 
 /// Creates the `wp_security_context_manager_v1` global.
@@ -79,5 +90,6 @@ pub fn context_created<H: Host>(host: &mut H, source: SecurityContextListenerSou
         instance = ?context.instance_id,
         "a security context was created"
     );
-    host.pending_contexts().push(source);
+    let creator = host.role_of(&context.creator_client_id);
+    host.pending_contexts().push(PendingContext { source, creator });
 }
