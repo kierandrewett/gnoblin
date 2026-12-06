@@ -137,7 +137,6 @@ unit = "bytes"
 name = "output_config"
 since = "0.2.0"
 kind = "record"
-refuses = { primary = "the layout derives the primary output" }
 
 # `WxH@Hz` such as `3440x1440@144`, or `preferred` to keep what the backend drives.
 [[object.property]]
@@ -1172,7 +1171,7 @@ since = "0.2.0"
 readonly = true
 always = true
 
-# The programs this generation started (`process` module): `gnoblin.process` of the TypeScript library.
+# The programs this generation started (`process` module).
 [[object.property]]
 name = "process"
 type = "object:processes"

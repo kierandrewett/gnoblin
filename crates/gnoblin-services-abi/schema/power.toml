@@ -34,8 +34,8 @@ values = [
 # the batteries it has).
 #
 # The first `Power.get()` of the process starts the client; until UPower answers, `available` is false and `reason` is `starting`. Every
-# reading the client folds is told from the turn after it arrived: each property that changed tells its own `<property>Changed` event
-# (`<property>_changed` in Python, `on_<property>_changed` in Rust), and then `changed` tells once that something did. A plugin that only
+# reading the client folds is told from the turn after it arrived: each property that changed tells its own change event, which a plugin
+# hears with `on_<property>_changed`, and then `changed` tells once that something did. A plugin that only
 # wants to redraw listens to `changed`.
 [[object]]
 name = "power"

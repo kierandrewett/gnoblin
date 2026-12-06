@@ -5,7 +5,7 @@
 # Each piece that watches the desktop is a service with a `start`, and does nothing before it: a plugin that has its own policy never starts the
 # library's, so two policies never answer one request. The focus policy is the exception: the library starts it when it becomes the generation's
 # desktop, because the plugin host decides every window's focus, and a plugin with a focus policy of its own calls `stop`. The focus decisions are pure functions of the settings and one event, so they are static
-# functions of `focus_policy` that need no desktop; `focus_decision` is what the TypeScript library's `focusDecision` answers. A plugin passes a
+# functions of `focus_policy` that need no desktop. A plugin passes a
 # window to a member as the core's `Client`; the window a request or a grab tells the plugin of is its node number as text. A binding is made, then installed on an input context of `gnoblin.model` (the
 # first seat's, when none is named), and it stays installed until it is uninstalled.
 namespace = "gnoblin.std"

@@ -62,7 +62,7 @@
 //! - `kind = "handle" | "record" | "interface" | "service"` on an object (`record = true` stays as an alias of `"record"`).
 //! - `ctor = ["name", ..]` on an object: the properties its constructor takes; every other writable property is set after.
 //! - `retained = true` on an object: an instance stays until it is destroyed, whatever the plugin releases.
-//! - `export = { js = "..", py = "..", rust = ".." }` on an object or a member: a name that differs from the mechanical conversion.
+//! - `export = { rust = ".." }` on an object or a member: a Rust name that differs from the mechanical conversion.
 //! - `[[enum]]` with `values = [..]`, and `[[callback]]` with `[[callback.param]]` and `returns`: the types `enum:<name>` and
 //!   `callback:<name>`. `optional = true` on a callback: the function may answer nothing, which the library reads as the answer
 //!   the callback's comment gives.
@@ -73,14 +73,7 @@
 //!   tagged value (a filter that is a blur, a grade or a shader), and each variant is a value class of its own in every language.
 //!   A variant has a `name`, the `tag` value it stands for and `[[object.variant.property]]` entries, each with a `field` that says
 //!   where the family record carries it (`amount`, or `shader.source` for a field of the record a family field holds). The wire
-//!   carries the family's record, so a variant adds no class to the object table. A script may also give a variant as an object with
-//!   one key, its tag: `{ blur: 24 }` for a variant of one property, `{ shader: { source, params } }` for the others.
-//! - `number = "<field>"` on a record that is not a family: a bare number stands for the record with only that field
-//!   (`corner_radius` says `all`, so `12` is every corner).
-//! - `refuses = { name = "reason" }` on a record: names a script may be tempted to give that are not fields. One is refused with its
-//!   reason (`primary`, because the layout derives the primary output) where any other name that is not a field is refused as unknown.
-//! - `immutable = true` on a record: a value the library answers or takes and a script does not change; its value classes are frozen in
-//!   the script languages whose values can be.
+//!   carries the family's record, so a variant adds no class to the object table.
 //! - `optional = true` on a property: a record may leave the field out (the same key a method parameter has). A field with neither a
 //!   default nor this is always there.
 //! - `find = "Kind"` on a method of a service that returns a list of objects and takes one optional record, its filter: a plugin reads the
@@ -147,8 +140,6 @@ struct RawAugment {
     since: Option<String>,
     #[serde(default)]
     receiver: bool,
-    #[serde(default)]
-    assign: bool,
     #[serde(default, rename = "property")]
     properties: Vec<RawProperty>,
     #[serde(default, rename = "method")]
@@ -173,17 +164,9 @@ struct RawObject {
     #[serde(default)]
     retained: bool,
     #[serde(default)]
-    assign: bool,
-    #[serde(default)]
     export: Option<RawExport>,
     #[serde(default)]
     tag: Option<String>,
-    #[serde(default)]
-    number: Option<String>,
-    #[serde(default)]
-    refuses: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    immutable: bool,
     #[serde(default, rename = "variant")]
     variants: Vec<RawVariant>,
     #[serde(default, rename = "property")]
@@ -211,8 +194,6 @@ struct RawVariant {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawExport {
-    js: Option<String>,
-    py: Option<String>,
     rust: Option<String>,
 }
 
@@ -445,11 +426,7 @@ fn is_kind_name(text: &str) -> bool {
 }
 
 fn export_of(raw: Option<&RawExport>) -> Export {
-    raw.map_or_else(Export::default, |raw| Export {
-        js: raw.js.clone(),
-        py: raw.py.clone(),
-        rust: raw.rust.clone(),
-    })
+    raw.map_or_else(Export::default, |raw| Export { rust: raw.rust.clone() })
 }
 
 /// The keys of a table that only the reference reads, as the file wrote them.
@@ -695,7 +672,6 @@ fn parse_augments(raw_augments: &[RawAugment], scope: Scope, problems: &mut Vec<
             class: class.to_owned(),
             since,
             receiver: raw_augment.receiver,
-            assign: raw_augment.assign,
             properties,
             methods,
         });
@@ -786,46 +762,6 @@ fn parse_objects(raw_objects: &[RawObject], scope: Scope, problems: &mut Vec<Str
             ));
         }
         let variants = parse_variants(&raw_object.variants, &owner, since, scope, problems);
-        local_only(scope, problems, &owner, "number", raw_object.number.is_some());
-        local_only(scope, problems, &owner, "refuses", !raw_object.refuses.is_empty());
-        local_only(scope, problems, &owner, "immutable", raw_object.immutable);
-        if (!raw_object.refuses.is_empty() || raw_object.immutable)
-            && (kind != ObjectKind::Record || raw_object.tag.is_some())
-        {
-            problems.push(format!(
-                "{owner}: `refuses` and `immutable` belong to a record that is not a family of variants"
-            ));
-        }
-        for (name, reason) in &raw_object.refuses {
-            if properties.iter().any(|property| &property.name == name) {
-                problems.push(format!(
-                    "{owner}: `refuses` names `{name}`, which is a field of the record"
-                ));
-            }
-            if !is_lower_name(name) || reason.trim().is_empty() {
-                problems.push(format!(
-                    "{owner}: `refuses` takes a lower snake_case name and the reason it is refused, not `{name}`"
-                ));
-            }
-        }
-        if let Some(field) = &raw_object.number {
-            let numeric = properties
-                .iter()
-                .find(|property| &property.name == field)
-                .is_some_and(|property| matches!(property.ty, Type::Int | Type::Uint | Type::Double));
-            if kind != ObjectKind::Record || raw_object.tag.is_some() || !numeric {
-                problems.push(format!(
-                    "{owner}: `number = \"{field}\"` names a number field of a record that is not a family of variants"
-                ));
-            }
-        }
-        local_only(scope, problems, &owner, "assign", raw_object.assign);
-        if raw_object.assign && kind != ObjectKind::Handle {
-            problems.push(format!(
-                "{owner}: `assign = true` gives a handle `set(props, options)`, and this object is a {}",
-                kind.as_str()
-            ));
-        }
         let notes = notes_of(
             scope,
             problems,
@@ -847,15 +783,11 @@ fn parse_objects(raw_objects: &[RawObject], scope: Scope, problems: &mut Vec<Str
             kind,
             ctor: raw_object.ctor.clone(),
             retained: raw_object.retained,
-            assign: raw_object.assign,
             augment_of: None,
             augment_getters: None,
             augment_setters: Vec::new(),
             export: export_of(raw_object.export.as_ref()),
             tag: raw_object.tag.clone(),
-            number: raw_object.number.clone(),
-            refuses: raw_object.refuses.clone().into_iter().collect(),
-            immutable: raw_object.immutable,
             variants,
             properties,
             methods,

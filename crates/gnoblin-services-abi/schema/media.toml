@@ -42,8 +42,8 @@ values = [
 # The first `Media.get()` of the process starts the client; until the session bus answers, `available` is false and `reason` is
 # `starting`. Every change the client folds is told from the turn after it arrived: a player that appears or leaves tells
 # `player_added` or `player_removed` (and `players` changed), the player that last started playing is `active` and its own change
-# event `active_changed` tells when it is another, and each property of a player that changed tells its own `<property>Changed` event on that player
-# (`title_changed` in Python, `on_title_changed` in Rust).
+# event `active_changed` tells when it is another, and each property of a player that changed tells its own change event on that player,
+# which a plugin hears with `on_<property>_changed` (`on_title_changed`).
 [[object]]
 name = "media"
 since = "0.2.0"
@@ -198,8 +198,8 @@ since = "0.2.0"
 readonly = true
 
 # The track's length in seconds (`mpris:length`, which MPRIS gives in microseconds). Absent when the player gave none, or one of zero or
-# less, as a live stream does, and while the player has no track: it reads `undefined` in TypeScript, `None` in Python and `None` in
-# Rust's `Option`. A length of 0 does not exist, so absent is the only way a plugin is told there is none.
+# less, as a live stream does, and while the player has no track: it reads `None`. A length of 0 does not exist, so absent is the only
+# way a plugin is told there is none.
 [[object.property]]
 name = "length"
 type = "double"

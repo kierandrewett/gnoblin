@@ -1368,13 +1368,12 @@ type = "object:gnoblin.model.client"
 
 # A place windows are laid out in. A plugin makes it, gives it a layout and adds it to `workspaces`; it stays usable after it leaves the
 # list. Its id is what finds it across a reload: a workspace an earlier generation left in the library is the one a new workspace of that
-# id becomes. In the script languages `workspace.set(props, options)` writes its properties in one transition (`assign`).
+# id becomes.
 [[object]]
 name = "workspace"
 since = "0.2.0"
 retained = true
 ctor = ["id"]
-assign = true
 
 # The workspace's id, unique among the workspaces in the list.
 [[object.property]]
@@ -1397,7 +1396,7 @@ type = "object:gaps"
 since = "0.2.0"
 
 # The layout that places the workspace's windows; the floating layout until a plugin gives another. The windows stay where they are until
-# it computes. None while the layout is one that a plugin of the TypeScript library gave through the std table.
+# it computes. None while the layout is one that a plugin gave through the std table.
 [[object.property]]
 name = "layout"
 type = "object:layout"
@@ -2010,13 +2009,11 @@ name = "options"
 type = "object:show_options"
 optional = true
 
-# What a window has once this library is loaded: the core has no workspace. In the script languages `client.set(props, options)` writes
-# the window's properties, the core's and these, in one transition (`assign`).
+# What a window has once this library is loaded: the core has no workspace.
 [[augment]]
 target = "core.client"
 since = "0.2.0"
 receiver = true
-assign = true
 
 # The workspace the window belongs to, or none for a window that is in none.
 [[augment.property]]

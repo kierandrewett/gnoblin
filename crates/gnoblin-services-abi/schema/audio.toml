@@ -27,7 +27,7 @@ values = [
 # The first `Audio.get()` of the process starts the client; until PipeWire answers, `available` is false and `reason` is `starting`. Every
 # change the client folds is told from the turn after it arrived: a device or a stream that appears or goes tells `device_added`,
 # `device_removed`, `stream_added` or `stream_removed`, a new default tells `default_changed`, and each property of a device or a stream
-# that changed tells its own `<property>Changed` event on that object (`volume_changed` in Python, `on_volume_changed` in Rust).
+# that changed tells its own change event on that object, which a plugin hears with `on_<property>_changed` (`on_volume_changed`).
 [[object]]
 name = "audio"
 since = "0.2.0"

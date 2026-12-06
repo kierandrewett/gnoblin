@@ -43,7 +43,7 @@ values = [
 #
 # Every property reads what the compositor published (the `settings` object), until the plugin writes it: then it reads what the plugin wrote,
 # which is the value the plugin's override puts in the `appearance` section of the configuration, until `reset` takes the override back. The
-# change of a property is the event `<property>Changed` (`color_scheme_changed` in Python, `on_color_scheme_changed` in Rust), which tells
+# change of a property is told to its listener `on_<property>_changed` (`on_color_scheme_changed`), which tells
 # the new value: a value the compositor publishes (a reloaded configuration, another plugin's write) is told once for each change of what
 # the property reads, and every write of the plugin's own is told, as the write of any property is. The compositor publishing the value
 # the plugin wrote tells nothing more. Nothing is told inside the call or the turn that caused it: the listeners hear it from the turn after.

@@ -1,8 +1,7 @@
 # The `inset` module of `gnoblin.model`: the room a window's frame takes on each side of its content, and the arithmetic on it.
 #
 # Layouts and window operations use these pure functions to place a frame and its content consistently. They need no desktop, so they are
-# functions of the service `insets`: a plugin calls them as `Insets.grow(content, inset)`, and the generated JavaScript and Python
-# modules also export them under the names the TypeScript library had (`growRect`, `shrinkRect`, `isNoInset`, `sameInset`, `noInset`).
+# functions of the service `insets`: a plugin calls them as `Insets::grow(&objects, content, inset)`.
 namespace = "gnoblin.model"
 version = "0.2.0"
 local = true
@@ -54,7 +53,6 @@ name = "none"
 since = "0.2.0"
 function = true
 returns = "object:frame_inset"
-export = { js = "noInset", py = "no_inset" }
 
 # Whether `inset` takes no room on any side.
 [[object.method]]
@@ -62,7 +60,6 @@ name = "is_none"
 since = "0.2.0"
 function = true
 returns = "bool"
-export = { js = "isNoInset", py = "is_no_inset" }
 
 # The inset to test.
 [[object.method.param]]
@@ -75,7 +72,6 @@ name = "same"
 since = "0.2.0"
 function = true
 returns = "bool"
-export = { js = "sameInset", py = "same_inset" }
 
 # The first inset.
 [[object.method.param]]
@@ -93,7 +89,6 @@ name = "grow"
 since = "0.2.0"
 function = true
 returns = "object:rect"
-export = { js = "growRect", py = "grow_rect" }
 
 # The content rectangle to frame, in logical pixels.
 [[object.method.param]]
@@ -111,7 +106,6 @@ name = "shrink"
 since = "0.2.0"
 function = true
 returns = "object:rect"
-export = { js = "shrinkRect", py = "shrink_rect" }
 
 # The frame rectangle to shrink, in logical pixels.
 [[object.method.param]]

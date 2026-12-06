@@ -218,7 +218,7 @@ type = "string"
 # `gnoblin.launches`: the launches the plugin tracks, and the windows that answer them.
 [[object]]
 name = "launches"
-export = { js = "LaunchFeedback", py = "LaunchFeedback", rust = "LaunchFeedback" }
+export = { rust = "LaunchFeedback" }
 since = "0.2.0"
 kind = "service"
 

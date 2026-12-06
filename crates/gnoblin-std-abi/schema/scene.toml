@@ -524,7 +524,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let model = Gnoblin::get(&core)?;
     let camera = Camera3D::new(&objects)?;
     camera.set_metres(0.001)?;
-    // The camera is applied before the size, as in TypeScript and Python, so the size is in metres.
+    // The camera is applied before the size, so the size is in metres.
     let panel = View::new_with(
         &objects,
         ViewOptions {
@@ -644,8 +644,8 @@ raises = ["not_found"]
 name = "workspace"
 type = "object:workspace"
 
-# Draws a client, as setting `source` does, given the core's `Client`. A client's node number has the top bit set, which JavaScript's
-# numbers cannot hold, so a script uses this and not `source`. Raises `not_found` for a client that is gone.
+# Draws a client, as setting `source` to its node number does, given the core's `Client`. Raises `not_found` for a client that is
+# gone.
 [[object.method]]
 name = "show_client"
 since = "0.2.0"
@@ -701,7 +701,7 @@ type = "object:gnoblin.model.client"
 # A camera that projects what is under it in three dimensions. A view draws through its camera.
 [[object]]
 name = "camera3d"
-export = { js = "Camera3D", py = "Camera3D", rust = "Camera3D" }
+export = { rust = "Camera3D" }
 since = "0.2.0"
 base = "scene_node"
 retained = true
@@ -837,7 +837,7 @@ readonly = true
 # animate it: its `x` and `y` are where it looks, its `zoom` is the node's scale and its `roll` the rotation about the view axis.
 [[object]]
 name = "camera2d"
-export = { js = "Camera2D", py = "Camera2D", rust = "Camera2D" }
+export = { rust = "Camera2D" }
 since = "0.2.0"
 base = "scene_node"
 retained = true

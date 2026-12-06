@@ -336,7 +336,7 @@ since = "0.2.0"
 name = "process"
 type = "object:process"
 
-# The programs this generation started: `gnoblin.spawn` and `gnoblin.process` of the TypeScript library.
+# The programs this generation started.
 [[object]]
 name = "processes"
 since = "0.2.0"

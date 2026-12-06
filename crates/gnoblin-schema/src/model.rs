@@ -68,7 +68,7 @@ pub enum Type {
     Text,
     /// Opaque octets.
     Bytes,
-    /// Any value a script can hold and the library can carry: none, a boolean, a number, text, or a list of those. Local namespaces
+    /// Any value a plugin can hold and the library can carry: none, a boolean, a number, text, or a list of those. Local namespaces
     /// only, and for the one value a member cannot name the type of (what `operation.map` makes of a value).
     Any,
     /// The identity of another object type: one of the same namespace (`window`), or of another namespace's catalog, named in full
@@ -220,13 +220,9 @@ impl ObjectKind {
     }
 }
 
-/// The names a member or an object has in a language, where the mechanical conversion of its schema name is not it.
+/// The Rust name of a member or an object, where the mechanical conversion of its schema name is not it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Export {
-    /// The name in JavaScript and TypeScript.
-    pub js: Option<String>,
-    /// The name in Python.
-    pub py: Option<String>,
     /// The name in Rust.
     pub rust: Option<String>,
 }
@@ -238,7 +234,7 @@ pub struct Extras {
     pub inert: Option<String>,
     /// The existing typed table function that serves the member, written `fn:<name>`.
     pub abi: Option<String>,
-    /// The member's name in each language when it differs from the mechanical conversion.
+    /// The member's Rust name when it differs from the mechanical conversion.
     pub export: Export,
     /// A method that lists the live objects of one kind, and the name of that kind (`Window`): a plugin reads it as `find(kind, filter)`
     /// on the object that has the method. Every method of an object that carries one names a kind of its own.
@@ -323,9 +319,6 @@ pub struct Augment {
     /// Each member acts on one object of the target class (`client.style`), which the library is handed as the first parameter
     /// `target`. Without it a member is the same on every object of the class (`gnoblin.workspaces`).
     pub receiver: bool,
-    /// The target gains `set(props, options)` in the script languages: it writes each writable property `props` names in one transition
-    /// of the root's `request_transition`. Rust writes the properties inside `request_transition` itself.
-    pub assign: bool,
     /// The properties the augment adds: read-only, or for a receiver augment writable too.
     pub properties: Vec<Property>,
     /// The methods the augment adds.
@@ -385,9 +378,6 @@ pub struct ObjectType {
     pub ctor: Option<Vec<String>>,
     /// An instance stays until it is destroyed, whatever the plugin releases (a widget on screen).
     pub retained: bool,
-    /// The class has `set(props, options)` in the script languages: each writable property `props` names, written in one transition of
-    /// the root's `request_transition`. For the class that holds an augment: the class it extends has it.
-    pub assign: bool,
     /// For the class that holds the members of the augments of a core class: that class's name in the core's catalog (`gnoblin`). The
     /// members of the class are installed on it, and the class is the std library's.
     pub augment_of: Option<String>,
@@ -398,20 +388,10 @@ pub struct ObjectType {
     /// The getters of `augment_getters` that were writable properties: each has the method `set_<name>(target, value)`, which a generator
     /// installs as the property's setter and not as a method of its own.
     pub augment_setters: Vec<String>,
-    /// The object's name in each language when it differs from the mechanical conversion.
+    /// The object's Rust name when it differs from the mechanical conversion.
     pub export: Export,
     /// For a record that is the family of a tagged value: the enum property whose value says which variant a value is.
     pub tag: Option<String>,
-    /// For a record: the number field a bare number stands for (`all` of `corner_radius`). A script may give the number where the
-    /// record goes, and the SDK makes the record with only that field.
-    pub number: Option<String>,
-    /// For a record: the names a script may be tempted to give that are not fields, each with the reason it is refused (`primary`, because
-    /// the layout derives the primary output). A script that gives one is refused with the reason; any other name that is not a field is
-    /// refused as unknown. In the order the file lists them.
-    pub refuses: Vec<(String, String)>,
-    /// For a record: a value the library answers or takes and a script does not change. Its value classes are frozen in the script
-    /// languages whose values can be, so a write is refused where it is made.
-    pub immutable: bool,
     /// For a family: its variants, one for each value of the `tag` enum, in the enum's order. A variant is a value class of its own in
     /// each language, and the family is the type that holds any of them; on the wire a variant is the family's record.
     pub variants: Vec<TaggedVariant>,
@@ -452,15 +432,11 @@ impl ObjectType {
             kind: self.kind,
             ctor: self.ctor.clone(),
             retained: self.retained,
-            assign: self.assign,
             augment_of: self.augment_of.clone(),
             augment_getters: self.augment_getters.clone(),
             augment_setters: self.augment_setters.clone(),
             export: self.export.clone(),
             tag: self.tag.clone(),
-            number: self.number.clone(),
-            refuses: self.refuses.clone(),
-            immutable: self.immutable,
             variants: self.variants.clone(),
             properties: self
                 .properties
@@ -514,13 +490,13 @@ impl ObjectType {
 /// properties carry. It is not a class of the namespace: the object table, the wire and the catalog's class ids know only the family.
 #[derive(Clone, Debug)]
 pub struct TaggedVariant {
-    /// The class name as declared; the variant's name in each language is its conversion, or `export`.
+    /// The class name as declared; the variant's Rust name is its conversion, or `export`.
     pub name: String,
     /// The value of the family's `tag` enum that says a value is this variant.
     pub tag: String,
     /// The version that added the variant.
     pub since: Version,
-    /// The variant's name in each language when it differs from the mechanical conversion.
+    /// The variant's Rust name when it differs from the mechanical conversion.
     pub export: Export,
     /// The variant's own properties, in order. Each says in `field` where the family record carries it.
     pub properties: Vec<Property>,
@@ -570,7 +546,7 @@ pub struct Property {
     /// For a property of a variant: where the family record carries the value, as a field of the family (`amount`) or a field of a
     /// record that field holds (`shader.source`). The property's own name is what a script calls it, and may differ.
     pub field: Option<String>,
-    /// What only a local namespace's property carries: `inert`, `abi` and the names in each language.
+    /// What only a local namespace's property carries: `inert`, `abi` and the Rust name.
     pub extras: Extras,
     /// What the reference says besides the description.
     pub notes: Notes,
@@ -609,7 +585,7 @@ pub struct Method {
     pub required: bool,
     /// For an interface: the library runs its own default when the plugin does not implement the method.
     pub native_default: bool,
-    /// What only a local namespace's method carries: `inert`, `abi` and the names in each language.
+    /// What only a local namespace's method carries: `inert`, `abi` and the Rust name.
     pub extras: Extras,
     /// What the reference says besides the description.
     pub notes: Notes,
@@ -636,7 +612,7 @@ pub struct Signal {
     pub secret: bool,
     /// Payload fields, in declaration order.
     pub fields: Vec<Field>,
-    /// What only a local namespace's signal carries: `inert`, `abi` and the names in each language.
+    /// What only a local namespace's signal carries: `inert`, `abi` and the Rust name.
     pub extras: Extras,
     /// What the reference says besides the description.
     pub notes: Notes,
@@ -1119,20 +1095,8 @@ impl Catalog {
             if let Some(getters) = &object.augment_getters {
                 let _ = writeln!(text, "augment_getters {getters:?}");
             }
-            if object.assign {
-                let _ = writeln!(text, "assign");
-            }
             if !object.augment_setters.is_empty() {
                 let _ = writeln!(text, "augment_setters {:?}", object.augment_setters);
-            }
-            if let Some(field) = &object.number {
-                let _ = writeln!(text, "number {field}");
-            }
-            if !object.refuses.is_empty() {
-                let _ = writeln!(text, "refuses {:?}", object.refuses);
-            }
-            if object.immutable {
-                let _ = writeln!(text, "immutable");
             }
             for property in &object.properties {
                 let _ = writeln!(
@@ -1242,8 +1206,6 @@ struct AugmentGroup {
     since: Version,
     /// The augments of the target are `receiver = true`; every augment of one target agrees.
     receiver: bool,
-    /// An augment of the target gives it `set(props, options)`.
-    assign: bool,
     properties: Vec<Property>,
     methods: Vec<Method>,
     /// The file each member came from, to name both when two augments declare one member.
@@ -1331,7 +1293,6 @@ fn lower_augments(schemas: &mut [Schema], problems: &mut Vec<String>) {
                         schema: index,
                         since: augment.since,
                         receiver: augment.receiver,
-                        assign: false,
                         properties: Vec::new(),
                         methods: Vec::new(),
                         declared_in: BTreeMap::new(),
@@ -1348,7 +1309,6 @@ fn lower_augments(schemas: &mut [Schema], problems: &mut Vec<String>) {
                 continue;
             }
             group.since = group.since.min(augment.since);
-            group.assign |= augment.assign;
             let names = augment
                 .properties
                 .iter()
@@ -1440,15 +1400,11 @@ fn lower_augments(schemas: &mut [Schema], problems: &mut Vec<String>) {
             kind: ObjectKind::Service,
             ctor: None,
             retained: false,
-            assign: group.assign,
             augment_of: Some(group.class),
             augment_getters: getters,
             augment_setters: setters,
             export: Export::default(),
             tag: None,
-            number: None,
-            refuses: Vec::new(),
-            immutable: false,
             variants: Vec::new(),
             properties,
             methods,

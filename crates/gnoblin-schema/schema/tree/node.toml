@@ -103,8 +103,8 @@ animated = true
 # decoration children, its borders and, when the shadow asks for `frame`, its shadow all
 # follow that one rounded shape, so a rounded decorated window has four rounded corners and
 # not a rounded titlebar over a rounded content. A radius of 0 (the default) is a square
-# rectangle. One radius serves every corner; the JS style's per-corner radii are not drawn,
-# and its `unapplied` list says so. Animated, so a timed `set` tweens it.
+# rectangle. One radius serves every corner; a style's per-corner radii are not drawn, and
+# the frame says so once as `not applied`. Animated, so a timed `set` tweens it.
 [[object.property]]
 name = "corner_radius"
 type = "double"

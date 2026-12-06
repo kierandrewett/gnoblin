@@ -14,8 +14,8 @@ title = "Privacy"
 # `Privacy`: the microphone and camera indicator.
 #
 # The first `Privacy.get()` of the process starts the client; until `org.gnoblin.Privacy` answers, `available` is false and `reason` is
-# `starting`. Each property that changed tells its own `<property>Changed` event (`microphone_in_use_changed` in Python,
-# `on_microphone_in_use_changed` in Rust), from the turn after the session said so, and then `changed` tells once that something did.
+# `starting`. Each property that changed tells its own change event, which a plugin hears with `on_<property>_changed`
+# (`on_microphone_in_use_changed`), from the turn after the session said so, and then `changed` tells once that something did.
 [[object]]
 name = "privacy"
 since = "0.2.0"

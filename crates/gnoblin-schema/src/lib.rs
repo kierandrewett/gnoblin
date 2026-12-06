@@ -1,8 +1,8 @@
 //! The object schema: object types, properties, methods, signals and error codes,
 //! with the version that added each member.
 //!
-//! This crate is the single source of truth the IPC, the client libraries, the
-//! script bindings, `gnoblinctl` and the API reference are generated from
+//! This crate is the single source of truth the IPC, the client libraries,
+//! `gnoblinctl` and the API reference are generated from
 //! (contracts are data). It holds the
 //! model and its rules and nothing else: it knows no wire format, no socket and
 //! no compositor type, so generators and tests can depend on it freely.
