@@ -238,6 +238,7 @@ mod output_policy;
 mod output_sections;
 mod plugin_cursor;
 mod pointer_chord;
+mod pointer_focus;
 mod popup;
 mod presentation;
 mod process;

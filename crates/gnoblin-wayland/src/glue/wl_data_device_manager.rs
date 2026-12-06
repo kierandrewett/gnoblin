@@ -1,15 +1,17 @@
 //! `gnoblin-wayland-wl-data-device-manager`: the selection handlers are the state's, because a paste is a decision between
 //! a client's source, the X11 window manager and the host's clipboard.
 
+use std::any::Any;
 use std::os::unix::io::OwnedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use smithay::backend::input::InputTime;
 use smithay::input::Seat;
-use smithay::input::dnd::{DnDGrab, DndGrabHandler, DndTarget, GrabType, Source};
+use smithay::input::dnd::{DnDGrab, DndAction, DndGrabHandler, DndTarget, GrabType, Source, SourceMetadata};
 use smithay::input::pointer::Focus;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Point, SERIAL_COUNTER, Serial};
+use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial};
 use smithay::wayland::selection::data_device::{
     DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, clear_data_device_selection,
     request_data_device_client_selection, set_data_device_selection,
@@ -124,6 +126,7 @@ impl WaylandDndGrabHandler for State {
         serial: Serial,
         type_: GrabType,
     ) {
+        let source = DragSource::new(source);
         let display = self.display_handle.clone();
         match type_ {
             GrabType::Pointer => {
@@ -158,6 +161,65 @@ impl WaylandDndGrabHandler for State {
             }
         }
         log::debug!(area = "dnd", drag = ?self.client_drag, "a client drag started");
+    }
+}
+
+/// A client's drag source as its drag holds it: everything Smithay tells the source reaches it, and `drop_performed`
+/// reaches it once. A drop on an X11 window is performed twice over in Smithay, by the XDND target's drop and by the
+/// grab's own, and a client must not be sent `wl_data_source.dnd_drop_performed` twice for one drop.
+struct DragSource<S> {
+    source: S,
+    performed: AtomicBool,
+}
+
+impl<S: Source> DragSource<S> {
+    const fn new(source: S) -> Self {
+        Self {
+            source,
+            performed: AtomicBool::new(false),
+        }
+    }
+}
+
+impl<S: Source> IsAlive for DragSource<S> {
+    fn alive(&self) -> bool {
+        self.source.alive()
+    }
+}
+
+impl<S: Source> Source for DragSource<S> {
+    fn is_client_local(&self, target: &dyn Any) -> bool {
+        self.source.is_client_local(target)
+    }
+
+    fn metadata(&self) -> Option<SourceMetadata> {
+        self.source.metadata()
+    }
+
+    fn accepted(&self, mime_type: Option<String>) {
+        self.source.accepted(mime_type);
+    }
+
+    fn choose_action(&self, action: DndAction) {
+        self.source.choose_action(action);
+    }
+
+    fn send(&self, mime_type: &str, fd: OwnedFd) {
+        self.source.send(mime_type, fd);
+    }
+
+    fn drop_performed(&self) {
+        if !self.performed.swap(true, Ordering::AcqRel) {
+            self.source.drop_performed();
+        }
+    }
+
+    fn cancel(&self) {
+        self.source.cancel();
+    }
+
+    fn finished(&self) {
+        self.source.finished();
     }
 }
 

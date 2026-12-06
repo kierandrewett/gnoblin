@@ -12,7 +12,9 @@ use crate::State;
 
 impl SeatHandler for State {
     type KeyboardFocus = WlSurface;
-    type PointerFocus = WlSurface;
+    /// The surface, with its X11 window when it is an Xwayland one, so a drag over it can speak XDND
+    /// (`pointer_focus.rs`).
+    type PointerFocus = crate::pointer_focus::PointerFocus;
     type TouchFocus = WlSurface;
 
     fn seat_state(&mut self) -> &mut SeatState<Self> {

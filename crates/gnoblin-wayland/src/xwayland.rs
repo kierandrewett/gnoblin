@@ -1077,6 +1077,21 @@ impl State {
         self.x11.as_mut()?.wm.as_mut()
     }
 
+    /// The X11 window whose surface `surface` is, when it is one of Xwayland's. A surface of any other client is
+    /// answered without a search, so the pointer's every motion pays for one only over an X11 window.
+    pub(crate) fn x11_surface_of(&self, surface: &WlSurface) -> Option<X11Surface> {
+        let running = self.x11.as_ref()?;
+        let client = smithay::reexports::wayland_server::Resource::client(surface)?;
+        if Some(client.id()) != running.client_id {
+            return None;
+        }
+        running
+            .surfaces
+            .values()
+            .find(|window| window.wl_surface().as_ref() == Some(surface))
+            .cloned()
+    }
+
     /// Makes an X11 client's selection the Wayland one: a compositor-owned source that
     /// offers `mime_types`. A paste from it is answered by the X11 owner.
     fn offer_x11_selection(&mut self, target: SelectionTarget, mime_types: Vec<String>) {

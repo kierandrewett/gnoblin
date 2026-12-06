@@ -1,8 +1,10 @@
-//! Drag and drop between Wayland clients under the bundled plugins (gnoblin-03id): the shipped binary with every bundled
-//! plugin running, two clients, and a real pointer and keyboard (`zwlr_virtual_pointer_v1`, `zwp_virtual_keyboard_v1`).
+//! Drag and drop between clients under the bundled plugins (gnoblin-03id): the shipped binary with every bundled plugin
+//! running, two clients, and a real pointer and keyboard (`zwlr_virtual_pointer_v1`, `zwp_virtual_keyboard_v1`).
 //!
 //! What is asserted is what each client is told: the target `wl_data_device.enter` and `drop`, the source
 //! `wl_data_source.dnd_drop_performed` or `cancelled`. Before the fix the compositor cancelled every drag as it started.
+//! The X11 tests run the session's own Xwayland with an X11 client that speaks XDND (`xdnd.rs`); they are skipped, with
+//! the reason printed, on a machine with no `Xwayland` on `PATH`.
 
 use std::time::{Duration, Instant};
 
@@ -10,6 +12,7 @@ use crate::desktop_windows::{NO_PINGS, window_of};
 use crate::screen_of;
 use crate::support::native_plugin::{BTN_LEFT, Gnoblin, Home, Launch, Pointer, Prefix, Typist};
 use crate::support::{DragLog, Mapper, Window};
+use crate::xdnd::XWindow;
 
 /// The evdev code of Escape.
 const KEY_ESC: u32 = 1;
@@ -186,4 +189,159 @@ fn a_client_drag_let_go_over_nothing_is_cancelled() {
         source.drag().cancelled == 1
     });
     assert_eq!(drag.target.drag().dropped, 0, "the target was told of a drop");
+}
+
+/// A session of the bundled plugins with its X server, and the X display it serves (`:N`), read the way an application
+/// of the session gets it: an autostart entry writes its `DISPLAY`. `None`, with the reason printed, when no `Xwayland`
+/// is on `PATH`.
+fn x11_session() -> Option<(Prefix, Gnoblin, String)> {
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
+    if !std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()) {
+        eprintln!("skipped: no Xwayland on PATH, so the session has no X11");
+        return None;
+    }
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let marker = home.root().join("display");
+    let part = home.root().join("display.part");
+    home.write(
+        "config/gnoblin/config.kdl",
+        &format!(
+            "{NO_PINGS}autostart {{\n    probe {{\n        command \"/bin/sh\" \"-c\" \"printf %s \\\"${{DISPLAY-}}\\\" > '{}' && mv '{}' '{}'\"\n    }}\n}}\n",
+            part.display(),
+            part.display(),
+            marker.display()
+        ),
+    );
+    let launch = Launch::guardian(&[])
+        .with_binary(prefix.binary())
+        .with_env("PATH", &path);
+    let mut session = Gnoblin::launch(home, launch);
+    session.wait_serving();
+    session.wait_log("the last bundled plugin runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    session.wait_for("the session's DISPLAY is written", |_| marker.exists());
+    let display = std::fs::read_to_string(&marker).expect("the session's DISPLAY");
+    assert!(
+        display.starts_with(':'),
+        "the session has no X server: DISPLAY {display:?}: {}",
+        session.log_text()
+    );
+    Some((prefix, session, display))
+}
+
+/// The point `step` of `steps` on the way from `from` to `to`.
+fn between(from: (u32, u32), to: (u32, u32), step: u32, steps: u32) -> (u32, u32) {
+    let along =
+        |a: u32, b: u32| (i64::from(a) + (i64::from(b) - i64::from(a)) * i64::from(step) / i64::from(steps)) as u32;
+    (along(from.0, to.0), along(from.1, to.1))
+}
+
+/// A drag an X11 client starts (XDND, through the X11 window manager's proxy window) and lets go over a Wayland
+/// client's window is dropped there.
+#[test]
+fn an_x11_drag_drops_on_a_wayland_window() {
+    let Some((_prefix, mut session, display)) = x11_session() else {
+        return;
+    };
+    let (width, height) = screen_of(&session);
+    let mut source = XWindow::map(&display, "xdnd-from", (300, 200));
+    let mut target = Mapper::connect(&session.wayland());
+    target.join_drag_and_drop();
+    target.map_window_sized("drop-on", "on", 300, 200);
+    let from = placed(&mut session, "xdnd-from");
+    let on = placed(&mut session, "drop-on");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let (start, end) = (only_in(&from, &on), only_in(&on, &from));
+    pointer.move_to(start.0, start.1);
+    pointer.button(BTN_LEFT, true);
+    source.wait_until("the press", |log| log.presses >= 1);
+    source.start_drag();
+    // The pointer goes over to the Wayland window in steps; the X11 client sends its XDND messages as each motion
+    // reaches it, and the Wayland window is entered once the drag's types have reached the window manager.
+    for step in 1..=8 {
+        let (x, y) = between(start, end, step, 8);
+        pointer.move_to(x, y);
+        std::thread::sleep(Duration::from_millis(30));
+        source.pump();
+    }
+    let mut nudge = 0;
+    session.wait_for("the drag enters the Wayland window", |_| {
+        nudge = 1 - nudge;
+        pointer.move_to(end.0 + nudge, end.1);
+        source.pump();
+        target.drag().entered >= 1
+    });
+    // The target's answer to the enter (`accept`, `set_actions`) reaches the session before the release.
+    target.drag();
+    pointer.button(BTN_LEFT, false);
+    session.wait_for("the Wayland window is told of the drop", |_| {
+        source.pump();
+        target.drag().dropped == 1
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// A Wayland client's drag let go over an X11 window is dropped there: the window is spoken to in XDND (entered,
+/// told where the pointer is, dropped on), converts the selection, and the Wayland source is told the drop was
+/// performed.
+#[test]
+fn a_wayland_drag_drops_on_an_x11_window() {
+    let Some((_prefix, mut session, display)) = x11_session() else {
+        return;
+    };
+    let (width, height) = screen_of(&session);
+    let mut source = Mapper::connect(&session.wayland());
+    source.join_drag_and_drop();
+    source.map_window_sized("drag-from", "from", 300, 200);
+    let mut target = XWindow::map(&display, "xdnd-on", (300, 200));
+    target.accept_drops();
+    let from = placed(&mut session, "drag-from");
+    let on = placed(&mut session, "xdnd-on");
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let (start, end) = (only_in(&from, &on), only_in(&on, &from));
+    pointer.move_to(start.0, start.1);
+    pointer.button(BTN_LEFT, true);
+    session.wait_for("the source client hears the press", |_| {
+        source.roundtrip();
+        source.press_serial().is_some()
+    });
+    source.start_drag(0);
+    for step in 1..=4 {
+        let (x, y) = between(start, end, step, 4);
+        pointer.move_to(x, y);
+    }
+    session.wait_for("the X11 window is entered and told where the pointer is", |_| {
+        target.pump();
+        target.log.enters >= 1 && target.log.positions >= 1
+    });
+    // One more motion is answered after the window's first `XdndStatus` reached the window manager, so the drop is
+    // let go over a target that has accepted.
+    pointer.move_to(end.0 + 1, end.1);
+    session.wait_for("the X11 window is told where the pointer is again", |_| {
+        target.pump();
+        target.log.positions >= 2
+    });
+    pointer.button(BTN_LEFT, false);
+    session.wait_for("the X11 window is dropped on", |_| {
+        target.pump();
+        target.log.drops == 1
+    });
+    session.wait_for("the X11 window has the dropped data", |_| {
+        target.pump();
+        source.roundtrip();
+        target.log.received.is_some()
+    });
+    session.wait_for("the Wayland source is told the drop was performed", |_| {
+        target.pump();
+        source.drag().drop_performed >= 1
+    });
+    let told = source.drag();
+    assert_eq!(
+        (told.drop_performed, told.cancelled),
+        (1, 0),
+        "the source is told the drop was performed once, and not cancelled"
+    );
 }

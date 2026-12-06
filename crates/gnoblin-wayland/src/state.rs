@@ -1874,7 +1874,7 @@ impl State {
             return;
         }
         let under = self.surface_under(self.pointer_position);
-        let held = self.pointer.current_focus();
+        let held = self.pointer_surface();
         let same = match (&under, &held) {
             (None, None) => true,
             (Some((surface, origin)), Some(focus)) => {
@@ -2283,11 +2283,13 @@ impl State {
             self.plugin_grab = None;
         }
         self.plugin_pointer(self.pointer_target(position));
-        let focus = self.surface_under(position);
+        let focus = self
+            .surface_under(position)
+            .map(|(surface, origin)| (self.pointer_focus_of(surface), origin));
         self.pointer_origin = focus.as_ref().map(|(_, origin)| *origin);
         self.pointer_placed = true;
         let pointer = self.pointer.clone();
-        let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(surface, _)| surface);
+        let entering = pointer.current_focus().as_ref() != focus.as_ref().map(|(focus, _)| focus);
         let serial = SERIAL_COUNTER.next_serial();
         self.activation.remember_serial(u32::from(serial));
         pointer.motion(
@@ -4677,7 +4679,8 @@ impl State {
             let surface = self
                 .composer
                 .window_of_node(input.node)
-                .and_then(|window| self.surface_of(window));
+                .and_then(|window| self.surface_of(window))
+                .map(|surface| self.pointer_focus_of(surface));
             let serial = SERIAL_COUNTER.next_serial();
             let origin = SmithayPoint::from((0.0, 0.0));
             match input.input {
