@@ -18,10 +18,11 @@ the moment the generation takes over.
 ## Time and failure
 
 A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
-crashes hangs or crashes the session: native code cannot be stopped. Each call is timed, and one longer than its
-budget is logged as a warning with the plugin's name, at most once a second per hook, with the count of overruns since
-the last line. A hook that panics is caught: an input filter's event goes on unchanged by it and without what it
-injected.
+crashes hangs or crashes the session: native code cannot be stopped.
+
+Each call is timed, and one longer than its budget is logged as a warning with the plugin's name, at most once a second
+per hook, with the count of overruns since the last line. A hook that panics is caught: an input filter's event goes on
+unchanged by it and without what it injected.
 
 On the compositor's thread a hook may log, post work to the plugin thread (`g.host().poster()`) and use its
 `ProtocolSender`. Every other call of the plugin API fails there.
@@ -50,9 +51,10 @@ sees the event as the filters before it left it.
 compositor took the event, on `CLOCK_MONOTONIC`.
 
 The answer is `Verdict::Pass`, with the event as the filter left it, or `Verdict::Drop`, which no later filter sees.
-A filter may change any field but `time_us`, `tool` and `name`, and a changed `kind` makes it another event.
-`inject.inject(event)` routes an event right after the one being filtered, whatever the verdict; it meets no filter.
-`InputEvent::key`, `button`, `motion_relative`, `axis`, `scroll` and `gesture` make one.
+
+- A filter may change any field but `time_us`, `tool` and `name`, and a changed `kind` makes it another event.
+- `inject.inject(event)` routes an event right after the one being filtered, whatever the verdict; it meets no filter.
+- `InputEvent::key`, `button`, `motion_relative`, `axis`, `scroll` and `gesture` make one.
 
 A device joining or leaving is routed as it came whatever the filters do, because the seat must know its devices. A
 filter cannot make up a device event or a tablet event, and an event with a state, source or finger count out of range
@@ -62,16 +64,23 @@ is not routed: `inject` fails with the reason.
 
 `hit_test` is asked what takes the pointer at a point of the layout, in logical pixels: each motion, press, release and
 scroll, and each refresh of the pointer's focus. The first test whose answer is not `Hit::Default` decides, in the order
-of input filters. `Hit::Node(node)` names a window's node or a node of the plugin that holds the tree; any other node
-counts as `Hit::Default`. `Hit::Nothing` gives the pointer to nothing. Layer surfaces above the windows, such as panels,
-are picked before the tests are asked, and a locked session asks none.
+of input filters.
+
+- `Hit::Node(node)` names a window's node or a node of the plugin that holds the tree; any other node counts as
+  `Hit::Default`.
+- `Hit::Nothing` gives the pointer to nothing.
+- Layer surfaces above the windows, such as panels, are picked before the tests are asked, and a locked session asks
+  none.
 
 ## Frame hooks
 
 `frame_hook` runs for the output named by its connector (`DP-2`), or for every output with `None`. It is told the
-`FramePhase` and the frame's timing: `sequence`, `time_ns`, `refresh_ns`, `interval_ns`, `draw_ns` and `missed`. Before
-a compose the timing is the last presented frame's and `time_ns` is now. Returning `true` before a compose draws the
-output's next frame even when nothing on it changed, which keeps a per-frame animation running.
+`FramePhase` and the frame's timing:
+
+- `sequence`, `time_ns`, `refresh_ns`, `interval_ns`, `draw_ns` and `missed`.
+
+Before a compose the timing is the last presented frame's and `time_ns` is now. Returning `true` before a compose draws
+the output's next frame even when nothing on it changed, which keeps a per-frame animation running.
 
 ## Plugin protocols
 
@@ -79,9 +88,15 @@ output's next frame even when nothing on it changed, which keeps a per-frame ani
 `version` (at most the interface's own) while the plugin runs. Every client is offered the global. Of two plugins that
 serve one global name, the earlier in load order advertises it, and the later takes over when it ends.
 
-The callback gets a `ProtocolMessage`: its `kind` (`Bind`, `Request` or `Destroyed`), the `client` by number, the
-`object` by handle, its `interface`, and for a request its `request` name, `opcode` and `args`. A request whose XML type
-is `destructor` destroys its object after the call.
+The callback gets a `ProtocolMessage` with these fields:
+
+- `kind`: `Bind`, `Request` or `Destroyed`.
+- `client`: the client by number.
+- `object`: the object by handle.
+- `interface`: its interface.
+- `request`, `opcode` and `args`: for a request, its name, opcode and arguments.
+
+A request whose XML type is `destructor` destroys its object after the call.
 
 The callback answers through the `ProtocolSender` it is given, or one from `g.host().protocol_sender()` on any thread.
 An event or error sent in the callback goes out when the callback returns, and any other on the compositor's next turn,
@@ -105,11 +120,13 @@ event may be sent on it or name it, and each may be named once.
 ### The compositor's objects
 
 An argument whose XML interface is `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat` crosses as the tree node it
-is. A request gives `Arg::Node`: the window's node for a window's surface (or a sub-surface of it) or toplevel, the
-screen node of an output, the seat node, and `NodeId::NIL` for null or an object that is no node. An event takes
-`EventArg::Node(node)`, and the compositor sends the receiving client's own object of that node: the window's surface
-or toplevel when the window is the client's, the client's `wl_output` of the screen, its `wl_seat`. An event that names a
-node the client has no such object of is not sent, and the log says why.
+is.
+
+- A request gives `Arg::Node`: the window's node for a window's surface (or a sub-surface of it) or toplevel, the
+  screen node of an output, the seat node, and `NodeId::NIL` for null or an object that is no node.
+- An event takes `EventArg::Node(node)`, and the compositor sends the receiving client's own object of that node: the
+  window's surface or toplevel when the window is the client's, the client's `wl_output` of the screen, its `wl_seat`.
+- An event that names a node the client has no such object of is not sent, and the log says why.
 
 ### The end of a protocol
 

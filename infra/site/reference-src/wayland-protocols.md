@@ -84,12 +84,12 @@ have it.
 | `wp_tearing_control_manager_v1`                        | 1       | Ask for tearing presentation                                                    | Everyone   |                                                                                                                                                                                |
 | `wp_single_pixel_buffer_manager_v1`                    | 1       | Buffers of one colour                                                           | Everyone   |                                                                                                                                                                                |
 | `wp_alpha_modifier_v1`                                 | 1       | A per-surface opacity factor                                                    | Everyone   |                                                                                                                                                                                |
-| `wp_color_manager_v1`                                  | 1       | What a surface's colours mean and what an output expects                        | Everyone   | Parametric descriptions (sRGB, gamma 2.2, BT.1886, linear, PQ, HLG; sRGB, BT.2020, P3, Adobe RGB), perceptual intent; no ICC. An HDR output states HDR10.                      |
+| `wp_color_manager_v1`                                  | 1       | What a surface's colours mean and what an output expects                        | Everyone   | Parametric descriptions (sRGB, gamma 2.2, BT.1886, linear, PQ, HLG; sRGB, BT.2020, P3, Adobe RGB); perceptual intent; no ICC; HDR10 for HDR.                                   |
 | `wp_color_representation_manager_v1`                   | 1       | How a buffer's samples are read: YUV matrix and range                           | Everyone   | The matrix and range of an NV12 or P010 buffer (BT.601, BT.709, BT.2020; narrow or full); BT.601 narrow when unset.                                                            |
 | `wp_fifo_manager_v1`                                   | 1       | In-order commits                                                                | Everyone   |                                                                                                                                                                                |
 | `wp_presentation`                                      | 2       | Presentation feedback                                                           | Everyone   |                                                                                                                                                                                |
 | `wp_security_context_manager_v1`                       | 1       | Mark an application sandbox                                                     | Everyone   | Hidden from a connection that is already sandboxed.                                                                                                                            |
-| `zwp_linux_dmabuf_v1`                                  | 4       | GPU buffers from clients                                                        | Everyone   | Conditional: GLES needs a render node; Vulkan imports tiled modifiers and NV12/P010 where the device can, linear otherwise. YUV is converted on the GPU. No dma-buf: refused.  |
+| `zwp_linux_dmabuf_v1`                                  | 4       | GPU buffers from clients                                                        | Everyone   | Conditional: GLES needs a render node; Vulkan takes tiled modifiers and NV12/P010 where it can, else linear. GPU converts YUV. No dma-buf: refused.                            |
 | `wp_linux_drm_syncobj_manager_v1`                      | 1       | Explicit sync of GPU buffers                                                    | Everyone   | Conditional: a Vulkan or GLES device with a render node, on every backend; never lavapipe, llvmpipe or software.                                                               |
 | `xwayland_shell_v1`                                    | 1       | Associate X11 windows with surfaces                                             | Everyone   | Conditional: only in a session that runs Xwayland, and only Xwayland uses it.                                                                                                  |
 | `zwp_xwayland_keyboard_grab_manager_v1`                | 1       | Keyboard grabs for X11 clients                                                  | Everyone   | Conditional: only in a session that runs Xwayland.                                                                                                                             |
@@ -188,11 +188,14 @@ block screen sharing.
 ## Globals plugins serve
 
 A plugin can serve a Wayland protocol from its XML ([hooks](/reference/hooks#plugin-protocols)). Its global is
-advertised to every client on both sockets while the plugin runs, and goes when the plugin stops or reloads. When it
-goes, each object a client still holds is ended: one whose interface has a destructor event without arguments is sent
-it, and a client holding any other object is disconnected with the protocol error `wl_display.error` `implementation`.
-These globals are not in the table above: which exist depends on the plugins `config.kdl` runs. `gnoblinctl log`
-names each one as the plugin starts serving it.
+advertised to every client on both sockets while the plugin runs, and goes when the plugin stops or reloads.
+
+When it goes, each object a client still holds is ended: one whose interface has a destructor event without arguments is
+sent it, and a client holding any other object is disconnected with the protocol error `wl_display.error`
+`implementation`.
+
+These globals are not in the table above: which exist depends on the plugins `config.kdl` runs. `gnoblinctl log` names
+each one as the plugin starts serving it.
 
 ## Inspect a running session
 

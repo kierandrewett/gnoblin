@@ -94,10 +94,12 @@ The first change to a list a scope inherits gives that scope its own copy, and n
 
 ### Blur what is behind a window
 
-The compositor has no blur of its own behind a window. A `BlurFilter`, `SaturateFilter`, `BrightnessFilter` or
-`ContrastFilter` in a `backdrop_filter` is kept in the list but not drawn, and the window's `style_warnings` say so. A blur
-behind a window is an [effect program](#effect-programs), which is what the bundled `blur` plugin writes: see [Blur
-behind windows](#blur-behind-windows).
+The compositor has no blur of its own behind a window.
+
+- A `BlurFilter`, `SaturateFilter`, `BrightnessFilter` or `ContrastFilter` in a `backdrop_filter` is kept in the list
+  but not drawn, and the window's `style_warnings` say so.
+- A blur behind a window is an [effect program](#effect-programs), which is what the bundled `blur` plugin writes: see
+  [Blur behind windows](#blur-behind-windows).
 
 ## What each renderer draws
 
@@ -361,10 +363,12 @@ The settings of the block are the defaults:
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
 
 Each `rule "name" { … }` names windows with one `window`, which takes the tests of a
-[window rule's `match`](/guides/window-rules) in either form: `window app-id="foot"` or `window { app-id "foot" }`. A
-rule may also set any of the settings above; they replace the block's for its windows only. Give each rule its own name:
-rules of different names never replace one another. When several rules match a window, the last one written decides, and
-a rule with `radius 0` leaves its windows unblurred.
+[window rule's `match`](/guides/window-rules) in either form: `window app-id="foot"` or `window { app-id "foot" }`.
+
+- A rule may also set any of the settings above; they replace the block's for its windows only.
+- Give each rule its own name: rules of different names never replace one another.
+- When several rules match a window, the last one written decides, and a rule with `radius 0` leaves its windows
+  unblurred.
 
 A mistake is logged with its file and line. A setting with a mistake keeps the value it would have had, and a rule with
 no `window`, or a `window` with a mistake, is left out. A saved change applies at once to every open window. A window is
@@ -391,6 +395,7 @@ given as the one rectangle that holds them all. The list is empty while the clie
 
 The protocol sends a shape and no strength, and the compositor draws nothing for it itself. The bundled `blur` plugin
 draws it with the look of its [block](#blur-behind-windows): behind the region's rectangles only, and nothing elsewhere.
+
 A window a rule names is blurred whole, with its rule's settings, whatever region it asks for. A region of more than 32
 rectangles is blurred behind the one rectangle that holds them all.
 
