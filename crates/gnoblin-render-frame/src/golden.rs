@@ -150,6 +150,15 @@ fn clear(dst: Rect, radius: f32, effects: Effects) -> Layer {
     Layer::Solid(layer)
 }
 
+/// The window layer with `effects` and its corners rounded by `radius`.
+fn rounded_window(radius: f32, effects: Effects) -> Layer {
+    let mut layer = window(effects, Color::WHITE, 1.0);
+    if let Layer::Surface(surface) = &mut layer {
+        surface.corner_radius = radius;
+    }
+    layer
+}
+
 /// An inset shadow: the colour falls from the hole's edge inwards over `blur`.
 fn inset_shadow() -> Pass {
     Pass::Shadow(Shadow {
@@ -211,7 +220,7 @@ pub struct Case {
 }
 
 /// The scenes every renderer is held to.
-pub const CASES: [Case; 12] = [
+pub const CASES: [Case; 13] = [
     Case {
         name: "shadow",
         layers: || vec![window(one(shadow()), Color::WHITE, 1.0)],
@@ -317,7 +326,8 @@ pub const CASES: [Case; 12] = [
         layers: || {
             // A half-opaque background and a border on one layer with a radius of 4, over the backdrop's blue/pale edge. The
             // case had a shadow under an opaque white glass (a blur tinted all the way) that hid it inside the window; with no
-            // glass the shadow would show through the background, so the shadow's own cases (`shadow`, `stack`) keep it.
+            // glass the shadow would show through the background, so the shadow's own cases keep it (`rounded_shadow` under
+            // rounded corners).
             let mut chain = Effects::new();
             chain
                 .push(Pass::Background {
@@ -370,6 +380,30 @@ pub const CASES: [Case; 12] = [
                 bytes(green()),
                 "and does not reach the square corner the radius cut away"
             );
+        },
+    },
+    Case {
+        name: "rounded_shadow",
+        // The shadow of a window whose corners a radius of 4 cuts away: the shadow follows the rounded silhouette, so the
+        // golden pins its rounded corners on every renderer.
+        layers: || vec![rounded_window(4.0, one(shadow()))],
+        software: true,
+        tolerance: SHAPE_TOLERANCE,
+        probes: |image| {
+            assert_eq!(rgb(image, 12, 10), ORANGE, "the window is over its shadow");
+            // The top-left corner pixel is outside the radius: the blue half shows there, darkened by the shadow at most.
+            let top_left = rgb(image, 8, 7);
+            assert!(
+                top_left.iter().zip(BLUE).all(|(got, plain)| got <= &plain),
+                "the radius cuts the window's top-left corner away: {top_left:?}"
+            );
+            // The bottom-right corner pixel is outside the radius, over the pale half and inside the shadow moved down.
+            let corner = rgb(image, 23, 15);
+            assert!(
+                corner.iter().zip(PALE).all(|(got, plain)| *got < plain),
+                "where the radius cut the window away its shadow shows: {corner:?}"
+            );
+            assert_eq!(rgb(image, 30, 1), PALE, "and the far corner is untouched");
         },
     },
     Case {
