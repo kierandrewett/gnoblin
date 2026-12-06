@@ -1587,17 +1587,16 @@ fn an_argument_after_an_outputs_key_is_an_error_in_either_order_and_never_the_ke
 
 #[test]
 fn a_collection_written_with_properties_is_an_error_not_an_empty_collection() {
-    for field in ["output", "touchpad-gestures"] {
-        let document = document(&format!("{field} x=1\n"));
-        assert_eq!(
-            errors(&document),
-            vec![format!(
-                "config.kdl:1:{}: properties are not allowed on `{field}`: its entries go in a block, as in `{field} {{ … }}`",
-                field.len() + 2
-            )]
-        );
-        assert!(document.accepted().is_none());
-    }
+    // `output` is the core collection left: touchpad gestures and workspaces are plugin blocks now.
+    let document = document("output x=1\n");
+    assert_eq!(
+        errors(&document),
+        vec![
+            "config.kdl:1:8: properties are not allowed on `output`: its entries go in a block, as in `output { … }`"
+                .to_owned()
+        ]
+    );
+    assert!(document.accepted().is_none());
 }
 
 #[test]
@@ -1639,18 +1638,10 @@ fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
             "config.kdl:1:8",
             "a number with a fraction",
         ),
-        (
-            "touchpad-gestures {\n    gesture true {\n    }\n}\n",
-            "config.kdl:2:13",
-            "a boolean",
-        ),
+        ("output true {\n    scale 2\n}\n", "config.kdl:1:8", "a boolean"),
     ] {
         let document = document(text);
-        let field = if text.starts_with("output") {
-            "output"
-        } else {
-            "touchpad-gestures"
-        };
+        let field = "output";
         assert_eq!(
             errors(&document),
             vec![format!(
