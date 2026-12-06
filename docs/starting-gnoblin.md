@@ -133,9 +133,10 @@ The **Outputs** menu shows the output as two lines, the same as `gnoblinctl outp
 the supersample factor, and adds or removes an output.
 
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay over each window's picture, in the style of
-Minecraft's F3 debug screen. Each line of text sits on its own dark strip. The overlay takes no input, so you can still
-click and type in the session underneath it. The session never gets Ctrl+Shift+F12, and the devkit remembers whether
-the overlay was shown for next time.
+Minecraft's F3 debug screen. Each line of text sits on its own dark strip.
+
+The overlay takes no input, so you can still click and type in the session underneath it. The session never gets
+Ctrl+Shift+F12, and the devkit remembers whether the overlay was shown for next time.
 
 It shows only what the devkit measured or the session reported. A value it does not know is left out, and so is a line
 with nothing in it. Labels and units are grey and values are light.
@@ -160,11 +161,14 @@ The top right is about the system:
 - `Mem`: the memory the compositor and the devkit hold;
 - `Cast`: whether frames arrive as GPU buffers or shared memory.
 
-The bottom left shows a chart of frame times with one bar per frame, newest at the right. A bar is green when its frame
-came within a quarter period of on time, yellow when it was a refresh late and red when it was two or more late. A
-single frame varies around the refresh period, so a bar gets that quarter period of room. Gaps while the desktop was
-still are grey. Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top. The
-lowest, mean and highest times are written above the bars.
+The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
+
+- A bar is green when its frame came within a quarter period of on time, yellow when it was a refresh late and red
+  when it was two or more late. A single frame varies around the refresh period, so a bar gets that quarter period of
+  room.
+- Gaps while the desktop was still are grey.
+- Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top.
+- The lowest, mean and highest times are written above the bars.
 
 The bottom right shows the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of
 one core.
