@@ -5,7 +5,7 @@
 //! not cover, and the failure then shows up only as a build error on the runner. This check makes the link
 //! between the two explicit:
 //!
-//! - Every `-sys` crate in `Cargo.lock` (root, `crates/gnoblin-devkit` and `extensions/gnoblin-xr`) appears in [`NATIVE`]
+//! - Every `-sys` crate in `Cargo.lock` (root and `crates/gnoblin-devkit`) appears in [`NATIVE`]
 //!   or [`NO_NATIVE`].
 //! - Every Debian package [`NATIVE`] names appears in the script's list.
 //! - Every entry in [`NATIVE`] and [`NO_NATIVE`] still appears in a lock file, so the table cannot rot.
@@ -16,11 +16,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const SCRIPT: &str = "scripts/ci-install-system-libraries.sh";
-const LOCK_FILES: &[&str] = &[
-    "Cargo.lock",
-    "crates/gnoblin-devkit/Cargo.lock",
-    "extensions/gnoblin-xr/Cargo.lock",
-];
+const LOCK_FILES: &[&str] = &["Cargo.lock", "crates/gnoblin-devkit/Cargo.lock"];
 
 /// `-sys` crates that link a system library, with the Debian packages that provide it.
 const NATIVE: &[(&str, &[&str])] = &[
@@ -58,11 +54,6 @@ const NO_NATIVE: &[&str] = &[
     "web-sys",
     "windows-sys",
 ];
-
-/// The `-sys` crates [`NATIVE`] says link a system library, for `native-probe`, which accounts for each of them.
-pub fn native_crates() -> impl Iterator<Item = &'static str> {
-    NATIVE.iter().map(|(name, _)| *name)
-}
 
 pub fn run() -> ExitCode {
     match check(Path::new(".")) {

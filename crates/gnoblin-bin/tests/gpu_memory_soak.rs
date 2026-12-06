@@ -1,4 +1,4 @@
-//! A soak of the real session's memory: the compositor and a client that churns (tests/gpu-memory-soak/DESIGN.md).
+//! A soak of the real session's memory: the compositor and a client that churns (crates/gnoblin-wayland/DESIGN.md).
 //!
 //! The session is [`Compositor::run`] on a headless backend with the renderer the soak is told to use and the stock providers of the
 //! std library, and a Wayland client opens, resizes and closes windows, takes screenshots, toggles supersampling and hotplugs a second
@@ -339,7 +339,7 @@ fn the_session_keeps_its_memory_bounded_under_churn() {
     let sample_every: u64 = setting("GNOBLIN_SOAK_SAMPLE_SECONDS", "10")
         .parse()
         .expect("GNOBLIN_SOAK_SAMPLE_SECONDS is a number");
-    let out_path = setting("GNOBLIN_SOAK_OUT", "gpu-memory-soak.jsonl");
+    let out_path = setting("GNOBLIN_SOAK_OUT", "gpu_memory_soak.jsonl");
     let mut out = fs::File::create(&out_path).expect("the series file");
     let renderer_name = setting("GNOBLIN_SOAK_RENDERER", "software");
     // A run that grows without bound would end in the kernel's OOM killer, which leaves no series. Past this many

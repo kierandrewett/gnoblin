@@ -3,7 +3,7 @@
 //!
 //! `install` copies the binaries the build wrote to `target/<profile>/` and the data files under
 //! `data/` and the portal crate's `data/` into `<destdir><prefix>`, in the layout the binaries read:
-//! `bin/gnoblin`, `libexec/xdg-desktop-portal-gnoblin`, `bin/gnoblin-devkit` and `libexec/gnoblin-xr` when they were
+//! `bin/gnoblin`, `libexec/xdg-desktop-portal-gnoblin` and `bin/gnoblin-devkit` when it was
 //! built, and so on. Files
 //! that name an absolute path (the Wayland session entry and the
 //! portal's D-Bus service) carry an `@PREFIX@` placeholder, replaced with the prefix as the file is
@@ -184,13 +184,6 @@ const ITEMS: &[InstallItem] = &[
         mode: FileMode::Program,
         template: false,
     },
-    // The XR extension, from its own workspace (`extensions/gnoblin-xr`). `just dist` builds it into
-    // the same target directory; the guardian finds it in `libexec` and starts it only when the user
-    // sets `GNOBLIN_XR=1`.
-    InstallItem::BuiltIfPresent {
-        name: "gnoblin-xr",
-        to: "libexec/gnoblin-xr",
-    },
     InstallItem::File {
         from: InstallSource::Built("libpam_gnoblin_keyring.so"),
         to: "lib/security/pam_gnoblin_keyring.so",
@@ -210,7 +203,7 @@ const ITEMS: &[InstallItem] = &[
         template: true,
     },
     // The application entry of the nested session's windows (the devkit's, and a nested `gnoblin`'s): their app id is
-    // `org.gnoblin.Session`, and GNOME groups a toplevel under the entry of that name.
+    // `org.gnoblin.Session`, and the host desktop groups a toplevel under the entry of that name.
     InstallItem::File {
         from: InstallSource::Repo("packaging/session/org.gnoblin.Session.desktop"),
         to: "share/applications/org.gnoblin.Session.desktop",
@@ -1222,10 +1215,7 @@ mod tests {
 
     #[test]
     fn the_programs_of_other_workspaces_are_installed_only_when_they_were_built() {
-        for (name, to) in [
-            ("gnoblin-xr", "libexec/gnoblin-xr"),
-            ("gnoblin-devkit", "bin/gnoblin-devkit"),
-        ] {
+        for (name, to) in [("gnoblin-devkit", "bin/gnoblin-devkit")] {
             let built = std::env::temp_dir().join(format!("gnoblin-dist-{name}-{}", std::process::id()));
             fs::create_dir_all(&built).unwrap();
             let without = plan(&repo_root(), &built, "lib").unwrap();

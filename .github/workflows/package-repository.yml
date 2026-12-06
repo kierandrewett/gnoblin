@@ -5,7 +5,7 @@ name: Package repository
 # rules and the key handling.
 #
 # It is a reusable workflow. The caller uploads the packages it built as artifacts named packages-<release_tag>-<arch>
-# and passes the inputs below; the release workflow that does this is tracked in issue #379.
+# and passes the inputs below.
 #
 # Without the signing key (a fork, a pull request, a run before the key exists) the tree is built and verified with a
 # throw-away key, kept as a workflow artifact, and not uploaded. Publication needs all of:
@@ -82,8 +82,7 @@ jobs:
     env:
       PROJECT: gnoblin
       CHANNEL: ${{ inputs.channel }}
-      # The Debian suite the deb packages are for. The prefix needs glibc 2.43, glib 2.86, GTK 4.20 and the other
-      # libraries the prefix links, which Debian testing has.
+      # The Debian suite the deb packages are built for: Debian testing.
       DEB_SUITE: forky
       REPO_URL: ${{ vars.REPO_URL || 'https://repo.gnoblin.org' }}
     steps:
@@ -208,9 +207,8 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_ENDPOINT_URL: ${{ vars.AWS_ENDPOINT_URL }}
-          # The first nightly publish uploaded the large Arch package and then failed on its small .sig with
-          # SignatureDoesNotMatch, on aws-cli 2.23.6. Since 2.23 the CLI adds a CRC32 trailer checksum to uploads, which
-          # S3-compatible stores such as R2 are known to reject. "when_required" turns that off.
+          # aws-cli 2.23 and later add a CRC32 trailer checksum to uploads, which S3-compatible stores such as R2 reject
+          # with SignatureDoesNotMatch. "when_required" turns that off.
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |

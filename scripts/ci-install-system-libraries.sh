@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install the system packages the Rust workspaces need on a hosted GitHub runner (Ubuntu 24.04) or in a container of
 # one of the distributions CI tests on (Debian, Fedora, Arch Linux, openSUSE). This script is the one place the list
-# lives: rust.yml, matrix.yml, wlcs.yml and scripts/parity-reference.sh run it and CONTRIBUTING.md names it, and none of
-# them repeats the list.
+# lives: the workflows and scripts/ci/distro-test.sh run it and CONTRIBUTING.md names it, and none of them repeats the
+# list.
 #
-#   scripts/ci-install-system-libraries.sh                what `cargo build` and `cargo test --workspace` of the root
-#                                                         workspace and of extensions/gnoblin-xr need: the libraries
-#                                                         they link and the programs and drivers the tests start or load
+#   scripts/ci-install-system-libraries.sh                what `cargo build` and `cargo test --workspace` need: the
+#                                                         libraries they link and the programs and drivers the tests
+#                                                         start or load
 #   scripts/ci-install-system-libraries.sh GROUP ...      those, plus each GROUP:
 #                                                           toolchain  the compiler, pkg-config, git and Python a bare
 #                                                                      distribution container lacks (a hosted runner has
@@ -39,10 +39,10 @@ libraries=(
     "dbus-daemon|dbus-daemon|dbus|dbus-1-daemon"                                                        # the compat adapters' tests start a private bus and fail without it
     "pipewire|pipewire|pipewire|pipewire"                                                               # gnoblin-capture, gnoblin-pipewire-export and the cast tests start a private daemon
     "pipewire-bin|pipewire-utils|-|pipewire-tools"                                                      # pw-dump, which the cast and portal tests run (Arch's pipewire package has it)
-    "xwayland|xorg-x11-server-Xwayland|xorg-xwayland|xwayland"                                          # three gnoblin-xwayland unit tests fail without an Xwayland on PATH; real X11 tests run with it
+    "xwayland|xorg-x11-server-Xwayland|xorg-xwayland|xwayland"                                          # gnoblin-xwayland unit tests fail without an Xwayland on PATH; real X11 tests run with it
     "libegl1|mesa-libEGL|-|Mesa-libEGL1"                                                                # smithay opens libEGL.so.1 at run time and panics without it; pulls in Mesa's llvmpipe
     "libvulkan1|vulkan-loader|vulkan-icd-loader|libvulkan1"                                             # the Vulkan renderer's loader; its tests skip without a loader and a device
-    "mesa-vulkan-drivers|mesa-vulkan-drivers|vulkan-swrast|libvulkan_lvp"                               # lavapipe, the software Vulkan device the renderer's 38 tests run on
+    "mesa-vulkan-drivers|mesa-vulkan-drivers|vulkan-swrast|libvulkan_lvp"                               # lavapipe, the software Vulkan device the renderer's tests run on
     "vulkan-validationlayers|vulkan-validation-layers|vulkan-validation-layers|vulkan-validationlayers" # Khronos validation layer: the renderer's validation test skips without it
     "libwayland-dev|wayland-devel|wayland|wayland-devel"                                                # wayland-sys probes wayland-client and wayland-server with pkg-config unless its dlopen feature is on
     "libdrm-dev|libdrm-devel|libdrm|libdrm-devel"                                                       # drm-sys and smithay's DRM backend: pkg-config libdrm

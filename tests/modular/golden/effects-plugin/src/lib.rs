@@ -1,4 +1,4 @@
-//! Golden plugin of example 12 that writes an effect list (`contributing/abi-compatibility.md`).
+//! Golden plugin of example 12 that writes an effect list (`crates/gnoblin-core-abi/DESIGN.md`).
 //!
 //! `GnoblinEffect` is passed as an array, and it grew when the `shader` kind was added. This plugin is built against the struct as it
 //! was before (152 bytes, no `source`, `params` or `n_params`) and stored as a binary, so running it on a core that has the larger

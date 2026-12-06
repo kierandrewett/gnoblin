@@ -1,10 +1,11 @@
 # What wlcs is expected to do against the Rust compositor.
 #
-# `core` is the subset scripts/wlcs.sh runs by default: the Phase 2 core and the later-phase protocol suites (pointer
-# constraints, relative pointer, text input, data device, primary selection, xdg-decoration, fractional scale). `passing`
-# is every test that passes today and is generated (`scripts/wlcs.sh --update`): a test in it that stops passing is a
-# regression, and CI runs exactly this list. Everything else in the subset has to match a `known_failure` pattern, each
-# with the reason and the Beads issue that owns it; a known failure that starts passing must move to `passing`.
+# `core` is the subset scripts/wlcs.sh runs by default: the core protocol suites and the suites of the extensions the
+# compositor serves (pointer constraints, relative pointer, text input, data device, primary selection, xdg-decoration,
+# fractional scale). `passing` is every test that passes, and is generated (`scripts/wlcs.sh --update`): a test in it
+# that stops passing is a regression, and CI runs exactly this list. Everything else in the subset has to match a
+# `known_failure` pattern, each with the reason and the issue that tracks it; a known failure that starts passing must
+# move to `passing`.
 
 core = [
     "SelfTest.*",
@@ -564,15 +565,15 @@ issue = "gnoblin-wrns"
 
 [[known_failure]]
 pattern = "CopyCutPaste.given_sink_has_focus_when_source_makes_offer_sink_sees_offer"
-reason = "ledger decision, Mutter parity: the suite sets the selection from a client that never has the keyboard (the sink's window took it) with serial 0, and the compositor ignores a selection set by a client without the keyboard, as Mutter has since 3.34, so a background program cannot swap what the user is about to paste; a clipboard manager uses data-control. Pinned by `a_selection_from_a_client_without_the_keyboard_is_ignored` in tests/selection.rs"
+reason = "the suite sets the selection from a client that never has the keyboard (the sink's window took it) with serial 0, and the compositor ignores a selection set by a client without the keyboard, so a background program cannot swap what the user is about to paste; a clipboard manager uses data-control. Pinned by `a_selection_from_a_client_without_the_keyboard_is_ignored` in crates/protocols/wl-data-device-manager/tests/selection.rs"
 issue = "gnoblin-of0d"
 
 [[known_failure]]
 pattern = "PrimarySelection.sink_can_*"
-reason = "ledger decision, Mutter parity: the same rule as the clipboard (CopyCutPaste above): the suite sets the primary selection from a client that does not have the keyboard, and Smithay ignores it"
+reason = "the same rule as the clipboard (CopyCutPaste above): the suite sets the primary selection from a client that does not have the keyboard, and Smithay ignores it"
 issue = "gnoblin-of0d"
 
 [[known_failure]]
 pattern = "PrimarySelection.source_*_request"
-reason = "ledger decision, Mutter parity: the same rule as the clipboard (CopyCutPaste above); source_can_offer, which sets nothing from a client without the keyboard, passes"
+reason = "the same rule as the clipboard (CopyCutPaste above); source_can_offer, which sets nothing from a client without the keyboard, passes"
 issue = "gnoblin-of0d"

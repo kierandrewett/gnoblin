@@ -35,8 +35,7 @@ use crate::value::Value;
 
 /// Every top-level key the document accepts, generated from the schema.
 ///
-/// The generated list is compared against the recorded inventory in
-/// `tests/parity/contracts/config-keys.json` by `tests/contract.rs`. It includes
+/// It includes
 /// `plugin-sections`, the table the document keeps the plugin sections of
 /// `config.kdl` under. Every other top-level node of `config.kdl` is a plugin section.
 pub use crate::generated::TOP_LEVEL_KEYS;

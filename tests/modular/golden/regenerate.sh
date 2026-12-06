@@ -15,7 +15,7 @@
 # The effects plugin is the exception to "built from the SDK of base": it is built in a detached worktree of base with
 # effects-sdk.patch applied, which takes only the shader fields (`source`, `params`, `n_params`) out of `GnoblinEffect` and the SDK
 # line that fills them, so the struct is the 152 bytes it was before it grew. It exists to show that a plugin built before a field
-# was appended to a struct passed as an array runs on the library that has the field (contributing/abi-compatibility.md). Its
+# was appended to a struct passed as an array runs on the library that has the field (crates/gnoblin-core-abi/DESIGN.md). Its
 # source is the one in this directory; only the struct it was compiled with is the old one. The patched tree is never committed.
 #
 # Recipe (what makes the files small and the build repeatable on one toolchain):

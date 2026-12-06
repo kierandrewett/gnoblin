@@ -71,7 +71,6 @@ members = [
     "crates/gnoblin-output",
     "crates/gnoblin-pipewire-export",
     "crates/gnoblin-polkit-auth",
-    "crates/gnoblin-parity",
     "crates/gnoblin-proto",
     "crates/gnoblin-render",
     "crates/gnoblin-render-frame",
@@ -139,19 +138,16 @@ members = [
     "plugins/*",
     "xtask",
 ]
-# `extensions/` packages are separate workspaces with their own lockfiles and target dirs (extensions/README.md).
-#
-# The developer viewer `crates/gnoblin-devkit` is a workspace of its own too, with its own `Cargo.lock`. Its window stack
-# (eframe on winit) turns on `wayland-backend`'s `client_system` feature, and Cargo unifies features across a workspace:
-# as a member it switched every crate's `wayland-client`, the nested backend's among them, to libwayland in a
+# The developer viewer `crates/gnoblin-devkit` is a workspace of its own, with its own lockfile and target dir. Its window
+# stack (eframe on winit) turns on `wayland-backend`'s `client_system` feature, and Cargo unifies features across a
+# workspace: as a member it switched every crate's `wayland-client`, the nested backend's among them, to libwayland in a
 # `--workspace` build. Outside the workspace it builds with its own feature set and leaves the session's untouched.
-exclude = ["extensions", "crates/gnoblin-devkit"]
+exclude = ["crates/gnoblin-devkit"]
 
 [workspace.package]
-# The rewrite ships as 0.2.0 and the IPC version is exactly the Gnoblin version,
-# so candidate builds are `0.2.0-alpha.N`. The release workflow, tracked in issue #379, sets the released
-# version; do not edit this by hand. The entries of the published SDK crates in `[workspace.dependencies]`
-# carry the same version and change with it.
+# Candidate builds are `0.2.0-alpha.N`, and the IPC version is exactly the Gnoblin version. A release sets the released
+# version; do not edit it by hand. The entries of the published SDK crates in `[workspace.dependencies]` carry the same
+# version and change with it.
 version = "0.2.0-alpha.0"
 edition = "2024"
 rust-version = "1.97.0"
@@ -159,7 +155,7 @@ license = "GPL-2.0-or-later"
 repository = "https://github.com/kierandrewett/gnoblin"
 # Workspace crates are built from the tree and packaged by the distribution
 # packaging, never uploaded to crates.io. The Rust plugin SDK is the exception: its
-# nine crates (listed in `[workspace.dependencies]`) set `publish = true`.
+# crates (listed in `[workspace.dependencies]`) set `publish = true`.
 publish = false
 # `rust-version` is the measured MSRV: the newest `rust-version` among the exact
 # pinned dependencies (`cranelift-*` 0.137.1 needs 1.97.0; 1.96.0 fails). `just msrv`
@@ -243,7 +239,7 @@ toml = "1.2.0"
 # The Wayland compositor library the engine is built on. A git revision, not a crates.io release: 0.7.0 is from
 # 2025-06-24 and lacks protocols the session needs (`ext-image-copy-capture-v1`), so the pin tracks
 # master until a release carries them. Every member takes the same revision, and a
-# bump is its own change with a full parity run.
+# bump is its own change.
 #
 # Revision: 65aa86fa5236e41775c313408102a5d5c2d1e2ca (2026-11-04, "input/tablet:
 # Send the old focus its frame before proximity_in"). Reported version is 0.7.0,
@@ -322,12 +318,13 @@ clap_complete = "4.6.9"
 # Column widths of terminal text (CJK and emoji are two columns wide).
 unicode-width = "0.2.3"
 
+# `gnoblin-lock-auth` opens libpam with dlopen, so a build needs no libpam development files.
+libloading = "0.8.9"
 # The effective user, for the IPC socket's ownership check: the socket is only as
 # private as the directory holding it, and a directory owned by another account is a
 # directory that account controls. It is already in the graph (calloop uses it), and
-# it is the smallest safe way to ask the kernel who this process is `libc` would
+# it is the smallest safe way to ask the kernel who this process is: `libc` would
 # need `unsafe`, which the workspace forbids.
-libloading = "0.8.9"
 rustix = { version = "1.1.6", features = ["process"] }
 
 # The shared primitives: geometry, transform, scale, identities, ticks and error

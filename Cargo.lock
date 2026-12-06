@@ -1746,28 +1746,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gnoblin-parity"
-version = "0.2.0-alpha.0"
-dependencies = [
- "futures-lite",
- "gnoblin-compositor",
- "gnoblin-dialog-api",
- "gnoblin-input-eis",
- "gnoblin-std-wm",
- "gnoblin-wayland",
- "gnoblinctl",
- "reis",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "toml",
- "wayland-client",
- "wayland-protocols",
- "zbus",
-]
-
-[[package]]
 name = "gnoblin-pipewire-export"
 version = "0.2.0-alpha.0"
 dependencies = [

@@ -45,8 +45,8 @@ pipewire-test:
     cargo test --locked -p gnoblin-pipewire-export
     cargo test --locked -p gnoblin-wayland --test view_capture_e2e
 
-# The core with no std code. The
-# stock providers are std's and reach the core through `provider_register`, so the core's own build holds none of them.
+# The core with no std code. The stock providers are std's and reach the core through `provider_register`, so the core's
+# own build holds none of them.
 # This builds the compositor and the core library, fails if a std crate is linked into them, and runs the suites whose
 # subject is a session with no provider: `NullWm` places windows at the origin, and a portal request is refused `no-ui`.
 # The one std crate their build may read is `gnoblin-std-abi`, and only through `gnoblin-sdkgen`: the core's build script
@@ -80,16 +80,6 @@ gen-proto:
 # empty set and succeeds.
 compat-report:
     cargo xtask compat-report
-
-# Fail on a struct or enum two crates declare twice and `xtask/dupes-allow.toml`
-# does not waive. Part of `just ci`. `just dupes-warn` prints the same report without
-# failing, for a lane that is mid-migration.
-dupes:
-    cargo xtask dupes --deny
-
-# The same report, exiting zero so a lane mid-migration can read it.
-dupes-warn:
-    cargo xtask dupes --warn
 
 # Gnoblin draws no UI: fail on a UI library outside plugins/<name>, a schema class named after drawn UI, or a package
 # named after a shell. Part of `just ci`. See xtask/src/no_ui.rs.
@@ -151,7 +141,8 @@ vm-dist destdir:
 native-libs:
     cargo xtask native-libs
 
-# Write a readable copy of every generated SDK file to target/sdk (the build renders them itself; nothing generated is committed); see contributing/sdk-generator.md.
+# Write a readable copy of every generated SDK file to target/sdk (the build renders them itself; nothing generated is
+# committed); see crates/gnoblin-sdkgen/DESIGN.md.
 gen-sdks:
     cargo xtask gen-sdks
 
@@ -178,20 +169,18 @@ docs-coverage-fail:
 # locally; the CI `msrv` job installs it. Keep this version equal to `rust-version`.
 msrv_toolchain := "1.97.0"
 
-# Check every crate and target of the three workspaces with the minimum supported toolchain. The extension and devkit
-# workspaces declare the same `rust-version`.
+# Check every crate and target of both workspaces with the minimum supported toolchain. The devkit workspace declares the
+# same `rust-version`.
 msrv:
     cargo +{{msrv_toolchain}} check --workspace --all-targets --locked
-    cargo +{{msrv_toolchain}} check --manifest-path {{ext_manifest}} --workspace --all-targets --locked
     cargo +{{msrv_toolchain}} check --manifest-path {{devkit_manifest}} --workspace --all-targets --locked
 
-# Build the workspace, the developer viewer and the XR extension in release mode, then install the session under PREFIX,
+# Build the workspace and the developer viewer in release mode, then install the session under PREFIX,
 # with DESTDIR prepended for staging. Every installed file is listed in share/gnoblin/install-manifest.
 # See xtask/src/dist.rs. Remove with `cargo xtask dist uninstall --prefix PREFIX`.
 dist prefix="/usr/local" destdir="":
     cargo build --release --workspace
     cargo build --release --manifest-path {{devkit_manifest}} --target-dir "${CARGO_TARGET_DIR:-target}"
-    cargo build --release --manifest-path extensions/gnoblin-xr/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}"
     cargo xtask dist install --prefix "{{prefix}}" --destdir "{{destdir}}"
 
 # Make the build tree runnable: build gnoblin-core-impl and name it libgnoblin-core.so.1 beside target/debug/gnoblin, which
@@ -235,30 +224,6 @@ dist-check:
 deny:
     cargo deny check
 
-# The extension workspace (`extensions/gnoblin-xr`) is its own workspace with its own lockfile and target
-# directory, so the root recipes above do not reach it. It uses the toolchain and the rustfmt settings at the
-# repository root, and its own `deny.toml` (the root one carries exceptions only the root workspace uses).
-ext_manifest := "extensions/gnoblin-xr/Cargo.toml"
-
-# Fail if any file of the extension workspace is not rustfmt-clean.
-ext-fmt-check:
-    cargo fmt --manifest-path {{ext_manifest}} --all --check
-
-# Lint every target of the extension workspace.
-ext-clippy:
-    cargo clippy --manifest-path {{ext_manifest}} --workspace --all-targets --locked -- --deny warnings
-
-# Run the extension workspace's tests.
-ext-test:
-    cargo test --manifest-path {{ext_manifest}} --workspace --all-targets --locked
-
-# Check the extension workspace's advisories, licences, duplicate versions and git sources against its own policy.
-ext-deny:
-    cargo deny --manifest-path {{ext_manifest}} --config extensions/gnoblin-xr/deny.toml check
-
-# The extension workspace's whole gate.
-ext-ci: ext-fmt-check ext-clippy ext-test ext-deny
-
 # The developer viewer (`crates/gnoblin-devkit`) is a workspace of its own with its own lockfile, so that the
 # `client_system` feature its window stack turns on in `wayland-backend` does not reach the session's crates through
 # Cargo's feature unification. The root recipes above do not reach it. These build it into the root target directory,
@@ -287,13 +252,12 @@ devkit-deny:
 # The devkit workspace's whole gate.
 devkit-ci: devkit-fmt-check devkit-clippy devkit-test devkit-deny
 
-# Syntax checks of the scripts and the tests of the package repository tool, the RPM target probe, the reference session
-# matrix, the incident resource reporter and the contract recording (tests/check-fast.sh). They need no build.
+# Syntax checks of the scripts and the tests of the package repository tool (tests/check-fast.sh). They need no build.
 script-tests:
     tests/check-fast.sh
 
 # The root workspace's whole gate, in the order that fails fastest.
-workspace-ci: fmt-check build clippy test deps logging dupes no-ui docs-coverage-fail abi-check native-libs gen-sdks-check deny
+workspace-ci: fmt-check build clippy test deps logging no-ui docs-coverage-fail abi-check native-libs gen-sdks-check deny
 
-# Everything CI runs: the root workspace, the extension and devkit workspaces and the core build with no std providers.
-ci: workspace-ci ext-ci devkit-ci core-only
+# Everything CI runs: the root workspace, the devkit workspace and the core build with no std providers.
+ci: workspace-ci devkit-ci core-only

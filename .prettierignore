@@ -6,11 +6,6 @@ node_modules/
 *.patch
 *.lock
 
-# Generated pages: a formatter would change the text their generators compare against.
-tests/parity/adapter-support-matrices.md
-tests/native-probe/MATRIX.md
-
 # Frozen fixtures the native tests compare byte for byte; a formatter would change them.
 crates/gnoblin-std-impl/tests/fixtures/reference/
-crates/gnoblin-std-impl/tests/fixtures/paint/
 crates/gnoblin-core-impl/tests/fixtures/model/

@@ -88,9 +88,9 @@ jobs:
           key: infra-rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: infra-rust-${{ runner.os }}-
       - name: Build the website
-        # Writes the reference data of the object model (reference.json, which the API reference pages are built from), checks the
-        # every fenced Rust example in docs/ with cargo check, then fails on a broken link in docs/, a page that is not in the sidebar
-        # and a heading link that does not exist.
+        # Writes the reference data of the object model (reference.json, which the API reference pages are built
+        # from), checks every fenced Rust example in docs/ with cargo check, then fails on a broken link in docs/, a
+        # page that is not in the sidebar and a heading link that does not exist.
         working-directory: infra/site
         run: yarn build
       - uses: actions/upload-artifact@v7

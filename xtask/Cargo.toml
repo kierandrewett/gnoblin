@@ -19,7 +19,8 @@ gnoblin-core-abi = { path = "../crates/gnoblin-core-abi", features = ["build-sup
 gnoblin-std-abi = { path = "../crates/gnoblin-std-abi", features = ["build-support"] }
 # And the services library's (`gnoblin-services-abi`).
 gnoblin-services-abi = { path = "../crates/gnoblin-services-abi", features = ["build-support"] }
-# The generator of every language SDK: `dist` installs its editor files and `docs-parity` reads its TypeScript surface.
+# The SDK generator: `gen-sdks` renders and checks the SDK, `docs-coverage` and `docs-examples` read its catalog,
+# and the ABI and install commands use its C-type grammar and header renderer.
 gnoblin-sdkgen = { path = "../crates/gnoblin-sdkgen" }
 
 # The duplicate-type report parses every crate's Rust source, so it needs the

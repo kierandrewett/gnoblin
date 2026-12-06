@@ -787,8 +787,8 @@ const PIPEWIRE_EXPORT_ALLOWED: &[&str] = &[
 
 /// Crates allowed to link `pipewire` directly. `gnoblin-pipewire-export` is the frame export;
 /// `gnoblin-service-privacy` reads capture-node state from the registry; `gnoblin-services-impl`
-/// is the plugin's audio client (devices, streams, volumes, defaults; design/contrib-services.md,
-/// phase 2); `gnoblin-devkit` reads an output's screen cast to show it in its window. Each is listed here so that a new
+/// is the plugin's audio client (devices, streams, volumes, defaults; crates/gnoblin-services-impl/DESIGN.md);
+/// `gnoblin-devkit` reads an output's screen cast to show it in its window. Each is listed here so that a new
 /// PipeWire user is a reviewed change to this rule, not an accident.
 const PIPEWIRE_LINKERS: &[&str] = &[
     "gnoblin-devkit",
@@ -1188,12 +1188,12 @@ const PAM_KEYRING_CRATE: &str = "pam-gnoblin-keyring";
 /// compositor as an optional dependency of that feature.
 const TESTKIT_IN_THE_DRIVER: &str = "gnoblin-core-impl";
 
-/// The test kit and the parity harness are development dependencies only.
+/// The test kit is a development dependency only.
 fn dev_crates(package: &Package, dep: &Dep) -> Option<String> {
-    if dep.name != "gnoblin-testkit" && dep.name != "gnoblin-parity" {
+    if dep.name != "gnoblin-testkit" {
         return None;
     }
-    if dep.kind == DepKind::Dev || (package.name == TESTKIT_IN_THE_DRIVER && dep.name == "gnoblin-testkit") {
+    if dep.kind == DepKind::Dev || package.name == TESTKIT_IN_THE_DRIVER {
         return None;
     }
     Some(format!(

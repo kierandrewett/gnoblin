@@ -3,7 +3,7 @@
 #
 # This is a workspace of its own, outside the repository's, so a build of the repository never rebuilds them: the stored
 # binaries are the test subject. `regenerate.sh` is the one recipe that builds them (an owner runs it, see its header and
-# contributing/abi-compatibility.md); `golden.lock` records what it produced.
+# crates/gnoblin-core-abi/DESIGN.md); `golden.lock` records what it produced.
 [workspace]
 resolver = "3"
 members = ["core-plugin", "std-plugin", "effects-plugin"]

@@ -1,5 +1,5 @@
-# Groups the generated release notes. GitHub reads this file when the release workflow runs gh release create
-# --generate-notes. A pull request lands in the first category whose label it carries.
+# Groups the generated release notes. GitHub reads this file when a release is created with generated notes
+# (`gh release create --generate-notes`). A pull request lands in the first category whose label it carries.
 changelog:
   exclude:
     labels:

@@ -8,7 +8,7 @@ name: Test matrix
 #             Vulkan on lavapipe
 #   drm-vm    each distribution's cloud image under KVM: the installed gnoblin on its DRM backend with real clients
 #             (foot, GTK 4, GTK 3, Firefox, X11 through Xwayland) and real input, on a 2D virtual GPU with llvmpipe
-#   gpu-vm    the same checks with virgl on a real GPU, on a self-hosted runner (see contributing/testing.md, "CI")
+#   gpu-vm    the same checks with virgl on a real GPU, on a self-hosted runner (see CONTRIBUTING.md, "The GPU runner")
 #
 # Every job runs a script or a `just` recipe a developer can run the same way; the workflow only chooses where.
 
@@ -203,9 +203,9 @@ jobs:
           path: ${{ runner.temp }}/vm-out
           retention-days: 14
 
-  # The real-GPU lane runs on a self-hosted runner labelled `gnoblin-gpu` (contributing/testing.md says how to add one). It runs
-  # only when the repository variable GNOBLIN_GPU_RUNNER is `true`, so no job waits for a runner that does not exist,
-  # and never for a pull request: a self-hosted runner must not run code from a fork.
+  # The real-GPU job runs on a self-hosted runner labelled `gnoblin-gpu` (CONTRIBUTING.md, "The GPU runner", says how
+  # to add one). It runs only when the repository variable GNOBLIN_GPU_RUNNER is `true`, so no job waits for a runner
+  # that does not exist, and never for a pull request: a self-hosted runner must not run code from a fork.
   gpu-vm:
     name: DRM with virgl on a GPU, ${{ matrix.name }}
     needs: vm-dist

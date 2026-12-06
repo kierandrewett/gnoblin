@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-std-wm"
-description = "A window manager for tests: the protocol tests, the WLCS harness and the parity runs register it in place of a plugin. No session registers it."
+description = "A window manager for tests: the protocol tests and the WLCS harness register it in place of a plugin. No session registers it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

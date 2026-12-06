@@ -50,14 +50,14 @@ mod tests {
 
     #[test]
     fn an_entry_covers_its_file_or_its_directory_only() {
-        assert!(covers("crates/gnoblin-parity", "crates/gnoblin-parity/src/main.rs"));
+        assert!(covers("crates/gnoblin-devkit", "crates/gnoblin-devkit/src/main.rs"));
         assert!(covers(
-            "crates/gnoblin-parity/src/main.rs",
-            "crates/gnoblin-parity/src/main.rs"
+            "crates/gnoblin-devkit/src/main.rs",
+            "crates/gnoblin-devkit/src/main.rs"
         ));
         assert!(!covers(
-            "crates/gnoblin-parity",
-            "crates/gnoblin-parity-extra/src/lib.rs"
+            "crates/gnoblin-devkit",
+            "crates/gnoblin-devkit-extra/src/lib.rs"
         ));
         assert!(!covers(
             "crates/compat/gnoblin-compat-host/src/session/compat.rs",
