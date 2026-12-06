@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-protocol-client"
-description = "The client of Gnoblin example 47: makes a counter of example_counter_v1, the protocol the example plugin serves, and adds to it."
+description = "The client of Gnoblin example 48: makes a counter of example_counter_v1, the protocol the example plugin serves, and adds to it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

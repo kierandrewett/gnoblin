@@ -118,15 +118,15 @@ pub struct Plugins {
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
     pub pointer: PathBuf,
-    /// Example 44: remaps keys with an input filter on the compositor thread; `key-remap::map FROM TO` changes its table.
+    /// Example 45: remaps keys with an input filter on the compositor thread; `key-remap::map FROM TO` changes its table.
     pub key_remap: PathBuf,
-    /// Example 45: a hot corner from a hit test on the compositor thread.
+    /// Example 46: a hot corner from a hit test on the compositor thread.
     pub hot_corner: PathBuf,
-    /// Example 46: a frame-time logger from a per-frame hook on the compositor thread.
+    /// Example 47: a frame-time logger from a per-frame hook on the compositor thread.
     pub frame_time: PathBuf,
-    /// Example 47: serves the protocol `example_counter_v1` from its XML.
+    /// Example 48: serves the protocol `example_counter_v1` from its XML.
     pub protocol: PathBuf,
-    /// Example 47's client: `counter-client START [AMOUNT...]` prints each total the plugin sends.
+    /// Example 48's client: `counter-client START [AMOUNT...]` prints each total the plugin sends.
     pub counter_client: PathBuf,
 }
 

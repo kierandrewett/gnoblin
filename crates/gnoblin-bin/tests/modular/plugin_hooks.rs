@@ -1,11 +1,11 @@
-//! Examples 44 to 47, run for real: the shipped binary on a headless backend, serving plugins whose hooks run on the compositor
+//! Examples 45 to 48, run for real: the shipped binary on a headless backend, serving plugins whose hooks run on the compositor
 //! thread.
 //!
-//! - Example 44's input filter rewrites a key before the compositor routes it, so example 28's chord on the remapped key runs and the
+//! - Example 45's input filter rewrites a key before the compositor routes it, so example 28's chord on the remapped key runs and the
 //!   chord on the key that was typed does not; switching the remapper off in `config.kdl` takes its filter out.
-//! - Example 45's hit test answers for the top-left corner, and the corner fires once each time the pointer comes into it.
-//! - Example 46's frame hook asks for frames until it has measured its sample, and reports the timing of presented frames.
-//! - Example 47 serves a protocol from its XML: its client makes a counter, adds to it and reads the totals the plugin sends; an add
+//! - Example 46's hit test answers for the top-left corner, and the corner fires once each time the pointer comes into it.
+//! - Example 47's frame hook asks for frames until it has measured its sample, and reports the timing of presented frames.
+//! - Example 48 serves a protocol from its XML: its client makes a counter, adds to it and reads the totals the plugin sends; an add
 //!   that overflows is the protocol's error; switching the plugin off removes the global.
 //!
 //! The ordering, dropping, injection, timing and removal rules of the hook table are tested in `gnoblin-wayland` (`plugin_hooks.rs`,
@@ -27,7 +27,7 @@ fn count(session: &Gnoblin, needle: &str) -> usize {
 const KEY_B: u32 = 48;
 
 #[test]
-fn example_44_remaps_a_key_before_another_plugins_chord_and_switching_it_off_takes_the_filter_out() {
+fn example_45_remaps_a_key_before_another_plugins_chord_and_switching_it_off_takes_the_filter_out() {
     let built = plugins();
     let launch = Launch::compositor(&[])
         .with_plugin(&built.key_remap)
@@ -81,7 +81,7 @@ fn example_44_remaps_a_key_before_another_plugins_chord_and_switching_it_off_tak
 }
 
 #[test]
-fn example_45_fires_the_hot_corner_once_each_time_the_pointer_comes_into_it() {
+fn example_46_fires_the_hot_corner_once_each_time_the_pointer_comes_into_it() {
     let launch = Launch::compositor(&[]).with_plugin(&plugins().hot_corner);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
@@ -107,7 +107,7 @@ fn example_45_fires_the_hot_corner_once_each_time_the_pointer_comes_into_it() {
 }
 
 #[test]
-fn example_46_measures_presented_frames_from_its_frame_hook() {
+fn example_47_measures_presented_frames_from_its_frame_hook() {
     let launch = Launch::compositor(&[]).with_plugin(&plugins().frame_time);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
@@ -118,7 +118,7 @@ fn example_46_measures_presented_frames_from_its_frame_hook() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// Runs example 47's client against the session with `args`: its exit code and what it printed.
+/// Runs example 48's client against the session with `args`: its exit code and what it printed.
 fn counter_client(session: &Gnoblin, args: &[&str]) -> (Option<i32>, String, String) {
     let output = Command::new(&plugins().counter_client)
         .args(args)
@@ -133,7 +133,7 @@ fn counter_client(session: &Gnoblin, args: &[&str]) -> (Option<i32>, String, Str
 }
 
 #[test]
-fn example_47_serves_its_protocol_to_a_client_and_switching_it_off_removes_the_global() {
+fn example_48_serves_its_protocol_to_a_client_and_switching_it_off_removes_the_global() {
     let built = plugins();
     let launch = Launch::compositor(&[]).with_plugin(&built.protocol);
     let mut session = Gnoblin::launch(Home::new(), launch);

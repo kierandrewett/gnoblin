@@ -1,4 +1,4 @@
-//! Example 46: a frame-time logger, from a per-frame hook that runs on the compositor thread.
+//! Example 47: a frame-time logger, from a per-frame hook that runs on the compositor thread.
 //!
 //! A frame hook runs before each frame of an output is composed and after it reached the screen, with the frame's timing: how long
 //! the compositor took to draw it, the time since the frame before and the output's refresh period. This plugin measures the first
@@ -9,7 +9,7 @@
 //! The hook keeps its sums behind a lock only the compositor thread takes, and posts each line to the plugin thread, because it runs
 //! inside the compositor's frame. Every line it logs starts with `frame-time:`. Build it with
 //! `cargo build -p gnoblin-example-native-frame-time` and enable it with
-//! `native-frame-time { watch true }`.
+//! `native-frame-time true`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

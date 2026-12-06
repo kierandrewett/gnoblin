@@ -1,4 +1,4 @@
-//! The client of example 47: makes a counter of `example_counter_v1` and adds to it.
+//! The client of example 48: makes a counter of `example_counter_v1` and adds to it.
 //!
 //! `counter-client START [AMOUNT...]` connects to the session in `WAYLAND_DISPLAY`, binds `example_counter_manager_v1`, makes a
 //! counter at `START`, adds each `AMOUNT` and prints each total the compositor sends, one `total N` line each. It exits 2 when the

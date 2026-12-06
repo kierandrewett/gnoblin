@@ -1,4 +1,4 @@
-//! Example 47: a Wayland protocol a plugin serves.
+//! Example 48: a Wayland protocol a plugin serves.
 //!
 //! A plugin hands the compositor a protocol's XML and names its global; the compositor advertises the global while the plugin runs
 //! and calls the plugin, on the compositor thread, for each bind, request and destroyed object. This plugin serves
@@ -8,7 +8,7 @@
 //!
 //! The totals live in a table keyed by the counter's handle, under a lock only the compositor thread takes. Switching the plugin off
 //! removes the global. Every line it logs starts with `protocol:`. Build it with `cargo build -p gnoblin-example-native-protocol` and
-//! enable it with `native-protocol { watch true }`; the client beside it (`cargo run -p gnoblin-example-native-protocol-client -- 10 2 3`)
+//! enable it with `native-protocol true`; the client beside it (`cargo run -p gnoblin-example-native-protocol-client -- 10 2 3`)
 //! makes a counter at 10, adds 2 and 3 and prints each total.
 
 use std::collections::HashMap;

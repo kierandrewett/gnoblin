@@ -391,7 +391,7 @@ the plugin off or reloading it removes it, after a call that is running returns.
 `serve_protocol` takes your protocol's XML and the interface to advertise as a global. Every client sees the global while
 your plugin runs; it goes when the plugin stops. An event that makes an object is not served.
 
-Examples `44-native-key-remap`, `45-native-hot-corner`, `46-native-frame-time` and `47-native-protocol` run hooks: a key
+Examples `45-native-key-remap`, `46-native-hot-corner`, `47-native-frame-time` and `48-native-protocol` run hooks: a key
 remapper, a hot corner, a frame-time logger and a protocol with its client.
 
 ## Slow callbacks

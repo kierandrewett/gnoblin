@@ -1,4 +1,4 @@
-//! Example 45: a hot corner, from a hit test that runs on the compositor thread.
+//! Example 46: a hot corner, from a hit test that runs on the compositor thread.
 //!
 //! A hit test is asked what takes the pointer at a point of the layout, each time the compositor picks: every motion, press and
 //! scroll. This plugin answers for the top-left corner of the layout only, a square of `SIZE` logical pixels. There it answers
@@ -8,7 +8,7 @@
 //! Firing posts the action to the plugin thread, where it runs as any other callback: here it logs, where an overview plugin would
 //! show its overview. The hit test itself only compares two numbers and flips an atomic flag, because it runs inside the compositor's
 //! pointer path. Every line it logs starts with `hot-corner:`. Build it with `cargo build -p gnoblin-example-native-hot-corner` and
-//! enable it with `native-hot-corner { watch true }`.
+//! enable it with `native-hot-corner true`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

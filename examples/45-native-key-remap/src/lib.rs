@@ -1,4 +1,4 @@
-//! Example 44: a key remapper, an input filter that runs on the compositor thread.
+//! Example 45: a key remapper, an input filter that runs on the compositor thread.
 //!
 //! An input filter sees every key before the compositor routes it: before the shortcuts, the claims of other plugins, the lock screen
 //! and the clients. This plugin rewrites the key code of the keys in its table, so every reader of the key (a client, a shortcut, a
@@ -10,7 +10,7 @@
 //!
 //! The filter runs inside the compositor's input path: it only reads two small tables under a lock the export holds for a moment.
 //! Every line it logs starts with `remap:`. Build it with `cargo build -p gnoblin-example-native-key-remap` and enable it with
-//! `native-key-remap { watch true }`.
+//! `native-key-remap true`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
