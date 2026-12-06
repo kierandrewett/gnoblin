@@ -98,13 +98,15 @@ test does not prove the desktop works.
 
 ### 6. Commit
 
-Write small [conventional commits](https://www.conventionalcommits.org/) that each leave the tree working:
-`type(area): subject`, where the type is `feat`, `fix`, `docs`, `test`, `refactor`, `perf` or `chore` and the area is
-the crate or part you changed (`fix(nested): ...`, `docs(site): ...`). The body says what the user sees and why.
+Commit on a branch, never on `main`: `main` changes only when a maintainer merges a pull request. Write small
+[conventional commits](https://www.conventionalcommits.org/) that each leave the tree working: `type(area): subject`,
+where the type is `feat`, `fix`, `docs`, `test`, `refactor`, `perf` or `chore` and the area is the crate or part you
+changed (`fix(nested): ...`, `docs(site): ...`). The body says what the user sees and why.
 
-The hook checks the files you stage: rustfmt, Ruff, ShellCheck, shfmt, ESLint, Prettier and the documentation review.
-It also syncs the Beads issue queue with GitHub (see [Issues](#issues)). Without Beads, or without a key for the
-documentation review (see [Documentation](#documentation)), skip those two hooks and say so in the pull request:
+The hook refuses a commit or merge commit on `main`, then checks the files you stage: rustfmt, Ruff, ShellCheck, shfmt,
+ESLint, Prettier and the documentation review. It also syncs the Beads issue queue with GitHub (see [Issues](#issues)).
+Without Beads, or without a key for the documentation review (see [Documentation](#documentation)), skip those two hooks
+and say so in the pull request:
 
 ```sh
 SKIP=beads-github-sync,markdown-jev-review git commit
@@ -112,9 +114,9 @@ SKIP=beads-github-sync,markdown-jev-review git commit
 
 ### 7. Open a pull request
 
-Push a branch to your fork and open a pull request against `main`. The template asks what changed for the user, what
-you ran and what you could not check. CI runs the workflows whose paths your change touches; [CI](#ci) says how to run
-each job yourself.
+Push your branch, to your fork or to this repository if you can write to it, and open a pull request against `main`.
+GitHub refuses a push to `main` itself. The template asks what changed for the user, what you ran and what you could
+not check. CI runs the workflows whose paths your change touches; [CI](#ci) says how to run each job yourself.
 
 A maintainer reviews and labels the pull request. The label (`enhancement`, `bug`, `packaging`, `documentation`)
 picks its section of the release notes, as `.github/release.yml` sets. A change to the product rules in AGENTS.md needs
