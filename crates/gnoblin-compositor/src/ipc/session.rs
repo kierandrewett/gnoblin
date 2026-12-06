@@ -621,6 +621,9 @@ impl SessionSync {
     /// A value the backend does not report arrives as the schema's empty default, so
     /// nothing here is invented hardware data.
     fn output_fields(output: &ObservedOutput) -> Fields {
+        // An output that has presented no frames yet publishes zeros, the schema's default.
+        let frames = output.frames.unwrap_or_default();
+        let renderer = &output.renderer;
         Fields::from([
             (member::NAME.to_owned(), Value::Text(output.name.clone())),
             ("make".to_owned(), Value::Text(output.make.clone())),
@@ -643,6 +646,33 @@ impl SessionSync {
             (
                 "hdr_refused".to_owned(),
                 Value::Text(output.hdr_refused.clone().unwrap_or_default()),
+            ),
+            ("frame_draw_ms".to_owned(), Value::Double(frames.draw_ms)),
+            ("frame_draw_max_ms".to_owned(), Value::Double(frames.draw_max_ms)),
+            ("frame_interval_ms".to_owned(), Value::Double(frames.interval_ms)),
+            (
+                "frame_interval_max_ms".to_owned(),
+                Value::Double(frames.interval_max_ms),
+            ),
+            // Counts are doubles like the screen node's; one below 2^53 is exact.
+            (
+                "frame_missed_total".to_owned(),
+                Value::Double(frames.missed_total as f64),
+            ),
+            (
+                "frame_presented_total".to_owned(),
+                Value::Double(frames.presented_total as f64),
+            ),
+            ("renderer_kind".to_owned(), Value::Text(renderer.kind.to_owned())),
+            (
+                "renderer_api_version".to_owned(),
+                Value::Text(renderer.api_version.clone()),
+            ),
+            ("renderer_device".to_owned(), Value::Text(renderer.device.clone())),
+            ("renderer_driver".to_owned(), Value::Text(renderer.driver.clone())),
+            (
+                "renderer_driver_info".to_owned(),
+                Value::Text(renderer.driver_info.clone()),
             ),
         ])
     }
@@ -904,6 +934,8 @@ mod tests {
             rect,
             hdr: false,
             hdr_refused: None,
+            frames: None,
+            renderer: Default::default(),
         }
     }
 
@@ -934,6 +966,76 @@ mod tests {
         assert_eq!(view.property("height"), Some(&Value::Uint(1080)));
         assert_eq!(view.property("hdr"), Some(&Value::Bool(false)));
         assert_eq!(view.property("hdr_refused"), Some(&Value::Text(String::new())));
+        assert_eq!(
+            view.property("frame_presented_total"),
+            Some(&Value::Double(0.0)),
+            "no frame presented yet"
+        );
+        assert_eq!(
+            view.property("renderer_kind"),
+            Some(&Value::Text(String::new())),
+            "no renderer made yet"
+        );
+    }
+
+    /// An output's frame figures and what draws it are published, and a new period's figures change them.
+    #[test]
+    fn an_output_publishes_its_frame_timing_and_its_renderer() {
+        let mut store = store();
+        let subscription = store.subscribe(Filter::All);
+        let mut drawn = output(1, "DP-1", Rect::new(0, 0, 1920, 1080));
+        drawn.renderer.kind = "vulkan";
+        drawn.renderer.api_version = "1.4.311".to_owned();
+        drawn.renderer.device = "AMD Radeon RX 9060 XT (RADV GFX1200)".to_owned();
+        drawn.renderer.driver = "radv".to_owned();
+        drawn.renderer.driver_info = "Mesa 25.1.3".to_owned();
+        let mut frames = drawn.frames.unwrap_or_default();
+        frames.draw_ms = 1.25;
+        frames.draw_max_ms = 3.5;
+        frames.interval_ms = 16.7;
+        frames.interval_max_ms = 33.4;
+        frames.missed_total = 2;
+        frames.presented_total = 240;
+        drawn.frames = Some(frames);
+        store
+            .apply(&snapshot(Vec::new(), None).with_output_details(vec![drawn.clone()]))
+            .expect("the graph accepts the output");
+        let observations = drained(&mut store, &subscription);
+        let view = opened(&observations, "gnoblin.output");
+        for (name, value) in [
+            ("frame_draw_ms", 1.25),
+            ("frame_draw_max_ms", 3.5),
+            ("frame_interval_ms", 16.7),
+            ("frame_interval_max_ms", 33.4),
+            ("frame_missed_total", 2.0),
+            ("frame_presented_total", 240.0),
+        ] {
+            assert_eq!(view.property(name), Some(&Value::Double(value)), "{name}");
+        }
+        for (name, value) in [
+            ("renderer_kind", "vulkan"),
+            ("renderer_api_version", "1.4.311"),
+            ("renderer_device", "AMD Radeon RX 9060 XT (RADV GFX1200)"),
+            ("renderer_driver", "radv"),
+            ("renderer_driver_info", "Mesa 25.1.3"),
+        ] {
+            assert_eq!(view.property(name), Some(&Value::Text(value.to_owned())), "{name}");
+        }
+
+        frames.presented_total = 270;
+        drawn.frames = Some(frames);
+        store
+            .apply(&snapshot(Vec::new(), None).with_output_details(vec![drawn]))
+            .expect("the graph accepts the change");
+        let observations = drained(&mut store, &subscription);
+        let changed: Vec<&str> = observations
+            .iter()
+            .filter_map(|observation| match observation {
+                Observation::Changed { property, .. } => Some(property.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(changed, ["frame_presented_total"], "only the figure that moved is told");
     }
 
     /// An output's signal and the reason its section's ask was refused are published, and change as other properties do.

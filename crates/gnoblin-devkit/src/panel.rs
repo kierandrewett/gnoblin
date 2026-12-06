@@ -35,9 +35,13 @@
 //!    once a second while the overlay is shown; over 80 % is amber. A session the devkit attached to has only the
 //!    devkit's share.
 //!
-//! The renderer is not shown: the session does not report which renderer and driver it draws with, and what the devkit
-//! asked for is not what the session reports. The compositor's own frame timing (draw time, presentation interval,
-//! missed frames) is not published over the IPC yet; its lines come when it is.
+//! 9. *How long does the compositor take to draw, and does it keep pace?* (full only) `compositor draw   mean  1.25 ms
+//!    max  3.50 ms`, `presented every   mean  16.7 ms  max  33.4 ms` and `missed refreshes    2  of 1200 frames`: what
+//!    the session itself measured over the last half second in which the output presented frames (the IPC `output`
+//!    object's `frame_*`). A still session keeps the last figures; the interval line is absent for a period without two
+//!    frames drawn back to back, and all three before the output presented a frame.
+//! 10. *What draws the output?* (full only) `OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, …)` and `driver  radeonsi
+//!     Mesa 25.1.3`: the renderer the session reports (`renderer_*`), in the driver's own words, absent before it did.
 //!
 //! Compact shows lines 1 and 6; full shows all. Numbers are set in the monospace font at fixed widths, so they do not
 //! jiggle.
@@ -47,7 +51,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use gnoblin_devkit::launch;
-use gnoblin_devkit::stats::{self, Corner, CpuMeter, Detail, FrameHistory, PanelMemory, PanelState, TreeMeter};
+use gnoblin_devkit::stats::{
+    self, CompositorFrames, Corner, CpuMeter, Detail, FrameHistory, PanelMemory, PanelState, RendererReport, TreeMeter,
+};
 
 use crate::style::colour;
 
@@ -103,12 +109,17 @@ pub mod label {
     pub const COMPOSITOR: &str = "  compositor ";
     pub const SESSION: &str = "  session ";
     pub const AGO: &str = " s ago)";
+    pub const DRAW: &str = "compositor draw   mean ";
+    pub const INTERVAL: &str = "presented every   mean ";
+    pub const MISSED: &str = "missed refreshes  ";
+    pub const OF: &str = "  of ";
+    pub const DRIVER: &str = "driver  ";
 
     /// Every text above.
     #[cfg(test)]
     pub const ALL: &[&str] = &[
         NEW_FRAMES, OUTPUT_HZ, HZ, FRAME_TIME, P95, MAX, MS, NOT_SHOWN, FRAMES, SHOW_TIME, CAST, GPU, SHARED, CPU,
-        COMPOSITOR, SESSION, AGO,
+        COMPOSITOR, SESSION, AGO, DRAW, INTERVAL, MISSED, OF, DRIVER,
     ];
 }
 
@@ -149,6 +160,10 @@ pub struct HudView<'a> {
     pub history: Option<&'a FrameHistory>,
     pub cpu: CpuShown,
     pub now: Instant,
+    /// The compositor's own frame figures for the output, once it presented frames.
+    pub frames: Option<CompositorFrames>,
+    /// What draws the output, once the session reported it.
+    pub renderer: Option<&'a RendererReport>,
 }
 
 /// A run of the overlay's text: its text, its size and its colour.
@@ -260,7 +275,39 @@ pub fn hud_text(view: &HudView<'_>, detail: Detail) -> HudText {
         head.push(show);
     }
 
+    if let Some(frames) = view.frames {
+        head.push(vec![
+            span(label::DRAW, SMALL, dim),
+            span(format!("{:>5.2}", frames.draw_ms), SMALL, text),
+            span(label::MAX, SMALL, dim),
+            span(format!("{:>5.2}", frames.draw_max_ms), SMALL, text),
+            span(label::MS, SMALL, dim),
+        ]);
+        if frames.interval_ms > 0.0 {
+            head.push(vec![
+                span(label::INTERVAL, SMALL, dim),
+                span(format!("{:>5.1}", frames.interval_ms), SMALL, text),
+                span(label::MAX, SMALL, dim),
+                span(format!("{:>5.1}", frames.interval_max_ms), SMALL, text),
+                span(label::MS, SMALL, dim),
+            ]);
+        }
+        head.push(vec![
+            span(label::MISSED, SMALL, dim),
+            span(format!("{:>3}", frames.missed), SMALL, text),
+            span(label::OF, SMALL, dim),
+            span(format!("{}", frames.presented), SMALL, text),
+            span(label::FRAMES, SMALL, dim),
+        ]);
+    }
+
     output(&mut tail);
+    if let Some(renderer) = view.renderer {
+        tail.push(vec![span(renderer.api_line(), SMALL, text)]);
+        if let Some(driver) = renderer.driver_line() {
+            tail.push(vec![span(label::DRIVER, SMALL, dim), span(driver, SMALL, text)]);
+        }
+    }
     if let Some(path) = view.path {
         tail.push(vec![span(label::CAST, SMALL, dim), span(path.label(), SMALL, text)]);
     }
@@ -551,6 +598,8 @@ mod tests {
             history,
             cpu,
             now,
+            frames: None,
+            renderer: None,
         }
     }
 
@@ -659,6 +708,74 @@ mod tests {
         assert!(
             !lines.iter().any(|line| line.starts_with("CPU")),
             "no reading, no CPU line: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_compositors_own_timing_and_its_renderer_are_shown_as_the_session_reports_them() {
+        let start = Instant::now();
+        let renderer = RendererReport {
+            kind: "gles".to_owned(),
+            api_version: "3.2".to_owned(),
+            device: "AMD Radeon RX 9060 XT (radeonsi, gfx1200)".to_owned(),
+            driver: "radeonsi".to_owned(),
+            driver_info: "Mesa 25.1.3".to_owned(),
+        };
+        let frames = CompositorFrames {
+            draw_ms: 1.25,
+            draw_max_ms: 3.5,
+            interval_ms: 16.7,
+            interval_max_ms: 33.4,
+            missed: 2,
+            presented: 1200,
+        };
+        let reported = HudView {
+            frames: Some(frames),
+            renderer: Some(&renderer),
+            ..view(None, CpuShown::default(), start)
+        };
+        assert_eq!(
+            hud_text(&reported, Detail::Full).plain(),
+            [
+                "  0 new frames/s  output 60 Hz",
+                "compositor draw   mean  1.25 ms  max  3.50 ms",
+                "presented every   mean  16.7 ms  max  33.4 ms",
+                "missed refreshes    2  of 1200 frames",
+                OUTPUT[0],
+                OUTPUT[1],
+                "OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, gfx1200)",
+                "driver  radeonsi  Mesa 25.1.3",
+                "cast  GPU buffers (dmabuf)",
+            ]
+        );
+        assert_eq!(
+            hud_text(&reported, Detail::Compact).plain(),
+            ["  0 new frames/s  output 60 Hz", OUTPUT[0], OUTPUT[1]],
+            "compact stays the count and the output"
+        );
+
+        // A period with no two frames drawn back to back has no interval: its line is absent, the rest stays.
+        let no_interval = HudView {
+            frames: Some(CompositorFrames {
+                interval_ms: 0.0,
+                interval_max_ms: 0.0,
+                ..frames
+            }),
+            renderer: None,
+            ..view(None, CpuShown::default(), start)
+        };
+        let lines = hud_text(&no_interval, Detail::Full).plain();
+        assert!(
+            !lines.iter().any(|line| line.starts_with("presented every")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.starts_with("compositor draw")),
+            "{lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line.starts_with("driver")),
+            "no renderer reported: {lines:?}"
         );
     }
 

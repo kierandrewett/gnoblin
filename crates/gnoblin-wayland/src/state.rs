@@ -2894,6 +2894,8 @@ impl State {
                     rect: entry.rect,
                     hdr: entry.hdr.is_some(),
                     hdr_refused: entry.hdr_refused.clone(),
+                    frames: self.published_frames(entry.backend),
+                    renderer: self.renderers.get(&entry.backend).cloned().unwrap_or_default(),
                     name,
                 }
             })

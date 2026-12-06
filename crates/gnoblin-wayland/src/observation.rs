@@ -129,7 +129,7 @@ pub struct ObservedWorkspace {
 /// A value the backend does not report is published as the schema's documented
 /// default (an empty string, zero or `false`), never as invented hardware data.
 /// `make` and `model` stay empty until the backend reads them from the EDID.
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct ObservedOutput {
     /// The output's policy identity.
     pub id: OutputId,
@@ -161,6 +161,11 @@ pub struct ObservedOutput {
     /// Why the backend refused the HDR10 or SDR signal the output's configuration section asked for (its monitor, its
     /// connector or its renderer), or `None` when the output is driven as its section asks.
     pub hdr_refused: Option<String>,
+    /// The frame timing of the last period the compositor published (`frame_stats.rs`), or `None` before the output
+    /// presented frames.
+    pub frames: Option<gnoblin_backend::render::compose::FrameSummary>,
+    /// What draws the output, as the driver reports it; the default (all empty) before its renderer is made.
+    pub renderer: gnoblin_render_frame::identity::RendererIdentity,
 }
 
 /// Where a window menu should appear, in output logical coordinates.

@@ -1,9 +1,10 @@
-//! What draws each output, on its screen node: `renderer_kind`, `renderer_api_version`, `renderer_device`,
-//! `renderer_driver` and `renderer_driver_info`, as the backend's renderer read them from the driver.
+//! What draws each output, on its screen node and on the IPC's `output` object: `renderer_kind`,
+//! `renderer_api_version`, `renderer_device`, `renderer_driver` and `renderer_driver_info`, as the backend's renderer
+//! read them from the driver.
 //!
 //! A renderer reads its identity once, when it is made, so the values change only when the renderer is made anew (a GPU
 //! reset on DRM). The compositor compares the backend's answer with what it published after every frame and writes the
-//! node only when they differ, so a steady session publishes nothing.
+//! node, and publishes the session snapshot, only when they differ, so a steady session publishes nothing.
 //!
 //! # Failure modes
 //!
@@ -24,8 +25,10 @@ use crate::State;
 pub(crate) type PublishedRenderers = HashMap<OutputId, RendererIdentity>;
 
 impl State {
-    /// Writes what draws each output to its screen node, for an output whose renderer differs from what was published.
+    /// Writes what draws each output to its screen node and the session snapshot, for an output whose renderer differs
+    /// from what was published.
     pub(crate) fn publish_renderers(&mut self, backend: &dyn Backend<State>) {
+        let mut published = false;
         for output in self.output_ids() {
             let Some(identity) = backend.renderer_identity(output) else {
                 continue;
@@ -35,7 +38,11 @@ impl State {
             }
             if self.composer.set_output_renderer(output, identity) {
                 self.renderers.insert(output, identity.clone());
+                published = true;
             }
+        }
+        if published {
+            self.publish();
         }
     }
 

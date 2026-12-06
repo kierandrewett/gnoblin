@@ -135,15 +135,23 @@ the supersample factor, and adds or removes an output.
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
 is see-through and takes no input, so you can still click and type in the session underneath it.
 
-It shows only what the devkit measured. A value it does not know is left out. In full detail it shows:
+It shows only what the devkit measured or the session reported. A value it does not know is left out. In full detail it
+shows:
 
 - how many new frames arrived in the last second, next to the output's refresh rate. The session sends a frame only
   when the picture changed, so a still desktop sends few;
 - while frames arrive at 10 or more a second: the frame time (mean, 95th percentile and longest), any frames the
   window replaced before it showed them, and how long a frame took to show. When frames stop, the last numbers stay,
   marked with how many seconds ago they were measured;
+- the session's own frame timing, from the last half second in which the output showed new frames: how long the
+  compositor took to draw a frame (mean and longest), the time between frames drawn one after another (mean and
+  longest), and how many frames were shown a refresh late out of all it presented. A still desktop keeps the last
+  figures;
 - a graph of the time between frames over the last 10 seconds, with a line at the refresh period;
 - the output's two lines;
+- what draws the output, in the driver's own words: the graphics API and its version and the device, such as
+  `OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, gfx1200, …)`, then the driver and its version, such as
+  `radeonsi  Mesa 25.1.3` (see [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
 - whether frames arrive as GPU buffers or shared memory;
 - the CPU the devkit, the compositor and the whole session use, as a percentage of one core.
 

@@ -8,6 +8,8 @@
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
 //! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings.
 //! - [`PanelState`] is the overlay's open state, corner and detail, kept in the devkit's state file between runs.
+//! - [`CompositorFrames`] and [`RendererReport`] are what the session itself reports of an output: its own frame timing
+//!   and what draws it, from the IPC's `output` object.
 //!
 //! Everything here is plain data and arithmetic, so the tests drive it with made-up times.
 
@@ -518,6 +520,71 @@ impl PanelMemory {
     }
 }
 
+/// The compositor's own frame timing for an output over the last period it published, from the IPC's `output` object
+/// (`frame_*`): what the session measured, not the devkit.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CompositorFrames {
+    /// The mean and the longest time the compositor took to draw a frame, in milliseconds.
+    pub draw_ms: f64,
+    pub draw_max_ms: f64,
+    /// The mean and the longest time between two frames drawn back to back, in milliseconds; 0 when the period had none.
+    pub interval_ms: f64,
+    pub interval_max_ms: f64,
+    /// The frames shown a refresh late, and the frames presented, since the output appeared.
+    pub missed: u64,
+    pub presented: u64,
+}
+
+/// What draws an output, as the session reports it (`renderer_*` of the IPC's `output` object): the driver's own words.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RendererReport {
+    /// `gles`, `vulkan` or `software`.
+    pub kind: String,
+    /// The graphics API version, such as `3.2` or `1.4.311`; empty for software.
+    pub api_version: String,
+    /// The device as the driver names it; empty for software.
+    pub device: String,
+    /// The driver's name for itself, such as `radeonsi`, `radv` or `pixman`.
+    pub driver: String,
+    /// What the driver says of its version, such as `Mesa 25.1.3`.
+    pub driver_info: String,
+}
+
+impl RendererReport {
+    /// The API by name and version, then the device as the driver names it: `OpenGL ES 3.2 · AMD Radeon RX 9060 XT
+    /// (radeonsi, gfx1200, …)`, `Vulkan 1.4.311 · llvmpipe (LLVM 19.1.7, 256 bits)`, or `software` alone. A part the
+    /// session did not report is left out.
+    #[must_use]
+    pub fn api_line(&self) -> String {
+        let api = match self.kind.as_str() {
+            "gles" => "OpenGL ES",
+            "vulkan" => "Vulkan",
+            other => other,
+        };
+        let mut line = api.to_owned();
+        if !self.api_version.is_empty() {
+            line.push(' ');
+            line.push_str(&self.api_version);
+        }
+        if !self.device.is_empty() {
+            line.push_str(" · ");
+            line.push_str(&self.device);
+        }
+        line
+    }
+
+    /// The driver's name and what it says of its version, `radeonsi  Mesa 25.1.3`; `None` when it reported neither.
+    #[must_use]
+    pub fn driver_line(&self) -> Option<String> {
+        match (self.driver.is_empty(), self.driver_info.is_empty()) {
+            (true, true) => None,
+            (false, true) => Some(self.driver.clone()),
+            (true, false) => Some(self.driver_info.clone()),
+            (false, false) => Some(format!("{}  {}", self.driver, self.driver_info)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,5 +860,42 @@ mod tests {
         assert_eq!(kept, summary);
         assert!(age >= Duration::from_secs(5), "{age:?}");
         assert_eq!(history.rate(later), 0);
+    }
+
+    #[test]
+    fn a_renderer_reads_as_its_api_and_device_then_its_driver() {
+        let gles = RendererReport {
+            kind: "gles".to_owned(),
+            api_version: "3.2".to_owned(),
+            device: "AMD Radeon RX 9060 XT (radeonsi, gfx1200)".to_owned(),
+            driver: "radeonsi".to_owned(),
+            driver_info: "Mesa 25.1.3".to_owned(),
+        };
+        assert_eq!(
+            gles.api_line(),
+            "OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, gfx1200)"
+        );
+        assert_eq!(gles.driver_line().as_deref(), Some("radeonsi  Mesa 25.1.3"));
+        let vulkan = RendererReport {
+            kind: "vulkan".to_owned(),
+            api_version: "1.4.311".to_owned(),
+            device: "llvmpipe (LLVM 19.1.7, 256 bits)".to_owned(),
+            driver: "llvmpipe".to_owned(),
+            driver_info: String::new(),
+        };
+        assert_eq!(vulkan.api_line(), "Vulkan 1.4.311 · llvmpipe (LLVM 19.1.7, 256 bits)");
+        assert_eq!(
+            vulkan.driver_line().as_deref(),
+            Some("llvmpipe"),
+            "no version said, none shown"
+        );
+        let software = RendererReport {
+            kind: "software".to_owned(),
+            driver: "pixman".to_owned(),
+            ..RendererReport::default()
+        };
+        assert_eq!(software.api_line(), "software", "no API and no device to show");
+        assert_eq!(software.driver_line().as_deref(), Some("pixman"));
+        assert_eq!(RendererReport::default().driver_line(), None);
     }
 }
