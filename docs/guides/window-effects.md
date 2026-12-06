@@ -130,22 +130,26 @@ This plugin bends the focused window's bottom edge 40 pixels to the right, and s
 
 ```rust
 use gnoblin::Gnoblin;
-use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    if let Some(client) = g.input()?.primary()?.focused_client()? {
-        // 1 column, 4 rows: the 2 x 5 grid points row by row, each moved by `[dx, dy]`.
-        let mut mesh = vec![1.0, 4.0];
-        for row in 0..=4 {
-            let dx = 40.0 * f64::from(row) / 4.0;
-            mesh.extend([dx, 0.0, dx, 0.0]);
-        }
-        client.set_mesh(&mesh)?;
+    // 1 column, 4 rows: the 2 x 5 grid points row by row, each moved by `[dx, dy]`.
+    let mut mesh = vec![1.0, 4.0];
+    for row in 0..=4 {
+        let dx = 40.0 * f64::from(row) / 4.0;
+        mesh.extend([dx, 0.0, dx, 0.0]);
     }
-    g.bind("Super+b", |g| -> gnoblin::Result<()> {
-        if let Some(client) = g.input()?.primary()?.focused_client()? {
-            client.set_mesh(&[])?;
+    for window in g.host().windows()? {
+        if window.is_focused()? {
+            window.set_mesh(&mesh)?;
+        }
+    }
+    // An empty list draws the window flat again.
+    g.host().bind("Super+b", |host| -> gnoblin::Result<()> {
+        for window in host.windows()? {
+            if window.is_focused()? {
+                window.set_mesh(&[])?;
+            }
         }
         Ok(())
     })?;
