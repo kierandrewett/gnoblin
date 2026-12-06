@@ -377,7 +377,8 @@ fn enter_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     true
 }
 
-/// Returns the rectangle the window had before it went fullscreen. Refused (false) when it is not fullscreen.
+/// Returns the rectangle the window had before it went fullscreen, and puts the windows of its workspace that are kept above back over
+/// it (a fullscreen window covered them). Refused (false) when it is not fullscreen.
 fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     if !nodes::flag(&rt.g, client, "fullscreen") {
         return false;
@@ -386,6 +387,7 @@ fn leave_fullscreen(rt: &Rc<Runtime>, client: u64) -> bool {
     if let Some(before) = forget(rt, client, |kept| kept.windowed.take()) {
         nodes::write_rect(&rt.g, client, &before);
     }
+    stack::raise(rt, client);
     true
 }
 

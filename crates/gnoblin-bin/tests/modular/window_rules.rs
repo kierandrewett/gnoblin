@@ -377,3 +377,36 @@ fn the_users_always_on_top_wins_over_a_rule_and_a_title_change_does_not_take_it_
     assert_eq!(top_window(&session).as_deref(), Some("other"), "{}", session.log_text());
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
+
+#[test]
+fn a_fullscreen_window_covers_a_kept_above_one_until_it_leaves_fullscreen() {
+    let (_prefix, mut session) = start_with(
+        r#"    rule "up" {
+        match {
+            app-id "lifted"
+        }
+        keep-above true
+    }
+"#,
+    );
+    let mut other = open(&mut session, "other", (300, 200));
+    let _lifted = open(&mut session, "lifted", (300, 200));
+    session.wait_for("lifted is kept on top", |session| {
+        top_window(session).as_deref() == Some("lifted")
+    });
+
+    // A fullscreen window on the same workspace covers the kept-above one.
+    other.fullscreen(0);
+    session.wait_for("the fullscreen window covers lifted", |session| {
+        flag(session, "other", "fullscreen") == Some(true) && top_window(session).as_deref() == Some("other")
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(top_window(&session).as_deref(), Some("other"), "{}", session.log_text());
+
+    // Leaving fullscreen puts the kept-above window back on top.
+    other.unfullscreen(0);
+    session.wait_for("lifted is on top again", |session| {
+        flag(session, "other", "fullscreen") != Some(true) && top_window(session).as_deref() == Some("lifted")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
