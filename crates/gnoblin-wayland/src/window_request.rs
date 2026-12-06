@@ -202,7 +202,7 @@ impl State {
 
     /// Runs the method calls the plugin made on window nodes. `close` asks the client to close, and the client
     /// decides whether it exits. `kill` ends its process. `show_menu` asks for the window menu at the pointer, as the
-    /// client's own request does.
+    /// client's own request does. `release` lets a closed window the plugin kept for its animation go (`linger_ms`).
     pub(crate) fn run_window_calls(&mut self, calls: Vec<TreeCall>) {
         for call in calls {
             let Some(window) = self.composer.window_of_node(call.node) else {
@@ -214,6 +214,9 @@ impl State {
                 }
                 "kill" => {
                     self.kill_window(window);
+                }
+                "release" => {
+                    self.composer.release_lingering(window);
                 }
                 "show_menu" => {
                     let at = self.pointer_position;

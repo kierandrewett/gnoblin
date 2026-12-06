@@ -897,10 +897,13 @@ object window since 0.2.0 secret false
   property presented type uint since 0.2.0 secret false
   property toplevel_id type string since 0.2.0 secret false
   property extent type list<double> since 0.2.0 secret false
+  property linger_ms type int since 0.2.0 secret false
+  property closed type bool since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
   method show_menu since 0.2.0 secret false function false
+  method release since 0.2.0 secret false function false
   signal destroyed since 0.2.0 secret false
 == proto ==
 -- gnoblin.proto
@@ -3031,6 +3034,10 @@ message Window {
     string toplevel_id = 39;
     // since 0.2.0; list
     repeated double extent = 40;
+    // since 0.2.0
+    int64 linger_ms = 41;
+    // since 0.2.0
+    bool closed = 42;
   }
 
   // Method `focus`, since 0.2.0.
@@ -3044,6 +3051,9 @@ message Window {
 
   // Method `show_menu`, since 0.2.0.
   message ShowMenuArgs {}
+
+  // Method `release`, since 0.2.0.
+  message ReleaseArgs {}
 
   // Signal `destroyed`, since 0.2.0.
   message DestroyedPayload {}

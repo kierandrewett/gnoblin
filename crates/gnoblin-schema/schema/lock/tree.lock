@@ -439,6 +439,7 @@ member | window.appmenu_path | property string ro | 0.2.0
 member | window.appmenu_service | property string ro | 0.2.0
 member | window.clip | property bool rw | 0.2.0
 member | window.close | method () | 0.2.0
+member | window.closed | property bool ro | 0.2.0
 member | window.corner_radius | property double rw,animated | 0.2.0
 member | window.decoration | property string ro | 0.2.0
 member | window.decoration_wanted | property string ro | 0.2.0
@@ -456,6 +457,7 @@ member | window.id | property uint ro | 0.2.0
 member | window.input | property bool rw | 0.2.0
 member | window.input_mode | property string rw | 0.2.0
 member | window.kill | method () | 0.2.0
+member | window.linger_ms | property int rw | 0.2.0
 member | window.maximised | property bool rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
@@ -463,6 +465,7 @@ member | window.opacity | property double rw,animated | 0.2.0
 member | window.parent | property object:node ro | 0.2.0
 member | window.parent_window | property object:window ro | 0.2.0
 member | window.presented | property uint ro | 0.2.0
+member | window.release | method () | 0.2.0
 member | window.report_presented | property bool rw | 0.2.0
 member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0

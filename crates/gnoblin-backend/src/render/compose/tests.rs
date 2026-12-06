@@ -5681,3 +5681,117 @@ fn a_titlebar_painted_after_a_commit_of_an_older_size_keeps_the_size_it_was_writ
     let ((dst, red), _) = titlebar_layer(&mut composer, output);
     assert_eq!((dst, red), (Rect::new(20, 20, 70, 10), 90), "in step again");
 }
+
+/// A window with a picture whose node the plugin asked to linger for `ms`, with the plugin host holding the tree.
+fn lingering_window(composer: &mut Composer, ms: i64) -> (WindowId, NodeId) {
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    composer.set_window_source(window, Some(SurfaceSource::Snapshot(picture())));
+    let node = node_of(composer, window);
+    composer.with_scene(|scene| {
+        scene.set_holder_attached(true);
+        scene
+            .set_value(node, member::window::LINGER_MS, TreeValue::Int(ms))
+            .expect("the node takes it");
+    });
+    (window, node)
+}
+
+// A closed window whose node asks to linger keeps its node and draws its last picture, with `closed` true and no fade of
+// the compositor's own, until the plugin releases it.
+#[test]
+fn a_closed_window_that_lingers_keeps_its_node_and_picture_until_released() {
+    let (mut composer, output) = screen();
+    let (window, node) = lingering_window(&mut composer, 5_000);
+    composer.advance_motion(MOTION_MS);
+    composer.close_window(window);
+
+    assert!(composer.is_lingering(window), "the window lingers");
+    assert_eq!(composer.window_node(window), Some(node), "it keeps its node");
+    assert_eq!(
+        composer.scene.value(node, member::window::CLOSED),
+        Some(&TreeValue::Bool(true)),
+        "the plugin is told the client is gone"
+    );
+    assert!(composer.tracks.is_empty(), "the compositor plays no fade of its own");
+    composer.advance_motion(MOTION_MS * 4);
+    assert!(composer.is_lingering(window), "a fade's length later it still lingers");
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    assert!(
+        frame.layers().iter().any(|layer| matches!(
+            layer,
+            Layer::Surface(Surface {
+                source: SurfaceSource::Snapshot(_),
+                ..
+            })
+        )),
+        "the node draws the window's last picture"
+    );
+
+    composer.release_lingering(window);
+    assert!(!composer.windows.contains_key(&window), "a release removes the window");
+    assert!(!composer.scene.contains(node), "and its node");
+    assert_eq!(composer.next_linger_end_ms(), None, "nothing lingers");
+}
+
+// A lingering window the plugin never releases goes when its time is up on the composer's clock, and a time above the
+// cap is held to it.
+#[test]
+fn a_lingering_window_goes_when_its_time_is_up_and_the_time_is_capped() {
+    let (mut composer, _) = screen();
+    let (window, _) = lingering_window(&mut composer, 300);
+    composer.close_window(window);
+    assert_eq!(composer.next_linger_end_ms(), Some(300));
+    composer.advance_motion(299);
+    assert!(composer.is_lingering(window), "one millisecond short, it lingers");
+    composer.advance_motion(1);
+    assert!(!composer.windows.contains_key(&window), "its time is up, so it goes");
+
+    let (mut composer, _) = screen();
+    let (window, _) = lingering_window(&mut composer, 60_000);
+    composer.close_window(window);
+    assert_eq!(
+        composer.next_linger_end_ms(),
+        Some(u64::try_from(MAX_LINGER_MS).expect("positive")),
+        "a minute is held to the cap"
+    );
+}
+
+// Without a plugin host holding the tree, or with `linger_ms` at zero or below, a closed window fades as it always did.
+#[test]
+fn a_window_lingers_only_while_the_plugin_host_holds_the_tree_and_asks_for_time() {
+    for (held, ms) in [(false, 5_000), (true, 0), (true, -1)] {
+        let (mut composer, _) = screen();
+        let (window, node) = lingering_window(&mut composer, ms);
+        composer.with_scene(|scene| scene.set_holder_attached(held));
+        composer.advance_motion(MOTION_MS);
+        composer.close_window(window);
+        assert!(!composer.is_lingering(window), "held {held}, {ms} ms: no linger");
+        assert_eq!(
+            composer.scene.value(node, member::window::CLOSED),
+            None,
+            "held {held}, {ms} ms: closed is never written"
+        );
+        composer.advance_motion(MOTION_MS * 2);
+        assert!(
+            !composer.windows.contains_key(&window),
+            "held {held}, {ms} ms: the compositor's fade removes it"
+        );
+    }
+}
+
+// Letting every lingering window go (a lock, the plugin host leaving) removes each one.
+#[test]
+fn releasing_every_lingering_window_removes_them_all() {
+    let (mut composer, _) = screen();
+    let (window, node) = lingering_window(&mut composer, 5_000);
+    composer.close_window(window);
+    assert!(composer.is_lingering(window));
+    composer.release_all_lingering();
+    assert!(!composer.windows.contains_key(&window));
+    assert!(!composer.scene.contains(node));
+}

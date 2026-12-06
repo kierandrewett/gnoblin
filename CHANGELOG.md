@@ -156,6 +156,7 @@
 - The window manager accepts up to `MAX_WINDOWS` (256) windows, and a window beyond that cap is refused with `TooManyWindows` before any state changes.
 - Windows now expose a `client_type` field (`"wayland"` or `"x11"`) in window records, `gnoblin.find` filters, the `match.client_type` window rule key, and `gnoblinctl window list` and `window match` output.
 - Window methods `set_opacity`, `set_scale`, `set_rotation`, `set_offset` and `reset_visuals` change how a window is drawn without moving it; clicks follow the drawn position, config reload resets them, and they fail while locked.
+- A plugin can animate a window as it closes. A window node's `linger_ms` (`Client.linger_ms`) keeps the window on screen as its last picture for up to that long after its client destroyed it. The node's `closed` turns true and the Client's `closed` event comes at that moment. The plugin animates the window as it likes and calls `release` (`Client.release()`) when it is done. The window goes at `release`, when the time is up (at most 10 seconds), when the plugin host lets go of the tree or when the session locks. `Client.lingering` reads whether a window lingers. A window that lingered is told `closed` once, not again when it goes. With `linger_ms` at 0, the default, nothing changes.
 
 #### Input, seats and accessibility
 

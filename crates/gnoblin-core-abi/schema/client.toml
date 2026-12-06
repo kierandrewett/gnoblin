@@ -393,6 +393,26 @@ since = "0.2.0"
 readonly = true
 unit = "ms"
 
+# How long, in milliseconds, the compositor keeps the window on screen after its client destroyed it, for a close animation
+# the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin
+# animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or
+# when the session locks. Held to 10000.
+[[object.property]]
+name = "linger_ms"
+type = "uint"
+since = "0.2.0"
+default = 0
+raises = ["not_found", "invalid_argument"]
+unit = "ms"
+
+# Whether the client destroyed the window and it lingers for a close animation (`linger_ms`): `closed` was told, and the
+# window is still drawn as its last picture until `release` or its time is up.
+[[object.property]]
+name = "lingering"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
 # Horizontal position in logical pixels.
 [[object.property]]
 name = "x"
@@ -585,6 +605,13 @@ name = "kill"
 since = "0.2.0"
 raises = ["not_found"]
 
+# Lets a window that lingers after its client destroyed it (`linger_ms`) go now: the close animation is done. Does nothing
+# for a window that does not linger.
+[[object.method]]
+name = "release"
+since = "0.2.0"
+raises = ["not_found"]
+
 # Adds a listener of this window. It is told of each event as `client_listener` says; adding one that is added already has no
 # effect.
 [[object.method]]
@@ -759,7 +786,8 @@ type = "object:client"
 name = "geometry"
 type = "object:rect"
 
-# The window closed. Its last values stay readable.
+# The window closed. Its last values stay readable. A window that lingers for a close animation (`linger_ms`) is told this
+# once, as its client destroys it, while it is still drawn and `alive`; it is not told again when it goes.
 [[object.signal]]
 name = "closed"
 since = "0.2.0"

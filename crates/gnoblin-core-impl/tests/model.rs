@@ -1892,3 +1892,64 @@ fn an_outputs_power_and_black_out_are_the_screen_nodes_and_a_write_reaches_the_c
     let refused = rig.set(output, "powered", &Val::Text("off".to_owned()));
     assert!(refused.is_err(), "powered takes a boolean only");
 }
+
+#[test]
+fn a_clients_linger_ms_closed_and_release_are_the_window_nodes_and_reach_the_compositor() {
+    let mut rig = Rig::new("model_dead_objects", &[]);
+    rig.boot();
+    let window = rig.client(3);
+    assert!(
+        matches!(rig.prop(window, "linger_ms"), Val::Uint(0)),
+        "a window nobody asked to linger keeps nothing"
+    );
+    assert!(matches!(rig.prop(window, "lingering"), Val::Bool(false)));
+
+    let mark = rig.comp.sent_count();
+    rig.set(window, "linger_ms", &Val::Uint(400))
+        .expect("linger_ms is written");
+    assert!(
+        matches!(rig.prop(window, "linger_ms"), Val::Uint(400)),
+        "a write reads back at once"
+    );
+    rig.settle();
+    assert_eq!(
+        rig.sets(mark, "linger_ms"),
+        [(MirrorValue::Int(400), None, None, None, 0)],
+        "the window node's linger_ms is written as the tree's integer"
+    );
+    assert!(
+        rig.set(window, "linger_ms", &Val::Int(-1)).is_err(),
+        "a negative time is refused"
+    );
+
+    rig.hear(window, "closed", "object", "id");
+    rig.put(3, "closed", MirrorValue::Bool(true));
+    assert!(
+        matches!(rig.prop(window, "lingering"), Val::Bool(true)),
+        "the compositor's closed reads through as lingering"
+    );
+    assert!(
+        matches!(rig.prop(window, "alive"), Val::Bool(true)),
+        "a lingering window is still managed"
+    );
+    assert_eq!(
+        rig.log.borrow().len(),
+        1,
+        "closed is told as the client destroys the window: {:?}",
+        rig.log.borrow()
+    );
+    rig.call(window, "release", &[]).expect("release is called");
+    rig.settle();
+    assert!(
+        rig.comp.calls().contains(&(3, "release".to_owned())),
+        "release reaches the compositor as a call on the window node"
+    );
+    rig.destroy(3);
+    assert_eq!(
+        rig.log.borrow().len(),
+        1,
+        "a window that lingered is not told closed again when it goes"
+    );
+    assert!(matches!(rig.prop(window, "alive"), Val::Bool(false)), "and it is gone");
+    rig.off();
+}

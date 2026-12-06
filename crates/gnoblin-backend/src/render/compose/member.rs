@@ -120,6 +120,10 @@ pub mod window {
         TOPLEVEL_ID = "toplevel_id";
         /// The rectangle its subtree draws into.
         EXTENT = "extent";
+        /// How long the plugin keeps the window's node after its client destroyed it.
+        LINGER_MS = "linger_ms";
+        /// Whether the client destroyed the window while its node lingers.
+        CLOSED = "closed";
     }
 }
 

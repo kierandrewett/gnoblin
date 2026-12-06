@@ -436,6 +436,8 @@ pub fn render(
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();
+    // A closed window the plugin keeps goes when its time is up, on the same clock; the loop is woken for that time.
+    state.arm_linger_wake();
     // A popup that hangs wholly off every output is drawn nowhere, so its commit damages nothing and no frame
     // follows it; its client is answered all the same, because there is no frame of it to wait for. A window the
     // plugin throttles is answered when its interval has passed, which a still screen draws no frame for.

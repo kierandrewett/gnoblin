@@ -45,6 +45,8 @@ pub(super) const CLIENT_KEYS: &[&str] = &[
     "report_presented",
     "presented",
     "unresponsive",
+    "linger_ms",
+    "closed",
 ];
 
 /// The properties an output keeps readable after it is gone.
@@ -141,6 +143,8 @@ pub(super) struct ClientSeen {
     pub(super) width: f64,
     pub(super) height: f64,
     pub(super) parent: u64,
+    /// Whether the client destroyed the window while its node lingers: `closed` was told then.
+    pub(super) closed: bool,
 }
 
 /// What listeners were last told about an output.
@@ -224,6 +228,7 @@ fn client_seen(node: u64, class: u32) -> ClientSeen {
         width: published(node, class, "width").number(),
         height: published(node, class, "height").number(),
         parent: published(node, class, "parent_window").node(),
+        closed: published(node, class, "closed").flag(),
     }
 }
 
@@ -618,9 +623,11 @@ impl World {
             }
         }
         let held = self.holders(cx, root, obj);
+        let mut told_closed = false;
         let _ = cx.with_state::<ClientState, _>(obj, |state| {
             state.frozen = Some(state.last.clone());
             state.alive = false;
+            told_closed = state.seen.closed;
         });
         let _ = cx.with_state::<CollState, _>(root, |state| state.list.retain(|member| *member != obj));
         for list in &self.lists {
@@ -633,7 +640,10 @@ impl World {
         super::properties::dispose_of(cx, obj);
         super::input::client_gone(cx, obj);
         let all: Vec<Obj> = held.into_iter().chain(roots).collect();
-        emit_member(cx, obj, &all, "closed", vec![cx.object_value(obj)]);
+        // A window that lingered was told `closed` as its client destroyed it.
+        if !told_closed {
+            emit_member(cx, obj, &all, "closed", vec![cx.object_value(obj)]);
+        }
         for coll in &all {
             cx.emit_on(*coll, "removed", vec![cx.object_value(obj), cx.object_value(*coll)]);
         }
@@ -701,6 +711,10 @@ impl World {
                 }
             }
             seen.parent = now.parent;
+            if now.closed && !seen.closed {
+                seen.closed = true;
+                told.push(("closed", vec![me.clone()]));
+            }
             told
         }) else {
             return;

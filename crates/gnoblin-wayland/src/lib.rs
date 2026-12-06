@@ -228,6 +228,7 @@ mod interactive;
 mod keyboard;
 mod layer_draw;
 mod layer_shell;
+mod linger;
 mod liveness;
 mod lock_auth;
 mod modal;

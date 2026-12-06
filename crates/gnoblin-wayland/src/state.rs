@@ -718,6 +718,8 @@ pub struct State {
     pub(crate) last_frame: Option<(OutputId, Vec<Rect>)>,
     /// The timer that wakes the loop for a switched-off shader pass: see [`crate::shader_wake`].
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
+    /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
+    pub(crate) linger_wake: crate::linger::LingerWake,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1063,6 +1065,7 @@ impl State {
             last_frame: None,
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
+            linger_wake: crate::linger::LingerWake::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
@@ -4806,6 +4809,8 @@ impl Host for State {
         self.follow_plugin_cursor();
         // The power and the black the plugin asked of each output in those transactions.
         self.follow_screen_switches();
+        // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
+        self.follow_lingering();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();

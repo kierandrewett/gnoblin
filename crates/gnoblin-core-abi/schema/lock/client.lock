@@ -34,6 +34,8 @@ member | client.geometry_changed | signal (client:object:client, geometry:object
 member | client.height | property double rw,animated | 0.2.0
 member | client.id | property string ro | 0.2.0
 member | client.kill | method () | 0.2.0
+member | client.linger_ms | property uint rw | 0.2.0
+member | client.lingering | property bool ro | 0.2.0
 member | client.lower | method () | 0.2.0
 member | client.maximised | property bool rw | 0.2.0
 member | client.minimised | property bool rw | 0.2.0
@@ -49,6 +51,7 @@ member | client.presented | property uint ro | 0.2.0
 member | client.properties | property object:property_bindings ro | 0.2.0
 member | client.raise | method () | 0.2.0
 member | client.ready | signal (client:object:client) | 0.2.0
+member | client.release | method () | 0.2.0
 member | client.remove_listener | method (listener:object:client_listener) | 0.2.0
 member | client.report_presented | property bool rw | 0.2.0
 member | client.rotation | property list<double> rw,animated | 0.2.0
