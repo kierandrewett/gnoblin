@@ -353,7 +353,9 @@ pub fn render(
     let mut damage: Vec<Rect> = Vec::new();
     let mut drawn_outputs: Vec<OutputId> = Vec::new();
     for output in outputs {
+        let started = Instant::now();
         let drawn = backend.render(state, output);
+        let draw = started.elapsed();
         let changed = state.frame_damage(output).is_some();
         if let Err(error) = &drawn {
             // A frame that cannot be drawn leaves the output's previous pixels in
@@ -373,6 +375,8 @@ pub fn render(
                 // frame reached the output: a lock waiting for a covering frame hears
                 // about it here and nowhere earlier.
                 state.cover_presented(output);
+                // The frame's draw time waits for its presentation, which makes it one presented frame's timing.
+                state.frame_drawn(output, draw);
                 // A capture copies the frame that reached the screen, so the pixels are
                 // read back here.
                 state.capture_frame(backend, output);
@@ -383,6 +387,7 @@ pub fn render(
                 // that reports presentation (a frame it only kept waiting is not queued yet).
                 if !backend.reports_presentation() {
                     state.present_frame(output);
+                    state.frame_shown(output, true, None);
                 } else if matches!(drawn, Ok(Present::Rendered)) {
                     state.queue_presentation(output);
                 }

@@ -697,6 +697,8 @@ pub struct State {
     pub(crate) plugin_cursor: crate::plugin_cursor::PluginCursorState,
     /// What the compositor did with the plugin's `powered` and `black_out` screen switches.
     pub(crate) screen_switches: crate::screen_switches::ScreenSwitchState,
+    /// The timing of each output's presented frames (`frame_timing.rs`).
+    pub(crate) frame_timing: crate::frame_timing::FrameTimings,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -1051,6 +1053,7 @@ impl State {
             input_tables: crate::seat_grab::SeatInputTables::default(),
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             screen_switches: crate::screen_switches::ScreenSwitchState::default(),
+            frame_timing: BTreeMap::new(),
             touch_points: HashMap::new(),
             dragged: None,
             composer: Composer::with_tree(tree.classes.clone()),
@@ -1661,6 +1664,7 @@ impl State {
             self.forget_capture_frame(entry.backend);
             // A frame queued for a flip on an output that is gone is never shown.
             self.answer_presentation(entry.backend, None);
+            self.forget_frame_timing(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
@@ -4921,7 +4925,9 @@ impl Host for State {
     }
 
     fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
+        let shown = presentation.as_ref().map(|presentation| presentation.time);
         self.answer_presentation(output, presentation);
+        self.frame_shown(output, shown.is_some(), shown);
     }
 
     fn input(&mut self, event: InputEvent) {
