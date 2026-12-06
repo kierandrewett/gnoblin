@@ -20,8 +20,9 @@ use rustix::process::{Pid, Signal};
 /// The argument the guardian starts its own programs with, followed by its pid.
 pub const ARGUMENT: &str = "--guardian-pid";
 
-/// The variable the guardian gives every child: an identifier of this session that no other session has, the same for a
-/// compositor the guardian restarts. A plugin keys what it did once in the session (an autostart entry it ran) by it.
+/// The variable the guardian gives every child: an identifier of this session that no other session has, the same for every
+/// child of it. A plugin keys what it did once in the session (an autostart entry it ran) by it, so a generation of the plugin
+/// that starts later in the session (a reload, the plugin turned off and on) does not do it again.
 pub const SESSION_ID_VARIABLE: &str = "GNOBLIN_SESSION_ID";
 
 /// The guardian's pid among a program's `arguments` (without the program's name): the value after [`ARGUMENT`], or

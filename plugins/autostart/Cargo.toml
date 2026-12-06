@@ -1,0 +1,21 @@
+[package]
+name = "gnoblin-plugin-autostart"
+description = "Bundled plugin `autostart`: the programs of its config.kdl block, each started once per session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libautostart.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "autostart"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", default-features = false }
+# Whether a program an earlier compositor of the session started still runs, and stopping it when its entry goes.
+rustix = { workspace = true, features = ["process"] }
+
+[lints]
+workspace = true

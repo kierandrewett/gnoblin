@@ -877,8 +877,8 @@ fn base_environment() -> Environment {
 }
 
 /// The environment every child inherits: this process's own, and [`gnoblin_proto::guardian::SESSION_ID_VARIABLE`], which names
-/// this session and no other. A compositor the guardian restarts gets the same one, so what a plugin did once in the session
-/// (an autostart entry it ran) it can tell apart from a new session's.
+/// this session and no other, so what a plugin did once in the session (an autostart entry it ran) it can tell apart from a
+/// new session's.
 fn session_environment() -> Environment {
     let mut environment = base_environment();
     let started = std::time::SystemTime::now()

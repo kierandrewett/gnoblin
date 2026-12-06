@@ -1798,6 +1798,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-autostart"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [

@@ -29,17 +29,11 @@ workspaces {
 // The bundled plugins are on unless a line turns one off. Mako draws the notifications here, so the toasts step aside.
 notification-toasts false
 
-// Programs that start with the session, and stop when you take them out.
+// The autostart plugin: programs that start once with the session, and stop when you take them out.
 autostart {
-    bar {
-        command "waybar"
-    }
-    notifications {
-        command "mako"
-    }
-    wallpaper {
-        command "swaybg" "--color" "#242424"
-    }
+    bar command="waybar"
+    notifications command="mako"
+    wallpaper command="swaybg --color '#242424'"
 }
 
 // Keys that run a command. A chord a plugin binds, such as Super+1, is refused with the whole section.

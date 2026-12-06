@@ -326,9 +326,9 @@ Check these first, in order:
 1. The services log names the owner. Look for `org.freedesktop.secrets is already owned by`
    or `held by another program`: another keyring took the name before Gnoblin's started.
    Stop that program, or set `keyring.enabled = false` and use it on purpose.
-2. An autostart entry that starts `gnome-keyring-daemon` is refused at load while the keyring
-   is on, with a message naming the entry. A shell string that hides the daemon in one word
-   is not caught.
+2. The `autostart` plugin refuses an entry that starts `gnome-keyring-daemon` while the keyring
+   is on, and logs a message naming the entry and its line. A shell string that hides the
+   daemon in one word is not caught.
 3. Not caught by Gnoblin: PAM `pam_gnome_keyring`, the D-Bus activation file that gnome-keyring
    installs, and gnome-keyring's systemd user units. Remove or mask them yourself. The full
    list, and what was tested, is in [Desktop services](/guides/desktop-services).
