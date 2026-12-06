@@ -49,14 +49,14 @@ Use the table in [ARCHITECTURE.md](ARCHITECTURE.md#where-a-change-goes), then re
 its `DESIGN.md` if it has one. Check the change against the [invariants](ARCHITECTURE.md#invariants). If you are
 fixing a filed issue, say so in the pull request.
 
-To work on a bundled plugin without reinstalling, point its block at the build and let it reload itself:
+To work on a bundled plugin without reinstalling, point its block at the build; Gnoblin reloads a plugin when its file
+changes:
 
 ```kdl
 // dev.kdl: your configuration, with window-menu loaded from the build
 include "~/.config/gnoblin/config.kdl" optional=true
 window-menu {
     path "/home/you/src/gnoblin/target/debug/libwindow_menu.so"   // an absolute path
-    watch true
 }
 ```
 

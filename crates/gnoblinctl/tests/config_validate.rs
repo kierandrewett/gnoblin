@@ -146,7 +146,7 @@ fn json_output_names_the_file_and_lists_the_warnings() {
 #[test]
 fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
     let root = config_home(
-        "overview false\nmy-tiler {\n    path \"~/libtiler.so\"\n    watch true\n}\ncursr {\n    size 24\n}\n",
+        "overview false\nmy-tiler {\n    path \"~/libtiler.so\"\n    enabled true\n}\ncursr {\n    size 24\n}\n",
         &[],
     );
     let run = validate(root.path(), &[]);
@@ -161,12 +161,9 @@ fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
             .all(|warning| !warning.contains("my-tiler") && !warning.contains("overview")),
         "plugin sections are no warning: {out}"
     );
-    assert!(
-        out.contains("plugin my-tiler: on, path ~/libtiler.so, watch\n"),
-        "{out}"
-    );
+    assert!(out.contains("plugin my-tiler: on, path ~/libtiler.so\n"), "{out}");
 
-    let root = config_home("my-tiler {\n    watch \"yes\"\n}\n", &[]);
+    let root = config_home("my-tiler {\n    enabled \"yes\"\n}\n", &[]);
     let run = validate(root.path(), &[]);
     assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
     assert!(text(&run.stderr).contains("config.kdl:2:"), "{}", text(&run.stderr));
