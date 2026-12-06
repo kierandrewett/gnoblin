@@ -7,8 +7,9 @@
 //!
 //! - while [`HostFlags::forward`] is set (the stream of the focused window has the egui focus), sends each press and
 //!   release to the session through the session thread; keys it pressed there are released when the window loses the
-//!   keyboard or the stream loses the focus, so none stays held in the session; the devkit's own shortcut
-//!   ([`STATS_SHORTCUT`]: Ctrl+Shift+F12, which the window takes to show or hide the stats panel) never goes;
+//!   keyboard or the stream loses the focus, so none stays held in the session; the devkit's own shortcuts
+//!   ([`STATS_SHORTCUT`]: Ctrl+Shift+F12, the stats panel, and [`RUN_SHORTCUT`]: Ctrl+Shift+R, the run dialog, which
+//!   the window takes) never go;
 //! - while [`HostFlags::grab`] is set, asks the desktop to inhibit its own shortcuts on the focused devkit surface
 //!   (`zwp_keyboard_shortcuts_inhibit_manager_v1`), so Super, Alt+Tab and the like reach the session; the desktop
 //!   reports whether it granted that in [`HostFlags::grab_active`].
@@ -41,23 +42,32 @@ const SEAT_VERSION: u32 = 5;
 /// How long the reader waits for the desktop before it looks at the flags again, in nanoseconds.
 const TURN_NANOS: i64 = 50_000_000;
 
-/// The evdev codes of the Ctrl, Shift and F12 keys.
+/// The evdev codes of the Ctrl, Shift, R and F12 keys.
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_RIGHTCTRL: u32 = 97;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_RIGHTSHIFT: u32 = 54;
+const KEY_R: u32 = 19;
 const KEY_F12: u32 = 88;
 
-/// The devkit's own shortcut, which shows or hides the stats panel: Ctrl+Shift+F12, a chord a session never needs. The
+/// The devkit's shortcut that shows or hides the stats panel: Ctrl+Shift+F12, a chord a session never needs. The
 /// window takes it from egui's keys; the key reader keeps its F12 from the session.
 pub const STATS_SHORTCUT: eframe::egui::KeyboardShortcut = eframe::egui::KeyboardShortcut::new(
     eframe::egui::Modifiers::CTRL.plus(eframe::egui::Modifiers::SHIFT),
     eframe::egui::Key::F12,
 );
 
-/// Whether pressing `code` with the keys `down` held is the devkit's own shortcut ([`STATS_SHORTCUT`]).
+/// The devkit's shortcut that opens the run dialog: Ctrl+Shift+R. The window takes it; the key reader keeps its R from
+/// the session.
+pub const RUN_SHORTCUT: eframe::egui::KeyboardShortcut = eframe::egui::KeyboardShortcut::new(
+    eframe::egui::Modifiers::CTRL.plus(eframe::egui::Modifiers::SHIFT),
+    eframe::egui::Key::R,
+);
+
+/// Whether pressing `code` with the keys `down` held is one of the devkit's own shortcuts ([`STATS_SHORTCUT`],
+/// [`RUN_SHORTCUT`]).
 fn devkit_shortcut(code: u32, down: &BTreeSet<u32>) -> bool {
-    code == KEY_F12
+    (code == KEY_F12 || code == KEY_R)
         && (down.contains(&KEY_LEFTCTRL) || down.contains(&KEY_RIGHTCTRL))
         && (down.contains(&KEY_LEFTSHIFT) || down.contains(&KEY_RIGHTSHIFT))
 }
@@ -505,5 +515,8 @@ mod tests {
         assert_eq!(sent(&received), session_keys);
         assert!(state.down.contains(&KEY_LEFTCTRL));
         assert!(!devkit_shortcut(KEY_F12, &state.down), "Ctrl alone is not the chord");
+        let both: BTreeSet<u32> = [KEY_LEFTCTRL, KEY_RIGHTSHIFT].into_iter().collect();
+        assert!(devkit_shortcut(KEY_R, &both), "Ctrl+Shift+R opens the run dialog");
+        assert!(!devkit_shortcut(30, &both), "Ctrl+Shift+A is the session's");
     }
 }

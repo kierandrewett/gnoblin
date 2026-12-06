@@ -16,11 +16,13 @@
 //!   [`SETTLE`], the output is driven at that size (in pixels at the output's scale); when the output's size changes
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 //!
-//! The menu's *Renderer* submenu starts a session the devkit started again with another renderer (a thread of its own
-//! stops it and starts the next at the outputs' sizes, and the session thread serves the new one); the menu's status
-//! lines name the output, the renderer, the cast's frame rate and what a frame costs the window to upload, which the
-//! log window also gets every [`STATS_LOG_PERIOD`]. *Show stats* (and Ctrl+Shift+F12) shows the stats panel over the
-//! first output's stream ([`crate::panel`]).
+//! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
+//! command…* (a small run dialog, also Ctrl+Shift+R); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
+//! with its state beside it; *Show log*, *Show stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each
+//! state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
+//! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
+//! sizes, and the session thread serves the new one). The cast's frame rate and what a frame costs the window go to the
+//! log every [`STATS_LOG_PERIOD`], and to the stats overlay over each output's picture ([`crate::panel`]).
 //!
 //! The menus are drawn with the devkit's own rows on egui's style as [`crate::style`] sets it: square, flat, the title
 //! bar's colours, each menu as wide as its longest row's measured text, every row one line high.
@@ -36,14 +38,14 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
-use gnoblin_devkit::stats::FrameHistory;
+use gnoblin_devkit::stats::{Corner, Detail, FrameHistory, PanelState};
 use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::SessionPlan;
 use crate::egl::Egl;
-use crate::host::{HostFlags, HostInput, STATS_SHORTCUT};
-use crate::panel::{CastPath, OutputView, PanelView, StatsPanel};
+use crate::host::{HostFlags, HostInput, RUN_SHORTCUT, STATS_SHORTCUT};
+use crate::panel::{CastPath, HudView, StatsPanel};
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::CastTexture;
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
@@ -117,8 +119,12 @@ mod label {
     pub const ADD_OUTPUT: &str = "Add output";
     pub const ADD_OUTPUT_HINT: &str = "A new virtual output the size of this one, in a window of its own";
     pub const REMOVE_OUTPUT: &str = "Remove output";
-    pub const REMOVE_OUTPUT_DISABLED: &str = "The session's last output stays; close the window to quit";
+    pub const OUTPUTS: &str = "Outputs";
     pub const SIZE: &str = "Size";
+    pub const SCALE: &str = "Scale";
+    pub const INPUT: &str = "Input";
+    pub const GRAB_ON: &str = "grab";
+    pub const TOUCH_ON: &str = "touch";
     pub const GRAB_INPUT: &str = "Grab input";
     pub const GRAB_INPUT_HINT: &str =
         "Keep the desktop's shortcuts (Super, Alt+Tab) for the session while this window has the keyboard";
@@ -127,15 +133,17 @@ mod label {
     pub const EMULATE_TOUCH_HINT: &str = "The left button and the pointer's motion become one touch point";
     pub const COMMAND_HINT: &str = "Command to run in the session";
     pub const RUN: &str = "Run";
+    pub const RUN_COMMAND: &str = "Run command…";
+    pub const RUN_SHORTCUT: &str = "Ctrl+Shift+R";
+    pub const RUN_TITLE: &str = "Run command";
+    pub const RUN_NOTE: &str = "Runs with sh -c in the session; what it writes goes to the log";
     pub const PLUGINS: &str = "Plugins";
-    pub const RELOAD: &str = "Reload";
+    pub const RELOAD: &str = "Reload session";
     pub const RELOAD_HINT: &str = "Reload the session's configuration";
     pub const SCREENSHOT: &str = "Screenshot";
     pub const SHOW_LOG: &str = "Show log";
     pub const LOG_TITLE: &str = "Gnoblin session log";
-    pub const INPUT_READY: &str = "input ready";
     pub const INPUT_NOT_CONNECTED: &str = "input not connected";
-    pub const SHORTCUTS_GRABBED: &str = "shortcuts grabbed";
     pub const SHORTCUTS_NOT_GRABBED: &str = "shortcuts not grabbed";
     pub const NO_PLUGINS: &str = "No plugins reported";
     pub const REFRESH: &str = "Refresh";
@@ -153,10 +161,14 @@ mod label {
     pub const RENDERER_UNKNOWN: &str = "renderer unknown";
     pub const SHOW_STATS: &str = "Show stats";
     pub const STATS_SHORTCUT: &str = "Ctrl+Shift+F12";
-    pub const OUTPUT_SECTION: &str = "Output";
-    pub const INPUT_SECTION: &str = "Input";
-    pub const RUN_SECTION: &str = "Run";
-    pub const SESSION_SECTION: &str = "Session";
+    pub const STATS_LAYOUT: &str = "Stats layout";
+    pub const POSITION: &str = "Position";
+    pub const TOP_LEFT: &str = "Top left";
+    pub const TOP_RIGHT: &str = "Top right";
+    pub const BOTTOM_LEFT: &str = "Bottom left";
+    pub const BOTTOM_RIGHT: &str = "Bottom right";
+    pub const COMPACT: &str = "Compact";
+    pub const FULL: &str = "Full";
     pub const PLUGINS_ON: &str = " on";
 
     /// Every text above.
@@ -165,10 +177,23 @@ mod label {
         MENU_HINT,
         SHOW_STATS,
         STATS_SHORTCUT,
-        OUTPUT_SECTION,
-        INPUT_SECTION,
-        RUN_SECTION,
-        SESSION_SECTION,
+        STATS_LAYOUT,
+        POSITION,
+        TOP_LEFT,
+        TOP_RIGHT,
+        BOTTOM_LEFT,
+        BOTTOM_RIGHT,
+        COMPACT,
+        FULL,
+        OUTPUTS,
+        SCALE,
+        INPUT,
+        GRAB_ON,
+        TOUCH_ON,
+        RUN_COMMAND,
+        RUN_SHORTCUT,
+        RUN_TITLE,
+        RUN_NOTE,
         PLUGINS_ON,
         MINIMISE,
         MAXIMISE,
@@ -177,7 +202,6 @@ mod label {
         ADD_OUTPUT,
         ADD_OUTPUT_HINT,
         REMOVE_OUTPUT,
-        REMOVE_OUTPUT_DISABLED,
         SIZE,
         GRAB_INPUT,
         GRAB_INPUT_HINT,
@@ -192,9 +216,7 @@ mod label {
         SCREENSHOT,
         SHOW_LOG,
         LOG_TITLE,
-        INPUT_READY,
         INPUT_NOT_CONNECTED,
-        SHORTCUTS_GRABBED,
         SHORTCUTS_NOT_GRABBED,
         NO_PLUGINS,
         REFRESH,
@@ -224,9 +246,9 @@ fn size_label(width: u32, height: u32) -> String {
     format!("{width} × {height}")
 }
 
-/// A scale in the *Size* menu.
+/// A scale in the *Outputs* menu, under its *Scale* header.
 fn scale_label(scale: u32) -> String {
-    format!("Scale {scale} %")
+    format!("{scale} %")
 }
 
 /// The evdev codes of the pointer buttons egui reports.
@@ -319,6 +341,77 @@ fn actions_menu(button: &egui::Response) -> egui::Popup<'static> {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 }
 
+/// What the run dialog asks this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RunOutcome {
+    Open,
+    Run,
+    Close,
+}
+
+/// The run dialog (*Run command…*, Ctrl+Shift+R): a small fixed box centred under the title bar with its title and a
+/// close glyph, the command field and *Run*, a note of what running does, and why the last command could not be run.
+/// Enter in the field runs the command; Escape closes the dialog. `focus` gives the field the keyboard (the dialog just
+/// opened).
+fn run_dialog(ctx: &egui::Context, command: &mut String, error: Option<&str>, focus: bool) -> RunOutcome {
+    let mut outcome = RunOutcome::Open;
+    egui::Window::new(label::RUN_TITLE)
+        .id(egui::Id::unique("gnoblin-devkit-run"))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .movable(false)
+        .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, TITLE_BAR + 24.0))
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(10)))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+            let note = style::text_width(ui.painter(), label::RUN_NOTE, style::HEADER_SIZE);
+            ui.set_width(note.max(360.0).ceil());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(label::RUN_TITLE).size(style::TEXT_SIZE));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (rect, close) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                    if let Some(fill) = bar_fill(close.is_pointer_button_down_on(), false, close.hovered()) {
+                        ui.painter().rect_filled(rect, 0.0, fill);
+                    }
+                    style::paint_close(ui.painter(), rect.center(), colour::TEXT);
+                    if close.on_hover_text(label::CLOSE).clicked() {
+                        outcome = RunOutcome::Close;
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                let button = style::flat_button_width(ui.painter(), label::RUN);
+                let room = ui.available_width() - ui.spacing().item_spacing.x - button;
+                let field = ui.add(
+                    egui::TextEdit::singleline(command)
+                        .hint_text(label::COMMAND_HINT)
+                        .margin(Vec2::new(6.0, 4.0))
+                        .desired_width(room),
+                );
+                if focus {
+                    field.request_focus();
+                }
+                let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                if style::flat_button(ui, label::RUN).clicked() || entered {
+                    outcome = RunOutcome::Run;
+                }
+            });
+            ui.label(
+                egui::RichText::new(label::RUN_NOTE)
+                    .size(style::HEADER_SIZE)
+                    .color(colour::TEXT_BACKDROP),
+            );
+            if let Some(error) = error {
+                ui.add(egui::Label::new(egui::RichText::new(error).color(colour::ERROR)).truncate());
+            }
+        });
+    if outcome == RunOutcome::Open && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        outcome = RunOutcome::Close;
+    }
+    outcome
+}
+
 /// What a menu asks the window to do.
 #[derive(Clone, Debug, PartialEq)]
 enum MenuAction {
@@ -330,24 +423,24 @@ enum MenuAction {
         scale_percent: u32,
     },
     Grab(bool),
-    Run,
+    OpenRun,
     TogglePlugin(String),
     RefreshPlugins,
     Renderer(RendererChoice),
     Reload,
     Screenshot,
     ShowStats(bool),
+    StatsCorner(Corner),
+    StatsDetail(Detail),
 }
 
-/// What the actions menu shows. *Emulate touch*, *Show log* and the command line change in place; the rest are
-/// [`MenuAction`]s.
+/// What the actions menu shows. *Emulate touch* and *Show log* change in place; the rest are [`MenuAction`]s.
 struct MenuModel<'a> {
     output: &'a DevkitOutput,
     removable: bool,
     can_grab: bool,
     grab: bool,
     touch: &'a mut bool,
-    command_line: &'a mut String,
     switches: &'a PluginSwitches,
     /// The renderer choice of a session the devkit started; `None` for an attached one.
     choice: Option<RendererChoice>,
@@ -355,136 +448,90 @@ struct MenuModel<'a> {
     renderer: Option<Renderer>,
     restarting: bool,
     show_log: &'a mut bool,
-    show_stats: bool,
-    /// The lines of state under the actions, and their colours.
-    status: Vec<(String, Color32)>,
-    /// How many of the first status lines the menu is as wide as (the output's and the input's, which keep their
-    /// length); the later ones (messages, failures, paths) are cut to the menu's width and whole under the pointer.
-    measured_status: usize,
+    /// The stats overlay: shown, its corner and its detail.
+    stats: PanelState,
+    /// A line for each state that is not the normal one (the session gone, a cast failed, input not connected, the
+    /// shortcuts not granted, a restart under way, an action that failed), in its colour; none when all is well. Each
+    /// is cut to the menu's width and shown whole under the pointer: the menu does not grow for them.
+    alerts: Vec<(String, Color32)>,
 }
 
-/// The actions menu: the output's, the input's and the session's actions under their headers, then the status lines.
-/// It is as wide as its widest row (the status lines are cut to that, and shown whole under the pointer), and its
-/// submenus each as wide as theirs. Answers what was asked.
+/// The actions menu, short and grouped by what people do: the one-shot actions (*Screenshot*, *Reload session*,
+/// *Run command…*), then a submenu each for the outputs, the input, the plugins and the renderer (each with its state
+/// beside it), then the two windows it shows or hides (*Show log*, *Show stats*), and last, only when something is not
+/// as it should be, a line for each such state. It holds no text field and no row that cannot be used. It is as wide
+/// as its widest row, and each submenu as wide as its own. Answers what was asked.
 fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuAction> {
     let mut actions = Vec::new();
     let output = model.output;
     let pixels = output.pixels().unwrap_or((output.width, output.height));
     let weak = colour::TEXT_BACKDROP;
-    let size_state = format!("{} · {} %", size_label(pixels.0, pixels.1), output.scale_percent());
+    let outputs_state = format!("{} · {} %", size_label(pixels.0, pixels.1), output.scale_percent());
+    let input_state = input_state(model.grab, *model.touch);
     let on = model.switches.rows().filter(|row| row.on()).count();
     let plugins_state = format!("{on}/{}{}", model.switches.rows().len(), label::PLUGINS_ON);
     let renderer_state = renderer_label(model.renderer, model.choice.unwrap_or(RendererChoice::Config));
     let renderer_enabled = model.choice.is_some() && !model.restarting;
-    let add = Row::new(label::ADD_OUTPUT);
-    let remove = Row::new(label::REMOVE_OUTPUT).enabled(model.removable);
-    let size = Row::new(label::SIZE).state(&size_state, weak).submenu();
-    let grab = Row::new(label::GRAB_INPUT)
-        .mark(Mark::Check(model.grab))
-        .enabled(model.can_grab);
-    let touch = Row::new(label::EMULATE_TOUCH).mark(Mark::Check(*model.touch));
+    let screenshot = Row::new(label::SCREENSHOT);
+    let reload = Row::new(label::RELOAD);
+    let run = Row::new(label::RUN_COMMAND).state(label::RUN_SHORTCUT, weak);
+    let outputs = Row::new(label::OUTPUTS).state(&outputs_state, weak).submenu();
+    let input = match &input_state {
+        Some(state) => Row::new(label::INPUT).state(state, weak),
+        None => Row::new(label::INPUT),
+    }
+    .submenu();
     let plugins = Row::new(label::PLUGINS).state(&plugins_state, weak).submenu();
     let renderer = Row::new(label::RENDERER)
         .state(&renderer_state, weak)
         .submenu()
         .enabled(renderer_enabled);
-    let reload = Row::new(label::RELOAD);
-    let screenshot = Row::new(label::SCREENSHOT);
     let log = Row::new(label::SHOW_LOG).mark(Mark::Check(*model.show_log));
     let stats = Row::new(label::SHOW_STATS)
-        .mark(Mark::Check(model.show_stats))
+        .mark(Mark::Check(model.stats.open))
         .state(label::STATS_SHORTCUT, weak);
+    let layout_state = format!(
+        "{} · {}",
+        corner_label(model.stats.corner).to_lowercase(),
+        detail_label(model.stats.detail).to_lowercase()
+    );
+    let layout = Row::new(label::STATS_LAYOUT).state(&layout_state, weak).submenu();
     let painter = ui.painter().clone();
-    // The command field is wide enough for its hint, with the Run button beside it.
-    let field = style::text_width(&painter, label::COMMAND_HINT, style::TEXT_SIZE) + COMMAND_FIELD_PADDING;
-    let run_row = style::label_column()
-        + field
-        + ui.spacing().item_spacing.x
-        + style::flat_button_width(&painter, label::RUN)
-        + style::trailing_margin();
-    let width = style::menu_width(
+    ui.set_width(style::menu_width(
         [
-            add, remove, size, grab, touch, plugins, renderer, reload, screenshot, log, stats,
+            screenshot, reload, run, outputs, input, plugins, renderer, log, stats, layout,
         ]
         .iter()
-        .map(|row| row.width(&painter))
-        .chain(
-            [
-                label::OUTPUT_SECTION,
-                label::INPUT_SECTION,
-                label::RUN_SECTION,
-                label::SESSION_SECTION,
-            ]
-            .map(|text| style::header_width(&painter, text)),
-        )
-        .chain([run_row])
-        .chain(
-            model
-                .status
-                .iter()
-                .take(model.measured_status)
-                .map(|(text, _)| style::status_width(&painter, text)),
-        ),
-    );
-    ui.set_width(width);
+        .map(|row| row.width(&painter)),
+    ));
 
-    style::header(ui, label::OUTPUT_SECTION);
-    if style::row(ui, add).on_hover_text(label::ADD_OUTPUT_HINT).clicked() {
-        actions.push(MenuAction::AddOutput);
+    if style::row(ui, screenshot).clicked() {
+        actions.push(MenuAction::Screenshot);
         ui.close();
     }
-    let response = style::row(ui, remove);
-    if model.removable {
-        if response.clicked() {
-            actions.push(MenuAction::RemoveOutput);
-            ui.close();
-        }
-    } else {
-        response.on_hover_text(label::REMOVE_OUTPUT_DISABLED);
+    if style::row(ui, reload).on_hover_text(label::RELOAD_HINT).clicked() {
+        actions.push(MenuAction::Reload);
+        ui.close();
     }
-    let response = style::row(ui, size);
+    if style::row(ui, run).clicked() {
+        actions.push(MenuAction::OpenRun);
+        ui.close();
+    }
+
+    style::separator(ui);
+    let response = style::row(ui, outputs);
     SubMenu::new().show(ui, &response, |ui| {
-        if let Some(action) = size_menu(ui, output) {
+        if let Some(action) = outputs_menu(ui, output, model.removable) {
             actions.push(action);
             ui.close();
         }
     });
-
-    style::header(ui, label::INPUT_SECTION);
-    let response = style::row(ui, grab);
-    let response = if model.can_grab {
-        response.on_hover_text(label::GRAB_INPUT_HINT)
-    } else {
-        response.on_hover_text(label::GRAB_INPUT_DISABLED)
-    };
-    if response.clicked() {
-        actions.push(MenuAction::Grab(!model.grab));
-    }
-    if style::row(ui, touch).on_hover_text(label::EMULATE_TOUCH_HINT).clicked() {
-        *model.touch = !*model.touch;
-    }
-
-    style::header(ui, label::RUN_SECTION);
-    let run = ui.horizontal(|ui| {
-        ui.add_space(style::label_column());
-        let button = style::flat_button_width(ui.painter(), label::RUN);
-        let room = ui.available_width() - style::trailing_margin() - ui.spacing().item_spacing.x - button;
-        let field = ui.add(
-            egui::TextEdit::singleline(model.command_line)
-                .hint_text(label::COMMAND_HINT)
-                .margin(Vec2::new(6.0, 4.0))
-                .desired_width(room),
-        );
-        let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        style::flat_button(ui, label::RUN).clicked() || entered
+    let response = style::row(ui, input);
+    SubMenu::new().show(ui, &response, |ui| {
+        if let Some(action) = input_menu(ui, model.can_grab, model.grab, &mut *model.touch) {
+            actions.push(action);
+        }
     });
-    ui.add_space(4.0);
-    if run.inner {
-        actions.push(MenuAction::Run);
-        ui.close();
-    }
-
-    style::header(ui, label::SESSION_SECTION);
     let response = style::row(ui, plugins);
     SubMenu::new().show(ui, &response, |ui| {
         let rows = plugin_menu(ui, model.switches);
@@ -511,35 +558,91 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
         }
         Some(_) => {}
     }
-    if style::row(ui, reload).on_hover_text(label::RELOAD_HINT).clicked() {
-        actions.push(MenuAction::Reload);
-        ui.close();
-    }
-    if style::row(ui, screenshot).clicked() {
-        actions.push(MenuAction::Screenshot);
-        ui.close();
-    }
+
+    style::separator(ui);
     if style::row(ui, log).clicked() {
         *model.show_log = !*model.show_log;
     }
     if style::row(ui, stats).clicked() {
-        actions.push(MenuAction::ShowStats(!model.show_stats));
+        actions.push(MenuAction::ShowStats(!model.stats.open));
     }
+    let response = style::row(ui, layout);
+    SubMenu::new().show(ui, &response, |ui| {
+        if let Some(action) = stats_menu(ui, model.stats) {
+            actions.push(action);
+        }
+    });
 
-    if !model.status.is_empty() {
+    if !model.alerts.is_empty() {
         style::separator(ui);
-        for (text, colour) in &model.status {
+        for (text, colour) in &model.alerts {
             style::status_line(ui, text, *colour);
         }
     }
     actions
 }
 
-/// The room a text field needs round its text: its margins and the cursor, in points.
-const COMMAND_FIELD_PADDING: f32 = 20.0;
+/// A corner, as the menu names it.
+fn corner_label(corner: Corner) -> &'static str {
+    match corner {
+        Corner::TopLeft => label::TOP_LEFT,
+        Corner::TopRight => label::TOP_RIGHT,
+        Corner::BottomLeft => label::BOTTOM_LEFT,
+        Corner::BottomRight => label::BOTTOM_RIGHT,
+    }
+}
 
-/// The *Size* submenu: the size presets, then the scales. Answers the resize a click asked for.
-fn size_menu(ui: &mut egui::Ui, output: &DevkitOutput) -> Option<MenuAction> {
+/// A detail, as the menu names it.
+fn detail_label(detail: Detail) -> &'static str {
+    match detail {
+        Detail::Compact => label::COMPACT,
+        Detail::Full => label::FULL,
+    }
+}
+
+/// The *Stats layout* submenu: the corner the overlay is pinned to, under a *Position* header, then its detail.
+/// Answers the choice a click made; the overlay's state is the window's.
+fn stats_menu(ui: &mut egui::Ui, stats: PanelState) -> Option<MenuAction> {
+    let corners = Corner::ALL.map(|corner| Row::new(corner_label(corner)).mark(Mark::Radio(stats.corner == corner)));
+    let details = [Detail::Compact, Detail::Full]
+        .map(|detail| Row::new(detail_label(detail)).mark(Mark::Radio(stats.detail == detail)));
+    let painter = ui.painter().clone();
+    ui.set_width(style::menu_width(
+        corners
+            .iter()
+            .chain(&details)
+            .map(|row| row.width(&painter))
+            .chain([style::header_width(&painter, label::POSITION)]),
+    ));
+    let mut action = None;
+    style::header(ui, label::POSITION);
+    for (corner, row) in Corner::ALL.into_iter().zip(corners) {
+        if style::row(ui, row).clicked() {
+            action = Some(MenuAction::StatsCorner(corner));
+        }
+    }
+    style::separator(ui);
+    for (detail, row) in [Detail::Compact, Detail::Full].into_iter().zip(details) {
+        if style::row(ui, row).clicked() {
+            action = Some(MenuAction::StatsDetail(detail));
+        }
+    }
+    action
+}
+
+/// What the *Input* row says beside it: the switches that are on (none when both are off).
+fn input_state(grab: bool, touch: bool) -> Option<String> {
+    match (grab, touch) {
+        (true, true) => Some(format!("{}, {}", label::GRAB_ON, label::TOUCH_ON)),
+        (true, false) => Some(label::GRAB_ON.to_owned()),
+        (false, true) => Some(label::TOUCH_ON.to_owned()),
+        (false, false) => None,
+    }
+}
+
+/// The *Outputs* submenu: the size presets and the scales under their headers, then adding this output's twin and
+/// removing this output (which is not offered for the session's last output). Answers what a click asked for.
+fn outputs_menu(ui: &mut egui::Ui, output: &DevkitOutput, removable: bool) -> Option<MenuAction> {
     let pixels = output.pixels().unwrap_or((output.width, output.height));
     let scale_percent = output.scale_percent();
     let sizes: Vec<String> = SIZE_PRESETS
@@ -552,9 +655,12 @@ fn size_menu(ui: &mut egui::Ui, output: &DevkitOutput) -> Option<MenuAction> {
         sizes
             .iter()
             .chain(&scales)
-            .map(|text| Row::new(text).mark(Mark::Radio(true)).width(&painter)),
+            .map(|text| Row::new(text).mark(Mark::Radio(true)).width(&painter))
+            .chain([label::ADD_OUTPUT, label::REMOVE_OUTPUT].map(|text| Row::new(text).width(&painter)))
+            .chain([label::SIZE, label::SCALE].map(|text| style::header_width(&painter, text))),
     ));
     let mut action = None;
+    style::header(ui, label::SIZE);
     for (&(width, height), text) in SIZE_PRESETS.iter().zip(&sizes) {
         if style::row(ui, Row::new(text).mark(Mark::Radio(pixels == (width, height)))).clicked() {
             action = Some(MenuAction::Resize {
@@ -564,7 +670,7 @@ fn size_menu(ui: &mut egui::Ui, output: &DevkitOutput) -> Option<MenuAction> {
             });
         }
     }
-    style::separator(ui);
+    style::header(ui, label::SCALE);
     for (&scale, text) in SCALE_PRESETS.iter().zip(&scales) {
         if style::row(ui, Row::new(text).mark(Mark::Radio(scale_percent == scale))).clicked() {
             // The same logical size at the new scale, so the window keeps its size.
@@ -574,6 +680,44 @@ fn size_menu(ui: &mut egui::Ui, output: &DevkitOutput) -> Option<MenuAction> {
                 scale_percent: scale,
             });
         }
+    }
+    style::separator(ui);
+    if style::row(ui, Row::new(label::ADD_OUTPUT))
+        .on_hover_text(label::ADD_OUTPUT_HINT)
+        .clicked()
+    {
+        action = Some(MenuAction::AddOutput);
+    }
+    if removable && style::row(ui, Row::new(label::REMOVE_OUTPUT)).clicked() {
+        action = Some(MenuAction::RemoveOutput);
+    }
+    action
+}
+
+/// The *Input* submenu: *Grab input* (when the desktop offers it) and *Emulate touch*, which flips in place. Answers a
+/// grab that was switched.
+fn input_menu(ui: &mut egui::Ui, can_grab: bool, grab: bool, touch: &mut bool) -> Option<MenuAction> {
+    let grab_row = Row::new(label::GRAB_INPUT).mark(Mark::Check(grab)).enabled(can_grab);
+    let touch_row = Row::new(label::EMULATE_TOUCH).mark(Mark::Check(*touch));
+    let painter = ui.painter().clone();
+    ui.set_width(style::menu_width(
+        [grab_row, touch_row].iter().map(|row| row.width(&painter)),
+    ));
+    let mut action = None;
+    let response = style::row(ui, grab_row);
+    let response = if can_grab {
+        response.on_hover_text(label::GRAB_INPUT_HINT)
+    } else {
+        response.on_hover_text(label::GRAB_INPUT_DISABLED)
+    };
+    if response.clicked() {
+        action = Some(MenuAction::Grab(!grab));
+    }
+    if style::row(ui, touch_row)
+        .on_hover_text(label::EMULATE_TOUCH_HINT)
+        .clicked()
+    {
+        *touch = !*touch;
     }
     action
 }
@@ -932,9 +1076,18 @@ struct Devkit {
     input_ready: bool,
     touch: bool,
     grab: bool,
-    status: String,
+    /// Why the last action failed (keys that cannot reach the session, a message of the session thread, a restart that
+    /// fell back), until the next one succeeds: the menu shows it.
+    alert: Option<String>,
     ended: Option<String>,
+    /// The run dialog's command line.
     command_line: String,
+    /// The output whose window shows the run dialog, while it is open.
+    run_dialog: Option<u64>,
+    /// Whether the run dialog's field takes the keyboard on its next frame (it just opened).
+    run_focus: bool,
+    /// Why the last command could not be run.
+    run_error: Option<String>,
     /// Whether the log window is open.
     show_log: bool,
     log: VecDeque<String>,
@@ -969,12 +1122,12 @@ impl Devkit {
         let worker = SessionWorker::spawn(link, ctx, updates_in, egl.is_some())
             .map_err(|error| format!("the session thread could not start: {error}"))?;
         let flags = Arc::new(HostFlags::default());
-        let mut status = String::new();
+        let mut alert = None;
         let host = match worker.sender() {
             Some(commands) => match HostInput::start(creation, Arc::clone(&flags), commands) {
                 Ok(host) => Some(host),
                 Err(reason) => {
-                    status = format!("keys cannot be sent to the session: {reason}");
+                    alert = Some(format!("keys cannot be sent to the session: {reason}"));
                     None
                 }
             },
@@ -1001,9 +1154,12 @@ impl Devkit {
             input_ready: false,
             touch: false,
             grab: false,
-            status,
+            alert,
             ended: None,
             command_line: String::new(),
+            run_dialog: None,
+            run_focus: false,
+            run_error: None,
             show_log: false,
             log: VecDeque::new(),
             log_seen: 0,
@@ -1068,7 +1224,7 @@ impl Devkit {
                 Update::InputReady(ready) => self.input_ready = ready,
                 Update::Message(text) => {
                     self.note(text.clone());
-                    self.status = text;
+                    self.alert = Some(text);
                 }
                 Update::Ended(reason) => {
                     // A restart stops the session on purpose: its end is not news.
@@ -1141,13 +1297,12 @@ impl Devkit {
             });
         match spawned {
             Ok(_) => {
-                self.status = format!("{}{}…", label::RESTARTING, choice.label());
-                self.note(self.status.clone());
+                self.alert = None;
+                self.note(format!("{}{}…", label::RESTARTING, choice.label()));
                 self.restarting = Some(Restarting { choice, done });
             }
             Err(error) => {
-                self.status = format!("the session could not be started again: {error}");
-                self.ended = Some(self.status.clone());
+                self.ended = Some(format!("the session could not be started again: {error}"));
             }
         }
     }
@@ -1182,16 +1337,16 @@ impl Devkit {
                 if let Some(worker) = &self.worker {
                     worker.attach(link);
                 }
-                self.status = match &restarted.failure {
-                    Some(failure) => failure.clone(),
-                    None => format!("drawing with {}", renderer_label(renderer, asked)),
-                };
+                self.alert.clone_from(&restarted.failure);
+                if restarted.failure.is_none() {
+                    self.note(format!("drawing with {}", renderer_label(renderer, asked)));
+                }
             }
             None => {
                 let failure = restarted
                     .failure
                     .unwrap_or_else(|| "the session did not start again".to_owned());
-                self.status.clone_from(&failure);
+                self.alert = None;
                 self.ended = Some(failure);
             }
         }
@@ -1206,9 +1361,12 @@ impl Devkit {
         if viewport != ViewportId::ROOT && ui.input(|input| input.viewport().close_requested()) {
             self.send(SessionCommand::RemoveOutput(number));
         }
-        // The devkit's own shortcut, from any output's window (the key reader keeps it from the session).
+        // The devkit's own shortcuts, from any output's window (the key reader keeps them from the session).
         if ui.input_mut(|input| input.consume_shortcut(&STATS_SHORTCUT)) {
             self.panel.toggle();
+        }
+        if ui.input_mut(|input| input.consume_shortcut(&RUN_SHORTCUT)) {
+            self.open_run(number);
         }
         let frame = resize_frame(ui);
         let subtitle = self
@@ -1238,6 +1396,14 @@ impl Devkit {
             .frame(framed(frame))
             .show(ui, |ui| self.stream_view(ui, viewport, &output, frame))
             .inner;
+        if self.run_dialog == Some(number) {
+            let focus = std::mem::take(&mut self.run_focus);
+            match run_dialog(ui.ctx(), &mut self.command_line, self.run_error.as_deref(), focus) {
+                RunOutcome::Open => {}
+                RunOutcome::Run => self.launch(),
+                RunOutcome::Close => self.run_dialog = None,
+            }
+        }
         resize_edges(ui, frame);
         keyboard
     }
@@ -1263,51 +1429,30 @@ impl Devkit {
         resize_edges(ui, frame);
     }
 
-    /// The menu the title bar's menu button opens ([`actions_menu_ui`]): the session's actions, then the output's, the
-    /// cast's and the input's state.
+    /// The menu the title bar's menu button opens ([`actions_menu_ui`]), with a line for each state that is not the
+    /// normal one.
     fn menu(&mut self, ui: &mut egui::Ui, output: &DevkitOutput) {
         let number = output.number;
-        let mut status = Vec::new();
-        let cast = self
-            .streams
-            .get(&number)
-            .and_then(|stream| stream.stats.rate)
-            .map(|(fps, ms)| format!("  · {fps:.0} frames/s, {ms:.1} ms each"))
-            .unwrap_or_default();
-        status.push((
-            format!(
-                "{}  {} px  scale {:.2}  {} × {} at {}, {}{cast}",
-                output.connector, output.mode, output.scale, output.width, output.height, output.x, output.y
-            ),
-            colour::TEXT_BACKDROP,
-        ));
-        status.push((
-            if self.input_ready {
-                label::INPUT_READY
-            } else {
-                label::INPUT_NOT_CONNECTED
-            }
-            .to_owned(),
-            colour::TEXT_BACKDROP,
-        ));
-        if self.grab {
-            status.push((
-                if self.flags.grab_active.load(Ordering::Relaxed) {
-                    label::SHORTCUTS_GRABBED
-                } else {
-                    label::SHORTCUTS_NOT_GRABBED
-                }
-                .to_owned(),
-                colour::TEXT_BACKDROP,
-            ));
+        let mut alerts = Vec::new();
+        if let Some(reason) = &self.ended {
+            alerts.push((format!("session gone: {reason}"), colour::ERROR));
         }
         if let Some(failure) = self.streams.get(&number).and_then(|stream| stream.receiver.failure()) {
-            status.push((failure, colour::WARN));
+            alerts.push((failure, colour::WARN));
         }
-        if let Some(reason) = &self.ended {
-            status.push((format!("session gone: {reason}"), colour::ERROR));
-        } else if !self.status.is_empty() {
-            status.push((self.status.clone(), colour::TEXT));
+        if let Some(restarting) = &self.restarting {
+            alerts.push((
+                format!("{}{}…", label::RESTARTING, restarting.choice.label()),
+                colour::TEXT_BACKDROP,
+            ));
+        } else if self.ended.is_none() && !self.input_ready {
+            alerts.push((label::INPUT_NOT_CONNECTED.to_owned(), colour::WARN));
+        }
+        if self.grab && !self.flags.grab_active.load(Ordering::Relaxed) {
+            alerts.push((label::SHORTCUTS_NOT_GRABBED.to_owned(), colour::WARN));
+        }
+        if let Some(alert) = &self.alert {
+            alerts.push((alert.clone(), colour::WARN));
         }
         let mut model = MenuModel {
             output,
@@ -1315,15 +1460,13 @@ impl Devkit {
             can_grab: self.flags.can_grab.load(Ordering::Relaxed),
             grab: self.grab,
             touch: &mut self.touch,
-            command_line: &mut self.command_line,
             switches: &self.switches,
             choice: self.plan.as_ref().map(|plan| plan.choice),
             renderer: self.renderer,
             restarting: self.restarting.is_some(),
             show_log: &mut self.show_log,
-            show_stats: self.panel.is_open(),
-            status,
-            measured_status: 2,
+            stats: self.panel.state(),
+            alerts,
         };
         let actions = actions_menu_ui(ui, &mut model);
         let pixels = output.pixels().unwrap_or((output.width, output.height));
@@ -1349,7 +1492,7 @@ impl Devkit {
                     self.grab = grab;
                     self.flags.grab.store(grab, Ordering::Relaxed);
                 }
-                MenuAction::Run => self.launch(),
+                MenuAction::OpenRun => self.open_run(number),
                 MenuAction::TogglePlugin(name) => self.toggle_plugin(&name),
                 MenuAction::RefreshPlugins => self.send(SessionCommand::RefreshPlugins),
                 MenuAction::Renderer(choice) => {
@@ -1363,6 +1506,8 @@ impl Devkit {
                         self.panel.toggle();
                     }
                 }
+                MenuAction::StatsCorner(corner) => self.panel.set_corner(corner),
+                MenuAction::StatsDetail(detail) => self.panel.set_detail(detail),
             }
         }
     }
@@ -1497,9 +1642,16 @@ impl Devkit {
                 );
             }
             (true, None) => waiting(&painter, area, "Waiting for the output's first frame"),
-            (false, _) if self.restarting.is_some() => waiting(&painter, area, &self.status),
-            (false, _) => waiting(&painter, area, "Starting the output's screen cast"),
+            (false, _) => match &self.restarting {
+                Some(restarting) => waiting(
+                    &painter,
+                    area,
+                    &format!("{}{}…", label::RESTARTING, restarting.choice.label()),
+                ),
+                None => waiting(&painter, area, "Starting the output's screen cast"),
+            },
         }
+        self.paint_hud(ui.ctx(), output, image.intersect(area));
         self.follow_size(ui.ctx(), viewport, output, area.size());
         self.forward_pointer(ui, output, image, &response, frame);
         response.has_focus() && ui.input(|input| input.viewport().focused.unwrap_or(false))
@@ -1669,58 +1821,57 @@ impl Devkit {
         }
     }
 
+    /// Opens the run dialog over output `number`'s window, its field taking the keyboard.
+    fn open_run(&mut self, number: u64) {
+        self.run_dialog = Some(number);
+        self.run_focus = true;
+        self.run_error = None;
+    }
+
+    /// Runs the run dialog's command line in the session: the dialog closes when it started, and says why when it did
+    /// not.
     fn launch(&mut self) {
         let line = self.command_line.trim().to_owned();
         if line.is_empty() {
             return;
         }
         let Some(session) = &self.session else {
+            self.run_error = Some(format!("`{line}` could not be run: the session is not running"));
             return;
         };
-        self.status = match session.launch(&line) {
-            Ok(pid) => format!("launched `{line}` (pid {pid})"),
-            Err(error) => format!("`{line}` could not be run: {error}"),
-        };
+        match session.launch(&line) {
+            Ok(_) => {
+                self.run_dialog = None;
+                self.run_error = None;
+                self.command_line.clear();
+            }
+            Err(error) => self.run_error = Some(format!("`{line}` could not be run: {error}")),
+        }
     }
 
-    /// The stats panel over the first output's window, while it is open; its state is kept either way.
-    fn stats_panel(&mut self, ctx: &egui::Context) {
+    /// The stats overlay over `area` (the output's picture), while it is shown: it paints only, so every press and key
+    /// over it still goes to the session.
+    fn paint_hud(&self, ctx: &egui::Context, output: &DevkitOutput, area: Rect) {
         if !self.panel.is_open() {
-            if let Some(line) = self.panel.keep(ctx) {
-                self.note(line);
-            }
             return;
         }
         let renderer = renderer_label(
             self.renderer,
             self.plan.as_ref().map_or(RendererChoice::Config, |plan| plan.choice),
         );
-        let outputs = self
-            .outputs
-            .iter()
-            .map(|output| {
-                let stream = self.streams.get(&output.number);
-                OutputView {
-                    connector: &output.connector,
-                    mode: &output.mode,
-                    scale: output.scale,
-                    logical: (output.width, output.height),
-                    path: stream.and_then(|stream| stream.path),
-                    history: stream.map(|stream| &stream.history),
-                }
-            })
-            .collect();
-        let view = PanelView {
+        let stream = self.streams.get(&output.number);
+        let view = HudView {
             renderer: &renderer,
-            outputs,
+            mode: &output.mode,
+            scale: output.scale,
+            path: stream.and_then(|stream| stream.path),
+            history: stream.map(|stream| &stream.history),
             ui_pass_ms: self.ui_pass_ms,
-            session_root: self.session.as_ref().and_then(NestedSession::pid),
+            cpu: self.panel.cpu(),
+            owned: self.session.as_ref().is_some_and(NestedSession::is_owned),
             now: Instant::now(),
         };
-        let failure = self.panel.show(ctx, &view);
-        if let Some(line) = failure {
-            self.note(line);
-        }
+        crate::panel::paint(ctx, area, self.panel.state(), &view);
     }
 }
 
@@ -1758,8 +1909,11 @@ impl eframe::App for Devkit {
                 self.root_title = wanted;
             }
         }
+        let root_pid = self.session.as_ref().and_then(NestedSession::pid);
+        if let Some(line) = self.panel.tick(&ctx, Instant::now(), root_pid) {
+            self.note(line);
+        }
         let mut keyboard = self.window(ui, ViewportId::ROOT, root);
-        self.stats_panel(&ctx);
         for &number in others {
             let Some(output) = self.outputs.iter().find(|output| output.number == number).cloned() else {
                 continue;
@@ -1892,18 +2046,30 @@ fn title_bar(
     menu
 }
 
-/// The title bar's button in slot `index` of `bar` ([`bar_slot`]): its glyph, and a faint highlight of its whole area
-/// under the pointer.
+/// The title bar's button in slot `index` of `bar` ([`bar_slot`]): its glyph, a faint highlight of its whole area under
+/// the pointer, and the pressed fill while it is held down or while the popup it opened (the actions menu) is open.
 fn bar_button(ui: &mut egui::Ui, bar: Rect, index: u8, icon: Icon, fg: Color32, hint: &str) -> egui::Response {
     let rect = bar_slot(bar, index);
-    let response = ui.interact(rect, ui.scope_id().with(("bar-button", index)), Sense::click());
-    if response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, 0.0, colour::PRESSED);
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, 0.0, colour::HOVER);
+    let id = ui.scope_id().with(("bar-button", index));
+    let response = ui.interact(rect, id, Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    if let Some(fill) = bar_fill(response.is_pointer_button_down_on(), open, response.hovered()) {
+        ui.painter().rect_filled(rect, 0.0, fill);
     }
     paint_icon(ui.painter(), rect.center(), icon, fg);
     response.on_hover_text(hint)
+}
+
+/// A title bar button's fill: pressed while held down or while its menu is open, the hover highlight under the
+/// pointer, none otherwise.
+fn bar_fill(held: bool, menu_open: bool, hovered: bool) -> Option<Color32> {
+    if held || menu_open {
+        Some(colour::PRESSED)
+    } else if hovered {
+        Some(colour::HOVER)
+    } else {
+        None
+    }
 }
 
 /// Draws a button's glyph, [`GLYPH`] points square, round `centre`, in lines [`GLYPH_LINE`] wide.
@@ -2460,6 +2626,80 @@ mod tests {
         }
     }
 
+    /// The menu model of the tests: an output, the plugins, and the overlay shown at the top right in full.
+    fn model<'a>(
+        output: &'a DevkitOutput,
+        switches: &'a PluginSwitches,
+        touch: &'a mut bool,
+        log: &'a mut bool,
+        alerts: Vec<(String, Color32)>,
+    ) -> MenuModel<'a> {
+        MenuModel {
+            output,
+            removable: false,
+            can_grab: true,
+            grab: true,
+            touch,
+            switches,
+            choice: Some(RendererChoice::Config),
+            renderer: Some(Renderer::Software),
+            restarting: false,
+            show_log: log,
+            stats: PanelState {
+                open: true,
+                corner: Corner::TopRight,
+                detail: Detail::Full,
+            },
+            alerts,
+        }
+    }
+
+    #[test]
+    fn the_menu_is_short_grouped_and_holds_no_field_and_no_dead_row() {
+        let output = test_output();
+        let mut switches = PluginSwitches::default();
+        switches.report(vec![plugin("dock", "running"), plugin("launcher", "disabled")]);
+        let (mut touch, mut log) = (false, true);
+        let (_, drawn) = open_menu(1.0, |ui| {
+            actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, Vec::new()));
+        });
+        let texts: Vec<&str> = drawn.iter().map(|(text, ..)| text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                label::SCREENSHOT,
+                label::RELOAD,
+                label::RUN_SHORTCUT,
+                label::RUN_COMMAND,
+                "1280 × 800 · 100 %",
+                label::OUTPUTS,
+                label::GRAB_ON,
+                label::INPUT,
+                "1/2 on",
+                label::PLUGINS,
+                "Software",
+                label::RENDERER,
+                label::SHOW_LOG,
+                label::STATS_SHORTCUT,
+                label::SHOW_STATS,
+                "top right · full",
+                label::STATS_LAYOUT,
+            ],
+            "the rows in order (a row paints its state, then its label); no header, no field, no Remove output, no status \
+             footer"
+        );
+
+        // A state that is not the normal one gets one short line, under a rule; the normal states get none.
+        let alerts = vec![(label::SHORTCUTS_NOT_GRABBED.to_owned(), colour::WARN)];
+        let (_, drawn) = open_menu(1.0, |ui| {
+            actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, alerts.clone()));
+        });
+        assert_eq!(
+            drawn.last().map(|(text, ..)| text.as_str()),
+            Some(label::SHORTCUTS_NOT_GRABBED)
+        );
+    }
+
     #[test]
     fn every_menu_is_as_wide_as_its_rows_and_no_row_wraps_or_leaves_it_at_scale_one_and_two() {
         let output = test_output();
@@ -2471,49 +2711,46 @@ mod tests {
         ]);
         switches.toggle("window-menu", Instant::now());
         for scale in [1.0, 2.0] {
-            let (mut touch, mut log, mut command) = (false, true, String::new());
+            let (mut touch, mut log) = (false, true);
+            let alerts = vec![
+                (label::INPUT_NOT_CONNECTED.to_owned(), colour::WARN),
+                (LONG_STATUS.to_owned(), colour::WARN),
+            ];
             let (menu, drawn) = open_menu(scale, |ui| {
-                let mut model = MenuModel {
-                    output: &output,
-                    removable: false,
-                    can_grab: true,
-                    grab: true,
-                    touch: &mut touch,
-                    command_line: &mut command,
-                    switches: &switches,
-                    choice: Some(RendererChoice::Config),
-                    renderer: Some(Renderer::Software),
-                    restarting: false,
-                    show_log: &mut log,
-                    show_stats: true,
-                    status: vec![
-                        (
-                            "HEADLESS-1  1280x800@60.000 px  scale 1.00".to_owned(),
-                            colour::TEXT_BACKDROP,
-                        ),
-                        (LONG_STATUS.to_owned(), colour::TEXT),
-                    ],
-                    measured_status: 1,
-                };
-                actions_menu_ui(ui, &mut model);
+                actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, alerts.clone()));
             });
             assert_fits("the actions menu", scale, menu, &drawn, &[LONG_STATUS]);
-            for row in [
-                label::SHOW_STATS,
-                label::STATS_SHORTCUT,
-                label::COMMAND_HINT,
-                "Software",
-            ] {
-                assert!(
-                    drawn.iter().any(|(text, ..)| text == row),
-                    "{row:?} is drawn whole at {scale}"
-                );
-            }
 
             let (menu, drawn) = open_menu(scale, |ui| {
-                size_menu(ui, &output);
+                outputs_menu(ui, &output, true);
             });
-            assert_fits("Size", scale, menu, &drawn, &[]);
+            assert_fits("Outputs", scale, menu, &drawn, &[]);
+            for text in [
+                label::SIZE,
+                label::SCALE,
+                label::ADD_OUTPUT,
+                label::REMOVE_OUTPUT,
+                "125 %",
+            ] {
+                assert!(drawn.iter().any(|(drawn, ..)| drawn == text), "{text:?} in Outputs");
+            }
+            let (_, drawn) = open_menu(scale, |ui| {
+                outputs_menu(ui, &output, false);
+            });
+            assert!(
+                !drawn.iter().any(|(text, ..)| text == label::REMOVE_OUTPUT),
+                "the last output offers no Remove output"
+            );
+
+            let (menu, drawn) = open_menu(scale, |ui| {
+                input_menu(ui, true, false, &mut touch);
+            });
+            assert_fits("Input", scale, menu, &drawn, &[]);
+
+            let (menu, drawn) = open_menu(scale, |ui| {
+                stats_menu(ui, PanelState::default());
+            });
+            assert_fits("Stats layout", scale, menu, &drawn, &[]);
 
             let (menu, drawn) = open_menu(scale, |ui| {
                 plugin_menu(ui, &switches);
@@ -2544,7 +2781,7 @@ mod tests {
         style::apply(&ctx);
         let output = test_output();
         let switches = PluginSwitches::default();
-        let (mut touch, mut log, mut command) = (false, false, String::new());
+        let (mut touch, mut log) = (false, false);
         let key = |key: egui::Key| egui::Event::Key {
             key,
             physical_key: None,
@@ -2565,25 +2802,9 @@ mod tests {
                 if open {
                     button.request_focus();
                 }
-                let shown = actions_menu(&button).open(true).show(|ui| {
-                    let mut model = MenuModel {
-                        output: &output,
-                        removable: true,
-                        can_grab: true,
-                        grab: false,
-                        touch: &mut touch,
-                        command_line: &mut command,
-                        switches: &switches,
-                        choice: Some(RendererChoice::Auto),
-                        renderer: Some(Renderer::Gles),
-                        restarting: false,
-                        show_log: &mut log,
-                        show_stats: false,
-                        status: Vec::new(),
-                        measured_status: 0,
-                    };
-                    actions_menu_ui(ui, &mut model)
-                });
+                let shown = actions_menu(&button)
+                    .open(true)
+                    .show(|ui| actions_menu_ui(ui, &mut model(&output, &switches, &mut touch, &mut log, Vec::new())));
                 actions = shown.map(|shown| shown.inner).unwrap_or_default();
             });
             output_frame.textures_delta.clear();
@@ -2591,14 +2812,113 @@ mod tests {
         };
         frame(Vec::new(), true);
         frame(Vec::new(), true);
-        // Down from the menu button enters the menu at its first row (the headers are not rows), Down again moves to
-        // the second, and Enter picks it.
+        // Down from the menu button enters the menu at its first row, Down again moves to the second, and Enter picks
+        // it.
         frame(vec![key(egui::Key::ArrowDown)], false);
         frame(Vec::new(), false);
         frame(vec![key(egui::Key::ArrowDown)], false);
         frame(Vec::new(), false);
         let picked = frame(vec![key(egui::Key::Enter)], false);
-        assert_eq!(picked, vec![MenuAction::RemoveOutput]);
+        assert_eq!(picked, vec![MenuAction::Reload]);
+    }
+
+    #[test]
+    fn the_menu_button_stays_pressed_while_its_menu_is_open() {
+        assert_eq!(bar_fill(false, true, false), Some(colour::PRESSED), "open, not hovered");
+        assert_eq!(bar_fill(false, true, true), Some(colour::PRESSED), "open and hovered");
+        assert_eq!(bar_fill(true, false, true), Some(colour::PRESSED), "held down");
+        assert_eq!(bar_fill(false, false, true), Some(colour::HOVER));
+        assert_eq!(bar_fill(false, false, false), None);
+
+        // A title bar whose menu button is clicked: its slot is filled pressed while the menu is open, and not after a
+        // click outside closes it.
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts());
+        style::apply(&ctx);
+        let bar = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, TITLE_BAR));
+        let slot = bar_slot(bar, 3);
+        let frame = |events: Vec<egui::Event>| -> bool {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let menu = egui::Panel::top("title-bar")
+                    .exact_size(TITLE_BAR)
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .resizable(false)
+                    .show(ui, |ui| title_bar(ui, "Gnoblin session (NESTED-1)", None, None, true))
+                    .inner;
+                if let Some(button) = menu {
+                    actions_menu(&button).show(|ui| style::row(ui, Row::new(label::SCREENSHOT)));
+                }
+            });
+            output.textures_delta.clear();
+            let mut pressed = false;
+            for clipped in &output.shapes {
+                if let egui::Shape::Rect(rect) = &clipped.shape {
+                    pressed |= slot.contains(rect.rect.center()) && rect.fill == colour::PRESSED;
+                }
+            }
+            pressed
+        };
+        let click = |at: Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            frame(vec![egui::Event::PointerMoved(at), button(true)]);
+            frame(vec![button(false)]);
+        };
+        assert!(!frame(Vec::new()), "closed: no fill");
+        click(slot.center());
+        // Moved away, the button is not hovered: the fill is the open menu's.
+        frame(vec![egui::Event::PointerMoved(Pos2::new(100.0, 400.0))]);
+        let open = egui::Popup::is_any_open(&ctx);
+        let shapes = frame(Vec::new());
+        assert!(shapes, "pressed while the menu is open (a popup open: {open})");
+        click(Pos2::new(100.0, 400.0));
+        assert!(!frame(Vec::new()), "back once it closed");
+    }
+
+    #[test]
+    fn the_run_dialog_runs_on_enter_and_closes_on_escape() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts());
+        style::apply(&ctx);
+        let mut command = String::new();
+        let mut frame = |events: Vec<egui::Event>, focus: bool| -> RunOutcome {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut outcome = RunOutcome::Open;
+            let mut output = ctx.run_ui(input, |ui| {
+                outcome = run_dialog(ui.ctx(), &mut command, None, focus);
+            });
+            output.textures_delta.clear();
+            outcome
+        };
+        let key = |key: egui::Key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert_eq!(frame(Vec::new(), true), RunOutcome::Open);
+        assert_eq!(
+            frame(vec![egui::Event::Text("foot".to_owned())], false),
+            RunOutcome::Open
+        );
+        assert_eq!(frame(vec![key(egui::Key::Enter)], false), RunOutcome::Run);
+        assert_eq!(frame(vec![key(egui::Key::Escape)], false), RunOutcome::Close);
+        assert_eq!(command, "foot", "the field took the keyboard as the dialog opened");
     }
 
     #[test]

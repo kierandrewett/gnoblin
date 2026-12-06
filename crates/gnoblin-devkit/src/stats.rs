@@ -1,5 +1,5 @@
-//! The numbers of the devkit's stats panel, without the panel: each output's recent cast frames, what they cost the
-//! window, the CPU the devkit and the session use, and where the panel was left.
+//! The numbers of the devkit's stats overlay, without the overlay: each output's recent cast frames, what they cost the
+//! window, the CPU the devkit and the session use, and how the overlay was left.
 //!
 //! - [`FrameHistory`] keeps the frames the window showed in the last [`GRAPH_SPAN`] (a ring buffer by time, at most
 //!   [`MAX_SAMPLES`] long): when each arrived, the interval since the one before and how long the window took to put it
@@ -7,7 +7,7 @@
 //!   the frames the window replaced before it showed them are known too. [`FrameHistory::summary`] works out the frame
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
 //! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings.
-//! - [`PanelState`] is the panel's open state and rectangle, kept in the devkit's state file between runs.
+//! - [`PanelState`] is the overlay's open state, corner and detail, kept in the devkit's state file between runs.
 //!
 //! Everything here is plain data and arithmetic, so the tests drive it with made-up times.
 
@@ -280,12 +280,69 @@ pub fn compositor_among(proc: &Path, processes: &[u32]) -> Option<u32> {
     })
 }
 
-/// Where the stats panel was left: whether it is open, and its rectangle in the window, in points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The corner of an output the stats overlay is pinned to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Corner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Corner {
+    /// Every corner, in the menu's order.
+    pub const ALL: [Self; 4] = [Self::TopLeft, Self::TopRight, Self::BottomLeft, Self::BottomRight];
+
+    /// The corner's name in the state file.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopRight => "top-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|corner| corner.key() == key)
+    }
+}
+
+/// How much the stats overlay shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// One line: the frame rate, the frame time and its 95th percentile.
+    Compact,
+    /// The frame rate, a frame-time graph and the rest, a short line each.
+    #[default]
+    Full,
+}
+
+impl Detail {
+    /// The detail's name in the state file.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Full => "full",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        [Self::Compact, Self::Full]
+            .into_iter()
+            .find(|detail| detail.key() == key)
+    }
+}
+
+/// How the stats overlay was left: whether it is shown, its corner and its detail.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PanelState {
     pub open: bool,
-    /// Left, top, width and height.
-    pub rect: Option<[f32; 4]>,
+    pub corner: Corner,
+    pub detail: Detail,
 }
 
 impl PanelState {
@@ -299,24 +356,17 @@ impl PanelState {
         Some(base.join("gnoblin").join("devkit-panel"))
     }
 
-    /// The state in `text` (`open true|false` and `rect X Y W H` lines); what it does not say is the default, and a
-    /// rectangle that is not four finite numbers with a positive size is none.
+    /// The state in `text` (`open true|false`, `corner top-left|…` and `detail compact|full` lines); what it does not
+    /// say, or says in words it does not know (an older file's `rect` line), is the default.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut state = Self::default();
         for line in text.lines() {
             let mut words = line.split_whitespace();
-            match words.next() {
-                Some("open") => state.open = words.next() == Some("true"),
-                Some("rect") => {
-                    let numbers: Vec<f32> = words.filter_map(|word| word.parse().ok()).collect();
-                    state.rect = match numbers.as_slice() {
-                        &[x, y, w, h] if [x, y, w, h].iter().all(|n| n.is_finite()) && w > 0.0 && h > 0.0 => {
-                            Some([x, y, w, h])
-                        }
-                        _ => None,
-                    };
-                }
+            match (words.next(), words.next()) {
+                (Some("open"), value) => state.open = value == Some("true"),
+                (Some("corner"), Some(value)) => state.corner = Corner::from_key(value).unwrap_or_default(),
+                (Some("detail"), Some(value)) => state.detail = Detail::from_key(value).unwrap_or_default(),
                 _ => {}
             }
         }
@@ -326,11 +376,12 @@ impl PanelState {
     /// The state as [`Self::parse`] reads it.
     #[must_use]
     pub fn format(&self) -> String {
-        let mut text = format!("open {}\n", self.open);
-        if let Some([x, y, w, h]) = self.rect {
-            text.push_str(&format!("rect {x:.0} {y:.0} {w:.0} {h:.0}\n"));
-        }
-        text
+        format!(
+            "open {}\ncorner {}\ndetail {}\n",
+            self.open,
+            self.corner.key(),
+            self.detail.key()
+        )
     }
 
     /// The state in `path`; the default when it cannot be read.
@@ -352,8 +403,8 @@ impl PanelState {
     }
 }
 
-/// The stats panel's state and the file it is kept in: what the panel changes is written once it settles (the window
-/// calls [`PanelMemory::save`] when no button is held), and only when it differs from what the file has.
+/// The stats overlay's state and the file it is kept in: a change is written once, when it differs from what the
+/// file has.
 #[derive(Clone, Debug)]
 pub struct PanelMemory {
     path: Option<PathBuf>,
@@ -383,22 +434,18 @@ impl PanelMemory {
         self.state.open
     }
 
-    /// Opens a closed panel and closes an open one; answers whether it is open now.
+    /// Shows a hidden overlay and hides a shown one; answers whether it is shown now.
     pub fn toggle(&mut self) -> bool {
         self.state.open = !self.state.open;
         self.state.open
     }
 
-    pub fn set_open(&mut self, open: bool) {
-        self.state.open = open;
+    pub fn set_corner(&mut self, corner: Corner) {
+        self.state.corner = corner;
     }
 
-    /// The panel is at `rect` (left, top, width and height, in points), kept in whole points.
-    pub fn moved(&mut self, rect: [f32; 4]) {
-        let rect = rect.map(f32::round);
-        if rect[2] > 0.0 && rect[3] > 0.0 && rect.iter().all(|side| side.is_finite()) {
-            self.state.rect = Some(rect);
-        }
+    pub fn set_detail(&mut self, detail: Detail) {
+        self.state.detail = detail;
     }
 
     /// Writes the state when it differs from what was written last; answers why it could not be written.
@@ -416,7 +463,7 @@ impl PanelMemory {
         };
         self.state.save(path).map_err(|error| {
             format!(
-                "the stats panel's state could not be kept in {}: {error}",
+                "the stats overlay's state could not be kept in {}: {error}",
                 path.display()
             )
         })
@@ -568,19 +615,27 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_state_round_trips_and_bad_lines_are_ignored() {
+    fn the_panel_state_round_trips_and_unknown_lines_are_ignored() {
         let state = PanelState {
             open: true,
-            rect: Some([40.0, 60.0, 420.0, 300.0]),
+            corner: Corner::BottomRight,
+            detail: Detail::Compact,
         };
         assert_eq!(PanelState::parse(&state.format()), state);
         assert_eq!(PanelState::parse(""), PanelState::default());
+        assert_eq!(PanelState::default().corner, Corner::TopLeft);
+        assert_eq!(PanelState::default().detail, Detail::Full);
         assert_eq!(
-            PanelState::parse("open true\nrect 1 2 0 4\nnoise\n"),
-            PanelState { open: true, rect: None },
-            "a rectangle without a size is none"
+            PanelState::parse("open true\nrect 1 2 300 400\ncorner sideways\nnoise\n"),
+            PanelState {
+                open: true,
+                ..PanelState::default()
+            },
+            "an older file's rectangle and an unknown corner are the default"
         );
-        assert_eq!(PanelState::parse("rect 1 2 NaN 4").rect, None);
+        for corner in Corner::ALL {
+            assert_eq!(Corner::from_key(corner.key()), Some(corner));
+        }
 
         let home = tempfile::tempdir().expect("a temporary directory");
         let path = home.path().join("gnoblin").join("devkit-panel");
@@ -609,26 +664,27 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_toggles_and_is_written_once_its_state_changed() {
+    fn the_overlay_toggles_and_is_written_once_its_state_changed() {
         let home = tempfile::tempdir().expect("a temporary directory");
         let path = home.path().join("state").join("gnoblin").join("devkit-panel");
         let mut memory = PanelMemory::load(Some(path.clone()));
-        assert!(!memory.is_open(), "closed the first time");
+        assert!(!memory.is_open(), "hidden the first time");
         memory.save().expect("nothing to write");
         assert!(!path.exists(), "an unchanged state is not written");
 
         assert!(memory.toggle());
-        memory.moved([10.4, 20.6, 300.2, 199.5]);
+        memory.set_corner(Corner::TopRight);
+        memory.set_detail(Detail::Compact);
         memory.save().expect("written");
-        let kept = PanelMemory::load(Some(path.clone()));
-        assert!(kept.is_open(), "the next run opens it again");
-        assert_eq!(kept.state().rect, Some([10.0, 21.0, 300.0, 200.0]), "in whole points");
-
-        memory.moved([1.0, 1.0, 0.0, 10.0]);
+        let kept = PanelMemory::load(Some(path.clone())).state();
         assert_eq!(
-            memory.state().rect,
-            Some([10.0, 21.0, 300.0, 200.0]),
-            "an empty rectangle is not taken"
+            kept,
+            PanelState {
+                open: true,
+                corner: Corner::TopRight,
+                detail: Detail::Compact
+            },
+            "the next run shows it the same way"
         );
         assert!(!memory.toggle());
         memory.save().expect("written");
