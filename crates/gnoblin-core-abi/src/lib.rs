@@ -208,11 +208,12 @@ mod tests {
     #[test]
     fn the_next_minor_table_is_one_function_longer() {
         let table = size_of::<GnoblinApi>();
-        // `export_call` is the last function of the ABI 1.0 table (`wake_fd`, `call`, `subscribe`, `object_api`,
+        // `protocol_post_error` is the last function of the ABI 1.0 table (`wake_fd`, `call`, `subscribe`, `object_api`,
         // `set_write_stage`, `node_effects_serial`, `take_notices`, `next_timer`, `operation_begin`, `operation_finish`,
-        // `export_register`, `config_block`, `on_config` and `export_call` were appended after `report_config_rejected`; the ABI
-        // is unstable until 0.2.0 ships, so 1.0 may still grow).
-        let base = offset_of!(GnoblinApi, export_call) + size_of::<unsafe extern "C" fn()>();
+        // `export_register`, `config_block`, `on_config`, `export_call`, `hook_input`, `hook_hit_test`, `hook_frame`,
+        // `protocol_serve`, `protocol_send` and `protocol_post_error` were appended after `report_config_rejected`; the ABI is
+        // unstable until 0.2.0 ships, so 1.0 may still grow).
+        let base = offset_of!(GnoblinApi, protocol_post_error) + size_of::<unsafe extern "C" fn()>();
         if cfg!(feature = "next-minor") {
             assert_eq!(ABI_MINOR, 1);
             assert_eq!(table, base + size_of::<usize>());
