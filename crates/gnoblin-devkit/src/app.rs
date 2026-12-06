@@ -18,7 +18,7 @@
 //!
 //! The menu's *Renderer* submenu starts a session the devkit started again with another renderer (a thread of its own
 //! stops it and starts the next at the outputs' sizes, and the session thread serves the new one); the menu's status line
-//! names the renderer, the cast's frame rate and what a frame costs the window to convert and upload, which the log
+//! names the renderer, the cast's frame rate and what a frame costs the window to upload, which the log
 //! window also gets every [`STATS_LOG_PERIOD`].
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -27,15 +27,16 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Sense, TextureHandle, TextureOptions, Vec2, ViewportId};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
-use gnoblin_devkit::stream::{CastFrame, CastPixels, CastReceiver};
+use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::SessionPlan;
 use crate::host::{HostFlags, HostInput};
+use crate::texture::CastTexture;
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
 
 /// The application id of every devkit window (the Wayland `xdg_toplevel` app id): the one the old nested session's
@@ -477,7 +478,6 @@ fn logical(side: u32) -> f32 {
 /// One output's cast as the window shows it.
 struct CastView {
     receiver: Arc<CastReceiver>,
-    texture: Option<TextureHandle>,
     stats: CastStats,
 }
 
@@ -487,7 +487,7 @@ const STATS_PERIOD: Duration = Duration::from_secs(2);
 /// How often they are written to the log.
 const STATS_LOG_PERIOD: Duration = Duration::from_secs(10);
 
-/// What a cast's frames cost the window: how many arrived and how long turning them into a texture took.
+/// What a cast's frames cost the window: how many arrived and how long uploading them took.
 struct CastStats {
     since: Instant,
     frames: u32,
@@ -508,7 +508,7 @@ impl CastStats {
         }
     }
 
-    /// Counts a frame that took `busy` to convert and upload at `now`; answers the period's rate when one ended and
+    /// Counts a frame that took `busy` to upload at `now`; answers the period's rate when one ended and
     /// is due in the log.
     fn frame(&mut self, busy: Duration, now: Instant) -> Option<(f64, f64)> {
         self.frames = self.frames.saturating_add(1);
@@ -595,6 +595,14 @@ struct Devkit {
     updates: Receiver<Update>,
     outputs: Vec<DevkitOutput>,
     streams: BTreeMap<u64, CastView>,
+    /// Each output's texture, by output number. It outlives the output's cast, so a restarted cast shows the old
+    /// picture until its first frame.
+    textures: BTreeMap<u64, CastTexture>,
+    /// The textures of outputs that are gone, for the next new output: a native texture cannot be given back to
+    /// egui's painter, so it is kept and reused rather than dropped.
+    spare_textures: Vec<CastTexture>,
+    /// Why the last texture could not be made, so the log says it once.
+    texture_error: Option<String>,
     windows: BTreeMap<u64, OutputWindow>,
     /// The plugin menu's rows.
     switches: PluginSwitches,
@@ -651,6 +659,9 @@ impl Devkit {
             updates,
             outputs,
             streams: BTreeMap::new(),
+            textures: BTreeMap::new(),
+            spare_textures: Vec::new(),
+            texture_error: None,
             windows: BTreeMap::new(),
             switches: PluginSwitches::default(),
             input_ready: false,
@@ -691,20 +702,21 @@ impl Devkit {
                         .retain(|number, _| outputs.iter().any(|output| output.number == *number));
                     self.windows
                         .retain(|number, _| outputs.iter().any(|output| output.number == *number));
+                    let gone: Vec<u64> = self
+                        .textures
+                        .keys()
+                        .copied()
+                        .filter(|number| !outputs.iter().any(|output| output.number == *number))
+                        .collect();
+                    for number in gone {
+                        self.spare_textures.extend(self.textures.remove(&number));
+                    }
                     self.outputs = outputs;
                 }
                 Update::Cast { number, receiver } => {
-                    // The texture stays until the new stream's first frame replaces it.
-                    let texture = self.streams.remove(&number).and_then(|stream| stream.texture);
+                    // The output's texture stays until the new stream's first frame replaces it.
                     let stats = CastStats::new(Instant::now());
-                    self.streams.insert(
-                        number,
-                        CastView {
-                            receiver,
-                            texture,
-                            stats,
-                        },
-                    );
+                    self.streams.insert(number, CastView { receiver, stats });
                 }
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
@@ -769,6 +781,9 @@ impl Devkit {
         self.log_seen = 0;
         let old = self.session.take();
         self.streams.clear();
+        // The next session's outputs start from a blank window, not the old session's last picture.
+        self.spare_textures
+            .extend(std::mem::take(&mut self.textures).into_values());
         self.input_ready = false;
         let (sender, done) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
@@ -1082,6 +1097,54 @@ impl Devkit {
             });
     }
 
+    /// Uploads each cast's newest frame to its output's texture. It runs in the root window's `ui`, where eframe has
+    /// made the GL context current, before any window paints; the frames were copied out of PipeWire on the cast's
+    /// own thread, so what the window's thread does per frame is the upload alone.
+    fn upload_frames(&mut self, frame: &mut eframe::Frame) {
+        let mut lines = Vec::new();
+        for (&number, stream) in &mut self.streams {
+            let Some(cast) = stream.receiver.take_frame() else {
+                continue;
+            };
+            let texture = match self.textures.entry(number) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let made = match self.spare_textures.pop() {
+                        Some(texture) => Ok(texture),
+                        None => CastTexture::new(frame),
+                    };
+                    match made {
+                        Ok(texture) => entry.insert(texture),
+                        Err(reason) => {
+                            if self.texture_error.as_deref() != Some(reason.as_str()) {
+                                lines.push(format!("[devkit] an output's cast cannot be shown: {reason}"));
+                                self.texture_error = Some(reason);
+                            }
+                            continue;
+                        }
+                    }
+                }
+            };
+            let began = Instant::now();
+            texture.upload(&cast);
+            let now = Instant::now();
+            if let Some((fps, ms)) = stream.stats.frame(now - began, now) {
+                let connector = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.number == number)
+                    .map_or("", |output| output.connector.as_str());
+                lines.push(format!(
+                    "[devkit] {connector} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to upload",
+                    cast.width, cast.height
+                ));
+            }
+        }
+        for line in lines {
+            self.note(line);
+        }
+    }
+
     /// The stream area: the newest frame, the window's size, and the pointer's input. `frame` is the window's rectangle
     /// while its edges resize it; a press there is not the session's. Answers whether the stream has the keyboard.
     fn stream_view(
@@ -1097,47 +1160,18 @@ impl Devkit {
         let image = Rect::from_min_size(area.min, Vec2::new(logical(output.width), logical(output.height)));
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 0.0, Color32::BLACK);
-        let mut stats_line = None;
-        match self.streams.get_mut(&number) {
-            Some(stream) => {
-                if let Some(frame) = stream.receiver.take_frame() {
-                    let began = Instant::now();
-                    let picture = frame_image(&frame);
-                    match &mut stream.texture {
-                        Some(texture) => texture.set(picture, TextureOptions::LINEAR),
-                        None => {
-                            stream.texture = Some(ui.ctx().load_texture(
-                                format!("output-{number}"),
-                                picture,
-                                TextureOptions::LINEAR,
-                            ));
-                        }
-                    }
-                    let now = Instant::now();
-                    if let Some((fps, ms)) = stream.stats.frame(now - began, now) {
-                        stats_line = Some(format!(
-                            "[devkit] {} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to convert and upload",
-                            output.connector, frame.width, frame.height
-                        ));
-                    }
-                }
-                match &stream.texture {
-                    Some(texture) => {
-                        painter.image(
-                            texture.id(),
-                            image,
-                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    None => waiting(&painter, area, "Waiting for the output's first frame"),
-                }
+        match (self.streams.contains_key(&number), self.textures.get(&number)) {
+            (true, Some(texture)) => {
+                painter.image(
+                    texture.id(),
+                    image,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
             }
-            None if self.restarting.is_some() => waiting(&painter, area, &self.status),
-            None => waiting(&painter, area, "Starting the output's screen cast"),
-        }
-        if let Some(line) = stats_line {
-            self.note(line);
+            (true, None) => waiting(&painter, area, "Waiting for the output's first frame"),
+            (false, _) if self.restarting.is_some() => waiting(&painter, area, &self.status),
+            (false, _) => waiting(&painter, area, "Starting the output's screen cast"),
         }
         self.follow_size(ui.ctx(), viewport, output, area.size());
         self.forward_pointer(ui, output, image, &response, frame);
@@ -1355,8 +1389,9 @@ impl Devkit {
 }
 
 impl eframe::App for Devkit {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.drain();
+        self.upload_frames(frame);
         if self.switches.any_pending() {
             ui.ctx().request_repaint_after(SWITCH_POLL);
         }
@@ -1670,26 +1705,6 @@ fn waiting(painter: &egui::Painter, area: Rect, text: &str) {
     );
 }
 
-/// A cast frame as an egui image: `BGRx` as opaque colours, `BGRA` as premultiplied ones (what a compositor's buffers
-/// hold).
-fn frame_image(frame: &CastFrame) -> ColorImage {
-    let width = frame.width as usize;
-    let height = frame.height as usize;
-    let stride = (frame.stride as usize).max(width * 4);
-    let mut pixels = Vec::with_capacity(width * height);
-    for row in frame.data.chunks(stride).take(height) {
-        let Some(row) = row.get(..width * 4) else {
-            break;
-        };
-        pixels.extend(row.as_chunks::<4>().0.iter().map(|bgra| match frame.pixels {
-            CastPixels::Bgrx => Color32::from_rgb(bgra[2], bgra[1], bgra[0]),
-            CastPixels::Bgra => Color32::from_rgba_premultiplied(bgra[2], bgra[1], bgra[0], bgra[3]),
-        }));
-    }
-    pixels.resize(width * height, Color32::BLACK);
-    ColorImage::new([width, height], pixels)
-}
-
 /// The evdev code of a pointer button.
 fn button_code(button: egui::PointerButton) -> u32 {
     match button {
@@ -1724,46 +1739,6 @@ fn scaled(side: u32, scale_percent: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_bgrx_frame_becomes_opaque_colours_and_the_stride_padding_is_skipped() {
-        let frame = CastFrame {
-            width: 2,
-            height: 2,
-            stride: 12,
-            pixels: CastPixels::Bgrx,
-            data: vec![
-                1, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, //
-                7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9,
-            ],
-        };
-        let image = frame_image(&frame);
-        assert_eq!(image.size, [2, 2]);
-        assert_eq!(
-            image.pixels,
-            vec![
-                Color32::from_rgb(3, 2, 1),
-                Color32::from_rgb(6, 5, 4),
-                Color32::from_rgb(9, 8, 7),
-                Color32::from_rgb(12, 11, 10),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_short_frame_is_padded_rather_than_read_past_its_end() {
-        let frame = CastFrame {
-            width: 2,
-            height: 2,
-            stride: 8,
-            pixels: CastPixels::Bgra,
-            data: vec![0, 0, 255, 255, 0, 255, 0, 255],
-        };
-        let image = frame_image(&frame);
-        assert_eq!(image.pixels.len(), 4);
-        assert_eq!(image.pixels[0], Color32::from_rgba_premultiplied(255, 0, 0, 255));
-        assert_eq!(image.pixels[3], Color32::BLACK);
-    }
 
     #[test]
     fn a_press_resizes_from_the_edge_or_corner_it_is_on() {

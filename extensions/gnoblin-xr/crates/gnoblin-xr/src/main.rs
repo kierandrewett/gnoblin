@@ -29,32 +29,41 @@ use crate::surfaces::Fault;
 /// What the command line asked for.
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
-    /// Connect to the owner and run the bridge until the session or the owner ends.
-    Run,
+    /// Connect to the owner and run the bridge until the session or the owner ends, tied to the guardian that started
+    /// the extension when it named its pid.
+    Run { guardian: Option<u32> },
     /// Print the usage text and exit successfully.
     Help,
     /// Print the version and exit successfully.
     Version,
     /// Anything else: print the usage text to stderr and exit with status 2.
     Invalid(String),
+    /// The guardian's pid argument with a value that is no pid: print why and the usage text, and exit with status 2.
+    BadPid(String),
 }
 
-fn parse_args<I>(mut args: I) -> Action
+fn parse_args<I>(args: I) -> Action
 where
     I: Iterator<Item = String>,
 {
-    match (args.next().as_deref(), args.next()) {
-        (Some("--help" | "-h"), None) => Action::Help,
-        (Some("--version" | "-V"), None) => Action::Version,
-        (Some(other), _) => Action::Invalid(other.to_owned()),
-        (None, _) => Action::Run,
+    let args: Vec<String> = args.collect();
+    match args.as_slice() {
+        [] => Action::Run { guardian: None },
+        [flag] if flag == "--help" || flag == "-h" => Action::Help,
+        [flag] if flag == "--version" || flag == "-V" => Action::Version,
+        [flag, _] if flag == gnoblin_proto::guardian::ARGUMENT => match gnoblin_proto::guardian::pid_in(&args) {
+            Ok(guardian) => Action::Run { guardian },
+            Err(reason) => Action::BadPid(reason),
+        },
+        [other, ..] => Action::Invalid(other.clone()),
     }
 }
 
 const USAGE: &str = "usage: gnoblin-xr [--help | --version]
 
 Connects to the Gnoblin owner socket and runs the OpenXR bridge. The socket is
-$GNOBLIN_IPC_SOCKET, or $XDG_RUNTIME_DIR/gnoblin/ipc.sock.
+$GNOBLIN_IPC_SOCKET, or $XDG_RUNTIME_DIR/gnoblin/ipc.sock. The guardian starts it
+with --guardian-pid PID, so it ends with the guardian.
 See extensions/gnoblin-xr/README.md.";
 
 /// The presenter for a session with no graphics binding. The bridge never reaches it: with no swapchain
@@ -208,13 +217,22 @@ fn drive<R: Runtime, P: Presenter>(
 
 fn main() -> std::process::ExitCode {
     match parse_args(std::env::args().skip(1)) {
-        Action::Run => match run_bridge() {
-            Ok(()) => std::process::ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("gnoblin-xr: {message}");
-                std::process::ExitCode::FAILURE
+        Action::Run { guardian } => {
+            // The guardian's extension ends with it, also when the guardian is killed outright.
+            if let Some(guardian) = guardian
+                && let Err(reason) = gnoblin_proto::guardian::tie(guardian)
+            {
+                eprintln!("gnoblin-xr: {reason}");
+                return std::process::ExitCode::FAILURE;
             }
-        },
+            match run_bridge() {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("gnoblin-xr: {message}");
+                    std::process::ExitCode::FAILURE
+                }
+            }
+        }
         Action::Help => {
             println!("{USAGE}");
             std::process::ExitCode::SUCCESS
@@ -225,6 +243,10 @@ fn main() -> std::process::ExitCode {
         }
         Action::Invalid(argument) => {
             eprintln!("gnoblin-xr: unknown argument `{argument}`\n{USAGE}");
+            std::process::ExitCode::from(2)
+        }
+        Action::BadPid(reason) => {
+            eprintln!("gnoblin-xr: {reason}\n{USAGE}");
             std::process::ExitCode::from(2)
         }
     }
@@ -252,7 +274,24 @@ mod tests {
 
     #[test]
     fn no_arguments_runs_the_bridge() {
-        assert_eq!(parse(&[]), Action::Run);
+        assert_eq!(parse(&[]), Action::Run { guardian: None });
+    }
+
+    #[test]
+    fn the_guardians_pid_runs_the_bridge_tied_to_it() {
+        assert_eq!(
+            parse(&[gnoblin_proto::guardian::ARGUMENT, "4242"]),
+            Action::Run { guardian: Some(4242) }
+        );
+        assert!(matches!(
+            parse(&[gnoblin_proto::guardian::ARGUMENT, "x"]),
+            Action::BadPid(reason) if reason.contains(gnoblin_proto::guardian::ARGUMENT)
+        ));
+        assert_eq!(
+            parse(&[gnoblin_proto::guardian::ARGUMENT]),
+            Action::Invalid(gnoblin_proto::guardian::ARGUMENT.to_owned()),
+            "the argument needs its pid"
+        );
     }
 
     #[test]

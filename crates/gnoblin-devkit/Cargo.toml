@@ -68,8 +68,10 @@ wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 # The tests' private homes and prefixes.
 tempfile = "3.23.0"
 
-# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, so the crate states the
-# root workspace's lint table with `unsafe_code = "deny"` and that module alone allows it (Cargo.toml at the root says how).
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, and the cast texture module
+# (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`. So the crate states the
+# root workspace's lint table with `unsafe_code = "deny"` and those modules alone allow it (Cargo.toml at the root says
+# how).
 [lints.rust]
 unsafe_code = "deny"
 
