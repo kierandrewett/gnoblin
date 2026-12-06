@@ -58,7 +58,7 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use wayland_backend::protocol::{AllowNull, Argument, ArgumentType, Interface, Message, MessageDesc};
-use wayland_backend::server::{ClientId, GlobalHandler, GlobalId, Handle, ObjectData, ObjectId};
+use wayland_backend::server::{ClientData, ClientId, GlobalHandler, GlobalId, Handle, ObjectData, ObjectId};
 
 use crate::State;
 use crate::plugin_hooks::{Entry, HookOwner, PROTOCOL_BUDGET, PluginHooks, lock};
@@ -1341,6 +1341,14 @@ struct PluginObject {
 }
 
 impl GlobalHandler<State> for PluginGlobal {
+    /// A plugin's global is decided by its interface name like every other global: the connection's role and access
+    /// profile ([`gnoblin_wayland_api::access::Access::allows_interface`]). A connection that did not come through the accept
+    /// path carries no registration and is not narrowed, as in `dispatch.rs`.
+    fn can_view(&self, _client: ClientId, data: &Arc<dyn ClientData>, _global: GlobalId) -> bool {
+        data.downcast_ref::<crate::glue::ClientState>()
+            .is_none_or(|data| data.registration.allows_interface(self.entry.global.name))
+    }
+
     fn bind(
         self: Arc<Self>,
         handle: &Handle,
