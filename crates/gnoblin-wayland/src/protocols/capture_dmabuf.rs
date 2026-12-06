@@ -1,8 +1,8 @@
 //! Captures into a client's GPU buffer.
 //!
 //! A client that captures can ask for the frame in shared memory (a copy through the CPU, answered the moment the
-//! request arrives) or in a buffer it allocated on the GPU (`dma_buf`). The second is the one a screen recorder, a
-//! cast or an XR compositor wants: the frame never crosses to the CPU. It is also the one a protocol handler cannot
+//! request arrives) or in a buffer it allocated on the GPU (`dma_buf`). The second is the one a screen recorder or a
+//! cast wants: the frame never crosses to the CPU. It is also the one a protocol handler cannot
 //! answer, because the copy is made where the renderer is, and a handler holds the state and not the backend. So the
 //! request is **queued** and the loop answers it, once per turn, with the backend in hand
 //! ([`State::apply_dmabuf_captures`]) — the same shape as the import of a client's buffer

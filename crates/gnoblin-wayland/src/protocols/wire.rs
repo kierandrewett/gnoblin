@@ -1,6 +1,6 @@
 //! The generated halves of the Gnoblin-owned protocols.
 //!
-//! `protocols/` at the repository root is the only source of these
+//! `protocols/` in this crate is the only source of these
 //! protocols, and `wayland-scanner` reads it at compile time: the interface
 //! descriptors, the object types and the request and event enums below are
 //! generated, so nothing is checked in and a change to an XML cannot reach the
@@ -32,11 +32,11 @@ pub(crate) mod view_source {
         use super::wayland_backend;
         use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::__interfaces::*;
 
-        wayland_scanner::generate_interfaces!("../../protocols/gnoblin-view-source-v1.xml");
+        wayland_scanner::generate_interfaces!("protocols/gnoblin-view-source-v1.xml");
     }
 
     #[allow(unused_imports)]
     use self::__interfaces::*;
 
-    wayland_scanner::generate_server_code!("../../protocols/gnoblin-view-source-v1.xml");
+    wayland_scanner::generate_server_code!("protocols/gnoblin-view-source-v1.xml");
 }

@@ -1276,7 +1276,7 @@ impl ControlHandle {
     /// Adopts `stream` as a Wayland client with the `view` role: the capture globals and nothing
     /// else.
     ///
-    /// The guardian made the stream's other end and gave it to the extension process, so the
+    /// The guardian made the stream's other end and gave it to the client process, so the
     /// role belongs to the connection and nothing the process does can change it. A stream the
     /// loop cannot insert is closed and logged. Returns once the command is queued; the loop
     /// accepts it before it reads the stream's first request.

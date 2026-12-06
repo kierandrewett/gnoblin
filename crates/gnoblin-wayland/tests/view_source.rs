@@ -142,7 +142,7 @@ fn a_view_role_client_sees_only_the_capture_globals() {
 
 #[test]
 fn an_adopted_socket_is_a_view_client_whatever_process_holds_the_other_end() {
-    // The guardian makes a socket pair, gives the extension one end and hands the compositor the
+    // The guardian makes a socket pair, gives the client one end and hands the compositor the
     // other. The pair's credentials name the guardian for both ends, so the role cannot come from
     // a promise by pid: it is the adopted connection's own. No promise is recorded here, and the
     // peer is this very process, yet the registry is the view role's.

@@ -3,7 +3,7 @@
 //! A generation is one load of a plugin: one `GnoblinCtx`. Everything the library keeps for it lives in its [`GenerationRecord`], in
 //! one thread-local map keyed by the ctx: the object model ([`Std`]), the one object of each library id a plugin was given
 //! ([`Identities`] and the typed maps beside it), the core's clients and outputs the library holds, and the parts that keep state of
-//! their own (the runtime, the scene, XR and its seat watch, the built-in layouts).
+//! their own (the runtime, the scene, the built-in layouts).
 //!
 //! The record is made on the first touch ([`of`]), which registers the generation's one shutdown hook with the core. The hook owns a
 //! guard (`guard.rs`): when the hook runs (the generation was replaced or stopped) the generation retires and hands what it kept to its
@@ -17,7 +17,7 @@
 //!    rectangles it goes back to included (`RetireStep::Collect`);
 //! 3. the styles it left go to the successors, or come off the windows when none is open, and the rest is handed on
 //!    (`RetireStep::HandOver`);
-//! 4. the parts end: the runtime, the scene, XR, its seat watch, the built-in layouts
+//! 4. the parts end: the runtime, the scene, the built-in layouts
 //!    (`RetireStep::Parts`);
 //! 5. each binding's `drop_user` runs while the plugin's code is mapped, the identity maps empty, and the object `Library` retires the ctx
 //!    (`RetireStep::Objects`);
@@ -50,7 +50,6 @@ use crate::scene::registry::SceneWorld;
 use crate::state::{Id, NodeId, RegData, State, Std};
 use crate::style::objects::SelectionChain;
 use crate::workspace::Workspace;
-use crate::xr::XrWorld;
 
 thread_local! {
     /// The record of each generation of this thread that touched the library and has not retired: every plugin runs on the one plugin
@@ -166,10 +165,6 @@ pub(crate) struct GenerationRecord {
     pub(crate) runtime: RefCell<Option<Rc<Runtime>>>,
     /// The scene, once made.
     pub(crate) scene: RefCell<Option<Rc<SceneWorld>>>,
-    /// XR, while the library follows it.
-    pub(crate) xr: RefCell<Option<Rc<XrWorld>>>,
-    /// The handle the seat watch of XR holds, once the library watches the seats.
-    pub(crate) xr_seats: RefCell<Option<Host>>,
 }
 
 /// The steps of [`GenerationRecord::end`], in order.
@@ -328,8 +323,6 @@ impl GenerationRecord {
             builtins: RefCell::new(HashMap::new()),
             runtime: RefCell::new(None),
             scene: RefCell::new(None),
-            xr: RefCell::new(None),
-            xr_seats: RefCell::new(None),
         }
     }
 
@@ -399,11 +392,6 @@ impl GenerationRecord {
             crate::scene::registry::end(&scene, served);
         }
         self.scene.replace(None);
-        if let Some(xr) = self.xr.borrow().clone() {
-            crate::xr::end(&xr, served);
-        }
-        self.xr.replace(None);
-        self.xr_seats.replace(None);
         let builtins = std::mem::take(&mut *self.builtins.borrow_mut());
         drop(builtins);
 
@@ -539,8 +527,6 @@ pub(crate) fn kept_for(ctx: GnoblinCtx) -> Vec<(&'static str, usize)> {
         ("clients held", some(|one| !one.clients.borrow().is_empty())),
         ("scene", some(|one| one.scene.borrow().is_some())),
         ("runtime", some(|one| one.runtime.borrow().is_some())),
-        ("xr", some(|one| one.xr.borrow().is_some())),
-        ("xr seats watched", some(|one| one.xr_seats.borrow().is_some())),
         (
             "standalone layouts",
             generation.as_ref().map_or(0, |one| one.builtins.borrow().len()),

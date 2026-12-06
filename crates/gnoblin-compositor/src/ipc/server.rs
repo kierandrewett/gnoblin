@@ -627,8 +627,8 @@ fn serve_control(
     let mut serving: BTreeMap<ClientId, Serving> = BTreeMap::new();
     super::privileged::receive_handovers(&guardian, |role, stream| {
         if role == privilege::VIEW_ROLE {
-            // A Wayland connection for the XR extension, served by the Wayland server with the
-            // capture-only role. It is not an owner connection and has no identity here.
+            // A Wayland connection the guardian made, served by the Wayland server with the capture-only `view`
+            // role. It is not an owner connection and has no identity here.
             wayland.adopt_view(stream);
             return;
         }
@@ -1890,10 +1890,9 @@ impl Dispatcher {
     /// A session with a `config.kdl` answers itself: it reads the files, applies what changed and replies with the revision
     /// and the settings that wait for a restart, or with the errors that kept the running configuration in force.
     ///
-    /// Any other session leaves it to the runtime. The compositor does not parse the runtime's document, so the answer waits
-    /// on the runtime, which replies with `config.commit` or `config.reject` on its own connection. With
-    /// no runtime connected nothing can answer, so the request is refused now rather than
-    /// held until its deadline.
+    /// Any other session leaves it to the session owner. The compositor does not parse the owner's document, so the answer
+    /// waits on the owner, which replies with `config.commit` or `config.reject` on its own connection. With no owner
+    /// connected nothing can answer, so the request is refused now rather than held until its deadline.
     fn reload(&mut self, client: ClientId, envelope: &Envelope) {
         if self
             .file_config
@@ -1915,16 +1914,16 @@ impl Dispatcher {
             }
             return;
         }
-        let runtime_connected = self
+        let owner_connected = self
             .connections
             .iter()
             .any(|(other, connection)| *other != client && connection.owner);
-        if !runtime_connected {
+        if !owner_connected {
             self.refuse(
                 client,
                 envelope,
                 wire::code::NO_RUNTIME,
-                "no runtime role is connected, so nothing can reload the configuration",
+                "no session owner is connected, so nothing can reload the configuration",
             );
             return;
         }

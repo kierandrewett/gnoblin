@@ -207,8 +207,8 @@ pub enum ClientRole {
     /// Connected on the privileged socket, which is how the session's own processes
     /// reach the controls an application must not have.
     Privileged,
-    /// The extension process the guardian started to read Views for the owner. It is promised
-    /// by pid before spawn. Its authority is capture only: it sees the
+    /// A capture client that reads Views for the owner: a connection the guardian made for it, or a process promised
+    /// the role by pid before spawn. Its authority is capture only: it sees the
     /// interfaces in [`VIEW_INTERFACES`] and no other global, core or privileged.
     /// [`decide`] answers for the privileged globals and
     /// [`ClientRole::sees_interface`] for every global by interface name, so a core global such
@@ -624,8 +624,8 @@ mod tests {
     }
 
     #[test]
-    fn a_view_extension_sees_only_the_capture_protocols() {
-        // The extension reads a View's pixels and drives a capture of them, and nothing
+    fn a_view_client_sees_only_the_capture_protocols() {
+        // The client reads a View's pixels and drives a capture of them, and nothing
         // else: no layer shell, clipboard, window management or output control.
         for global in ALL {
             let allowed = decide(ClientRole::View, *global);

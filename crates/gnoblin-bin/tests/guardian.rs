@@ -15,7 +15,7 @@
 //!
 //! Every session here runs one native example module, named by a block of the file the session is started with
 //! (`gnoblin --config <dir>/session.kdl`). Plugins run on the compositor's plugin host thread, so the guardian's children are the
-//! compositor and the services role (and the XR extension when a test opts in); what a plugin does is `tests/modular`'s.
+//! compositor and the services role; what a plugin does is `tests/modular`'s.
 //!
 //! # Why every test sets `GNOBLIN_TEST_FAST`
 //!
@@ -101,22 +101,11 @@ struct Session {
 impl Session {
     /// Start a session with the fast numbers and a directory of its own.
     fn start() -> Session {
-        Session::start_with(&[])
+        Session::start_configured(&plugins().minimal, "")
     }
 
-    /// Start a session with extra environment for the guardian and its children.
-    fn start_with(extra: &[(&str, &str)]) -> Session {
-        Session::start_plugin(&plugins().minimal, extra)
-    }
-
-    /// Start a session that runs `plugin`, with extra environment for the guardian and its children.
-    fn start_plugin(plugin: &std::path::Path, extra: &[(&str, &str)]) -> Session {
-        Session::start_configured(plugin, extra, "")
-    }
-
-    /// Start a session that runs `plugin` with `more` after the plugin's block in its configuration, and extra
-    /// environment for the guardian and its children.
-    fn start_configured(plugin: &std::path::Path, extra: &[(&str, &str)], more: &str) -> Session {
+    /// Start a session that runs `plugin` with `more` after the plugin's block in its configuration.
+    fn start_configured(plugin: &std::path::Path, more: &str) -> Session {
         let directory = tempfile::tempdir().expect("a temporary directory");
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).expect("the directory mode");
         let log = directory.path().join("session.log");
@@ -150,9 +139,6 @@ impl Session {
             .stdin(Stdio::null())
             .stdout(Stdio::from(file.try_clone().expect("a duplicated log")))
             .stderr(Stdio::from(file));
-        for (key, value) in extra {
-            command.env(key, value);
-        }
         let guardian = command.spawn().expect("the guardian starts");
         // A real-process test that overruns must fail, not hang: after the wall-clock limit this
         // kills the guardian and everything it started, so the test's own deadlines are bounded
@@ -324,27 +310,6 @@ fn settle<T>(what: &str, mut read: impl FnMut() -> Proc<T>) -> T {
 /// Any other failure says nothing a test may treat as "absent", and ends the test with the error.
 fn mid_exec(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::PermissionDenied
-}
-
-/// Wait until `pid` is running `command`, by its command line.
-///
-/// The XR stand-in is a shell script that `exec`s `sleep`: one pid, two programs. As the plugin it is still starting
-/// (bash rewrites the environment it imports, in place, while it does) and then it replaces itself, so none of its
-/// `/proc` entries can be trusted until it has become `sleep`. Once it has, nothing replaces it again. This waits for
-/// that, and for nothing else about the process.
-#[track_caller]
-fn wait_for_command(pid: i32, command: &[&str]) {
-    let path = format!("/proc/{pid}/cmdline");
-    let wanted: Vec<u8> = command
-        .iter()
-        .flat_map(|argument| argument.bytes().chain([0]))
-        .collect();
-    settle(&path, || match std::fs::read(&path) {
-        Ok(bytes) if bytes == wanted => Proc::Ready(()),
-        Ok(bytes) => Proc::Busy(format!("the command line {:?}", String::from_utf8_lossy(&bytes))),
-        Err(error) if mid_exec(&error) => Proc::Busy(format!("{path}: {error}")),
-        Err(error) => panic!("{path} cannot be read: {error}"),
-    });
 }
 
 /// One descriptor of a process, as `/proc/<pid>/fd/<n>` names it; `None` when the process has no such descriptor.
@@ -646,11 +611,6 @@ fn command_line(pid: i32) -> Vec<String> {
 #[test]
 fn the_guardians_pid_is_an_argument_no_program_of_the_session_inherits() {
     let programs = tempfile::tempdir().expect("a temporary directory");
-    let xr_arguments = programs.path().join("xr-arguments");
-    let program = xr_stand_in(
-        &programs,
-        &format!("echo \"$@\" > '{}'\nexec sleep 600", xr_arguments.display()),
-    );
     let probe_environment = programs.path().join("probe-environment");
     let probe_helper = programs.path().join("probe-helper");
     let autostart = format!(
@@ -658,19 +618,10 @@ fn the_guardians_pid_is_an_argument_no_program_of_the_session_inherits() {
         probe_environment.display(),
         probe_helper.display()
     );
-    let mut session = Session::start_configured(
-        &plugins().minimal,
-        &[
-            ("GNOBLIN_XR", "1"),
-            ("GNOBLIN_XR_PROGRAM", program.to_str().expect("a path")),
-        ],
-        &autostart,
-    );
+    let mut session = Session::start_configured(&plugins().minimal, &autostart);
     session.wait_for("[guardian] session ready");
     let guardian = session.guardian.as_ref().expect("the guardian runs").id().to_string();
     let compositor = session.pid("compositor");
-    let xr = session.pid("xr");
-    wait_for_command(xr, &["sleep", "600"]);
 
     let arguments = command_line(compositor);
     assert!(
@@ -678,13 +629,6 @@ fn the_guardians_pid_is_an_argument_no_program_of_the_session_inherits() {
             .windows(2)
             .any(|pair| pair == ["--guardian-pid", guardian.as_str()]),
         "the compositor is started with the guardian's pid: {arguments:?}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&xr_arguments)
-            .expect("the extension wrote its arguments")
-            .trim(),
-        format!("--guardian-pid {guardian}"),
-        "the extension is started with the guardian's pid"
     );
     let compositor_environment = environment(compositor);
     assert!(
@@ -749,7 +693,7 @@ fn a_role_started_by_hand_inside_a_session_is_not_refused() {
     command.args(["--role", "compositor"]).env_clear();
     for (key, value) in inherited.split('\0').filter_map(|entry| entry.split_once('=')) {
         // The descriptors the guardian handed the session's compositor are not this process's.
-        if key.ends_with("_FD") || key == "WAYLAND_SOCKET" {
+        if key.ends_with("_FD") {
             continue;
         }
         command.env(key, value);
@@ -804,83 +748,6 @@ fn a_privileged_descriptor_reaches_only_its_own_role() {
         "the compositor holds the services connection: {:?}",
         socket_inodes(compositor)
     );
-}
-
-/// An executable stand-in for the XR extension, in a directory the test owns.
-fn xr_stand_in(directory: &TempDir, body: &str) -> PathBuf {
-    let path = directory.path().join("gnoblin-xr");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("the stand-in program");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
-    path
-}
-
-#[test]
-fn the_xr_extension_is_not_started_unless_the_user_opts_in() {
-    let programs = tempfile::tempdir().expect("a temporary directory");
-    let program = xr_stand_in(&programs, "exec sleep 600");
-    // The binary is there and named, and the opt-in is not: the session is the one it always was.
-    let session = Session::start_with(&[("GNOBLIN_XR_PROGRAM", program.to_str().expect("a path"))]);
-    let log = session.wait_for("[guardian] session ready");
-    assert!(
-        !log.contains("started xr ("),
-        "the extension started without an opt-in:\n{log}"
-    );
-}
-
-#[test]
-fn an_opted_in_xr_extension_is_given_a_wayland_socket_no_other_child_has() {
-    let programs = tempfile::tempdir().expect("a temporary directory");
-    let program = xr_stand_in(&programs, "exec sleep 600");
-    let session = Session::start_with(&[
-        ("GNOBLIN_XR", "1"),
-        ("GNOBLIN_XR_PROGRAM", program.to_str().expect("a path")),
-    ]);
-    session.wait_for("configuration revision 0 accepted");
-    let xr = session.pid("xr");
-    let services = session.pid("services");
-    let compositor = session.pid("compositor");
-    // `started xr` is logged when the guardian's `spawn` returns, not when the stand-in has finished starting.
-    wait_for_command(xr, &["sleep", "600"]);
-
-    let number = inherited(xr, "WAYLAND_SOCKET")
-        .unwrap_or_else(|| panic!("the extension was given a Wayland socket:\n{}", session.log()));
-    let held = socket_at(xr, number).expect("the socket is a descriptor of the extension");
-    assert!(held.starts_with("socket:["), "{held}");
-    assert!(
-        inherited(services, "WAYLAND_SOCKET").is_none(),
-        "only the extension is handed a connection"
-    );
-    assert!(
-        !socket_inodes(services).contains(&held),
-        "the services role holds the extension's connection"
-    );
-    assert!(
-        !socket_inodes(compositor).contains(&held),
-        "the compositor holds the other end of the pair, which is a different socket"
-    );
-    assert!(
-        inherited(xr, "GNOBLIN_IPC_FD").is_none(),
-        "the extension is no privileged role of the guardian's"
-    );
-    session.sessions();
-}
-
-#[test]
-fn a_crash_looping_xr_extension_is_dropped_and_the_session_carries_on() {
-    let programs = tempfile::tempdir().expect("a temporary directory");
-    let program = xr_stand_in(&programs, "exit 1");
-    let session = Session::start_with(&[
-        ("GNOBLIN_XR", "1"),
-        ("GNOBLIN_XR_PROGRAM", program.to_str().expect("a path")),
-    ]);
-    let log = session.wait_for("xr failed after 3 restarts; it is optional");
-    assert!(
-        !log.contains("the session is degraded"),
-        "an optional extension does not degrade the session:\n{log}"
-    );
-    // The compositor, plugin and services are untouched, and the session still answers.
-    session.sessions();
-    assert!(!session.log().contains("session stopping"), "{}", session.log());
 }
 
 #[test]

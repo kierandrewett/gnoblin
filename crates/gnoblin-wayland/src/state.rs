@@ -1345,7 +1345,7 @@ impl State {
     /// The role is the connection's own, recorded before its first request, so the client's
     /// registry is the capture globals and nothing else. It is not looked up by process: the
     /// guardian made both ends of the pair, so the peer credentials of the end this server holds
-    /// name the guardian and no promise by pid could tell the extension apart.
+    /// name the guardian and no promise by pid could tell the client apart.
     pub(crate) fn adopt_view(&mut self, stream: std::os::unix::net::UnixStream) -> std::io::Result<Client> {
         let client = self.insert_client(
             stream,

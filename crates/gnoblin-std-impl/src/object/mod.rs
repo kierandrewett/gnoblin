@@ -51,7 +51,6 @@ fn build() -> Library {
     crate::animation::objects::register(&mut builder);
     crate::workspace_objects::register(&mut builder);
     crate::display_objects::register(&mut builder);
-    crate::xr::register(&mut builder);
     crate::augment::register(&mut builder);
     builder.finish(HOOKS)
 }
@@ -135,13 +134,8 @@ pub(crate) fn failure_level(code: i32) -> LogLevel {
 }
 
 /// `object_api(ctx, namespace, out)`: the table of `gnoblin.std`.
-///
-/// Opening the protocol is when a plugin loads the library, so the library watches the generation's seats for the XR program's then
-/// (`xr::watch`), as the TypeScript library did when the package was loaded: the stock room is built when the program's seat appears,
-/// with no line of the plugin's. Until it appears the watch is three subscriptions. A generation that cannot attach to the tree (a
-/// configuration check) has no XR, and its table is served all the same.
 pub(crate) unsafe extern "C" fn object_api(
-    ctx: GnoblinCtx,
+    _ctx: GnoblinCtx,
     namespace: abi::GnoblinStr,
     out: *mut *const GnoblinObjectApi,
 ) -> i32 {
@@ -158,7 +152,6 @@ pub(crate) unsafe extern "C" fn object_api(
         let out =
             unsafe { out.as_mut() }.ok_or_else(|| crate::error::Fail::err("object_api: a null output pointer"))?;
         *out = &raw const API;
-        let _ = crate::xr::watch(ctx);
         Ok(abi::E_OK)
     })
 }

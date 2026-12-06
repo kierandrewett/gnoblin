@@ -29,12 +29,11 @@
 //! - `style`: scopes of style (every client, a workspace's, a selection's, one client's), the cascade, and what a resolved style
 //!   becomes on a node: effects (shadows, borders, the backdrop blur), opacity and corner radius.
 //! - `scene` and `camera`: nodes, views, `Camera3D` and the flat `Camera2D`, with the checks of the TypeScript scene.
-//! - `xr`: the headset's session (the seat named `xr`), its room of panels on a ring, and the controller drags that move them.
 //! - `policy` and `runtime`: the window policy (focus, the requests of windows, the keyboard move and resize, the drags and gestures
 //!   that act on windows) and the runtime that hears the compositor's events for it and runs its timers. The library draws nothing.
 //! - `time_format`: local time written the way a format says.
 //! - `generation`: everything the library keeps for one generation, in one record per `GnoblinCtx` (the object model, the one object of
-//!   each library id, the held clients, the runtime, the scene, XR, the built-in layouts), its one shutdown hook and the one order in
+//!   each library id, the held clients, the runtime, the scene, the built-in layouts), its one shutdown hook and the one order in
 //!   which a generation retires: through the hook when it is replaced or stopped (handing on to its successors), and through the guard
 //!   the hook owns when it is abandoned and its hooks never run.
 //!
@@ -81,7 +80,6 @@ mod time_format;
 mod turn;
 mod workspace;
 mod workspace_objects;
-mod xr;
 
 pub use exports::{gnoblin_std_abi_version, gnoblin_std_get_api, gnoblin_std_init, gnoblin_std_last_error};
 

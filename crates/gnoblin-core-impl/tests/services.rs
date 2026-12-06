@@ -4,7 +4,7 @@
 //!
 //! The compositor's owner connection and its dialog slot are fakes the test scripts: `FakeOwner` records the calls and requests a plugin makes
 //! and holds the properties it publishes, and `FakeSlot` offers requests and records the verdicts. They stand for the connections the
-//! removed TypeScript library's tests (`host_api`, `host_idle`, `host_launches`, `lock`, `xr`, `error_codes`) faked with `JsSessionLink`, `JsIdleLink`
+//! removed TypeScript library's tests (`host_api`, `host_idle`, `host_launches`, `lock`, `error_codes`) faked with `JsSessionLink`, `JsIdleLink`
 //! and `SlotLink`. Programs are real: a process test starts `/bin/sh`.
 
 use std::cell::RefCell;
@@ -1905,7 +1905,7 @@ fn a_virtual_output_is_checked_when_it_is_made_and_the_compositor_refuses_to_cre
         )
     };
     let hud = make(
-        Val::Text("XR-HUD".to_owned()),
+        Val::Text("HUD-1".to_owned()),
         Val::Uint(1600),
         Val::Uint(900),
         Val::Double(2.0),
@@ -2033,29 +2033,6 @@ fn motion_is_the_duration_until_the_main_seat_asks_for_reduced_motion_and_zero_w
     assert_eq!(motion(350.0), 350.0, "and gives it back when the seat stops asking");
     let wrong = rig.try_call(gnoblin, "motion", &[Val::Text("fast".to_owned())]);
     assert!(wrong.is_err(), "a duration that is not a number is refused: {wrong:?}");
-}
-
-#[test]
-fn motion_reads_the_desktops_seat_and_not_the_xr_programs() {
-    let rig = Rig::over(true, true, |comp| {
-        // The XR seat comes first in the tree and asks for reduced motion; the desktop's seat does not.
-        comp.add_node(
-            19,
-            ROOT,
-            "seat",
-            vec![("name", text("xr")), ("reduced_motion", MirrorValue::Bool(true))],
-        );
-    });
-    let gnoblin = root_of(&rig);
-    let motion = |ms: f64| {
-        rig.call(gnoblin, "motion", &[Val::Double(ms)])
-            .double()
-            .expect("a number")
-    };
-    assert_eq!(motion(120.0), 120.0, "the XR seat's preference is not the desktop's");
-    rig.comp.external_set(21, "reduced_motion", MirrorValue::Bool(true));
-    rig.settle();
-    assert_eq!(motion(120.0), 0.0);
 }
 
 #[test]

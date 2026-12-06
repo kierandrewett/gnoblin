@@ -1,7 +1,7 @@
 //! The tie between the guardian and the programs it starts.
 //!
-//! The guardian (`gnoblin-session`'s supervisor) starts the compositor, the services role, the portal backend and the XR
-//! extension with [`ARGUMENT`] followed by its own pid. A program given it calls [`tie`] before anything else: the kernel
+//! The guardian (`gnoblin-session`'s supervisor) starts the compositor, the services role and the portal backend with
+//! [`ARGUMENT`] followed by its own pid. A program given it calls [`tie`] before anything else: the kernel
 //! then sends it `SIGTERM` when its parent dies, so a guardian killed outright, with no stop sequence, still takes them
 //! with it, and a program whose guardian is already gone does not start.
 //!

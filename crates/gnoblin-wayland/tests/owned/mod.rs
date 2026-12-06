@@ -597,13 +597,13 @@ pub mod protocols {
             use super::wayland_client::backend as wayland_backend;
             use wayland_protocols::ext::image_capture_source::v1::client::__interfaces::*;
 
-            wayland_scanner::generate_interfaces!("../../protocols/gnoblin-view-source-v1.xml");
+            wayland_scanner::generate_interfaces!("protocols/gnoblin-view-source-v1.xml");
         }
 
         #[allow(unused_imports)]
         use self::__interfaces::*;
 
-        wayland_scanner::generate_client_code!("../../protocols/gnoblin-view-source-v1.xml");
+        wayland_scanner::generate_client_code!("protocols/gnoblin-view-source-v1.xml");
     }
 }
 

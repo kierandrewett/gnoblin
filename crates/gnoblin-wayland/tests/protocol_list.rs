@@ -8,8 +8,8 @@
 //!   some sessions have (a GPU with a render node, an Xwayland, a tablet) and so is absent from a headless one;
 //! - a row marked `Restricted` is one the ordinary client did not see, and a row marked `Everyone` is one it did.
 //!
-//! The Gnoblin-owned `gnoblin_*` globals are not part of the list: they are the session's own channels, documented in
-//! `design/`, and are left out on both sides.
+//! The Gnoblin-owned `gnoblin_*` globals are not part of the list: they are the session's own channels, and are left
+//! out on both sides.
 //!
 //! When it fails, the message names the row to add, change or remove. Adding a global to the compositor without a row
 //! here fails `every_advertised_global_is_documented`; the list cannot drift.

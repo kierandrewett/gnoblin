@@ -1,6 +1,6 @@
 # The `virtual_output` module of `gnoblin.model`: the description of an output with no display behind it.
 #
-# A viewer-attached output follows the headset ([the XR guide](/docs/guides/xr)). The description is checked when it is made; handing it to the compositor
+# A viewer-attached output follows the viewer's head. The description is checked when it is made; handing it to the compositor
 # (`output_collection.add`) is refused with `unsupported` until the compositor serves virtual outputs.
 namespace = "gnoblin.model"
 version = "0.2.0"
@@ -25,7 +25,7 @@ since = "0.2.0"
 kind = "handle"
 ctor = ["name", "width", "height", "scale", "attachment"]
 
-# The connector name the output gets, such as `XR-HUD`. A layer-shell client picks an output by it.
+# The connector name the output gets, such as `HUD-1`. A layer-shell client picks an output by it.
 [[object.property]]
 name = "name"
 type = "string"

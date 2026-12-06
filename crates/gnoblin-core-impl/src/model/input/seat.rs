@@ -70,9 +70,9 @@ pub(super) fn split_device(item: &str) -> Option<(String, String, Vec<String>)> 
     ))
 }
 
-/// The seat of the desktop's own keyboard and pointer: the first one that is not the XR program's.
+/// The seat of the desktop's own keyboard and pointer: the first one.
 pub(super) fn main_seat() -> Option<u64> {
-    seats().into_iter().find(|seat| name(*seat) != "xr")
+    seats().into_iter().next()
 }
 
 /// Whether the seat asks for reduced motion.
