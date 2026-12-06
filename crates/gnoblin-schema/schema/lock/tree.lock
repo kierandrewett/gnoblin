@@ -236,6 +236,7 @@ member | screen.black_out | property bool rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
 member | screen.capture | method () | 0.2.0
 member | screen.clip | property bool rw | 0.2.0
+member | screen.colour_matrix | property list<double> rw | 0.2.0
 member | screen.connector | property string ro | 0.2.0
 member | screen.corner_radius | property double rw,animated | 0.2.0
 member | screen.destroyed | signal () | 0.2.0

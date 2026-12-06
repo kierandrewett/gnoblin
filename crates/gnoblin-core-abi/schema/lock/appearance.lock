@@ -13,8 +13,10 @@ enum | color_scheme | values default prefer-dark prefer-light | 0.2.0
 enum | contrast_level | values normal high | 0.2.0
 
 member | appearance.accent | property string rw | 0.2.0
+member | appearance.accent_colour | property string ro | 0.2.0
 member | appearance.color_scheme | property enum:color_scheme rw | 0.2.0
 member | appearance.contrast | property enum:contrast_level rw | 0.2.0
+member | appearance.corner_radius | property double ro | 0.2.0
 member | appearance.reduced_motion | property bool rw | 0.2.0
 member | appearance.reset | method (name:string) | 0.2.0
 

@@ -6,8 +6,8 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 ## Bundled plugins
 
-These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, which runs only when
-`config.kdl` has a `visual-bell` section. The name is the one you write in `config.kdl`.
+These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, `wallpaper` and
+`night-light`, which run only when `config.kdl` has a section for them. The name is the one you write in `config.kdl`.
 
 | Plugin                | What it does                                                                                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,7 +34,10 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
 | `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
 | `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) when they move, resize or open                                                 |
+| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |
+| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                    |
+| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                      |
 
 More about what some of them do:
 
@@ -46,6 +49,14 @@ More about what some of them do:
 - `notification-toasts` serves `org.freedesktop.Notifications`. Another daemon that holds the name first keeps it, and the
   plugin keeps running; see [Notifications](/services/notifications).
 - `media-keys` needs `wpctl` (WirePlumber) and `playerctl` installed.
+- `power-menu` binds no key. Open it with a shortcut such as
+  `power binding="Super+Shift+E" call="power-menu::open"` in your `shortcuts` block.
+    - Up, Down and Tab move between the rows, Return or a click picks one, and Escape or a click outside the menu
+      closes it.
+    - Lock acts at once. Log out, Suspend, Restart and Power off ask first, with the keyboard on Cancel, so no single
+      key press ends the session or stops the machine.
+    - Log out ends the session; Suspend locks the session first. A refused request is written to the log with its
+      reason.
 
 [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists every key the bundled plugins bind.
 

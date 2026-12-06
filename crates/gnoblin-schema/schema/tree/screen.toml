@@ -242,6 +242,18 @@ type = "bool"
 since = "0.2.0"
 default = false
 
+# A colour transform the compositor applies to everything the output shows, after the accessibility colour filter
+# (`accessibility.colour-filter`): 20 numbers, four rows (red, green, blue and alpha out) of five (the red, green, blue and
+# alpha in, then an offset), row by row, as that filter's matrix is. A night light writes a warmer white:
+# `[1, 0, 0, 0, 0,  0, 0.8, 0, 0, 0,  0, 0, 0.6, 0, 0,  0, 0, 0, 1, 0]`. Empty (the default) is no transform. Another length
+# is refused `bad-value`, and a number that is not finite `not-finite`. It applies on the lock screen too. Like `black_out`, the
+# compositor writes it empty again when the plugin host lets go of the tree; a plugin that writes it clears it when it stops.
+[[object.property]]
+name = "colour_matrix"
+type = "list<double>"
+since = "0.2.0"
+default = []
+
 # The output's frame timing over the last period, read-only. The compositor publishes them at most once a period (half a
 # second by default) and only while the output presents frames, so an idle output publishes nothing and keeps the last
 # values. `frame_draw_ms` and `frame_draw_max_ms` are the mean and the longest time the compositor took to draw a frame

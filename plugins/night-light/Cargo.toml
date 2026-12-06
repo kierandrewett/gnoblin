@@ -1,0 +1,24 @@
+[package]
+name = "gnoblin-plugin-night-light"
+description = "Bundled plugin `night-light` (opt-in): warms every output's colours at night, on fixed times or from sunset to sunrise at a latitude and longitude, fading in and out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libnight_light.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "night_light"
+crate-type = ["cdylib"]
+
+# The std library's `time_format` gives the local time, read in the session's zone as the lock screen's clock reads it.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
+[lints]
+workspace = true

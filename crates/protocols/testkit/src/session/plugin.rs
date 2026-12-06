@@ -49,7 +49,7 @@ impl ClassInfo for WindowTable {
             ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
-            ("surface", "reserve") => ValueType::ListDouble,
+            ("surface", "reserve") | ("screen", "colour_matrix") => ValueType::ListDouble,
             ("seat", "desktop_workspaces") => ValueType::ListText,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("node" | "window" | "view" | "surface" | "buffer", "band")

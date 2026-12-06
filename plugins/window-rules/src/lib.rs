@@ -1,7 +1,7 @@
 //! Bundled plugin `window-rules`: the `window-rules` block of `config.kdl`. Each `rule` matches windows (app id, title, X11 class
 //! and instance, kind, Xwayland, parent, workspace, output) and says how they open and how they look.
 //!
-//! - What a window gets when it opens (float or tile, size, position, centre, workspace, output, focus, fullscreen, maximised) is
+//! - What a window gets when it opens (float or tile, size, position, centre, cascade, workspace, output, focus, fullscreen, maximised) is
 //!   applied once, when it first maps, and never again: a title that changes later cannot move a window the user moved.
 //! - What a window has while it matches (keep above, sticky, no frame, idle inhibition, opacity and the look) follows the window:
 //!   a title or app id that changes into or out of a rule's match turns it on or off.
@@ -31,7 +31,7 @@ use gnoblin::std::{
 };
 use gnoblin::{Client, IdleInhibitor};
 
-use rules::{Facts, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
+use rules::{Facts, Frame, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
 
 /// The node tag that asks the frame plugin to leave a window bare.
 const FRAMELESS_TAG: &str = "frameless";
@@ -226,7 +226,7 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
         client.set_floating(floating)?;
     }
     if on_open.places() {
-        place(client, on_open)?;
+        place(g, client, on_open)?;
     }
     let window_state = WindowState::get(&std)?;
     if on_open.maximised == Some(true) {
@@ -255,8 +255,9 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
 
 /// Floats the window at the size and place its rules give, on the work area of its output, and puts it there now. The size is the
 /// content's; the position and the centring are the frame's (the content with the room its frame takes round it). A frame that comes
-/// later keeps its place: std moves the content in by what the frame takes.
-fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
+/// later keeps its place: std moves the content in by what the frame takes. With `cascade true`, a centred or positioned window steps
+/// down and right off the windows already on its output and workspace ([`rules::cascade`]).
+fn place(g: &Gnoblin, client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     let Some(area) = client.output()?.map(|output| output.area()).transpose()?.flatten() else {
         return Ok(());
     };
@@ -279,6 +280,24 @@ fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     } else {
         (client.x()?, client.y()?)
     };
+    let (x, y) = if on_open.cascade == Some(true) && (on_open.centre == Some(true) || on_open.position.is_some()) {
+        let wanted = Frame {
+            x: x - inset.left,
+            y: y - inset.top,
+            width: frame_width,
+            height: frame_height,
+        };
+        let room = Frame {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+        };
+        let spot = rules::cascade(wanted, &neighbours(g, client)?, room);
+        (spot.x + inset.left, spot.y + inset.top)
+    } else {
+        (x, y)
+    };
     let rect = LayoutRect {
         x: x.round(),
         y: y.round(),
@@ -294,6 +313,32 @@ fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     client.set_width(rect.width)?;
     client.set_height(rect.height)?;
     Ok(())
+}
+
+/// The frames of the other windows on `client`'s output and workspace, which `cascade true` steps a window off.
+fn neighbours(g: &Gnoblin, client: &Client) -> gnoblin::Result<Vec<Frame>> {
+    let id = client.id()?;
+    let output = client.output()?.map(|output| output.id()).transpose()?;
+    let workspace = client.workspace()?.map(|workspace| workspace.id()).transpose()?;
+    let mut frames = Vec::new();
+    for other in g.clients()?.to_list()? {
+        if other.id()? == id || !other.alive()? {
+            continue;
+        }
+        let other_output = other.output()?.map(|output| output.id()).transpose()?;
+        let other_workspace = other.workspace()?.map(|workspace| workspace.id()).transpose()?;
+        if other_output != output || other_workspace != workspace {
+            continue;
+        }
+        let inset = other.frame_inset()?;
+        frames.push(Frame {
+            x: other.x()? - inset.left,
+            y: other.y()? - inset.top,
+            width: other.width()? + inset.left + inset.right,
+            height: other.height()? + inset.top + inset.bottom,
+        });
+    }
+    Ok(frames)
 }
 
 /// Gives `client` what its rules say it has while it matches, and takes away what it no longer matches.

@@ -23,10 +23,14 @@
 
 mod picture;
 
+use std::sync::{Arc, Mutex};
+
 use gnoblin::__private::{abi, api_of, ctx_of, last_error};
 use gnoblin::Gnoblin;
 use gnoblin_dialog_api::queue::DialogQueue;
 use gnoblin_provider_wire::{export_ui, register};
+
+use picture::Fallback;
 
 /// The frame a dialog may take before the compositor says how large its output is, in pixels.
 const FIRST_BOUNDS: (usize, usize) = (1280, 800);
@@ -34,7 +38,21 @@ const FIRST_BOUNDS: (usize, usize) = (1280, 800);
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let host = g.host();
-    let provider = DialogQueue::new(picture::Iced::default(), FIRST_BOUNDS.0, FIRST_BOUNDS.1);
+    // What `dialogs.style` leaves unset follows the `appearance` object's accent and radius, read again when either changes.
+    let fallback = Arc::new(Mutex::new(appearance_fallback(g)));
+    {
+        let fallback = Arc::clone(&fallback);
+        g.appearance()?
+            .on_accent_colour_changed(move |g, _| follow(&fallback, g))?
+            .keep();
+    }
+    {
+        let fallback = Arc::clone(&fallback);
+        g.appearance()?
+            .on_corner_radius_changed(move |g, _| follow(&fallback, g))?
+            .keep();
+    }
+    let provider = DialogQueue::new(picture::Iced::following(fallback), FIRST_BOUNDS.0, FIRST_BOUNDS.1);
     match register(
         api_of(host),
         ctx_of(host),
@@ -49,5 +67,23 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             Ok(())
         }
         Err(error) => Err(gnoblin::Fail::new(abi::E_ERR, error)),
+    }
+}
+
+/// The `appearance` object's accent and radius now; one it cannot read is unset.
+fn appearance_fallback(g: &Gnoblin) -> Fallback {
+    let Ok(appearance) = g.appearance() else {
+        return Fallback::default();
+    };
+    Fallback::of(
+        &appearance.accent_colour().unwrap_or_default(),
+        appearance.corner_radius().unwrap_or(-1.0),
+    )
+}
+
+/// Writes what the `appearance` object says now for the painter.
+fn follow(fallback: &Mutex<Fallback>, g: &Gnoblin) {
+    if let Ok(mut held) = fallback.lock() {
+        *held = appearance_fallback(g);
     }
 }

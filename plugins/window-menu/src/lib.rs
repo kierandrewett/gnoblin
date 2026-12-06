@@ -53,11 +53,55 @@ const HINT_WIDTH: f64 = 520.0;
 const HINT_HEIGHT: f64 = 36.0;
 
 const CARD: Color = Color::from_rgb8(0x1e, 0x1e, 0x2e);
+/// The highlighted row while `appearance.accent` sets none, and its text.
 const HOT: Color = Color::from_rgb8(0x89, 0xb4, 0xfa);
 const TEXT: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
 const HOT_TEXT: Color = Color::from_rgb8(0x11, 0x11, 0x1b);
 const OFF: Color = Color::from_rgb8(0x6c, 0x70, 0x86);
 const LINE: Color = Color::from_rgb8(0x45, 0x47, 0x5a);
+/// The card's corner radius while `appearance.radius` sets none; a row's is half the card's.
+const RADIUS: f64 = 8.0;
+
+/// The highlighted row's fill and text and the card's corner radius: the `appearance` object's, else the menu's own.
+#[derive(Clone, Copy)]
+struct Look {
+    hot: Color,
+    hot_text: Color,
+    radius: f32,
+}
+
+impl Look {
+    fn of(g: &Gnoblin) -> Look {
+        let appearance = g.appearance().ok();
+        let accent = appearance
+            .as_ref()
+            .and_then(|appearance| appearance.accent_colour().ok())
+            .and_then(|colour| hex(&colour));
+        let radius = appearance
+            .and_then(|appearance| appearance.corner_radius().ok())
+            .filter(|radius| *radius >= 0.0)
+            .unwrap_or(RADIUS);
+        let (hot, hot_text) = accent.map_or((HOT, HOT_TEXT), |accent| (accent, on(accent)));
+        Look {
+            hot,
+            hot_text,
+            radius: radius as f32,
+        }
+    }
+}
+
+/// The colour `#rrggbb` spells, as `accent_colour` writes it.
+fn hex(text: &str) -> Option<Color> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color::from_rgb8(red, green, blue))
+}
+
+/// The text colour that reads on `fill`: black on a light colour, white on a dark one.
+fn on(fill: Color) -> Color {
+    let luminance = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b;
+    if luminance > 0.6 { Color::BLACK } else { Color::WHITE }
+}
 
 /// The evdev code of the left button.
 const BTN_LEFT: u64 = 0x110;
@@ -596,6 +640,7 @@ fn close_list(shared: &Shared) {
 fn draw_all(shared: &Shared, which: Which) -> gnoblin::Result<()> {
     let mut menu = shared.borrow_mut();
     let menu = &mut *menu;
+    let look = Look::of(&menu.g);
     let Some(open) = menu.open.as_mut() else {
         return Ok(());
     };
@@ -607,11 +652,11 @@ fn draw_all(shared: &Shared, which: Which) -> gnoblin::Result<()> {
     };
     let scale = card.card.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     let height = card.card.get_f64("height")?;
-    menu.painter.paint(&card.card, card_view(), WIDTH, height, scale)?;
+    menu.painter.paint(&card.card, card_view(look), WIDTH, height, scale)?;
     for (index, (item, node)) in card.rows.iter().enumerate() {
         menu.painter.paint(
             node,
-            row_view(item, card.selected == Some(index)),
+            row_view(item, card.selected == Some(index), look),
             WIDTH,
             item.height(),
             scale,
@@ -621,16 +666,16 @@ fn draw_all(shared: &Shared, which: Which) -> gnoblin::Result<()> {
 }
 
 /// The card behind the rows.
-fn card_view() -> Element<'static, (), Theme, Renderer> {
+fn card_view(look: Look) -> Element<'static, (), Theme, Renderer> {
     container(text(""))
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(Background::Color(CARD)),
             border: Border {
                 color: LINE,
                 width: 1.0,
-                radius: 8.0.into(),
+                radius: look.radius.into(),
             },
             ..container::Style::default()
         })
@@ -638,7 +683,7 @@ fn card_view() -> Element<'static, (), Theme, Renderer> {
 }
 
 /// One row: a separator line, or the mark, the label and the key hint (or the arrow of a row that opens a list).
-fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Renderer> {
+fn row_view(item: &MenuItem, selected: bool, look: Look) -> Element<'static, (), Theme, Renderer> {
     if item.action.is_none() {
         return container(
             container(text(""))
@@ -658,7 +703,7 @@ fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Rend
     let color = if !item.enabled {
         OFF
     } else if hot {
-        HOT_TEXT
+        look.hot_text
     } else {
         TEXT
     };
@@ -667,7 +712,7 @@ fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Rend
     let content = row![
         container(text(mark).size(13).color(color)).width(18),
         container(text(item.label.clone()).size(13).color(color)).width(Length::Fill),
-        text(end).size(12).color(if hot { HOT_TEXT } else { OFF }),
+        text(end).size(12).color(if hot { look.hot_text } else { OFF }),
     ]
     .align_y(Vertical::Center);
     container(content)
@@ -676,9 +721,9 @@ fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Rend
         .height(Length::Fill)
         .align_y(Vertical::Center)
         .style(move |_| container::Style {
-            background: hot.then_some(Background::Color(HOT)),
+            background: hot.then_some(Background::Color(look.hot)),
             border: Border {
-                radius: 4.0.into(),
+                radius: (look.radius / 2.0).into(),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -690,6 +735,7 @@ fn row_view(item: &MenuItem, selected: bool) -> Element<'static, (), Theme, Rend
 fn select(shared: &Shared, which: Which, index: Option<usize>) -> gnoblin::Result<()> {
     let mut menu = shared.borrow_mut();
     let menu = &mut *menu;
+    let look = Look::of(&menu.g);
     let Some(open) = menu.open.as_mut() else {
         return Ok(());
     };
@@ -708,7 +754,7 @@ fn select(shared: &Shared, which: Which, index: Option<usize>) -> gnoblin::Resul
         let (item, node) = &card.rows[changed];
         menu.painter.paint(
             node,
-            row_view(item, card.selected == Some(changed)),
+            row_view(item, card.selected == Some(changed), look),
             WIDTH,
             item.height(),
             scale,
@@ -939,8 +985,9 @@ fn reposition(shared: &Shared, host: &Host, client: &Client, resize: bool) -> gn
     let scale = hint.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     {
         let mut menu = shared.borrow_mut();
+        let look = Look::of(&menu.g);
         menu.painter
-            .paint(&hint, hint_view(words), HINT_WIDTH, HINT_HEIGHT, scale)?;
+            .paint(&hint, hint_view(words, look), HINT_WIDTH, HINT_HEIGHT, scale)?;
         menu.hint = Some(hint);
     }
     Ok(())
@@ -954,16 +1001,16 @@ fn hide_hint(shared: &Shared) {
 }
 
 /// The keyboard mode's hint: one line on a card.
-fn hint_view(words: String) -> Element<'static, (), Theme, Renderer> {
+fn hint_view(words: String, look: Look) -> Element<'static, (), Theme, Renderer> {
     container(text(words).size(14).color(TEXT))
         .padding(8)
         .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Vertical::Center)
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(Background::Color(CARD)),
             border: Border {
-                radius: 8.0.into(),
+                radius: look.radius.into(),
                 ..Border::default()
             },
             ..container::Style::default()

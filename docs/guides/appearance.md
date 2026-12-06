@@ -1,7 +1,7 @@
 # Appearance
 
-This page covers the light or dark preference, the pointer, the magnifier and colour filters, and the wallpaper. For how
-windows look, see [Window effects](/guides/window-effects).
+This page covers the light or dark preference, themes, the pointer, the magnifier and colour filters, the wallpaper and the
+night light. For how windows look, see [Window effects](/guides/window-effects).
 
 ## Light and dark
 
@@ -19,15 +19,21 @@ appearance {
     accent "teal"
     reduced-motion false
     high-contrast false
+    gtk-theme "Adwaita-dark"
+    icon-theme "Papirus"
+    radius 10
 }
 ```
 
-| Setting          | Accepted values                          | Default                           |
-| ---------------- | ---------------------------------------- | --------------------------------- |
-| `color-scheme`   | `default`, `prefer-dark`, `prefer-light` | `default`                         |
-| `accent`         | A named accent, `#rgb` or `#rrggbb`      | none: applications keep their own |
-| `reduced-motion` | `true`, `false`                          | `false`                           |
-| `high-contrast`  | `true`, `false`                          | `false`                           |
+| Setting          | Accepted values                          | Default                                           |
+| ---------------- | ---------------------------------------- | ------------------------------------------------- |
+| `color-scheme`   | `default`, `prefer-dark`, `prefer-light` | `default`                                         |
+| `accent`         | A named accent, `#rgb` or `#rrggbb`      | none: applications keep their own                 |
+| `reduced-motion` | `true`, `false`                          | `false`                                           |
+| `high-contrast`  | `true`, `false`                          | `false`                                           |
+| `gtk-theme`      | A GTK theme name                         | `Adwaita-dark` with `prefer-dark`, else `Adwaita` |
+| `icon-theme`     | An icon theme name                       | `Adwaita`                                         |
+| `radius`         | Points, `0` to `64`                      | none: each bundled plugin keeps its own           |
 
 The colour schemes:
 
@@ -44,6 +50,21 @@ The other settings:
 - `reduced-motion`: makes every Gnoblin animation instant and tells applications to stop animating. See
   [Animations](/guides/animations).
 - `high-contrast`: tells applications to use a high-contrast theme.
+- `gtk-theme`: the theme GTK 3 applications load. GTK 3 has no colour-scheme setting, so without a `gtk-theme`, a
+  session that prefers dark gives GTK 3 apps the dark Adwaita built into GTK. GTK 4 and libadwaita apps follow
+  `color-scheme` and ignore it.
+- `icon-theme`: the icon theme applications load, such as `Papirus` or `breeze`. It must be installed.
+- `radius`: the corner radius of the cards and menus the bundled plugins draw. Their smaller parts, such as a menu row,
+  keep their proportion to it. The dialogs round at most 24 points.
+
+The bundled plugins also draw with your `accent`, in the exact colour you wrote rather than the nearest named accent:
+
+- the launcher's entry ring and the edge of a notification toast;
+- the picked row of the window menu and the power menu, and the picked button of an alert;
+- a titlebar button under the pointer, and the primary button of a dialog.
+
+Without an `accent`, they keep their own colours. `dialogs.style` sets its own accent and radius for the dialogs, which
+win over these.
 
 The preference does not force every application to change: some apps use their own theme controls. Gnoblin does not pick an
 application theme. It publishes your preference.
@@ -62,7 +83,7 @@ Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not ch
 - The role writes the layer again each time the settings object changes. A program that starts after the change reads the
   new value. A running program sees it only if it watches the key.
 
-GTK 3 apps commonly follow the GTK theme setting instead, such as Adwaita or Adwaita-dark.
+GTK 3 apps follow the GTK theme instead, which is why a dark preference also publishes Adwaita-dark.
 
 ### Set the preference from a plugin
 
@@ -98,6 +119,24 @@ fn watch(g: &Gnoblin) -> gnoblin::Result<()> {
         .on_color_scheme_changed(|g, scheme| g.log(&format!("Colour scheme: {scheme:?}")))?
         .keep();
     Ok(())
+}
+```
+
+Two read-only properties are for plugins that draw:
+
+- `accent_colour` is the accent as `#rrggbb`: the exact colour of `accent`, a named accent as its colour. It is empty
+  while no accent is set.
+- `corner_radius` is `radius`, or `-1` while none is set.
+
+Each tells its change, as `on_accent_colour_changed` and `on_corner_radius_changed`. This draws with the accent, or a
+colour of its own without one:
+
+```rust
+use gnoblin::Gnoblin;
+
+fn accent(g: &Gnoblin) -> gnoblin::Result<String> {
+    let colour = g.appearance()?.accent_colour()?;
+    Ok(if colour.is_empty() { "#3584e4".to_owned() } else { colour })
 }
 ```
 
@@ -210,21 +249,101 @@ Keyboard accessibility, such as Sticky Keys and Slow Keys, is in the `input` sec
 
 ## Wallpaper
 
-Gnoblin paints a solid black background behind desktop surfaces and is not a wallpaper client. Run one wallpaper client, so
-that separate background surfaces do not cover each other, and start it with the session as [Autostart](/guides/autostart)
-describes:
+The bundled `wallpaper` plugin paints a picture or a colour under the windows of each monitor. It is off until
+`config.kdl` has a `wallpaper` block. Saving the file applies a change at once:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+wallpaper {
+    image "~/Pictures/hills.jpg"
+    mode "fill"
+    colour "#1e1e2e"
+    output "HDMI-A-1" {
+        image "~/Pictures/tile.png"
+        mode "tile"
+    }
+}
+```
+
+| Setting  | Accepted values                                          | Default                |
+| -------- | -------------------------------------------------------- | ---------------------- |
+| `image`  | A path to a PNG, JPEG or WebP file; `~/` is your home    | none: the colour alone |
+| `mode`   | `fill`, `fit`, `centre`, `tile`                          | `fill`                 |
+| `colour` | `#rgb` or `#rrggbb`                                      | `#000000`              |
+| `output` | A monitor's name, then its own `image`, `mode`, `colour` | none                   |
+
+The modes:
+
+- `fill` scales the picture to cover the whole monitor and keeps its shape. The edges that don't fit are cut off equally
+  on both sides.
+- `fit` scales the picture to fit inside the monitor and keeps its shape. The colour shows around it.
+- `centre` shows the picture at its own size in the middle. The colour shows around a smaller picture, and a larger one is
+  cut off.
+- `tile` repeats the picture at its own size from the top-left corner.
+
+An `output` entry changes the look of one monitor, named as `gnoblinctl output list` shows it (`DP-1`). The keys it
+leaves out come from the block. `image ""` in an entry shows the colour alone on that monitor. You can also write the
+keys as properties: `output "DP-2" colour="#202020" image=""`.
+
+The picture is made at the monitor's own resolution, and again when a monitor is added, moved, or changes its resolution
+or scale. If the file can't be read, the log names the file and the error, and that monitor shows the colour.
+
+The plugin draws over a wallpaper client such as `swaybg`, because its picture sits just above the background layer. Run
+either the plugin or a client. To use a client, leave out the `wallpaper` block and start the client with the session as
+[Autostart](/guides/autostart) describes:
 
 ```kdl
 autostart {
-    wallpaper {
+    swaybg {
         command "swaybg" "--color" "#242424"
     }
 }
 ```
 
+Without either, the background is black.
+
 When an app asks to set a wallpaper, the portal backend can show a confirmation preview. After you approve, it copies the
-image to `$XDG_CONFIG_HOME/background` and updates `org.gnome.desktop.background`. Your wallpaper client has to read those
-settings and show the image.
+image to `$XDG_CONFIG_HOME/background` and updates `org.gnome.desktop.background`. The `wallpaper` plugin doesn't read
+those settings: write the path in its block. A wallpaper client that reads them shows the image.
+
+## Night light
+
+The bundled `night-light` plugin makes the colours of every monitor warmer at night. It is off until `config.kdl` has a
+`night-light` block:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+night-light {
+    temperature 4000
+    from "21:00"
+    to "07:00"
+    transition 30
+}
+```
+
+| Setting           | Accepted values                                | Default              |
+| ----------------- | ---------------------------------------------- | -------------------- |
+| `temperature`     | The night's white in kelvin, `1000` to `10000` | `4000`               |
+| `day-temperature` | The day's white in kelvin, `1000` to `10000`   | `6500`               |
+| `from`, `to`      | Local times as `"HH:MM"`, 24-hour              | `"20:00"`, `"07:00"` |
+| `latitude`        | Degrees, `-90` to `90`; north is positive      | none                 |
+| `longitude`       | Degrees, `-180` to `180`; east is positive     | none                 |
+| `transition`      | Minutes, `0` to `720`                          | `30`                 |
+
+With `latitude` and `longitude` instead of `from` and `to`, the night runs from sunset to sunrise at that place, worked
+out each day. Where the sun doesn't set, there is no night; where it doesn't rise, it is night all day.
+
+The night fades in over `transition` minutes after it starts and fades out over `transition` minutes before it ends.
+`transition 0` switches at once. The day's white is your monitor's own colours, so by day the plugin changes nothing.
+A lower `temperature` is warmer: `3400` is about a halogen lamp and `2700` a household bulb.
+
+The plugin reads the local time in the session's time zone, as the lock screen's clock does.
+
+- It checks the time every ten seconds and when a monitor is added. Saving the file applies a change at once.
+- The warmer colours apply on the lock screen too, after any [colour filter](#magnifier-and-colour-filter).
+- Turning the plugin off, or removing its block, gives every monitor its own colours back.
+- Plugins can set the same transform through the monitor's
+  [`colour_matrix`](/guides/monitors#switch-a-monitor-off-from-a-plugin).
 
 ## Next: autostart
 

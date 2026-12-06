@@ -35,7 +35,7 @@ impl ClassInfo for Kinds {
             "ratio" | "frame_rate" => (ValueType::Double, false),
             "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
-            "reserve" | "mesh" => (ValueType::ListDouble, false),
+            "reserve" | "mesh" | "colour_matrix" => (ValueType::ListDouble, false),
             "x" | "width" => {
                 return Some(PropertyInfo {
                     kind: ValueType::Double,
@@ -662,6 +662,54 @@ fn reserve_takes_no_insets_or_four_whole_ones_and_refuses_the_rest() {
         scene.value(layer, "reserve"),
         Some(&TreeValue::ListDouble(vec![32.0, 0.0, 0.0, 8.0])),
         "a refused write leaves the insets as they were"
+    );
+}
+
+/// A screen's `colour_matrix` is nothing or four rows of five numbers; another length is `bad-value`, and a number that is
+/// not finite is `not-finite`, as for every list of numbers.
+#[test]
+fn colour_matrix_takes_no_numbers_or_twenty_finite_ones_and_refuses_the_rest() {
+    let mut scene = scene();
+    let screen = node(&mut scene, 0x400, "Window");
+    let mut warm = vec![0.0; 20];
+    warm[0] = 1.0;
+    warm[6] = 0.8;
+    warm[12] = 0.6;
+    warm[18] = 1.0;
+    for numbers in [vec![], warm.clone()] {
+        assert!(
+            apply(
+                &mut scene,
+                set(screen, "colour_matrix", TreeValue::ListDouble(numbers.clone()))
+            )
+            .is_none(),
+            "{numbers:?}"
+        );
+        assert_eq!(
+            scene.value(screen, "colour_matrix"),
+            Some(&TreeValue::ListDouble(numbers))
+        );
+    }
+    let mut not_finite = warm.clone();
+    not_finite[3] = f64::NAN;
+    let mut infinite = warm.clone();
+    infinite[19] = f64::INFINITY;
+    for numbers in [vec![1.0], vec![1.0; 9], vec![1.0; 21]] {
+        assert_refused(
+            apply(&mut scene, set(screen, "colour_matrix", TreeValue::ListDouble(numbers))),
+            Code::BadValue,
+        );
+    }
+    for numbers in [not_finite, infinite] {
+        assert_refused(
+            apply(&mut scene, set(screen, "colour_matrix", TreeValue::ListDouble(numbers))),
+            Code::NotFinite,
+        );
+    }
+    assert_eq!(
+        scene.value(screen, "colour_matrix"),
+        Some(&TreeValue::ListDouble(warm)),
+        "a refused write leaves the transform as it was"
     );
 }
 

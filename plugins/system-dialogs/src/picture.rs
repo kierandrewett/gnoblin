@@ -4,7 +4,8 @@
 //! hit-tests the rectangles the last picture put the buttons at. The renderer is kept per thread: the dialogs are drawn on the
 //! plugin's own thread only, and iced's renderer is not shared between threads.
 //!
-//! `dialogs.style` ([`DialogStyle`], already clamped by the compositor) is honoured here:
+//! `dialogs.style` ([`DialogStyle`], already clamped by the compositor) is honoured here, and where it sets no accent or radius
+//! the `appearance` object's are used ([`Fallback`]):
 //!
 //! - `radius` rounds the card, the buttons, the entry and the account rows;
 //! - `accent` fills the primary button and outlines the entry, moved toward white or black until it stands out from the card
@@ -18,12 +19,14 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::sync::Once;
+use std::sync::{Arc, Mutex, Once};
 
 use gnoblin_dialog_api::frame::DialogFrame;
 use gnoblin_dialog_api::queue::{DialogLook, DialogView, Painter};
 use gnoblin_dialog_api::screens::{ConsentScreen, DialogControl, DialogScreen, PassphraseScreen};
-use gnoblin_dialog_api::style::{BUTTON_MIN_WIDTH, ButtonLayout, DialogScheme, DialogStyle, correct_accent};
+use gnoblin_dialog_api::style::{
+    BUTTON_MIN_WIDTH, ButtonLayout, DialogScheme, DialogStyle, RADIUS_MAX, correct_accent,
+};
 use gnoblin_portal_core::model::{ConsentTarget, PassphraseKind, PassphraseState};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::renderer::{Headless as _, Style};
@@ -86,21 +89,45 @@ struct Palette {
     entry: Color,
 }
 
-/// The stock accent, used when the style asks for none.
+/// The stock accent, used when neither the style nor the `appearance` object sets one.
 const STOCK_ACCENT: [u8; 3] = [0x35, 0x84, 0xe4];
+
+/// What the `appearance` object says, for what `dialogs.style` leaves unset: its accent (`accent_colour`) and corner radius
+/// (`corner_radius`, at most the dialog's [`RADIUS_MAX`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Fallback {
+    pub(crate) accent: Option<[u8; 3]>,
+    pub(crate) radius: Option<f32>,
+}
+
+impl Fallback {
+    /// The fallback of an `accent_colour` (`#rrggbb`, or empty for none) and a `corner_radius` (below 0 for none).
+    pub(crate) fn of(accent_colour: &str, corner_radius: f64) -> Fallback {
+        let accent = accent_colour
+            .strip_prefix('#')
+            .filter(|hex| hex.len() == 6)
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .map(|value| {
+                let [_, red, green, blue] = value.to_be_bytes();
+                [red, green, blue]
+            });
+        let radius = (corner_radius >= 0.0).then(|| (corner_radius as f32).min(f32::from(RADIUS_MAX)));
+        Fallback { accent, radius }
+    }
+}
 
 fn rgb([red, green, blue]: [u8; 3]) -> Color {
     Color::from_rgb8(red, green, blue)
 }
 
 impl Palette {
-    fn of(look: &DialogLook) -> Palette {
+    fn of(look: &DialogLook, fallback: Fallback) -> Palette {
         let card = match look.scheme {
             DialogScheme::Dark => [0x24, 0x24, 0x24],
             DialogScheme::Light => [0xfa, 0xfa, 0xfa],
         };
         // Moved toward white or black until it stands out from the card; the label on it is black or white.
-        let accent = correct_accent(look.style.accent().unwrap_or(STOCK_ACCENT), card);
+        let accent = correct_accent(look.style.accent().or(fallback.accent).unwrap_or(STOCK_ACCENT), card);
         match look.scheme {
             DialogScheme::Dark => Palette {
                 card: rgb(card),
@@ -143,11 +170,11 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn of(style: &DialogStyle) -> Metrics {
+    fn of(style: &DialogStyle, fallback: Fallback) -> Metrics {
         Metrics {
             font_size: style.font_size().map(f32::from),
             font: if style.monospace() { MONOSPACE } else { PROPORTIONAL },
-            radius: style.radius().map(f32::from),
+            radius: style.radius().map(f32::from).or(fallback.radius),
             layout: style.button_layout(),
         }
     }
@@ -281,6 +308,18 @@ impl Spot {
 #[derive(Debug, Default)]
 pub(crate) struct Iced {
     spots: Vec<Spot>,
+    /// What the `appearance` object says now, written by the plugin when it changes.
+    fallback: Arc<Mutex<Fallback>>,
+}
+
+impl Iced {
+    /// A painter that reads the `appearance` object's accent and radius from `fallback`.
+    pub(crate) fn following(fallback: Arc<Mutex<Fallback>>) -> Iced {
+        Iced {
+            spots: Vec::new(),
+            fallback,
+        }
+    }
 }
 
 /// Text the dialog shows, on one line and no longer than [`TEXT_LIMIT`]: what an app or PAM wrote cannot stretch the dialog or
@@ -664,8 +703,12 @@ fn fitted_scale(style: f32, (width, height): (f32, f32), bounds: (usize, usize))
 
 impl Painter for Iced {
     fn paint(&mut self, view: &DialogView<'_>, look: &DialogLook) -> DialogFrame {
-        let palette = Palette::of(look);
-        let metrics = Metrics::of(&look.style);
+        let fallback = self
+            .fallback
+            .lock()
+            .map_or_else(|poisoned| *poisoned.into_inner(), |held| *held);
+        let palette = Palette::of(look, fallback);
+        let metrics = Metrics::of(&look.style, fallback);
         let drawn = match view.screen {
             DialogScreen::Consent(screen) => self.consent(screen, view, palette, &metrics),
             DialogScreen::Passphrase(screen) => self.passphrase(screen, view, palette, &metrics),
@@ -726,7 +769,7 @@ mod tests {
     use gnoblin_portal_core::model::{ARM_DELAY_MS, Consent, Dialog, Passphrase, PassphraseKind, PassphraseState};
     use gnoblin_types::Tick;
 
-    use super::{Iced, PAD, Palette, Spot, WIDTH};
+    use super::{Fallback, Iced, Metrics, PAD, Palette, Spot, WIDTH};
 
     fn look() -> DialogLook {
         DialogLook {
@@ -969,7 +1012,7 @@ mod tests {
             accent: Some([0x26, 0xa2, 0x69]),
             ..StyleRequest::default()
         };
-        let palette = Palette::of(&styled(green.clamp()));
+        let palette = Palette::of(&styled(green.clamp()), Fallback::default());
         assert_eq!(
             rgb(palette.accent),
             [0x26, 0xa2, 0x69],
@@ -1001,11 +1044,14 @@ mod tests {
                     ..StyleRequest::default()
                 }
                 .clamp();
-                let palette = Palette::of(&DialogLook {
-                    scheme,
-                    style,
-                    bounds: (1, 1),
-                });
+                let palette = Palette::of(
+                    &DialogLook {
+                        scheme,
+                        style,
+                        bounds: (1, 1),
+                    },
+                    Fallback::default(),
+                );
                 let card = rgb(palette.card);
                 for text in [palette.text, palette.quiet, palette.error] {
                     assert!(contrast_ratio(rgb(text), card) >= MIN_TEXT_CONTRAST, "{scheme:?}");
@@ -1077,5 +1123,43 @@ mod tests {
             frame.width(),
             frame.height()
         );
+    }
+
+    #[test]
+    fn the_appearance_fills_what_the_dialog_style_leaves_unset() {
+        let fallback = Fallback::of("#26a269", 40.0);
+        assert_eq!(
+            fallback,
+            Fallback {
+                accent: Some([0x26, 0xa2, 0x69]),
+                radius: Some(24.0)
+            },
+            "the radius is at most the dialog's"
+        );
+        assert_eq!(Fallback::of("", -1.0), Fallback::default());
+        let palette = Palette::of(&look(), fallback);
+        assert_eq!(
+            rgb(palette.accent),
+            [0x26, 0xa2, 0x69],
+            "an unset style takes the appearance's accent"
+        );
+        assert_eq!(Metrics::of(&look().style, fallback).radius(8.0), 24.0);
+        assert_eq!(Metrics::of(&look().style, Fallback::default()).radius(8.0), 8.0);
+        let styled_look = styled(
+            StyleRequest {
+                accent: Some([0xf6, 0xd3, 0x2d]),
+                radius: Some(4),
+                ..StyleRequest::default()
+            }
+            .clamp(),
+        );
+        let palette = Palette::of(&styled_look, fallback);
+        assert_eq!(rgb(palette.accent), [0xf6, 0xd3, 0x2d], "the dialog style wins");
+        assert_eq!(Metrics::of(&styled_look.style, fallback).radius(8.0), 4.0);
+        let screen = consent();
+        let stock = Iced::default().paint(&view(&screen), &look());
+        let followed =
+            Iced::following(std::sync::Arc::new(std::sync::Mutex::new(fallback))).paint(&view(&screen), &look());
+        assert_ne!(stock.bytes(), followed.bytes(), "the painter follows the appearance");
     }
 }

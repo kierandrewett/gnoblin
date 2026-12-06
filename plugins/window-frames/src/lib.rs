@@ -67,7 +67,51 @@ const BAR_FOCUSED: Color = Color::from_rgb8(0x41, 0x45, 0x59);
 const BAR_UNFOCUSED: Color = Color::from_rgb8(0x23, 0x26, 0x34);
 const TITLE_COLOR: Color = Color::from_rgb8(0xc6, 0xd0, 0xf5);
 const BUTTON_COLOR: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
+/// A button's fill under the pointer while `appearance.accent` sets none.
 const BUTTON_HOVER: Color = Color::from_rgba8(0xcd, 0xd6, 0xf4, 0.18);
+
+/// How a button under the pointer looks: the `appearance` object's accent behind the glyph, and its corner radius (never rounder
+/// than the round button); else a faint fill and a round button.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    hover: Color,
+    hover_glyph: Color,
+    radius: f32,
+}
+
+impl Look {
+    fn of(g: &Gnoblin) -> Look {
+        let appearance = g.appearance().ok();
+        let accent = appearance
+            .as_ref()
+            .and_then(|appearance| appearance.accent_colour().ok())
+            .and_then(|colour| hex(&colour));
+        let round = (BAR_HEIGHT / 2.0) as f32;
+        let radius = appearance
+            .and_then(|appearance| appearance.corner_radius().ok())
+            .filter(|radius| *radius >= 0.0)
+            .map_or(round, |radius| (radius as f32).min(round));
+        let (hover, hover_glyph) = accent.map_or((BUTTON_HOVER, BUTTON_COLOR), |accent| (accent, on(accent)));
+        Look {
+            hover,
+            hover_glyph,
+            radius,
+        }
+    }
+}
+
+/// The colour `#rrggbb` spells, as `accent_colour` writes it.
+fn hex(text: &str) -> Option<Color> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color::from_rgb8(red, green, blue))
+}
+
+/// The text colour that reads on `fill`: black on a light colour, white on a dark one.
+fn on(fill: Color) -> Color {
+    let luminance = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b;
+    if luminance > 0.6 { Color::BLACK } else { Color::WHITE }
+}
 
 /// The window properties a frame follows.
 const FOLLOWED: [&str; 10] = [
@@ -229,6 +273,8 @@ struct Frames {
     std: gnoblin::std::Objects,
     painter: Painter,
     frames: HashMap<NodeId, WindowFrame>,
+    /// What the `appearance` object said when it last changed.
+    look: Look,
 }
 
 type Shared = Rc<RefCell<Frames>>;
@@ -241,6 +287,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         std: g.objects()?.std()?,
         painter: Painter::new(),
         frames: HashMap::new(),
+        look: Look::of(g),
     }));
     // The compositor asks clients for server-side decorations only while a plugin says it draws them. Each generation keeps a
     // marker node in the tree while it runs: a reload starts the new generation before the old one retires, so the old one
@@ -267,10 +314,45 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         let shared = Rc::clone(&shared);
         host.on_class_property_changed("window", property, move |host, node, _| sync(&shared, host, node.id()))?;
     }
+    {
+        let appearance = g.appearance()?;
+        let shared = Rc::clone(&shared);
+        appearance
+            .on_accent_colour_changed(move |g, _| restyle(&shared, g))?
+            .keep();
+    }
+    {
+        let appearance = g.appearance()?;
+        let shared = Rc::clone(&shared);
+        appearance
+            .on_corner_radius_changed(move |g, _| restyle(&shared, g))?
+            .keep();
+    }
     for window in host.windows()? {
         sync(&shared, host, window.id())?;
     }
     Ok(())
+}
+
+/// The `appearance` object changed: every frame's buttons are painted again with what it says now.
+fn restyle(shared: &Shared, g: &Gnoblin) {
+    let look = Look::of(g);
+    let ids: Vec<NodeId> = {
+        let mut frames = shared.borrow_mut();
+        if frames.look == look {
+            return;
+        }
+        frames.look = look;
+        for frame in frames.frames.values_mut() {
+            frame.painted = Painted::default();
+        }
+        frames.frames.keys().copied().collect()
+    };
+    for id in ids {
+        if let Err(error) = sync(shared, g.host(), id) {
+            g.log(&format!("window-frames: a frame was not drawn again: {error}"));
+        }
+    }
 }
 
 /// The tree's seat, the first child of the root of class `seat`.
@@ -478,6 +560,7 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
         return Ok(());
     };
     let painter = &mut frames.painter;
+    let look = frames.look;
     let scale = frame.bar.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     if frame.placed != Some(geometry) {
         write_places(frame, geometry)?;
@@ -519,7 +602,7 @@ fn place(shared: &Shared, window: &Window) -> gnoblin::Result<()> {
     for (at, (button, node)) in frame.buttons.iter().enumerate() {
         let hovered = frame.hovered == Some(*button);
         if frame.painted.wants_button(at, scale, hovered) {
-            painter.paint(node, button_view(*button, hovered), BAR_HEIGHT, BAR_HEIGHT, scale)?;
+            painter.paint(node, button_view(*button, hovered, look), BAR_HEIGHT, BAR_HEIGHT, scale)?;
             // The hover is state a test or a screen reader can read, as the label is.
             let tags: Vec<String> = if hovered { vec!["hover".to_owned()] } else { Vec::new() };
             node.set("tags", gnoblin::host::Value::Texts(tags))?;
@@ -585,17 +668,18 @@ fn title_view(title: &str) -> Element<'static, (), Theme, Renderer> {
     .into()
 }
 
-/// A window button: its glyph, centred, on a round fill while the pointer is over it.
-fn button_view(button: Button, hovered: bool) -> Element<'static, (), Theme, Renderer> {
-    container(text(button.glyph()).size(14).color(BUTTON_COLOR))
+/// A window button: its glyph, centred, on a fill while the pointer is over it.
+fn button_view(button: Button, hovered: bool, look: Look) -> Element<'static, (), Theme, Renderer> {
+    let glyph = if hovered { look.hover_glyph } else { BUTTON_COLOR };
+    container(text(button.glyph()).size(14).color(glyph))
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(Horizontal::Center)
         .align_y(Vertical::Center)
         .style(move |_| container::Style {
-            background: hovered.then_some(Background::Color(BUTTON_HOVER)),
+            background: hovered.then_some(Background::Color(look.hover)),
             border: Border {
-                radius: (BAR_HEIGHT as f32 / 2.0).into(),
+                radius: look.radius.into(),
                 ..Border::default()
             },
             ..container::Style::default()

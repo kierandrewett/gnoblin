@@ -1268,6 +1268,12 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
+    // A screen's colour transform is four rows of five, or nothing.
+    if let ("colour_matrix", TreeValue::ListDouble(numbers)) = (key, value)
+        && !(numbers.is_empty() || (numbers.len() == 20 && numbers.iter().all(|number| number.is_finite())))
+    {
+        return Err(Code::BadValue);
+    }
     if let TreeValue::ListDouble(axes) = value
         && matches!(key, "rotation" | "scale")
         && axes.len() != 3

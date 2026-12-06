@@ -83,9 +83,9 @@ To list the app IDs, titles and other properties of open windows, run `gnoblinct
 
 Some settings apply when a window opens, and others apply while the window matches.
 
-- **When the window opens:** `float`, `size`, `position`, `centre`, `workspace`, `output`, `focus`, `fullscreen` and
-  `maximised` apply once, when the window first appears. They don't apply again later. If the title changes, or you move
-  the window, the rule doesn't move it back.
+- **When the window opens:** `float`, `size`, `position`, `centre`, `cascade`, `workspace`, `output`, `focus`,
+  `fullscreen` and `maximised` apply once, when the window first appears. They don't apply again later. If the title
+  changes, or you move the window, the rule doesn't move it back.
 - **While the window matches:** `opacity`, `corner-radius`, `background`, `border`, `shadow`, `keep-above`, `sticky`,
   `decoration` and `idle-inhibit` follow the window. When its title or app ID changes so that the rule matches, the window
   gets the setting. When it stops matching, the window loses it.
@@ -107,6 +107,7 @@ Settings applied when the window opens:
 | `size`       | Two lengths: pixels (`640 360`) or percentages (`"50%"`) | The window's size, on its output's work area              |
 | `position`   | Two lengths, from the work area's top-left corner        | Where the window's top-left corner goes                   |
 | `centre`     | `true`, `false`                                          | `true` puts the window in the middle of the work area     |
+| `cascade`    | `true`, `false`                                          | `true` moves the window off windows already in that place |
 | `workspace`  | A workspace ID                                           | Opens the window on that workspace                        |
 | `output`     | An output name                                           | Opens the window on the workspace that output shows       |
 | `focus`      | `true`, `false`                                          | `false` leaves the keyboard with the window that had it   |
@@ -119,6 +120,12 @@ How these settings combine:
 - In a size or a position, a percentage is a share of the work area: of its width for the first value, of its height for
   the second.
 - `centre true` wins over a position.
+- `cascade true` acts only with `centre true` or a position. Without it, windows centred by one rule open exactly on
+  top of each other.
+    - If another window on the same output and workspace has its top-left corner or its centre within 32 pixels of the
+      new window's, the new window moves 32 pixels down and right, and again until it is clear.
+    - If a step would push it past the right or bottom edge of the work area, it starts again 32 pixels from the
+      top-left corner.
 - A workspace or output that doesn't exist is reported in the log, and the window opens where it otherwise would.
 
 Settings applied while the window matches:

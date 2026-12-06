@@ -91,13 +91,17 @@ pub const BUNDLED: &[&str] = &[
     "visual-bell",
     "window-fades",
     "wobbly",
+    "power-menu",
     "media-keys",
+    "wallpaper",
+    "night-light",
 ];
 
 /// The [bundled](BUNDLED) plugins that are off until their section exists: `visual-bell` turns on with `visual-bell true` or a
 /// block of its own, and stays off with no section, as the visual bell always did; `wobbly` likewise, as a look the user asks
-/// for.
-pub const OPT_IN: &[&str] = &["visual-bell", "wobbly"];
+/// for; `wallpaper` paints nothing until asked, so a wallpaper client the user runs is not covered; `night-light` changes the
+/// colours of every monitor, which nobody wants unasked.
+pub const OPT_IN: &[&str] = &["visual-bell", "wobbly", "wallpaper", "night-light"];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin, except a [removed](REMOVED_KEYS) one.
 pub const RESERVED_KEYS: &[&str] = &["enabled", "path"];

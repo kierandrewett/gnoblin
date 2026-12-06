@@ -43,9 +43,53 @@ const LINE: Color = Color::from_rgb8(0x45, 0x47, 0x5a);
 const TEXT: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
 const QUIET: Color = Color::from_rgb8(0xa6, 0xad, 0xc8);
 const BUTTON: Color = Color::from_rgb8(0x31, 0x32, 0x44);
+/// The picked button while `appearance.accent` sets none, and its text.
 const PICKED: Color = Color::from_rgb8(0x89, 0xb4, 0xfa);
 const PICKED_TEXT: Color = Color::from_rgb8(0x11, 0x11, 0x1b);
 const OFF: Color = Color::from_rgb8(0x6c, 0x70, 0x86);
+/// The card's corner radius while `appearance.radius` sets none; a button's is two thirds of the card's.
+const RADIUS: f64 = 12.0;
+
+/// The picked button's fill and text and the card's corner radius: the `appearance` object's, else the alert's own.
+#[derive(Clone, Copy)]
+struct Look {
+    picked: Color,
+    picked_text: Color,
+    radius: f32,
+}
+
+impl Look {
+    fn of(g: &Gnoblin) -> Look {
+        let appearance = g.appearance().ok();
+        let accent = appearance
+            .as_ref()
+            .and_then(|appearance| appearance.accent_colour().ok())
+            .and_then(|colour| hex(&colour));
+        let radius = appearance
+            .and_then(|appearance| appearance.corner_radius().ok())
+            .filter(|radius| *radius >= 0.0)
+            .unwrap_or(RADIUS);
+        let (picked, picked_text) = accent.map_or((PICKED, PICKED_TEXT), |accent| (accent, on(accent)));
+        Look {
+            picked,
+            picked_text,
+            radius: radius as f32,
+        }
+    }
+}
+
+/// The colour `#rrggbb` spells, as `accent_colour` writes it.
+fn hex(text: &str) -> Option<Color> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color::from_rgb8(red, green, blue))
+}
+
+/// The text colour that reads on `fill`: black on a light colour, white on a dark one.
+fn on(fill: Color) -> Color {
+    let luminance = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b;
+    if luminance > 0.6 { Color::BLACK } else { Color::WHITE }
+}
 
 /// The evdev code of the left button.
 const BTN_LEFT: u64 = 0x110;
@@ -66,6 +110,7 @@ struct Alert {
 
 /// What the plugin keeps.
 struct Alerts {
+    g: Gnoblin,
     painter: Painter,
     open: Vec<Alert>,
     /// Windows whose user chose: no alert for them until they answered a ping.
@@ -78,6 +123,7 @@ type Shared = Rc<RefCell<Alerts>>;
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let host = g.host();
     let shared: Shared = Rc::new(RefCell::new(Alerts {
+        g: g.clone(),
         painter: Painter::new(),
         open: Vec::new(),
         waited: Vec::new(),
@@ -216,6 +262,8 @@ fn open(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     card.set("y", ((sh - HEIGHT) / 2.0).round())?;
     card.set("width", WIDTH)?;
     card.set("height", HEIGHT)?;
+    let look = Look::of(&shared.borrow().g);
+    card.set("corner_radius", f64::from(look.radius))?;
     card.insert_into(&layer, None)?;
     let mut listening = Vec::new();
     {
@@ -249,7 +297,9 @@ fn open(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     let scale = card.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     {
         let mut alerts = shared.borrow_mut();
-        alerts.painter.paint(&card, card_view(heading), WIDTH, HEIGHT, scale)?;
+        alerts
+            .painter
+            .paint(&card, card_view(heading, look), WIDTH, HEIGHT, scale)?;
         alerts.open.push(Alert {
             window: id,
             layer: layer.clone(),
@@ -285,7 +335,7 @@ fn open(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
 }
 
 /// The card: the heading and the two lines under it.
-fn card_view(heading: String) -> Element<'static, (), Theme, Renderer> {
+fn card_view(heading: String, look: Look) -> Element<'static, (), Theme, Renderer> {
     container(
         column![
             text(heading).size(17).color(TEXT),
@@ -297,12 +347,12 @@ fn card_view(heading: String) -> Element<'static, (), Theme, Renderer> {
     .padding(PAD as u16)
     .width(Length::Fill)
     .height(Length::Fill)
-    .style(|_| container::Style {
+    .style(move |_| container::Style {
         background: Some(Background::Color(CARD)),
         border: Border {
             color: LINE,
             width: 1.0,
-            radius: 12.0.into(),
+            radius: look.radius.into(),
         },
         ..container::Style::default()
     })
@@ -310,10 +360,10 @@ fn card_view(heading: String) -> Element<'static, (), Theme, Renderer> {
 }
 
 /// A button: picked by the keyboard, or not; Force quit is dimmed until it is armed.
-fn button_view(label: &'static str, picked: bool, enabled: bool) -> Element<'static, (), Theme, Renderer> {
+fn button_view(label: &'static str, picked: bool, enabled: bool, look: Look) -> Element<'static, (), Theme, Renderer> {
     let (fill, color) = match (picked, enabled) {
         (_, false) => (BUTTON, OFF),
-        (true, true) => (PICKED, PICKED_TEXT),
+        (true, true) => (look.picked, look.picked_text),
         (false, true) => (BUTTON, TEXT),
     };
     container(text(label).size(14).color(color))
@@ -324,7 +374,7 @@ fn button_view(label: &'static str, picked: bool, enabled: bool) -> Element<'sta
         .style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             border: Border {
-                radius: 8.0.into(),
+                radius: (look.radius * 2.0 / 3.0).into(),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -339,12 +389,13 @@ fn draw_buttons(shared: &Shared, window: NodeId) -> gnoblin::Result<()> {
     let Some(alert) = alerts.open.iter().find(|alert| alert.window == window) else {
         return Ok(());
     };
+    let look = Look::of(&alerts.g);
     for (index, button) in alert.buttons.iter().enumerate() {
         let scale = button.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
         let enabled = index == 0 || alert.armed;
         alerts.painter.paint(
             button,
-            button_view(CHOICES[index], alert.picked == index, enabled),
+            button_view(CHOICES[index], alert.picked == index, enabled, look),
             BUTTON_WIDTH,
             BUTTON_HEIGHT,
             scale,

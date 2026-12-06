@@ -5009,13 +5009,19 @@ impl Host for State {
         // `compose` and `cover_frame` clear the frame, and clearing drops the magnified view
         // and colour transform, so the settings are applied after them. A locked session
         // draws no accessibility, so the lock cover reads the same whatever the user has set.
+        // The plugin's colour transform of the output (a night light, the screen's `colour_matrix`) applies after the
+        // accessibility filter, and on the lock cover too.
+        let screen_colour = self.screen_colour(output);
         let settings = if self.lock.state() == LockState::Unlocked {
             crate::server::VisualAccessibilitySettings {
                 magnifier_zoom: self.composer.zoom(),
-                colour_matrix: self.composer.colour_filter(),
+                colour_matrix: crate::screen_switches::then_colour(self.composer.colour_filter(), screen_colour),
             }
         } else {
-            crate::server::VisualAccessibilitySettings::default()
+            crate::server::VisualAccessibilitySettings {
+                colour_matrix: screen_colour,
+                ..crate::server::VisualAccessibilitySettings::default()
+            }
         };
         let changed = if self.lock.state() == LockState::Unlocked {
             let changed = self.composer.compose(output, frame);

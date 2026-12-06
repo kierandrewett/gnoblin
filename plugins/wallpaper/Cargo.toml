@@ -1,0 +1,26 @@
+[package]
+name = "gnoblin-plugin-wallpaper"
+description = "Bundled plugin `wallpaper` (opt-in): a picture or a colour under the windows of every output, filled, fitted, centred or tiled, as its block says."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libwallpaper.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "wallpaper"
+crate-type = ["cdylib"]
+
+# Gnoblin draws nothing: the plugin decodes and scales the picture itself (the `image` crate, on the CPU) and hands the compositor
+# the pixels of each output.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
+[lints]
+workspace = true

@@ -1502,6 +1502,31 @@ default = { bool = false }
 doc = "Publish the high-contrast preference to applications through the Settings portal and the GNOME accessibility interface key."
 since = "0.2.0"
 
+[[section.field]]
+key = "gtk-theme"
+kind = "text"
+nonempty = true
+accepted = "a nonempty theme name"
+doc = "The GTK theme GTK 3 applications load, through dconf and XSETTINGS. With none, Adwaita-dark while color-scheme is prefer-dark, else Adwaita."
+since = "0.2.0"
+
+[[section.field]]
+key = "icon-theme"
+kind = "text"
+nonempty = true
+accepted = "a nonempty theme name"
+doc = "The icon theme applications load, through dconf, the portal and XSETTINGS. With none, Adwaita."
+since = "0.2.0"
+
+[[section.field]]
+key = "radius"
+kind = "int"
+min = 0
+max = 64
+accepted = "an integer from 0 to 64"
+doc = "The corner radius, in points, of the cards and menus the bundled plugins draw; their smaller parts keep their proportion to it. With none, each plugin keeps its own."
+since = "0.2.0"
+
 [[section]]
 key = "dialogs"
 type = "Dialogs"
