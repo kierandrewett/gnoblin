@@ -1938,8 +1938,9 @@ fn wanted<'a>(frame: &'a OutputFrame, shaders: &Shaders) -> Vec<Wanted<'a>> {
 pub(super) fn surface_source(surface: &Surface) -> Option<TextureSource<'_>> {
     match &surface.source {
         SurfaceSource::Buffer(buffer) => Some(TextureSource::Shm(buffer)),
-        // A snapshot is premultiplied pixels already, the same as the overlay bitmap.
-        SurfaceSource::Snapshot(image) => Some(TextureSource::Bitmap(image)),
+        // A snapshot and a buffer node's picture are premultiplied pixels already, the same as the overlay bitmap. The
+        // sampler clamps to the edge, so a picture stretched over its node is sampled as `SurfaceSource::Picture` asks.
+        SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => Some(TextureSource::Bitmap(image)),
         // A linear dmabuf is mapped and read (`dmabuf.rs`); one the renderer cannot read is skipped when its shape is asked.
         SurfaceSource::Dmabuf(dmabuf) => Some(TextureSource::Dmabuf(dmabuf)),
         SurfaceSource::View(_) => None,

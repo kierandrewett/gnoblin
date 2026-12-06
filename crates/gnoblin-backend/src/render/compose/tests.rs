@@ -2959,7 +2959,7 @@ fn add_canvas(composer: &mut Composer, canvas: NodeId, parent: Option<NodeId>, r
     });
 }
 
-/// The snapshot layers the next frame for `output` carries: where each lands, how opaque, and its picture.
+/// The buffer-picture layers the next frame for `output` carries: where each lands, how opaque, and its picture.
 fn canvas_layers(composer: &mut Composer, output: OutputId) -> Vec<(Rect, f32, Arc<Image>)> {
     composer.begin_frame();
     let mut frame = OutputFrame::new();
@@ -2970,8 +2970,11 @@ fn canvas_layers(composer: &mut Composer, output: OutputId) -> Vec<(Rect, f32, A
         .iter()
         .filter_map(|layer| match layer {
             Layer::Surface(surface) => match &surface.source {
-                SurfaceSource::Snapshot(image) => Some((surface.dst, surface.opacity, Arc::clone(image))),
-                SurfaceSource::Buffer(_) | SurfaceSource::Dmabuf(_) | SurfaceSource::View(_) => None,
+                SurfaceSource::Picture(image) => Some((surface.dst, surface.opacity, Arc::clone(image))),
+                SurfaceSource::Buffer(_)
+                | SurfaceSource::Snapshot(_)
+                | SurfaceSource::Dmabuf(_)
+                | SurfaceSource::View(_) => None,
             },
             _ => None,
         })
@@ -3794,7 +3797,7 @@ fn canvas_layers_secure(composer: &mut Composer, output: OutputId) -> Vec<bool> 
         .iter()
         .filter_map(|layer| match layer {
             Layer::Surface(Surface {
-                source: SurfaceSource::Snapshot(_),
+                source: SurfaceSource::Picture(_),
                 secure,
                 ..
             }) => Some(*secure),
@@ -5468,7 +5471,7 @@ fn titlebar_layer(composer: &mut Composer, output: OutputId) -> ((Rect, u8), Vec
         .iter()
         .find_map(|layer| match layer {
             Layer::Surface(surface) => match &surface.source {
-                SurfaceSource::Snapshot(image) if image.size().height == 10 => {
+                SurfaceSource::Picture(image) if image.size().height == 10 => {
                     Some((surface.dst, image.pixel(Point::new(1, 1)).map_or(0, |pixel| pixel[0])))
                 }
                 _ => None,

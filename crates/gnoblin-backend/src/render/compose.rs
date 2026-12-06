@@ -1611,8 +1611,8 @@ impl Composer {
             // A GPU buffer has no CPU picture to copy, and needs none: the handle owns the plane descriptors, so it
             // outlives the client's `wl_buffer`, and the renderer that imported it draws it again for the fade.
             SurfaceSource::Dmabuf(dmabuf) => SurfaceSource::Dmabuf(dmabuf.clone()),
-            // A window is never drawn from a View's texture.
-            SurfaceSource::View(_) => return None,
+            // A window is never drawn from a View's texture or a buffer node's picture.
+            SurfaceSource::View(_) | SurfaceSource::Picture(_) => return None,
         };
         Some(Closing {
             source,

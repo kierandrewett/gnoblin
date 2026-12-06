@@ -53,3 +53,66 @@ fn how_close_each_scene_is_to_its_golden() {
         assert!(worst <= case.tolerance);
     }
 }
+
+fn draw_stretched(frame: &gnoblin_render_frame::frame::OutputFrame) -> gnoblin_render_frame::image::Image {
+    let mut renderer = Software::new(golden::STRETCH_SIZE).expect("a software renderer");
+    renderer.draw(frame, Scale::IDENTITY).expect("drawn");
+    renderer.screenshot().expect("a readback")
+}
+
+/// A `buffer` node's picture smaller than its node covers it to sharp edges at full strength: the visual bell's
+/// one-pixel flash over the whole output, a one-pixel-wide bar, and a picture whose transparent edge stays transparent.
+/// Before the picture was imported with a repeated border, Pixman faded the flash to half strength at the output's edges
+/// and a quarter at its corners.
+#[test]
+fn a_buffer_picture_stretched_over_its_node_is_full_strength_to_its_edges() {
+    golden::check_stretched_pictures("software", |frame| Some(draw_stretched(frame)));
+}
+
+/// A client's buffer and a snapshot keep Pixman's sampling, which reads transparent beyond the buffer's edge: a
+/// one-pixel buffer stretched over the output is its colour in the middle, about half of it over the background at an
+/// edge and a quarter at a corner, and a snapshot of the same pixel draws the same pixels.
+#[test]
+fn a_client_buffer_and_a_snapshot_stretched_over_the_output_keep_their_sampling() {
+    use gnoblin_render_frame::frame::SurfaceSource;
+    let (_client, frame) = golden::one_pixel_client_frame();
+    let client = draw_stretched(&frame);
+    let snapshot = draw_stretched(&golden::one_pixel_frame(SurfaceSource::Snapshot));
+    for (x, y) in golden::stretch_edge_probes() {
+        assert_eq!(
+            client.colour_at(x, y),
+            snapshot.colour_at(x, y),
+            "a client buffer and a snapshot draw alike at ({x}, {y})"
+        );
+    }
+    let green = |x: i32, y: i32| client.colour_at(x, y).expect("a pixel")[1];
+    let (right, bottom) = (
+        golden::STRETCH_SIZE.width as i32 - 1,
+        golden::STRETCH_SIZE.height as i32 - 1,
+    );
+    // Green is 160 in the buffer and 60 in the background. Pixman's bilinear weights are fixed point, so even the middle
+    // pixel takes a little of the transparent beyond the edge.
+    assert!(
+        green(right / 2, bottom / 2).abs_diff(160) <= 4,
+        "the middle is the buffer's colour"
+    );
+    for (x, y) in [
+        (0, bottom / 2),
+        (right, bottom / 2),
+        (right / 2, 0),
+        (right / 2, bottom),
+    ] {
+        assert!(
+            (105..=115).contains(&green(x, y)),
+            "an edge is half faded at ({x}, {y}): {}",
+            green(x, y)
+        );
+    }
+    for (x, y) in [(0, 0), (right, 0), (0, bottom), (right, bottom)] {
+        assert!(
+            (80..=90).contains(&green(x, y)),
+            "a corner is three quarters faded at ({x}, {y}): {}",
+            green(x, y)
+        );
+    }
+}

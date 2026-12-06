@@ -21,7 +21,10 @@
 //! - **Placement** is a translation, and a scale when the destination is bigger or
 //!   smaller than the crop: a [`OutputFrame`] gives a rectangle and this renderer fits
 //!   the source into it. Rotation is refused before a layer is described, because
-//!   pixman's destination transform would rotate the whole target.
+//!   pixman's destination transform would rotate the whole target. Pixman's bilinear filter reads transparent beyond a
+//!   texture's edge (Smithay draws with `Repeat::None`), so an upscaled client buffer fades at its edges. A buffer
+//!   node's picture ([`SurfaceSource::Picture`]) is imported with a one-pixel border that repeats its edge pixels and
+//!   drawn from inside it, so a picture stretched over its node covers it at full strength up to sharp edges.
 //! - **Opacity** is the alpha a layer is blended with, so it is exact.
 //! - **Tint** is a per-channel multiply of the layer's own colour. Pixman's mask
 //!   path has no multiply operator, so a tinted layer is copied out of the client
@@ -341,7 +344,7 @@ impl Software {
     /// window at once.
     pub fn snapshot(&mut self, surface: &Surface) -> Result<Image, RenderError> {
         let buffer = match &surface.source {
-            SurfaceSource::Snapshot(image) => return Ok(image.as_ref().clone()),
+            SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => return Ok(image.as_ref().clone()),
             // A single-pixel buffer is its colour, read without a pool.
             SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
                 return gnoblin_render_frame::shm::readback(buffer).map_err(|_| RenderError::Failed);
@@ -858,6 +861,7 @@ fn import(
                     })
                     .ok()?,
                 SurfaceSource::Snapshot(image) => import_bitmap(renderer, image)?,
+                SurfaceSource::Picture(image) => import_picture(renderer, image)?,
                 SurfaceSource::Dmabuf(_) => {
                     log::warn!(
                         area = "render",
@@ -954,6 +958,62 @@ fn import_bitmap(renderer: &mut PixmanRenderer, image: &Image) -> Option<PixmanT
         .ok()
 }
 
+/// Imports a buffer node's picture with a border of [`PICTURE_BORDER`] pixels round it that repeats its edge pixels.
+///
+/// Smithay's Pixman draw samples with `Repeat::None`, so the bilinear filter blends a texture's edge pixels with
+/// transparent ones beyond it: a one-pixel picture stretched over the output would be opaque only at its centre and half
+/// transparent at its edges. Drawn from inside the border ([`source`]), every tap the filter takes beyond the picture
+/// reads the edge pixel next to it, which is the GPU's clamp to edge, and the draw is still clipped to the node's
+/// rectangle, so the edges stay sharp. A transparent edge pixel is repeated as transparent.
+fn import_picture(renderer: &mut PixmanRenderer, image: &Image) -> Option<PixmanTexture> {
+    let size = image.size();
+    let (width, height) = (size.width as usize, size.height as usize);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let border = PICTURE_BORDER as usize;
+    let padded_width = width + 2 * border;
+    let row = width * 4;
+    let mut padded = Vec::with_capacity(padded_width * (height + 2 * border) * 4);
+    let rows = image.data().chunks(image.stride()).take(height);
+    let mut push_row = |line: &[u8]| {
+        let line = &line[..row];
+        for _ in 0..border {
+            padded.extend_from_slice(&line[..4]);
+        }
+        padded.extend_from_slice(line);
+        for _ in 0..border {
+            padded.extend_from_slice(&line[row - 4..]);
+        }
+    };
+    let first = image.data().chunks(image.stride()).next()?;
+    let last = image.data().chunks(image.stride()).nth(height - 1)?;
+    for _ in 0..border {
+        push_row(first);
+    }
+    for line in rows {
+        push_row(line);
+    }
+    for _ in 0..border {
+        push_row(last);
+    }
+    renderer
+        .import_memory(
+            &padded,
+            READBACK_FORMAT,
+            PhysicalSize::from((padded_width as i32, (height + 2 * border) as i32)),
+            false,
+        )
+        .map_err(|error| {
+            log::warn!(
+                area = "render",
+                ?error,
+                "a buffer's picture could not be imported; it is not drawn"
+            );
+        })
+        .ok()
+}
+
 /// Grades every pixel of premultiplied RGBA bytes on its straight colour, as the surface shader grades a layer's pixels
 /// (`wgsl/surface.wgsl`), and keeps the alpha.
 fn grade_pixels(bytes: &mut [u8], grade: Grade) {
@@ -995,10 +1055,18 @@ fn multiply(bytes: &mut [u8], tint: Color) {
     }
 }
 
-/// The source rectangle of a layer, in buffer coordinates.
+/// The width of the border a buffer node's picture is imported with ([`import_picture`]), in its own pixels.
+const PICTURE_BORDER: u32 = 1;
+
+/// The source rectangle of a layer, in the buffer coordinates of its texture: a buffer node's picture is read from inside
+/// the border [`import_picture`] put round it.
 fn source(surface: &Surface) -> Rectangle<f64, BufferCoords> {
+    let border = match surface.source {
+        SurfaceSource::Picture(_) => f64::from(PICTURE_BORDER),
+        _ => 0.0,
+    };
     Rectangle::new(
-        (surface.src.x, surface.src.y).into(),
+        (surface.src.x + border, surface.src.y + border).into(),
         (surface.src.width, surface.src.height).into(),
     )
 }

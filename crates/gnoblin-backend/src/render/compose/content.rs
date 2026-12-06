@@ -156,7 +156,8 @@ fn rect_of(rectangle: smithay::utils::Rectangle<i32, BufferCoord>) -> Rect {
 fn same_pixels(left: &SurfaceSource, right: &SurfaceSource) -> bool {
     match (left, right) {
         (SurfaceSource::Buffer(left), SurfaceSource::Buffer(right)) => left == right,
-        (SurfaceSource::Snapshot(left), SurfaceSource::Snapshot(right)) => Arc::ptr_eq(left, right),
+        (SurfaceSource::Snapshot(left), SurfaceSource::Snapshot(right))
+        | (SurfaceSource::Picture(left), SurfaceSource::Picture(right)) => Arc::ptr_eq(left, right),
         (SurfaceSource::Dmabuf(left), SurfaceSource::Dmabuf(right)) => left == right,
         (SurfaceSource::View(left), SurfaceSource::View(right)) => left == right,
         _ => false,

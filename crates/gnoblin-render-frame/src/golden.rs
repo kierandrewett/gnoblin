@@ -24,6 +24,10 @@
 //! The reference models the renderers' own tests share live here too, so a renderer is checked against one model and not
 //! a copy: [`reference_blur`] over [`edge_backdrop`] for the backdrop blur, and [`grade_palette`], [`PARITY_GRADES`] and
 //! [`graded_levels`] for the shader grade against [`grade::apply`].
+//!
+//! [`check_stretched_pictures`] holds every renderer to how a `buffer` node's picture ([`SurfaceSource::Picture`]) is
+//! stretched over its node: by probes and not a golden file, because the rule is exact (full strength to sharp edges,
+//! a transparent edge left transparent) and the scenes are the size of an output.
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -1115,6 +1119,213 @@ pub const PARITY_GRADES: [Grade; 5] = [
 pub fn graded_levels(grade: Grade, [r, g, b]: [u8; 3]) -> [u8; 3] {
     let want = grade::apply(grade, Color::from_rgba8(r, g, b, 255));
     [want.r, want.g, want.b].map(|channel| (channel * 255.0).round() as u8)
+}
+
+/// The output the stretched-picture scenes are drawn on.
+pub const STRETCH_SIZE: Size = Size::new(800, 600);
+/// The colour of the one-pixel picture, and of the one-pixel client buffer, stretched over the whole output.
+pub const STRETCH_COLOUR: [u8; 4] = [40, 160, 220, 255];
+/// What the stretched-picture scenes are drawn over: grey, so a transparent pixel shows as the background.
+pub const STRETCH_BACKGROUND: [u8; 4] = [60, 60, 60, 255];
+/// Where the one-pixel-wide bar is stretched: 600 pixels across, one row of the output a row of the picture.
+const BAR: Rect = Rect::new(100, 100, 600, 4);
+/// The rows of the bar's picture, top first.
+const BAR_ROWS: [[u8; 4]; 4] = [
+    [200, 50, 50, 255],
+    [50, 200, 50, 255],
+    [50, 50, 200, 255],
+    [220, 220, 220, 255],
+];
+/// Where the three-by-three picture with a transparent ring is stretched.
+const RING: Rect = Rect::new(100, 100, 300, 300);
+
+/// A layer drawing all of `source`, `size` pixels, over `dst`, with no tint, opacity or transform.
+#[must_use]
+pub fn stretched_layer(source: SurfaceSource, size: Size, dst: Rect) -> Layer {
+    Layer::Surface(Surface {
+        source,
+        src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+        dst,
+        transform: Transform::Normal,
+        opacity: 1.0,
+        tint: Color::WHITE,
+        corner_radius: 0.0,
+        silhouette: None,
+        effects: Effects::new(),
+        model: None,
+        secure: false,
+        content: None,
+    })
+}
+
+/// A frame of [`STRETCH_SIZE`] over [`STRETCH_BACKGROUND`] with `layer` on it.
+#[must_use]
+pub fn stretch_frame(layer: Layer) -> OutputFrame {
+    let [r, g, b, a] = STRETCH_BACKGROUND;
+    let mut frame = OutputFrame::new();
+    frame.set_background(Color::from_rgba8(r, g, b, a));
+    frame.push_damage(Rect::new(0, 0, STRETCH_SIZE.width, STRETCH_SIZE.height));
+    frame.push_layer(layer);
+    frame
+}
+
+/// A `buffer` node's picture of `width` by `height` premultiplied pixels, `pixel` giving each.
+fn picture(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Arc<Image> {
+    let data = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| pixel(x, y))
+        .collect();
+    Arc::new(Image::new(Size::new(width, height), width as usize * 4, data).expect("a packed picture"))
+}
+
+/// The one-pixel picture of [`STRETCH_COLOUR`] as `source` makes it a layer, stretched over the whole output: the
+/// visual bell's flash. Also the frame a renderer's own test draws a client buffer or a snapshot with.
+#[must_use]
+pub fn one_pixel_frame(source: impl FnOnce(Arc<Image>) -> SurfaceSource) -> OutputFrame {
+    let layer = stretched_layer(
+        source(picture(1, 1, |_, _| STRETCH_COLOUR)),
+        Size::new(1, 1),
+        Rect::new(0, 0, STRETCH_SIZE.width, STRETCH_SIZE.height),
+    );
+    stretch_frame(layer)
+}
+
+/// The frame of a one-pixel client buffer of [`STRETCH_COLOUR`] stretched over the whole output, and the client that
+/// holds the buffer, which must outlive the draw.
+#[must_use]
+pub fn one_pixel_client_frame() -> (ShmClient, OutputFrame) {
+    let client = ShmClient::new(vec![BufferSpec::argb(1, 1, |_, _| STRETCH_COLOUR)]);
+    let layer = stretched_layer(
+        SurfaceSource::Buffer(ClientBuffer::new(client.buffer(0))),
+        Size::new(1, 1),
+        Rect::new(0, 0, STRETCH_SIZE.width, STRETCH_SIZE.height),
+    );
+    (client, stretch_frame(layer))
+}
+
+/// The pixels on the edges and corners of the output a whole-output stretch is probed at, with the centre.
+#[must_use]
+pub fn stretch_edge_probes() -> Vec<(i32, i32)> {
+    let (right, bottom) = (STRETCH_SIZE.width as i32 - 1, STRETCH_SIZE.height as i32 - 1);
+    let mut probes = vec![(right / 2, bottom / 2)];
+    for at in [0, 1, right / 3, right / 2, right - 1, right] {
+        probes.extend([(at, 0), (at, bottom)]);
+    }
+    for at in [1, bottom / 3, bottom / 2, bottom - 1] {
+        probes.extend([(0, at), (right, at)]);
+    }
+    probes
+}
+
+fn assert_pixel(image: &Image, (x, y): (i32, i32), want: [u8; 4], what: &str) {
+    let got = image.colour_at(x, y).expect("a pixel of the picture");
+    assert!(
+        got.iter().zip(want).all(|(got, want)| got.abs_diff(want) <= 1),
+        "{what} at ({x}, {y}): drew {got:?}, expected {want:?}"
+    );
+}
+
+/// Draws the stretched-picture scenes with `draw` and checks each: a `buffer` node's picture
+/// ([`SurfaceSource::Picture`]) smaller than its node covers the node at full strength up to sharp edges, with its edge
+/// pixels repeated beyond its edges and nothing faded to transparent.
+///
+/// - An opaque one-pixel picture stretched over the 800 by 600 output is its colour on every pixel, edges and corners
+///   included.
+/// - A one-pixel-wide picture four rows tall stretched 600 pixels across is each row's colour from its first column to
+///   its last, and the background one pixel beyond either end: no faded ends.
+/// - A three-by-three picture whose ring of edge pixels is transparent, stretched over 300 by 300, shows the background
+///   along its edges and its opaque centre in the middle: an edge that is transparent stays transparent.
+///
+/// `draw` returns `None` when this machine cannot draw; the scenes are then skipped, loudly.
+pub fn check_stretched_pictures(who: &str, mut draw: impl FnMut(&OutputFrame) -> Option<Image>) {
+    let Some(flash) = draw(&one_pixel_frame(SurfaceSource::Picture)) else {
+        println!("skipping the {who} stretched pictures: this machine has no device for it");
+        return;
+    };
+    assert_eq!(flash.size(), STRETCH_SIZE, "{who}: the picture has the output's size");
+    for y in 0..STRETCH_SIZE.height as i32 {
+        for x in 0..STRETCH_SIZE.width as i32 {
+            assert_pixel(
+                &flash,
+                (x, y),
+                STRETCH_COLOUR,
+                &format!("{who}: an opaque one-pixel picture over the output"),
+            );
+        }
+    }
+
+    let bar = stretched_layer(
+        SurfaceSource::Picture(picture(1, 4, |_, y| BAR_ROWS[y as usize])),
+        Size::new(1, 4),
+        BAR,
+    );
+    let Some(drawn) = draw(&stretch_frame(bar)) else { return };
+    let (left, right) = (BAR.x, BAR.x + BAR.width as i32 - 1);
+    for (row, colour) in BAR_ROWS.iter().enumerate() {
+        let y = BAR.y + row as i32;
+        for x in [left, left + 1, (left + right) / 2, right - 1, right] {
+            assert_pixel(
+                &drawn,
+                (x, y),
+                *colour,
+                &format!("{who}: row {row} of a one-pixel-wide bar"),
+            );
+        }
+        for x in [left - 1, right + 1] {
+            assert_pixel(
+                &drawn,
+                (x, y),
+                STRETCH_BACKGROUND,
+                &format!("{who}: beyond the bar's end"),
+            );
+        }
+    }
+    for y in [BAR.y - 1, BAR.y + BAR.height as i32] {
+        assert_pixel(
+            &drawn,
+            ((left + right) / 2, y),
+            STRETCH_BACKGROUND,
+            &format!("{who}: above and below the bar"),
+        );
+    }
+
+    let ringed = stretched_layer(
+        SurfaceSource::Picture(picture(3, 3, |x, y| {
+            if x == 1 && y == 1 {
+                [255, 255, 255, 255]
+            } else {
+                [0, 0, 0, 0]
+            }
+        })),
+        Size::new(3, 3),
+        RING,
+    );
+    let Some(drawn) = draw(&stretch_frame(ringed)) else {
+        return;
+    };
+    let (near, far, middle) = (RING.x, RING.x + RING.width as i32 - 1, RING.x + RING.width as i32 / 2);
+    for at in [
+        (near, near),
+        (near, middle),
+        (middle, near),
+        (far, middle),
+        (middle, far),
+        (far, far),
+    ] {
+        assert_pixel(
+            &drawn,
+            at,
+            STRETCH_BACKGROUND,
+            &format!("{who}: a transparent edge of a picture"),
+        );
+    }
+    // The middle of the centre pixel's texel is still a bilinear blend with its transparent neighbour, by under one
+    // percent, which a GPU's sub-texel precision rounds to a step or two.
+    let centre = drawn.colour_at(middle, middle).expect("a pixel of the picture");
+    assert!(
+        centre.iter().all(|channel| *channel >= 252),
+        "{who}: the picture's opaque centre at ({middle}, {middle}): drew {centre:?}"
+    );
 }
 
 #[cfg(test)]

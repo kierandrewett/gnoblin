@@ -234,3 +234,32 @@ fn the_downsample_flip_flag_reads_the_rows_the_other_way_up() {
         );
     }
 }
+
+fn draw_stretched(frame: &OutputFrame) -> Option<Image> {
+    let mut renderer = gles(golden::STRETCH_SIZE)?;
+    renderer.draw(frame, Scale::IDENTITY).expect("drawn");
+    Some(renderer.screenshot().expect("a readback"))
+}
+
+/// A `buffer` node's picture smaller than its node covers it to sharp edges at full strength, and a transparent edge
+/// stays transparent: the surface pass clamps to the edge.
+#[test]
+fn a_buffer_picture_stretched_over_its_node_is_full_strength_to_its_edges_on_gles() {
+    golden::check_stretched_pictures("GLES", draw_stretched);
+}
+
+/// A client's buffer and a snapshot keep the sampling they had: clamped to the edge, so a one-pixel buffer stretched over
+/// the output is its colour on every edge and corner.
+#[test]
+fn a_client_buffer_and_a_snapshot_stretched_over_the_output_keep_their_sampling_on_gles() {
+    let (_client, frame) = golden::one_pixel_client_frame();
+    for (what, frame) in [
+        ("a client buffer", frame),
+        ("a snapshot", golden::one_pixel_frame(SurfaceSource::Snapshot)),
+    ] {
+        let Some(image) = draw_stretched(&frame) else { return };
+        for (x, y) in golden::stretch_edge_probes() {
+            assert_eq!(probe(&image, x, y), golden::STRETCH_COLOUR, "{what} at ({x}, {y})");
+        }
+    }
+}

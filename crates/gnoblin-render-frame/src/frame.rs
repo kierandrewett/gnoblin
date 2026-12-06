@@ -172,6 +172,16 @@ pub enum SurfaceSource {
     /// be drawn again without a conversion. This is the same convention the overlay
     /// bitmap uses, and it is why the copy is not straight-alpha like a readback.
     Snapshot(Arc<Image>),
+    /// The picture of a `buffer` node: pixels a plugin made, premultiplied like a [`SurfaceSource::Snapshot`], stretched
+    /// over the node's rectangle.
+    ///
+    /// A plugin may hand a picture smaller than its node and let it be stretched: one opaque pixel for a flash that covers
+    /// the output, a one-pixel-wide column for a bar. Every renderer samples it with its edge pixels repeated beyond its
+    /// edges, so it covers the node's rectangle at full strength up to sharp edges, and an edge pixel that is
+    /// transparent stays transparent. The GPU renderers sample every texture that way; the software renderer, whose
+    /// Pixman draw reads transparent beyond a texture's edge, imports a picture with a one-pixel border repeating its
+    /// edge. A client's buffer and a snapshot keep the sampling they had.
+    Picture(Arc<Image>),
     /// A GPU buffer a client shared through `zwp_linux_dmabuf_v1`.
     ///
     /// The handle owns the plane file descriptors, so the picture outlives the client's
@@ -213,7 +223,7 @@ impl SurfaceSource {
         match self {
             Self::Buffer(buffer) => buffer.colour.as_deref(),
             Self::Dmabuf(dmabuf) => dmabuf.colour.as_deref(),
-            Self::Snapshot(_) | Self::View(_) => None,
+            Self::Snapshot(_) | Self::Picture(_) | Self::View(_) => None,
         }
     }
 }

@@ -243,7 +243,7 @@ pub(super) fn source_size(source: &SurfaceSource) -> Option<Size> {
             let shape = shm::shape(buffer).ok()?;
             Size::new(shape.width, shape.height)
         }
-        SurfaceSource::Snapshot(image) => image.size(),
+        SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => image.size(),
         SurfaceSource::Dmabuf(dmabuf) => {
             let size = dmabuf.size();
             Size::new(u32::try_from(size.w).ok()?, u32::try_from(size.h).ok()?)
@@ -264,7 +264,7 @@ pub(super) fn source_picture(source: &SurfaceSource, reader: &mut ReadDmabuf<'_>
     static LOGGED: std::sync::Once = std::sync::Once::new();
     match source {
         SurfaceSource::Buffer(buffer) => shm::readback(buffer).ok(),
-        SurfaceSource::Snapshot(image) => Some(Image::clone(image)),
+        SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => Some(Image::clone(image)),
         SurfaceSource::Dmabuf(dmabuf) => reader(dmabuf).or_else(|| {
             LOGGED.call_once(|| {
                 log::error!(
@@ -591,11 +591,11 @@ impl Composer {
         }
         for (node, picture) in &self.canvases {
             if let (true, Some(image)) = (nodes.contains(node), picture.image.as_ref()) {
-                // A canvas picture is premultiplied, which is what a snapshot is.
+                // A canvas picture is premultiplied, which is what a snapshot is, and is stretched over its node.
                 pictures.insert(
                     *node,
                     ViewPixels {
-                        source: SurfaceSource::Snapshot(Arc::clone(image)),
+                        source: SurfaceSource::Picture(Arc::clone(image)),
                         size: image.size(),
                         crop: None,
                     },

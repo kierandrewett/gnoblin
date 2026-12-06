@@ -27,6 +27,7 @@ use smithay::utils::Transform;
 use super::pipeline::ShaderSources;
 use super::*;
 use gnoblin_render_frame::frame::{Layer, Overlay, Solid, Surface, SurfaceSource};
+use gnoblin_render_frame::golden;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::shm_client::{BufferSpec, ShmClient};
 use gnoblin_render_software::Software;
@@ -480,6 +481,42 @@ fn a_surface_scaled_up_is_filtered_and_covers_its_destination() {
     }
     assert_eq!(image.colour_at(40, 40), Some([0, 0, 0, 255]), "and nothing beyond it");
     clean(&vulkan);
+}
+
+/// Draws `frame` on a renderer of the stretched-picture scenes' size, or `None` without Vulkan.
+fn draw_stretched(frame: &OutputFrame) -> Option<Image> {
+    let mut vulkan = renderer(golden::STRETCH_SIZE)?;
+    vulkan.draw(frame, Scale::IDENTITY).expect("the frame");
+    let image = vulkan.screenshot().expect("a readback");
+    clean(&vulkan);
+    Some(image)
+}
+
+/// A `buffer` node's picture smaller than its node covers it to sharp edges at full strength, and a transparent edge
+/// stays transparent: the sampler clamps to the edge.
+#[test]
+fn a_buffer_picture_stretched_over_its_node_is_full_strength_to_its_edges() {
+    golden::check_stretched_pictures("Vulkan", draw_stretched);
+}
+
+/// A client's buffer and a snapshot keep the sampling they had: clamped to the edge, so a one-pixel buffer stretched over
+/// the output is its colour on every edge and corner.
+#[test]
+fn a_client_buffer_and_a_snapshot_stretched_over_the_output_keep_their_sampling() {
+    let (_client, frame) = golden::one_pixel_client_frame();
+    for (what, frame) in [
+        ("a client buffer", frame),
+        ("a snapshot", golden::one_pixel_frame(SurfaceSource::Snapshot)),
+    ] {
+        let Some(image) = draw_stretched(&frame) else { return };
+        for (x, y) in golden::stretch_edge_probes() {
+            assert_eq!(
+                image.colour_at(x, y),
+                Some(golden::STRETCH_COLOUR),
+                "{what} at ({x}, {y})"
+            );
+        }
+    }
 }
 
 #[test]
