@@ -16,6 +16,7 @@ callback | compute_number | () -> double | 0.2.0
 callback | compute_numbers | () -> list<double> | 0.2.0
 callback | compute_text | () -> string | 0.2.0
 
+enum | band | values background bottom normal top overlay | 0.2.0
 enum | content_fit | values contain cover stretch | 0.2.0
 enum | input_mode | values forward capture none | 0.2.0
 enum | pointer_edge | values enter motion leave press release | 0.2.0
@@ -23,6 +24,7 @@ enum | projection | values orthographic perspective stereo | 0.2.0
 
 member | camera2d.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | camera2d.alive | property bool ro | 0.2.0
+member | camera2d.band | property enum:band rw | 0.2.0
 member | camera2d.children | property list<object:scene_node> ro | 0.2.0
 member | camera2d.find | method (name:string) -> object:scene_node? | 0.2.0
 member | camera2d.id | property string rw | 0.2.0
@@ -49,6 +51,7 @@ member | camera2d.z | property double rw | 0.2.0
 member | camera2d.zoom | property double rw | 0.2.0
 member | camera3d.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | camera3d.alive | property bool ro | 0.2.0
+member | camera3d.band | property enum:band rw | 0.2.0
 member | camera3d.children | property list<object:scene_node> ro | 0.2.0
 member | camera3d.far | property double rw | 0.2.0
 member | camera3d.find | method (name:string) -> object:scene_node? | 0.2.0
@@ -95,6 +98,7 @@ member | scene.metres_per_unit | property double rw | 0.2.0
 member | scene.root | property object:scene_node ro | 0.2.0
 member | scene_node.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | scene_node.alive | property bool ro | 0.2.0
+member | scene_node.band | property enum:band rw | 0.2.0
 member | scene_node.children | property list<object:scene_node> ro | 0.2.0
 member | scene_node.find | method (name:string) -> object:scene_node? | 0.2.0
 member | scene_node.id | property string rw | 0.2.0
@@ -124,6 +128,7 @@ member | scene_size.height | property double rw | 0.2.0
 member | scene_size.width | property double rw | 0.2.0
 member | view.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | view.alive | property bool ro | 0.2.0
+member | view.band | property enum:band rw | 0.2.0
 member | view.camera | property object:camera3d rw | 0.2.0
 member | view.children | property list<object:scene_node> ro | 0.2.0
 member | view.clear_camera | method () | 0.2.0

@@ -11,10 +11,12 @@
 //! - **Its pixels**, the buffer the client last committed ([`Composer::set_layer_content`]), drawn at the node's origin at
 //!   the size the buffer has. A commit damages the surface's rectangle, so a frame is made for it.
 //! - **A place in the frame's order.** The protocol names four layers, bottom first: `background`, `bottom`, `top`, `overlay`.
-//!   `background` and `bottom` are drawn under every window and every node of the plugin's own; `top` and `overlay` above them.
+//!   `background` and `bottom` are drawn under every window and every node of the plugin's own at the `normal` band;
+//!   `top` and `overlay` above them. A node the plugin put in another band (`band`) is drawn just over the surfaces of the
+//!   layer that band names and under those of the next layer up.
 //!   Surfaces in one layer are drawn in the order the plugin's `stack` gives and then in the order they were created.
-//!   A popup of a layer surface is drawn above every layer, so a menu of a bar on the `bottom` layer is not hidden behind the
-//!   windows it opens over ([`Composer::compose`]).
+//!   A popup of a layer surface is drawn above every layer and every band, so a menu of a bar on the `bottom` layer is not
+//!   hidden behind the windows it opens over ([`Composer::compose`]).
 //!
 //! # Failure modes
 //!
@@ -268,17 +270,19 @@ impl Composer {
         self.scene.content_bounds(node).map(RectF::to_pixel)
     }
 
-    /// Adds to `frame` the layers of the layer surfaces `bands` admits, bottom first, each with its subsurfaces and without
-    /// its popups. The caller names the bands that go under the windows and the ones that go over them.
+    /// Adds to `frame` the layers of the surfaces of one layer of `stack` (a [`Composer::layer_stack`]), bottom first,
+    /// each with its subsurfaces and without its popups. The caller draws each layer in its place among the windows and
+    /// the bands of the plugin's nodes.
     pub(super) fn push_layer_surfaces(
         &self,
-        bands: impl Fn(LayerBand) -> bool,
+        stack: &[NodeId],
+        band: LayerBand,
         output: Rect,
         frame: &mut OutputFrame,
         spatial: &mut bool,
     ) {
-        for node in self.layer_stack() {
-            let Some(layer) = self.layer_nodes.get(&node).filter(|layer| bands(layer.band)) else {
+        for node in stack.iter().copied() {
+            let Some(layer) = self.layer_nodes.get(&node).filter(|layer| layer.band == band) else {
                 continue;
             };
             let Some(paint) = self.layer_paint(node, layer, output) else {
@@ -304,11 +308,17 @@ impl Composer {
         }
     }
 
-    /// Adds to `frame` the popups of every layer surface, in the order of the layers. They are drawn above every layer, over
-    /// the windows and the surfaces of the top and overlay layers alike: a menu that opens from a bar belongs over what the
-    /// bar opens it over.
-    pub(super) fn push_layer_popups(&self, output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {
-        for node in self.layer_stack() {
+    /// Adds to `frame` the popups of every layer surface of `stack`, in the order of the layers. They are drawn above
+    /// every layer and every band of the plugin's nodes, over the windows and the surfaces of the top and overlay layers
+    /// alike: a menu that opens from a bar belongs over what the bar opens it over.
+    pub(super) fn push_layer_popups(
+        &self,
+        stack: &[NodeId],
+        output: Rect,
+        frame: &mut OutputFrame,
+        spatial: &mut bool,
+    ) {
+        for node in stack.iter().copied() {
             let Some(layer) = self.layer_nodes.get(&node) else {
                 continue;
             };

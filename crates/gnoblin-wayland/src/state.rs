@@ -64,14 +64,14 @@ use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 
 use gnoblin_backend::render::compose::{
-    BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
+    BufferDamage, Composer, Content, Landing, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
 };
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
 use gnoblin_config::{Protocol, Protocols, TitlebarAction};
 use gnoblin_input::Activity;
 use gnoblin_lock::{Embargo, Lock, State as LockState};
-use gnoblin_render::Mat4;
 use gnoblin_render::transaction::PointerInput;
+use gnoblin_render::{Band, Mat4};
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, OutputFrame, View};
 use gnoblin_types::{NodeId, OutputId, PointF, Rect, RectF, Size, Tick, WindowId, WorkspaceId};
 use gnoblin_wayland_types::decoration::DecorationWanted;
@@ -80,7 +80,7 @@ use gnoblin_wm_api::{Open, Standing, WindowKind, WindowManager, WindowState, WmE
 use crate::extension::{Extension, TitlebarActions};
 use crate::frame_policy::{CallbackPacer, Pacing};
 use crate::keyboard::KeyboardTables;
-use crate::layer_draw::LayerPick;
+use crate::layer_draw::Over;
 use crate::modal::{Modal, ModalEvent};
 use crate::observation::{
     LockObservation, MenuAnchor, MenuRequest, MenuSource, ObservedWindow, Observer, PresentAnswer, SessionSnapshot,
@@ -3966,16 +3966,38 @@ impl State {
 
     /// The plugin node the pointer ray picks, with the point in its local space. Only an
     /// unlocked session whose plugin holds the tree has one: a locked session routes the ray to
-    /// the lock surface, and a window topmost at the point takes it.
+    /// the lock surface, and a window topmost at the point takes it. The ray meets what the frame
+    /// draws, topmost first: what is above the windows (a layer surface, or a node of the plugin's
+    /// at `top` or `overlay`), then a node of the `normal` band or a window, then, where none of
+    /// those nor a window's popup is, what is under the windows.
     fn plugin_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
-        // A layer surface drawn above the plugin's nodes covers them.
-        if self.layer_above_at(position) {
+        let over = match self.above_windows_at(position) {
+            Some(over) => over,
+            None => match self
+                .composer
+                .landing_at(PointF::new(position.x, position.y), Band::Normal)
+            {
+                Some(Landing::Node(node, local)) => return Some((node, local)),
+                Some(Landing::Window(..) | Landing::Nowhere) => return None,
+                None => self.below_windows_uncovered(position)?,
+            },
+        };
+        match over {
+            Over::Node(Landing::Node(node, local)) => Some((node, local)),
+            Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
+        }
+    }
+
+    /// What the pointer finds under the windows at a position where nothing of the `normal` band is: nothing, when a
+    /// window's popup is there.
+    fn below_windows_uncovered(&self, position: SmithayPoint<f64, Logical>) -> Option<Over> {
+        if self.popup_under(position, None).is_some() {
             return None;
         }
-        self.composer.plugin_node_at(PointF::new(position.x, position.y))
+        self.below_windows_at(position)
     }
 
     /// Gives the plugin the node the pointer is over now, when the tree changed under a still pointer: a node placed under it is
@@ -4233,18 +4255,33 @@ impl State {
     /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
     fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
-        // A layer surface drawn above the windows takes the pointer from the plugin's nodes and every window beneath it.
-        if self.layer_above_at(position) {
-            return None;
-        }
-        if let Some(pick) = self.plugin_pick(position) {
-            return Some(pick);
-        }
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
-        let (window, local) = self.window_pick(position)?;
-        Some((self.composer.window_node(window)?, local))
+        // A layer surface drawn above the windows takes the pointer from the plugin's nodes and every window beneath it,
+        // and a node of the plugin's drawn above them is the plugin's, or the window a View there shows.
+        let over = match self.above_windows_at(position) {
+            Some(over) => over,
+            None => match self
+                .composer
+                .landing_at(PointF::new(position.x, position.y), Band::Normal)
+            {
+                Some(Landing::Node(node, local)) => return Some((node, local)),
+                Some(Landing::Nowhere) => return None,
+                Some(Landing::Window(..)) => {
+                    let (window, local) = self.window_pick(position)?;
+                    return Some((self.composer.window_node(window)?, local));
+                }
+                None => self.below_windows_uncovered(position)?,
+            },
+        };
+        match over {
+            Over::Node(Landing::Node(node, local)) => Some((node, local)),
+            Over::Node(Landing::Window(window, local)) if self.window_is_pickable(window) => {
+                Some((self.composer.window_node(window)?, local))
+            }
+            Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
+        }
     }
 
     /// The surface under a global position, topmost first, with the surface's own
@@ -4266,16 +4303,19 @@ impl State {
         if self.lock.state() != LockState::Unlocked {
             return self.lock_surface_under(position);
         }
-        // The popups of the layer surfaces are above everything, and the layers above the windows cover the plugin's nodes
+        // The popups of the layer surfaces are above everything, and what is drawn above the windows (the surfaces of the
+        // `top` and `overlay` layers and the plugin's nodes of those bands) covers the plugin's nodes of the `normal` band
         // and the windows both.
-        if let Some(hit) = self
-            .layer_surface_under(position, LayerPick::Popups)
-            .or_else(|| self.layer_surface_under(position, LayerPick::Above))
-        {
-            return Some(hit);
+        if let Some(over) = self.above_windows_at(position) {
+            return self.surface_over(over, position);
         }
-        // A plugin node the ray picks covers the windows beneath it: the pointer goes to the plugin.
-        if self.plugin_pick(position).is_some() {
+        // A plugin node of the `normal` band the ray picks covers the windows beneath it: the pointer goes to the plugin.
+        if self.composer.holder_attached()
+            && self
+                .composer
+                .plugin_node_at(PointF::new(position.x, position.y))
+                .is_some()
+        {
             return None;
         }
         let picked = self.window_pick(position);
@@ -4284,10 +4324,38 @@ impl State {
         if let Some(popup) = self.popup_under(position, picked.as_ref().map(|(window, _)| *window)) {
             return Some(popup);
         }
-        // Nothing is over the layers beneath the windows at this point: they are what the pointer is over, if anything.
+        // Nothing is over what is under the windows at this point (the plugin's nodes of the `bottom` and `background`
+        // bands and the layers beneath the windows): they are what the pointer is over, if anything.
         let Some((window, local)) = picked else {
-            return self.layer_surface_under(position, LayerPick::Below);
+            return self.surface_over(self.below_windows_at(position)?, position);
         };
+        self.window_surface_at(window, local, position)
+    }
+
+    /// The surface a pointer at `position` is over when what it found above or under the windows is `over`: a layer
+    /// surface's, or that of the window a View of the plugin's shows there. A node of the plugin's is not a surface.
+    fn surface_over(
+        &self,
+        over: Over,
+        position: SmithayPoint<f64, Logical>,
+    ) -> Option<(WlSurface, SmithayPoint<f64, Logical>)> {
+        match over {
+            Over::Surface(surface, origin) => Some((surface, origin)),
+            Over::Node(Landing::Window(window, local)) if self.window_is_pickable(window) => {
+                self.window_surface_at(window, local, position)
+            }
+            Over::Node(Landing::Window(..) | Landing::Node(..) | Landing::Nowhere) => None,
+        }
+    }
+
+    /// The surface of `window`'s tree under a pointer at `position`, which is `local` in the window node's local space,
+    /// with the surface's own origin in global logical coordinates.
+    fn window_surface_at(
+        &self,
+        window: WindowId,
+        local: PointF,
+        position: SmithayPoint<f64, Logical>,
+    ) -> Option<(WlSurface, SmithayPoint<f64, Logical>)> {
         // A window with a surface the plugin placed or hid is picked from the order the scene draws its surfaces in.
         if self.owner_has_surface_overrides(TreeOwner::Window(window)) {
             return self.plugin_surface_under(TreeOwner::Window(window), position, false);

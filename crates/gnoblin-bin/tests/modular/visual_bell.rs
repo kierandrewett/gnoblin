@@ -65,24 +65,35 @@ impl Ringer {
     }
 }
 
-/// How many flash nodes the tree holds now.
-fn flashes(session: &Gnoblin) -> usize {
+/// The `band` of each flash node the tree holds now: one per flash.
+fn flashes(session: &Gnoblin) -> Vec<String> {
     snapshot(&session.ipc())
         .iter()
         .filter(|node| node.class == "buffer" && label_prop(node) == "visual bell")
-        .count()
+        .map(|node| {
+            node.props
+                .iter()
+                .find(|prop| prop.key == "band")
+                .map(|prop| prop.value_text.clone())
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
-/// Rings the bell until a flash shows (a ring before the plugin subscribed is not heard), up to the session's wait.
-fn ring_until_flash(session: &mut Gnoblin) {
+/// Rings the bell until a flash shows (a ring before the plugin subscribed is not heard), up to the session's wait, and
+/// returns the bands of the flash nodes it saw.
+fn ring_until_flash(session: &mut Gnoblin) -> Vec<String> {
     let mut ringer = Ringer::connect(&session.wayland());
+    let mut seen = Vec::new();
     session.wait_for("a rung bell flashes", |session| {
         ringer.ring();
         (0..20).any(|_| {
             std::thread::sleep(Duration::from_millis(5));
-            flashes(session) > 0
+            seen = flashes(session);
+            !seen.is_empty()
         })
     });
+    seen
 }
 
 /// Rings the bell a few times and checks for `QUIET` that no flash shows.
@@ -92,7 +103,12 @@ fn assert_no_flash(session: &mut Gnoblin) {
     while std::time::Instant::now() < until {
         ringer.ring();
         for _ in 0..10 {
-            assert_eq!(flashes(session), 0, "a bell flashed\n{}", session.log_text());
+            assert_eq!(
+                flashes(session),
+                Vec::<String>::new(),
+                "a bell flashed\n{}",
+                session.log_text()
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -115,8 +131,14 @@ fn visual_bell_true_flashes_every_output_and_the_flash_goes() {
     session.wait_log("the plugin flashes the whole screen", |line| {
         line.contains("visual-bell: Fullscreen flash")
     });
-    ring_until_flash(&mut session);
-    session.wait_for("the flash fades and its node goes", |session| flashes(session) == 0);
+    let bands = ring_until_flash(&mut session);
+    assert!(
+        bands.iter().all(|band| band == "overlay"),
+        "a whole-screen flash is at the overlay band, over every bar: {bands:?}"
+    );
+    session.wait_for("the flash fades and its node goes", |session| {
+        flashes(session).is_empty()
+    });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

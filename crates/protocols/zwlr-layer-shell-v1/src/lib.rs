@@ -41,6 +41,10 @@
 //! the work area. A locked session, a plugin that stops placing the surface and a plugin that detaches all hand the surface
 //! back to the protocol at the next frame (`State::follow_layer_overrides`).
 //!
+//! A plugin's own nodes are drawn with the windows, between the `bottom` and `top` layers, unless the plugin names another
+//! `band` for a node: the node is then drawn, and found by the pointer, just above the surfaces of that layer, so a node at
+//! `overlay` covers every bar and only the popups of layer surfaces are over it (`tests/layer_draw.rs`).
+//!
 //! ## Failure modes first
 //!
 //! Each is a test in `tests/layer_shell.rs` unless it says otherwise.

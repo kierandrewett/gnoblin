@@ -14,8 +14,9 @@
 //! 150 ms; with reduced motion it shows for one frame and goes, with no fade. A bell rung during a flash starts it again.
 //! Nothing flashes while the session is locked, so a bell cannot show what the lock hides. `visual-bell false` turns it off.
 //!
-//! The flash is a node of the plugin tree, and the compositor draws the top and overlay layer surfaces (bars, a launcher on
-//! the overlay layer) after every node of the tree, so the flash is below them; no tree property puts a node above them.
+//! The whole-screen flash is a node of the plugin tree at the `overlay` band, so it covers every bar and panel, the
+//! surfaces of the `overlay` layer included; only the popups of layer surfaces (a bar's open menu) stay over it. The
+//! window flash stays in the `normal` band over its window, so a bar over the window stays over the flash too.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -124,6 +125,7 @@ fn ring(host: &Host, model: &Gnoblin, shown: &Rc<RefCell<Shown>>, flash: Flash, 
                     output.get_f64("width")?,
                     output.get_f64("height")?,
                 )?;
+                node.set("band", "overlay")?;
                 host.insert_on_top(&node)?;
                 nodes.push(node);
             }

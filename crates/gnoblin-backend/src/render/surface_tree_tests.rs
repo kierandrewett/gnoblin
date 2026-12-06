@@ -5,7 +5,7 @@
 //! flat colour, which the composer draws as it draws a client's buffer and which a test can make without a
 //! Wayland client; `tests/surface_tree.rs` in `gnoblin-wayland` runs the same cases against a real client.
 
-use gnoblin_render::{Actor, Pass, Shadow};
+use gnoblin_render::{Actor, Band, Pass, Shadow};
 use gnoblin_render_software::Software;
 use gnoblin_types::Scale;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
@@ -1650,4 +1650,269 @@ fn a_layer_surfaces_node_carries_its_request_and_is_the_plugins_to_place() {
     );
     composer.remove_layer_node(node);
     assert!(composer.scene.bounds(node).is_none(), "the node went with its surface");
+}
+
+// -- The bands of the plugin's nodes against the layer surfaces ----------------------------------------------------------
+
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+const YELLOW: [u8; 4] = [255, 255, 0, 255];
+
+/// A mapped layer surface on `layer` at `rect` of the output, drawn flat `colour`.
+fn layer_surface(composer: &mut Composer, layer: LayerBand, rect: Rect, colour: [u8; 4]) -> NodeId {
+    let info = LayerNodeInfo {
+        namespace: layer.name().to_owned(),
+        layer,
+        anchor: Vec::new(),
+        margin: [0.0; 4],
+        requested: [f64::from(rect.width), f64::from(rect.height)],
+        zone: 0.0,
+        mapped: true,
+    };
+    let node = composer.add_layer_node(&info).expect("a node");
+    composer.update_layer_node(node, &info, rect, false);
+    let size = Size::new(rect.width, rect.height);
+    composer.set_layer_content(node, Some((content_of(size), flat(colour, size), None)));
+    node
+}
+
+/// A `buffer` node the plugin made at `rect` under `parent` (a root when `None`), a picture of `colour` the size of the
+/// rectangle, in `band`.
+fn plugin_buffer(
+    composer: &mut Composer,
+    raw: u64,
+    parent: Option<NodeId>,
+    rect: Rect,
+    colour: [u8; 4],
+    band: Band,
+) -> NodeId {
+    let id = NodeId::new(raw);
+    let mut pixels: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), rect.width, rect.height, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    pixels.extend(colour.repeat(rect.width as usize * rect.height as usize));
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(rect);
+        spec.parent = parent;
+        scene
+            .insert_as(Actor::Plugin, id, spec)
+            .expect("a node of the plugin's");
+        scene
+            .set_class(id, Some(member::class::BUFFER.to_owned()))
+            .expect("the buffer's class");
+        scene.set_pixels(id, pixels).expect("the buffer's picture");
+        scene.set_band(id, band).expect("the band");
+    });
+    id
+}
+
+fn set_band(composer: &mut Composer, node: NodeId, band: Band) {
+    composer.with_scene(|scene| scene.set_band(node, band).expect("the band"));
+}
+
+/// The visual bell's case: a flash over the whole output covers a bar on the `top` layer and a launcher on the `overlay`
+/// layer only once the plugin puts it at `overlay`, and the bar's open menu stays over it in every band. At `top` it
+/// covers the bar and stays under the launcher.
+#[test]
+fn a_plugin_node_at_overlay_covers_every_layer_surface_but_the_popup_of_one() {
+    let (mut composer, output, _window) = drawing();
+    let bar = layer_surface(&mut composer, LayerBand::Top, Rect::new(0, 0, 800, 30), GREEN);
+    composer.set_layer_surfaces(bar, vec![popup(10, (20, 20), (40, 40), BLUE)]);
+    let _launcher = layer_surface(&mut composer, LayerBand::Overlay, Rect::new(600, 300, 50, 50), YELLOW);
+    let flash = plugin_buffer(&mut composer, 1, None, Rect::new(0, 0, 800, 600), WHITE, Band::Normal);
+
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 400, 10),
+        GREEN,
+        "the control: at normal the bar is over the flash"
+    );
+    assert_eq!(probe(&image, 610, 310), YELLOW, "and so is the launcher");
+    assert_eq!(probe(&image, 150, 150), WHITE, "the flash covers the window");
+    assert_eq!(probe(&image, 40, 40), BLUE, "the bar's menu is over it");
+
+    set_band(&mut composer, flash, Band::Overlay);
+    let damaged = damage(&mut composer, output).expect("a band change makes a frame");
+    assert!(
+        damaged
+            .iter()
+            .any(|rect| rect.intersection(Rect::new(0, 0, 800, 30)).is_some()),
+        "the bar's strip is damaged: {damaged:?}"
+    );
+    let image = shown(&mut composer, output);
+    assert_eq!(probe(&image, 400, 10), WHITE, "at overlay the flash covers the bar");
+    assert_eq!(probe(&image, 610, 310), WHITE, "and the launcher");
+    assert_eq!(probe(&image, 150, 150), WHITE, "and the window");
+    assert_eq!(probe(&image, 40, 40), BLUE, "and the bar's menu stays over it");
+
+    set_band(&mut composer, flash, Band::Top);
+    let image = shown(&mut composer, output);
+    assert_eq!(probe(&image, 400, 10), WHITE, "at top the flash covers the bar");
+    assert_eq!(probe(&image, 610, 310), YELLOW, "and the launcher covers the flash");
+    assert_eq!(probe(&image, 40, 40), BLUE, "the menu is over every band");
+}
+
+/// The bands under the windows: a node at `background` is over the wallpaper and under a surface of the `bottom` layer,
+/// one at `bottom` is over that surface and under the windows, and the nodes of one band are drawn in the tree's order.
+#[test]
+fn the_bands_under_the_windows_sit_between_the_layers_and_keep_the_trees_order() {
+    let (mut composer, output, _window) = drawing();
+    let _wallpaper = layer_surface(&mut composer, LayerBand::Background, Rect::new(0, 0, 800, 600), GREEN);
+    let _desktop = layer_surface(&mut composer, LayerBand::Bottom, Rect::new(300, 300, 100, 100), YELLOW);
+    let low = plugin_buffer(
+        &mut composer,
+        1,
+        None,
+        Rect::new(250, 250, 100, 100),
+        WHITE,
+        Band::Background,
+    );
+    let _over_low = plugin_buffer(
+        &mut composer,
+        2,
+        None,
+        Rect::new(260, 260, 20, 20),
+        BLUE,
+        Band::Background,
+    );
+    let _widget = plugin_buffer(&mut composer, 3, None, Rect::new(380, 380, 50, 50), BLUE, Band::Bottom);
+    let _under_window = plugin_buffer(
+        &mut composer,
+        4,
+        None,
+        Rect::new(150, 150, 100, 100),
+        BLUE,
+        Band::Bottom,
+    );
+
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 255, 255),
+        WHITE,
+        "a node at background is over the wallpaper"
+    );
+    assert_eq!(
+        probe(&image, 265, 265),
+        BLUE,
+        "the later node of the band is over the earlier one"
+    );
+    assert_eq!(probe(&image, 310, 310), YELLOW, "and the bottom layer is over the band");
+    assert_eq!(
+        probe(&image, 390, 390),
+        BLUE,
+        "a node at bottom is over the bottom layer"
+    );
+    assert_eq!(probe(&image, 160, 160), RED, "and under the window");
+    assert_eq!(probe(&image, 220, 220), BLUE, "and shows past the window's edge");
+    assert_eq!(probe(&image, 500, 500), GREEN, "the wallpaper is under everything");
+
+    set_band(&mut composer, low, Band::Normal);
+    let image = shown(&mut composer, output);
+    assert_eq!(
+        probe(&image, 310, 310),
+        WHITE,
+        "back at normal the node is over the bottom layer"
+    );
+    assert_eq!(probe(&image, 265, 265), WHITE, "and over the node still at background");
+}
+
+/// The node of the plugin's a ray landed on, if it landed on one.
+fn landed_node(landing: Option<Landing>) -> Option<NodeId> {
+    match landing? {
+        Landing::Node(node, _) => Some(node),
+        Landing::Window(..) | Landing::Nowhere => None,
+    }
+}
+
+/// A ray finds the plugin's nodes of one band only in that band: the windows are in `normal`, so a node at `top` under a
+/// window in the tree is the ray's in `top`, the window is the ray's in `normal`, and a node at `normal` is found in no
+/// other band.
+#[test]
+fn a_ray_lands_on_a_banded_node_only_in_its_band() {
+    let (mut composer, _output, window) = drawing();
+    plugin_holds(&mut composer, true);
+    let card = plugin_buffer(
+        &mut composer,
+        1,
+        None,
+        Rect::new(150, 150, 100, 100),
+        WHITE,
+        Band::Normal,
+    );
+    let under = plugin_buffer(&mut composer, 2, None, Rect::new(0, 0, 60, 60), WHITE, Band::Normal);
+    let point = PointF::new(160.0, 160.0);
+    assert_eq!(
+        landed_node(composer.landing_at(point, Band::Normal)),
+        Some(card),
+        "the control: at normal the card inserted after the window is over it"
+    );
+    assert_eq!(
+        composer.landing_at(point, Band::Top),
+        None,
+        "and no band has a node yet"
+    );
+
+    // The card goes to `top` and the window is raised over it in the tree: `top` has the card and `normal` the window.
+    set_band(&mut composer, card, Band::Top);
+    let window_node = node_of(&composer, window);
+    composer.with_scene(|scene| scene.raise(window_node).expect("raise the window"));
+    assert_eq!(
+        landed_node(composer.landing_at(point, Band::Top)),
+        Some(card),
+        "at top the card is over every window"
+    );
+    assert!(
+        matches!(composer.landing_at(point, Band::Normal), Some(Landing::Window(found, _)) if found == window),
+        "and the window is what normal has there"
+    );
+    assert_eq!(
+        composer.plugin_node_at(point),
+        None,
+        "so the normal pick has no node of the plugin's"
+    );
+    let corner = PointF::new(10.0, 10.0);
+    assert_eq!(
+        landed_node(composer.landing_at(corner, Band::Normal)),
+        Some(under),
+        "a node left at normal is found there"
+    );
+    assert_eq!(composer.landing_at(corner, Band::Overlay), None, "and in no other band");
+}
+
+/// The lock cover shows the plugin's lock screen and nothing else: a node at `overlay` outside the `lock` node is not
+/// drawn over the cover, whatever its band.
+#[test]
+fn nothing_of_a_node_at_overlay_is_drawn_over_the_lock_cover() {
+    let (mut composer, output, _window) = drawing();
+    plugin_holds(&mut composer, true);
+    let lock = composer.add_lock_node().expect("the lock node");
+    composer.with_scene(|scene| {
+        scene
+            .set_value(lock, member::lock::ENGAGED, TreeValue::Bool(true))
+            .expect("engaged");
+    });
+    let _flash = plugin_buffer(&mut composer, 1, None, Rect::new(0, 0, 800, 600), WHITE, Band::Overlay);
+    let _card = plugin_buffer(
+        &mut composer,
+        2,
+        Some(lock),
+        Rect::new(300, 200, 200, 100),
+        BLUE,
+        Band::Normal,
+    );
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    // As the session's cover frame is made: the cover's colour, the whole output damaged, then the lock screen.
+    frame.set_background(Color::new(0.0, 0.0, 0.0, 1.0));
+    frame.push_damage(Rect::new(0, 0, 800, 600));
+    assert!(composer.compose_lock_ui(output, &mut frame), "the lock screen is drawn");
+    composer.end_frame();
+    let image = pixels_of(&frame, Size::new(800, 600));
+    assert_eq!(probe(&image, 350, 250), BLUE, "the lock screen is over the cover");
+    assert_eq!(probe(&image, 100, 100), BACKGROUND, "and the flash is nowhere");
+    assert_eq!(
+        surface_layers(&frame).len(),
+        1,
+        "the lock screen's layer is the only one"
+    );
 }

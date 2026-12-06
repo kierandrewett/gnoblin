@@ -9,6 +9,7 @@
 # to the version that ships, and from then on its entries are frozen.
 released none
 
+member | buffer.band | property string rw | 0.2.0
 member | buffer.buffer_scale | property double ro | 0.2.0
 member | buffer.clip | property bool rw | 0.2.0
 member | buffer.corner_radius | property double rw,animated | 0.2.0
@@ -34,6 +35,7 @@ member | buffer.width | property double rw,animated | 0.2.0
 member | buffer.x | property double rw,animated | 0.2.0
 member | buffer.y | property double rw,animated | 0.2.0
 member | buffer.z | property double rw,animated | 0.2.0
+member | camera.band | property string rw | 0.2.0
 member | camera.clip | property bool rw | 0.2.0
 member | camera.corner_radius | property double rw,animated | 0.2.0
 member | camera.destroyed | signal () | 0.2.0
@@ -84,6 +86,7 @@ member | change.value_node | property uint rw | 0.2.0
 member | change.value_text | property string rw | 0.2.0
 member | change.value_texts | property list<string> rw | 0.2.0
 member | change.value_uint | property uint rw | 0.2.0
+member | controller.band | property string rw | 0.2.0
 member | controller.claimed | property list<string> rw | 0.2.0
 member | controller.clip | property bool rw | 0.2.0
 member | controller.corner_radius | property double rw,animated | 0.2.0
@@ -136,6 +139,7 @@ member | effect.spread | property double rw | 0.2.0
 member | effect.tint | property string rw | 0.2.0
 member | effect.width | property double rw | 0.2.0
 member | lock.authenticate | method (text:string) | 0.2.0
+member | lock.band | property string rw | 0.2.0
 member | lock.clip | property bool rw | 0.2.0
 member | lock.corner_radius | property double rw,animated | 0.2.0
 member | lock.destroyed | signal () | 0.2.0
@@ -162,6 +166,7 @@ member | lock.width | property double rw,animated | 0.2.0
 member | lock.x | property double rw,animated | 0.2.0
 member | lock.y | property double rw,animated | 0.2.0
 member | lock.z | property double rw,animated | 0.2.0
+member | node.band | property string rw | 0.2.0
 member | node.clip | property bool rw | 0.2.0
 member | node.corner_radius | property double rw,animated | 0.2.0
 member | node.destroyed | signal () | 0.2.0
@@ -218,6 +223,7 @@ member | op.value_uint | property uint rw | 0.2.0
 member | op.x | property double rw | 0.2.0
 member | op.y | property double rw | 0.2.0
 member | screen.apply | method (text:string) | 0.2.0
+member | screen.band | property string rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
 member | screen.capture | method () | 0.2.0
 member | screen.clip | property bool rw | 0.2.0
@@ -272,6 +278,7 @@ member | screen.z | property double rw,animated | 0.2.0
 member | seat.active_workspace | property string rw | 0.2.0
 member | seat.auto_raise | property bool ro | 0.2.0
 member | seat.auto_raise_delay | property int ro | 0.2.0
+member | seat.band | property string rw | 0.2.0
 member | seat.builtin_motion | property bool rw | 0.2.0
 member | seat.chord | signal (id:int, chord:string, state:string) | 0.2.0
 member | seat.claim | method (id:int, chord:string, grab:bool, device:string) | 0.2.0
@@ -342,6 +349,7 @@ member | snapshot_node.props | property list<object:change> rw | 0.2.0
 member | snapshot_node.title | property string rw | 0.2.0
 member | surface.anchor | property list<string> ro | 0.2.0
 member | surface.app_id | property string ro | 0.2.0
+member | surface.band | property string rw | 0.2.0
 member | surface.clip | property bool rw | 0.2.0
 member | surface.corner_radius | property double rw,animated | 0.2.0
 member | surface.destroyed | signal () | 0.2.0
@@ -383,6 +391,7 @@ member | tree.reply | signal (serial:uint, applied:bool, failed_op:int, code:str
 member | tree.snapshot | signal (serial:uint, chunk:uint, last:bool, nodes:list<object:snapshot_node>) | 0.2.0
 member | tree.track_ended | signal (node:uint, property:string, reason:string, tween:uint) | 0.2.0
 member | tree.transact | method (base_serial:uint, serial:uint, ops:list<object:op>) secret | 0.2.0
+member | tween.band | property string rw | 0.2.0
 member | tween.clip | property bool rw | 0.2.0
 member | tween.corner_radius | property double rw,animated | 0.2.0
 member | tween.destroyed | signal () | 0.2.0
@@ -407,6 +416,7 @@ member | tween.width | property double rw,animated | 0.2.0
 member | tween.x | property double rw,animated | 0.2.0
 member | tween.y | property double rw,animated | 0.2.0
 member | tween.z | property double rw,animated | 0.2.0
+member | view.band | property string rw | 0.2.0
 member | view.camera | property object:node rw | 0.2.0
 member | view.capture | method () | 0.2.0
 member | view.clip | property bool rw | 0.2.0
@@ -435,6 +445,7 @@ member | view.z | property double rw,animated | 0.2.0
 member | window.app_id | property string ro | 0.2.0
 member | window.appmenu_path | property string ro | 0.2.0
 member | window.appmenu_service | property string ro | 0.2.0
+member | window.band | property string rw | 0.2.0
 member | window.clip | property bool rw | 0.2.0
 member | window.close | method () | 0.2.0
 member | window.corner_radius | property double rw,animated | 0.2.0

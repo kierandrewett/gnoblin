@@ -743,6 +743,38 @@ fn nodes_and_writes() {
     rig.finish();
 }
 
+/// `band` names where a scene node is drawn against the layer surfaces: a node made with none is at `normal`, and each band is
+/// written to the tree's `band` as its name and read back.
+#[test]
+fn a_scene_node_takes_each_band_and_writes_its_name_to_the_tree() {
+    let mut rig = desktop("scene_nodes", 1);
+    let card = rig.make("scene_node", &[("id", t("card"))]);
+    rig.settle();
+    assert_eq!(
+        card.get("band").enum_value().expect("a band"),
+        3,
+        "a new node is at normal"
+    );
+    for (place, name) in [
+        (1, "background"),
+        (2, "bottom"),
+        (3, "normal"),
+        (4, "top"),
+        (5, "overlay"),
+    ] {
+        card.set("band", en(place));
+        rig.settle();
+        assert_eq!(card.get("band").enum_value().expect("a band"), place, "{name}");
+        let written = rig
+            .comp
+            .borrow()
+            .nodes
+            .get(&card.node())
+            .and_then(|node| node.props.get("band").cloned());
+        assert_eq!(written, Some(MirrorValue::Text(name.to_owned())), "{name}");
+    }
+}
+
 // ---- the scene root and views ---------------------------------------------------------------------------------------------------
 
 /// Runs `work` as one transition through the native `Transition` class: `begin` holds the writes of `work`, and `commit` sends them

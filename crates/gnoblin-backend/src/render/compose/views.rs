@@ -27,7 +27,7 @@ pub(super) const VIEW_DEPTH: u8 = 4;
 
 /// Where a pointer ray lands once the Views it passes into have had it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Landing {
+pub enum Landing {
     /// A window, with the point in the window node's local space: the client's.
     Window(WindowId, PointF),
     /// A node that is not a window, with the point in its local space: the plugin's.
@@ -724,6 +724,50 @@ impl Composer {
             }
             _ => mono(ViewProjection::Orthographic),
         }
+    }
+
+    /// Adds the layer of a View's picture at the View's own rectangle, when it has a picture and the rectangle reaches
+    /// `output`. On the GPU path the frame carries the View's scene and a layer that samples its texture.
+    pub(super) fn push_view(&self, view: NodeId, output: Rect, frame: &mut OutputFrame) {
+        let Some(picture) = self.views.get(&view) else {
+            return;
+        };
+        let source = match (picture.image.as_ref(), picture.scene.as_ref()) {
+            (Some(image), _) => SurfaceSource::Snapshot(Arc::clone(image)),
+            (None, Some(_)) => SurfaceSource::View(ViewTexture { id: view.get() }),
+            (None, None) => return,
+        };
+        let Some(bounds) = self.scene.absolute_bounds(view) else {
+            return;
+        };
+        let placed = Rect::new(bounds.x, bounds.y, picture.size.width, picture.size.height);
+        if placed.intersection(output).is_none() {
+            return;
+        }
+        if let Some(scene) = &picture.scene {
+            frame.push_view_scene(Arc::clone(scene));
+        }
+        frame.push_layer(Layer::Surface(Surface {
+            source,
+            src: RectF {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(picture.size.width),
+                height: f64::from(picture.size.height),
+            },
+            dst: local(placed, output),
+            transform: Transform::Normal,
+            opacity: 1.0,
+            tint: Color::new(1.0, 1.0, 1.0, 1.0),
+            corner_radius: 0.0,
+            silhouette: None,
+            effects: self.scene.effects(view).cloned().unwrap_or_default(),
+            model: None,
+            // A capture of the output replaces the picture of a View that holds a secure node, so the output
+            // reveals nothing a View's own capture hides.
+            secure: !picture.secure.is_empty() || self.secure_scope.contains(&view),
+            content: picture.image.as_ref().map(|_| picture.track.key()),
+        }));
     }
 
     /// Every View node in the scene, found from the roots down.

@@ -28,6 +28,25 @@ values = [
     "none",
 ]
 
+# Where a node is drawn and takes the pointer against the layers of the layer-shell protocol (the tree's `band`): `normal` is
+# with the windows, between the `bottom` and `top` layers; each other band is drawn just over the layer surfaces of the layer it
+# names. A node is in the band of the nearest node at or above it that names one other than `normal`.
+[[enum]]
+name = "band"
+since = "0.2.0"
+values = [
+    # Over the `background` layer (a wallpaper) and under the `bottom` layer.
+    "background",
+    # Over the `bottom` layer and under the windows.
+    "bottom",
+    # With the windows: over the `bottom` layer and under the `top` layer.
+    "normal",
+    # Over the `top` layer (a bar) and under the `overlay` layer.
+    "top",
+    # Over every layer surface: only the popups of layer surfaces are over it.
+    "overlay",
+]
+
 # How a camera maps its scene into an image.
 [[enum]]
 name = "projection"
@@ -375,6 +394,15 @@ name = "input"
 type = "enum:input_mode"
 since = "0.2.0"
 default = "forward"
+raises = ["not_found"]
+
+# Where the node is drawn and takes the pointer against the layer surfaces: `overlay` puts it over every bar and panel. The popups of
+# layer surfaces stay over every band, and a locked session shows only its lock screen.
+[[object.property]]
+name = "band"
+type = "enum:band"
+since = "0.2.0"
+default = "normal"
 raises = ["not_found"]
 
 # Metres in one unit of this node's space. The library keeps it: the tree has no property for it. A value that is not finite and above 0

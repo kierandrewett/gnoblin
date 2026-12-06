@@ -216,8 +216,8 @@ bell an application rings flashes the screen. Saving the section applies it at o
 | ------ | --------------------------------- | ------------------ |
 | `type` | `fullscreen-flash`, `frame-flash` | `fullscreen-flash` |
 
-`fullscreen-flash` flashes every monitor, and `frame-flash` flashes the focused window. Nothing flashes while the session
-is locked, and a bar or other panel on the top or overlay layer stays above the flash.
+`fullscreen-flash` flashes every monitor, over every bar and panel, and `frame-flash` flashes the focused window. A menu
+that a bar has open stays above the flash, and nothing flashes while the session is locked.
 
 ```kdl
 // ~/.config/gnoblin/config.kdl

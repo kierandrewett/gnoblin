@@ -50,6 +50,7 @@ impl ClassInfo for WindowTable {
             ("surface", "stack") => ValueType::Int,
             ("surface", "reserve") => ValueType::ListDouble,
             ("node" | "window" | "view" | "buffer", "input_mode")
+            | ("node" | "window" | "view" | "surface" | "buffer", "band")
             | ("window", "frame_policy")
             | ("seat", "active_workspace")
             | ("buffer", "label" | "placement") => ValueType::Text,

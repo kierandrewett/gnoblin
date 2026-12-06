@@ -8,7 +8,7 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, MAX_EFFECTS, MAX_LIST, MAX_TEXT_BYTES, PropertyInfo, TreeOp, TreeRefusal, TreeTransaction,
     TreeValue, ValueType, validate_and_apply,
 };
-use gnoblin_render::{BlurParams, Effects, Pass, Shadow};
+use gnoblin_render::{Band, BlurParams, Effects, Pass, Shadow};
 use gnoblin_render::{NodeSpec, Scene};
 use gnoblin_types::{Color, NodeId, Rect, Vec3};
 
@@ -29,7 +29,7 @@ impl ClassInfo for Kinds {
             return None;
         }
         let (kind, readonly) = match key {
-            "label" | "frame_policy" => (ValueType::Text, false),
+            "label" | "frame_policy" | "band" => (ValueType::Text, false),
             "layer" => (ValueType::Int, false),
             "count" => (ValueType::Uint, false),
             "ratio" | "frame_rate" => (ValueType::Double, false),
@@ -494,6 +494,49 @@ fn frame_rate_takes_a_rate_above_zero_up_to_a_thousand_and_refuses_the_rest() {
         Code::NotFinite,
     );
     assert_eq!(scene.value(win, "frame_rate"), Some(&TreeValue::Double(1000.0)));
+}
+
+/// `band` takes the five band names on a node the plugin made, and the scene draws the node in the band it names;
+/// any other word is `bad-value` and leaves the band as it was.
+#[test]
+fn band_takes_the_five_band_names_and_refuses_any_other_word() {
+    let mut scene = scene();
+    let card = node(&mut scene, 0x40, "View");
+    for band in Band::ALL {
+        assert!(
+            apply(&mut scene, set(card, "band", TreeValue::Text(band.name().into()))).is_none(),
+            "{band:?}"
+        );
+        assert_eq!(scene.node(card).map(|stored| stored.band()), Some(band));
+        assert_eq!(scene.drawn_band(card), band);
+    }
+    assert!(apply(&mut scene, set(card, "band", TreeValue::Text("overlay".into()))).is_none());
+    for word in ["middle", "Overlay", ""] {
+        assert_refused(
+            apply(&mut scene, set(card, "band", TreeValue::Text(word.into()))),
+            Code::BadValue,
+        );
+    }
+    assert_eq!(scene.drawn_band(card), Band::Overlay, "a refused word leaves the band");
+    assert_eq!(scene.value(card, "band"), Some(&TreeValue::Text("overlay".into())));
+}
+
+/// Only a node the plugin made leaves the windows' band: a write on a node the compositor made (a window, a surface,
+/// the root) is `not-owner`, whatever the band, and leaves no value.
+#[test]
+fn band_is_refused_on_a_node_the_compositor_made() {
+    let mut scene = scene();
+    let layer = compositor_surface(&mut scene, 0x400, Some("layer"));
+    for target in [NodeId::new(ROOT), layer] {
+        for band in ["overlay", "normal"] {
+            assert_refused(
+                apply(&mut scene, set(target, "band", TreeValue::Text(band.into()))),
+                Code::NotOwner,
+            );
+            assert_eq!(scene.value(target, "band"), None, "{band}");
+            assert_eq!(scene.drawn_band(target), Band::Normal);
+        }
+    }
 }
 
 /// A compositor-made `surface` node of `role`, as the compositor makes a popup, a subsurface or a layer surface.

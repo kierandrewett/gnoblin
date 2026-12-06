@@ -98,7 +98,7 @@ use gnoblin_render::transaction::{
     land_at_once,
 };
 use gnoblin_render::{
-    Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
+    Band, Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
     TrackStart, TweenPlayer,
 };
 use gnoblin_types::{
@@ -151,7 +151,8 @@ mod seat_input;
 pub use seat_input::PluginCursor;
 
 mod views;
-use views::{Landing, VIEW_DEPTH, ViewPicture};
+pub use views::Landing;
+use views::{VIEW_DEPTH, ViewPicture};
 
 mod shader_watch;
 
@@ -2043,13 +2044,15 @@ impl Composer {
     /// relative to the window geometry's origin (the surface point is that point plus the geometry's origin in the
     /// surface). The topmost window wins, and a window `accept` refuses passes the point through to what lies under it.
     ///
-    /// A View above the windows that forwards its input takes the ray into its source first (see
+    /// A View of the `normal` band above the windows that forwards its input takes the ray into its source first (see
     /// [`Composer::plugin_node_at`]): the window is then the one the View's picture shows under the ray, wherever that
-    /// window is drawn on the output, and a ray that lands on nothing in the picture lands on no window.
+    /// window is drawn on the output, and a ray that lands on nothing in the picture lands on no window. A View the
+    /// plugin put in another band is [`Composer::landing_at`]'s.
     #[must_use]
     pub fn window_at(&self, point: PointF, accept: &dyn Fn(WindowId) -> bool) -> Option<(WindowId, PointF)> {
         let hit = self.scene.hit_test_where(point, &|node| {
-            self.window_of(node).is_some_and(accept) || self.forwards_input(node)
+            self.window_of(node).is_some_and(accept)
+                || (self.forwards_input(node) && self.scene.drawn_band(node) == Band::Normal)
         })?;
         match self.landing(hit.node, hit.local, VIEW_DEPTH) {
             Landing::Window(window, local) if accept(window) => Some((window, local)),
@@ -2464,11 +2467,9 @@ impl Composer {
             .map(|(window, _)| *window)
     }
 
-    /// The plugin's node a ray at a point on the output plane lands on, with the point in that node's local space. A
-    /// window above it wins: only a topmost node that is not a window is the plugin's, so a plugin node under a window is
-    /// not reported. A node the compositor created since the last frame and has not yet published in a batch is
-    /// skipped (F29): the plugin has not heard of it, so it cannot be sent input, and the pick falls through to what
-    /// lies under it.
+    /// The plugin's node of the `normal` band a ray at a point on the output plane lands on, with the point in that
+    /// node's local space: [`Composer::landing_at`] in `normal`, when it lands on a node. A window above it wins: only a
+    /// topmost node that is not a window is the plugin's, so a plugin node under a window is not reported.
     ///
     /// A View is where `input_mode` decides. `capture` lands on the View itself, so it is the plugin's. `forward` (the
     /// default) takes the ray into the View's source, through the camera the picture was drawn with, and lands on what
@@ -2477,13 +2478,31 @@ impl Composer {
     /// View that has no source has nothing to forward to and is the plugin's like any other node.
     #[must_use]
     pub fn plugin_node_at(&self, point: PointF) -> Option<(NodeId, PointF)> {
-        let hit = self
-            .scene
-            .hit_test_where(point, &|node| self.window_of(node).is_some() || !self.unpublished(node))?;
-        match self.landing(hit.node, hit.local, VIEW_DEPTH) {
+        match self.landing_at(point, Band::Normal)? {
             Landing::Node(node, local) => Some((node, local)),
             Landing::Window(..) | Landing::Nowhere => None,
         }
+    }
+
+    /// Where a ray at a point on the output plane lands among the nodes drawn in `band` ([`Scene::drawn_band`]), or
+    /// `None` when no node of the band takes input there, so the ray goes on to what the frame draws under the band.
+    /// The windows are in the `normal` band, so only there does a window take the ray, and it hides the plugin's nodes
+    /// under it. A node the compositor created since the last frame and has not yet published in a batch is skipped
+    /// (F29): the plugin has not heard of it, so it cannot be sent input, and the pick falls through to what lies under
+    /// it. A View that forwards its input takes the ray into its source ([`Composer::plugin_node_at`]), so a View of any
+    /// band may land the ray on a window.
+    #[must_use]
+    pub fn landing_at(&self, point: PointF, band: Band) -> Option<Landing> {
+        if band != Band::Normal && !self.scene.has_bands() {
+            return None;
+        }
+        let hit = self.scene.hit_test_where(point, &|node| {
+            if self.window_of(node).is_some() {
+                return band == Band::Normal;
+            }
+            !self.unpublished(node) && self.scene.drawn_band(node) == band
+        })?;
+        Some(self.landing(hit.node, hit.local, VIEW_DEPTH))
     }
 
     /// `point` of the output plane in the local space of the plugin node `node`, wherever it lies: what a press that
@@ -3056,11 +3075,15 @@ impl Composer {
         } else {
             Vec::new()
         };
-        let ranks = if self.canvases.is_empty() && ringed.is_empty() {
+        let views = self.view_nodes();
+        let ranks = if self.canvases.is_empty() && ringed.is_empty() && !self.scene.has_bands() {
             BTreeMap::new()
         } else {
             self.paint_ranks()
         };
+        // A canvas or View the plugin put in another band than `normal` waits for that band's turn, after the layer
+        // surfaces of the layer the band names.
+        let bands = self.band_pictures(&views, &ranks);
         // Keyed by twice the paint rank, so a ring (the odd key after the last rank of its subtree) sorts after the
         // canvases under it and before the next node.
         // The canvases `placement` puts under a window are painted before it, in their own paint order.
@@ -3069,6 +3092,7 @@ impl Composer {
             .canvases
             .iter()
             .filter(|(node, picture)| picture.image.is_some() && self.scene.drawn(**node))
+            .filter(|(node, _)| self.scene.drawn_band(**node) == Band::Normal)
             .filter(|(node, _)| !under.values().any(|nodes| nodes.contains(node)))
             .filter_map(|(node, _)| Some((u64::from(*ranks.get(node)?) * 2, QueuedLayer::Canvas(*node))))
             .collect();
@@ -3081,8 +3105,13 @@ impl Composer {
         queue.sort_unstable_by_key(|(key, _)| *key);
         let mut waiting = queue.into_iter().peekable();
         // The background and bottom layers are under every window, and under the plugin's own nodes with them: a surface of
-        // the protocol's lowest layers is what everything else is drawn on.
-        self.push_layer_surfaces(|band| !band.above_windows(), rect, frame, &mut spatial);
+        // the protocol's lowest layers is what everything else is drawn on. A node the plugin put in the `background` or
+        // `bottom` band is drawn over the surfaces of that layer.
+        let stack = self.layer_stack();
+        self.push_layer_surfaces(&stack, LayerBand::Background, rect, frame, &mut spatial);
+        self.push_band(Band::Background, &bands, rect, frame, &mut spatial);
+        self.push_layer_surfaces(&stack, LayerBand::Bottom, rect, frame, &mut spatial);
+        self.push_band(Band::Bottom, &bands, rect, frame, &mut spatial);
         // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the plugin raised in the
         // tree is drawn over the others with its frame, and is the one the pointer reaches.
         for window in self.paint_order().iter() {
@@ -3103,7 +3132,9 @@ impl Composer {
                 continue;
             }
             for canvas in under.get(&window_node).into_iter().flatten() {
-                if self.canvases.get(canvas).is_some_and(|picture| picture.image.is_some()) && self.scene.drawn(*canvas)
+                if self.canvases.get(canvas).is_some_and(|picture| picture.image.is_some())
+                    && self.scene.drawn(*canvas)
+                    && self.scene.drawn_band(*canvas) == Band::Normal
                 {
                     self.push_canvas(*canvas, rect, frame, &mut spatial);
                 }
@@ -3114,7 +3145,7 @@ impl Composer {
             self.push_waiting(item, rect, frame, &mut spatial);
         }
         // A View draws its source's picture at its own rectangle, above the windows it is
-        // painted over and below the visual bell.
+        // painted over and below the `top` layer, unless the plugin put it in another band.
         //
         // On the GPU path the picture is a texture the renderer draws from the View's scene, so the frame carries the
         // scene and a layer that samples its texture. Every GPU View is named alive, shown here or not, so the
@@ -3126,51 +3157,19 @@ impl Composer {
                 .map(|(view, _)| view.get())
                 .collect(),
         );
-        for view in self.view_nodes() {
-            let Some(picture) = self.views.get(&view) else {
-                continue;
-            };
-            let source = match (picture.image.as_ref(), picture.scene.as_ref()) {
-                (Some(image), _) => SurfaceSource::Snapshot(Arc::clone(image)),
-                (None, Some(_)) => SurfaceSource::View(ViewTexture { id: view.get() }),
-                (None, None) => continue,
-            };
-            let Some(bounds) = self.scene.absolute_bounds(view) else {
-                continue;
-            };
-            let placed = Rect::new(bounds.x, bounds.y, picture.size.width, picture.size.height);
-            if placed.intersection(rect).is_none() {
-                continue;
+        for view in &views {
+            if self.scene.drawn_band(*view) == Band::Normal {
+                self.push_view(*view, rect, frame);
             }
-            if let Some(scene) = &picture.scene {
-                frame.push_view_scene(Arc::clone(scene));
-            }
-            frame.push_layer(Layer::Surface(Surface {
-                source,
-                src: RectF {
-                    x: 0.0,
-                    y: 0.0,
-                    width: f64::from(picture.size.width),
-                    height: f64::from(picture.size.height),
-                },
-                dst: local(placed, rect),
-                transform: Transform::Normal,
-                opacity: 1.0,
-                tint: Color::new(1.0, 1.0, 1.0, 1.0),
-                corner_radius: 0.0,
-                silhouette: None,
-                effects: self.scene.effects(view).cloned().unwrap_or_default(),
-                model: None,
-                // A capture of the output replaces the picture of a View that holds a secure node, so the output
-                // reveals nothing a View's own capture hides.
-                secure: !picture.secure.is_empty() || self.secure_scope.contains(&view),
-                content: picture.image.as_ref().map(|_| picture.track.key()),
-            }));
         }
-        // The top and overlay layers are above the windows, the plugin's own nodes and the Views, and the popups of every
-        // layer surface are above those: a menu that opens from a bar belongs over what it opens over.
-        self.push_layer_surfaces(LayerBand::above_windows, rect, frame, &mut spatial);
-        self.push_layer_popups(rect, frame, &mut spatial);
+        // The top and overlay layers are above the windows, the plugin's own nodes and the Views of the `normal` band, each
+        // with the nodes the plugin put in its band just over it, and the popups of every layer surface are above those: a
+        // menu that opens from a bar belongs over what it opens over.
+        self.push_layer_surfaces(&stack, LayerBand::Top, rect, frame, &mut spatial);
+        self.push_band(Band::Top, &bands, rect, frame, &mut spatial);
+        self.push_layer_surfaces(&stack, LayerBand::Overlay, rect, frame, &mut spatial);
+        self.push_band(Band::Overlay, &bands, rect, frame, &mut spatial);
+        self.push_layer_popups(&stack, rect, frame, &mut spatial);
         // A shader source the watchdog has switched off is left out, so its node draws without it.
         self.drop_switched_shaders(frame);
         // A blurred layer reads pixels around its damage, which only the backdrop may fill: it is redrawn whole.
@@ -3189,6 +3188,56 @@ impl Composer {
             pending.extend(self.scene.children(node).unwrap_or(&[]).iter().rev());
         }
         ranks
+    }
+
+    /// The canvases and `views` the plugin put in a band other than `normal`, by band, each bottom first in the tree's
+    /// paint order (`ranks`): what [`Composer::compose`] draws just over the surfaces of the band's layer. Empty when no
+    /// node names a band.
+    fn band_pictures(
+        &self,
+        views: &BTreeSet<NodeId>,
+        ranks: &BTreeMap<NodeId, u32>,
+    ) -> BTreeMap<Band, Vec<(u32, NodeId)>> {
+        let mut bands: BTreeMap<Band, Vec<(u32, NodeId)>> = BTreeMap::new();
+        if !self.scene.has_bands() {
+            return bands;
+        }
+        let canvases = self
+            .canvases
+            .iter()
+            .filter(|(node, picture)| picture.image.is_some() && self.scene.drawn(**node))
+            .map(|(node, _)| *node);
+        for node in canvases.chain(views.iter().copied()) {
+            let band = self.scene.drawn_band(node);
+            if band == Band::Normal {
+                continue;
+            }
+            if let Some(rank) = ranks.get(&node) {
+                bands.entry(band).or_default().push((*rank, node));
+            }
+        }
+        for pictures in bands.values_mut() {
+            pictures.sort_unstable();
+        }
+        bands
+    }
+
+    /// Draws the canvases and Views of one band of [`Composer::band_pictures`], in paint order.
+    fn push_band(
+        &self,
+        band: Band,
+        bands: &BTreeMap<Band, Vec<(u32, NodeId)>>,
+        output: Rect,
+        frame: &mut OutputFrame,
+        spatial: &mut bool,
+    ) {
+        for (_, node) in bands.get(&band).into_iter().flatten() {
+            if self.canvases.contains_key(node) {
+                self.push_canvas(*node, output, frame, spatial);
+            } else {
+                self.push_view(*node, output, frame);
+            }
+        }
     }
 
     /// Draws what waited for its place in the paint order: a canvas, or a window's border ring.

@@ -109,6 +109,48 @@ pub enum NodeKind {
     Space(Camera),
 }
 
+/// Where a node the plugin made is drawn and picked against the layers of the layer-shell protocol, bottom first: the
+/// tree's `band`. `Normal` is where every node is unless the plugin says otherwise: over the `bottom` layer, with the
+/// windows, and under the `top` layer. Each other band is drawn just over the layer surfaces of the layer it names,
+/// and under those of the next layer up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Band {
+    /// Over the `background` layer (a wallpaper) and under the `bottom` layer.
+    Background,
+    /// Over the `bottom` layer and under the windows.
+    Bottom,
+    /// With the windows: over the `bottom` layer and under the `top` layer.
+    #[default]
+    Normal,
+    /// Over the `top` layer (a bar) and under the `overlay` layer.
+    Top,
+    /// Over the `overlay` layer: under only the popups of the layer surfaces.
+    Overlay,
+}
+
+impl Band {
+    /// Every band, bottom first.
+    pub const ALL: [Self; 5] = [Self::Background, Self::Bottom, Self::Normal, Self::Top, Self::Overlay];
+
+    /// The band the tree's `band` text names, or `None` for any other text.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|band| band.name() == name)
+    }
+
+    /// The band's name in the tree.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Bottom => "bottom",
+            Self::Normal => "normal",
+            Self::Top => "top",
+            Self::Overlay => "overlay",
+        }
+    }
+}
+
 /// How to create a node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeSpec {
@@ -185,6 +227,8 @@ pub struct Node {
     /// Whether the node is part of its window's frame: the shape rounded corners, a border and a frame shadow follow
     /// includes the node's rectangle. False for a layer over or under the window that is not.
     framed: bool,
+    /// The band the plugin named for the node ([`Band`]); `Normal` unless it named one.
+    band: Band,
     owner: Actor,
     parented_by: Option<Actor>,
     class: Option<String>,
@@ -265,6 +309,12 @@ impl Node {
     #[must_use]
     pub const fn framed(&self) -> bool {
         self.framed
+    }
+
+    /// The band the plugin named for the node itself ([`Scene::drawn_band`] is the one it is drawn in).
+    #[must_use]
+    pub const fn band(&self) -> Band {
+        self.band
     }
 
     /// The actor that created the node. Only it may destroy the node.
@@ -505,6 +555,9 @@ pub struct Scene {
     holder_attached: bool,
     /// The name of each seat node, set once when the node is created.
     seat_names: BTreeMap<NodeId, String>,
+    /// The nodes whose own band is not [`Band::Normal`], so a scene where the plugin named none answers
+    /// [`Scene::drawn_band`] without a walk.
+    banded: BTreeSet<NodeId>,
 }
 
 impl Default for Scene {
@@ -528,6 +581,7 @@ impl Scene {
             damage_rect_limit: DEFAULT_DAMAGE_RECT_LIMIT,
             holder_attached: false,
             seat_names: BTreeMap::new(),
+            banded: BTreeSet::new(),
         }
     }
 
@@ -622,6 +676,7 @@ impl Scene {
             draw_extent: None,
             behind: false,
             framed: true,
+            band: Band::Normal,
             owner: actor,
             parented_by: spec.parent.map(|_| actor),
             class: None,
@@ -678,6 +733,7 @@ impl Scene {
         }
         for node in &removed {
             self.nodes.remove(node);
+            self.banded.remove(node);
         }
         for sample in samples {
             self.push_sample(sample);
@@ -997,6 +1053,52 @@ impl Scene {
     #[must_use]
     pub fn framed(&self, id: NodeId) -> Option<bool> {
         self.nodes.get(&id).map(Node::framed)
+    }
+
+    /// Name the band a node is drawn and picked in ([`Band`]). What covers what over the subtree changes, so its bounds
+    /// are damage. The tree refuses it on a node the compositor made; the scene holds what it is given.
+    pub fn set_band(&mut self, id: NodeId, band: Band) -> Result<(), SceneError> {
+        let node = self.nodes.get(&id).ok_or(SceneError::UnknownNode(id))?;
+        if node.band != band {
+            self.change(id, |node| node.band = band);
+            if band == Band::Normal {
+                self.banded.remove(&id);
+            } else {
+                self.banded.insert(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether any node names a band other than [`Band::Normal`].
+    #[must_use]
+    pub fn has_bands(&self) -> bool {
+        !self.banded.is_empty()
+    }
+
+    /// The band a node is drawn and picked in: the band of the nearest node at or above it that names one other than
+    /// [`Band::Normal`], up to the first node the compositor made. A node the compositor made (the root, a window, a
+    /// surface) is `Normal`, and so is what hangs under it unless a node the plugin made in between names a band: the
+    /// windows under a node at `Overlay` stay with the windows. `Normal` for an unknown node.
+    #[must_use]
+    pub fn drawn_band(&self, id: NodeId) -> Band {
+        if self.banded.is_empty() {
+            return Band::Normal;
+        }
+        let mut at = Some(id);
+        while let Some(current) = at {
+            let Some(node) = self.nodes.get(&current) else {
+                break;
+            };
+            if node.owner == Actor::Compositor {
+                break;
+            }
+            if node.band != Band::Normal {
+                return node.band;
+            }
+            at = node.parent;
+        }
+        Band::Normal
     }
 
     /// Let a node be the target of a hit, or make it pass hits through to what is under it.
@@ -2539,6 +2641,7 @@ mod tests {
                 draw_extent: None,
                 behind: false,
                 framed: true,
+                band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: None,
                 class: None,
@@ -2564,6 +2667,7 @@ mod tests {
                 draw_extent: None,
                 behind: false,
                 framed: true,
+                band: Band::Normal,
                 owner: Actor::Compositor,
                 parented_by: Some(Actor::Compositor),
                 class: None,
@@ -2786,6 +2890,104 @@ mod tests {
             scene.take_damage().for_output(OutputId::new(0)).is_none(),
             "a flag that did not change damages nothing"
         );
+    }
+
+    #[test]
+    fn a_band_change_damages_the_subtree_once() {
+        let mut scene = scene_with_output();
+        let (parent, child) = (NodeId::new(1), NodeId::new(2));
+        scene
+            .insert_as(Actor::Plugin, parent, NodeSpec::new(rect(0, 0, 100, 100)))
+            .expect("parent");
+        let mut spec = NodeSpec::new(rect(0, 0, 50, 50));
+        spec.parent = Some(parent);
+        scene.insert_as(Actor::Plugin, child, spec).expect("child");
+        scene.take_damage();
+        assert!(!scene.has_bands());
+
+        scene.set_band(parent, Band::Overlay).expect("band");
+        assert!(scene.has_bands());
+        assert!(
+            damage_covers(&mut scene, rect(0, 0, 100, 100)),
+            "what covers the node and its subtree changes"
+        );
+
+        scene.set_band(parent, Band::Overlay).expect("band again");
+        assert!(
+            scene.take_damage().for_output(OutputId::new(0)).is_none(),
+            "a band that did not change damages nothing"
+        );
+
+        scene.set_band(parent, Band::Normal).expect("back to normal");
+        assert!(!scene.has_bands(), "no node names a band any more");
+        assert_eq!(
+            scene.set_band(NodeId::new(99), Band::Top),
+            Err(SceneError::UnknownNode(NodeId::new(99)))
+        );
+    }
+
+    /// A node is drawn in the band of the nearest node at or above it that names one, up to the first node the
+    /// compositor made: a window under a node at `Overlay` is `Normal`, and so is the plugin's node under that window
+    /// until it names a band itself. A banded node that goes takes its band with it.
+    #[test]
+    fn a_node_is_in_the_band_of_the_nearest_plugin_node_above_it_that_names_one() {
+        let mut scene = Scene::new();
+        let root = NodeId::new(COMPOSITOR_ID_BASE | 1);
+        scene.insert(root, NodeSpec::new(rect(0, 0, 400, 400))).expect("root");
+        let under = |parent: NodeId| {
+            let mut spec = NodeSpec::new(rect(0, 0, 10, 10));
+            spec.parent = Some(parent);
+            spec
+        };
+        let (group, leaf, window, frame, badge) = (
+            NodeId::new(1),
+            NodeId::new(2),
+            NodeId::new(COMPOSITOR_ID_BASE | 2),
+            NodeId::new(3),
+            NodeId::new(4),
+        );
+        scene.insert_as(Actor::Plugin, group, under(root)).expect("group");
+        scene.insert_as(Actor::Plugin, leaf, under(group)).expect("leaf");
+        scene.insert(window, under(group)).expect("window");
+        scene.insert_as(Actor::Plugin, frame, under(window)).expect("frame");
+        scene.insert_as(Actor::Plugin, badge, under(window)).expect("badge");
+        assert_eq!(scene.drawn_band(leaf), Band::Normal, "nothing names a band");
+
+        scene.set_band(group, Band::Overlay).expect("group band");
+        scene.set_band(badge, Band::Top).expect("badge band");
+        assert_eq!(scene.drawn_band(group), Band::Overlay);
+        assert_eq!(
+            scene.drawn_band(leaf),
+            Band::Overlay,
+            "a node at normal takes its parent's band"
+        );
+        assert_eq!(
+            scene.drawn_band(window),
+            Band::Normal,
+            "a window stays with the windows"
+        );
+        assert_eq!(scene.drawn_band(frame), Band::Normal, "the band stops at the window");
+        assert_eq!(
+            scene.drawn_band(badge),
+            Band::Top,
+            "a node under the window may name its own"
+        );
+        assert_eq!(scene.drawn_band(root), Band::Normal);
+        assert_eq!(scene.drawn_band(NodeId::new(99)), Band::Normal, "an unknown node");
+
+        scene.remove(group).expect("remove the group");
+        assert!(!scene.has_bands(), "the removed nodes took their bands with them");
+    }
+
+    #[test]
+    fn every_band_is_named_and_read_back_by_its_name() {
+        for band in Band::ALL {
+            assert_eq!(Band::from_name(band.name()), Some(band));
+        }
+        assert_eq!(Band::default(), Band::Normal);
+        assert_eq!(Band::from_name("middle"), None);
+        assert!(Band::Background < Band::Bottom && Band::Bottom < Band::Normal);
+        assert!(Band::Normal < Band::Top && Band::Top < Band::Overlay);
     }
 
     // -- The extent of a subtree --------------------------------------------------------------------------------------

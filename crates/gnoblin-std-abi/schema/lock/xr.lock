@@ -124,6 +124,7 @@ member | xr_bindings.list | property list<object:xr_drag_binding> ro | 0.2.0
 member | xr_bindings.remove | method (id:string) -> bool | 0.2.0
 member | xr_camera3d.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | xr_camera3d.alive | property bool ro | 0.2.0
+member | xr_camera3d.band | property enum:band rw | 0.2.0
 member | xr_camera3d.children | property list<object:scene_node> ro | 0.2.0
 member | xr_camera3d.far | property double rw | 0.2.0
 member | xr_camera3d.find | method (name:string) -> object:scene_node? | 0.2.0
@@ -210,6 +211,7 @@ member | xr_options.room | property bool rw | 0.2.0
 member | xr_room.accept | property callback:xr_accept rw,optional | 0.2.0
 member | xr_room.add | method (child:object:scene_node, index?:int) -> object:scene_node | 0.2.0
 member | xr_room.alive | property bool ro | 0.2.0
+member | xr_room.band | property enum:band rw | 0.2.0
 member | xr_room.children | property list<object:scene_node> ro | 0.2.0
 member | xr_room.find | method (name:string) -> object:scene_node? | 0.2.0
 member | xr_room.head | property object:camera3d ro | 0.2.0
