@@ -110,6 +110,16 @@ pub(crate) fn polls(rt: &Runtime) -> bool {
     reposition::polls(rt)
 }
 
+/// A window that is kept above now (`client.keep_above`, `keep_above_rule`): it goes on top of the windows of its workspace, under a
+/// fullscreen one.
+pub(crate) fn raise_kept_above(cx: &gnoblin_object::server::Cx<'_>, client: u64) -> gnoblin_object::Res<()> {
+    let rt = crate::runtime::runtime_of(cx)?;
+    if stack::alive(&rt, client) {
+        stack::raise(&rt, client);
+    }
+    Ok(())
+}
+
 /// `client.moveWithKeys()` (`resize` false) and `client.resizeWithKeys()`: starts the keyboard mode for the core's `Client` `client`.
 /// False for a window the mode does not take (fullscreen, maximised, tiled, gone or not showing) and before `Repositioning` starts.
 pub(crate) fn reposition_with_keys(

@@ -58,6 +58,8 @@ member | client_state.workspace | property object:workspace ro,optional | 0.2.0
 member | core.client.floating | property bool rw | 0.2.0
 member | core.client.floating_bounds | property object:layout_rect rw,optional | 0.2.0
 member | core.client.frame_inset | property object:frame_inset ro | 0.2.0
+member | core.client.keep_above | property bool rw | 0.2.0
+member | core.client.keep_above_rule | property bool rw | 0.2.0
 member | core.client.move_to_output | method (output:object:gnoblin.model.output) -> bool | 0.2.0
 member | core.client.move_to_workspace | method (workspace:object:workspace) -> bool | 0.2.0
 member | core.client.output | property object:gnoblin.model.output ro,optional | 0.2.0

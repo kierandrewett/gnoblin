@@ -895,6 +895,10 @@ object window since 0.2.0 secret false
   property presented type uint since 0.2.0 secret false
   property toplevel_id type string since 0.2.0 secret false
   property extent type list<double> since 0.2.0 secret false
+  property kind type string since 0.2.0 secret false
+  property xwayland type bool since 0.2.0 secret false
+  property x11_class type string since 0.2.0 secret false
+  property x11_instance type string since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -3025,6 +3029,14 @@ message Window {
     string toplevel_id = 39;
     // since 0.2.0; list
     repeated double extent = 40;
+    // since 0.2.0
+    string kind = 41;
+    // since 0.2.0
+    bool xwayland = 42;
+    // since 0.2.0
+    string x11_class = 43;
+    // since 0.2.0
+    string x11_instance = 44;
   }
 
   // Method `focus`, since 0.2.0.

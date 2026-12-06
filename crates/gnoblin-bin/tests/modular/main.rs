@@ -47,6 +47,7 @@ mod shader_filter;
 mod shortcuts;
 mod two_outputs;
 mod window_frames;
+mod window_rules;
 mod xdnd;
 
 use std::fs;

@@ -203,7 +203,7 @@ fn a_plugin_that_cannot_load_is_failed_in_plugin_list_and_every_bundled_plugin_r
 }
 
 /// Drags the window of `app` by `dx` with `Super` held and the left button, from its middle.
-fn super_drag(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut Pointer, app: &str, dx: u32) {
+pub(super) fn super_drag(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut Pointer, app: &str, dx: u32) {
     let (x, y, width, height) = rect_of(session, app).expect("the window");
     let (from_x, from_y) = ((x + width / 2.0) as u32, (y + height / 2.0) as u32);
     pointer.move_to(from_x, from_y);

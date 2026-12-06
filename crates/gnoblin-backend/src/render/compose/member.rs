@@ -100,6 +100,14 @@ pub mod window {
         PARENT_WINDOW = "parent_window";
         /// Whether it opened on a launcher's token.
         FROM_LAUNCHER = "from_launcher";
+        /// What kind of toplevel it is.
+        KIND = "kind";
+        /// Whether it is an X11 client's.
+        XWAYLAND = "xwayland";
+        /// The class of an X11 window's `WM_CLASS`.
+        X11_CLASS = "x11_class";
+        /// The instance of an X11 window's `WM_CLASS`.
+        X11_INSTANCE = "x11_instance";
         /// The decoration the compositor answered.
         DECORATION = "decoration";
         /// The decoration the client asked for.

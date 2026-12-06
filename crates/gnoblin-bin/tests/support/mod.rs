@@ -794,11 +794,14 @@ impl Mapper {
         self.map_window_sized(app_id, title, 200, 150);
     }
 
-    /// Sets the title of window number `window` (in the order they were mapped) and waits for the round trip. A title
-    /// is a change the compositor publishes to every subscriber of the tree, so a client that sets a long one over and
-    /// over is the cheapest way to make the compositor talk.
+    /// Sets the title of window number `window` (in the order they were mapped), commits the window's surface and waits for the
+    /// round trip. The compositor reads a toplevel's title at its commit, as an application commits its next frame after a new
+    /// title. A title is a change the compositor publishes to every subscriber of the tree, so a client that sets a long one
+    /// over and over is the cheapest way to make the compositor talk.
     pub fn set_title(&mut self, window: usize, title: &str) {
-        self.windows[window].2.set_title(title.to_owned());
+        let (surface, _, toplevel) = &self.windows[window];
+        toplevel.set_title(title.to_owned());
+        surface.commit();
         self.roundtrip();
     }
 

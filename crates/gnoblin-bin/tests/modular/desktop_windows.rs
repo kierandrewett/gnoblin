@@ -816,7 +816,7 @@ fn menu_open(session: &Gnoblin) -> bool {
 }
 
 /// Right-clicks the titlebar of the window of `app` and waits for its menu.
-fn open_menu(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, why: &str) {
+pub(super) fn open_menu(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, why: &str) {
     let mut at = None;
     session.wait_for(&format!("{app} has a titlebar"), |session| {
         at = titlebar_of(session, app);
@@ -829,7 +829,7 @@ fn open_menu(session: &mut Gnoblin, pointer: &mut Pointer, app: &str, why: &str)
 }
 
 /// Clicks the entry `label` of the open menu, and waits until the menu has closed.
-fn choose(session: &mut Gnoblin, pointer: &mut Pointer, label: &str) {
+pub(super) fn choose(session: &mut Gnoblin, pointer: &mut Pointer, label: &str) {
     let mut rect = None;
     session.wait_for(&format!("the menu shows {label}"), |session| {
         rect = label_of(session, label);

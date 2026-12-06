@@ -3022,6 +3022,7 @@ impl State {
             (Some(_), _) => WindowKind::Dialog,
             (None, _) => WindowKind::Normal,
         };
+        self.composer.set_window_kind(window, kind.name());
         let Some(current) = self.wm.window(window) else {
             return;
         };

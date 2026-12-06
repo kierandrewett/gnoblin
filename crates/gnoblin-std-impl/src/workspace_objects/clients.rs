@@ -372,6 +372,46 @@ pub(crate) fn set_client_floating_bounds(cx: &Cx<'_>, client: &Val, value: &Val)
     Ok(Val::None)
 }
 
+/// `client.keep_above`: whether the window stays over the windows of its workspace that are not kept above: the user's choice when there
+/// is one, else a rule's word (`keep_above_rule`).
+pub(crate) fn client_keep_above(cx: &Cx<'_>, client: &Val) -> Res<Val> {
+    state_of(&augment_ref(cx, "keep_above", client)?).map(|state| Val::Bool(state.keep_above()))
+}
+
+/// `client.keep_above = value`: the user's choice, which a rule's word no longer changes. A window that is kept above now goes on top.
+pub(crate) fn set_client_keep_above(cx: &Cx<'_>, client: &Val, value: &Val) -> Res<Val> {
+    let above = value.bool()?;
+    change_keep_above(cx, &augment_ref(cx, "keep_above", client)?, |state| {
+        state.choose_keep_above(above);
+    })
+}
+
+/// `client.keep_above_rule`: a rule's word that the window is kept above, whatever the user chose.
+pub(crate) fn client_keep_above_rule(cx: &Cx<'_>, client: &Val) -> Res<Val> {
+    state_of(&augment_ref(cx, "keep_above_rule", client)?).map(|state| Val::Bool(state.keep_above_rule()))
+}
+
+/// `client.keep_above_rule = value`: counts while the user made no choice. A window that is kept above now goes on top.
+pub(crate) fn set_client_keep_above_rule(cx: &Cx<'_>, client: &Val, value: &Val) -> Res<Val> {
+    let above = value.bool()?;
+    change_keep_above(cx, &augment_ref(cx, "keep_above_rule", client)?, |state| {
+        state.set_keep_above_rule(above);
+    })
+}
+
+/// Makes `change` to whether `held` is kept above, and raises the window when it is kept above now and was not before.
+fn change_keep_above(cx: &Cx<'_>, held: &ClientRef, change: impl FnOnce(&mut ClientProps)) -> Res<Val> {
+    let before = state_of(held)?.keep_above();
+    write(held, |state| {
+        change(state);
+        Ok(())
+    })?;
+    if !before && state_of(held)?.keep_above() {
+        crate::policy::raise_kept_above(cx, held.node)?;
+    }
+    Ok(Val::None)
+}
+
 /// Implements the client classes.
 pub(super) fn register(builder: &mut Builder) {
     register_collection(builder);

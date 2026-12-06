@@ -77,19 +77,61 @@ fn adopt(rt: &Runtime, order: &[u64], skip: u64) {
     }
 }
 
-/// Puts `client` on top of every other window, and puts each fullscreen window of its workspace back over it. A window that is on top
-/// already, last under the root, is left alone.
+/// Puts `client` on top of every other window, then puts back over it each window of its workspace that is kept above (unless `client`
+/// is kept above itself) and each fullscreen one. A window that is on top already, last under the root, is left alone.
 pub(super) fn raise(rt: &Runtime, client: u64) {
     to_top(rt, client);
     if nodes::flag(&rt.g, client, "fullscreen") {
         return;
     }
     let own = workspace_of(rt, client);
+    if !kept_above(rt, client) {
+        for other in stack(rt) {
+            if other != client
+                && kept_above(rt, other)
+                && !nodes::flag(&rt.g, other, "fullscreen")
+                && workspace_of(rt, other) == own
+            {
+                to_top(rt, other);
+            }
+        }
+    }
     for other in stack(rt) {
         if other != client && nodes::flag(&rt.g, other, "fullscreen") && workspace_of(rt, other) == own {
             to_top(rt, other);
         }
     }
+}
+
+/// A window mapped over every other: the windows kept above go back over it, then each fullscreen window of their workspaces over them.
+/// The new window's workspace may not be known yet, so every kept-above window goes; one on a hidden workspace is not seen either way.
+pub(super) fn cover_new(rt: &Runtime, client: u64) {
+    if kept_above(rt, client) {
+        return;
+    }
+    let mut workspaces = Vec::new();
+    for other in stack(rt) {
+        if other != client && kept_above(rt, other) && !nodes::flag(&rt.g, other, "fullscreen") {
+            to_top(rt, other);
+            workspaces.push(workspace_of(rt, other));
+        }
+    }
+    if workspaces.is_empty() {
+        return;
+    }
+    for other in stack(rt) {
+        if other != client && nodes::flag(&rt.g, other, "fullscreen") && workspaces.contains(&workspace_of(rt, other)) {
+            to_top(rt, other);
+        }
+    }
+}
+
+/// Whether a plugin keeps `client` above the other windows of its workspace (`client.keep_above`).
+fn kept_above(rt: &Runtime, client: u64) -> bool {
+    look(rt.ctx, |st| {
+        Ok(st.client_state(client).is_ok_and(|props| props.keep_above()))
+    })
+    .unwrap_or(false)
 }
 
 /// Makes `client` the last window under the root. A parentless window that stacks last is put there too, so it keeps its place when the

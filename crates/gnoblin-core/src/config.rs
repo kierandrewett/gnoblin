@@ -573,6 +573,17 @@ impl Block {
         unknown(&self.nodes, known, "this plugin's section")
     }
 
+    /// A block from the records `gnoblin_kdl::plugins` writes (`PluginSection::block`), as the core would give it: for a plugin's
+    /// tests, which read a `config.kdl` without a session.
+    ///
+    /// # Errors
+    ///
+    /// The text is not in those records.
+    #[doc(hidden)]
+    pub fn from_records(text: &str) -> Result<Block, String> {
+        Block::decode(text)
+    }
+
     /// Reads the records the core's `config_block` gives (`gnoblin_kdl::plugins`, "A plugin's block").
     ///
     /// # Errors

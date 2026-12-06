@@ -32,14 +32,14 @@ Otherwise, a program hears the request as the `gnoblin.window.menu_requested` si
 
 The menu offers:
 
-| Entry             | What it does                                                   |
-| ----------------- | -------------------------------------------------------------- |
-| Maximise, Restore | Maximises the window. Restore leaves maximise or fullscreen.   |
-| Minimise          | Minimises the window.                                          |
-| Move, Resize      | Starts the keyboard mode. Off for a maximised or tiled window. |
-| Always on top     | Keeps the window over windows that are raised later.           |
-| Move to workspace | Opens a submenu with a workspace on each line.                 |
-| Close             | Asks the window to close.                                      |
+| Entry             | What it does                                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Maximise, Restore | Maximises the window. Restore leaves maximise or fullscreen.                                                                                               |
+| Minimise          | Minimises the window.                                                                                                                                      |
+| Move, Resize      | Starts the keyboard mode. Off for a maximised or tiled window.                                                                                             |
+| Always on top     | Keeps the window over the others of its workspace. A fullscreen window there covers it until it leaves fullscreen. Wins over a window rule's `keep-above`. |
+| Move to workspace | Opens a submenu with a workspace on each line.                                                                                                             |
+| Close             | Asks the window to close.                                                                                                                                  |
 
 An entry that does not apply is dim and the keyboard skips it.
 

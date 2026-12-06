@@ -14,6 +14,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame            |
 | `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys |
 | `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize      |
+| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`      |
 | `alerts`              | Shows Wait and Force quit over a window that stopped answering                                    |
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                       |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                     |
@@ -60,9 +61,11 @@ A block named after a plugin configures it. These keys belong to Gnoblin; any ot
 | `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off         |
 | `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching |
 
-Gnoblin watches the file of every plugin that is on, a bundled plugin's too. When the file changes, because you rebuilt it or a
-package update replaced it, the plugin reloads; no key asks for that. `watch` was such a key and is gone: a block that still
-has it loads as before, and `gnoblinctl config validate` shows a warning that names the line, which does nothing.
+Gnoblin watches the file of every plugin that is on, a bundled plugin's too. When you rebuild the file or a package update
+replaces it, the plugin reloads; no key asks for that.
+
+`watch` was such a key and is gone. A block that still has it loads as before, and `gnoblinctl config validate` shows a
+warning that names the line, which does nothing.
 
 A relative `path` is read from the directory the session started in. Write an absolute path or one that starts with `~/`.
 

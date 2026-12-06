@@ -1,0 +1,28 @@
+[package]
+name = "gnoblin-plugin-window-rules"
+description = "Bundled plugin `window-rules`: the `window-rules` block of config.kdl, rules that match windows and say how they open and look."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libwindow_rules.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "window_rules"
+crate-type = ["cdylib"]
+
+# The block comes from the core (`g.config()`), with the place each key was written, so a mistake is logged with its line.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+# What `match` tests, shared with other plugins that let config.kdl pick windows.
+gnoblin-window-match = { path = "../../crates/gnoblin-window-match" }
+
+# The unit tests read a config.kdl as the session does and hand its block over in the core's records; their matches are built
+# by hand with `-regex` tests.
+[dev-dependencies]
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+regex.workspace = true
+
+[lints]
+workspace = true

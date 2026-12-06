@@ -169,8 +169,6 @@ struct Menu {
     std: gnoblin::std::Objects,
     painter: Painter,
     open: Option<OpenMenu>,
-    /// The windows pinned above the others, back to front.
-    above: Vec<NodeId>,
     /// The hint of the running keyboard mode.
     hint: Option<Node>,
 }
@@ -188,7 +186,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         std: objects,
         painter: Painter::new(),
         open: None,
-        above: Vec::new(),
         hint: None,
     }));
     let host = g.host();
@@ -218,23 +215,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?;
     }
     {
-        // A pinned window stays above the windows that come and the ones that are raised.
-        let shared = Rc::clone(&shared);
-        host.on_node_created("window", move |host, _| keep_above(&shared, host))?;
-    }
-    {
-        let shared = Rc::clone(&shared);
-        host.on_focus_changed(move |host, _| keep_above(&shared, host))?;
-    }
-    {
         let shared = Rc::clone(&shared);
         host.on_node_destroyed("window", move |_, node| {
             let id = node.id();
-            let closing = {
-                let mut menu = shared.borrow_mut();
-                menu.above.retain(|held| *held != id);
-                menu.open.as_ref().is_some_and(|open| open.window == id)
-            };
+            let closing = shared.borrow().open.as_ref().is_some_and(|open| open.window == id);
             if closing {
                 close(&shared);
             }
@@ -307,25 +291,6 @@ fn output_at(host: &Host, x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
     })
 }
 
-/// Raises the pinned windows above the others, in the order they were pinned.
-fn keep_above(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
-    let above = shared.borrow().above.clone();
-    if above.is_empty() {
-        return Ok(());
-    }
-    let open = shared.borrow().open.as_ref().map(|open| open.layer.clone());
-    for id in above {
-        if let Ok(window) = host.window(id) {
-            host.insert_on_top(&window)?;
-        }
-    }
-    // The open menu stays over everything.
-    if let Some(layer) = open {
-        host.insert_on_top(&layer)?;
-    }
-    Ok(())
-}
-
 /// Whether the std library holds `window` as snapped to an edge.
 fn snapped(shared: &Shared, window: NodeId) -> gnoblin::Result<bool> {
     let (g, std) = {
@@ -362,7 +327,11 @@ fn items(shared: &Shared, window: &Window) -> gnoblin::Result<Vec<MenuItem>> {
     resizing.enabled = floating;
     items.push(resizing);
     let mut above = MenuItem::of("Always on top", MenuAction::ToggleAbove);
-    above.checked = shared.borrow().above.contains(&window.id());
+    let g = shared.borrow().g.clone();
+    above.checked = match client_of(&g, window.id())? {
+        Some(client) => client.keep_above()?,
+        None => false,
+    };
     items.push(above);
     let mut workspaces = MenuItem::of("Move to workspace", MenuAction::Workspaces);
     workspaces.enabled = !fullscreen;
@@ -912,19 +881,8 @@ fn run(shared: &Shared, host: &Host, which: Which, index: usize) -> gnoblin::Res
         MenuAction::MoveWithKeys => reposition(shared, host, &client, false)?,
         MenuAction::ResizeWithKeys => reposition(shared, host, &client, true)?,
         MenuAction::ToggleAbove => {
-            let on = {
-                let mut menu = shared.borrow_mut();
-                if menu.above.contains(&window) {
-                    menu.above.retain(|held| *held != window);
-                    false
-                } else {
-                    menu.above.push(window);
-                    true
-                }
-            };
-            if on {
-                keep_above(shared, host)?;
-            }
+            // The user's choice: std keeps the window above (a rule's word no longer changes it) and raises it now.
+            client.set_keep_above(!client.keep_above()?)?;
         }
         MenuAction::MoveToWorkspace(id) => {
             if let Some(workspace) = g

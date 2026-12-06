@@ -460,6 +460,15 @@ struct WindowNode {
     from_launcher: bool,
     /// Whether `from_launcher` was last published to the node as true. A node starts false.
     published_from_launcher: bool,
+    /// What kind of toplevel the window is (`normal`, `dialog`, `modal`), as the plugin reads it in `kind`.
+    kind: &'static str,
+    /// The `kind` last published to the node. A node starts `normal`.
+    published_kind: &'static str,
+    /// The `WM_CLASS` class and instance of an X11 window, `None` for a Wayland window: the plugin reads them in `xwayland`,
+    /// `x11_class` and `x11_instance`.
+    x11: Option<(String, String)>,
+    /// Whether `x11` was published to the node. A node starts as a Wayland window.
+    published_x11: bool,
     /// What the client asked of `xdg-decoration` and what the compositor answered. A node starts at the schema's
     /// defaults (`unset`, `client`).
     decoration: (DecorationWanted, WindowDecoration),
@@ -1172,6 +1181,10 @@ impl Composer {
                 published_parent: None,
                 from_launcher: false,
                 published_from_launcher: false,
+                kind: "normal",
+                published_kind: "normal",
+                x11: None,
+                published_x11: false,
                 decoration: (DecorationWanted::Unset, WindowDecoration::Client),
                 published_decoration: (DecorationWanted::Unset, WindowDecoration::Client),
                 appmenu: (String::new(), String::new()),
@@ -1373,6 +1386,28 @@ impl Composer {
         self.publish_relations(window);
     }
 
+    /// Records what kind of toplevel the window is (`normal`, `dialog` or `modal`) and publishes it as the node's `kind`.
+    pub fn set_window_kind(&mut self, window: WindowId, kind: &'static str) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.kind = kind;
+        self.publish_relations(window);
+    }
+
+    /// Marks the window as an X11 client's, with the class and instance of its `WM_CLASS`, and publishes them as the node's
+    /// `xwayland`, `x11_class` and `x11_instance`. The mark stays for the life of the window.
+    pub fn set_window_x11(&mut self, window: WindowId, class: &str, instance: &str) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        if entry.x11.is_some() {
+            return;
+        }
+        entry.x11 = Some((class.to_owned(), instance.to_owned()));
+        self.publish_relations(window);
+    }
+
     /// Records what a window's client asked of `xdg-decoration` and what the compositor answered, and publishes both
     /// to the node's `decoration_wanted` and `decoration` when they changed. A window with no node yet is published
     /// once it has one.
@@ -1454,7 +1489,8 @@ impl Composer {
     }
 
     /// Publishes the node references and marks a window's record holds: `parent_window` as the parent's node (none
-    /// while the parent has no node) and `from_launcher`. Only a change is published, and a window with no node waits.
+    /// while the parent has no node), `from_launcher`, `kind` and the X11 identity. Only a change is published, and a window
+    /// with no node waits.
     fn publish_relations(&mut self, window: WindowId) {
         let parent_node = self
             .windows
@@ -1472,11 +1508,23 @@ impl Composer {
         entry.published_parent = parent_node;
         let launched = entry.from_launcher && !entry.published_from_launcher;
         entry.published_from_launcher |= launched;
+        let kind = (entry.kind != entry.published_kind).then_some(entry.kind);
+        entry.published_kind = entry.kind;
+        let x11 = entry.x11.clone().filter(|_| !entry.published_x11);
+        entry.published_x11 |= x11.is_some();
         if parent_changed {
             self.write(node, member::window::PARENT_WINDOW, TreeValue::Node(parent_node));
         }
         if launched {
             self.write(node, member::window::FROM_LAUNCHER, TreeValue::Bool(true));
+        }
+        if let Some(kind) = kind {
+            self.write(node, member::window::KIND, TreeValue::Text(kind.to_owned()));
+        }
+        if let Some((class, instance)) = x11 {
+            self.write(node, member::window::XWAYLAND, TreeValue::Bool(true));
+            self.write(node, member::window::X11_CLASS, TreeValue::Text(class));
+            self.write(node, member::window::X11_INSTANCE, TreeValue::Text(instance));
         }
     }
 
