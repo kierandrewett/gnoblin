@@ -258,7 +258,7 @@ mod tests {
 
     fn parse(text: &str) -> Result<Match, String> {
         let block = block(text);
-        Match::parse(block.get("match").expect("a match")).map_err(|problem| problem.to_string())
+        Match::parse(block.get("match").expect("written once").expect("a match")).map_err(|problem| problem.to_string())
     }
 
     fn firefox_pip() -> Facts {

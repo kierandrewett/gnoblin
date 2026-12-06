@@ -253,6 +253,17 @@ impl Composer {
         self.scene.visible(node) == Some(false)
     }
 
+    /// Whether the plugin lets the pointer pass through a layer surface (`pointer_through`): the surface and its subsurfaces
+    /// take no pointer input while the plugin host holds the tree; its popups still do.
+    #[must_use]
+    pub fn layer_pointer_through(&self, node: NodeId) -> bool {
+        self.scene.holder_attached()
+            && matches!(
+                self.scene.value(node, member::surface::POINTER_THROUGH),
+                Some(TreeValue::Bool(true))
+            )
+    }
+
     /// `point` of the output plane in the plane of a layer surface's node, where the surface's own pixels start at the
     /// origin: the point a pointer over the surface is at in it. `None` for a node that has gone, or one the point cannot be
     /// mapped into.

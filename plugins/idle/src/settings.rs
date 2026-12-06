@@ -1,6 +1,6 @@
 //! The plugin's block of `config.kdl` (`g.config()`, `g.on_config`): how long the session may go without input before it is
-//! locked and before the monitors are switched off. A key the block leaves out is off, and so is a key with a mistake, which is
-//! reported with its place.
+//! locked and before the monitors are switched off. A key the block leaves out is off, and so is a key with a mistake or one
+//! written twice in one place, which is reported with its place.
 
 use gnoblin::config::{Block, Node, Problem};
 
@@ -19,22 +19,18 @@ pub(crate) struct Settings {
     pub(crate) blank_after: Option<f64>,
 }
 
-/// The settings `block` says, and a problem for each mistake in it. A key written twice takes the last value.
+/// The settings `block` says, and a problem for each mistake in it. A key written twice in one file (`Block::get`) is a problem
+/// and leaves its timer off; a later file that writes it again replaces it.
 pub(crate) fn read(block: &Block) -> (Settings, Vec<Problem>) {
     let mut problems = block.unknown(KEYS);
     let mut settings = Settings::default();
-    for node in block.nodes() {
-        let slot = match node.name() {
-            "lock-after" => &mut settings.lock_after,
-            "blank-after" => &mut settings.blank_after,
-            _ => continue,
-        };
-        match seconds(node) {
-            Ok(value) => *slot = Some(value),
-            Err(problem) => {
-                *slot = None;
-                problems.push(problem);
-            }
+    for (name, slot) in [
+        ("lock-after", &mut settings.lock_after),
+        ("blank-after", &mut settings.blank_after),
+    ] {
+        match block.get(name).and_then(|found| found.map(seconds).transpose()) {
+            Ok(value) => *slot = value,
+            Err(problem) => problems.push(problem),
         }
     }
     (settings, problems)
@@ -120,5 +116,23 @@ mod tests {
             );
         }
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn a_key_written_twice_in_one_file_is_reported_with_both_lines_and_leaves_that_timer_off() {
+        let (settings, problems) = read_text("idle {\n    lock-after 300\n    blank-after 60\n    lock-after 600\n}\n");
+        assert_eq!(
+            problems,
+            [
+                "config.kdl:4: `lock-after` of this plugin's section is written twice, at config.kdl:2 and config.kdl:4; write it once"
+            ]
+        );
+        assert_eq!(
+            settings,
+            Settings {
+                lock_after: None,
+                blank_after: Some(60.0),
+            }
+        );
     }
 }

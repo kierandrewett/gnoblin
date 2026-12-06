@@ -417,6 +417,20 @@ name = "text"
 type = "string"
 since = "0.2.0"
 
+# `apply` for this screen and others as one transaction: the layout is resolved with every screen's change in place (so
+# screens can trade places), nothing is driven unless the whole arrangement can be, and a backend refusal puts every screen
+# back. The text starts with this screen's `key=value` lines, as for `apply`; a line `screen=NODE` starts the lines of the
+# screen node `NODE`. The compositor answers once, under the call's token: an empty error is success, and a refusal names
+# the key and leaves every screen as it was.
+[[object.method]]
+name = "apply_together"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "text"
+type = "string"
+since = "0.2.0"
+
 # Emitted when the screen's mode changes.
 [[object.signal]]
 name = "mode_changed"

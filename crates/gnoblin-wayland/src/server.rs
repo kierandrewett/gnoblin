@@ -602,6 +602,7 @@ impl Server {
             screenshots: Screenshots::default(),
             monitors: Mutex::new(MonitorsRequest::default()),
             input_settings: Mutex::new(None),
+            device_overrides: Mutex::new(None),
             stopping: std::sync::atomic::AtomicBool::new(false),
             logout: std::sync::atomic::AtomicBool::new(false),
             backend_lost: std::sync::atomic::AtomicBool::new(false),
@@ -875,6 +876,12 @@ impl Server {
                 // A document committed since the last turn is handed to the devices here, where the backend is held.
                 if let Some(input) = control.take_input_settings() {
                     apply_input_settings(backend.as_mut(), &input);
+                }
+                // And the per-device entries the plugins changed since then.
+                if let Some(overrides) = control.take_device_overrides()
+                    && let Err(refusal) = backend.set_device_overrides(&overrides)
+                {
+                    log::debug!(area = "input", %refusal, backend = backend.name(), "the per-device settings were not applied to the backend's devices");
                 }
                 state.poll_liveness();
                 state.flush();
@@ -1350,6 +1357,13 @@ impl ControlHandle {
         self.control.request_input_settings(input);
     }
 
+    /// Hands the backend the whole list of per-device entries the plugins set, from the next loop turn: each device an entry names
+    /// gets the entry's settings over the `input` section's for its kind, now and when it arrives later, and a device no entry
+    /// names any more goes back to the section's. A request made before the loop turned is replaced by a later one.
+    pub fn set_device_overrides(&self, overrides: Vec<gnoblin_backend::input_settings::DeviceOverride>) {
+        self.control.request_device_overrides(overrides);
+    }
+
     /// Hands the loop the `output` sections of an accepted document, from the next loop turn.
     ///
     /// `sections` is the document's `output` section as [`gnoblin_config::Config::output`] holds it, or [`None`] when
@@ -1733,6 +1747,8 @@ struct Control {
     /// The `input` section a control handle asked for and the loop has not given the backend yet. Like the scale,
     /// it waits for the loop because the backend is the loop's, and a newer section replaces an older one.
     input_settings: Mutex<Option<Box<gnoblin_config::Input>>>,
+    /// The per-device entries a control handle asked for and the loop has not given the backend yet, the newest list only.
+    device_overrides: Mutex<Option<Vec<gnoblin_backend::input_settings::DeviceOverride>>>,
     /// Set when anything asked the loop to end. Nothing clears it: calloop's own stop flag is cleared as the loop is
     /// entered, which loses a request made before that, and this one is read by every turn of the loop, so a request
     /// is never lost and whoever made it can rely on the loop ending.
@@ -1808,6 +1824,18 @@ impl Control {
 
     fn request_input_settings(&self, input: gnoblin_config::Input) {
         *self.input_settings.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(input));
+        self.ping.ping();
+    }
+
+    fn take_device_overrides(&self) -> Option<Vec<gnoblin_backend::input_settings::DeviceOverride>> {
+        self.device_overrides
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    fn request_device_overrides(&self, overrides: Vec<gnoblin_backend::input_settings::DeviceOverride>) {
+        *self.device_overrides.lock().unwrap_or_else(PoisonError::into_inner) = Some(overrides);
         self.ping.ping();
     }
 

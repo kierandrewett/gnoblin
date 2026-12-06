@@ -15,8 +15,9 @@
 //!
 //! # Applying
 //!
-//! `apply` is transactional, and it is one engine ([`State::apply_output_changes`]) for a plugin's `screen.apply`, the
-//! IPC's `output.apply` and a `zwlr_output_configuration_v1`. The request is read, laid over the output's profile, and
+//! `apply` is transactional, and it is one engine ([`State::apply_output_changes`]) for a plugin's `screen.apply` (and
+//! `screen.apply_together`, several screens in one transaction), the IPC's `output.apply` and a
+//! `zwlr_output_configuration_v1`. The request is read, laid over the output's profile, and
 //! the whole candidate layout is resolved first, so an overlap, a gap or a mirror of a missing output is refused by
 //! name before hardware is touched. Every mode and scale the candidate would drive is then tested on the backend
 //! ([`Backend::test_output`]), so a configuration one output cannot take is refused before any output has gone through
@@ -68,12 +69,13 @@ enum ApplyAnswer {
     Channel(std::sync::mpsc::SyncSender<Result<(), String>>),
 }
 
-/// An `apply` call waiting for the loop, which holds the backend.
+/// An `apply` or `apply_together` call waiting for the loop, which holds the backend.
 #[derive(Debug)]
 struct PendingApply {
     answer: ApplyAnswer,
-    output: Option<OutputId>,
-    text: String,
+    /// Each output the call changes with its request text, in the order the call names them, or why the call names no
+    /// output it can change.
+    changes: Result<Vec<(OutputId, String)>, String>,
 }
 
 /// The answer to a virtual output being added: its identity and connector, or why the backend refused.
@@ -329,17 +331,68 @@ fn target_bytes(mode: DisplayMode, supersample: gnoblin_types::Scale) -> u64 {
 /// The settings a connect drives for a stored profile, in the order it tries them.
 const STORED_KEYS: [&str; 4] = ["mode", "scale", "supersample", "transform"];
 
+/// The screen nodes and request texts of an `apply_together` on `node`: the lines before the first `screen=NODE` line are
+/// `node`'s, and each `screen=NODE` line starts the lines of the screen node `NODE`. A screen named twice is refused, as one
+/// change would hide the other.
+fn screens_together(node: gnoblin_types::NodeId, text: &str) -> Result<Vec<(gnoblin_types::NodeId, String)>, String> {
+    let mut parts: Vec<(gnoblin_types::NodeId, Vec<&str>)> = vec![(node, Vec::new())];
+    for line in text.lines() {
+        match line.trim().strip_prefix("screen=") {
+            Some(word) => {
+                let id = word
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|_| format!("screen={word}: not a screen node"))?;
+                let next = gnoblin_types::NodeId::new(id);
+                if parts.iter().any(|(held, _)| *held == next) {
+                    return Err(format!("screen={word}: the screen is named twice"));
+                }
+                parts.push((next, Vec::new()));
+            }
+            None => {
+                if let Some((_, lines)) = parts.last_mut() {
+                    lines.push(line);
+                }
+            }
+        }
+    }
+    Ok(parts
+        .into_iter()
+        .map(|(node, lines)| (node, lines.join("\n")))
+        .collect())
+}
+
 impl State {
-    /// Takes the plugin's `apply` calls on screen nodes, to be run by the loop once it holds the backend.
+    /// Takes the plugin's `apply` and `apply_together` calls on screen nodes, to be run by the loop once it holds the
+    /// backend.
     pub(crate) fn queue_output_applies(&mut self, calls: Vec<TreeCall>) {
         for call in calls {
-            let output = self.output_of_node(call.node);
+            let text = call.text.expose();
+            let changes = if call.method == "apply_together" {
+                self.together(call.node, text)
+            } else {
+                self.change_of(call.node, text.to_owned()).map(|change| vec![change])
+            };
             self.output_policy.applies.push(PendingApply {
                 answer: ApplyAnswer::Token(call.token),
-                output,
-                text: call.text.expose().to_owned(),
+                changes,
             });
         }
+    }
+
+    /// The output `node` stands for, with `text` as its request.
+    fn change_of(&self, node: gnoblin_types::NodeId, text: String) -> Result<(OutputId, String), String> {
+        self.output_of_node(node)
+            .map(|output| (output, text))
+            .ok_or_else(|| "the output is not connected".to_owned())
+    }
+
+    /// The outputs and request texts of an `apply_together` on `node` ([`screens_together`]).
+    fn together(&self, node: gnoblin_types::NodeId, text: &str) -> Result<Vec<(OutputId, String)>, String> {
+        screens_together(node, text)?
+            .into_iter()
+            .map(|(node, text)| self.change_of(node, text))
+            .collect()
     }
 
     /// Takes an `apply` on `output` from the IPC, to be run by the loop once it holds the backend. The answer is
@@ -352,8 +405,7 @@ impl State {
     ) {
         self.output_policy.applies.push(PendingApply {
             answer: ApplyAnswer::Channel(reply),
-            output: Some(output),
-            text,
+            changes: Ok(vec![(output, text)]),
         });
     }
 
@@ -373,10 +425,9 @@ impl State {
             return;
         }
         for pending in std::mem::take(&mut self.output_policy.applies) {
-            let result = match pending.output {
-                Some(output) => self.apply_output(backend, output, &pending.text),
-                None => Err("the output is not connected".to_owned()),
-            };
+            let result = pending
+                .changes
+                .and_then(|changes| self.apply_outputs(backend, &changes));
             match (pending.answer, result) {
                 (ApplyAnswer::Token(token), Ok(())) => self.tree.answer(token, "ok".to_owned(), String::new()),
                 (ApplyAnswer::Token(token), Err(reason)) => {
@@ -457,10 +508,21 @@ impl State {
         }
     }
 
-    /// Applies one request to one output through the transactional path described in the module docs.
-    fn apply_output(&mut self, backend: &mut dyn Backend<State>, output: OutputId, text: &str) -> Result<(), String> {
-        let change = ProfileChange::parse(text).map_err(|error| error.to_string())?;
-        self.apply_output_changes(backend, &[(output, change)], false)
+    /// Applies the requests to their outputs as one transaction, through the path described in the module docs.
+    fn apply_outputs(
+        &mut self,
+        backend: &mut dyn Backend<State>,
+        requests: &[(OutputId, String)],
+    ) -> Result<(), String> {
+        let changes = requests
+            .iter()
+            .map(|(output, text)| {
+                ProfileChange::parse(text)
+                    .map(|change| (*output, change))
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.apply_output_changes(backend, &changes, false)
     }
 
     /// Lays `change` over the stored profile of `connector`, for an output that is not connected: the profile applies
@@ -901,6 +963,31 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_apply_together_is_split_at_each_screen_line() {
+        let node = gnoblin_types::NodeId::new;
+        assert_eq!(
+            screens_together(node(4), "position=1920,0\nscale=2\nscreen=9\nposition=0,0"),
+            Ok(vec![
+                (node(4), "position=1920,0\nscale=2".to_owned()),
+                (node(9), "position=0,0".to_owned()),
+            ])
+        );
+        // A screen that only follows its first line changes nothing of its own: its text is empty.
+        assert_eq!(
+            screens_together(node(4), "screen=9\nenabled=false"),
+            Ok(vec![(node(4), String::new()), (node(9), "enabled=false".to_owned())])
+        );
+        assert_eq!(
+            screens_together(node(4), "screen=x"),
+            Err("screen=x: not a screen node".to_owned())
+        );
+        assert_eq!(
+            screens_together(node(4), "scale=1\nscreen=4\nscale=2"),
+            Err("screen=4: the screen is named twice".to_owned())
+        );
+    }
 
     #[test]
     fn a_picture_of_the_same_size_fills_the_panel() {

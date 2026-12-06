@@ -1894,3 +1894,130 @@ since = "0.2.0"
 [[object.signal.field]]
 name = "device"
 type = "object:device"
+
+# Gives the input devices `device` names their own settings, laid over the settings of their kind (`input.mouse`, `input.touchpad`): a
+# setting `settings` gives replaces the kind's for those devices, and one it leaves out stays the kind's. The compositor applies it to the
+# devices there now and to each one that arrives later. Setting the same `device` again replaces what this generation gave it. The entry is
+# this generation's: it goes when the generation ends (a reload, an unload, the plugin's end), and the devices go back to the settings
+# of their kind. A later entry wins a setting an earlier one also gives, the entries of the plugins that loaded later included. Refused
+# for a `device` that names nothing and for a setting out of its range; nothing is given then.
+[[object.method]]
+name = "set_device_settings"
+since = "0.2.0"
+raises = ["invalid_argument"]
+example.rust = '''
+use gnoblin::{DeviceSettings, Gnoblin};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let settings = DeviceSettings {
+        speed: Some(0.3),
+        natural_scroll: Some(true),
+        ..DeviceSettings::default()
+    };
+    g.input()?.set_device_settings("Logitech MX Master 3", &settings)?;
+    Ok(())
+}
+'''
+
+# The devices: a device's exact name as `device.name` reads it, or its USB or Bluetooth vendor and product as four hexadecimal digits each
+# (`046d:4082`).
+[[object.method.param]]
+name = "device"
+type = "string"
+
+# What they get. A setting a kind of device does not have is not given to a device of that kind.
+[[object.method.param]]
+name = "settings"
+type = "object:device_settings"
+
+# Takes back what this generation gave the devices `device` names with `set_device_settings`: they go back to the settings of their kind
+# and of the other entries. False when this generation gave `device` nothing.
+[[object.method]]
+name = "clear_device_settings"
+since = "0.2.0"
+returns = "bool"
+
+# The devices, written as for `set_device_settings`.
+[[object.method.param]]
+name = "device"
+type = "string"
+
+# The settings `input_manager.set_device_settings` gives a set of devices. Each is left out to keep the kind's. Each kind of device reads
+# the settings it has: a mouse, a trackball, a pointing stick or a touchpad.
+[[object]]
+name = "device_settings"
+since = "0.2.0"
+kind = "record"
+
+# Pointer speed from -1 (slowest) to 1. A mouse, a pointing stick and a touchpad read it.
+[[object.property]]
+name = "speed"
+type = "double"
+since = "0.2.0"
+optional = true
+range = [-1, 1]
+
+# The acceleration curve. Every pointer reads it.
+[[object.property]]
+name = "acceleration"
+type = "enum:acceleration_profile"
+since = "0.2.0"
+optional = true
+
+# Reverses the scroll direction. A mouse and a touchpad read it.
+[[object.property]]
+name = "natural_scroll"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# Swaps the primary buttons. A mouse and a touchpad read it.
+[[object.property]]
+name = "left_handed"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# A middle click when both buttons are pressed. A mouse, a trackball and a touchpad read it.
+[[object.property]]
+name = "middle_click_emulation"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# What a touchpad's scrolling is multiplied by, from 0 to 2.
+[[object.property]]
+name = "scroll_speed"
+type = "double"
+since = "0.2.0"
+optional = true
+range = [0, 2]
+
+# A touchpad takes a tap as a click.
+[[object.property]]
+name = "tap_to_click"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# A touchpad drags after a tap and a hold.
+[[object.property]]
+name = "tap_and_drag"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# A touchpad keeps dragging until the next tap.
+[[object.property]]
+name = "tap_and_drag_lock"
+type = "bool"
+since = "0.2.0"
+optional = true
+
+# A touchpad ignores the hand while a key is typed.
+[[object.property]]
+name = "disable_while_typing"
+type = "bool"
+since = "0.2.0"
+optional = true

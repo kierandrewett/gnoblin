@@ -545,6 +545,19 @@ impl<S: Host + 'static> Backend<S> for Drm {
         }
     }
 
+    fn set_device_overrides(
+        &mut self,
+        overrides: &[gnoblin_backend::input_settings::DeviceOverride],
+    ) -> Result<(), gnoblin_backend::InputSettingsRefusal> {
+        match &mut self.input {
+            Input::Live(libinput) => {
+                libinput.set_device_overrides(overrides);
+                Ok(())
+            }
+            Input::Refused(_) => Err(gnoblin_backend::InputSettingsRefusal::NoDevices),
+        }
+    }
+
     fn register(&mut self, loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
         self.gpu.register(loop_handle)?;
         let screens = self.screens();

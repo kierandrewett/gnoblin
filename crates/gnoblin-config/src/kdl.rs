@@ -44,6 +44,7 @@
 //! | Block: `master { … }`                         | A table of its children (a block has no properties)   |
 //! | Keyed blocks of one name in a plugin section  | A list of tables, each with its key in `key`          |
 //! | Several `NAME key=value` of one name there    | Keyed entries too, alone or beside keyed blocks       |
+//! | Several leaves of one name there              | A list in the order written; a keyed entry among them is its table with `key` |
 //! | A property and a child of one name            | An error                                              |
 //!
 //! Where the schema declares a collection ([`SHAPES`]) the schema decides the value, because `value::Map` is sorted and
@@ -225,10 +226,12 @@ fn is_keyed(node: &Node) -> bool {
     node.children.is_some() && !node.args.is_empty()
 }
 
-/// An entry of a family of several in a plugin section: a key argument with a block or with properties
+/// An entry of a family of several in a plugin section: a key argument with a block, or a string key with properties
 /// (`gesture "four-up" { … }` beside `gesture "mute" gesture="pinch" fingers=3`), the property form of a keyed block.
 fn is_keyed_entry(node: &Node) -> bool {
-    !node.args.is_empty() && (node.children.is_some() || !node.props.is_empty())
+    node.args
+        .first()
+        .is_some_and(|key| node.children.is_some() || (!node.props.is_empty() && matches!(key.value, Scalar::Str(_))))
 }
 
 /// What a value has to be at its place in the schema.
@@ -474,6 +477,32 @@ impl Lowerer {
         }
         if let [node] = nodes {
             return self.node(node, schema, path);
+        }
+        // In a plugin section the leaves of one name that one stretch of a file wrote are all kept (`gnoblin_kdl`'s merge,
+        // "Plugin sections"), alone or beside keyed entries: a list in the order written, which the plugin reads.
+        if self.plugin_mode && !nodes.iter().any(|node| node.children.is_some() && node.args.is_empty()) {
+            let mut list = Vec::new();
+            for (index, node) in nodes.iter().enumerate() {
+                let at = path.entry(index);
+                if !is_keyed_entry(node) {
+                    list.extend(self.node(node, schema, &at));
+                    continue;
+                }
+                self.spans.name(at.clone(), node.span);
+                let Some(mut map) = self.block_map(node, schema, &at, 1) else {
+                    continue;
+                };
+                if map.contains_key("key") {
+                    self.error(
+                        node.span,
+                        "`key` is the name of the key here; use another name".to_owned(),
+                    );
+                    continue;
+                }
+                map.insert("key".to_owned(), Value::String(node.args[0].value.key_text()));
+                list.push(Value::Map(map));
+            }
+            return Some(Value::List(list));
         }
         let second = nodes[1];
         self.error(

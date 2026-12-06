@@ -1,13 +1,15 @@
 # Monitors
 
-A monitor's mode, scale, rotation, position, power and HDR are the settings of an output. There are two places to set them.
+A monitor's mode, scale, rotation, position, power and HDR are the settings of an output. There are three places to set them.
 
 - An `output` section in [config.kdl](/guides/configuration-files) is plain settings, one section for each connector.
+- A profile of the `output-profiles` block of config.kdl sets several monitors at once, and applies only when exactly
+  those monitors are connected, as kanshi does. See [Profiles for sets of monitors](#profiles-for-sets-of-monitors).
 - An output profile in a [plugin](/write-a-plugin) is code. It selects the hardware with a
   match, and it can place one monitor against another.
 
-Either way the settings apply whenever the monitor is connected, so they survive unplugging and hotplug. Use one of the two
-for a given monitor.
+Each way the settings apply whenever the monitors are connected, so they survive unplugging and hotplug. Use one of the
+three for a given monitor.
 
 ## Read a monitor's numbers
 
@@ -212,6 +214,63 @@ To try HDR on your monitor:
       `mpv --vo=gpu-next --target-colorspace-hint video.mkv`.
 5. Switch to another console and back. The monitor comes back in HDR.
 6. Change `hdr true` to `hdr false` in `~/hdr.kdl` and save it. The monitor goes back to SDR, and its menu says so.
+
+## Profiles for sets of monitors
+
+The bundled `output-profiles` plugin keeps named profiles. Each profile lists monitors and their settings, and it applies
+when the connected monitors are exactly the ones it lists: a laptop on its own, or docked with its lid shut.
+
+```kdl
+output-profiles {
+    profile "docked" {
+        output "eDP-1" {
+            enabled false
+        }
+        output {
+            make "Dell Inc."
+            model "DELL U2720Q"
+            mode "3840x2160@60"
+            scale 1.5
+            position x=0 y=0
+        }
+    }
+    profile "laptop" {
+        output "eDP-1" {
+            scale 1.25
+        }
+    }
+}
+```
+
+An `output` names its monitor by its connector (`output "eDP-1"`), or by what the monitor reports with `make`, `model` and
+`serial`, all of which must match. `gnoblinctl output list` prints these. Write them as children beside the settings, as
+above, or as properties of an `output` with no block (`output make="Dell Inc."`). A monitor named by `make` and `model` is
+found on whichever connector it is plugged into. An `output` with no block takes the monitor as it is.
+
+| Setting       | Value                                                                 |
+| ------------- | --------------------------------------------------------------------- |
+| `mode`        | `preferred`, `WIDTHxHEIGHT` or `WIDTHxHEIGHT@HERTZ`                   |
+| `scale`       | 0.5 to 4                                                              |
+| `supersample` | 1 to 16                                                               |
+| `transform`   | `normal`, `rotate-90`, `rotate-180`, `rotate-270` or a `flipped` form |
+| `position`    | `x` and `y`, whole numbers in logical pixels: `position x=1920 y=0`   |
+| `enabled`     | `false` switches the monitor off                                      |
+| `mirror-of`   | The connector of the monitor to show a copy of; `""` stops mirroring  |
+
+A setting you leave out keeps the monitor's value.
+
+- **Which profile.** A profile applies when it has as many monitors as are connected, and each connected monitor is
+  matched by an `output` of its own. The first profile written that applies is used. With none, nothing changes.
+- **When.** The plugin chooses a profile when the session starts, when a monitor is plugged in or out, and when you save
+  the block.
+- **How.** All the monitors of the profile are applied as one transaction, an
+  [OutputTransaction](/reference/core/output-transaction). The layout is checked with every monitor's settings in place,
+  so monitors can swap places. The compositor sets up the monitors the profile leaves on first, so the session always has
+  one on.
+- **A refusal.** If the compositor refuses the profile, such as a mode a monitor cannot drive or two monitors that
+  overlap, no monitor changes, and the log names the profile, its connectors and the reason.
+
+A mistake in the block is logged with its file and line, and leaves its profile out.
 
 ## Set up a monitor in a plugin
 
@@ -462,7 +521,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/types/display#profile_settings),
 [OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and
 [DisplayManager](/reference/std/display-manager). To change a connected output once, without keeping a profile, call `apply`
-on the [Output](/reference/core/output).
+on the [Output](/reference/core/output). To change several at once, add each change to an
+[OutputTransaction](/reference/core/output-transaction) and apply it: the outputs change together or not at all.
 
 ## Next: input devices
 

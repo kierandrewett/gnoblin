@@ -20,7 +20,7 @@
 //! is not reloaded. Every line it logs starts with `config:`. Build it with `cargo build -p gnoblin-example-native-config` and
 //! turn it on with a `native-config { ... }` block (`path` to the build, or the library linked into the plugins folder).
 
-use gnoblin::config::Block;
+use gnoblin::config::{Block, Node};
 use gnoblin::{Gnoblin, Val};
 
 /// The keys this plugin reads.
@@ -44,7 +44,7 @@ fn apply(g: &Gnoblin, block: &Block) {
     for problem in block.unknown(KEYS) {
         g.report_config(&problem);
     }
-    if let Some(node) = block.get("greeting") {
+    if let Some(node) = setting(g, block, "greeting") {
         match node.string() {
             Ok(greeting) => {
                 g.log(&format!("config: greeting = {greeting} at {}", node.place()));
@@ -55,13 +55,13 @@ fn apply(g: &Gnoblin, block: &Block) {
             Err(problem) => g.report_config(&problem),
         }
     }
-    if let Some(node) = block.get("count") {
+    if let Some(node) = setting(g, block, "count") {
         match node.int() {
             Ok(count) => g.log(&format!("config: count = {count} at {}", node.place())),
             Err(problem) => g.report_config(&problem),
         }
     }
-    if let Some(node) = block.get("call") {
+    if let Some(node) = setting(g, block, "call") {
         match node.strings() {
             Ok(words) => {
                 let args: Vec<Val> = words[1..].iter().map(|word| bare(word)).collect();
@@ -73,6 +73,14 @@ fn apply(g: &Gnoblin, block: &Block) {
             Err(problem) => g.report_config(&problem),
         }
     }
+}
+
+/// The setting `name`, written once; written twice it is reported with both lines and left out.
+fn setting<'a>(g: &Gnoblin, block: &'a Block, name: &str) -> Option<&'a Node> {
+    block.get(name).unwrap_or_else(|problem| {
+        g.report_config(&problem);
+        None
+    })
 }
 
 #[gnoblin::main]

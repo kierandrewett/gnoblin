@@ -23,10 +23,10 @@
 //!     for problem in block.unknown(&["format"]) {
 //!         g.report_config(&problem);
 //!     }
-//!     match block.get("format").map(|node| node.string()) {
-//!         Some(Ok(format)) => g.log(&format!("clock: {format}")),
-//!         Some(Err(problem)) => g.report_config(&problem),
-//!         None => g.log("clock: the default format"),
+//!     match block.get("format").map(|found| found.map(|node| node.string())) {
+//!         Ok(Some(Ok(format))) => g.log(&format!("clock: {format}")),
+//!         Ok(Some(Err(problem))) | Err(problem) => g.report_config(&problem),
+//!         Ok(None) => g.log("clock: the default format"),
 //!     }
 //! }
 //! apply(g, &g.config()?);
@@ -198,10 +198,13 @@ impl Node {
         &self.children
     }
 
-    /// The child `name`; the last one written wins.
-    #[must_use]
-    pub fn child(&self, name: &str) -> Option<&Node> {
-        self.children.iter().rev().find(|child| child.name == name)
+    /// The child `name`, a setting written once: [`Block::get`] for a child. `Ok(None)` when it is not written.
+    ///
+    /// # Errors
+    ///
+    /// The child is written twice, at the line of the second; the message names both lines.
+    pub fn child(&self, name: &str) -> Result<Option<&Node>, Problem> {
+        once(&self.children, name, &format!("`{}`", self.name))
     }
 
     /// Every child called `name`, in order.
@@ -314,7 +317,8 @@ impl Node {
     ///
     /// # Errors
     ///
-    /// The key is written twice (two properties, two children, or one of each), at the line of the second.
+    /// The key is written twice (two properties, two children, or one of each), at the line of the second; the message names
+    /// both lines.
     pub fn key(&self, name: &str) -> Result<Option<Key<'_>>, Problem> {
         let mut found: Option<Key<'_>> = None;
         let props = self
@@ -328,8 +332,8 @@ impl Node {
             });
         let children = self.children.iter().filter(|child| child.name == name).map(Key::Child);
         for key in props.chain(children) {
-            if found.is_some() {
-                return Err(key.problem(format!("`{name}` of `{}` is written twice; write it once", self.name)));
+            if let Some(first) = &found {
+                return Err(twice(name, &format!("`{}`", self.name), first.place(), key.place()));
             }
             found = Some(key);
         }
@@ -550,10 +554,15 @@ impl Block {
         &self.nodes
     }
 
-    /// The key `name`; the last one written wins.
-    #[must_use]
-    pub fn get(&self, name: &str) -> Option<&Node> {
-        self.nodes.iter().rev().find(|node| node.name == name)
+    /// The key `name`, a setting written once. A later file that writes it again replaces it (`config.kdl` over a drop-in it
+    /// includes); written twice in one stretch of one file, the two are both here and neither is taken. `Ok(None)` when it is
+    /// not written. A key that is a list of entries (`workspace "a"`, `workspace "b"`) is read with [`Block::all`].
+    ///
+    /// # Errors
+    ///
+    /// The key is written twice, at the line of the second; the message names both lines.
+    pub fn get(&self, name: &str) -> Result<Option<&Node>, Problem> {
+        once(&self.nodes, name, "this plugin's section")
     }
 
     /// Every key called `name`, in order.
@@ -700,6 +709,27 @@ fn unescape(text: &str) -> String {
     out
 }
 
+/// The one node called `name` among `nodes`, the keys of `within`: a setting written once.
+fn once<'a>(nodes: &'a [Node], name: &str, within: &str) -> Result<Option<&'a Node>, Problem> {
+    let mut found = nodes.iter().filter(|node| node.name == name);
+    let Some(first) = found.next() else {
+        return Ok(None);
+    };
+    match found.next() {
+        None => Ok(Some(first)),
+        Some(second) => Err(twice(name, within, first.place(), second.place())),
+    }
+}
+
+/// The problem of the setting `name` of `within` written at `first` and again at `second`, placed at `second`.
+fn twice(name: &str, within: &str, first: &Place, second: &Place) -> Problem {
+    Problem {
+        file: second.file.clone(),
+        line: second.line,
+        message: format!("`{name}` of {within} is written twice, at {first} and {second}; write it once"),
+    }
+}
+
 fn unknown(nodes: &[Node], known: &[&str], within: &str) -> Vec<Problem> {
     nodes
         .iter()
@@ -729,23 +759,24 @@ mod tests {
         let block = Block::decode(text).expect("decodes");
         let names: Vec<&str> = block.nodes().iter().map(super::Node::name).collect();
         assert_eq!(names, ["format", "size", "zone", "last"]);
-        assert_eq!(block.get("format").unwrap().string(), Ok("%H:%M\tsharp"));
-        let size = block.get("size").unwrap();
+        assert_eq!(block.get("format").unwrap().unwrap().string(), Ok("%H:%M\tsharp"));
+        let size = block.get("size").unwrap().unwrap();
         assert_eq!(size.ty(), Some("u8"));
         assert_eq!(size.args(), &[Value::Int(5)]);
         assert_eq!(size.prop("big"), Some(&Value::Bool(true)));
         assert_eq!(size.prop("scale").and_then(Value::as_float), Some(0.5));
-        let zone = block.get("zone").unwrap();
+        let zone = block.get("zone").unwrap().unwrap();
         assert_eq!(zone.arg(0), Some(&Value::Null));
-        assert_eq!(zone.child("name").unwrap().string(), Ok("Europe/London"));
+        assert_eq!(zone.child("name").unwrap().unwrap().string(), Ok("Europe/London"));
         assert_eq!(
-            zone.child("name").unwrap().place(),
+            zone.child("name").unwrap().unwrap().place(),
             &Place {
                 file: "config.kdl".into(),
                 line: 8
             }
         );
-        let last = block.get("last").unwrap();
+        let last = block.get("last").unwrap().unwrap();
+        assert_eq!(block.get("nothing"), Ok(None));
         assert!(last.has_block() && last.children().is_empty());
         assert_eq!(last.place().to_string(), "inc/more.kdl:10");
         assert!(Block::decode("").unwrap().is_empty());
@@ -756,7 +787,7 @@ mod tests {
         let block =
             Block::decode("N\t0\tseconds\t\t0\n@\t3\tconfig.kdl\nA\t\tsyes\nN\t0\ttypo\t\t0\n@\t4\tconfig.kdl\n")
                 .expect("decodes");
-        let seconds = block.get("seconds").unwrap();
+        let seconds = block.get("seconds").unwrap().unwrap();
         assert_eq!(
             seconds.bool().unwrap_err().to_string(),
             "config.kdl:3: `seconds` takes true or false, not a string"
@@ -770,7 +801,10 @@ mod tests {
             unknown,
             ["config.kdl:4: `typo` is no key of this plugin's section; the keys are `seconds`"]
         );
-        assert!(block.get("typo").unwrap().string().is_err(), "a key with no value");
+        assert!(
+            block.get("typo").unwrap().unwrap().string().is_err(),
+            "a key with no value"
+        );
         assert!(Block::decode("X\tnonsense\n").is_err());
     }
 
@@ -787,7 +821,7 @@ mod tests {
              N\t0\ttwice\t\t1\n@\t6\tconfig.kdl\nP\tbinding\t\tsa\nN\t1\tbinding\t\t0\n@\t7\tconfig.kdl\nA\t\tsb\n",
         )
         .expect("decodes");
-        let terminal = block.get("terminal").unwrap();
+        let terminal = block.get("terminal").unwrap().unwrap();
         assert_eq!(
             terminal.key("binding").unwrap().unwrap().string().unwrap(),
             "Super+Return"
@@ -807,16 +841,53 @@ mod tests {
             terminal.unknown_keys(&["binding", "trigger"])[0].to_string(),
             "config.kdl:2: `command` is no key of `terminal`; the keys are `binding`, `trigger`"
         );
-        let lock = block.get("lock").unwrap();
+        let lock = block.get("lock").unwrap().unwrap();
         assert_eq!(
             lock.key("command").unwrap().unwrap().words().unwrap(),
             ["swaylock", "-f"]
         );
-        let twice = block.get("twice").unwrap().key("binding").unwrap_err();
+        let twice = block.get("twice").unwrap().unwrap().key("binding").unwrap_err();
         assert_eq!(
             twice.to_string(),
-            "config.kdl:7: `binding` of `twice` is written twice; write it once"
+            "config.kdl:7: `binding` of `twice` is written twice, at config.kdl:6 and config.kdl:7; write it once"
         );
+    }
+
+    #[test]
+    fn a_setting_written_twice_is_a_problem_naming_both_lines_and_a_list_reads_both() {
+        // radius 5            (line 2)
+        // radius 10           (line 3)
+        // workspace "a"       (line 4)
+        // workspace "b"       (line 5)
+        // rule { mode "hover"; mode "click" }   (lines 6-8)
+        let block = Block::decode(
+            "N\t0\tradius\t\t0\n@\t2\tconfig.kdl\nA\t\ti5\n\
+             N\t0\tradius\t\t0\n@\t3\tconfig.kdl\nA\t\ti10\n\
+             N\t0\tworkspace\t\t0\n@\t4\tconfig.kdl\nA\t\tsa\n\
+             N\t0\tworkspace\t\t0\n@\t5\tconfig.kdl\nA\t\tsb\n\
+             N\t0\trule\t\t1\n@\t6\tconfig.kdl\n\
+             N\t1\tmode\t\t0\n@\t7\tconfig.kdl\nA\t\tshover\n\
+             N\t1\tmode\t\t0\n@\t8\tconfig.kdl\nA\t\tsclick\n",
+        )
+        .expect("decodes");
+        assert_eq!(
+            block.get("radius").unwrap_err().to_string(),
+            "config.kdl:3: `radius` of this plugin's section is written twice, at config.kdl:2 and config.kdl:3; write it once"
+        );
+        let radii: Vec<i64> = block.all("radius").map(|node| node.int().unwrap()).collect();
+        assert_eq!(radii, [5, 10]);
+        let workspaces: Vec<&str> = block.all("workspace").map(|node| node.string().unwrap()).collect();
+        assert_eq!(workspaces, ["a", "b"]);
+        let rule = block.get("rule").unwrap().unwrap();
+        assert_eq!(
+            rule.child("mode").unwrap_err().to_string(),
+            "config.kdl:8: `mode` of `rule` is written twice, at config.kdl:7 and config.kdl:8; write it once"
+        );
+        assert_eq!(
+            rule.key("mode").unwrap_err().to_string(),
+            "config.kdl:8: `mode` of `rule` is written twice, at config.kdl:7 and config.kdl:8; write it once"
+        );
+        assert_eq!(rule.children_named("mode").count(), 2);
     }
 
     #[test]

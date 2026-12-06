@@ -266,6 +266,43 @@ Two plugins cannot have one gesture: the first to claim it keeps it, and the log
 bundled `workspace-slide` plugin starts before `touchpad-gestures` and takes the three-finger swipe, so give your own
 gestures four fingers, or a pinch.
 
+## Settings for one device
+
+The `input` section sets every device of a kind. To give one mouse or touchpad settings of its own, name it in the block of
+the bundled `input-devices` plugin. A setting you give there replaces the `input` section's for that device, and a setting
+you leave out keeps the section's:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+input {
+    mouse {
+        speed -0.2
+    }
+}
+input-devices {
+    device "Logitech MX Master 3" {
+        speed 0.3
+        natural-scroll true
+    }
+    device "046d:4082" accel-profile="flat"
+}
+```
+
+Here the MX Master moves faster than the other mice and scrolls the other way. The device with vendor `046d` and product
+`4082` keeps the slower speed and gets the flat curve.
+
+- `device` takes the device's whole name, as `libinput list-devices` prints it, or its vendor and product in hexadecimal.
+  `/proc/bus/input/devices` lists both (`Vendor=046d Product=4082`).
+- An entry takes its settings as a block or as properties on one line.
+- The settings are `speed`, `accel-profile`, `natural-scroll`, `left-handed` (`true` or `false`),
+  `middle-click-emulation`, `scroll-speed`, `tap-to-click`, `tap-and-drag`, `tap-and-drag-lock` and
+  `disable-while-typing`. Their values are the ones in the tables above.
+- A device reads only the settings its kind has, so `tap-to-click` does nothing for a mouse.
+- A device you plug in later gets its entry when it arrives.
+- Saving the file applies the block at once, and an entry you delete gives the device back the `input` section's settings.
+  So does `input-devices false`.
+- A mistake is logged with its file and line, and leaves only its own entry out.
+
 ## Devices in a plugin
 
 A [plugin](/write-a-plugin) can set the same kinds of settings in code. The compositor
@@ -378,6 +415,14 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 A binding made with a device's `bind` and its `only` option makes the device binding-only: its keys reach no client and
 fire only the bindings made for it or for every device. That suits a macro pad. Setting `binding_only` to `false` gives the
 claim up. The [Keyboard](/reference/core/keyboard) page has an example.
+
+### Settings for one device in a plugin
+
+`g.input()?.set_device_settings(device, &settings)` gives the devices `device` names their own settings, as an entry of the
+`input-devices` block does. `device` is a name or `vendor:product`, and `settings` is a
+[DeviceSettings](/reference/core/types/input#device_settings) that leaves out what it does not change.
+`clear_device_settings(device)` takes the settings back. When the plugin is unloaded or reloaded, the core takes back
+every entry it set, and the devices go back to the settings of their kind.
 
 ## Next: appearance
 

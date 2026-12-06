@@ -14,11 +14,26 @@ fn merged(main: &str, files: &[(&str, &str)]) -> (String, Vec<String>, Vec<Strin
     (dump(&loaded.nodes), errors(&loaded), warnings(&loaded))
 }
 
+/// `merged` with the top-level names `core` as core sections, whose leaves follow the core rules: a plugin section's own rules
+/// (module docs of the merge, "Plugin sections") list the leaves one stretch writes.
+fn merged_in_core(main: &str, core: &'static [&'static str]) -> (String, Vec<String>) {
+    let home = Home::new();
+    home.write("config.kdl", main);
+    let loaded = gnoblin_kdl::load(
+        &home.path("config.kdl"),
+        &gnoblin_kdl::Options {
+            core,
+            ..gnoblin_kdl::Options::default()
+        },
+    );
+    (dump(&loaded.nodes), errors(&loaded))
+}
+
 #[test]
 fn blocks_merge_child_by_child_and_a_later_leaf_replaces_an_earlier_one_whole() {
-    let (tree, errs, _) = merged(
+    let (tree, errs) = merged_in_core(
         "master {\n    ratio 0.5\n    count 1\n    buttons \"close\" \"minimise\"\n}\nmaster {\n    ratio 0.6\n    buttons \"close\"\n}\n",
-        &[],
+        &["master"],
     );
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(tree, "master {\n  ratio 0.6\n  count 1\n  buttons \"close\"\n}\n");
@@ -42,9 +57,9 @@ fn blocks_merge_through_several_levels() {
 
 #[test]
 fn keyed_blocks_merge_by_name_and_key_and_other_keys_stay_apart() {
-    let (tree, errs, _) = merged(
+    let (tree, errs) = merged_in_core(
         "output \"DP-2\" {\n    scale 1\n    mode \"1920x1080\"\n}\noutput \"eDP-1\" {\n    scale 1.5\n}\noutput \"DP-2\" {\n    scale 2\n}\n",
-        &[],
+        &["output"],
     );
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(
@@ -93,6 +108,97 @@ fn in_a_plugin_section_a_leaf_with_a_key_and_properties_is_an_entry_known_by_its
         tree,
         "gestures {\n  gesture \"four-up\" {\n    fingers 4\n  }\n  gesture \"mute\" fingers=5\n  gesture \"again\" gesture=\"pinch\" fingers=3\n}\n"
     );
+}
+
+#[test]
+fn in_a_plugin_section_leaves_of_one_name_in_one_stretch_are_a_list_in_written_order() {
+    // Bare entries, a setting written twice and an entry written twice are all kept: the plugin's reader decides which are a
+    // list and which a mistake. A number or a boolean is no key, with properties or without.
+    let (tree, errs, _) = merged(
+        "switcher {\n    workspace \"a\"\n    workspace \"b\"\n    radius 5\n    radius 10\n    workspace \"a\"\n    tint 1 a=1\n    tint 1 a=2\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(
+        tree,
+        "switcher {\n  workspace \"a\"\n  workspace \"b\"\n  radius 5\n  radius 10\n  workspace \"a\"\n  tint 1 a=1\n  tint 1 a=2\n}\n"
+    );
+}
+
+#[test]
+fn in_a_plugin_section_a_later_file_overrides_a_setting_a_drop_in_wrote() {
+    let (tree, errs, _) = merged(
+        "include \"drop.kdl\"\nblur {\n    radius 10\n}\n",
+        &[("drop.kdl", "blur {\n    radius 5\n    passes 2\n}\n")],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "blur {\n  radius 10\n  passes 2\n}\n");
+    // Written again after another include, a value is the last one written, wherever the earlier ones stood.
+    let (tree, errs, _) = merged(
+        "blur {\n    radius 1\n}\ninclude \"b.kdl\"\nblur {\n    radius 3\n}\n",
+        &[("b.kdl", "blur {\n    radius 2\n}\n")],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "blur {\n  radius 3\n}\n");
+}
+
+#[test]
+fn in_a_plugin_section_a_later_stretch_replaces_a_bare_list_whole() {
+    let (tree, errs, _) = merged(
+        "switcher {\n    workspace \"x\"\n}\ninclude \"drop.kdl\"\nswitcher {\n    workspace \"c\"\n    workspace \"d\"\n}\n",
+        &[(
+            "drop.kdl",
+            "switcher {\n    workspace \"a\"\n    workspace \"b\"\n    gap 4\n}\n",
+        )],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    // The drop-in's list replaced `x`; the lines after the include replaced the drop-in's, and its other setting stays.
+    assert_eq!(tree, "switcher {\n  workspace \"c\"\n  gap 4\n  workspace \"d\"\n}\n");
+}
+
+#[test]
+fn in_a_plugin_section_keyed_blocks_and_keyed_entries_still_merge_by_key_across_files() {
+    let (tree, errs, _) = merged(
+        "include \"drop.kdl\"\nrules {\n    rule \"web\" {\n        b 2\n    }\n    rule \"mail\" {\n        c 3\n    }\n    gesture \"mute\" fingers=5\n}\n",
+        &[(
+            "drop.kdl",
+            "rules {\n    rule \"web\" {\n        a 1\n    }\n    gesture \"mute\" fingers=3\n    gesture \"again\" fingers=4\n}\n",
+        )],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(
+        tree,
+        "rules {\n  rule \"web\" {\n    a 1\n    b 2\n  }\n  gesture \"mute\" fingers=5\n  gesture \"again\" fingers=4\n  rule \"mail\" {\n    c 3\n  }\n}\n"
+    );
+}
+
+#[test]
+fn in_a_plugin_section_the_hosts_keys_are_one_setting_each() {
+    let (tree, errs, _) = merged(
+        "x {\n    enabled true\n    path \"/a.so\"\n    enabled false\n    path \"/b.so\"\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "x {\n  enabled \"false\"\n  path \"/b.so\"\n}\n");
+    // Below the section's own keys the names are the plugin's, and listed like any other.
+    let (tree, _, _) = merged(
+        "x {\n    y {\n        path \"/a\"\n        path \"/b\"\n    }\n}\n",
+        &[],
+    );
+    assert_eq!(tree, "x {\n  y {\n    path \"/a\"\n    path \"/b\"\n  }\n}\n");
+}
+
+#[test]
+fn in_a_plugin_section_a_leaf_and_a_block_with_no_key_replace_each_other_whole() {
+    let (tree, errs, _) = merged("p {\n    tint {\n        red 1\n    }\n    tint red=0.5\n}\n", &[]);
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "p {\n  tint red=0.5\n}\n");
+    let (tree, errs, _) = merged(
+        "p {\n    mode \"a\"\n    other 1\n    mode \"b\"\n    mode {\n        x 1\n    }\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(tree, "p {\n  mode {\n    x 1\n  }\n  other 1\n}\n");
 }
 
 #[test]

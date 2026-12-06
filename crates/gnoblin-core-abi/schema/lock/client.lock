@@ -175,6 +175,8 @@ member | output_config.position_y | property int rw,optional | 0.2.0
 member | output_config.scale | property double rw,optional | 0.2.0
 member | output_config.supersample | property double rw,optional | 0.2.0
 member | output_config.transform | property enum:output_transform rw,optional | 0.2.0
+member | output_transaction.add | method (output:object:output, config:object:output_config) | 0.2.0
+member | output_transaction.apply | method () -> object:operation | 0.2.0
 member | renderer.api_version | property string rw | 0.2.0
 member | renderer.device | property string rw | 0.2.0
 member | renderer.driver | property string rw | 0.2.0
@@ -187,4 +189,5 @@ object | gnoblin | base none service | 0.2.0
 object | gpu_memory | base none record | 0.2.0
 object | output | base none | 0.2.0
 object | output_config | base none record | 0.2.0
+object | output_transaction | base none | 0.2.0
 object | renderer | base none record | 0.2.0

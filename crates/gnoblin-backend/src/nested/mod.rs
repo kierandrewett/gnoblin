@@ -1657,6 +1657,14 @@ impl<S: Host + 'static> Backend<S> for Nested {
         Err(crate::InputSettingsRefusal::HostOwnsDevices)
     }
 
+    fn set_device_overrides(
+        &mut self,
+        _overrides: &[crate::input_settings::DeviceOverride],
+    ) -> Result<(), crate::InputSettingsRefusal> {
+        // The host's seat, as for the `input` section.
+        Err(crate::InputSettingsRefusal::HostOwnsDevices)
+    }
+
     fn output_controls(&self) -> crate::OutputControls {
         // The configuration's mode and scale win over what the parent gives the window, and the supersample factor and
         // the turn are the session's alone, so all four are configured here.

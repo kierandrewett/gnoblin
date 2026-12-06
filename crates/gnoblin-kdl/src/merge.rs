@@ -9,7 +9,7 @@
 //! | Block (children, no key)                    | Merged with a block of the same name, child by child                   |
 //! | Keyed block (children, one argument)        | Merged with a block of the same name and key, child by child           |
 //! | Leaf (no children)                          | Replaces the earlier node of the same name whole                       |
-//! | In a plugin section, a leaf with a key and properties (`gesture "mute" fingers=3`) | An entry known by its key like a keyed block: one of another key stays apart, one of the same key replaces it whole |
+//! | In a plugin section, a leaf                 | See [Plugin sections](#plugin-sections): a list in one stretch of a file, replaced whole by a later stretch |
 //! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                              |
 //! | An entry of a collection                    | Merged with the entry of the same key, whichever form wrote either     |
 //! | Top level, a plugin section: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
@@ -47,6 +47,27 @@
 //!
 //! A block has no properties and no argument but its key (the loader refuses them), so a merge has nothing to do with them; a
 //! leaf that replaces another brings its own.
+//!
+//! # Plugin sections
+//!
+//! A plugin has no schema to say which of its keys are settings and which are lists, so inside a plugin section (at any depth
+//! below the section's name) a leaf follows the stretch it is written in, a stretch being as above the part of one file between
+//! two `include` lines:
+//!
+//! 1. Leaves of one name written in one stretch are all kept, in the order written: `workspace "a"` and `workspace "b"` are a
+//!    list of two. Written twice, `radius 5` and `radius 10` are kept too; the plugin's reader of one setting refuses the pair
+//!    with both lines (`gnoblin_core::config::Block::get`).
+//! 2. A leaf of a name written in a later stretch (another file, or after an `include` line) replaces every earlier leaf of
+//!    that name, which is how `config.kdl` overrides a setting or a whole list of a drop-in it includes. It stands where the
+//!    first of them stood.
+//! 3. A leaf with a string key and properties (`gesture "mute" fingers=3`), the property form of a keyed block, is an entry
+//!    known by its key: one of another key stays apart, one of the same key replaces it whole. Blocks merge as above, a keyed
+//!    block with the block of the same name and key, so `rule "web" { … }` in a drop-in and in `config.kdl` are one rule.
+//! 4. The host's keys of a section, `enabled` and `path` ([`crate::plugins::RESERVED_KEYS`]), are one setting each: a later
+//!    leaf replaces the earlier one, as in a core section.
+//!
+//! A leaf is never known by an argument that is not a string, so `radius 5` is the setting `radius`, not an entry keyed `5`. A
+//! leaf replaces an earlier block of its name with no key whole, and such a block replaces an earlier leaf, in any stretch.
 
 use std::collections::HashMap;
 
@@ -94,6 +115,7 @@ pub(crate) fn merge_all(
         core: options.core,
         diagnostics,
         written: HashMap::new(),
+        leaf_writers: HashMap::new(),
         stretch: 0,
     };
     let mut merged: Vec<Node> = Vec::new();
@@ -152,6 +174,9 @@ struct Merger<'a> {
     diagnostics: &'a mut Vec<Diagnostic>,
     /// The stretches of files that wrote each entry with a key, by the place of the entry.
     written: HashMap<Vec<String>, Vec<(FileId, usize)>>,
+    /// The file and stretch that wrote each leaf of a plugin section in the tree, by its place: a leaf of a later stretch replaces
+    /// the leaves of its name an earlier one wrote, and one of the same stretch is listed beside them.
+    leaf_writers: HashMap<Span, (FileId, usize)>,
     /// The stretch of the file of the top-level node being applied: how many `include` lines of that file stand before it. The
     /// node's descendants are in the same file and stretch.
     stretch: usize,
@@ -195,6 +220,10 @@ impl Merger<'_> {
             .schema
             .first()
             .is_some_and(|section| !self.core.contains(&section.as_str()));
+        if plugin && is_listed_leaf(&node, here) {
+            self.listed_leaf(target, node);
+            return;
+        }
         let key_here = |node: &Node| if plugin { entry_key_of(node) } else { key_of(node) };
         let key = key_here(&node);
         let inner = here.block(&node.name, key.as_deref());
@@ -209,7 +238,55 @@ impl Merger<'_> {
             Some(index) if target[index].children.is_some() && node.children.is_some() => {
                 self.merge_block(&mut target[index], node, &inner);
             }
-            Some(index) => target[index] = self.settle(node, &inner),
+            Some(index) => {
+                let name = node.name.clone();
+                target[index] = self.settle(node, &inner);
+                // A block with no key over a list of leaves of its name replaces the whole list.
+                if plugin && target[index].children.is_some() {
+                    let mut at = 0;
+                    target.retain(|earlier| {
+                        at += 1;
+                        at - 1 == index
+                            || !(earlier.name == name && earlier.children.is_none() && entry_key_of(earlier).is_none())
+                    });
+                }
+            }
+        }
+    }
+
+    /// Applies a leaf of a plugin section that is neither keyed nor the host's (see the module's "Plugin sections"): it replaces a
+    /// block of its name with no key, or every leaf of its name an earlier stretch wrote, and is listed beside the leaves of its
+    /// name its own stretch wrote.
+    fn listed_leaf(&mut self, target: &mut Vec<Node>, node: Node) {
+        let writer = (node.span.file, self.stretch);
+        if let Some(index) = target
+            .iter()
+            .position(|earlier| earlier.name == node.name && earlier.children.is_some() && key_of(earlier).is_none())
+        {
+            self.leaf_writers.insert(node.span, writer);
+            target[index] = node;
+            return;
+        }
+        let stale: Vec<usize> = target
+            .iter()
+            .enumerate()
+            .filter(|(_, earlier)| {
+                earlier.name == node.name
+                    && earlier.children.is_none()
+                    && entry_key_of(earlier).is_none()
+                    && self.leaf_writers.get(&earlier.span) != Some(&writer)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        self.leaf_writers.insert(node.span, writer);
+        match stale.split_first() {
+            Some((&first, rest)) => {
+                target[first] = node;
+                for &index in rest.iter().rev() {
+                    target.remove(index);
+                }
+            }
+            None => target.push(node),
         }
     }
 
@@ -416,8 +493,21 @@ fn key_of(node: &Node) -> Option<String> {
     node.children.is_some().then(|| first.value.key_text())
 }
 
-/// The key of a node in a plugin section: its first argument, when it is a block or has properties.
+/// The key of a node in a plugin section: its first argument when it is a block, or its first argument when that is a string and
+/// it has properties. A leaf is never known by a number or a boolean: `radius 5` is the setting `radius`.
 fn entry_key_of(node: &Node) -> Option<String> {
     let first = node.args.first()?;
-    (node.children.is_some() || !node.props.is_empty()).then(|| first.value.key_text())
+    if node.children.is_some() {
+        return Some(first.value.key_text());
+    }
+    match first.value {
+        Scalar::Str(_) if !node.props.is_empty() => Some(first.value.key_text()),
+        _ => None,
+    }
+}
+
+/// A leaf of a plugin section that is listed by the stretch that writes it: no key, and not one of the host's keys of the section.
+fn is_listed_leaf(node: &Node, here: &Here) -> bool {
+    let host = here.schema.len() == 1 && crate::plugins::RESERVED_KEYS.contains(&node.name.as_str());
+    node.children.is_none() && entry_key_of(node).is_none() && !host
 }

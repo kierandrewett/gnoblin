@@ -91,6 +91,16 @@ member | device.context | property object:input_context rw | 0.2.0
 member | device.enabled | property bool rw | 0.2.0
 member | device.id | property string ro | 0.2.0
 member | device.name | property string ro | 0.2.0
+member | device_settings.acceleration | property enum:acceleration_profile rw,optional | 0.2.0
+member | device_settings.disable_while_typing | property bool rw,optional | 0.2.0
+member | device_settings.left_handed | property bool rw,optional | 0.2.0
+member | device_settings.middle_click_emulation | property bool rw,optional | 0.2.0
+member | device_settings.natural_scroll | property bool rw,optional | 0.2.0
+member | device_settings.scroll_speed | property double rw,optional | 0.2.0
+member | device_settings.speed | property double rw,optional | 0.2.0
+member | device_settings.tap_and_drag | property bool rw,optional | 0.2.0
+member | device_settings.tap_and_drag_lock | property bool rw,optional | 0.2.0
+member | device_settings.tap_to_click | property bool rw,optional | 0.2.0
 member | gesture_binding.on_begin | method (event:object:binding_event) -> bool? required | 0.2.0
 member | gesture_binding.on_cancel | method (event:object:binding_event) | 0.2.0
 member | gesture_binding.on_end | method (event:object:binding_event) | 0.2.0
@@ -122,6 +132,7 @@ member | input_context.settings | property object:seat_settings ro | 0.2.0
 member | input_hit.client | property object:client rw | 0.2.0
 member | input_hit.local_position | property object:input_point rw | 0.2.0
 member | input_manager.add_context | method (context:object:input_context) | 0.2.0
+member | input_manager.clear_device_settings | method (device:string) -> bool | 0.2.0
 member | input_manager.contexts | property list<object:input_context> ro | 0.2.0
 member | input_manager.device_added | signal (device:object:device) | 0.2.0
 member | input_manager.device_removed | signal (device:object:device) | 0.2.0
@@ -133,6 +144,7 @@ member | input_manager.find_device | method (id:string) -> object:device? | 0.2.
 member | input_manager.focused_client | property object:client ro | 0.2.0
 member | input_manager.primary | property object:input_context ro,always | 0.2.0
 member | input_manager.remove_context | method (context:object:input_context) -> bool | 0.2.0
+member | input_manager.set_device_settings | method (device:string, settings:object:device_settings) | 0.2.0
 member | input_point.x | property double rw | 0.2.0
 member | input_point.y | property double rw | 0.2.0
 member | key_binding.on_press | method (event:object:binding_event) -> bool? required | 0.2.0
@@ -234,6 +246,7 @@ object | binding_info | base none record | 0.2.0
 object | binding_options | base none record | 0.2.0
 object | claim_info | base none record | 0.2.0
 object | device | base none | 0.2.0
+object | device_settings | base none record | 0.2.0
 object | gesture_binding | base none interface | 0.2.0
 object | input_context | base none ctor(name) | 0.2.0
 object | input_hit | base none record | 0.2.0

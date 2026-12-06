@@ -1859,6 +1859,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-input-devices"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
 name = "gnoblin-plugin-launcher"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1867,6 +1875,15 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-layer-rules"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "regex",
 ]
 
 [[package]]
@@ -1903,6 +1920,14 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-output-profiles"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
 ]
 
 [[package]]

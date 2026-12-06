@@ -269,5 +269,11 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .method("remove_context", |_, cx, args| {
             remove_context(cx, args[0].object()?).map(Val::Bool)
+        })
+        .method("set_device_settings", |_, cx, args| {
+            super::device_settings::set(cx, args[0].text()?, &args[1]).map(|()| Val::None)
+        })
+        .method("clear_device_settings", |_, cx, args| {
+            super::device_settings::clear(cx, args[0].text()?).map(Val::Bool)
         });
 }

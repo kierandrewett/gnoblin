@@ -259,6 +259,24 @@ fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{
     )
 }
 
+/// The resolve of a blur that is drawn only where the node's own pixels are more opaque than `alpha` (0 to 1): [`RESOLVE`] behind
+/// a test of `second(uv)`, which the pass reads as `content`. A layer surface with transparent gaps (`layer-rules`'s
+/// `ignore-alpha`) is not blurred in them.
+#[must_use]
+pub fn alpha_masked_resolve(alpha: f64) -> String {
+    let resolve = RESOLVE.replacen("fn draw(", "fn resolve(", 1);
+    format!(
+        "{resolve}
+fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{
+    if (second(uv).a <= {alpha:.3}) {{
+        return vec4<f32>(0.0);
+    }}
+    return resolve(uv, p, t);
+}}
+"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +356,13 @@ mod tests {
             source.contains("array<vec4<f32>, 1>(vec4<f32>(0.000, 4.000, 65.000, 7.000))"),
             "{source}"
         );
+    }
+
+    #[test]
+    fn an_alpha_masked_resolve_tests_the_contents_alpha_against_the_threshold() {
+        let source = alpha_masked_resolve(0.25);
+        assert!(source.contains("fn resolve(uv: vec2<f32>"), "{source}");
+        assert_eq!(source.matches("fn draw(").count(), 1, "{source}");
+        assert!(source.contains("if (second(uv).a <= 0.250) {"), "{source}");
     }
 }

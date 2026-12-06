@@ -471,9 +471,10 @@ pub(super) struct World {
     pub(super) preexisting: Vec<Obj>,
     /// The windows in the order they were last focused.
     pub(super) focus: Vec<Obj>,
-    /// An `apply` waiting for its answer, by the token it went out under: the output and, for one this model sent, the operation. A
-    /// request another library made of an output (a hardware profile) has none: only the output's listeners hear its answer.
-    pub(super) applications: HashMap<u64, (Obj, Option<Obj>)>,
+    /// An `apply` waiting for its answer, by the token it went out under: the outputs it changes (several for an
+    /// `output_transaction`) and, for one this model sent, the operation. A request another library made of an output (a hardware
+    /// profile) has none: only the output's listeners hear its answer.
+    pub(super) applications: HashMap<u64, (Vec<Obj>, Option<Obj>)>,
     /// Notices the library says once.
     pub(super) noticed: HashSet<String>,
 }
@@ -794,10 +795,10 @@ impl World {
         }
     }
 
-    /// Settles the operations whose answer came: the operation, then the output's listeners.
+    /// Settles the operations whose answer came: the operation, then the listeners of each output it changes.
     fn settle_applications(&mut self, cx: &Cx<'_>, answers: &[(u64, String)]) {
         for (token, error) in answers {
-            let Some((output, operation)) = self.applications.remove(token) else {
+            let Some((outputs, operation)) = self.applications.remove(token) else {
                 continue;
             };
             if let Some(operation) = operation {
@@ -805,18 +806,20 @@ impl World {
                 super::operation::settle(cx, operation, outcome);
                 cx.later_on(operation, move |cx| cx.unhold(operation));
             }
-            let alive = cx
-                .with_state::<OutputNode, _>(output, |state| state.alive)
-                .unwrap_or(false);
-            if alive {
-                let held = self.holders(cx, self.output_root, output);
-                emit_member(
-                    cx,
-                    output,
-                    &held,
-                    "applied",
-                    vec![cx.object_value(output), Val::Text(error.clone())],
-                );
+            for output in outputs {
+                let alive = cx
+                    .with_state::<OutputNode, _>(output, |state| state.alive)
+                    .unwrap_or(false);
+                if alive {
+                    let held = self.holders(cx, self.output_root, output);
+                    emit_member(
+                        cx,
+                        output,
+                        &held,
+                        "applied",
+                        vec![cx.object_value(output), Val::Text(error.clone())],
+                    );
+                }
             }
         }
     }

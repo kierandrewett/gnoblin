@@ -1,0 +1,75 @@
+# The `input_devices` object: the settings plugins give single input devices, over the settings of their kind.
+#
+# The `input` section of the configuration document sets every mouse, every touchpad: once for each kind of device.
+# A plugin that sets one device (the `input-devices` plugin's `device "Logitech MX Master 3" { speed 0.3 }`) does it
+# here, because a setting for one device is not part of the document. The compositor lays each entry over the kind's
+# settings for the devices it names, and reapplies the entries to a device that arrives later.
+#
+# An entry is the calling connection's: two connections that name the same device and owner hold separate entries,
+# a connection takes back only its own, and the compositor takes back every entry of a connection when that
+# connection ends, so a device does not keep the settings of a plugin that is gone. The plugin host names the
+# owner after the generation of the plugin, so a reloaded plugin's new entries and its old ones are told apart.
+#
+# It is its own object for the reason `idle` is: an object is additive, and a property on `session` would have to be
+# published by every creator of that object.
+namespace = "gnoblin"
+version = "0.2.0"
+
+[[object]]
+name = "input_devices"
+since = "0.2.0"
+
+# The device each entry in force names, in the order the entries are laid (a later entry wins a setting both give):
+# the device's name, or its vendor and product as `vvvv:pppp`. Read-only: the compositor sets it.
+[[object.property]]
+name = "devices"
+type = "list<string>"
+since = "0.2.0"
+
+# Lay `settings` over the settings of their kind for the devices `device` names, under `owner`. Setting the same
+# owner and device again on the same connection replaces the entry where it stands. The operation fails with
+# `invalid-device-settings` when `device` names no device or `settings` is not an `input` section.
+[[object.method]]
+name = "set"
+since = "0.2.0"
+
+# Whose entry it is, unique to the caller: the plugin host uses the plugin's name and its generation.
+[[object.method.param]]
+name = "owner"
+type = "string"
+since = "0.2.0"
+
+# The devices: a device's exact name, or its USB or Bluetooth vendor and product in hexadecimal (`046d:4082`).
+[[object.method.param]]
+name = "device"
+type = "string"
+since = "0.2.0"
+
+# The settings, as the JSON of the configuration document's `input` section: an object with a `mouse`, `touchpad`,
+# `trackball` or `pointing-stick` section, each read by the devices of that kind (`{"mouse":{"speed":0.3}}`).
+[[object.method.param]]
+name = "settings"
+type = "string"
+since = "0.2.0"
+
+# Take back the entry `owner` set for `device` on the calling connection: the devices it named go back to the
+# settings of their kind and of the other entries. An entry the connection does not hold is a no-op, and the
+# operation is `done` either way.
+[[object.method]]
+name = "clear"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "owner"
+type = "string"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "device"
+type = "string"
+since = "0.2.0"
+
+# The device test or the settings of a `set` cannot be read. Nothing was recorded.
+[[error]]
+name = "invalid-device-settings"
+since = "0.2.0"

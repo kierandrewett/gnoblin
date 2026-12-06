@@ -3,7 +3,8 @@
 //! The configuration is written for a person (`touchpad.tap-to-click`, `mouse.speed`), and a device
 //! speaks in settings, per device, with one call per setting. This module is the join between the two,
 //! and it is shared by every backend: [`DeviceSettings::for_device`] picks the section that belongs to a
-//! device, [`DeviceBook`] keeps the accepted section and the devices it was applied to, and the device
+//! device, [`DeviceBook`] keeps the accepted section, the per-device entries a plugin laid over it
+//! ([`DeviceOverride`]) and the devices they were applied to, and the device
 //! side is [`Applier`], implemented by the hardware backend over libinput and by the headless backend
 //! as a recorder.
 //!
@@ -48,6 +49,11 @@
 //! 9. **A removed device keeps a book entry.** Its handle is dropped with it: `a_removed_device_is_forgotten`.
 //! 10. **One unsupported option is reported on every reload.** A device is told about a refused setting
 //!     once: `a_refusal_is_reported_once_per_device`.
+//! 11. **A per-device entry reaches another device, or replaces the whole kind.** An entry names a device by
+//!     its exact name or its vendor and product, and gives only what it says:
+//!     `a_matched_device_gets_its_entry_over_the_kind_and_an_unmatched_one_keeps_the_kind`.
+//! 12. **An entry that is taken back stays in the device.** The device goes back to its kind's settings, the
+//!     same way a line that leaves the document does (same test).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -292,6 +298,80 @@ pub struct RefusedSetting {
     pub refusal: SettingRefusal,
 }
 
+/// Which devices a per-device entry ([`DeviceOverride`]) is for: every device with this exact name, or every device with this
+/// USB or Bluetooth vendor and product.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DeviceMatch {
+    /// The name the device reports, compared exactly (`"Logitech MX Master 3"`).
+    Name(String),
+    /// The vendor and product numbers, written `vvvv:pppp` in hexadecimal (`046d:4082`).
+    VendorProduct {
+        /// The vendor number.
+        vendor: u32,
+        /// The product number.
+        product: u32,
+    },
+}
+
+impl DeviceMatch {
+    /// Reads a device test as a person writes it: two groups of one to four hexadecimal digits around a colon are a vendor and a
+    /// product, and anything else is a name.
+    ///
+    /// # Errors
+    ///
+    /// The text is empty or is more than one line: no device has such a name.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        if text.trim().is_empty() || text.contains(['\n', '\r']) {
+            return Err(format!(
+                "a device is named by its whole name or by vendor:product in hexadecimal (046d:4082), got {text:?}"
+            ));
+        }
+        let hex = |part: &str| {
+            (!part.is_empty() && part.len() <= 4 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .then(|| u32::from_str_radix(part, 16).ok())
+                .flatten()
+        };
+        if let Some((vendor, product)) = text.split_once(':')
+            && let (Some(vendor), Some(product)) = (hex(vendor), hex(product))
+        {
+            return Ok(Self::VendorProduct { vendor, product });
+        }
+        Ok(Self::Name(text.to_owned()))
+    }
+
+    /// Whether `info` is a device this test names.
+    #[must_use]
+    pub fn matches(&self, info: &DeviceInfo) -> bool {
+        match self {
+            Self::Name(name) => info.name == *name,
+            Self::VendorProduct { vendor, product } => info.vendor == *vendor && info.product == *product,
+        }
+    }
+}
+
+/// A device test as a person writes it: the name, or the vendor and product as four lowercase hexadecimal digits each.
+impl fmt::Display for DeviceMatch {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(name) => formatter.write_str(name),
+            Self::VendorProduct { vendor, product } => write!(formatter, "{vendor:04x}:{product:04x}"),
+        }
+    }
+}
+
+/// Settings for the devices one [`DeviceMatch`] names, laid over the settings of their kind.
+///
+/// `input` is read the way the document's `input` section is read for a device of each kind: a mouse reads its `mouse` section, a
+/// touchpad its `touchpad` section. A setting it gives a device replaces the setting of the same name that the kind gives; a setting it
+/// leaves out keeps the kind's.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DeviceOverride {
+    /// The devices it is for.
+    pub matcher: DeviceMatch,
+    /// Their settings, by kind.
+    pub input: Input,
+}
+
 /// What a device is given, and what it refused.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct DeviceSettings {
@@ -323,6 +403,22 @@ impl DeviceSettings {
             };
         }
         Self::from_config(input, info.kind)
+    }
+
+    /// [`DeviceSettings::for_device`] with the per-device entries that name `info` laid over it, in order: a setting an entry gives
+    /// replaces the one of the same name the kind or an earlier entry gave, and a setting no entry gives stays the kind's.
+    #[must_use]
+    pub fn layered(input: Option<&Input>, overrides: &[DeviceOverride], info: &DeviceInfo) -> Self {
+        let mut layered = Self::for_device(input, info);
+        for entry in overrides.iter().filter(|entry| entry.matcher.matches(info)) {
+            for setting in Self::for_device(Some(&entry.input), info).settings {
+                match layered.settings.iter_mut().find(|held| held.kind() == setting.kind()) {
+                    Some(held) => *held = setting,
+                    None => layered.settings.push(setting),
+                }
+            }
+        }
+        layered
     }
 
     /// The settings the configuration gives a device of this kind.
@@ -541,14 +637,16 @@ struct BookEntry<H> {
     told: BTreeSet<SettingKind>,
 }
 
-/// The accepted `input` section and the devices it was applied to.
+/// The accepted `input` section, the per-device entries laid over it, and the devices they were applied to.
 ///
 /// A backend keeps one. [`DeviceBook::add`] configures a device from the section the moment it arrives,
-/// [`DeviceBook::set_input`] re-applies a changed section to every device the backend has, and
+/// [`DeviceBook::set_input`] re-applies a changed section to every device the backend has,
+/// [`DeviceBook::set_overrides`] does the same for changed per-device entries, and
 /// [`DeviceBook::remove`] forgets a device that went away, so a device plugged in again is configured as
 /// a new one.
 pub struct DeviceBook<H> {
     input: Option<Input>,
+    overrides: Vec<DeviceOverride>,
     devices: BTreeMap<DeviceId, BookEntry<H>>,
 }
 
@@ -556,6 +654,7 @@ impl<H> Default for DeviceBook<H> {
     fn default() -> Self {
         Self {
             input: None,
+            overrides: Vec::new(),
             devices: BTreeMap::new(),
         }
     }
@@ -566,6 +665,7 @@ impl<H> fmt::Debug for DeviceBook<H> {
         formatter
             .debug_struct("DeviceBook")
             .field("input", &self.input.is_some())
+            .field("overrides", &self.overrides.len())
             .field("devices", &self.devices.len())
             .finish()
     }
@@ -608,12 +708,12 @@ impl<H: Applier> DeviceBook<H> {
         self.devices.get(&id).map(|entry| &entry.applied)
     }
 
-    /// Takes a device that arrived and configures it from the accepted section.
+    /// Takes a device that arrived and configures it from the accepted section and the per-device entries that name it.
     ///
     /// A device announced twice replaces the first entry, and is configured as new. Returns what the
     /// device refused that nobody has been told about.
     pub fn add(&mut self, info: &DeviceInfo, mut handle: H) -> Vec<DeviceRefusal> {
-        let mut applied = DeviceSettings::for_device(self.input.as_ref(), info);
+        let mut applied = DeviceSettings::layered(self.input.as_ref(), &self.overrides, info);
         applied.apply(None, &mut handle);
         let mut entry = BookEntry {
             info: info.clone(),
@@ -637,9 +737,31 @@ impl<H: Applier> DeviceBook<H> {
     /// been told about.
     pub fn set_input(&mut self, input: Input) -> Vec<DeviceRefusal> {
         self.input = Some(input);
+        self.reapply()
+    }
+
+    /// The per-device entries the book lays over the section, in the order they are laid.
+    #[must_use]
+    pub fn overrides(&self) -> &[DeviceOverride] {
+        &self.overrides
+    }
+
+    /// Takes the whole list of per-device entries and applies it to every device the book holds: a device an entry names gets the
+    /// entry's settings over its kind's, and a device no entry names any more goes back to its kind's. A later entry wins over an
+    /// earlier one for a setting both give.
+    ///
+    /// A device whose settings did not change is not touched. Returns what devices refused that nobody has
+    /// been told about.
+    pub fn set_overrides(&mut self, overrides: Vec<DeviceOverride>) -> Vec<DeviceRefusal> {
+        self.overrides = overrides;
+        self.reapply()
+    }
+
+    /// Applies the section and the entries to every device whose settings they change.
+    fn reapply(&mut self) -> Vec<DeviceRefusal> {
         let mut news = Vec::new();
         for entry in self.devices.values_mut() {
-            let mut next = DeviceSettings::for_device(self.input.as_ref(), &entry.info);
+            let mut next = DeviceSettings::layered(self.input.as_ref(), &self.overrides, &entry.info);
             if next.settings == entry.applied.settings {
                 continue;
             }
@@ -1395,5 +1517,120 @@ mod tests {
         assert_eq!(held.get(SettingKind::Speed), Some(&Setting::Speed(0.5)));
         book.set_input(Input::default());
         assert_eq!(book.device(mouse.id).expect("held").settings().count(), 0);
+    }
+
+    fn mouse_natural(natural: bool) -> Input {
+        Input {
+            mouse: Some(Mouse {
+                natural_scroll: Some(Inherit::Value(natural)),
+                ..Mouse::default()
+            }),
+            ..Input::default()
+        }
+    }
+
+    fn entry(matcher: &str, input: Input) -> DeviceOverride {
+        DeviceOverride {
+            matcher: DeviceMatch::parse(matcher).expect("a device test"),
+            input,
+        }
+    }
+
+    #[test]
+    fn a_device_test_is_a_vendor_and_product_or_a_whole_name() {
+        assert_eq!(
+            DeviceMatch::parse("046d:4082"),
+            Ok(DeviceMatch::VendorProduct {
+                vendor: 0x046d,
+                product: 0x4082
+            })
+        );
+        assert_eq!(
+            DeviceMatch::parse("Logitech MX Master 3"),
+            Ok(DeviceMatch::Name("Logitech MX Master 3".to_owned()))
+        );
+        // Too many digits, or no digits on one side, is a name: no vendor number has five hexadecimal digits.
+        assert_eq!(
+            DeviceMatch::parse("12345:1"),
+            Ok(DeviceMatch::Name("12345:1".to_owned()))
+        );
+        assert_eq!(DeviceMatch::parse("Mouse:"), Ok(DeviceMatch::Name("Mouse:".to_owned())));
+        assert!(DeviceMatch::parse("").is_err());
+        assert!(DeviceMatch::parse("two\nlines").is_err());
+        assert_eq!(DeviceMatch::parse("46D:4082").expect("a test").to_string(), "046d:4082");
+    }
+
+    #[test]
+    fn a_matched_device_gets_its_entry_over_the_kind_and_an_unmatched_one_keeps_the_kind() {
+        let mut book: DeviceBook<VirtualDevice> = DeviceBook::new();
+        let master = DeviceInfo::new(DeviceId::new(1), "Logitech MX Master 3", DeviceKind::Mouse);
+        let mut by_number = DeviceInfo::new(DeviceId::new(2), "USB Optical Mouse", DeviceKind::Mouse);
+        by_number.vendor = 0x046d;
+        by_number.product = 0xc077;
+        let other = DeviceInfo::new(DeviceId::new(3), "Another Mouse", DeviceKind::Mouse);
+        for info in [&master, &by_number, &other] {
+            book.add(info, VirtualDevice::default());
+        }
+        book.set_input(mouse_speed(0.5));
+        book.set_overrides(vec![
+            entry("Logitech MX Master 3", mouse_natural(true)),
+            entry("046d:c077", mouse_speed(-0.5)),
+        ]);
+        let held = |book: &DeviceBook<VirtualDevice>, id: u64| {
+            book.device(DeviceId::new(id))
+                .expect("held")
+                .settings()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            held(&book, 1),
+            vec![Setting::Speed(0.5), Setting::NaturalScroll(true)],
+            "the named mouse keeps the kind's speed and adds its own natural scroll"
+        );
+        assert_eq!(
+            held(&book, 2),
+            vec![Setting::Speed(-0.5)],
+            "the numbered mouse's speed replaces the kind's"
+        );
+        assert_eq!(
+            held(&book, 3),
+            vec![Setting::Speed(0.5)],
+            "a mouse no entry names keeps the kind's settings"
+        );
+
+        // A device that arrives later is configured with its entry at once.
+        let late = DeviceInfo::new(DeviceId::new(4), "Logitech MX Master 3", DeviceKind::Mouse);
+        book.add(&late, VirtualDevice::default());
+        assert_eq!(held(&book, 4), vec![Setting::Speed(0.5), Setting::NaturalScroll(true)]);
+
+        // Taking the entries away puts every device back to the kind's settings.
+        book.set_overrides(Vec::new());
+        for id in 1..=4 {
+            assert_eq!(
+                held(&book, id),
+                vec![Setting::Speed(0.5)],
+                "device {id} is back to the kind's settings"
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_entry_wins_and_a_section_for_another_kind_gives_nothing() {
+        let mut book: DeviceBook<Fake> = DeviceBook::new();
+        let mouse = device(1, DeviceKind::Mouse);
+        let touchpad = device(2, DeviceKind::Touchpad);
+        book.add(&mouse, Fake::default());
+        book.add(&touchpad, Fake::default());
+        book.set_overrides(vec![
+            entry("test device", mouse_speed(0.25)),
+            entry("test device", mouse_speed(0.75)),
+        ]);
+        assert_eq!(book.device(mouse.id).expect("held").seen, vec![Setting::Speed(0.75)]);
+        let touchpad = book.device(touchpad.id).expect("held");
+        assert!(
+            touchpad.seen.is_empty() && touchpad.resets.is_empty(),
+            "a mouse section does not reach a touchpad of the same name"
+        );
     }
 }

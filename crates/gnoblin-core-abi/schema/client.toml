@@ -1355,6 +1355,67 @@ type = "bool"
 name = "presented_ms"
 type = "double"
 
+# Changes to several outputs applied as one arrangement: what `output.apply` does for one output, for all of them at once. The layout
+# is checked with every output's change in place, so monitors can trade places, and nothing is driven unless the whole arrangement
+# can be. If the backend then refuses a mode, every output is put back. A plugin makes one with `OutputTransaction::new`, adds each
+# output's change, and applies it once.
+[[object]]
+name = "output_transaction"
+since = "0.2.0"
+kind = "handle"
+example.rust = '''
+use gnoblin::{Gnoblin, OutputConfig, OutputTransaction};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    let outputs = g.outputs()?;
+    let (Some(left), Some(right)) = (outputs.at(0)?, outputs.at(1)?) else {
+        return Ok(());
+    };
+    // The two 1920 pixels wide monitors trade places: each alone would overlap the other, together they do not.
+    let place = |x| OutputConfig {
+        position_x: Some(x),
+        position_y: Some(0),
+        ..OutputConfig::default()
+    };
+    let transaction = OutputTransaction::new(&g.objects()?)?;
+    transaction.add(&left, &place(1920))?;
+    transaction.add(&right, &place(0))?;
+    transaction.apply()?.catch(|g, error, code| {
+        let text = format!("Display change refused ({code}): {error}");
+        g.spawn(["notify-send", text.as_str()])?;
+        Ok(())
+    })?;
+    Ok(())
+}
+'''
+
+# Adds `output`'s change. A key `config` leaves out keeps the output's value. A bad value is refused here, naming the key, as
+# `output.apply` refuses it; so is an output that is gone, one the transaction already has, and any change after `apply`.
+[[object.method]]
+name = "add"
+since = "0.2.0"
+raises = ["invalid_argument", "not_found"]
+
+# The output to change.
+[[object.method.param]]
+name = "output"
+type = "object:output"
+
+# What to change.
+[[object.method.param]]
+name = "config"
+type = "object:output_config"
+
+# Sends every change to the compositor as one arrangement. The compositor answers a frame later and the returned operation settles
+# with it: it succeeds, or fails with the compositor's own words, and then no output was changed. Each output's listeners hear the
+# answer as `applied`. Refused for a transaction with no change and for a second `apply`.
+[[object.method]]
+name = "apply"
+since = "0.2.0"
+returns = "object:operation"
+raises = ["invalid_argument", "not_found"]
+
 # The desktop's object model: the roots every plugin starts from. One exists for each generation. The library's other services (the
 # session, the input manager, dialogs, idle, launches) are added to it by the modules that serve them.
 [[object]]
