@@ -72,6 +72,8 @@ impl CompositorHandler for State {
         // A lock surface with a buffer is the only surface input may reach while the
         // session is covered, so the lock hears about it before anything else runs.
         self.lock_surface_committed(surface);
+        // A drag icon's commit moves it by its offset and changes what is drawn at the drag point.
+        self.drag_icon_committed(surface);
         if is_sync_subsurface(surface) {
             // A synchronous subsurface's commit is applied with its parent's, so
             // attributing it here would report a window change twice.

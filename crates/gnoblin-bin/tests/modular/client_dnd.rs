@@ -121,6 +121,9 @@ impl Drag {
         }
         let target = &mut self.target;
         session.wait_for("the drag enters the target's window", |_| target.drag().entered >= 1);
+        // The target answered the enter (`accept`, `set_actions`) while dispatching it; one more round trip sends the
+        // answer and waits until the session has read it, as a toolkit's answer reaches it long before the release.
+        target.drag();
     }
 }
 

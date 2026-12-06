@@ -22,6 +22,7 @@ use smithay::wayland::selection::{SelectionHandler, SelectionSource, SelectionTa
 use gnoblin_backend::selection::{self as bridge, SelectionTarget as BackendTarget};
 
 use crate::State;
+use crate::drag_icon::DragIcon;
 use crate::selection_bridge::{PasteRoute, ToX11};
 use crate::xwayland::set_x11_selection_owner;
 
@@ -103,14 +104,15 @@ pub(crate) enum ClientDrag {
     Idle,
     /// A drag started by a pointer button runs as the pointer's grab.
     Pointer,
-    /// A drag started by a touch point runs as the touch grab.
-    Touch,
+    /// A drag started by a touch point runs as the touch grab; `slot` is that point (Smithay's `TouchSlot` as a number).
+    Touch { slot: i32 },
 }
 
 /// A drag and drop started by a client (`wl_data_device.start_drag`), which Smithay has checked against the implicit
 /// grab of the press or touch that the serial names. The drag becomes that input's grab: Smithay's `DnDGrab` tells the
 /// surfaces under it `enter`, `motion` and `leave`, and the one under it at the release `drop`. A release over no
-/// target, Escape (`State::cancel_client_drag`) or a grab the seat takes away cancels the source.
+/// target, Escape (`State::cancel_client_drag`) or a grab the seat takes away cancels the source. The icon the client
+/// named is composited at the drag point until the drag ends (`drag_icon.rs`).
 ///
 /// Smithay's default cancelled every drag, so no client drag and drop worked (gnoblin-03id).
 impl WaylandDndGrabHandler for State {
@@ -122,8 +124,6 @@ impl WaylandDndGrabHandler for State {
         serial: Serial,
         type_: GrabType,
     ) {
-        // The drag icon is not drawn yet (gnoblin-03id): the drag works without it.
-        let _ = icon;
         let display = self.display_handle.clone();
         match type_ {
             GrabType::Pointer => {
@@ -134,6 +134,7 @@ impl WaylandDndGrabHandler for State {
                     return;
                 };
                 self.client_drag = ClientDrag::Pointer;
+                self.drag_icon = icon.map(DragIcon::new);
                 pointer.set_grab(
                     self,
                     DnDGrab::new_pointer(&display, start_data, source, seat),
@@ -149,7 +150,10 @@ impl WaylandDndGrabHandler for State {
                     source.cancel();
                     return;
                 };
-                self.client_drag = ClientDrag::Touch;
+                self.client_drag = ClientDrag::Touch {
+                    slot: i32::from(start_data.slot),
+                };
+                self.drag_icon = icon.map(DragIcon::new);
                 touch.set_grab(self, DnDGrab::new_touch(&display, start_data, source, seat), serial);
             }
         }
@@ -172,16 +176,22 @@ impl DndGrabHandler for State {
             ?at,
             "a client drag was dropped"
         );
-        self.client_drag = ClientDrag::Idle;
+        self.end_client_drag();
     }
 
     fn cancelled(&mut self, _seat: Seat<Self>, at: Point<f64, Logical>) {
         log::debug!(area = "dnd", ?at, "a client drag was cancelled");
-        self.client_drag = ClientDrag::Idle;
+        self.end_client_drag();
     }
 }
 
 impl State {
+    /// Forgets the client drag that ended, and its icon, which the next frame erases.
+    fn end_client_drag(&mut self) {
+        self.client_drag = ClientDrag::Idle;
+        self.drag_icon = None;
+    }
+
     /// Cancels the client drag under way, as Escape does: the grab is taken away, which cancels the source and tells
     /// the surface under the drag `leave`. Returns whether there was one.
     pub(crate) fn cancel_client_drag(&mut self) -> bool {
@@ -192,7 +202,7 @@ impl State {
                 pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
                 pointer.frame(self);
             }
-            ClientDrag::Touch => {
+            ClientDrag::Touch { .. } => {
                 let touch = self.touch.clone();
                 touch.unset_grab(self);
             }

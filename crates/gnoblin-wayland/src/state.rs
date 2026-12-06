@@ -636,6 +636,8 @@ pub struct State {
     pub(crate) cursor_image: CursorImageStatus,
     /// The client drag and drop under way, if any (`glue/wl_data_device_manager.rs`).
     pub(crate) client_drag: crate::glue::ClientDrag,
+    /// The icon the client drag under way draws at the drag point, if it gave one (`drag_icon.rs`).
+    pub(crate) drag_icon: Option<crate::drag_icon::DragIcon>,
     /// Set when a client changes the pointer image; the composer is told at the next frame.
     pub(crate) cursor_shape_changed: bool,
     /// The logical cursor size in pixels, from the configuration.
@@ -1027,6 +1029,7 @@ impl State {
             held_text_inputs: HashMap::new(),
             cursor_image: CursorImageStatus::default_named(),
             client_drag: crate::glue::ClientDrag::Idle,
+            drag_icon: None,
             cursor_shape_changed: false,
             cursor_chain: crate::cursor::cursor_chain(&cursor),
             cursor_size: cursor.size,
@@ -3509,6 +3512,7 @@ impl State {
                 }
             }
             self.answer_layer_frame_callbacks(time);
+            self.answer_drag_icon_frame_callbacks(time);
         }
         for surface in self.owner_mapped_lock_surfaces() {
             Self::done_frame_callbacks(&surface, time);
@@ -4154,9 +4158,16 @@ impl State {
                     return;
                 };
                 point.location = location;
+                // A touch point that drags a client's drag and drop looks for its target as it moves: the drag's grab
+                // enters and leaves the surfaces under it. Any other point stays with the surface it went down on.
+                let focus = if matches!(self.client_drag, crate::glue::ClientDrag::Touch { .. }) {
+                    self.surface_under(location)
+                } else {
+                    None
+                };
                 touch.motion(
                     self,
-                    None,
+                    focus,
                     &TouchMotionEvent {
                         slot: TouchSlot::from(Some(slot)),
                         location,
@@ -4187,6 +4198,12 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Where the touch point of `slot` (Smithay's `TouchSlot` as a number) is now, while it is down.
+    pub(crate) fn touch_location(&self, slot: i32) -> Option<SmithayPoint<f64, Logical>> {
+        let slot = u32::try_from(slot).ok()?;
+        self.touch_points.get(&slot).map(|point| point.location)
     }
 
     /// Ends the touch points that went down on `surface`, as lifts, because the surface is going away.
@@ -4757,6 +4774,8 @@ impl Host for State {
         // damaged before the damage is taken.
         let redraw = std::mem::take(&mut self.cursor_shape_changed);
         self.update_cursor(redraw);
+        // So is the drag icon's, which follows the pointer or the touch point that drags.
+        self.update_drag_icon();
         // The compositor's own changes since the last frame lead the batch the drain publishes.
         self.record_compositor_changes();
         for node in self.composer.take_tree_ready() {
@@ -4878,7 +4897,10 @@ impl Host for State {
             crate::server::VisualAccessibilitySettings::default()
         };
         let changed = if self.lock.state() == LockState::Unlocked {
-            self.composer.compose(output, frame)
+            let changed = self.composer.compose(output, frame);
+            // A client's drag icon is drawn over everything the composer drew, and under the cursor.
+            self.push_drag_icon(output, frame);
+            changed
         } else {
             self.cover_frame(output, frame)
         };

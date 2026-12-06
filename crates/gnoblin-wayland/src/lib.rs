@@ -217,6 +217,7 @@ mod cursor;
 mod decoration;
 mod devices;
 mod dispatch;
+mod drag_icon;
 mod extension;
 mod foreign_toplevels;
 mod frame;
