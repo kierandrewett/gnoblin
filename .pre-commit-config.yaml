@@ -1,8 +1,19 @@
 # Shared language checks match Bingux; Gnoblin also syncs issue tracking.
 minimum_pre_commit_version: "4.6.2"
 default_stages: [pre-commit]
+# pre-merge-commit lets no-commit-to-branch refuse a merge commit on main too. Run `pre-commit install` again after
+# this list changes.
+default_install_hook_types: [pre-commit, pre-merge-commit]
 exclude: '(^|/)(build|install|dist|target|node_modules|vendor|third_party)/|\.patch$|\.lock$'
 repos:
+  # main changes only by merging a pull request. This refuses a commit or merge commit on main before anything else
+  # runs. --no-verify skips it, so the branch rule on GitHub is what enforces pull requests.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch
+        args: [--branch, main]
+        stages: [pre-commit, pre-merge-commit]
   - repo: local
     hooks:
       - id: markdown-jev-review

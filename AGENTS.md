@@ -49,8 +49,22 @@ Never break or work around these rules.
   reset, clean, overwrite or stage it.
 - Deliver the whole outcome the request asks for. A plan or a partial source edit is not an implementation.
 - Ask only when missing information blocks a safe or correct decision. Otherwise state your assumption and continue.
-- Commit as you go, in small conventional commits that each leave the tree working (CONTRIBUTING.md, step 6). Deploy
-  (the website, packages, releases) only when the user asks.
+
+## Branches and pull requests
+
+- `main` changes only when a maintainer merges a pull request. Never commit on `main` or push to it. The
+  `no-commit-to-branch` hook refuses the commit, and GitHub refuses the push.
+- One task is one branch and one pull request. Commit on the branch as you go, in small conventional commits that each
+  leave the tree working (CONTRIBUTING.md, step 6). Then push the branch and open the pull request (step 7).
+- An agent opens the pull request, reports its link and stops. Never merge a pull request. Deploy (the website,
+  packages, releases) only when the user asks.
+
+## Scope
+
+- Change only the files that your task needs. If you find a problem anywhere else, file an issue (see "Issue
+  tracking"). Do not fix it on your branch.
+- Do not edit, revert or reformat changes that you did not make.
+- Do not change this file, `.github/` or the hook configuration unless your task is about them.
 
 ## Documentation in the same change
 
