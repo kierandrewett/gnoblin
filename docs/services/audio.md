@@ -38,27 +38,11 @@ fn toggle_mute(g: &Gnoblin) -> gnoblin::Result<()> {
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?;
-    let context = Gnoblin::get(&objects)?.input()?.primary()?;
-    // The two volume keys differ only in the step, so they share one binding.
+    // The two volume keys differ only in the step.
     for (chord, step) in [("Super+Up", 0.05), ("Super+Down", -0.05)] {
-        context.bind_with(
-            chord,
-            Some(move |g: &Gnoblin, _| {
-                nudge(g, step)?;
-                Ok(true)
-            }),
-            None,
-        )?;
+        g.bind(chord, move |g| nudge(g, step))?;
     }
-    context.bind_with(
-        "Super+m",
-        Some(|g: &Gnoblin, _| {
-            toggle_mute(g)?;
-            Ok(true)
-        }),
-        None,
-    )?;
+    g.bind("Super+m", toggle_mute)?;
     Ok(())
 }
 ```

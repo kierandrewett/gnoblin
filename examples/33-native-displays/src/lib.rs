@@ -8,8 +8,8 @@
 //!   gives the output a display of the library's again;
 //! - tries what the checks refuse: a scale out of range, a display with nothing to present, a second display over an output that has one.
 //!
-//! Every line it logs starts with `displays:`. Build it with `cargo build -p gnoblin-example-native-displays` and run it with
-//! `gnoblin ./target/debug/libnative_displays.so`.
+//! Every line it logs starts with `displays:`. Build it with `cargo build -p gnoblin-example-native-displays` and turn it on with a
+//! `native-displays` block in `config.kdl`; `examples/README.md` shows how.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

@@ -11,8 +11,8 @@
 //!   leaves out is an `Option`, one it always sends is the type itself);
 //! - keeps the profile in the closure of a chord: `<Super>e` takes it out of the profiles and puts it back.
 //!
-//! Every line it logs starts with `object:`. Build it with `cargo build -p gnoblin-example-native-object` and run it with
-//! `gnoblin ./target/debug/libnative_object.so`.
+//! Every line it logs starts with `object:`. Build it with `cargo build -p gnoblin-example-native-object` and turn it on with a
+//! `native-object` block in `config.kdl`; `examples/README.md` shows how.
 
 use std::cell::Cell;
 use std::rc::Rc;

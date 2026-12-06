@@ -1,7 +1,8 @@
 //! The core half of the Rust SDK for Gnoblin plugins: safe wrappers over the installed `libgnoblin-core`.
 //!
 //! A plugin does not name this crate. It depends on `gnoblin`, which re-exports everything here at its root and adds the entry
-//! attribute `#[gnoblin::main]` and the desktop library (`gnoblin::std`); its documentation has the first plugin. This crate holds
+//! attribute `#[gnoblin::main]`, the desktop library (`gnoblin::std`) and the services (`gnoblin::services`); its documentation
+//! has the first plugin. This crate holds
 //! `extern` declarations of the installed `libgnoblin-core` and the typed classes of its object model, and never a copy of the
 //! compositor: the link is to the library the user has installed, so a compatible update of that library changes what a plugin runs
 //! on without recompiling it. `gnoblin-core-abi` is the contract behind the classes.
@@ -18,15 +19,13 @@
 //!   as its first argument.
 //! - [`Client`], [`Output`] and the rest of the classes of the model, at the root of this crate. They live in [`objects`] too.
 //! - [`Fail`] and [`Res`]: the error a call of a class returns, and its `Result`. [`Listener`]: the handle of a listener a class
-//!   made.
+//!   made, which stops listening when it is dropped unless it is kept ([`Listener::keep`]).
 //!
 //! The desktop above the core (workspaces, layouts, styles and the scene) is the optional `gnoblin-std` crate, which `gnoblin`
-//! re-exports as `gnoblin::std`. The guide to [plugins in Rust](https://gnoblin.org/docs/rust-plugin) walks through a first plugin, and
-//! the same API is also documented for [TypeScript](https://gnoblin.org/reference/typescript/) and
-//! [Python](https://gnoblin.org/reference/python/).
+//! re-exports as `gnoblin::std`. [Write a plugin](https://gnoblin.org/docs/write-a-plugin) walks through a first plugin.
 //!
-//! [`host`] is the layer the language runtimes stand on (the node tree, signals, verbs and processes by name). It is plumbing for
-//! them, not API for a plugin.
+//! [`host`] is the layer under the classes (the node tree, signals, verbs and processes by name). It is plumbing, not API for a
+//! plugin.
 //!
 //! ## Threads
 //!
@@ -76,8 +75,8 @@ pub use gnoblin_object::typed::{Listener, Octets};
 pub use gnoblin_object::{Fail, Res, Timing, Val};
 pub use objects::*;
 
-/// The layer the language runtimes (Python, JavaScript) stand on: the node tree of the compositor, signals and verbs by name,
-/// processes, the write stage and the host handle. It is plumbing for them, not API for a plugin: a plugin uses the classes at the
+/// The layer under the classes: the node tree of the compositor, signals and verbs by name,
+/// processes, the write stage and the host handle. It is plumbing, not API for a plugin: a plugin uses the classes at the
 /// root of this crate, and the documentation never teaches a path under `host`.
 pub mod host {
     pub use crate::callback::CallbackResult;

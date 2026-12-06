@@ -1,6 +1,8 @@
 //! Bundled plugin `media-keys`: the volume, microphone and media player keys, each running one command (`wpctl` for the
 //! default sink and source, `playerctl` for the player).
 //!
+//! To learn from: the smallest bundled plugin that binds keys, one seat binding per key, each starting a program.
+//!
 //! Turn it off with `media-keys false` in `config.kdl`.
 
 use gnoblin::Gnoblin;

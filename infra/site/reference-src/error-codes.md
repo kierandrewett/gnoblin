@@ -15,5 +15,5 @@ One set of codes covers every failure of the API, and the codes are snake_case. 
 | `cancelled`        | `cancel()` or the caller stopped the operation.                            |
 | `timed_out`        | The operation reached its deadline.                                        |
 | `unavailable`      | The compositor or a session service is not ready, or there is no seat.     |
-| `internal`         | An unexpected error occurred, such as a throw inside `map`.                |
+| `internal`         | An unexpected error occurred, such as a panic the plugin host caught.      |
 | `config_rejected`  | The configuration document refused a value, or a reload was refused.       |

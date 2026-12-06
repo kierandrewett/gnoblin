@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-style"
-description = "Example 25: a native plugin that styles every window, runs a transition that it aborts, and reads what the library put back."
+description = "Gnoblin example plugin that styles every window, runs a transition, aborts it, and reads what the library put back."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,9 +1,9 @@
 //! Example 10: a plugin you can rebuild while it runs.
 //!
-//! Edit this file, build it (`cargo build`), and the running compositor loads the new library without a restart and without
+//! Turn it on with `hot-reload { watch true }` in `config.kdl` (`examples/README.md` shows how), then edit this file and build it
+//! with `cargo build -p gnoblin-example-hot-reload`. The running compositor loads the new library without a restart and without
 //! disturbing a single client: every window stays open on the same Wayland connection and surface, and the node ids the plugin
-//! sees do not change. What makes this plugin reload well is
-//! five habits, each a few lines below:
+//! sees do not change. What makes this plugin reload well is five habits, each a few lines below:
 //!
 //! 1. **State goes through `keep_state`.** The count of windows placed so far lives in the kept state, under a name and a
 //!    version, and the next generation reads it back. The plugin's own variables die with its generation.

@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-input"
-description = "Example 28: a native plugin that binds key chords on the seat's input context of libgnoblin-core: shared claims, priority, decline, and a chord handed to the next generation across a reload."
+description = "Gnoblin example plugin on the core alone: key bindings with priority and decline, and a key handed to the next generation on a reload."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

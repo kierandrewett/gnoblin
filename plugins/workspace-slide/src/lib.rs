@@ -1,6 +1,8 @@
 //! Bundled plugin `workspace-slide`: std's `WorkspaceSlideBinding` on a three-finger swipe, which slides to the next or previous
 //! workspace with the fingers.
 //!
+//! To learn from: a std gesture binding in a few lines.
+//!
 //! Turn it off with `workspace-slide false` in `config.kdl`.
 
 use gnoblin::Gnoblin;

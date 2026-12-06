@@ -1,6 +1,8 @@
 //! Bundled plugin `pointer-drags`: Super+drag moves a window (`MoveBinding`, which snaps to the output's edges when
 //! `edge-tiling` is on) and Super+right-drag resizes it (`ResizeBinding`).
 //!
+//! To learn from: starting the std library's ready-made bindings in a few lines.
+//!
 //! Turn it off with `pointer-drags false` in `config.kdl`.
 
 use gnoblin::Gnoblin;

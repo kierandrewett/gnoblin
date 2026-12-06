@@ -3,6 +3,9 @@
 //! The plugin binds `Super+Up` and `Super+Down` to the default output's volume, `Super+m` to its mute and `Super+n` to the next output
 //! device as the default, and logs what the audio and privacy services read when it starts and when they change. It uses the core and
 //! the services library and no std. Every line it logs starts with `audio` or `privacy`.
+//!
+//! Build it with `cargo build -p gnoblin-example-services-audio` and turn it on with a `services-audio` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use gnoblin::services::audio::{Audio, AudioDirection};
 use gnoblin::services::prelude::*;

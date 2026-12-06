@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-std-prelude"
-description = "Example 2: a desktop plugin written on gnoblin-std. One floating workspace for every output, the windows that open join the workspace of their output, and a chord starts a terminal."
+description = "Gnoblin example plugin on the std library: one floating workspace per output, keys that walk the workspaces, and a key that starts a terminal."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

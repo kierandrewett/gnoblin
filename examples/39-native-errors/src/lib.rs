@@ -7,8 +7,8 @@
 //! - a window that has closed is still a `Client`, and a call on it is refused with `not_found`, by `Client#<id>.close`;
 //! - a context with no name is a bad argument: it has no code at all (`Fail::reason` is none).
 //!
-//! Every line it logs starts with `errors:`. Build it with
-//! `cargo build -p gnoblin-example-native-errors` and run it with `gnoblin ./target/debug/libnative_errors.so`.
+//! Every line it logs starts with `errors:`. Build it with `cargo build -p gnoblin-example-native-errors` and turn it on with a
+//! `native-errors` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::{Gnoblin, InputContext};
 

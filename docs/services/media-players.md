@@ -48,24 +48,8 @@ fn skip(g: &Gnoblin) -> gnoblin::Result<()> {
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?;
-    let context = Gnoblin::get(&objects)?.input()?.primary()?;
-    context.bind_with(
-        "Super+p",
-        Some(|g: &Gnoblin, _| {
-            toggle(g)?;
-            Ok(true)
-        }),
-        None,
-    )?;
-    context.bind_with(
-        "Super+n",
-        Some(|g: &Gnoblin, _| {
-            skip(g)?;
-            Ok(true)
-        }),
-        None,
-    )?;
+    g.bind("Super+p", toggle)?;
+    g.bind("Super+n", skip)?;
     Ok(())
 }
 ```

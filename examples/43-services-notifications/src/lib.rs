@@ -4,6 +4,9 @@
 //! starts and what it is told after: notifications that arrive, are sent again under their id, or close. It binds `Super+s` to serve
 //! again, `Super+Return` to choose the first action of the newest notification, `Super+d` to dismiss it and `Super+r` to reply to it. It
 //! uses the core and the services library and no std. Every line it logs starts with `notifications`.
+//!
+//! Build it with `cargo build -p gnoblin-example-services-notifications` and turn it on with a `services-notifications` block in
+//! `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::services::notifications::{Notification, Notifications, ServerOptions};
 use gnoblin::services::prelude::*;

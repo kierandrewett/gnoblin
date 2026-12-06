@@ -10,7 +10,7 @@
 //!
 //! Every line it logs starts with `model:`. A listener is told from the library's turn, after the call or the change that caused it, and
 //! a window's own listeners are told before the collections that hold it. Build it with `cargo build -p gnoblin-example-native-model`
-//! and run it with `gnoblin ./target/debug/libnative_model.so`.
+//! and turn it on with a `native-model` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::{ClientQuery, Gnoblin};
 

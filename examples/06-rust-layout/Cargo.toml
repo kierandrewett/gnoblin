@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-rust-layout"
-description = "Example 6: a tiling layout written in Rust. A Layout implementation arranges the clients of a workspace in equal columns, and a chord swaps the focused window with the first."
+description = "Gnoblin example plugin with a layout of its own: equal columns for the windows of a workspace, and a key that swaps the focused window with the first."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

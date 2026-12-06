@@ -14,6 +14,9 @@
 //! - The eight handles round the window start a resize (std `WindowState.begin_resize`).
 //! - The bar's height is the room the window's layout leaves above it (std `ClientState.inset`).
 //!
+//! To learn from: `buffer` nodes under a window, the room a frame takes (`ClientState.inset`) and moves and resizes started from a
+//! press. [Draw your own window frames](https://gnoblin.org/docs/recipes/window-frame) explains what a frame plugin does.
+//!
 //! Turn it off with `window-frames false` in `config.kdl`.
 
 mod look;

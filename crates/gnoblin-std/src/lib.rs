@@ -2,10 +2,10 @@
 //!
 //! `gnoblin-core` is the machinery: the clients, outputs and input of the compositor. `gnoblin-std` is the desktop built on it:
 //! [`Workspace`]s, [`Layout`]s, [`Transition`]s, styles, the scene, the window frame and the policies that share workspaces between
-//! outputs, as classes with typed properties, methods and signals, the same classes the TypeScript and Python SDKs have. A plugin does
-//! not name this crate: it depends on `gnoblin`, which re-exports it as `gnoblin::std` (the default feature `std`) and has the prelude a
-//! desktop plugin writes, `use gnoblin::std::prelude::*;`. A plugin built without the feature links the core alone and never loads the
-//! std library.
+//! outputs, as classes with typed properties, methods and signals. A plugin does not name this crate: it depends on `gnoblin`, which
+//! re-exports it as `gnoblin::std` (the default feature `std`) and has the prelude a desktop plugin writes,
+//! `use gnoblin::std::prelude::*;`. A plugin built without the feature links the core alone and never loads the std library.
+//! [Write a plugin](https://gnoblin.org/docs/write-a-plugin) and the `gnoblin` crate's documentation are where a plugin author starts.
 //!
 //! This crate holds `extern` declarations of the installed `libgnoblin-std` and the typed classes of its object model, and never a
 //! copy of the library: the link is to the library the user has installed, so a compatible update changes what a plugin runs on without
@@ -14,7 +14,7 @@
 //!
 //! ## What is where
 //!
-//! - The classes of the std model (`Workspace`, `Workspaces`, `MasterStackLayout`, `Transition`, `ClientStyle`, `Scene`, `Toast`, ...)
+//! - The classes of the std model (`Workspace`, `Workspaces`, `MasterStackLayout`, `Transition`, `ClientStyle`, `Scene`, ...)
 //!   are at the root of this crate and in [`objects`]. `gnoblin.objects()?.std()?` is the handle they are made from.
 //! - The members the library adds to the core's classes (`gnoblin.workspaces()`, `client.workspace()`, `client.style()`) are the
 //!   extension traits of [`objects`], which `gnoblin::std::prelude` brings in.
@@ -23,8 +23,8 @@
 //! ## Threads, panics and reloads
 //!
 //! As for the core SDK: everything happens on the plugin thread, a panic in a callback is caught where the callback meets the library,
-//! and a handle that outlives its generation fails with `Retired`. The library never calls a callback inside a call you made: a change
-//! is announced from the next turn of the dispatch, with the other events of that turn.
+//! and a handle that outlives its generation fails with `invalid_state`. The library never calls a callback inside a call you made:
+//! a change is announced from the next turn of the dispatch, with the other events of that turn.
 
 mod api;
 mod error;

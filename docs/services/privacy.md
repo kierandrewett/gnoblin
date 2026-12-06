@@ -29,6 +29,8 @@ fn show(g: &Gnoblin) -> gnoblin::Result<()> {
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // Show the state now, then each time it changes.
+    show(g)?;
     let privacy = Privacy::get(&g.objects()?.services()?)?;
     privacy
         .on_changed(|g| {

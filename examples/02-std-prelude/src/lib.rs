@@ -14,7 +14,8 @@
 //! What it is not: it draws nothing. `readelf -d` shows `libgnoblin-std.so.1` as the only library of ours the plugin names, and
 //! `libgnoblin-std.so.1` records `libgnoblin-core.so.1` in its turn, so the process maps the chain plugin, std, core, one of each.
 //!
-//! Build it with `cargo build -p gnoblin-example-std-prelude` and run it with `gnoblin ./target/debug/libstd_prelude.so`.
+//! Build it with `cargo build -p gnoblin-example-std-prelude` and turn it on with a `std-prelude` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;

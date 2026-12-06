@@ -13,7 +13,8 @@
 //! root's `show`.
 //!
 //! Every line it logs starts with `clients:`, and the other plugins log the same lines. Build it with
-//! `cargo build -p gnoblin-example-native-clients` and run it with `gnoblin ./target/debug/libnative_clients.so`.
+//! `cargo build -p gnoblin-example-native-clients` and turn it on with a `native-clients` block in `config.kdl`; `examples/README.md`
+//! shows how.
 
 use std::cell::Cell;
 

@@ -10,8 +10,8 @@
 //!   that window borders at that point (`find_split`), and the pointer's travel sets its ratio (`set_split`).
 //!
 //! The chords and the drag are bindings on the seat's input context of the core; the workspaces, the layouts and the divider are the std
-//! SDK. Every line it logs starts with `workspaces:`. Build it with `cargo build -p gnoblin-example-native-workspaces` and run it with
-//! `gnoblin ./target/debug/libnative_workspaces.so`.
+//! SDK. Every line it logs starts with `workspaces:`. Build it with `cargo build -p gnoblin-example-native-workspaces` and turn it on
+//! with a `native-workspaces` block in `config.kdl`; `examples/README.md` shows how.
 
 use std::cell::RefCell;
 use std::rc::Rc;

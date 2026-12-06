@@ -7,6 +7,8 @@
 //! Gnoblin draws no UI: the plugin renders the entry with iced (the tiny-skia renderer, on the CPU) into a `buffer` node,
 //! whose `label` is the text typed so far.
 //!
+//! To learn from: a text entry that takes the keyboard and gives it back, drawn into a `buffer` node, opened by a seat binding.
+//!
 //! Turn it off with `launcher false` in `config.kdl`.
 
 mod picture;

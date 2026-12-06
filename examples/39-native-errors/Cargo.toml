@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-errors"
-description = "Example 39: a native plugin that reads the code and target of the errors a refused call gives: already_exists, not_found and a bad argument."
+description = "Gnoblin example plugin on the core alone: reads the code and target of a refused call (already_exists, not_found, a bad argument)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

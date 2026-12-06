@@ -3,6 +3,9 @@
 //! A scene node is a node of the compositor's tree that the library makes for the plugin. This plugin makes a perspective camera and a
 //! view that draws the first window through it, places both, mounts them under the scene's root, and logs the placement it reads
 //! back. Every line it logs starts with `scene:`.
+//!
+//! Build it with `cargo build -p gnoblin-example-native-scene` and turn it on with a `native-scene` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use gnoblin::std::prelude::*;
 use gnoblin::std::{Camera3D, Projection, Scene, SceneSize, Vec3, View};

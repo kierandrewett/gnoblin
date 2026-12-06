@@ -5,6 +5,8 @@
 //! and goes. Toasts that are up at once stack downwards. Gnoblin draws no UI: the plugin renders the card with iced (the
 //! tiny-skia renderer, on the CPU) into a `buffer` node, whose `label` is the toast's text.
 //!
+//! To learn from: the notifications service (`Notifications::serve_with`) and cards that fade in, hold and fade out.
+//!
 //! A refusal, such as another daemon already holding the name, is logged and leaves the plugin running. Turn it off with
 //! `notification-toasts false` in `config.kdl`.
 

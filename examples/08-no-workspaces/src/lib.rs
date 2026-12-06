@@ -9,6 +9,9 @@
 //! - a window opening or closing tiles the rest again, in the same transaction;
 //! - `<Super>m` makes the window that has the keyboard the master;
 //! - `<Super>Return` starts a terminal.
+//!
+//! Build it with `cargo build -p gnoblin-example-no-workspaces` and turn it on with a `no-workspaces` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use std::cell::RefCell;
 use std::rc::Rc;

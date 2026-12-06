@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-services-media"
-description = "Example 42: a native plugin with media keys and a now-playing line, from the services library."
+description = "Gnoblin example plugin on the services library: play, pause and seek keys, and a now-playing line."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

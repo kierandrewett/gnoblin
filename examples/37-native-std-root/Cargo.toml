@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-std-root"
-description = "Example 37: a native plugin that reads the workspaces, displays, scene, gestures, requestTransition and output profiles the std library adds to the core's root."
+description = "Gnoblin example plugin that reads what the std library adds to the root: workspaces, displays, scene, gestures, transitions and output profiles."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

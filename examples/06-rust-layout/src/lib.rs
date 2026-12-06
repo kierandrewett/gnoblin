@@ -13,7 +13,8 @@
 //! The handler is an ordinary closure: it may keep state between calls, and it runs outside any lock of the library, so it may call
 //! back into the SDK. This one keeps nothing.
 //!
-//! Build it with `cargo build -p gnoblin-example-rust-layout` and run it with `gnoblin ./target/debug/librust_layout.so`.
+//! Build it with `cargo build -p gnoblin-example-rust-layout` and turn it on with a `rust-layout` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use gnoblin::std::prelude::*;
 use gnoblin::std::{FocusPolicy, Gaps, LayoutHandlers, LayoutPlacement, LayoutRect, Workspace, Workspaces};

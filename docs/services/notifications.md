@@ -40,7 +40,7 @@ notifications {
 Mako or dunst keep it while no plugin serves. `serve_with` takes the options that say what the plugin can draw, and an
 option you leave out is off.
 
-This plugin serves notifications with actions, logs each one as it arrives, and binds `Super+Return` to choose the first
+This plugin serves notifications with actions, logs each one as it arrives, and binds `Super+A` to choose the first
 action of the last one to arrive. A real plugin draws a toast where this one logs:
 
 ```rust
@@ -67,8 +67,7 @@ fn choose_action(g: &Gnoblin) -> gnoblin::Result<()> {
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?;
-    let notifications = Notifications::get(&objects.services()?)?;
+    let notifications = Notifications::get(&g.objects()?.services()?)?;
 
     // `serve` claims the name. It fails when another daemon already has it, so say so instead of staying silent.
     let options = ServerOptions {
@@ -89,15 +88,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         })?
         .keep();
 
-    let context = Gnoblin::get(&objects)?.input()?.primary()?;
-    context.bind_with(
-        "Super+Return",
-        Some(|g: &Gnoblin, _| {
-            choose_action(g)?;
-            Ok(true)
-        }),
-        None,
-    )?;
+    g.bind("Super+a", choose_action)?;
     Ok(())
 }
 ```

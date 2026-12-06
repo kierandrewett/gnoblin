@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-shader-tint"
-description = "Example 19: a custom shader in Rust. A ShaderFilter on the style of every window tints it, and a chord reports what the style could not draw."
+description = "Gnoblin example plugin with a custom shader: tints every window, and a key logs why a shader is not drawn."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

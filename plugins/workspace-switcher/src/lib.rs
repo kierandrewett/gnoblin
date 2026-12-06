@@ -8,6 +8,8 @@
 //! - Super+Left and Super+Right move focus between strip columns on the display under the pointer; on another layout they do
 //!   nothing.
 //!
+//! To learn from: workspaces declared in `config.kdl`, adopting workspaces that are there already, and a key per workspace.
+//!
 //! Turn it off with `workspace-switcher false` in `config.kdl`.
 
 use gnoblin::Gnoblin;

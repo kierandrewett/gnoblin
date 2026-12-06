@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-options"
-description = "Example 38: a native plugin that makes workspaces and output profiles with the options record of their constructors, and reads what the library refuses."
+description = "Gnoblin example plugin that makes workspaces and output profiles with constructor options, and reads what the library refuses."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

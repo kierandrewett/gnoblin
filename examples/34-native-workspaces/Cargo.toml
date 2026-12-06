@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-workspaces"
-description = "Example 34: a native plugin that makes workspaces, tiles their windows with each layout of the library and one of its own, and drags the divider with a pointer binding."
+description = "Gnoblin example plugin that makes two workspaces, picks a layout with Super+1 to Super+8, and drags the divider between tiles."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

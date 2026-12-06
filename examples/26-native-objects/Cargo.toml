@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-objects"
-description = "Example 26: a native plugin that makes a workspace, gives it layouts of the library and of its own, and moves a divider."
+description = "Gnoblin example plugin that makes a workspace, switches it between the library's layout and its own, and moves a divider."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

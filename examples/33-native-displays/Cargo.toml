@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-displays"
-description = "Example 33: a native plugin that lists the displays of the library, adds an output profile and a display of its own, and removes it again."
+description = "Gnoblin example plugin that lists the displays, adds an output profile and a display of its own, and removes it again."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

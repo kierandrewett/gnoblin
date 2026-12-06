@@ -9,6 +9,8 @@
 //! Gnoblin draws no UI: the plugin renders the alert with iced (the tiny-skia renderer, on the CPU) into `buffer` nodes: the
 //! card, whose `label` is its heading, and a buffer per button, whose `label` is the button's text.
 //!
+//! To learn from: a card and buttons drawn with iced into `buffer` nodes, and the presses those nodes receive.
+//!
 //! Turn it off with `alerts false` in `config.kdl`.
 
 mod picture;

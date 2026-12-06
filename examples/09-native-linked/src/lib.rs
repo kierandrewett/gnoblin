@@ -1,10 +1,10 @@
-//! Example 9: a native plugin dynamically linked to the installed libraries.
+//! Example 9: a plugin that shows it is linked to the installed libraries.
 //!
 //! A plugin is a shared object that links `libgnoblin-std.so.1` (which links `libgnoblin-core.so.1`) and carries no copy of
 //! either. This one makes that visible: when it starts it logs
 //!
 //! - the ABI it was built for and the ABI of the library that is installed, for the core and for std, so an upgraded library
-//!   shows in the log without the plugin being rebuilt (see example 12);
+//!   shows in the log without the plugin being rebuilt;
 //! - every `libgnoblin*` file its process maps, read from `/proc/self/maps`: one core, one std, and the plugin's own copy.
 //!
 //! It then does what a small std plugin does: one floating workspace per output, and a line in the log for each window the library
@@ -18,15 +18,9 @@
 //! nm -D --defined-only target/debug/libnative_linked.so | grep gnoblin   # gnoplugin_entry_v1 only
 //! ```
 //!
-//! and run it against a prefix `cargo xtask dist install --prefix /tmp/gnoblin-prefix` made:
-//!
-//! ```text
-//! /tmp/gnoblin-prefix/bin/gnoblin ./target/debug/libnative_linked.so
-//! ```
-//!
-//! The launcher finds the core through its run path. A std plugin carries no run path (it is found by its package, as an install
-//! under `/usr` is), so for a private prefix put its `lib` directory on `LD_LIBRARY_PATH`:
-//! `LD_LIBRARY_PATH=/tmp/gnoblin-prefix/lib /tmp/gnoblin-prefix/bin/gnoblin ./target/debug/libnative_linked.so`.
+//! and run it in a session: turn it on with a `native-linked` block in `config.kdl`, as `examples/README.md` shows. Against a
+//! source tree rather than an installed Gnoblin, run `cargo xtask stage` first and put `target/debug` on `LD_LIBRARY_PATH`, since
+//! a std plugin carries no run path and finds `libgnoblin-std.so.1` as an install under `/usr` does.
 
 use std::collections::BTreeSet;
 use std::fs;

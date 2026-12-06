@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-scene"
-description = "Example 24: a native plugin that places a view and a camera in the scene of libgnoblin-std and reads their placement back."
+description = "Gnoblin example plugin that places a view and a camera in the std library's scene and reads their placement back."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

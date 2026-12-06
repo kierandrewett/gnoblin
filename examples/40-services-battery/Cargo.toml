@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-services-battery"
-description = "Example 40: a native plugin that reads the battery from the services library and logs each change."
+description = "Gnoblin example plugin on the services library: logs the battery and each change to it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

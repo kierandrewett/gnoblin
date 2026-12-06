@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-services-notifications"
-description = "Example 43: a native plugin that serves notifications and acts on them, from the services library."
+description = "Gnoblin example plugin on the services library: serves notifications and acts on them."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

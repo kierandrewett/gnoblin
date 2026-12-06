@@ -2,6 +2,9 @@
 //!
 //! The plugin gets the `Power` service, logs what the battery reads, and logs it again each time it changes. It uses the core and the
 //! services library and no std. Every line it logs starts with `battery`.
+//!
+//! Build it with `cargo build -p gnoblin-example-services-battery` and turn it on with a `services-battery` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use gnoblin::services::power::Power;
 use gnoblin::services::prelude::*;

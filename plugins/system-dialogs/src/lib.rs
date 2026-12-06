@@ -16,6 +16,8 @@
 //! plugin is only how the dialogs look ([`picture::Iced`]): iced's widgets, rendered on the CPU with tiny-skia, styled by the
 //! `dialogs.style` section of `config.kdl` (the plugin's name is not `dialogs`, which is that core section's).
 //!
+//! To learn from: a dialog provider built on `gnoblin-dialog-api`, with the drawing kept apart from the rules.
+//!
 //! Turn it off with `system-dialogs false` in `config.kdl`: every portal request is then refused `no-ui`, the keyring stays
 //! locked and polkit stays unauthenticated, until a dialog provider runs again.
 

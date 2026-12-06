@@ -11,6 +11,8 @@
 //! Gnoblin draws no UI: the plugin renders the card with iced (the tiny-skia renderer, on the CPU) into a `buffer` node whose
 //! `label` is what the card says (the time and the message), never the password.
 //!
+//! To learn from: the session lock (`engage`, `authenticate`) and a card that keeps the keyboard while it is up.
+//!
 //! Turn it off with `lock-screen false` in `config.kdl`: a locked session then shows the blank cover, nothing reaches a window
 //! and nothing unlocks it until a lock screen runs again (the lock screen guide says how to get one back).
 

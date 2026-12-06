@@ -5,7 +5,7 @@
 //! - every window gets a place the moment it opens (a cascade of 800 by 600 rectangles), including the ones that were open before
 //!   the plugin started;
 //! - a window that opens takes the keyboard: the core moves the keyboard only when a plugin asks, so with no line like this one no window ever
-//!   has it and `<Super>q` has nothing to close (click focus and raise on click are policy, which is `gnoblin-std`'s: see example 2);
+//!   has it and `<Super>q` has nothing to close (click focus and raise on click are policy, which is `gnoblin-std`'s: see `02-std-prelude`);
 //! - `<Super>Return` starts a terminal (`foot`);
 //! - `<Super>q` closes the window that has the keyboard.
 //!

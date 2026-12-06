@@ -3,7 +3,7 @@
 //! `use gnoblin::std::prelude::*;` brings the extension traits `GnoblinStdExt`, `OutputCollectionStdExt`, `InputContextStdExt` and
 //! `ClientCollectionStdExt` into scope, which give the core's typed root `workspaces`, `displays`, `scene`, `gestures` and
 //! `request_transition`, its output collections `profiles`, its input contexts `active_display` and its collections of windows `style`. A
-//! plugin that does not use the std prelude (example 35) has none of them, and links no std library. This plugin:
+//! plugin that does not use the std prelude (`35-native-root`) has none of them, and links no std library. This plugin:
 //!
 //! - adds two workspaces to the root's workspaces, reads the scene and the gestures, and runs a transition through `request_transition`;
 //! - sets the style of every window through the root's clients, and checks that a selection made with `where_`, and a selection of it,
@@ -14,8 +14,8 @@
 //! - adds an output profile to the outputs' profiles, adds a display of its own over it, swaps it for another with `displays.replace`,
 //!   and tries to replace a display of the library's, which is refused.
 //!
-//! Every line it logs starts with `stdroot:`. Build it with
-//! `cargo build -p gnoblin-example-native-std-root` and run it with `gnoblin ./target/debug/libnative_std_root.so`.
+//! Every line it logs starts with `stdroot:`. Build it with `cargo build -p gnoblin-example-native-std-root` and turn it on with a
+//! `native-std-root` block in `config.kdl`; `examples/README.md` shows how.
 
 use std::cell::Cell;
 use std::rc::Rc;

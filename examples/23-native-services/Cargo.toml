@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-native-services"
-description = "Example 23: a native plugin that uses the session services of libgnoblin-core: a spawned process, an idle watch, a launch that times out, the session lock and the build identity."
+description = "Gnoblin example plugin on the core alone: starts a program, watches for idle, waits for a launch, asks for the session lock and reads the build identity."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -8,8 +8,8 @@
 //! - `Super+b`: a binding that says which generation of the plugin handles it, so a reload that hands the chord to the next generation is
 //!   seen: the compositor never holds the chord for nobody and never for both.
 //!
-//! Every line it logs starts with `input:`. Build it with `cargo build -p gnoblin-example-native-input` and run it with
-//! `gnoblin ./target/debug/libnative_input.so`.
+//! Every line it logs starts with `input:`. Build it with `cargo build -p gnoblin-example-native-input` and turn it on with a
+//! `native-input` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::{BindingOptions, Gnoblin};
 

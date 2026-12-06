@@ -14,6 +14,8 @@
 //! Gnoblin draws no UI: the plugin renders the menu with iced (the tiny-skia renderer, on the CPU) into `buffer` nodes, one
 //! for each card and one per item, whose `label` is the item's text.
 //!
+//! To learn from: a menu and a submenu drawn into `buffer` nodes, keyboard navigation, and moving a window with the keys.
+//!
 //! Turn it off with `window-menu false` in `config.kdl`: the menu, its keys and the keyboard mode go with it.
 
 mod picture;

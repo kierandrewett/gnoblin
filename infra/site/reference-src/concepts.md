@@ -10,7 +10,7 @@ The desktop is a tree of objects: windows, workspaces, outputs, seats, processes
 - **Methods** are calls.
 - **Events** are things the object tells you about.
 
-A plugin names one crate, `gnoblin`. Its root holds the compositor's own objects, and a plugin can use them alone. `gnoblin::std` adds the desktop above them: workspaces, layouts, window policy, style and widgets. `gnoblin::services` adds what the system tells a plugin, such as the battery.
+A plugin names one crate, `gnoblin`. Its root holds the compositor's own objects, and a plugin can use them alone. `gnoblin::std` adds the desktop above them: workspaces, layouts, window policy, styles and the scene. `gnoblin::services` adds what the system tells a plugin, such as the battery.
 
 A read returns a live object or a plain value. A write to a live object asks the compositor, and the next read shows the result. An object's `id` names it in errors, as in `Client#7`.
 
@@ -33,7 +33,7 @@ A shortcut is not a listener. A key chord is a binding that runs your function.
 
 ## Timers
 
-`g.after(ms, f)` runs `f` once, from 0 milliseconds to a day from now, at the first frame after that time.
+`g.timers()?.after(ms, f)` runs `f` once, `ms` milliseconds from now, as soon as that time has passed. `ms` is from 0 to a day (86400000).
 
 - A plugin may have 1024 timers pending. The next call fails with `busy`.
 - A reload cancels the timers of the old generation.
@@ -53,11 +53,10 @@ use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let model = Gnoblin::get(&g.objects()?)?;
     let objects = g.objects()?.std()?;
     let workspace = Workspace::new_with(&objects, "main", WorkspaceOptions::default())?;
-    if let Err(fail) = model.workspaces()?.add(&workspace) {
-        model.spawn(["notify-send", &format!("Cannot add the workspace: {fail}")])?;
+    if let Err(fail) = g.workspaces()?.add(&workspace) {
+        g.spawn(["notify-send", &format!("Cannot add the workspace: {fail}")])?;
     }
     Ok(())
 }
@@ -105,7 +104,7 @@ Native code cannot be interrupted, so a slow call is counted instead:
 
 Three strikes within 30 seconds make the plugin degraded: its generation retires, and it starts again after a back-off of 1, 2, then at most 4 seconds, or at the next save of `config.kdl`. A third degradation within 30 seconds marks it failed.
 
-A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Plugins](/plugins#slow-plugins) has the details.
+A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Slow callbacks](/write-a-plugin#slow-callbacks) has the details.
 
 What a library did not apply (a style property, or an output profile the compositor refuses) is written to the log as a warning, the first of each once per reload. Read the log with `gnoblinctl log --follow`.
 
@@ -116,7 +115,7 @@ What a library did not apply (a style property, or an output profile the composi
 | Property               | `app_id()`                 |
 | Method                 | `reload_config()`          |
 | Event listener         | `on_title_changed` closure |
-| Failure code           | `error_code()`             |
+| Failure code           | `fail.code()`              |
 | Add a listener         | `add_listener(&listener)`  |
 | Subscribe to one event | `on_bell(fn)?.keep()`      |
 

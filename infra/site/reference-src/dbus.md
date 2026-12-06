@@ -25,7 +25,7 @@ The interface follows the [freedesktop idle-inhibit specification](https://whot.
 | `Lock`                 | None                                    | None              | Requests a lock. Succeeds only once the compositor confirms the session is locked. A refusal, a failed cover or a timeout is an error.                                   |
 | `GetActiveTime`        | None                                    | `seconds: uint32` | Seconds the session has been locked through this service, or `0` when it is not locked.                                                                                  |
 | `GetSessionIdleTime`   | None                                    | `seconds: uint32` | Seconds since the last input event. It is an error when the compositor's idle object is missing, rather than reporting `0`.                                              |
-| `SimulateUserActivity` | None                                    | None              | `org.freedesktop.DBus.Error.NotSupported`. The compositor does not take simulated activity yet.                                                                          |
+| `SimulateUserActivity` | None                                    | None              | `org.freedesktop.DBus.Error.NotSupported`. The compositor does not take simulated activity.                                                                              |
 
 ### Signal
 
@@ -56,7 +56,7 @@ busctl --user call org.freedesktop.ScreenSaver /org/freedesktop/ScreenSaver org.
 
 A successful method reply means the compositor confirmed the session is locked. Check session lock state through the [session object](/reference/core/session) to read the same state from the desktop side.
 
-### GNOME name
+### The org.gnome.ScreenSaver name
 
 The service also serves `org.gnome.ScreenSaver` at `/org/gnome/ScreenSaver` on the session bus. Both names answer from the same lock and idle state and share one inhibit table, so a cookie from `Inhibit` on either name is released by `UnInhibit` on either name.
 
@@ -89,7 +89,7 @@ Programs other than plugins use this interface. A plugin makes an [idle watch](/
 | `GetActivity`     | None                                                                                 | `available: boolean`, `idle: boolean`, `threshold_ms: uint64`, `idle_for_ms: uint64` | Returns a D-Bus error if Gnoblin cannot read the current idle state. |
 | `ActivityChanged` | `available: boolean`, `idle: boolean`, `threshold_ms: uint64`, `idle_for_ms: uint64` | Signal                                                                               | Emitted when availability or idle state changes.                     |
 
-The current threshold is 120000 ms. When `available` is false, `idle` is false and `idle_for_ms` is zero. The service emits no signal for changes only to the elapsed idle duration.
+The threshold is 120000 ms, fixed. When `available` is false, `idle` is false and `idle_for_ms` is zero. The service emits no signal for changes only to the elapsed idle duration.
 
 ### Read activity
 

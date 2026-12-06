@@ -4,6 +4,9 @@
 //! workspace gets a layout the plugin implements itself (equal columns); when the fourth joins it goes back to the library's layout and
 //! the plugin moves the divider between the master and the stack as a drag would: it asks the workspace for the divider (`find_split`)
 //! and sets its ratio (`set_split`). Every line it logs starts with `objects:`.
+//!
+//! Build it with `cargo build -p gnoblin-example-native-objects` and turn it on with a `native-objects` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

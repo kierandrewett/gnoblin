@@ -8,8 +8,8 @@
 //! - output profiles with `new` and with the options `id` and `settings`, which the library sets as the object is made;
 //! - a workspace and two profiles with a value the library refuses, and reads the library's words and what the lists hold afterwards.
 //!
-//! Every line it logs starts with `ctoropts:`. Build it with
-//! `cargo build -p gnoblin-example-native-options` and run it with `gnoblin ./target/debug/libnative_options.so`.
+//! Every line it logs starts with `ctoropts:`. Build it with `cargo build -p gnoblin-example-native-options` and turn it on with a
+//! `native-options` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::Gnoblin;
 use gnoblin::std::prelude::*;

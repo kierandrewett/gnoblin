@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-hot-reload"
-description = "Example 10: a plugin that is rebuilt while it runs. Windows stay open on the same connection and surface across a reload; nodes are found by name, state is kept, and registrations never double."
+description = "Gnoblin example plugin built to be rebuilt while it runs: kept state, nodes found by name, and registrations that never run twice."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

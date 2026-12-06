@@ -4,6 +4,9 @@
 //! corners and two shadows, then stages a transition that also changes the opacity of every window and a node of its own, and aborts
 //! it. The library puts back the opacity it held at the start, and the plugin's own `rollback` is told, before `abort` answers. Every
 //! line it logs starts with `style:`.
+//!
+//! Build it with `cargo build -p gnoblin-example-native-style` and turn it on with a `native-style` block in `config.kdl`;
+//! `examples/README.md` shows how.
 
 use std::cell::Cell;
 use std::rc::Rc;

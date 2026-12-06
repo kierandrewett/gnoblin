@@ -13,8 +13,8 @@
 //! - the gestures that run actions: a four-finger swipe up toggles maximise and a swipe left runs a function, a pinch in minimises and a pinch
 //!   out runs a function. `Gestures::direction` says which way a gesture has gone.
 //!
-//! Every line it logs starts with `policy:`. Build it with `cargo build -p gnoblin-example-native-policy` and run it with
-//! `gnoblin ./target/debug/libnative_policy.so`.
+//! Every line it logs starts with `policy:`. Build it with `cargo build -p gnoblin-example-native-policy` and turn it on with a
+//! `native-policy` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::std::prelude::*;
 use gnoblin::std::{

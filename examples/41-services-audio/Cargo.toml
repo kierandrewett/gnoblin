@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-services-audio"
-description = "Example 41: a native plugin with volume keys and the audio and privacy indicators of a bar, from the services library."
+description = "Gnoblin example plugin on the services library: volume and mute keys, and the audio and privacy state a bar shows."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

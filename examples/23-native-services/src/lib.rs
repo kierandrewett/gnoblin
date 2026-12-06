@@ -10,7 +10,8 @@
 //! - logs the build identity it reads.
 //!
 //! Every line it logs starts with `services:`. A signal is told from the library's turn, after the call or the change that caused it. Build it
-//! with `cargo build -p gnoblin-example-native-services` and run it with `gnoblin ./target/debug/libnative_services.so`.
+//! with `cargo build -p gnoblin-example-native-services` and turn it on with a `native-services` block in `config.kdl`; `examples/README.md`
+//! shows how.
 
 use gnoblin::{Gnoblin, LaunchOptions, SpawnOptions, StreamMode};
 

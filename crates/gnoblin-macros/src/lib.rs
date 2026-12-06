@@ -1,7 +1,7 @@
 //! The attribute macros of the Gnoblin plugin SDK.
 //!
-//! `#[gnoblin::main]` turns an ordinary function into a native plugin. The function stays as the author wrote it; the macro adds
-//! the one symbol a native plugin exports, `gnoplugin_entry_v1`, and the descriptor behind it. Everything the descriptor
+//! `#[gnoblin::main]` turns an ordinary function into a plugin's entry function. The function stays as the author wrote it; the
+//! macro adds the one symbol a plugin's library exports, `gnoplugin_entry_v1`, and the descriptor behind it. Everything the descriptor
 //! points at lives in `gnoblin-core` (its `__private` module), which the expansion names through the `gnoblin` crate a plugin
 //! depends on (`::gnoblin::__private`), so the macro emits no `unsafe` and no logic of its own.
 //!

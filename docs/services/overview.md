@@ -19,11 +19,12 @@ each service page covers only what is particular to it.
 ## Set up
 
 The services library is a separate library, `libgnoblin-services.so.1`. It sits beside the std library and needs only
-the core, so a plugin that does not use std can still use it. Turn on the `services` feature of the `gnoblin` crate:
+the core, so a plugin that does not use std can still use it. Turn on the `services` feature of the `gnoblin` crate in
+your plugin's `Cargo.toml`, with the path to the Gnoblin source as in [Write a plugin](/write-a-plugin#make-the-crate):
 
 ```toml
 [dependencies]
-gnoblin = { path = "/path/to/gnoblin/crates/gnoblin", features = ["services"] }
+gnoblin = { path = "../../src/gnoblin/crates/gnoblin", features = ["services"] }
 ```
 
 A plugin that uses the library fails to load, and names it, when it is not installed.

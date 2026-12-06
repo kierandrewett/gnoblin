@@ -9,8 +9,8 @@
 //! setting. The compositor checks the source before it accepts it: a source it refuses leaves the window's other effects as they were,
 //! and the compositor's log says where the source is wrong.
 //!
-//! Build it with `cargo build -p gnoblin-example-shader-tint` and run it with `gnoblin ./target/debug/libshader_tint.so`. See
-//! `docs/guides/window-effects.md`.
+//! Build it with `cargo build -p gnoblin-example-shader-tint` and turn it on with a `shader-tint` block in `config.kdl`;
+//! `examples/README.md` shows how. See `docs/guides/window-effects.md`.
 
 use gnoblin::std::prelude::*;
 

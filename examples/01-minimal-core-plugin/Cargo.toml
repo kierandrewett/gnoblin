@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-example-minimal-core-plugin"
-description = "Example 1: the smallest useful plugin, written on gnoblin-core only. It places windows, starts a terminal on a chord and closes the focused window on another."
+description = "Gnoblin example plugin on the core alone: places each window in a cascade, starts a terminal on a key and closes the focused window on another."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -9,8 +9,8 @@
 //! - `Super+MouseRight`: a click;
 //! - `Swipe3Left`: a three-finger swipe to the left. A function runs once, when the swipe ends having gone far enough.
 //!
-//! Every line it logs starts with `pointer:`. Build it with `cargo build -p gnoblin-example-native-pointer` and run it with
-//! `gnoblin ./target/debug/libnative_pointer.so`.
+//! Every line it logs starts with `pointer:`. Build it with `cargo build -p gnoblin-example-native-pointer` and turn it on with a
+//! `native-pointer` block in `config.kdl`; `examples/README.md` shows how.
 
 use gnoblin::{BindingEvent, BindingPhase, Gnoblin};
 
