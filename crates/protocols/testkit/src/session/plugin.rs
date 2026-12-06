@@ -41,13 +41,14 @@ impl ClassInfo for WindowTable {
 
     fn property(&self, class: &str, key: &str) -> Option<PropertyInfo> {
         let kind = match (class, key) {
-            ("window", "maximised" | "fullscreen" | "minimised" | "report_presented")
+            ("window", "maximised" | "fullscreen" | "minimised" | "report_presented" | "closed")
             | ("node" | "window" | "view" | "surface" | "buffer", "visible" | "input")
             | ("surface", "placement_override")
-            | ("seat", "decorations_available" | "builtin_motion") => ValueType::Bool,
+            | ("seat", "decorations_available" | "builtin_motion")
+            | ("screen", "powered" | "black_out" | "frame_events") => ValueType::Bool,
             ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
             | ("window", "frame_rate") => ValueType::Double,
-            ("surface", "stack") => ValueType::Int,
+            ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
             ("surface", "reserve") => ValueType::ListDouble,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("window", "frame_policy")
@@ -66,7 +67,7 @@ impl ClassInfo for WindowTable {
     }
 
     fn has_method(&self, class: &str, method: &str) -> bool {
-        matches!((class, method), ("window", "close") | ("screen", "apply"))
+        matches!((class, method), ("window", "close" | "release") | ("screen", "apply"))
     }
 }
 

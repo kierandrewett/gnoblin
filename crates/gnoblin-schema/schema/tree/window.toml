@@ -290,3 +290,32 @@ type = "string"
 since = "0.2.0"
 default = ""
 readonly = true
+
+# How long, in milliseconds, the compositor keeps the window's node after its client destroyed the window, for the
+# plugin's close animation. 0, the default, keeps nothing: the node goes (after the compositor's own fade while
+# `builtin_motion` is on). Above 0, when the client destroys the window while the plugin host holds the tree, the node
+# stays and draws the window's last picture, `closed` turns true, and the plugin animates the node as it likes (a timed
+# `set` of `opacity` or `scale`) and calls `release` when it is done. The node goes at `release`, when the time is up,
+# when the plugin host lets go of the tree, or when the session locks, whichever comes first. A value above 10000 is held
+# to 10000. The client is gone while the node lingers: nothing it drew after its last picture shows, and its popups and
+# subsurfaces go with it.
+[[object.property]]
+name = "linger_ms"
+type = "int"
+since = "0.2.0"
+default = 0
+
+# Whether the window's client destroyed the window while its node lingers (`linger_ms`). The compositor writes it true
+# once, as the client destroys the window; it never turns false, because the node goes instead. Read-only.
+[[object.property]]
+name = "closed"
+type = "bool"
+since = "0.2.0"
+default = false
+readonly = true
+
+# Let a lingering window's node go now: the plugin's close animation is done. Does nothing for a window that is not
+# lingering.
+[[object.method]]
+name = "release"
+since = "0.2.0"

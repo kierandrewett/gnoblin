@@ -150,6 +150,14 @@ use window_node::ToplevelNode;
 mod seat_input;
 pub use seat_input::PluginCursor;
 
+mod screen_frames;
+mod screen_switches;
+pub use screen_frames::{FrameReport, FrameSummary};
+
+mod linger;
+pub use linger::MAX_LINGER_MS;
+pub use screen_switches::ScreenSwitches;
+
 mod views;
 use views::{Landing, VIEW_DEPTH, ViewPicture};
 
@@ -651,6 +659,8 @@ pub struct Composer {
     /// The milliseconds the loop has advanced the composer by ([`Composer::advance_motion`]), which is the clock a
     /// View's `fps` is paced on. A test moves it the way the loop does.
     view_clock_ms: u64,
+    /// The closed windows the plugin keeps, each with the `view_clock_ms` its time runs out at (`linger.rs`).
+    lingering: BTreeMap<WindowId, u64>,
     /// The Views whose source changed inside their `fps` slot: each is drawn at the slot's end, from the state it is
     /// in then, so any number of changes in a slot cost one draw.
     paced_views: BTreeSet<NodeId>,
@@ -757,6 +767,7 @@ impl Composer {
             gpu_views: false,
             view_revision: 0,
             view_clock_ms: 0,
+            lingering: BTreeMap::new(),
             paced_views: BTreeSet::new(),
             secure_treatment: SecureTreatment::default(),
             secure_scope: BTreeSet::new(),
@@ -1274,6 +1285,7 @@ impl Composer {
             self.drop_node(node);
         }
         self.order.retain(|candidate| *candidate != window);
+        self.lingering.remove(&window);
         // A dialog whose parent is gone has no parent: the plugin is told, as it is of any other change.
         self.publish_dialogs_of(window);
     }
@@ -1662,10 +1674,14 @@ impl Composer {
     /// The picture is read from the window's buffer now, because the client may free that
     /// buffer once it has destroyed the window. A window with no picture to read, or with
     /// motion reduced, is removed at once, as [`Composer::remove_window`] does. A window that is
-    /// already fading for an unmap keeps its fade, and is removed when the fade ends.
+    /// already fading for an unmap keeps its fade, and is removed when the fade ends. A window whose node asks to linger
+    /// (`linger_ms`) keeps its node and its picture for the plugin instead (`linger.rs`).
     pub fn close_window(&mut self, window: WindowId) {
         if let Some(closing) = self.windows.get_mut(&window).and_then(|entry| entry.closing.as_mut()) {
             closing.on_end = CloseEnd::Remove;
+            return;
+        }
+        if self.linger(window) {
             return;
         }
         let closing = self.snapshot(window, CloseEnd::Remove);
@@ -1692,6 +1708,11 @@ impl Composer {
         if !self.builtin_motion_plays() || self.motion_policy.unmap_fade_ms == 0 {
             return None;
         }
+        self.picture(window, on_end)
+    }
+
+    /// The window's last picture, whatever motion is set to: `None` when it has none to read.
+    fn picture(&self, window: WindowId, on_end: CloseEnd) -> Option<Closing> {
         let entry = self.windows.get(&window)?;
         let source = entry.buffer.as_ref()?;
         let content = entry.content?;

@@ -699,6 +699,10 @@ pub struct State {
     pub(crate) input_tables: crate::seat_grab::SeatInputTables,
     /// The cursor the plugin chose over the client's, and the image it decoded to.
     pub(crate) plugin_cursor: crate::plugin_cursor::PluginCursorState,
+    /// What the compositor did with the plugin's `powered` and `black_out` screen switches.
+    pub(crate) screen_switches: crate::screen_switches::ScreenSwitchState,
+    /// The timing of each output's presented frames (`frame_timing.rs`).
+    pub(crate) frame_timing: crate::frame_timing::FrameTimings,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -727,6 +731,8 @@ pub struct State {
     pub(crate) last_frame: Option<(OutputId, Vec<Rect>)>,
     /// The timer that wakes the loop for a switched-off shader pass: see [`crate::shader_wake`].
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
+    /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
+    pub(crate) linger_wake: crate::linger::LingerWake,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -753,6 +759,8 @@ pub struct State {
 
     /// When the per-output memory numbers were last published (`gpu_memory.rs`).
     pub(crate) gpu_memory: crate::gpu_memory::Publisher,
+    /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
+    pub(crate) frame_stats: crate::gpu_memory::Publisher,
 
     /// What each client holds and the bounds on it (`gpu_memory/ledger.rs`). Shared, so the request screen reads it
     /// through `&State` and an embedder reads it from outside the loop.
@@ -1063,6 +1071,8 @@ impl State {
             plugin_grab: None,
             input_tables: crate::seat_grab::SeatInputTables::default(),
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
+            screen_switches: crate::screen_switches::ScreenSwitchState::default(),
+            frame_timing: BTreeMap::new(),
             touch_points: HashMap::new(),
             dragged: None,
             plugin_hooks: crate::PluginHooks::new(),
@@ -1076,12 +1086,14 @@ impl State {
             last_frame: None,
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
+            linger_wake: crate::linger::LingerWake::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
             lock_auth,
             capture,
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
+            frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
             )),
@@ -1677,6 +1689,7 @@ impl State {
             self.forget_capture_frame(entry.backend);
             // A frame queued for a flip on an output that is gone is never shown.
             self.answer_presentation(entry.backend, None);
+            self.forget_frame_timing(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
@@ -4884,6 +4897,10 @@ impl Host for State {
         self.refresh_plugin_hover();
         // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
         self.follow_plugin_cursor();
+        // The power and the black the plugin asked of each output in those transactions.
+        self.follow_screen_switches();
+        // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
+        self.follow_lingering();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();
@@ -4953,6 +4970,10 @@ impl Host for State {
         if let Some(shadow) = self.output_policy.shadow(output) {
             return self.shadow_frame(shadow, frame);
         }
+        // An output the plugin blacked out shows black, once, and nothing of the scene.
+        if let Some(changed) = self.black_out_frame(output, frame) {
+            return changed;
+        }
         // `compose` and `cover_frame` clear the frame, and clearing drops the magnified view
         // and colour transform, so the settings are applied after them. A locked session
         // draws no accessibility, so the lock cover reads the same whatever the user has set.
@@ -5006,7 +5027,9 @@ impl Host for State {
     }
 
     fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
+        let shown = presentation.as_ref().map(|presentation| presentation.time);
         self.answer_presentation(output, presentation);
+        self.frame_shown(output, shown.is_some(), shown);
     }
 
     fn input(&mut self, event: InputEvent) {

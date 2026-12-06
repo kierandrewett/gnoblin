@@ -1858,3 +1858,162 @@ fn a_fractional_window_size_is_rounded_to_whole_pixels_and_lands_instead_of_bein
         "the rect's size is whole, its place is as the plugin wrote it"
     );
 }
+
+#[test]
+fn an_outputs_power_and_black_out_are_the_screen_nodes_and_a_write_reaches_the_compositor() {
+    let rig = Rig::new("model_output_events", &[]);
+    rig.settle();
+    let output = rig.output(0);
+    assert!(
+        matches!(rig.prop(output, "powered"), Val::Bool(true)),
+        "an output nobody switched is lit"
+    );
+    assert!(
+        matches!(rig.prop(output, "black_out"), Val::Bool(false)),
+        "and shows the desktop"
+    );
+
+    rig.set(output, "powered", &Val::Bool(false))
+        .expect("powered is written");
+    rig.set(output, "black_out", &Val::Bool(true))
+        .expect("black_out is written");
+    assert!(
+        matches!(rig.prop(output, "powered"), Val::Bool(false)),
+        "a write reads back at once"
+    );
+    rig.settle();
+    assert_eq!(
+        rig.comp.flag(20, "powered"),
+        Some(false),
+        "the screen node holds the write"
+    );
+    assert_eq!(rig.comp.flag(20, "black_out"), Some(true));
+
+    let refused = rig.set(output, "powered", &Val::Text("off".to_owned()));
+    assert!(refused.is_err(), "powered takes a boolean only");
+}
+
+#[test]
+fn a_clients_linger_ms_closed_and_release_are_the_window_nodes_and_reach_the_compositor() {
+    let mut rig = Rig::new("model_dead_objects", &[]);
+    rig.boot();
+    let window = rig.client(3);
+    assert!(
+        matches!(rig.prop(window, "linger_ms"), Val::Uint(0)),
+        "a window nobody asked to linger keeps nothing"
+    );
+    assert!(matches!(rig.prop(window, "lingering"), Val::Bool(false)));
+
+    let mark = rig.comp.sent_count();
+    rig.set(window, "linger_ms", &Val::Uint(400))
+        .expect("linger_ms is written");
+    assert!(
+        matches!(rig.prop(window, "linger_ms"), Val::Uint(400)),
+        "a write reads back at once"
+    );
+    rig.settle();
+    assert_eq!(
+        rig.sets(mark, "linger_ms"),
+        [(MirrorValue::Int(400), None, None, None, 0)],
+        "the window node's linger_ms is written as the tree's integer"
+    );
+    assert!(
+        rig.set(window, "linger_ms", &Val::Int(-1)).is_err(),
+        "a negative time is refused"
+    );
+
+    rig.hear(window, "closed", "object", "id");
+    rig.put(3, "closed", MirrorValue::Bool(true));
+    assert!(
+        matches!(rig.prop(window, "lingering"), Val::Bool(true)),
+        "the compositor's closed reads through as lingering"
+    );
+    assert!(
+        matches!(rig.prop(window, "alive"), Val::Bool(true)),
+        "a lingering window is still managed"
+    );
+    assert_eq!(
+        rig.log.borrow().len(),
+        1,
+        "closed is told as the client destroys the window: {:?}",
+        rig.log.borrow()
+    );
+    rig.call(window, "release", &[]).expect("release is called");
+    rig.settle();
+    assert!(
+        rig.comp.calls().contains(&(3, "release".to_owned())),
+        "release reaches the compositor as a call on the window node"
+    );
+    rig.destroy(3);
+    assert_eq!(
+        rig.log.borrow().len(),
+        1,
+        "a window that lingered is not told closed again when it goes"
+    );
+    assert!(matches!(rig.prop(window, "alive"), Val::Bool(false)), "and it is gone");
+    rig.off();
+}
+
+#[test]
+fn an_outputs_frame_times_and_frame_event_are_the_screen_nodes_frame_values() {
+    let mut rig = Rig::new("model_output_events", &[]);
+    rig.settle();
+    let output = rig.output(0);
+    assert!(
+        matches!(rig.prop(output, "frame_events"), Val::Bool(false)),
+        "nobody asked for frames"
+    );
+    rig.set(output, "frame_events", &Val::Bool(true))
+        .expect("frame_events is written");
+    rig.settle();
+    assert_eq!(
+        rig.comp.flag(20, "frame_events"),
+        Some(true),
+        "the screen node holds the write"
+    );
+
+    for (key, value) in [
+        ("frame_draw_ms", 2.5),
+        ("frame_draw_max_ms", 4.0),
+        ("frame_interval_ms", 16.5),
+        ("frame_interval_max_ms", 33.0),
+        ("frame_missed_total", 3.0),
+        ("frame_presented_total", 120.0),
+    ] {
+        rig.put(20, key, MirrorValue::Double(value));
+    }
+    let Val::Record { fields, .. } = rig.prop(output, "frame_times") else {
+        panic!("frame_times is a record");
+    };
+    let fields: Vec<f64> = fields.iter().map(|field| field.double().expect("a number")).collect();
+    assert_eq!(
+        fields,
+        [2.5, 4.0, 16.5, 33.0, 3.0, 120.0],
+        "the record's fields in the catalog's order"
+    );
+
+    rig.hear(output, "frame", "object", "id");
+    for (key, value) in [
+        ("frame_last_draw_ms", MirrorValue::Double(1.5)),
+        ("frame_last_interval_ms", MirrorValue::Double(16.0)),
+        ("frame_last_missed", MirrorValue::Bool(false)),
+        ("frame_last_presented_ms", MirrorValue::Double(9_000.0)),
+    ] {
+        rig.put(20, key, value);
+    }
+    assert!(
+        rig.log.borrow().is_empty(),
+        "a frame is told when its sequence changes: {:?}",
+        rig.log.borrow()
+    );
+    rig.put(20, "frame_sequence", MirrorValue::Double(121.0));
+    assert_eq!(
+        rig.log.borrow().len(),
+        1,
+        "one frame, one event: {:?}",
+        rig.log.borrow()
+    );
+    rig.put(20, "frame_sequence", MirrorValue::Double(122.0));
+    assert_eq!(rig.log.borrow().len(), 2, "the next frame is told too");
+    rig.off();
+}

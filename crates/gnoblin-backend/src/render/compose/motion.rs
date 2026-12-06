@@ -107,6 +107,7 @@ impl Composer {
         self.motion
             .advance_capping_new(&mut self.scene, elapsed_ms, first_step_ms);
         self.reap_motion_ends();
+        self.expire_lingering();
         self.advance_flash(elapsed_ms, first_step_ms);
     }
 

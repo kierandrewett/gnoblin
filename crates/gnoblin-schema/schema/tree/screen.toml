@@ -217,6 +217,134 @@ since = "0.2.0"
 default = 0.0
 readonly = true
 
+# Whether the output's panel is lit (DPMS). The plugin writes false to switch the panel off: the backend stops sending it
+# frames and the monitor goes to sleep. The output keeps its place in the desktop, its mode and its windows while it is
+# off, so nothing moves and the pointer still crosses it; `apply` with `enabled=false` is what takes an output out of the
+# desktop. Writing true lights it again with the picture it had. The power is the same switch a
+# `zwlr_output_power_manager_v1` client works: the latest request wins, and this value is what the plugin asked for, not
+# a report of the panel. A backend that cannot switch power (a nested session) logs the refusal and the panel stays lit.
+# It is read only while the plugin host holds the tree: when the plugin host lets go of the tree, the compositor writes
+# true again and lights every output it switched off, so a session is never left dark with no plugin to light it.
+[[object.property]]
+name = "powered"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether the output shows black. While it is true the compositor draws nothing on the output but black: no window, no
+# plugin node and no pointer. The panel stays lit, and the output keeps its mode, its place and its windows. Writing false
+# draws the desktop again on the next frame. A locked session ignores it, so the lock screen always shows. Like `powered`,
+# it is read only while the plugin host holds the tree, and the compositor writes false again when the plugin host lets
+# go of the tree.
+[[object.property]]
+name = "black_out"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# The output's frame timing over the last period, read-only. The compositor publishes them at most once a period (half a
+# second by default) and only while the output presents frames, so an idle output publishes nothing and keeps the last
+# values. `frame_draw_ms` and `frame_draw_max_ms` are the mean and the longest time the compositor took to draw a frame
+# (its own work and the renderer's submission) over the period, in milliseconds. `frame_interval_ms` and
+# `frame_interval_max_ms` are the mean and the longest time between two presentations of the output over the period,
+# in milliseconds; the first frame after a pause starts a new count and is not part of them. `frame_missed_total` is the
+# frames since the output appeared that reached the screen more than one and a half refresh periods after the frame
+# before, although the compositor was drawing all along: the display showed the frame before twice.
+# `frame_presented_total` is the frames the output presented since it appeared.
+[[object.property]]
+name = "frame_draw_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_draw_max_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_interval_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_interval_max_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_missed_total"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_presented_total"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+# Whether the compositor tells the plugin about each frame the output presents. False by default, because a frame
+# reported is a change in every batch. While it is true each presented frame writes `frame_sequence`,
+# `frame_last_draw_ms`, `frame_last_interval_ms`, `frame_last_missed` and `frame_last_presented_ms`; the plugin hears
+# them one batch later. Two frames presented between batches are heard as the later one, and `frame_sequence` says how
+# many were skipped. It is read only while the plugin host holds the tree, and the compositor writes false again when
+# the plugin host lets go of the tree.
+[[object.property]]
+name = "frame_events"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# The last presented frame, while `frame_events` is true, read-only. `frame_sequence` is the frames the output presented
+# since it appeared, this one included. `frame_last_draw_ms` is the frame's draw time and `frame_last_interval_ms` the
+# time since the frame before, in milliseconds (0 for the first). `frame_last_missed` is whether the frame missed a
+# refresh, as `frame_missed_total` counts it. `frame_last_presented_ms` is when the frame reached the screen, in
+# milliseconds of the compositor's monotonic clock.
+[[object.property]]
+name = "frame_sequence"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_last_draw_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_last_interval_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
+[[object.property]]
+name = "frame_last_missed"
+type = "bool"
+since = "0.2.0"
+default = false
+readonly = true
+
+[[object.property]]
+name = "frame_last_presented_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+readonly = true
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or

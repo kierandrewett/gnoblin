@@ -128,6 +128,10 @@ pub mod window {
         TOPLEVEL_ID = "toplevel_id";
         /// The rectangle its subtree draws into.
         EXTENT = "extent";
+        /// How long the plugin keeps the window's node after its client destroyed it.
+        LINGER_MS = "linger_ms";
+        /// Whether the client destroyed the window while its node lingers.
+        CLOSED = "closed";
     }
 }
 
@@ -176,6 +180,34 @@ pub mod screen {
         GPU_MEMORY_REFUSED_TOTAL = "gpu_memory_refused_total";
         /// How many bytes were evicted from caches.
         GPU_MEMORY_EVICTED_TOTAL = "gpu_memory_evicted_total";
+        /// Whether the plugin wants the panel lit.
+        POWERED = "powered";
+        /// Whether the plugin wants the output to show black.
+        BLACK_OUT = "black_out";
+        /// The mean draw time of the period's frames, in milliseconds.
+        FRAME_DRAW_MS = "frame_draw_ms";
+        /// The longest draw time of the period, in milliseconds.
+        FRAME_DRAW_MAX_MS = "frame_draw_max_ms";
+        /// The mean presentation interval of the period, in milliseconds.
+        FRAME_INTERVAL_MS = "frame_interval_ms";
+        /// The longest presentation interval of the period, in milliseconds.
+        FRAME_INTERVAL_MAX_MS = "frame_interval_max_ms";
+        /// The frames that missed a refresh since the output appeared.
+        FRAME_MISSED_TOTAL = "frame_missed_total";
+        /// The frames presented since the output appeared.
+        FRAME_PRESENTED_TOTAL = "frame_presented_total";
+        /// Whether the plugin wants to hear each presented frame.
+        FRAME_EVENTS = "frame_events";
+        /// The last presented frame's sequence number.
+        FRAME_SEQUENCE = "frame_sequence";
+        /// The last presented frame's draw time, in milliseconds.
+        FRAME_LAST_DRAW_MS = "frame_last_draw_ms";
+        /// The last presented frame's interval, in milliseconds.
+        FRAME_LAST_INTERVAL_MS = "frame_last_interval_ms";
+        /// Whether the last presented frame missed a refresh.
+        FRAME_LAST_MISSED = "frame_last_missed";
+        /// When the last presented frame reached the screen, in milliseconds of `CLOCK_MONOTONIC`.
+        FRAME_LAST_PRESENTED_MS = "frame_last_presented_ms";
     }
 }
 

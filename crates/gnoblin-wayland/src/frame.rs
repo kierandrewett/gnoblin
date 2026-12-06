@@ -353,7 +353,9 @@ pub fn render(
     let mut damage: Vec<Rect> = Vec::new();
     let mut drawn_outputs: Vec<OutputId> = Vec::new();
     for output in outputs {
+        let started = Instant::now();
         let drawn = backend.render(state, output);
+        let draw = started.elapsed();
         let changed = state.frame_damage(output).is_some();
         if let Err(error) = &drawn {
             // A frame that cannot be drawn leaves the output's previous pixels in
@@ -373,6 +375,8 @@ pub fn render(
                 // frame reached the output: a lock waiting for a covering frame hears
                 // about it here and nowhere earlier.
                 state.cover_presented(output);
+                // The frame's draw time waits for its presentation, which makes it one presented frame's timing.
+                state.frame_drawn(output, draw);
                 // A capture copies the frame that reached the screen, so the pixels are
                 // read back here.
                 state.capture_frame(backend, output);
@@ -383,6 +387,7 @@ pub fn render(
                 // that reports presentation (a frame it only kept waiting is not queued yet).
                 if !backend.reports_presentation() {
                     state.present_frame(output);
+                    state.frame_shown(output, true, None);
                 } else if matches!(drawn, Ok(Present::Rendered)) {
                     state.queue_presentation(output);
                 }
@@ -425,9 +430,16 @@ pub fn render(
     // What each output holds is published to its screen node here, before the turn's tree changes are taken, so a
     // plugin that watches it hears a change on the iteration that made it.
     state.publish_gpu_memory(backend);
+    // Each output's frame figures for the period that ended, published the same way.
+    state.publish_frame_stats();
+    // The power a plugin switched in this turn's transactions (`screen.powered`) reaches the backend now: a still session
+    // may have no next turn to carry it.
+    state.apply_output_controls(&mut crate::output_control::BackendControl(&mut *backend));
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();
+    // A closed window the plugin keeps goes when its time is up, on the same clock; the loop is woken for that time.
+    state.arm_linger_wake();
     // A popup that hangs wholly off every output is drawn nowhere, so its commit damages nothing and no frame
     // follows it; its client is answered all the same, because there is no frame of it to wait for. A window the
     // plugin throttles is answered when its interval has passed, which a still screen draws no frame for.

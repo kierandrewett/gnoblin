@@ -49,6 +49,8 @@ pub(super) const CLIENT_KEYS: &[&str] = &[
     "report_presented",
     "presented",
     "unresponsive",
+    "linger_ms",
+    "closed",
 ];
 
 /// The properties an output keeps readable after it is gone.
@@ -79,6 +81,15 @@ pub(super) const OUTPUT_KEYS: &[&str] = &[
     "gpu_memory_budget_bytes",
     "gpu_memory_refused_total",
     "gpu_memory_evicted_total",
+    "powered",
+    "black_out",
+    "frame_events",
+    "frame_draw_ms",
+    "frame_draw_max_ms",
+    "frame_interval_ms",
+    "frame_interval_max_ms",
+    "frame_missed_total",
+    "frame_presented_total",
 ];
 
 /// What `where` compares: a number, text or a flag.
@@ -143,6 +154,8 @@ pub(super) struct ClientSeen {
     pub(super) width: f64,
     pub(super) height: f64,
     pub(super) parent: u64,
+    /// Whether the client destroyed the window while its node lingers: `closed` was told then.
+    pub(super) closed: bool,
 }
 
 /// What listeners were last told about an output.
@@ -155,6 +168,8 @@ pub(super) struct OutputSeen {
     pub(super) y: f64,
     pub(super) width: f64,
     pub(super) height: f64,
+    /// The last presented frame the plugin was told of (`frame_sequence`), 0 before the first.
+    pub(super) frame_sequence: f64,
 }
 
 pub(super) use super::listener::Registered;
@@ -226,6 +241,7 @@ fn client_seen(node: u64, class: u32) -> ClientSeen {
         width: published(node, class, "width").number(),
         height: published(node, class, "height").number(),
         parent: published(node, class, "parent_window").node(),
+        closed: published(node, class, "closed").flag(),
     }
 }
 
@@ -288,6 +304,7 @@ fn output_seen(node: u64, class: u32) -> OutputSeen {
         y: published(node, class, "y").number(),
         width: published(node, class, "width").number(),
         height: published(node, class, "height").number(),
+        frame_sequence: published(node, class, "frame_sequence").number(),
     }
 }
 
@@ -620,9 +637,11 @@ impl World {
             }
         }
         let held = self.holders(cx, root, obj);
+        let mut told_closed = false;
         let _ = cx.with_state::<ClientState, _>(obj, |state| {
             state.frozen = Some(state.last.clone());
             state.alive = false;
+            told_closed = state.seen.closed;
         });
         let _ = cx.with_state::<CollState, _>(root, |state| state.list.retain(|member| *member != obj));
         for list in &self.lists {
@@ -635,7 +654,10 @@ impl World {
         super::properties::dispose_of(cx, obj);
         super::input::client_gone(cx, obj);
         let all: Vec<Obj> = held.into_iter().chain(roots).collect();
-        emit_member(cx, obj, &all, "closed", vec![cx.object_value(obj)]);
+        // A window that lingered was told `closed` as its client destroyed it.
+        if !told_closed {
+            emit_member(cx, obj, &all, "closed", vec![cx.object_value(obj)]);
+        }
         for coll in &all {
             cx.emit_on(*coll, "removed", vec![cx.object_value(obj), cx.object_value(*coll)]);
         }
@@ -703,6 +725,10 @@ impl World {
                 }
             }
             seen.parent = now.parent;
+            if now.closed && !seen.closed {
+                seen.closed = true;
+                told.push(("closed", vec![me.clone()]));
+            }
             told
         }) else {
             return;
@@ -714,6 +740,7 @@ impl World {
 
     fn output_changed(&self, cx: &Cx<'_>, obj: Obj) {
         let held = self.holders(cx, self.output_root, obj);
+        let mut frame = None;
         let Ok(told) = cx.with_state::<OutputNode, _>(obj, |state| -> Vec<(&'static str, Vec<Val>)> {
             let now = output_seen(state.node, state.class);
             let seen = &mut state.seen;
@@ -737,12 +764,28 @@ impl World {
                     told.push(("geometry_changed", vec![me.clone(), geometry]));
                 }
             }
+            if now.frame_sequence != seen.frame_sequence && now.frame_sequence > 0.0 {
+                seen.frame_sequence = now.frame_sequence;
+                let number = |key: &str| Val::Double(published(state.node, state.class, key).number());
+                frame = Some(vec![
+                    me.clone(),
+                    Val::Uint(now.frame_sequence as u64),
+                    number("frame_last_draw_ms"),
+                    number("frame_last_interval_ms"),
+                    Val::Bool(published(state.node, state.class, "frame_last_missed").flag()),
+                    number("frame_last_presented_ms"),
+                ]);
+            }
             told
         }) else {
             return;
         };
         for (signal, args) in told {
             emit_member(cx, obj, &held, signal, args);
+        }
+        // Only the output has the `frame` event: a collection of outputs does not relay it.
+        if let Some(args) = frame {
+            cx.emit_on(obj, "frame", args);
         }
     }
 

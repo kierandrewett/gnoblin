@@ -222,12 +222,15 @@ mod extension;
 mod foreign_toplevels;
 mod frame;
 mod frame_policy;
+mod frame_stats;
+mod frame_timing;
 mod glue;
 mod gpu_memory;
 mod interactive;
 mod keyboard;
 mod layer_draw;
 mod layer_shell;
+mod linger;
 mod liveness;
 mod lock_auth;
 mod modal;
@@ -248,6 +251,7 @@ mod process;
 mod protocols;
 mod request_guard;
 mod request_tap;
+mod screen_switches;
 mod seat_grab;
 mod selection_bridge;
 mod server;
@@ -268,6 +272,8 @@ mod xwayland;
 pub use clock::{Clock, ManualClock, SystemClock};
 /// Frame counters, and the timeout a screenshot waits for before it gives up.
 pub use frame::{FrameStats, SCREENSHOT_TIMEOUT, ShotRefusal};
+/// The timing of one presented frame of one output.
+pub use frame_timing::FrameTiming;
 /// The compositor settings a provider sets: the composer's own knobs, entered through [`Config::settings`] and
 /// [`ControlHandle::setting_set`].
 pub use gnoblin_backend::render::compose::{BellFlash, MotionPolicy, Setting};

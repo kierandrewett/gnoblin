@@ -227,6 +227,7 @@ pub(super) fn register(builder: &mut Builder) {
         ("unresponsive", "unresponsive"),
         ("from_launcher", "from_launcher"),
         ("xwayland", "xwayland"),
+        ("lingering", "closed"),
     ] {
         class = flag(class, name, key);
     }
@@ -257,6 +258,13 @@ pub(super) fn register(builder: &mut Builder) {
     let _ = class
         .get("presented", |state, _| {
             Ok(Val::Uint(state.read("presented").number() as u64))
+        })
+        .get("linger_ms", |state, _| {
+            Ok(Val::Uint(state.read("linger_ms").number().max(0.0) as u64))
+        })
+        .set("linger_ms", |state, cx, value| {
+            let ms = i64::try_from(value.uint()?).unwrap_or(i64::MAX);
+            state.write(cx, "linger_ms", MirrorValue::Int(ms))
         })
         .get("frame_policy", |state, cx| {
             let word = state.read("frame_policy").string();
@@ -328,6 +336,7 @@ pub(super) fn register(builder: &mut Builder) {
         })
         .method("close", |state, _, _| state.call("close").map(|()| Val::None))
         .method("kill", |state, _, _| state.call("kill").map(|()| Val::None))
+        .method("release", |state, _, _| state.call("release").map(|()| Val::None))
         .method("focus", |state, _, _| focus(state).map(|()| Val::None))
         .method("raise", |state, _, _| raise(state).map(|()| Val::None))
         .method("lower", |state, _, _| lower(state).map(|()| Val::None))

@@ -130,6 +130,59 @@ since = "0.2.0"
 default = 0.0
 unit = "bytes"
 
+# An output's frame timing over the last period the compositor published (half a second by default), and its counts since
+# it appeared. An idle output publishes nothing and keeps the last figures.
+[[object]]
+name = "frame_times"
+since = "0.2.0"
+kind = "record"
+
+# The mean time the compositor took to draw a frame: its own work and the renderer's submission.
+[[object.property]]
+name = "draw_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "ms"
+
+# The longest draw of the period.
+[[object.property]]
+name = "draw_max_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "ms"
+
+# The mean time between two presentations drawn back to back; 0 when the period had none.
+[[object.property]]
+name = "interval_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "ms"
+
+# The longest of those.
+[[object.property]]
+name = "interval_max_ms"
+type = "double"
+since = "0.2.0"
+default = 0.0
+unit = "ms"
+
+# The frames that missed a refresh since the output appeared: the display showed the frame before twice.
+[[object.property]]
+name = "missed"
+type = "double"
+since = "0.2.0"
+default = 0.0
+
+# The frames the output presented since it appeared.
+[[object.property]]
+name = "presented"
+type = "double"
+since = "0.2.0"
+default = 0.0
+
 # What an output is told to do, as the argument of `output.apply`: a field left out keeps the output's value. The compositor
 # applies it through its transactional engine and keeps it as the output's profile, so the same monitor on the same port gets it
 # back after an unplug. `primary` is not a setting: the layout derives the primary output.
@@ -392,6 +445,26 @@ since = "0.2.0"
 readonly = true
 unit = "ms"
 
+# How long, in milliseconds, the compositor keeps the window on screen after its client destroyed it, for a close animation
+# the plugin plays: 0, the default, keeps nothing. Above 0 the window stays as its last picture with `closed` true, the plugin
+# animates it with timed writes, and `release` lets it go; it goes by itself when the time is up, when the plugin goes or
+# when the session locks. Held to 10000.
+[[object.property]]
+name = "linger_ms"
+type = "uint"
+since = "0.2.0"
+default = 0
+raises = ["not_found", "invalid_argument"]
+unit = "ms"
+
+# Whether the client destroyed the window and it lingers for a close animation (`linger_ms`): `closed` was told, and the
+# window is still drawn as its last picture until `release` or its time is up.
+[[object.property]]
+name = "lingering"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
 # Horizontal position in logical pixels.
 [[object.property]]
 name = "x"
@@ -612,6 +685,13 @@ name = "kill"
 since = "0.2.0"
 raises = ["not_found"]
 
+# Lets a window that lingers after its client destroyed it (`linger_ms`) go now: the close animation is done. Does nothing
+# for a window that does not linger.
+[[object.method]]
+name = "release"
+since = "0.2.0"
+raises = ["not_found"]
+
 # Adds a listener of this window. It is told of each event as `client_listener` says; adding one that is added already has no
 # effect.
 [[object.method]]
@@ -786,7 +866,8 @@ type = "object:client"
 name = "geometry"
 type = "object:rect"
 
-# The window closed. Its last values stay readable.
+# The window closed. Its last values stay readable. A window that lingers for a close animation (`linger_ms`) is told this
+# once, as its client destroys it, while it is still drawn and `alive`; it is not told again when it goes.
 [[object.signal]]
 name = "closed"
 since = "0.2.0"
@@ -912,6 +993,13 @@ type = "object:gpu_memory"
 since = "0.2.0"
 readonly = true
 
+# The output's frame timing: draw time, presentation interval and missed frames.
+[[object.property]]
+name = "frame_times"
+type = "object:frame_times"
+since = "0.2.0"
+readonly = true
+
 # The output's rotation and flip, in the compositor's names: `normal`, `90`, `180`, `270` or a `flipped` form.
 [[object.property]]
 name = "transform"
@@ -978,6 +1066,34 @@ name = "properties"
 type = "object:property_bindings"
 since = "0.2.0"
 readonly = true
+
+# Whether the monitor's panel is lit. Write `false` to switch the panel off (DPMS: the monitor goes to sleep) and `true` to
+# light it again. Unlike `apply` with `enabled: false`, the output keeps its place, its mode and its windows while it is off,
+# and the pointer still crosses it. A client of the wlr output power protocol switches the same power, and the latest
+# request wins; this reads what the plugins last asked for. A session that cannot switch power (a nested session) leaves
+# the panel lit and logs it. When the plugin host stops, every output it switched off is lit again.
+[[object.property]]
+name = "powered"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether the output shows only black. While it is `true` nothing is drawn on the output, the pointer included; the panel
+# stays lit, and the output keeps its mode, its place and its windows. Write `false` to show the desktop again. A locked
+# session shows its lock screen whatever this says. When the plugin host stops, every output is shown again.
+[[object.property]]
+name = "black_out"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# Whether the output tells this plugin about each frame it presents, as the `frame` event. `false` by default, because a
+# frame reported is a change in every batch. It goes back to `false` when the plugin stops.
+[[object.property]]
+name = "frame_events"
+type = "bool"
+since = "0.2.0"
+default = false
 
 # Configures the display through the compositor's transactional output engine and keeps the result as this monitor's profile. A
 # key left out keeps its value. The whole arrangement is checked before hardware is touched; if the backend then refuses a mode,
@@ -1150,6 +1266,42 @@ type = "object:output"
 [[object.signal.field]]
 name = "geometry"
 type = "object:rect"
+
+# The output presented a frame, while `frame_events` is `true`. It is told one batch after the frame; two frames presented
+# between batches are told as the later one, and `sequence` says how many were skipped.
+[[object.signal]]
+name = "frame"
+since = "0.2.0"
+
+# The output.
+[[object.signal.field]]
+name = "output"
+type = "object:output"
+
+# The frames the output presented since it appeared, this one included.
+[[object.signal.field]]
+name = "sequence"
+type = "uint"
+
+# The frame's draw time, in milliseconds.
+[[object.signal.field]]
+name = "draw_ms"
+type = "double"
+
+# The time since the frame before, in milliseconds; 0 for the first.
+[[object.signal.field]]
+name = "interval_ms"
+type = "double"
+
+# Whether the frame missed a refresh.
+[[object.signal.field]]
+name = "missed"
+type = "bool"
+
+# When the frame reached the screen, in milliseconds of the compositor's monotonic clock.
+[[object.signal.field]]
+name = "presented_ms"
+type = "double"
 
 # The desktop's object model: the roots every plugin starts from. One exists for each generation. The library's other services (the
 # session, the input manager, dialogs, idle, launches) are added to it by the modules that serve them.

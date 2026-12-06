@@ -177,6 +177,64 @@ The reference lists every member: [Transition](/reference/std/transition) and
 When two transitions write one property, the one that began second owns it and the earlier one goes on with the properties it
 still owns. One that has lost every property ends `cancelled`, and so does one a plain write takes a property from.
 
+## Animate a window as it closes
+
+A window whose client destroys it is gone at once, so there is nothing left to animate. Set `linger_ms` on the window first
+and the compositor keeps it on screen for that long after its client destroys it. Until then it stays where it was,
+drawn as its last picture.
+
+The window's `closed` event comes as the client destroys it, `lingering` turns true, and the plugin animates the window as
+it likes and calls `release()` when it is done. This shrinks and fades each window as it closes:
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::std::{Easing, TransitionOptions};
+use gnoblin::std::prelude::*;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let clients = g.clients()?;
+    clients
+        .on_added(|_, client, _collection| {
+            let _ = client.set_linger_ms(400);
+        })?
+        .keep();
+    clients
+        .on_closed(|g, client| {
+            if !client.lingering().unwrap_or(false) {
+                return;
+            }
+            let done = client.clone();
+            let _ = g.request_transition_with(
+                move |_| {
+                    client.set_opacity(0.0)?;
+                    client.set_scale(&[0.9, 0.9, 1.0])?;
+                    Ok(())
+                },
+                Some(&TransitionOptions {
+                    duration: g.motion(250.0).unwrap_or(0.0),
+                    easing: Easing::EaseIn,
+                    ..TransitionOptions::default()
+                }),
+                Some(move |_: &Gnoblin| done.release()),
+            );
+        })?
+        .keep();
+    Ok(())
+}
+```
+
+The window goes when one of these comes first:
+
+- the plugin calls `release()`;
+- `linger_ms` has passed since the client destroyed it, even if the plugin never calls `release()` (at most 10 seconds:
+  a larger value counts as 10000);
+- the plugin stops running;
+- the session locks.
+
+Nothing the client drew after its last frame shows, and its popups go at once. A window with `linger_ms` at 0, the
+default, fades out as before while `builtin_motion` is on.
+
 ## Next: named workspaces
 
 [Named workspaces](/recipes/named-workspaces) is a complete plugin that names workspaces and routes windows to them.
