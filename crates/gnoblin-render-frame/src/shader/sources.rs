@@ -114,6 +114,20 @@ pub const USER_PREFIX: &str = concat!(include_str!("wgsl/preamble.wgsl"), includ
 /// What goes after a user shader's source: the `shade` body that calls the plugin's `effect`, and the shared entry point.
 pub const USER_SUFFIX: &str = concat!(include_str!("wgsl/user_shade.wgsl"), include_str!("wgsl/effect.wgsl"),);
 
+/// What goes in front of a program pass's source: the shared preamble, then the program's own uniform block, the second
+/// input's bindings and the functions a pass may call. As for [`USER_PREFIX`], the text comes first so a refusal's line number
+/// is the plugin's (`shader::program`).
+pub const PROGRAM_PREFIX: &str = concat!(
+    include_str!("wgsl/preamble.wgsl"),
+    include_str!("wgsl/program_block.wgsl"),
+);
+
+/// What goes after a program pass's source: the `shade` body that calls the plugin's `draw`, and the shared entry point.
+pub const PROGRAM_SUFFIX: &str = concat!(
+    include_str!("wgsl/program_shade.wgsl"),
+    include_str!("wgsl/effect.wgsl"),
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

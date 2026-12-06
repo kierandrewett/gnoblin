@@ -364,6 +364,268 @@ impl ShaderPass {
     }
 }
 
+/// The most passes one [`Program`] runs.
+///
+/// Each pass is a draw over an offscreen target of the program's area, so the count is a frame cost like [`MAX_PASSES`]. Twenty is
+/// what a separable blur at its most needs: a reduction, eight horizontal and eight vertical sweeps and the resolve, with one to
+/// spare. The frame-cost watchdog bounds what the passes cost; this bounds how many targets a program asks for.
+pub const MAX_PROGRAM_PASSES: usize = 20;
+
+/// The most programs one node carries, counted apart from the other kinds and inside [`MAX_PASSES`].
+///
+/// A program draws the layer's glass, the picture its content is drawn over, and a layer has one glass.
+pub const MAX_PROGRAMS: usize = 1;
+
+/// The largest `pad` a program declares, in logical pixels: how far around the node its passes read.
+pub const MAX_PROGRAM_PAD: f32 = 2048.0;
+
+/// The divisors of full resolution a program pass's target may be drawn at: 1 is full resolution, 2 half, 4 a quarter and 8 an
+/// eighth.
+pub const PROGRAM_DOWNSCALES: [u32; 4] = [1, 2, 4, 8];
+
+/// What a program pass reads with `first(uv)` or `second(uv)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PassInput {
+    /// The layers below the node over the program's area, with every secure layer drawn black.
+    Backdrop,
+    /// The node's own pixels (its buffer, or its colour for a solid) over the program's area, transparent around the node.
+    Content,
+    /// The target an earlier pass of the same program drew, by its index from 0.
+    Pass(u8),
+}
+
+impl PassInput {
+    /// The input as the wire spells it: `backdrop`, `content`, or `pass:N`.
+    #[must_use]
+    pub fn spelling(self) -> String {
+        match self {
+            Self::Backdrop => "backdrop".to_owned(),
+            Self::Content => "content".to_owned(),
+            Self::Pass(index) => format!("pass:{index}"),
+        }
+    }
+
+    /// The input the wire spelling names, `None` for any other text.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "backdrop" => Some(Self::Backdrop),
+            "content" => Some(Self::Content),
+            _ => text
+                .strip_prefix("pass:")
+                .and_then(|index| index.parse::<u8>().ok())
+                .map(Self::Pass),
+        }
+    }
+}
+
+/// One pass of a [`Program`]: the WGSL the plugin wrote, what it reads, the scale of the target it draws and its numbers.
+///
+/// As for a [`ShaderPass`], the scene stores what the compositor checked (`gnoblin_render_frame::shader::program::validate`), and a
+/// renderer validates the source again when it compiles it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramPass {
+    source: Arc<str>,
+    key: ShaderKey,
+    first: PassInput,
+    second: Option<PassInput>,
+    downscale: u32,
+    params: Vec<f32>,
+}
+
+/// What a program pass's key is hashed from besides its source, so a pass and a user shader of the same text are two programs
+/// in a renderer's cache: they are wrapped differently.
+const PROGRAM_PASS_TAG: &str = "gnoblin program pass\n";
+
+impl ProgramPass {
+    /// A pass of `source` reading `first` (and `second`, if any), drawn at `1 / downscale` of full resolution, with `params`.
+    #[must_use]
+    pub fn new(source: &str, first: PassInput, second: Option<PassInput>, downscale: u32, params: &[f32]) -> Self {
+        let mut tagged = String::with_capacity(PROGRAM_PASS_TAG.len() + source.len());
+        tagged.push_str(PROGRAM_PASS_TAG);
+        tagged.push_str(source);
+        Self {
+            key: ShaderKey::of(&tagged),
+            source: Arc::from(source),
+            first,
+            second,
+            downscale,
+            params: params.to_vec(),
+        }
+    }
+
+    /// The WGSL source, as written.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The compiled-shader cache key of the pass's source.
+    #[must_use]
+    pub const fn key(&self) -> ShaderKey {
+        self.key
+    }
+
+    /// What `first(uv)` reads.
+    #[must_use]
+    pub const fn first(&self) -> PassInput {
+        self.first
+    }
+
+    /// What `second(uv)` reads, `None` when the pass has one input.
+    #[must_use]
+    pub const fn second(&self) -> Option<PassInput> {
+        self.second
+    }
+
+    /// The inputs the pass reads, the first first.
+    pub fn inputs(&self) -> impl Iterator<Item = PassInput> + '_ {
+        std::iter::once(self.first).chain(self.second)
+    }
+
+    /// The divisor of full resolution the pass's target is drawn at: one of [`PROGRAM_DOWNSCALES`].
+    #[must_use]
+    pub const fn downscale(&self) -> u32 {
+        self.downscale
+    }
+
+    /// The numbers the plugin wrote, at most [`MAX_SHADER_PARAMS`].
+    #[must_use]
+    pub fn params(&self) -> &[f32] {
+        &self.params
+    }
+
+    /// The params as the pass reads them, `p[0..8]`: the ones that were not written are zero.
+    #[must_use]
+    pub fn params_padded(&self) -> [f32; MAX_SHADER_PARAMS] {
+        let mut padded = [0.0; MAX_SHADER_PARAMS];
+        for (slot, value) in padded.iter_mut().zip(&self.params) {
+            *slot = *value;
+        }
+        padded
+    }
+}
+
+/// An effect program: passes the plugin wrote, run in order over offscreen targets of the node's rectangle grown by `pad`, the
+/// last of which draws the node's glass (the picture its background and content are drawn over, faded with the node and cut to
+/// its rounded shape).
+///
+/// Every pass is a sandboxed WGSL fragment function with the user shader's limits, and it reads at most two inputs: the backdrop
+/// (the layers below, secure ones black), the node's own pixels, or an earlier pass. `crates/gnoblin-render/DESIGN.md` has the
+/// contract and why it is shaped this way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program {
+    passes: Vec<ProgramPass>,
+    pad: f32,
+    key: ShaderKey,
+}
+
+impl Program {
+    /// A program of `passes` that reads `pad` logical pixels around its node.
+    #[must_use]
+    pub fn new(passes: Vec<ProgramPass>, pad: f32) -> Self {
+        let mut shape = String::from("gnoblin program\n");
+        for pass in &passes {
+            use std::fmt::Write as _;
+            let second = pass.second.map(PassInput::spelling).unwrap_or_default();
+            let _ = writeln!(
+                shape,
+                "{:016x} {} {second} {}",
+                pass.key.get(),
+                pass.first.spelling(),
+                pass.downscale
+            );
+        }
+        Self {
+            key: ShaderKey::of(&shape),
+            passes,
+            pad,
+        }
+    }
+
+    /// The passes, in the order they run.
+    #[must_use]
+    pub fn passes(&self) -> &[ProgramPass] {
+        &self.passes
+    }
+
+    /// How far around the node the passes read, in logical pixels.
+    #[must_use]
+    pub const fn pad(&self) -> f32 {
+        self.pad
+    }
+
+    /// The key the frame-cost watchdog counts the program by: the hash of its passes' sources, inputs and scales, not of its
+    /// numbers, so a program whose params animate is one program.
+    #[must_use]
+    pub const fn key(&self) -> ShaderKey {
+        self.key
+    }
+
+    /// Whether any pass reads `input`.
+    #[must_use]
+    pub fn reads(&self, input: PassInput) -> bool {
+        self.passes.iter().any(|pass| pass.inputs().any(|read| read == input))
+    }
+
+    fn validate(&self) -> Result<(), EffectError> {
+        if self.passes.is_empty() || self.passes.len() > MAX_PROGRAM_PASSES {
+            return Err(EffectError::OutOfRange {
+                field: "program.passes",
+                min: 1.0,
+                max: MAX_PROGRAM_PASSES as f32,
+            });
+        }
+        if !self.pad.is_finite() {
+            return Err(EffectError::NonFinite { field: "program.pad" });
+        }
+        if !(0.0..=MAX_PROGRAM_PAD).contains(&self.pad) {
+            return Err(EffectError::OutOfRange {
+                field: "program.pad",
+                min: 0.0,
+                max: MAX_PROGRAM_PAD,
+            });
+        }
+        for (index, pass) in self.passes.iter().enumerate() {
+            if pass.source.trim().is_empty() || pass.source.len() > MAX_SHADER_SOURCE_BYTES {
+                return Err(EffectError::OutOfRange {
+                    field: "program.source",
+                    min: 1.0,
+                    max: MAX_SHADER_SOURCE_BYTES as f32,
+                });
+            }
+            if pass.params.len() > MAX_SHADER_PARAMS {
+                return Err(EffectError::OutOfRange {
+                    field: "program.params",
+                    min: 0.0,
+                    max: MAX_SHADER_PARAMS as f32,
+                });
+            }
+            if pass.params.iter().any(|value| !value.is_finite()) {
+                return Err(EffectError::NonFinite {
+                    field: "program.params",
+                });
+            }
+            if !PROGRAM_DOWNSCALES.contains(&pass.downscale) {
+                return Err(EffectError::BadProgram(format!(
+                    "pass {index} is drawn at 1/{}; a pass's downscale is 1, 2, 4 or 8",
+                    pass.downscale
+                )));
+            }
+            for input in pass.inputs() {
+                if let PassInput::Pass(earlier) = input
+                    && usize::from(earlier) >= index
+                {
+                    return Err(EffectError::BadProgram(format!(
+                        "pass {index} reads pass {earlier}, which does not run before it: a pass reads only an earlier one"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One named pass in an effect chain.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pass {
@@ -383,6 +645,8 @@ pub enum Pass {
     Filter(FilterParams),
     /// A shader the plugin wrote.
     Shader(ShaderPass),
+    /// A program the plugin wrote: passes over offscreen targets that draw the node's glass.
+    Program(Program),
 }
 
 impl Pass {
@@ -395,6 +659,7 @@ impl Pass {
         "background",
         "filter",
         "shader",
+        "program",
     ];
 
     /// The pass's name, as inspection tools report it. An inset shadow is a kind of its own, `inset-shadow`, because a
@@ -409,6 +674,7 @@ impl Pass {
             Self::Background { .. } => "background",
             Self::Filter(_) => "filter",
             Self::Shader(_) => "shader",
+            Self::Program(_) => "program",
         }
     }
 
@@ -499,6 +765,7 @@ impl Pass {
             Self::Background { color } => validate_color("background.color", *color),
             Self::Filter(filter) => validate_filter(filter),
             Self::Shader(shader) => shader.validate(),
+            Self::Program(program) => program.validate(),
         }
     }
 
@@ -524,8 +791,9 @@ impl Pass {
                     bottom: (blur + shadow.offset.y).max(0.0),
                 }
             }
-            // An inset shadow, a background and a backdrop blur stay within the node's own shape.
-            Self::Blur(_) | Self::Background { .. } | Self::Shader(_) => EffectExtent::ZERO,
+            // An inset shadow, a background, a backdrop blur and a program's glass stay within the node's own shape. A
+            // program *reads* around the node (`Program::pad`), which grows the damage, not what it draws.
+            Self::Blur(_) | Self::Background { .. } | Self::Shader(_) | Self::Program(_) => EffectExtent::ZERO,
             // A filter's blur spills past the edge. The Gaussian's sigma is half the radius, so three sigma is one and a
             // half radii; two is the conservative round-up.
             Self::Filter(filter) => {
@@ -681,6 +949,7 @@ impl Effects {
             Pass::Border(_) | Pass::Shadow(_) => Some(MAX_STACKED),
             Pass::Background { .. } | Pass::Filter(_) => Some(MAX_SINGLE),
             Pass::Shader(_) => Some(MAX_SHADERS),
+            Pass::Program(_) => Some(MAX_PROGRAMS),
             Pass::Blur(_) => None,
         };
         if let Some(max) = cap {
@@ -703,18 +972,31 @@ impl Effects {
         &self.passes
     }
 
-    /// The chain without the shader passes whose key `dropped` accepts, the others in their order. The frame builder uses it to
-    /// leave out a pass the frame-cost watchdog has switched off, so the layer is drawn without it.
+    /// The chain without the shader passes and programs whose key `dropped` accepts, the others in their order. The frame
+    /// builder uses it to leave out a pass the frame-cost watchdog has switched off, so the layer is drawn without it.
     #[must_use]
     pub fn without_shaders(&self, mut dropped: impl FnMut(ShaderKey) -> bool) -> Self {
         Self {
             passes: self
                 .passes
                 .iter()
-                .filter(|pass| !matches!(pass, Pass::Shader(shader) if dropped(shader.key())))
+                .filter(|pass| match pass {
+                    Pass::Shader(shader) => !dropped(shader.key()),
+                    Pass::Program(program) => !dropped(program.key()),
+                    _ => true,
+                })
                 .cloned()
                 .collect(),
         }
+    }
+
+    /// The layer's program, if it has one (a chain holds at most [`MAX_PROGRAMS`]).
+    #[must_use]
+    pub fn program(&self) -> Option<&Program> {
+        self.passes.iter().find_map(|pass| match pass {
+            Pass::Program(program) => Some(program),
+            _ => None,
+        })
     }
 
     /// The number of passes.
@@ -858,6 +1140,9 @@ pub enum EffectError {
         /// The high end.
         max: f32,
     },
+    /// A program's passes do not fit together: a pass reads one that does not run before it, or is drawn at a scale no target
+    /// is made at. The text says which pass and why.
+    BadProgram(String),
 }
 
 impl std::fmt::Display for EffectError {
@@ -874,6 +1159,7 @@ impl std::fmt::Display for EffectError {
             Self::OutOfRange { field, min, max } => {
                 write!(formatter, "`{field}` must be between {min} and {max}")
             }
+            Self::BadProgram(reason) => write!(formatter, "a program is refused: {reason}"),
         }
     }
 }
@@ -1125,6 +1411,7 @@ mod tests {
             Pass::Background { color: Color::WHITE },
             Pass::Filter(FilterParams::default()),
             Pass::Shader(tint_shader()),
+            Pass::Program(glass(&[PassInput::Backdrop], 1)),
         ]
         .iter()
         .map(Pass::name)
@@ -1135,6 +1422,86 @@ mod tests {
         for name in Pass::NAMES {
             assert!(names.contains(name), "{name} has no pass that carries it");
         }
+    }
+
+    /// A program of one pass per entry of `inputs`, each reading that input, all drawn at `1 / downscale`.
+    fn glass(inputs: &[PassInput], downscale: u32) -> Program {
+        let passes = inputs
+            .iter()
+            .map(|input| ProgramPass::new("fn draw() {}", *input, None, downscale, &[1.0]))
+            .collect();
+        Program::new(passes, 12.0)
+    }
+
+    #[test]
+    fn a_program_is_checked_as_it_is_pushed_and_a_node_holds_one() {
+        let mut effects = Effects::new();
+        effects
+            .push(Pass::Program(glass(&[PassInput::Backdrop, PassInput::Pass(0)], 2)))
+            .expect("a program of two passes");
+        assert_eq!(
+            effects.push(Pass::Program(glass(&[PassInput::Backdrop], 1))),
+            Err(EffectError::TooManyOfKind {
+                kind: "program",
+                max: MAX_PROGRAMS,
+                got: 2
+            })
+        );
+        assert!(effects.program().is_some());
+        assert_eq!(
+            Pass::Program(glass(&[PassInput::Backdrop], 1)).padding(),
+            EffectExtent::ZERO
+        );
+    }
+
+    #[test]
+    fn a_program_that_reads_forward_or_is_drawn_at_another_scale_is_refused() {
+        let forward = Pass::Program(glass(&[PassInput::Pass(0)], 1)).validate();
+        assert!(matches!(forward, Err(EffectError::BadProgram(reason)) if reason.contains("pass 0 reads pass 0")));
+        let scale = Pass::Program(glass(&[PassInput::Backdrop], 3)).validate();
+        assert!(matches!(scale, Err(EffectError::BadProgram(reason)) if reason.contains("1/3")));
+        let many = vec![PassInput::Backdrop; MAX_PROGRAM_PASSES + 1];
+        assert!(matches!(
+            Pass::Program(glass(&many, 1)).validate(),
+            Err(EffectError::OutOfRange {
+                field: "program.passes",
+                ..
+            })
+        ));
+        let pad = Pass::Program(Program::new(
+            glass(&[PassInput::Backdrop], 1).passes().to_vec(),
+            f32::NAN,
+        ))
+        .validate();
+        assert_eq!(pad, Err(EffectError::NonFinite { field: "program.pad" }));
+    }
+
+    #[test]
+    fn a_programs_key_is_its_shape_and_not_its_numbers() {
+        let first = Program::new(
+            vec![ProgramPass::new("fn draw() {}", PassInput::Backdrop, None, 2, &[1.0])],
+            4.0,
+        );
+        let animated = Program::new(
+            vec![ProgramPass::new("fn draw() {}", PassInput::Backdrop, None, 2, &[7.0])],
+            9.0,
+        );
+        let rescaled = Program::new(
+            vec![ProgramPass::new("fn draw() {}", PassInput::Backdrop, None, 4, &[1.0])],
+            4.0,
+        );
+        assert_eq!(first.key(), animated.key(), "params and pad animate one program");
+        assert_ne!(
+            first.key(),
+            rescaled.key(),
+            "a pass at another scale is another program"
+        );
+        let shader = ShaderPass::new("fn draw() {}", &[], false);
+        assert_ne!(
+            first.passes()[0].key(),
+            shader.key(),
+            "a pass and a shader of one text are compiled apart"
+        );
     }
 
     fn shadow_of(blur: f32) -> Shadow {

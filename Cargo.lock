@@ -1024,14 +1024,12 @@ dependencies = [
  "gnoblin-lock-auth",
  "gnoblin-log",
  "gnoblin-model",
- "gnoblin-plugin-host",
  "gnoblin-proto",
  "gnoblin-service-testkit",
  "gnoblin-services-role",
  "gnoblin-session",
  "gnoblin-std-impl",
  "gnoblin-std-wm",
- "gnoblin-tree-client",
  "gnoblin-types",
  "gnoblin-wayland",
  "gnoblinctl",
@@ -1811,6 +1809,18 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-blur"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-render",
+ "gnoblin-render-frame",
+ "gnoblin-render-gles",
+ "gnoblin-render-vulkan",
+ "gnoblin-types",
 ]
 
 [[package]]

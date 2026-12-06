@@ -100,17 +100,18 @@ impl Composer {
         }
     }
 
-    /// Damages every node that carries a pass of one of `keys`, so it is drawn again with or without the pass.
+    /// Damages every node that carries a pass or a program of one of `keys`, so it is drawn again with or without it.
     fn damage_shader_nodes(&mut self, keys: &[ShaderKey]) {
         let nodes: Vec<NodeId> = self
             .scene
             .effect_nodes()
             .filter(|node| {
                 self.scene.effects(*node).is_some_and(|effects| {
-                    effects
-                        .passes()
-                        .iter()
-                        .any(|pass| matches!(pass, Pass::Shader(shader) if keys.contains(&shader.key())))
+                    effects.passes().iter().any(|pass| match pass {
+                        Pass::Shader(shader) => keys.contains(&shader.key()),
+                        Pass::Program(program) => keys.contains(&program.key()),
+                        _ => false,
+                    })
                 })
             })
             .collect();

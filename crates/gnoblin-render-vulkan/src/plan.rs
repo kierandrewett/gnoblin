@@ -27,7 +27,7 @@
 //! rectangle and the viewport, three columns of an optional projection and its parameters.
 //! A flat quad leaves the projection empty and its flag clear.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gnoblin_render::{Border, Effects, Pass, ShaderKey, Shadow};
 use gnoblin_types::{Color, Rect, RectF, Scale, Size};
@@ -42,7 +42,7 @@ use gnoblin_render_frame::effect::{
 use gnoblin_render_frame::frame::{Layer, OutputFrame, Overlay, Surface, SurfaceSource};
 use gnoblin_render_frame::geometry::{TextureMap, physical_rect};
 use gnoblin_render_frame::grade::{self, Grade};
-use gnoblin_render_frame::shader::uniforms::{Uniforms, UserBlock};
+use gnoblin_render_frame::shader::uniforms::{ProgramBlock, Uniforms, UserBlock};
 
 /// The distance between two draws' uniform blocks, in bytes.
 pub(super) const UNIFORM_STRIDE: usize = 256;
@@ -64,6 +64,9 @@ pub(super) enum PassKind {
     User(ShaderKey),
     /// One sweep of a blur, and the write that resolves it.
     Blur,
+    /// A pass of a plugin's effect program: the pipeline is the pass's (`pass`), and the draw is timed under the whole
+    /// program's key (`program`), which is what the frame-cost watchdog counts.
+    Program { pass: ShaderKey, program: ShaderKey },
 }
 
 /// Where a draw's texture comes from.
@@ -105,13 +108,14 @@ pub(super) struct PlannedDraw {
     pub kind: PassKind,
     /// The texture the draw samples, or `None` for a pass that samples none.
     pub slot: Option<TextureSlot>,
-    /// The layer whose backdrop the draw binds at set 2, for a shader pass that reads it.
-    pub backdrop: Option<usize>,
+    /// The texture the draw binds at set 2: the backdrop of a shader pass that reads it, or a program pass's second input.
+    pub second: Option<TextureSlot>,
     /// The damage rectangle the draw is clipped to, in the target's pixels.
     pub scissor: Rect,
     /// The draw's block, as an offset into [`FramePlan::uniforms`].
     pub uniform_offset: u32,
-    /// The draw's shader block, as an offset into [`FramePlan::user`]; zero for a pass that has none.
+    /// The draw's own block (a shader pass's or a program pass's), as an offset into [`FramePlan::user`]; zero for a pass
+    /// that has none.
     pub user_offset: u32,
     /// The draw's quad, as an index into [`FramePlan::instances`].
     pub instance: u32,
@@ -150,9 +154,11 @@ pub(super) struct Shaders {
     pub layers: Vec<Vec<ShaderUse>>,
     /// The time in seconds a pass reads as `t`.
     pub time: f32,
-    /// What each layer with a blur draws from: the images the frame's earlier passes made of it. A layer with none is drawn as
-    /// its kind says.
+    /// What each layer with a blur or a program draws from: the images the frame's earlier passes made of it. A layer with
+    /// none is drawn as its kind says.
     pub blurs: BTreeMap<usize, BlurState>,
+    /// The layers whose program has a pipeline for every pass this frame: only those are drawn with it.
+    pub programs: BTreeSet<usize>,
 }
 
 impl Shaders {
@@ -205,7 +211,7 @@ impl FramePlan {
         );
         for draw in &mut self.draws {
             draw.uniform_offset += uniforms as u32;
-            if matches!(draw.kind, PassKind::User(_)) {
+            if matches!(draw.kind, PassKind::User(_) | PassKind::Program { .. }) {
                 draw.user_offset += user as u32;
             }
             draw.instance += instances as u32;
@@ -321,13 +327,31 @@ pub(super) fn plan_into_damage(
     built
 }
 
-/// One quad of an image's own plan, in the image's pixels: a blur sweep, or a draw that resolves one.
+/// One quad of an image's own plan, in the image's pixels: a blur sweep, a draw that resolves one, or a program pass.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct QuadDraw {
     pub kind: PassKind,
     pub slot: Option<TextureSlot>,
+    /// What the draw binds at set 2: a program pass's second input.
+    pub second: Option<TextureSlot>,
     pub quad: Rect,
     pub uniforms: Uniforms,
+    /// A program pass's own block.
+    pub block: Option<ProgramBlock>,
+}
+
+impl QuadDraw {
+    /// A draw of one of the renderer's own passes: no second input and no block of its own.
+    pub(super) fn plain(kind: PassKind, slot: Option<TextureSlot>, quad: Rect, uniforms: Uniforms) -> Self {
+        Self {
+            kind,
+            slot,
+            second: None,
+            quad,
+            uniforms,
+            block: None,
+        }
+    }
 }
 
 /// The plan of an image whose pixels are all drawn by `quads`, which lie in the image's own pixels: the image is cleared and
@@ -337,7 +361,7 @@ pub(super) fn image_plan(size: Size, quads: &[QuadDraw]) -> FramePlan {
     let mut built = FramePlan::default();
     let mut draws = Draws::new(PlanTarget { origin: (0, 0), size });
     for quad in quads {
-        draws.push(&mut built, quad.kind, quad.slot, area, quad.quad, &quad.uniforms);
+        draws.push_quad(&mut built, area, quad);
     }
     built.layers_end = built.draws.len();
     built.overlay_end = built.draws.len();
@@ -366,7 +390,7 @@ pub(super) fn plan_pieces(
     let mut built = FramePlan::default();
     let mut draws = Draws::new(target);
     for quad in lead {
-        draws.push(&mut built, quad.kind, quad.slot, image, quad.quad, &quad.uniforms);
+        draws.push_quad(&mut built, image, quad);
     }
     if let Layered::Flat(paint) = LayerPaint::of(layer, index, scale, sizes) {
         // The layer's own pieces carry no opacity: the group or the picture is faded as one. A picture also leaves the tint
@@ -408,13 +432,42 @@ pub(super) enum Pieces {
     Picture,
 }
 
-/// Whether an effect chain has a backdrop blur or a filter that blurs.
+/// Whether an effect chain has a backdrop blur, a filter that blurs, or a program: what draws through `blur.rs`'s images.
 pub(super) fn has_blur(effects: &Effects) -> bool {
     effects.passes().iter().any(|pass| match pass {
         Pass::Blur(blur) => blur.radius > 0.0,
         Pass::Filter(filter) => filter.blur > 0.0,
+        Pass::Program(_) => true,
         _ => false,
     })
+}
+
+/// The plan of a program's `content` input: the layer's own pixels (its texture, or its colour for a solid) in an image of
+/// `area` of the output, transparent around the layer. No tint, opacity, grade or corner: those are the layer's, drawn
+/// later over the glass.
+pub(super) fn plan_content(layer: &Layer, index: usize, scale: Scale, sizes: &TextureSizes, area: Rect) -> FramePlan {
+    let mut built = FramePlan::default();
+    let mut draws = Draws::new(PlanTarget {
+        origin: (area.x, area.y),
+        size: Size::new(area.width, area.height),
+    });
+    if let Layered::Flat(paint) = LayerPaint::of(layer, index, scale, sizes) {
+        let quad = paint.parts.quad;
+        match paint.content {
+            LayerContent::Solid(colour) => {
+                let uniforms = Uniforms::solid(quad, colour, Color::WHITE, 1.0);
+                draws.push(&mut built, PassKind::Solid, None, area, quad, &uniforms);
+            }
+            LayerContent::Surface(src, slot) => {
+                let uniforms = Uniforms::surface(quad, src, Color::WHITE, 1.0, 0.0);
+                draws.push(&mut built, PassKind::Surface, Some(slot), area, quad, &uniforms);
+            }
+        }
+    }
+    built.layers_end = built.draws.len();
+    built.overlay_end = built.draws.len();
+    built.damage = vec![draws.shift(area)];
+    built
 }
 
 /// What a flat layer is made of, for the draw of its own pixels.
@@ -650,6 +703,24 @@ impl Draws {
         self.append(built, kind, slot, None, None, scissor, quad, uniforms);
     }
 
+    /// Appends one quad of an image's plan, clipped to `scissor`: its second input and its program block, when it has them.
+    fn push_quad(&mut self, built: &mut FramePlan, scissor: Rect, draw: &QuadDraw) {
+        let mut block = Vec::new();
+        if let Some(program) = &draw.block {
+            program.pack(&mut block);
+        }
+        self.append(
+            built,
+            draw.kind,
+            draw.slot,
+            draw.second,
+            draw.block.is_some().then_some(block.as_slice()),
+            scissor,
+            draw.quad,
+            &draw.uniforms,
+        );
+    }
+
     /// Appends one quad that a matrix places: a 3D layer of an output, or a layer or clip of a View's picture.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn push_placed(
@@ -709,7 +780,7 @@ impl Draws {
             built,
             PassKind::User(pass.key),
             Some(slot),
-            pass.backdrop.then_some(index),
+            pass.backdrop.then_some(TextureSlot::Backdrop(index)),
             Some(&user),
             scissor,
             quad,
@@ -723,7 +794,7 @@ impl Draws {
         built: &mut FramePlan,
         kind: PassKind,
         slot: Option<TextureSlot>,
-        backdrop: Option<usize>,
+        second: Option<TextureSlot>,
         user: Option<&[u8]>,
         scissor: Rect,
         quad: Rect,
@@ -765,7 +836,7 @@ impl Draws {
         built.draws.push(PlannedDraw {
             kind,
             slot,
-            backdrop,
+            second,
             scissor,
             uniform_offset: offset as u32,
             user_offset: user_offset as u32,
@@ -1335,7 +1406,7 @@ mod tests {
         let draw = planned.draws[0];
         assert_eq!(draw.kind, PassKind::User(shaders.layers[0][0].key));
         assert_eq!(draw.slot, Some(TextureSlot::Layer(0)), "the layer's own pixels");
-        assert_eq!(draw.backdrop, Some(0), "its backdrop is bound");
+        assert_eq!(draw.second, Some(TextureSlot::Backdrop(0)), "its backdrop is bound");
         assert_eq!(planned.user.len(), UNIFORM_STRIDE, "the pass has a block of its own");
         let time = f32::from_ne_bytes(planned.user[32..36].try_into().expect("four bytes"));
         assert_eq!(time, 2.5, "the block carries the time after the eight params");
@@ -1347,7 +1418,7 @@ mod tests {
     fn a_shader_that_does_not_read_the_backdrop_binds_none() {
         let (frame, sizes, shaders) = shader_frame(1, false);
         let planned = plan(&frame, Scale::IDENTITY, Size::new(32, 32), &sizes, &shaders);
-        assert_eq!(planned.draws[0].backdrop, None);
+        assert_eq!(planned.draws[0].second, None);
     }
 
     #[test]

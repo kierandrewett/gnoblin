@@ -117,8 +117,9 @@ object. The options type is `<Class>Options`, or `<Class>CreateOptions` where th
 
 A record may be the family of a tagged value: an enum property `tag` and one `[[object.variant]]` per enum value. Each
 variant is a value class of its own (`BlurFilter`, ...) and the family is a Rust enum over them with `From` for each. A
-variant property's `field` says where the family's record carries it. The wire carries only the family's record, so a
-variant adds no class to the object table and no byte to the encoding.
+variant property's `field` says where the family's record carries it, and may be a list of records (`ProgramFilter.passes`
+is a `list<object:program_pass>` carried in `program.passes`). The wire carries only the family's record, so a variant
+adds no class to the object table and no byte to the encoding.
 
 ## Ids and locks
 

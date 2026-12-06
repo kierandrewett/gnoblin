@@ -49,9 +49,25 @@ impl ShaderCheck for ShaderWrites {
         })
     }
 
+    /// A program is refused by its key, the hash of its passes, which the watchdog strikes as one.
+    fn refused_key(&self, key: ShaderKey) -> Option<String> {
+        self.refusals.refuses(key).then(|| {
+            format!(
+                "this program (hash {:016x}) was switched off after repeated frames over budget and is refused for the rest of the session",
+                key.get()
+            )
+        })
+    }
+
     fn validate(&self, source: &str) -> Result<bool, String> {
         shader::user::validate(source)
             .map(|checked| checked.backdrop())
+            .map_err(|error| error.to_string())
+    }
+
+    fn validate_pass(&self, source: &str) -> Result<bool, String> {
+        shader::program::validate(source)
+            .map(|checked| checked.second())
             .map_err(|error| error.to_string())
     }
 }

@@ -73,21 +73,47 @@ pub const MAX_TEXTURE_SAMPLES: u64 = 16;
 /// The most expressions the plugin's functions may hold between them.
 pub const MAX_EXPRESSIONS: usize = 2048;
 
-/// The pass name a refusal carries: `the shader pass line 4, column 9: ...`.
-const PASS: &str = "shader";
-
 /// The function the source must define.
 pub const EFFECT_SIGNATURE: &str = "fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32>";
 
-/// The names of the wrapper's own variables: the only variables a module may hold.
-const WRAPPER_GLOBALS: [&str; 6] = [
-    "gnoblin",
-    "gnoblin_user",
-    "gnoblin_tex",
-    "gnoblin_sampler",
-    "gnoblin_backdrop_tex",
-    "gnoblin_backdrop_sampler",
-];
+/// What one kind of plugin source is checked against: the wrapper around it, the function it defines and the names it may not
+/// use. The user shader pass ([`USER`]) and the program pass (`super::program`) are the two; the checks themselves, the loops,
+/// the reads and the limits, are the same for both.
+#[derive(Debug)]
+pub(super) struct Contract {
+    /// The pass name a refusal carries: `the shader pass line 4, column 9: ...`.
+    pub(super) pass: &'static str,
+    /// What goes in front of the source.
+    pub(super) prefix: &'static str,
+    /// What goes after the source.
+    pub(super) suffix: &'static str,
+    /// The function the source must define.
+    pub(super) function: &'static str,
+    /// That function's signature, as a refusal states it.
+    pub(super) signature: &'static str,
+    /// The names of the wrapper's own variables: the only variables a module may hold.
+    pub(super) globals: &'static [&'static str],
+    /// The wrapper's names a source may not declare, as a refusal lists them.
+    pub(super) reserved: &'static str,
+}
+
+/// The user shader pass: `fn effect`, the layer's pixels and the backdrop.
+const USER: Contract = Contract {
+    pass: "shader",
+    prefix: USER_PREFIX,
+    suffix: USER_SUFFIX,
+    function: "effect",
+    signature: EFFECT_SIGNATURE,
+    globals: &[
+        "gnoblin",
+        "gnoblin_user",
+        "gnoblin_tex",
+        "gnoblin_sampler",
+        "gnoblin_backdrop_tex",
+        "gnoblin_backdrop_sampler",
+    ],
+    reserved: "`shade`, `backdrop`, `GnoblinEffectOut`",
+};
 
 /// The shape a loop must have, as the refusal of any other says.
 const LOOP_SHAPE: &str = "a loop must be `for (var i = 0; i < 8; i++)`: a constant start, a `<` or `<=` bound that is a constant, a positive constant step, and a counter the body does not write";
@@ -102,8 +128,8 @@ pub struct Validated {
 }
 
 impl Validated {
-    /// The whole fragment module: the shared preamble, the wrapper's block and `backdrop`, the plugin's source, `shade` and the
-    /// entry point [`ENTRY`]. A renderer compiles this and nothing else.
+    /// The whole fragment module: the shared preamble, the wrapper's block and its functions, the plugin's source, `shade` and
+    /// the entry point [`ENTRY`]. A renderer compiles this and nothing else.
     #[must_use]
     pub fn wgsl(&self) -> &str {
         &self.wgsl
@@ -112,6 +138,12 @@ impl Validated {
     /// Whether `effect` can read the backdrop, so the renderer builds one for the layer.
     #[must_use]
     pub fn backdrop(&self) -> bool {
+        self.backdrop
+    }
+
+    /// Whether a program pass can read its second input (`second(uv)`, bound where a user shader's backdrop is).
+    #[must_use]
+    pub fn second(&self) -> bool {
         self.backdrop
     }
 
@@ -135,11 +167,17 @@ impl Validated {
 /// A [`ShaderError`] whose line and column count the plugin's source (the first line is 1), or are 0 when the refusal has no
 /// place in it: a source that is empty or too long, or a missing or mistyped `effect`.
 pub fn validate(source: &str) -> Result<Validated, ShaderError> {
+    validate_with(&USER, source)
+}
+
+/// [`validate`] against `contract`.
+pub(super) fn validate_with(contract: &'static Contract, source: &str) -> Result<Validated, ShaderError> {
     if source.trim().is_empty() {
-        return Err(refuse(0, 0, "the source is empty".to_owned()));
+        return Err(refuse(contract, 0, 0, "the source is empty".to_owned()));
     }
     if source.len() > MAX_SHADER_SOURCE_BYTES {
         return Err(refuse(
+            contract,
             0,
             0,
             format!(
@@ -150,10 +188,11 @@ pub fn validate(source: &str) -> Result<Validated, ShaderError> {
     }
     let text = Text {
         source,
-        start: USER_PREFIX.len(),
+        start: contract.prefix.len(),
+        contract,
     };
     // The newline keeps a `//` comment on the plugin's last line from reaching the suffix.
-    let wgsl = format!("{USER_PREFIX}{source}\n{USER_SUFFIX}");
+    let wgsl = format!("{}{source}\n{}", contract.prefix, contract.suffix);
     let module = Frontend::new().parse(&wgsl).map_err(|error| {
         let at = error.labels().find_map(|(span, _)| text.locate(span));
         text.refusal(at, error.message().to_owned())
@@ -173,8 +212,8 @@ pub fn validate(source: &str) -> Result<Validated, ShaderError> {
     })
 }
 
-fn refuse(line: usize, column: usize, detail: String) -> ShaderError {
-    ShaderError::new(PASS, Stage::Module, line, column, detail)
+fn refuse(contract: &Contract, line: usize, column: usize, detail: String) -> ShaderError {
+    ShaderError::new(contract.pass, Stage::Module, line, column, detail)
 }
 
 /// An error and the errors it was caused by, from the outermost in: `naga` keeps the reason in the chain.
@@ -194,6 +233,7 @@ struct Text<'a> {
     source: &'a str,
     /// The byte offset of the first byte of the source in the module.
     start: usize,
+    contract: &'static Contract,
 }
 
 impl Text<'_> {
@@ -210,16 +250,18 @@ impl Text<'_> {
         Some((line, column))
     }
 
-    /// The refusal for something `naga` reported at `at`. A refusal that lies in the wrapper, a missing `effect` or a name
+    /// The refusal for something `naga` reported at `at`. A refusal that lies in the wrapper, a missing function or a name
     /// clash, has no place in the plugin's text and says what the source has to be.
     fn refusal(&self, at: Option<(usize, usize)>, detail: String) -> ShaderError {
         match at {
-            Some((line, column)) => refuse(line, column, detail),
+            Some((line, column)) => refuse(self.contract, line, column, detail),
             None => refuse(
+                self.contract,
                 0,
                 0,
                 format!(
-                    "{detail} (the source must define `{EFFECT_SIGNATURE}`, and must not declare `shade`, `backdrop`, `GnoblinEffectOut` or a name that starts with `gnoblin`)"
+                    "{detail} (the source must define `{}`, and must not declare {} or a name that starts with `gnoblin`)",
+                    self.contract.signature, self.contract.reserved
                 ),
             ),
         }
@@ -228,7 +270,7 @@ impl Text<'_> {
     /// A refusal of something at `span`, which has a place only when the span lies in the plugin's text.
     fn at(&self, span: Span, detail: impl Into<String>) -> ShaderError {
         let (line, column) = self.locate(span).unwrap_or((0, 0));
-        refuse(line, column, detail.into())
+        refuse(self.contract, line, column, detail.into())
     }
 }
 
@@ -299,9 +341,10 @@ impl<'a> Inspect<'a> {
 
     fn run(mut self) -> Result<Findings, ShaderError> {
         let module = self.module;
+        let contract = self.text.contract;
         for (handle, global) in module.global_variables.iter() {
             let name = global.name.as_deref().unwrap_or("");
-            if !WRAPPER_GLOBALS.contains(&name) {
+            if !contract.globals.contains(&name) {
                 return Err(self.text.at(
                     module.global_variables.get_span(handle),
                     "a shader may not declare a variable, a texture or a buffer: the wrapper owns every binding",
@@ -318,7 +361,10 @@ impl<'a> Inspect<'a> {
             if entry.name != ENTRY {
                 return Err(self.text.at(
                     first_span(&entry.function),
-                    "a shader may not declare an entry point: write `fn effect`",
+                    format!(
+                        "a shader may not declare an entry point: write `fn {}`",
+                        contract.function
+                    ),
                 ));
             }
         }
@@ -330,7 +376,7 @@ impl<'a> Inspect<'a> {
             if self.text.locate(span).is_none() {
                 continue;
             }
-            if function.name.as_deref() == Some("effect") {
+            if function.name.as_deref() == Some(contract.function) {
                 effect = Some(handle);
             }
             let pointer = function.arguments.iter().any(|argument| {
@@ -353,15 +399,15 @@ impl<'a> Inspect<'a> {
             self.function_cost(handle)?;
         }
         let Some(effect) = effect else {
-            return Err(self.text.refusal(None, "no function `effect`".to_owned()));
+            return Err(self.text.refusal(None, format!("no function `{}`", contract.function)));
         };
         let cost = self.function_cost(effect)?;
         if cost.samples > MAX_TEXTURE_SAMPLES {
             return Err(self.text.at(
                 module.functions.get_span(effect),
                 format!(
-                    "`effect` reads a texture up to {} times; the most is {MAX_TEXTURE_SAMPLES}",
-                    cost.samples
+                    "`{}` reads a texture up to {} times; the most is {MAX_TEXTURE_SAMPLES}",
+                    contract.function, cost.samples
                 ),
             ));
         }

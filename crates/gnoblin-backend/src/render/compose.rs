@@ -3453,11 +3453,16 @@ impl Composer {
                 if in_3d {
                     reasons.push(SKIPPED_ON_3D.to_owned());
                 }
-                // A shader the watchdog switched off or a renderer could not build is named with its reason; a renderer
-                // that draws no shaders has already said so above.
-                if let Pass::Shader(shader) = pass
+                // A shader or program the watchdog switched off or a renderer could not build is named with its reason; a
+                // renderer that draws no shaders or programs has already said so above.
+                let key = match pass {
+                    Pass::Shader(shader) => Some(shader.key()),
+                    Pass::Program(program) => Some(program.key()),
+                    _ => None,
+                };
+                if let Some(key) = key
                     && self.effect_kinds.contains(&name)
-                    && let Some(reason) = self.shader_skip_reason(shader.key())
+                    && let Some(reason) = self.shader_skip_reason(key)
                 {
                     reasons.push(reason);
                 }

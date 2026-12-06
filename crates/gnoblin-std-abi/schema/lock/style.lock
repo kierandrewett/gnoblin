@@ -12,7 +12,7 @@ released none
 augment | core.client | members added to a class of the core catalog | 0.2.0
 augment | core.client_collection | members added to a class of the core catalog | 0.2.0
 
-enum | filter_kind | values blur saturate brightness contrast shader | 0.2.0
+enum | filter_kind | values blur saturate brightness contrast shader program | 0.2.0
 enum | style_property | values opacity corner_radius background borders shadows filter backdrop_filter | 0.2.0
 
 member | border.color | property string rw | 0.2.0
@@ -50,6 +50,7 @@ member | corner_radius.top_left | property double rw,optional | 0.2.0
 member | corner_radius.top_right | property double rw,optional | 0.2.0
 member | filter.amount | property double rw,optional | 0.2.0
 member | filter.kind | property enum:filter_kind rw | 0.2.0
+member | filter.program | property object:program rw,optional | 0.2.0
 member | filter.shader | property object:shader rw,optional | 0.2.0
 member | filter_list.add | method (entry:object:filter) -> object:filter | 0.2.0
 member | filter_list.at | method (index:int) -> object:filter | 0.2.0
@@ -63,6 +64,13 @@ member | filter_list.remove | method (index:int) | 0.2.0
 member | filter_list.replace | method (index:int, entry:object:filter) | 0.2.0
 member | filter_list.style | property object:style ro | 0.2.0
 member | filter_list.unset | method () | 0.2.0
+member | program.pad | property double rw,optional | 0.2.0
+member | program.passes | property list<object:program_pass> rw | 0.2.0
+member | program_pass.downscale | property uint rw | 0.2.0
+member | program_pass.first | property string rw | 0.2.0
+member | program_pass.params | property list<double> rw | 0.2.0
+member | program_pass.second | property string rw | 0.2.0
+member | program_pass.source | property string rw | 0.2.0
 member | shader.params | property list<double> rw,optional | 0.2.0
 member | shader.source | property string rw | 0.2.0
 member | shadow.blur | property double rw | 0.2.0
@@ -152,6 +160,8 @@ object | computed_style | base none record | 0.2.0
 object | corner_radius | base none record | 0.2.0
 object | filter | base none record tag(kind) | 0.2.0
 object | filter_list | base style_list | 0.2.0
+object | program | base none record | 0.2.0
+object | program_pass | base none record | 0.2.0
 object | shader | base none record | 0.2.0
 object | shadow | base none record | 0.2.0
 object | shadow_list | base style_list | 0.2.0
@@ -164,12 +174,15 @@ object | style_values | base none record | 0.2.0
 variant | filter.blur_filter | tag blur | 0.2.0
 variant | filter.brightness_filter | tag brightness | 0.2.0
 variant | filter.contrast_filter | tag contrast | 0.2.0
+variant | filter.program_filter | tag program | 0.2.0
 variant | filter.saturate_filter | tag saturate | 0.2.0
 variant | filter.shader_filter | tag shader | 0.2.0
 
 variant_field | filter.blur_filter.radius | property double rw,default=Double(12.0) field=amount | 0.2.0
 variant_field | filter.brightness_filter.amount | property double rw,default=Double(1.0) field=amount | 0.2.0
 variant_field | filter.contrast_filter.amount | property double rw,default=Double(1.0) field=amount | 0.2.0
+variant_field | filter.program_filter.pad | property double rw,default=Double(0.0) field=program.pad | 0.2.0
+variant_field | filter.program_filter.passes | property list<object:program_pass> rw field=program.passes | 0.2.0
 variant_field | filter.saturate_filter.amount | property double rw,default=Double(1.0) field=amount | 0.2.0
 variant_field | filter.shader_filter.params | property list<double> rw,default=List([]) field=shader.params | 0.2.0
 variant_field | filter.shader_filter.source | property string rw field=shader.source | 0.2.0

@@ -25,7 +25,7 @@ use naga::front::wgsl::Frontend;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 use super::error::VulkanError;
-use gnoblin_render_frame::shader::{ENTRY, user};
+use gnoblin_render_frame::shader::{ENTRY, program, user};
 
 /// Which stage of a module to emit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,11 +84,11 @@ pub(super) fn compile(pass: &'static str, source: &str, stage: StageKind) -> Res
         .map_err(|error| refused(format!("the module could not be written as SPIR-V: {error}")))
 }
 
-/// A plugin's shader pass compiled for Vulkan.
+/// A plugin's shader pass or program pass compiled for Vulkan.
 pub(super) struct UserModule {
     /// The SPIR-V of the fragment stage.
     pub words: Vec<u32>,
-    /// Whether `effect` can read the backdrop, which decides whether the draw binds group 2.
+    /// Whether the fragment stage reads group 2: a shader pass's backdrop, or a program pass's second input.
     pub backdrop: bool,
 }
 
@@ -109,6 +109,24 @@ pub(super) fn compile_user(source: &str) -> Result<UserModule, String> {
     Ok(UserModule {
         words,
         backdrop: validated.backdrop(),
+    })
+}
+
+/// Checks a program pass's WGSL with the shared validator ([`program::validate`]), then compiles the module it returns to
+/// SPIR-V, as [`compile_user`] does for a shader pass.
+///
+/// # Errors
+///
+/// The reason, with the plugin's own line and column when there is one.
+pub(super) fn compile_program(source: &str) -> Result<UserModule, String> {
+    let validated = program::validate(source).map_err(|error| error.to_string())?;
+    let words = compile("program pass", validated.wgsl(), StageKind::Fragment).map_err(|error| match error {
+        VulkanError::Shader { message, .. } => message,
+        other => other.to_string(),
+    })?;
+    Ok(UserModule {
+        words,
+        backdrop: validated.second(),
     })
 }
 

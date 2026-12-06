@@ -4823,6 +4823,85 @@ mod shader_watchdog {
             );
         }
     }
+
+    /// A canvas whose effects are a border and a two-pass program.
+    fn programmed() -> (Composer, OutputId, NodeId, gnoblin_render::ShaderKey) {
+        use gnoblin_render::{PassInput, Program, ProgramPass};
+        let (mut composer, output) = screen();
+        let canvas = NodeId::new(2);
+        add_canvas(
+            &mut composer,
+            canvas,
+            None,
+            Rect::new(0, 0, 40, 30),
+            Some(fill_list(40.0, 30.0, 77)),
+        );
+        let pass = "fn draw() { /* a program pass a test says is slow */ }";
+        let program = Program::new(
+            vec![
+                ProgramPass::new(pass, PassInput::Backdrop, None, 2, &[]),
+                ProgramPass::new(pass, PassInput::Pass(0), None, 1, &[]),
+            ],
+            4.0,
+        );
+        let key = program.key();
+        composer.with_scene(|scene| {
+            let mut chain = Effects::new();
+            chain
+                .push(Pass::Border(gnoblin_render::Border {
+                    width: 1.0,
+                    offset: 0.0,
+                    inset: false,
+                    color: Color::BLACK,
+                }))
+                .expect("a border");
+            chain.push(Pass::Program(program)).expect("a program");
+            scene.set_effects(canvas, chain).expect("the effects");
+        });
+        composer.set_effect_kinds(Pass::NAMES);
+        (composer, output, canvas, key)
+    }
+
+    #[test]
+    fn a_slow_program_is_struck_as_one_named_and_its_node_repainted_without_it() {
+        let (mut composer, output, canvas, key) = programmed();
+        for _ in 0..FRAMES_OVER_BUDGET {
+            assert_eq!(draw(&mut composer, output, SLOW), ["border", "program"]);
+        }
+        assert_eq!(
+            skipped(&mut composer, canvas),
+            Some(vec!["program: over-budget".to_owned()]),
+            "the strike names the program with its reason"
+        );
+        // Only what the strike itself damaged: the node that carried the program is drawn again without it.
+        composer.begin_frame();
+        let mut frame = OutputFrame::new();
+        let changed = composer.compose(output, &mut frame);
+        composer.end_frame();
+        assert!(
+            changed,
+            "the pixels the slow program drew are replaced without anyone asking"
+        );
+        assert!(
+            !frame.shader_keys().contains(&key),
+            "and the frame that replaces them has no program"
+        );
+    }
+
+    #[test]
+    fn a_program_a_renderer_cannot_build_is_named_with_the_renderers_reason() {
+        let (mut composer, output, canvas, _) = programmed();
+        let broken = Drew {
+            cost: None,
+            lost: false,
+            unbuildable: Some("compile-failed"),
+        };
+        assert_eq!(draw(&mut composer, output, broken), ["border", "program"]);
+        assert_eq!(
+            skipped(&mut composer, canvas),
+            Some(vec!["program: compile-failed".to_owned()])
+        );
+    }
 }
 
 // ---- the plugin turns the compositor's own window animations off (the seat's `builtin_motion`) ------------------------

@@ -192,6 +192,9 @@ abi_consts! {
     pub const EFFECT_BACKGROUND: u32 = 5;
     /// `GnoblinEffect.kind`: a blur and a grade of what the node paints (`blur_radius`, `saturation`, `brightness`, `contrast`).
     pub const EFFECT_FILTER: u32 = 6;
+    /// `GnoblinEffect.kind`: an effect program, passes over offscreen pictures that draw the node's glass (`program`,
+    /// `n_program` and `pad`).
+    pub const EFFECT_PROGRAM: u32 = 7;
     /// `GnoblinValue.kind`: opaque bytes in `ptr` and `len`.
     pub const VALUE_BYTES: u32 = 10;
     /// `GnoblinValue.kind`: secret text in `ptr` and `len`. Never logged; the receiver copies it out.
@@ -584,6 +587,31 @@ abi_structs! {
         /// Shader: the numbers the source reads as `p[0]` to `p[7]`, `n_params` of them; null when `n_params` is zero.
         pub params: *const f64,
         /// Shader: how many numbers `params` points at, at most 8.
+        pub n_params: usize,
+        /// Program: the passes, `n_program` records laid out at the stride of the first one's `size`, as the effects are; null
+        /// when `n_program` is zero. A plugin built before this field passes shorter effects, read as a program of no passes.
+        pub program: *const GnoblinEffectPass,
+        /// Program: how many passes `program` points at, at most 20.
+        pub n_program: usize,
+        /// Program: how far around the node the passes read, in logical pixels.
+        pub pad: f64,
+    }
+
+    /// One pass of a program effect: the `effect_pass` record of the schema. Text fields are borrowed for the call.
+    pub struct GnoblinEffectPass {
+        /// Size of this struct, set by the caller. The struct may grow by appended fields, as `GnoblinEffect` does.
+        pub size: u32,
+        /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8; 0 is 1.
+        pub downscale: u32,
+        /// The WGSL source, at most 16 KiB.
+        pub source: GnoblinStr,
+        /// What `first(uv)` reads: `backdrop`, `content` or `pass:N`.
+        pub first: GnoblinStr,
+        /// What `second(uv)` reads, as `first`; empty for none.
+        pub second: GnoblinStr,
+        /// The numbers the source reads as `p[0]` to `p[7]`, `n_params` of them; null when `n_params` is zero.
+        pub params: *const f64,
+        /// How many numbers `params` points at, at most 8.
         pub n_params: usize,
     }
 

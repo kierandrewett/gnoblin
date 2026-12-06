@@ -17,7 +17,7 @@ use gnoblin_std_abi as sabi;
 
 use super::cascade::Scalar;
 use super::edit::ScalarIn;
-use super::values::{self, Draft, Entry, ListProp, Prop, Radii, ScalarProp};
+use super::values::{self, Draft, Entry, ListProp, PassDraft, Prop, Radii, ScalarProp};
 use crate::collection::Want;
 use crate::error::Res as StdRes;
 use crate::object::record::{
@@ -66,6 +66,7 @@ const SATURATE: u32 = 2;
 const BRIGHTNESS: u32 = 3;
 const CONTRAST: u32 = 4;
 const SHADER: u32 = 5;
+const PROGRAM: u32 = 6;
 
 /// A list element in the pieces a draft is made of.
 struct Parts {
@@ -74,6 +75,16 @@ struct Parts {
     numbers: [f64; 4],
     color: String,
     source: String,
+    params: Vec<f64>,
+    passes: Vec<PassParts>,
+}
+
+/// One pass of a `program` record in the pieces its draft is made of.
+struct PassParts {
+    source: String,
+    first: String,
+    second: String,
+    downscale: u64,
     params: Vec<f64>,
 }
 
@@ -89,6 +100,17 @@ impl Parts {
             color: &self.color,
             source: &self.source,
             params: &self.params,
+            passes: self
+                .passes
+                .iter()
+                .map(|pass| PassDraft {
+                    source: &pass.source,
+                    first: &pass.first,
+                    second: &pass.second,
+                    downscale: pass.downscale,
+                    params: &pass.params,
+                })
+                .collect(),
         }
     }
 }
@@ -108,6 +130,7 @@ fn shadow_parts(value: &Val) -> Res<Parts> {
         color: text_field(fields, 4, "#00000080")?,
         source: String::new(),
         params: Vec::new(),
+        passes: Vec::new(),
     })
 }
 
@@ -121,6 +144,25 @@ fn border_parts(value: &Val) -> Res<Parts> {
         color: text_field(fields, 1, "#ffffff")?,
         source: String::new(),
         params: Vec::new(),
+        passes: Vec::new(),
+    })
+}
+
+/// The pieces of a `program_pass` record: `source` and `first` are always there, the rest start at their defaults.
+fn pass_parts(value: &Val) -> Res<PassParts> {
+    let fields = value.record()?;
+    let needed = |at: usize, name: &str| -> Res<String> {
+        Ok(field(fields, at)
+            .ok_or_else(|| Fail::type_error(format!("a `program_pass` needs its `{name}`")))?
+            .text()?
+            .to_owned())
+    };
+    Ok(PassParts {
+        source: needed(0, "source")?,
+        first: needed(1, "first")?,
+        second: text_field(fields, 2, "")?,
+        downscale: field(fields, 3).map_or(Ok(1), Val::uint)?,
+        params: numbers_field(fields, 4)?,
     })
 }
 
@@ -138,12 +180,21 @@ fn filter_parts(value: &Val) -> Res<Parts> {
             "only a `shader` filter has a `shader`"
         }));
     }
+    let program = field(fields, 3).map(Val::record).transpose()?;
+    if (kind == PROGRAM) != program.is_some() {
+        return Err(Fail::type_error(if kind == PROGRAM {
+            "a `program` filter needs its `program`"
+        } else {
+            "only a `program` filter has a `program`"
+        }));
+    }
     let (wire, default) = match kind {
         BLUR => (sabi::STD_ENTRY_BLUR, 12.0),
         SATURATE => (sabi::STD_ENTRY_SATURATE, 1.0),
         BRIGHTNESS => (sabi::STD_ENTRY_BRIGHTNESS, 1.0),
         CONTRAST => (sabi::STD_ENTRY_CONTRAST, 1.0),
         SHADER => (sabi::STD_ENTRY_SHADER, 0.0),
+        PROGRAM => (sabi::STD_ENTRY_PROGRAM, 0.0),
         _ => return Err(Fail::type_error("not a value of `filter_kind`")),
     };
     let (source, params) = match shader {
@@ -156,13 +207,27 @@ fn filter_parts(value: &Val) -> Res<Parts> {
         ),
         None => (String::new(), Vec::new()),
     };
+    // A program carries its pad in its own record; any other kind its `amount`.
+    let (amount, passes) = match program {
+        Some(program) => (
+            number_field(program, 1, 0.0)?,
+            field(program, 0)
+                .ok_or_else(|| Fail::type_error("a `program` needs its `passes`"))?
+                .list()?
+                .iter()
+                .map(pass_parts)
+                .collect::<Res<Vec<PassParts>>>()?,
+        ),
+        None => (number_field(fields, 1, default)?, Vec::new()),
+    };
     Ok(Parts {
         kind: wire,
         inset: false,
-        numbers: [number_field(fields, 1, default)?, 0.0, 0.0, 0.0],
+        numbers: [amount, 0.0, 0.0, 0.0],
         color: String::new(),
         source,
         params,
+        passes,
     })
 }
 
@@ -208,10 +273,10 @@ fn entry_val(entry: &Entry) -> Val {
             some_number(*offset),
             Val::Bool(*inset),
         ]),
-        Entry::Blur(radius) => filter_val(BLUR, Some(*radius), None),
-        Entry::Saturate(amount) => filter_val(SATURATE, Some(*amount), None),
-        Entry::Brightness(amount) => filter_val(BRIGHTNESS, Some(*amount), None),
-        Entry::Contrast(amount) => filter_val(CONTRAST, Some(*amount), None),
+        Entry::Blur(radius) => filter_val(BLUR, Some(*radius), None, None),
+        Entry::Saturate(amount) => filter_val(SATURATE, Some(*amount), None, None),
+        Entry::Brightness(amount) => filter_val(BRIGHTNESS, Some(*amount), None, None),
+        Entry::Contrast(amount) => filter_val(CONTRAST, Some(*amount), None, None),
         Entry::Shader { source, params } => filter_val(
             SHADER,
             None,
@@ -219,15 +284,39 @@ fn entry_val(entry: &Entry) -> Val {
                 Val::Text(source.clone()),
                 Val::List(params.iter().map(|param| Val::Double(*param)).collect()),
             ])),
+            None,
+        ),
+        Entry::Program { passes, pad } => filter_val(
+            PROGRAM,
+            None,
+            None,
+            Some(record(vec![
+                Val::List(
+                    passes
+                        .iter()
+                        .map(|pass| {
+                            record(vec![
+                                Val::Text(pass.source.clone()),
+                                Val::Text(pass.first.clone()),
+                                Val::Text(pass.second.clone()),
+                                Val::Uint(u64::from(pass.downscale)),
+                                Val::List(pass.params.iter().map(|param| Val::Double(*param)).collect()),
+                            ])
+                        })
+                        .collect(),
+                ),
+                Val::Double(*pad),
+            ])),
         ),
     }
 }
 
-fn filter_val(kind: u32, amount: Option<f64>, shader: Option<Val>) -> Val {
+fn filter_val(kind: u32, amount: Option<f64>, shader: Option<Val>, program: Option<Val>) -> Val {
     record(vec![
         Val::Enum { class: 0, value: kind },
         amount.map_or(Val::None, Val::Double),
         shader.unwrap_or(Val::None),
+        program.unwrap_or(Val::None),
     ])
 }
 

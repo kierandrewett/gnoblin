@@ -55,6 +55,7 @@ const | EFFECT_BORDER | u32 = 3 | 1.0
 const | EFFECT_SHADER | u32 = 4 | 1.0
 const | EFFECT_BACKGROUND | u32 = 5 | 1.0
 const | EFFECT_FILTER | u32 = 6 | 1.0
+const | EFFECT_PROGRAM | u32 = 7 | 1.0
 const | VALUE_BYTES | u32 = 10 | 1.0
 const | VALUE_SECRET | u32 = 11 | 1.0
 const | VALUE_RECORD | u32 = 12 | 1.0
@@ -148,6 +149,41 @@ const | BUFFER_HEADER_LEN | u32 = 16 | 1.0
 const | BUFFER_MAX_SIDE | u32 = 8192 | 1.0
 const | BUFFER_MAX_DAMAGE | u32 = 64 | 1.0
 const | BUFFER_MAX_BYTES | u64 = 33554432 | 1.0
+const | HOOK_PASS | i32 = 0 | 1.0
+const | HOOK_DROP | i32 = 1 | 1.0
+const | INPUT_KEY | u32 = 1 | 1.0
+const | INPUT_POINTER_MOTION | u32 = 2 | 1.0
+const | INPUT_POINTER_MOTION_RELATIVE | u32 = 3 | 1.0
+const | INPUT_POINTER_BUTTON | u32 = 4 | 1.0
+const | INPUT_POINTER_AXIS | u32 = 5 | 1.0
+const | INPUT_TOUCH | u32 = 6 | 1.0
+const | INPUT_TABLET_TOOL_IN | u32 = 7 | 1.0
+const | INPUT_TABLET_TOOL_OUT | u32 = 8 | 1.0
+const | INPUT_TABLET_TOOL_MOTION | u32 = 9 | 1.0
+const | INPUT_TABLET_TOOL_TIP | u32 = 10 | 1.0
+const | INPUT_TABLET_TOOL_BUTTON | u32 = 11 | 1.0
+const | INPUT_TABLET_PAD | u32 = 12 | 1.0
+const | TOUCH_DOWN | u32 = 1 | 1.0
+const | TOUCH_MOTION | u32 = 2 | 1.0
+const | TOUCH_UP | u32 = 3 | 1.0
+const | TOUCH_CANCEL | u32 = 4 | 1.0
+const | HIT_DEFAULT | i32 = 0 | 1.0
+const | HIT_NODE | i32 = 1 | 1.0
+const | HIT_NOTHING | i32 = 2 | 1.0
+const | FRAME_BEFORE_COMPOSE | u32 = 1 | 1.0
+const | FRAME_PRESENTED | u32 = 2 | 1.0
+const | FRAME_REDRAW | i32 = 1 | 1.0
+const | PROTOCOL_BIND | u32 = 1 | 1.0
+const | PROTOCOL_REQUEST | u32 = 2 | 1.0
+const | PROTOCOL_DESTROYED | u32 = 3 | 1.0
+const | ARG_INT | u32 = 1 | 1.0
+const | ARG_UINT | u32 = 2 | 1.0
+const | ARG_FIXED | u32 = 3 | 1.0
+const | ARG_STRING | u32 = 4 | 1.0
+const | ARG_OBJECT | u32 = 5 | 1.0
+const | ARG_NEW_ID | u32 = 6 | 1.0
+const | ARG_ARRAY | u32 = 7 | 1.0
+const | ARG_FD | u32 = 8 | 1.0
 
 alias | GnoblinCtx | u64 | 1.0
 alias | GnoblinReg | u64 | 1.0
@@ -173,6 +209,10 @@ callback | GnoblinCatalogFn | unsafe extern "C" fn(user: *mut c_void, entry: *co
 callback | GnoblinTrackFn | unsafe extern "C" fn(user: *mut c_void, obj: GnoblinObj, class: GnoblinClassId, member: GnoblinMemberId) | 1.0
 callback | GnoblinWriteStageFn | unsafe extern "C" fn(user: *mut c_void, node: GnoblinNode, key: GnoblinStr, value: *const GnoblinValue) -> i32 | 1.0
 callback | GnoblinWriteStagePeekFn | unsafe extern "C" fn(user: *mut c_void, node: GnoblinNode, key: GnoblinStr, out: *mut GnoblinValue) -> i32 | 1.0
+callback | GnoblinInputHookFn | unsafe extern "C" fn(user: *mut c_void, event: *mut GnoblinInputEvent, inject: *const GnoblinInputSink) -> i32 | 1.0
+callback | GnoblinHitTestFn | unsafe extern "C" fn(user: *mut c_void, query: *const GnoblinHitQuery, out: *mut GnoblinNode) -> i32 | 1.0
+callback | GnoblinFrameHookFn | unsafe extern "C" fn(user: *mut c_void, frame: *const GnoblinFrameInfo) -> i32 | 1.0
+callback | GnoblinProtocolFn | unsafe extern "C" fn(user: *mut c_void, message: *const GnoblinProtocolMessage) -> i32 | 1.0
 
 struct | GnoblinStr | size 16 align 8 fixed | 1.0
 
@@ -195,7 +235,7 @@ field | GnoblinValue.bits | u64 @16 +8 | 1.0
 field | GnoblinValue.ptr | *const c_void @24 +8 | 1.0
 field | GnoblinValue.len | usize @32 +8 | 1.0
 
-struct | GnoblinEffect | size 184 align 8 extensible | 1.0
+struct | GnoblinEffect | size 208 align 8 extensible | 1.0
 
 field | GnoblinEffect.size | u32 @0 +4 | 1.0
 field | GnoblinEffect.kind | u32 @4 +4 | 1.0
@@ -219,6 +259,19 @@ field | GnoblinEffect.colour | GnoblinStr @136 +16 | 1.0
 field | GnoblinEffect.source | GnoblinStr @152 +16 | 1.0
 field | GnoblinEffect.params | *const f64 @168 +8 | 1.0
 field | GnoblinEffect.n_params | usize @176 +8 | 1.0
+field | GnoblinEffect.program | *const GnoblinEffectPass @184 +8 | 1.0
+field | GnoblinEffect.n_program | usize @192 +8 | 1.0
+field | GnoblinEffect.pad | f64 @200 +8 | 1.0
+
+struct | GnoblinEffectPass | size 72 align 8 extensible | 1.0
+
+field | GnoblinEffectPass.size | u32 @0 +4 | 1.0
+field | GnoblinEffectPass.downscale | u32 @4 +4 | 1.0
+field | GnoblinEffectPass.source | GnoblinStr @8 +16 | 1.0
+field | GnoblinEffectPass.first | GnoblinStr @24 +16 | 1.0
+field | GnoblinEffectPass.second | GnoblinStr @40 +16 | 1.0
+field | GnoblinEffectPass.params | *const f64 @56 +8 | 1.0
+field | GnoblinEffectPass.n_params | usize @64 +8 | 1.0
 
 struct | GnoblinTiming | size 48 align 8 extensible | 1.0
 
@@ -586,7 +639,73 @@ field | GnoblinObjectApi.last_error_code | unsafe extern "C" fn(buf: *mut u8, ca
 field | GnoblinObjectApi.retain | unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32 @160 +8 | 1.0
 field | GnoblinObjectApi.last_failure | unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32 @168 +8 | 1.0
 
-struct | GnoblinApi | size 552 align 8 extensible | 1.0
+struct | GnoblinInputEvent | size 72 align 8 extensible | 1.0
+
+field | GnoblinInputEvent.size | u32 @0 +4 | 1.0
+field | GnoblinInputEvent.kind | u32 @4 +4 | 1.0
+field | GnoblinInputEvent.device | u64 @8 +8 | 1.0
+field | GnoblinInputEvent.output | u64 @16 +8 | 1.0
+field | GnoblinInputEvent.time_us | u64 @24 +8 | 1.0
+field | GnoblinInputEvent.code | u32 @32 +4 | 1.0
+field | GnoblinInputEvent.state | u32 @36 +4 | 1.0
+field | GnoblinInputEvent.x | f64 @40 +8 | 1.0
+field | GnoblinInputEvent.y | f64 @48 +8 | 1.0
+field | GnoblinInputEvent.pressure | f64 @56 +8 | 1.0
+field | GnoblinInputEvent.tool | u64 @64 +8 | 1.0
+
+struct | GnoblinInputSink | size 24 align 8 extensible | 1.0
+
+field | GnoblinInputSink.size | u32 @0 +4 | 1.0
+field | GnoblinInputSink.reserved | u32 @4 +4 | 1.0
+field | GnoblinInputSink.sink | *mut c_void @8 +8 | 1.0
+field | GnoblinInputSink.push | unsafe extern "C" fn(sink: *mut c_void, event: *const GnoblinInputEvent) -> i32 @16 +8 | 1.0
+
+struct | GnoblinHitQuery | size 24 align 8 extensible | 1.0
+
+field | GnoblinHitQuery.size | u32 @0 +4 | 1.0
+field | GnoblinHitQuery.reserved | u32 @4 +4 | 1.0
+field | GnoblinHitQuery.x | f64 @8 +8 | 1.0
+field | GnoblinHitQuery.y | f64 @16 +8 | 1.0
+
+struct | GnoblinFrameInfo | size 80 align 8 extensible | 1.0
+
+field | GnoblinFrameInfo.size | u32 @0 +4 | 1.0
+field | GnoblinFrameInfo.phase | u32 @4 +4 | 1.0
+field | GnoblinFrameInfo.output | u64 @8 +8 | 1.0
+field | GnoblinFrameInfo.name | GnoblinStr @16 +16 | 1.0
+field | GnoblinFrameInfo.sequence | u64 @32 +8 | 1.0
+field | GnoblinFrameInfo.time_ns | u64 @40 +8 | 1.0
+field | GnoblinFrameInfo.refresh_ns | u64 @48 +8 | 1.0
+field | GnoblinFrameInfo.interval_ns | u64 @56 +8 | 1.0
+field | GnoblinFrameInfo.draw_ns | u64 @64 +8 | 1.0
+field | GnoblinFrameInfo.missed | u32 @72 +4 | 1.0
+field | GnoblinFrameInfo.reserved | u32 @76 +4 | 1.0
+
+struct | GnoblinProtocolArg | size 48 align 8 fixed | 1.0
+
+field | GnoblinProtocolArg.kind | u32 @0 +4 | 1.0
+field | GnoblinProtocolArg.fd | i32 @4 +4 | 1.0
+field | GnoblinProtocolArg.int | i64 @8 +8 | 1.0
+field | GnoblinProtocolArg.object | u64 @16 +8 | 1.0
+field | GnoblinProtocolArg.number | f64 @24 +8 | 1.0
+field | GnoblinProtocolArg.bytes | GnoblinStr @32 +16 | 1.0
+
+struct | GnoblinProtocolMessage | size 88 align 8 extensible | 1.0
+
+field | GnoblinProtocolMessage.size | u32 @0 +4 | 1.0
+field | GnoblinProtocolMessage.kind | u32 @4 +4 | 1.0
+field | GnoblinProtocolMessage.client | u64 @8 +8 | 1.0
+field | GnoblinProtocolMessage.object | u64 @16 +8 | 1.0
+field | GnoblinProtocolMessage.interface | GnoblinStr @24 +16 | 1.0
+field | GnoblinProtocolMessage.protocol_id | u32 @40 +4 | 1.0
+field | GnoblinProtocolMessage.version | u32 @44 +4 | 1.0
+field | GnoblinProtocolMessage.opcode | u32 @48 +4 | 1.0
+field | GnoblinProtocolMessage.reserved | u32 @52 +4 | 1.0
+field | GnoblinProtocolMessage.request | GnoblinStr @56 +16 | 1.0
+field | GnoblinProtocolMessage.args | *const GnoblinProtocolArg @72 +8 | 1.0
+field | GnoblinProtocolMessage.n_args | usize @80 +8 | 1.0
+
+struct | GnoblinApi | size 600 align 8 extensible | 1.0
 
 field | GnoblinApi.size | u32 @0 +4 | 1.0
 field | GnoblinApi.major | u32 @4 +4 | 1.0
@@ -659,3 +778,9 @@ field | GnoblinApi.export_register | unsafe extern "C" fn(ctx: GnoblinCtx, name:
 field | GnoblinApi.config_block | unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32 @528 +8 | 1.0
 field | GnoblinApi.on_config | unsafe extern "C" fn(ctx: GnoblinCtx, cb: GnoblinShutdownFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @536 +8 | 1.0
 field | GnoblinApi.export_call | unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize, out: *mut GnoblinBuf) -> i32 @544 +8 | 1.0
+field | GnoblinApi.hook_input | unsafe extern "C" fn(ctx: GnoblinCtx, priority: i32, cb: GnoblinInputHookFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @552 +8 | 1.0
+field | GnoblinApi.hook_hit_test | unsafe extern "C" fn(ctx: GnoblinCtx, priority: i32, cb: GnoblinHitTestFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @560 +8 | 1.0
+field | GnoblinApi.hook_frame | unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinStr, cb: GnoblinFrameHookFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @568 +8 | 1.0
+field | GnoblinApi.protocol_serve | unsafe extern "C" fn(ctx: GnoblinCtx, xml: GnoblinStr, global: GnoblinStr, version: u32, cb: GnoblinProtocolFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @576 +8 | 1.0
+field | GnoblinApi.protocol_send | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, opcode: u32, args: *const GnoblinProtocolArg, n_args: usize) -> i32 @584 +8 | 1.0
+field | GnoblinApi.protocol_post_error | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32 @592 +8 | 1.0

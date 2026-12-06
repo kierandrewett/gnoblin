@@ -590,8 +590,9 @@ pub struct Vulkan {
 pub type VulkanOutput = Vulkan;
 
 /// What the Vulkan renderer draws: a blur, a shadow, a border, a background, an inset shadow and a filter (its grade and
-/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a plugin's shader, and a View's
-/// subtree into an image when the device has a depth-stencil format to draw it with.
+/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a plugin's shader, a plugin's effect
+/// program (its passes into images drawn before the frame, as a blur's), and a View's subtree into an image when the device
+/// has a depth-stencil format to draw it with.
 impl Vulkan {
     /// What this renderer's code draws on a device that has a depth-stencil format.
     pub const DRAWS: Draws = Draws {
@@ -603,6 +604,7 @@ impl Vulkan {
             "inset-shadow",
             "filter",
             "shader",
+            "program",
         ],
         views: true,
     };

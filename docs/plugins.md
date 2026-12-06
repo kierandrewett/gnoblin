@@ -8,22 +8,23 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The name is the one you write in `config.kdl`.
 
-| Plugin                | What it does                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces); `Super+1` to `Super+9` show one                       |
-| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame            |
-| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys |
-| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize      |
-| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`      |
-| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                    |
-| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                       |
-| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                     |
-| `launcher`            | `Super+space` opens an entry that starts the program you type                                     |
-| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                        |
-| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password  |
-| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)               |
-| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export  |
-| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
+| Plugin                | What it does                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `workspace-switcher`  | Makes the [workspaces](/guides/workspaces); `Super+1` to `Super+9` show one                                 |
+| `window-frames`       | Draws a titlebar and resize handles on every window; turned off, windows have no frame                      |
+| `window-menu`         | The [window menu](/guides/window-menu); `Alt+F7` and `Alt+F8` move and resize with the arrow keys           |
+| `window-state`        | Focuses new and clicked windows; answers maximise, minimise, fullscreen, close, move, resize                |
+| `window-rules`        | Applies the [window rules](/guides/window-rules) of its `window-rules` block in `config.kdl`                |
+| `alerts`              | Shows Wait and Force quit over a window that stopped answering                                              |
+| `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                 |
+| `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                               |
+| `launcher`            | `Super+space` opens an entry that starts the program you type                                               |
+| `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                  |
+| `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password            |
+| `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                         |
+| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export            |
+| `blur`                | Draws a blur behind windows as an [effect program](/guides/window-effects#effect-programs); none by default |
+| `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                           |
 
 More about what some of them do:
 

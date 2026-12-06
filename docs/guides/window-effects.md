@@ -260,22 +260,97 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
+## Effect programs
+
+A program is an effect of several passes, each a small WGSL function like a shader, drawn into pictures before the frame.
+It is how a plugin draws a blur, a glow or any look that needs more than one pass over what is behind a window.
+
+A `ProgramFilter` in a style's `backdrop_filter` gives the windows of that scope a program, so it follows the style's
+scopes as other filters do. This one inverts what is behind every window, at half resolution and then at full:
+
+```rust
+use gnoblin::std::{ClientStyle, ProgramFilter, ProgramPass};
+use gnoblin::std::prelude::*;
+
+const INVERT: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
+    let c = first(uv);
+    return vec4<f32>(c.a - c.rgb, c.a);
+}";
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let objects = g.objects()?.std()?;
+    let half = ProgramPass {
+        downscale: 2,
+        ..ProgramPass::new(INVERT.to_owned(), "backdrop".to_owned())
+    };
+    let full = ProgramPass::new(INVERT.to_owned(), "pass:0".to_owned());
+    let program = ProgramFilter::new(vec![half, full]);
+    ClientStyle::of_clients(&objects)?.set_backdrop_filter(&[program.into()])?;
+    Ok(())
+}
+```
+
+A `ProgramFilter` has its passes and a `pad` (0 by default). Each `ProgramPass` has:
+
+- `source`: the WGSL of the pass.
+- `first` and `second`: its inputs, `second` empty for none.
+- `downscale`: 1 (the default) for full resolution, or 2, 4 or 8 for a half, a quarter or an eighth.
+- `params`: the numbers the pass reads as `p`.
+
+Each pass draws a picture of the window's rectangle grown by the `pad`, in logical pixels. The last pass draws the
+window's glass: the layer under its background and content, faded with the window and cut to its corners.
+
+A pass defines `fn draw(uv, p, t)` and returns a premultiplied colour. Every coordinate is `uv` over the grown rectangle,
+from (0, 0) at its top-left to (1, 1) at its bottom-right, whatever the size of the picture.
+
+| Function                          | Answers                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `first(uv)`, `second(uv)`         | The pass's first or second input at `uv`; past the edge, the nearest edge pixel. |
+| `first_texel()`, `second_texel()` | One pixel of that input, in `uv`.                                                |
+| `target_texel()`                  | One pixel of the picture the pass draws, in `uv`.                                |
+| `logical_pixel()`                 | One logical pixel, in `uv`.                                                      |
+| `node_rect()`                     | The window's rectangle in `uv`: left, top, right, bottom.                        |
+
+An input is `backdrop` (what is behind the window, every secure window black), `content` (the window's own pixels) or
+`pass:N` (the picture of an earlier pass, counted from 0). A pass reads `second` only when it names a second input.
+
+The limits of a shader apply to each pass. A program also has these limits:
+
+- At most 20 passes, and one program on a window.
+- `pad` from 0 to 2048.
+- A pass reads only a pass before it.
+- The names `first`, `second`, `first_texel`, `second_texel`, `target_texel`, `logical_pixel` and `node_rect` belong to the
+  compositor.
+
+How a window's program is checked:
+
+- A window draws one program: the first `ProgramFilter` of its `backdrop_filter`, and its `style_warnings` name any
+  later one.
+- The `filter` list refuses a `ProgramFilter`, because a program draws behind the window.
+- The style checks the limits above and names the field it refuses, such as `backdropFilter[0].passes[1].first`.
+- The compositor then checks every pass's source. On a bad one it refuses the window's whole effect list, which stays as
+  it was, and its log names the pass, the line and the column.
+- While `user-shaders` is off, the window is drawn without the program and its `style_warnings` say so.
+
+GLES and Vulkan draw programs. The software renderer does not, and names the effect `program: unsupported-by-renderer`
+in the window node's `skipped`. The slow-shader cut-off counts a program as one shader, the time of all its passes in a
+frame, and names one it switched off `program: over-budget`.
+
 ## Blur behind a panel or popup
 
 A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
-capability. This is separate from the style. Blur follows the surface's alpha, so transparent margins and shadows stay
-sharp.
+capability. This is separate from the style.
 
 1. Create a `wl_region` in surface-local coordinates.
 2. Set it as the effect's blur region.
 3. Commit the surface with the matching buffer.
 
 The compositor copies the region, keeps holes and disjoint rectangles, and clips it to the surface. A null or empty region
-removes blur on the next commit. Destroying the effect returns the surface to the blur a style gives it, if any.
+removes it on the next commit.
 
-The protocol sends a shape and no strength: client requests get a radius of 24. The blur fades with the surface's own
-alpha, so a panel's fade-in and fade-out need no help from the client. Layer surfaces in the same stack layer share one
-backdrop captured before the layer paints, so adjacent panels do not sample each other's tint.
+The protocol sends a shape and no strength. The compositor records the region and draws nothing for it itself: what a
+request looks like is up to the plugin that draws it.
 
 ## Next: animations
 

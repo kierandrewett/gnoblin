@@ -5,28 +5,33 @@
 //! echoes the passes the scene kept. The `window.add_effect` call and the window's `effect`
 //! objects this replaced are gone.
 //!
-//! `blur`, `shadow` (outer, or inset with `inset`), `border`, `background`, `filter` and `shader` exist. Any other kind is an error with a reason, as is a `shader` while the
-//! `compositor.user-shaders` setting is off or when its source does not validate, and the caller refuses the whole list
-//! rather than draw part of it. A value outside the renderer's documented range is refused by [`Pass::validate`], and its
-//! text is the reason.
+//! `blur`, `shadow` (outer, or inset with `inset`), `border`, `background`, `filter`, `shader` and `program` exist. Any other
+//! kind is an error with a reason, as is a `shader` or a `program` while the `compositor.user-shaders` setting is off or when
+//! a source does not validate, and the caller refuses the whole list rather than draw part of it. A value outside the
+//! renderer's documented range is refused by [`Pass::validate`], and its text is the reason.
 //!
-//! A shader's source is checked by a [`ShaderCheck`] the caller passes: the compositor's compiles the source with the
-//! renderers' validator and asks the frame-cost watchdog, which this crate cannot name. [`UserShadersOff`] is the check
-//! of a session that takes no user shaders.
+//! A shader's or a program pass's source is checked by a [`ShaderCheck`] the caller passes: the compositor's compiles the
+//! source with the renderers' validator and asks the frame-cost watchdog, which this crate cannot name. [`UserShadersOff`] is
+//! the check of a session that takes no user shaders.
 
-use gnoblin_proto::tree::effect;
+use gnoblin_proto::tree::{effect, effect_pass};
 use gnoblin_types::{Color, Vec3};
 
-use crate::{BlurParams, Border, FilterParams, MAX_SHADER_PARAMS, Pass, ShaderPass, Shadow};
+use crate::{
+    BlurParams, Border, FilterParams, MAX_PROGRAM_PASSES, MAX_SHADER_PARAMS, Pass, PassInput, Program, ProgramPass,
+    ShaderKey, ShaderPass, Shadow,
+};
 
-/// What a write of a `shader` entry is checked against besides its params, in this order: whether the session takes user
-/// shaders at all (the `compositor.user-shaders` setting), whether the source was refused for the session, and whether the
-/// source validates.
+/// What a write of a `shader` or `program` entry is checked against besides its params, in this order: whether the session
+/// takes user shaders at all (the `compositor.user-shaders` setting), whether the source (or the program) was refused for the
+/// session, and whether each source validates.
 pub trait ShaderCheck {
-    /// Whether a `shader` entry is accepted at all.
+    /// Whether a `shader` or `program` entry is accepted at all.
     fn accepts_shaders(&self) -> bool;
     /// Why `source` is refused for the session before it is compiled, or `None` when it is not.
     fn refused(&self, source: &str) -> Option<String>;
+    /// Why the program or shader of `key` is refused for the session, or `None` when it is not.
+    fn refused_key(&self, key: ShaderKey) -> Option<String>;
     /// Whether `source`, which validates, samples the backdrop; the reason it does not validate otherwise, naming its line
     /// and column.
     ///
@@ -34,10 +39,17 @@ pub trait ShaderCheck {
     ///
     /// The validator's reason.
     fn validate(&self, source: &str) -> Result<bool, String>;
+    /// Whether `source`, a program pass that validates, reads its second input; the reason it does not validate otherwise,
+    /// naming its line and column.
+    ///
+    /// # Errors
+    ///
+    /// The validator's reason.
+    fn validate_pass(&self, source: &str) -> Result<bool, String>;
 }
 
-/// The [`ShaderCheck`] of a session with user shaders switched off: every `shader` entry is refused, and no source is
-/// looked at.
+/// The [`ShaderCheck`] of a session with user shaders switched off: every `shader` and `program` entry is refused, and no
+/// source is looked at.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UserShadersOff;
 
@@ -50,7 +62,15 @@ impl ShaderCheck for UserShadersOff {
         None
     }
 
+    fn refused_key(&self, _key: ShaderKey) -> Option<String> {
+        None
+    }
+
     fn validate(&self, _source: &str) -> Result<bool, String> {
+        Err("user shaders are switched off".to_owned())
+    }
+
+    fn validate_pass(&self, _source: &str) -> Result<bool, String> {
         Err("user shaders are switched off".to_owned())
     }
 }
@@ -79,6 +99,7 @@ pub fn pass_from_wire(entry: &effect::Properties, shaders: &dyn ShaderCheck) -> 
         "background" => background_pass(entry),
         "filter" => filter_pass(entry),
         "shader" => shader_pass(entry, shaders),
+        "program" => program_pass(entry, shaders),
         other => Err(format!("unknown effect kind `{other}`")),
     }
 }
@@ -137,7 +158,76 @@ pub fn wire_from_pass(pass: &Pass) -> effect::Properties {
             params: shader.params().iter().map(|value| f64::from(*value)).collect(),
             ..effect::Properties::default()
         },
+        Pass::Program(program) => effect::Properties {
+            kind: "program".to_owned(),
+            program: program
+                .passes()
+                .iter()
+                .map(|pass| effect_pass::Properties {
+                    source: pass.source().to_owned(),
+                    first: pass.first().spelling(),
+                    second: pass.second().map(PassInput::spelling).unwrap_or_default(),
+                    downscale: u64::from(pass.downscale()),
+                    params: pass.params().iter().map(|value| f64::from(*value)).collect(),
+                })
+                .collect(),
+            pad: f64::from(program.pad()),
+            ..effect::Properties::default()
+        },
     }
+}
+
+/// The program an entry asks for: refused while user shaders are off, then when a source or the program is refused for the
+/// session, then each pass's inputs and params checked and its source validated by `shaders` (a refusal names the pass, its
+/// line and its column), then the program's shape checked by [`Pass::validate`].
+fn program_pass(entry: &effect::Properties, shaders: &dyn ShaderCheck) -> Result<Pass, String> {
+    if !shaders.accepts_shaders() {
+        return Err(
+            "user shaders are switched off (`compositor.user-shaders`), and a program is made of them".to_owned(),
+        );
+    }
+    if entry.program.is_empty() || entry.program.len() > MAX_PROGRAM_PASSES {
+        return Err(format!(
+            "a program has 1 to {MAX_PROGRAM_PASSES} passes, got {}",
+            entry.program.len()
+        ));
+    }
+    let mut passes = Vec::with_capacity(entry.program.len());
+    for (index, wire) in entry.program.iter().enumerate() {
+        let input = |text: &str| {
+            PassInput::parse(text)
+                .ok_or_else(|| format!("pass {index} reads `{text}`; an input is `backdrop`, `content` or `pass:N`"))
+        };
+        let first = input(&wire.first)?;
+        let second = if wire.second.is_empty() {
+            None
+        } else {
+            Some(input(&wire.second)?)
+        };
+        if wire.params.len() > MAX_SHADER_PARAMS {
+            return Err(format!(
+                "pass {index} takes at most {MAX_SHADER_PARAMS} params, got {}",
+                wire.params.len()
+            ));
+        }
+        let reads_second = shaders
+            .validate_pass(&wire.source)
+            .map_err(|reason| format!("pass {index}: {reason}"))?;
+        if reads_second && second.is_none() {
+            return Err(format!("pass {index} calls `second` but names no `second` input"));
+        }
+        // A downscale left at zero is full resolution, the documented default.
+        let downscale = u32::try_from(wire.downscale.max(1)).unwrap_or(u32::MAX);
+        let params: Vec<f32> = wire.params.iter().map(|value| *value as f32).collect();
+        passes.push(ProgramPass::new(&wire.source, first, second, downscale, &params));
+    }
+    let program = Program::new(passes, entry.pad as f32);
+    if let Some(reason) = shaders.refused_key(program.key()) {
+        return Err(reason);
+    }
+    let pass = Pass::Program(program);
+    pass.validate().map_err(|error| error.to_string())?;
+    Ok(pass)
 }
 
 /// The shader pass an entry asks for: refused while user shaders are off, then when its source is refused for the session,
@@ -323,9 +413,101 @@ mod tests {
             None
         }
 
+        fn refused_key(&self, _key: ShaderKey) -> Option<String> {
+            None
+        }
+
         fn validate(&self, _source: &str) -> Result<bool, String> {
             Ok(false)
         }
+
+        /// Every source validates; it reads its second input when its text calls `second`.
+        fn validate_pass(&self, source: &str) -> Result<bool, String> {
+            Ok(source.contains("second("))
+        }
+    }
+
+    fn program_entry(passes: &[(&str, &str, &str, u64)], pad: f64) -> effect::Properties {
+        effect::Properties {
+            kind: "program".to_owned(),
+            program: passes
+                .iter()
+                .map(|(source, first, second, downscale)| effect_pass::Properties {
+                    source: (*source).to_owned(),
+                    first: (*first).to_owned(),
+                    second: (*second).to_owned(),
+                    downscale: *downscale,
+                    params: vec![1.0, 2.0],
+                })
+                .collect(),
+            pad,
+            ..effect::Properties::default()
+        }
+    }
+
+    #[test]
+    fn a_program_is_a_pass_and_echoes_as_the_entry_that_made_it() {
+        let entry = program_entry(
+            &[
+                ("fn draw() {} // reduce", "backdrop", "", 2),
+                ("fn draw() {} // sweep", "pass:0", "", 2),
+                ("fn draw() {} // mix second(", "pass:1", "content", 0),
+            ],
+            40.0,
+        );
+        let Ok(Pass::Program(program)) = pass_from_wire(&entry, &EverySource) else {
+            panic!("a program");
+        };
+        assert_eq!(program.passes().len(), 3);
+        assert_eq!(program.passes()[1].first(), PassInput::Pass(0));
+        assert_eq!(program.passes()[2].second(), Some(PassInput::Content));
+        assert_eq!(
+            program.passes()[2].downscale(),
+            1,
+            "a downscale left at zero is full resolution"
+        );
+        assert!(program.reads(PassInput::Backdrop) && program.reads(PassInput::Content));
+        let echoed = wire_from_pass(&Pass::Program(program.clone()));
+        assert_eq!(echoed.kind, "program");
+        assert_eq!(echoed.pad, 40.0);
+        assert_eq!(echoed.program[2].first, "pass:1");
+        assert_eq!(echoed.program[2].second, "content");
+        assert_eq!(echoed.program[0].params, [1.0, 2.0]);
+        assert_eq!(
+            pass_from_wire(&echoed, &EverySource),
+            Ok(Pass::Program(program)),
+            "the echo writes the same program"
+        );
+    }
+
+    #[test]
+    fn a_program_whose_passes_do_not_fit_together_is_refused_with_the_pass_named() {
+        let refused = |entry: effect::Properties| pass_from_wire(&entry, &EverySource).expect_err("refused");
+        let forward = refused(program_entry(
+            &[("fn draw() {}", "pass:1", "", 1), ("fn draw() {}", "backdrop", "", 1)],
+            0.0,
+        ));
+        assert!(forward.contains("pass 0 reads pass 1"), "{forward}");
+        let own = refused(program_entry(&[("fn draw() {}", "pass:0", "", 1)], 0.0));
+        assert!(own.contains("pass 0 reads pass 0"), "{own}");
+        let scale = refused(program_entry(&[("fn draw() {}", "backdrop", "", 3)], 0.0));
+        assert!(scale.contains("1, 2, 4 or 8"), "{scale}");
+        let input = refused(program_entry(&[("fn draw() {}", "screen", "", 1)], 0.0));
+        assert!(input.contains("pass 0 reads `screen`"), "{input}");
+        let unnamed = refused(program_entry(&[("fn draw() { second(uv); }", "backdrop", "", 1)], 0.0));
+        assert!(unnamed.contains("names no `second`"), "{unnamed}");
+        let pad = refused(program_entry(&[("fn draw() {}", "backdrop", "", 1)], 5000.0));
+        assert!(pad.contains("program.pad"), "{pad}");
+        let none = refused(program_entry(&[], 0.0));
+        assert!(none.contains("1 to 20 passes"), "{none}");
+        let many: Vec<(&str, &str, &str, u64)> = (0..21).map(|_| ("fn draw() {}", "backdrop", "", 1)).collect();
+        assert!(refused(program_entry(&many, 0.0)).contains("got 21"));
+        let off = pass_from_wire(
+            &program_entry(&[("fn draw() {}", "backdrop", "", 1)], 0.0),
+            &UserShadersOff,
+        )
+        .expect_err("refused while user shaders are off");
+        assert!(off.contains("compositor.user-shaders"), "{off}");
     }
 
     const TINT: &str =

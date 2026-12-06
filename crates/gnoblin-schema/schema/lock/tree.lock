@@ -128,13 +128,20 @@ member | effect.noise | property double rw | 0.2.0
 member | effect.offset | property double rw | 0.2.0
 member | effect.offset_x | property double rw | 0.2.0
 member | effect.offset_y | property double rw | 0.2.0
+member | effect.pad | property double rw | 0.2.0
 member | effect.params | property list<double> rw | 0.2.0
 member | effect.passes | property uint rw | 0.2.0
+member | effect.program | property list<object:effect_pass> rw | 0.2.0
 member | effect.saturation | property double rw | 0.2.0
 member | effect.source | property string rw | 0.2.0
 member | effect.spread | property double rw | 0.2.0
 member | effect.tint | property string rw | 0.2.0
 member | effect.width | property double rw | 0.2.0
+member | effect_pass.downscale | property uint rw | 0.2.0
+member | effect_pass.first | property string rw | 0.2.0
+member | effect_pass.params | property list<double> rw | 0.2.0
+member | effect_pass.second | property string rw | 0.2.0
+member | effect_pass.source | property string rw | 0.2.0
 member | lock.authenticate | method (text:string) | 0.2.0
 member | lock.clip | property bool rw | 0.2.0
 member | lock.corner_radius | property double rw,animated | 0.2.0
@@ -218,6 +225,7 @@ member | op.value_uint | property uint rw | 0.2.0
 member | op.x | property double rw | 0.2.0
 member | op.y | property double rw | 0.2.0
 member | screen.apply | method (text:string) | 0.2.0
+member | screen.black_out | property bool rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
 member | screen.capture | method () | 0.2.0
 member | screen.clip | property bool rw | 0.2.0
@@ -227,6 +235,18 @@ member | screen.destroyed | signal () | 0.2.0
 member | screen.effects | property list<object:effect> rw | 0.2.0
 member | screen.enabled | property bool ro | 0.2.0
 member | screen.fps | property uint rw | 0.2.0
+member | screen.frame_draw_max_ms | property double ro | 0.2.0
+member | screen.frame_draw_ms | property double ro | 0.2.0
+member | screen.frame_events | property bool rw | 0.2.0
+member | screen.frame_interval_max_ms | property double ro | 0.2.0
+member | screen.frame_interval_ms | property double ro | 0.2.0
+member | screen.frame_last_draw_ms | property double ro | 0.2.0
+member | screen.frame_last_interval_ms | property double ro | 0.2.0
+member | screen.frame_last_missed | property bool ro | 0.2.0
+member | screen.frame_last_presented_ms | property double ro | 0.2.0
+member | screen.frame_missed_total | property double ro | 0.2.0
+member | screen.frame_presented_total | property double ro | 0.2.0
+member | screen.frame_sequence | property double ro | 0.2.0
 member | screen.gpu_memory_budget_bytes | property double ro | 0.2.0
 member | screen.gpu_memory_bytes | property double ro | 0.2.0
 member | screen.gpu_memory_capture_bytes | property double ro | 0.2.0
@@ -251,6 +271,7 @@ member | screen.name | property string ro | 0.2.0
 member | screen.opacity | property double rw,animated | 0.2.0
 member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
+member | screen.powered | property bool rw | 0.2.0
 member | screen.primary | property bool rw | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0
@@ -437,6 +458,7 @@ member | window.appmenu_path | property string ro | 0.2.0
 member | window.appmenu_service | property string ro | 0.2.0
 member | window.clip | property bool rw | 0.2.0
 member | window.close | method () | 0.2.0
+member | window.closed | property bool ro | 0.2.0
 member | window.corner_radius | property double rw,animated | 0.2.0
 member | window.decoration | property string ro | 0.2.0
 member | window.decoration_wanted | property string ro | 0.2.0
@@ -455,6 +477,7 @@ member | window.input | property bool rw | 0.2.0
 member | window.input_mode | property string rw | 0.2.0
 member | window.kill | method () | 0.2.0
 member | window.kind | property string ro | 0.2.0
+member | window.linger_ms | property int rw | 0.2.0
 member | window.maximised | property bool rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
@@ -462,6 +485,7 @@ member | window.opacity | property double rw,animated | 0.2.0
 member | window.parent | property object:node ro | 0.2.0
 member | window.parent_window | property object:window ro | 0.2.0
 member | window.presented | property uint ro | 0.2.0
+member | window.release | method () | 0.2.0
 member | window.report_presented | property bool rw | 0.2.0
 member | window.rotation | property list<double> rw,animated | 0.2.0
 member | window.scale | property list<double> rw,animated | 0.2.0
@@ -487,6 +511,7 @@ object | camera | base node | 0.2.0
 object | change | base none record | 0.2.0
 object | controller | base node | 0.2.0
 object | effect | base none record | 0.2.0
+object | effect_pass | base none record | 0.2.0
 object | lock | base node | 0.2.0
 object | node | base none | 0.2.0
 object | op | base none record | 0.2.0

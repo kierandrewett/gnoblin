@@ -67,7 +67,8 @@ fn normalise(run: Run) -> Run {
             }
         }
         flush(&mut out, &mut digits, previous);
-        out
+        // An effect's `program` and `pad` came after the reference was recorded; a kind other than `program` leaves them empty.
+        out.replace(", program: [], pad: 0.0 }", " }")
     };
     let path_digits = |line: &str| -> String {
         let mut out = String::new();

@@ -68,3 +68,33 @@ worst case is the bare client, which is never hidden by a reload.
 - **The window node keeps the client's pixels as its own content, with no surface node.** The pixels stay invisible to
   the tree: a plugin cannot put a node between client and frame, cannot hide or clip the client alone, and popups hang
   from a non-node.
+
+## Effect programs
+
+`Pass::Program` (`src/effect.rs`) is the general effect a plugin writes: up to 20 passes of WGSL, each drawn into an offscreen
+picture, the last of which is the node's glass. The renderers' own looks (blur, and next shadows, borders and corners) move
+onto it, so a plugin has the control Wayfire's plugins have, without a plugin writing renderer code.
+
+- **One language, WGSL.** naga reads WGSL natively and validates it fully, and the sandbox checks (`gnoblin-render-frame`
+  `shader::user`, shared through `Contract`) walk naga's IR. naga writes GLSL ES 3.10 for GLES and SPIR-V for Vulkan, so a
+  plugin ships one source. naga's GLSL front end is less complete, which is why the source is not GLSL. The software
+  renderer draws no programs: it is the CPU path, and a program there is `unsupported-by-renderer`.
+- **The glass slot.** The last pass draws where a backdrop blur drew: below the node's background and content, in the
+  node's group, faded with the node and cut to its corners. A program therefore changes what is behind a node without
+  taking over how the node itself is drawn, and the corner clip and opacity stay the compositor's.
+- **Two inputs a pass.** `first` and `second` cover a single-input chain (a blur) and a mix (a bloom over its source)
+  without an array of textures, which the GLSL ES target and the sandbox's read count make awkward. Each is the backdrop,
+  the node's own pixels or an earlier pass; a pass cannot read a later one, so the passes are drawn in order once.
+- **`pad`.** A blur reads past the node's edge. The pad grows every picture by that much, and the frame's damage grows by
+  pad + 8 pixels around a node with a program, so a change that far away redraws it. Without it a partial redraw would
+  blur a different neighbourhood from a full one.
+- **One key a program.** The slow-shader watchdog counts the time of all the passes under the program's key, a hash of
+  its sources, inputs and scales and not of its numbers, so an animated program is one program and the cut-off judges
+  what the effect costs a frame, not a pass.
+- **Security.** The backdrop is the layers below with every secure layer drawn black, as a user shader's `backdrop` reads
+  them. A pass's pictures are read only by later passes, and the last only by the frame: nothing a program computes is
+  returned to the plugin, so a program cannot read another client's pixels out of the session.
+- **Where it is drawn.** GLES draws the passes as the layer is painted (`gnoblin-render-gles` `effects.rs`). Vulkan plans
+  them as images drawn before the frame, the way it drew a blur (`gnoblin-render-vulkan` `blur.rs`): the backdrop and
+  the content into images of the area, each pass into an image of the area at its scale, and the last as the lead draw of
+  the node's group.

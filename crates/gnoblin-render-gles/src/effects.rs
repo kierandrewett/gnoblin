@@ -30,18 +30,22 @@
 //! Grain is counted from the layer's own top-left corner, so it moves with the layer. The write that carries it is made
 //! over the layer's rectangle; the margin around it, which only a stacked blur reads, is written without grain.
 
-use gnoblin_render::{BlurParams, Effects, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, ShaderPass};
+use std::time::Instant;
+
+use gnoblin_render::{
+    BlurParams, Effects, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, PassInput, Program, ShaderPass,
+};
 use gnoblin_render_frame::effect::{
-    self, BlurReach, BorderRing, InsetShadow, OuterShadow, casts_inset, casts_outer, grade_of,
+    self, BlurReach, BorderRing, InsetShadow, OuterShadow, ProgramArea, casts_inset, casts_outer, grade_of,
 };
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::geometry::TextureMap;
 use gnoblin_render_frame::grade::{self, Grade};
-use gnoblin_render_frame::shader::uniforms::Uniforms;
+use gnoblin_render_frame::shader::uniforms::{ProgramBlock, Uniforms};
 use gnoblin_types::{Color, Rect, Size};
 
-use crate::gl::{Framebuffer, GlContext, QuadPlacement, Texture};
-use crate::{Painter, Passes, Shaded, flipped_mapping, log};
+use crate::gl::{Framebuffer, GlContext, QuadPlacement, Texture, UserInputs};
+use crate::{Painter, Passes, Shaded, flipped_mapping, log, program};
 
 /// A layer, in the form each of its effects needs it.
 #[derive(Clone, Copy)]
@@ -540,6 +544,271 @@ impl Painter<'_> {
         self.inset_shadows(local, 1.0)?;
         self.content(local, 1.0, false)?;
         self.borders(local, 1.0)
+    }
+}
+
+/// An input of a program pass as a draw binds it: the texture, how `uv` maps onto it, and its size in pixels.
+#[derive(Clone, Copy)]
+struct Bound {
+    texture: Texture,
+    src: [f32; 4],
+    size: Size,
+}
+
+impl Painter<'_> {
+    /// Draws a layer's program into its group and reports whether it did: every pass but the last into a picture of the
+    /// program's area at the pass's scale, and the last over the layer's own rectangle into the group, where the layer's
+    /// background and content then go. The group is faded over the frame and cut to the layer's corners as a blur's is.
+    ///
+    /// A program that reads the backdrop and has none (nested too deep in backdrops), or a pass that does not compile, is
+    /// left undrawn with its reason in the frame's shader report, which the node's `skipped` names.
+    pub(crate) fn program(
+        &mut self,
+        paint: &EffectLayer<'_>,
+        program: &Program,
+        backdrop: Option<Texture>,
+    ) -> Result<bool, RenderError> {
+        let factor = self.scale.as_f64() as f32;
+        let Some(area) = ProgramArea::of(paint.quad, program.pad(), factor, self.physical) else {
+            return Ok(false);
+        };
+        let Some(write) = paint
+            .quad
+            .intersection(Rect::from_size(self.physical))
+            .and_then(|visible| visible.intersection(self.clip))
+        else {
+            return Ok(false);
+        };
+        if program.reads(PassInput::Backdrop) && backdrop.is_none() {
+            if let Some(timings) = self.timings.as_ref() {
+                timings.record_refused(program.key(), "backdrop-unavailable");
+            }
+            return Ok(false);
+        }
+        if !self.ready_program(program) {
+            return Ok(false);
+        }
+        self.ensure_scratch()?;
+        let mut leased: Vec<Framebuffer> = Vec::new();
+        let drawn = self.program_into(&mut leased, paint, program, &area, write, backdrop);
+        for target in leased {
+            self.device.give_back(target);
+        }
+        // Back to the damage scissor and the premultiplied blend, which the rest of the layer's passes expect.
+        self.device.blend_premultiplied()?;
+        self.device.scissor(Some(self.clip));
+        drawn.map(|()| true)
+    }
+
+    /// Compiles every pass of `program` the cache does not hold, and answers whether all of them compiled. A pass that does
+    /// not is cached as refused, so it is compiled once and not once a frame, and the program is reported `compile-failed`.
+    fn ready_program(&mut self, program: &Program) -> bool {
+        let Self {
+            device,
+            shaders,
+            timings,
+            ..
+        } = self;
+        let Some(shaders) = shaders.as_deref_mut() else {
+            return false;
+        };
+        let mut ready = true;
+        for pass in program.passes() {
+            let key = pass.key();
+            if !shaders.cache.contains(key) {
+                let compiled = program::link_program_pass(device, pass.source());
+                if let Err(error) = &compiled {
+                    log::warn!(
+                        area = "render",
+                        %error,
+                        program = program.key().get(),
+                        "a program pass does not compile; the layer is drawn without its program"
+                    );
+                }
+                if let Some((evicted_key, evicted)) = shaders.cache.insert(key, compiled) {
+                    shaders.clock.forget(evicted_key);
+                    if let Ok(evicted) = evicted {
+                        device.delete_program(evicted);
+                    }
+                }
+            }
+            ready &= matches!(shaders.cache.get(key), Some(Ok(_)));
+        }
+        if !ready && let Some(timings) = timings.as_ref() {
+            timings.record_refused(program.key(), "compile-failed");
+        }
+        ready
+    }
+
+    /// The body of [`Self::program`]: `leased` takes the pictures it makes, for the caller to give back on every path.
+    fn program_into(
+        &mut self,
+        leased: &mut Vec<Framebuffer>,
+        paint: &EffectLayer<'_>,
+        program: &Program,
+        area: &ProgramArea,
+        write: Rect,
+        backdrop: Option<Texture>,
+    ) -> Result<(), RenderError> {
+        let whole = area.size(1);
+        let content = if program.reads(PassInput::Content) {
+            let picture = self.content_picture(paint, area)?;
+            leased.push(picture);
+            Some(Bound {
+                texture: leased[leased.len() - 1].texture(),
+                src: flipped_mapping(Rect::from_size(whole), whole),
+                size: whole,
+            })
+        } else {
+            None
+        };
+        let mut pictures: Vec<Bound> = Vec::with_capacity(program.passes().len());
+        let last = program.passes().len() - 1;
+        for (index, pass) in program.passes().iter().enumerate() {
+            let bind = |input: PassInput| -> Result<Bound, RenderError> {
+                match input {
+                    PassInput::Backdrop => backdrop
+                        .map(|texture| Bound {
+                            texture,
+                            src: [0.0, 0.0, 1.0, 1.0],
+                            size: whole,
+                        })
+                        .ok_or(RenderError::Failed),
+                    PassInput::Content => content.ok_or(RenderError::Failed),
+                    PassInput::Pass(earlier) => pictures.get(usize::from(earlier)).copied().ok_or(RenderError::Failed),
+                }
+            };
+            let first = bind(pass.first())?;
+            let second = pass.second().map(bind).transpose()?;
+            let time = self
+                .shaders
+                .as_deref()
+                .map_or(0.0, |shaders| shaders.started.elapsed().as_secs_f32());
+            let second_src = second.map_or([0.0, 0.0, 1.0, 1.0], |second| second.src);
+            if index == last {
+                let block = area.block(
+                    pass,
+                    time,
+                    first.size,
+                    second.map(|bound| bound.size),
+                    whole,
+                    write,
+                    second_src,
+                );
+                self.enter_group()?;
+                self.device.scissor(Some(write));
+                self.device.blend_replace()?;
+                self.program_draw(program, index, &block, first, second, write)?;
+            } else {
+                let size = area.size(pass.downscale());
+                leased.push(self.device.lease(size)?);
+                let picture = leased[leased.len() - 1].texture();
+                let block = area.block(
+                    pass,
+                    time,
+                    first.size,
+                    second.map(|bound| bound.size),
+                    size,
+                    area.area,
+                    second_src,
+                );
+                let target = &leased[leased.len() - 1];
+                self.device.begin(target)?;
+                self.device.scissor(Some(Rect::from_size(size)));
+                self.device.blend_replace()?;
+                self.program_draw(program, index, &block, first, second, Rect::from_size(size))?;
+                pictures.push(Bound {
+                    texture: picture,
+                    src: flipped_mapping(Rect::from_size(size), size),
+                    size,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The layer's own pixels (its texture, or its colour for a solid) in a picture of the program's area, transparent
+    /// around the layer: a program's `content` input. No tint, opacity, grade or corner: those are the layer's, drawn later.
+    fn content_picture(&mut self, paint: &EffectLayer<'_>, area: &ProgramArea) -> Result<Framebuffer, RenderError> {
+        let size = area.size(1);
+        let picture = self.device.lease(size)?;
+        let local = shifted(paint.quad, -area.area.x, -area.area.y);
+        let drawn = (|| {
+            self.device.begin(&picture)?;
+            self.device.clear(&picture, Color::TRANSPARENT);
+            self.device.scissor(Some(Rect::from_size(size)));
+            let Self {
+                device, passes, bytes, ..
+            } = self;
+            match (paint.colour, paint.texture) {
+                (Some(colour), _) => {
+                    let uniforms = Uniforms::solid(local, colour, Color::WHITE, 1.0);
+                    passes.solid.pack(&uniforms, bytes);
+                    device.draw(&passes.solid, bytes, local, None, QuadPlacement::FLAT)
+                }
+                (None, Some(texture)) => {
+                    let uniforms = Uniforms::surface(local, paint.src, Color::WHITE, 1.0, 0.0);
+                    passes.surface.pack(&uniforms, bytes);
+                    device.draw(&passes.surface, bytes, local, Some(texture), QuadPlacement::FLAT)
+                }
+                (None, None) => Ok(()),
+            }
+        })();
+        match drawn {
+            Ok(()) => Ok(picture),
+            Err(error) => {
+                self.device.give_back(picture);
+                Err(error)
+            }
+        }
+    }
+
+    /// One draw of pass `index` of `program` over `quad` of the bound target, reading `first` and `second`. Measured, as a
+    /// shader's draw is, under the program's key: the watchdog counts what the whole program cost the frame.
+    fn program_draw(
+        &mut self,
+        program: &Program,
+        index: usize,
+        block: &ProgramBlock,
+        first: Bound,
+        second: Option<Bound>,
+        quad: Rect,
+    ) -> Result<(), RenderError> {
+        let Self {
+            device,
+            shaders,
+            bytes,
+            user_bytes,
+            ..
+        } = self;
+        let Some(shaders) = shaders.as_deref_mut() else {
+            return Ok(());
+        };
+        let Some(pass) = program.passes().get(index) else {
+            return Err(RenderError::Failed);
+        };
+        let Some(Ok(compiled)) = shaders.cache.get(pass.key()) else {
+            return Err(RenderError::Failed);
+        };
+        let uniforms = Uniforms::surface(quad, first.src, Color::WHITE, 1.0, 0.0);
+        compiled.pack(&uniforms, bytes);
+        block.pack(user_bytes);
+        let inputs = UserInputs {
+            block: &user_bytes[..],
+            backdrop: second.map(|bound| bound.texture),
+        };
+        let key = program.key();
+        let started = shaders.clock.begin(device, key);
+        let drawn = device.draw_with(
+            compiled,
+            bytes,
+            Some(inputs),
+            quad,
+            Some(first.texture),
+            QuadPlacement::FLAT,
+        );
+        shaders.clock.end(device, started, key, Instant::now());
+        drawn
     }
 }
 

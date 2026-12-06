@@ -55,6 +55,65 @@ pub enum EffectKind {
     Background,
     /// A blur and a grade of everything the node paints, not of what is behind it.
     Filter,
+    /// An effect program: passes the plugin wrote, over offscreen pictures, that draw the node's glass.
+    Program,
+}
+
+/// One pass of a [`EffectKind::Program`] effect, with the schema's field names (`effect_pass`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramPass {
+    /// The WGSL source: it defines `fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32>`, at most 16 KiB.
+    pub source: String,
+    /// What `first(uv)` reads: `backdrop`, `content` or `pass:N` (an earlier pass, counted from 0).
+    pub first: String,
+    /// What `second(uv)` reads, as `first`; empty for none.
+    pub second: String,
+    /// The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8.
+    pub downscale: u32,
+    /// The numbers the source reads as `p[0]` to `p[7]`, at most 8.
+    pub params: Vec<f64>,
+}
+
+impl ProgramPass {
+    /// A pass of `source` reading `first`, at full resolution, with no second input and no params.
+    pub fn new(source: &str, first: &str) -> ProgramPass {
+        ProgramPass {
+            source: source.to_owned(),
+            first: first.to_owned(),
+            second: String::new(),
+            downscale: 1,
+            params: Vec::new(),
+        }
+    }
+
+    /// The ABI record, borrowing this pass's text and numbers for as long as the record is read.
+    fn raw(&self) -> abi::GnoblinEffectPass {
+        abi::GnoblinEffectPass {
+            size: size_of::<abi::GnoblinEffectPass>() as u32,
+            downscale: self.downscale,
+            source: text(&self.source),
+            first: text(&self.first),
+            second: text(&self.second),
+            params: if self.params.is_empty() {
+                core::ptr::null()
+            } else {
+                self.params.as_ptr()
+            },
+            n_params: self.params.len(),
+        }
+    }
+}
+
+/// `text` as the ABI borrows it: null when empty.
+fn text(text: &str) -> GnoblinStr {
+    GnoblinStr {
+        ptr: if text.is_empty() {
+            core::ptr::null()
+        } else {
+            text.as_ptr()
+        },
+        len: text.len(),
+    }
 }
 
 /// One entry of a node's `effects` list, with the schema's field names. A field the kind does not use is ignored by the
@@ -101,6 +160,10 @@ pub struct Effect {
     pub source: String,
     /// Shader: the numbers the source reads as `p[0]` to `p[7]`, at most 8.
     pub params: Vec<f64>,
+    /// Program: the passes, run in order, at most 20.
+    pub program: Vec<ProgramPass>,
+    /// Program: how far around the node the passes read, in logical pixels.
+    pub pad: f64,
 }
 
 impl Effect {
@@ -128,6 +191,8 @@ impl Effect {
             frame: false,
             source: String::new(),
             params: Vec::new(),
+            program: Vec::new(),
+            pad: 0.0,
         }
     }
 
@@ -142,16 +207,20 @@ impl Effect {
         }
     }
 
-    /// The ABI record, borrowing this effect's text for as long as the record is read.
-    fn raw(&self) -> GnoblinEffect {
-        let text = |text: &str| GnoblinStr {
-            ptr: if text.is_empty() {
-                core::ptr::null()
-            } else {
-                text.as_ptr()
-            },
-            len: text.len(),
-        };
+    /// A program effect: `passes` run in order over pictures of the node's rectangle grown by `pad` logical pixels, and the
+    /// last one's picture is the node's glass. The compositor refuses it, and the whole list with it, when
+    /// `compositor.user-shaders` is switched off or a pass does not validate.
+    pub fn program(passes: Vec<ProgramPass>, pad: f64) -> Effect {
+        Effect {
+            program: passes,
+            pad,
+            ..Effect::new(EffectKind::Program)
+        }
+    }
+
+    /// The ABI record, borrowing this effect's text, and `passes` (this effect's [`ProgramPass::raw`] records), for as long as
+    /// the record is read.
+    fn raw(&self, passes: &[abi::GnoblinEffectPass]) -> GnoblinEffect {
         GnoblinEffect {
             size: size_of::<GnoblinEffect>() as u32,
             kind: match self.kind {
@@ -161,6 +230,7 @@ impl Effect {
                 EffectKind::Shader => abi::EFFECT_SHADER,
                 EffectKind::Background => abi::EFFECT_BACKGROUND,
                 EffectKind::Filter => abi::EFFECT_FILTER,
+                EffectKind::Program => abi::EFFECT_PROGRAM,
             },
             downscale: self.downscale,
             passes: self.passes,
@@ -186,6 +256,13 @@ impl Effect {
                 self.params.as_ptr()
             },
             n_params: self.params.len(),
+            program: if passes.is_empty() {
+                core::ptr::null()
+            } else {
+                passes.as_ptr()
+            },
+            n_program: passes.len(),
+            pad: self.pad,
         }
     }
 }
@@ -241,7 +318,16 @@ impl Node {
     pub fn set_effects(&self, effects: &[Effect]) -> Result<()> {
         let class = self.class()?;
         let member = self.gnoblin().member(class, MemberKind::Property, "effects")?;
-        let records: Vec<GnoblinEffect> = effects.iter().map(Effect::raw).collect();
+        // The pass records first: each effect's record points into them, so they outlive the call with it.
+        let passes: Vec<Vec<abi::GnoblinEffectPass>> = effects
+            .iter()
+            .map(|effect| effect.program.iter().map(ProgramPass::raw).collect())
+            .collect();
+        let records: Vec<GnoblinEffect> = effects
+            .iter()
+            .zip(&passes)
+            .map(|(effect, passes)| effect.raw(passes))
+            .collect();
         let raw = GnoblinValue {
             size: size_of::<GnoblinValue>() as u32,
             kind: abi::VALUE_EFFECTS,

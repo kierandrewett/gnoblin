@@ -80,6 +80,7 @@ pub const BUNDLED: &[&str] = &[
     "system-dialogs",
     "lock-screen",
     "shortcuts",
+    "blur",
     "media-keys",
 ];
 

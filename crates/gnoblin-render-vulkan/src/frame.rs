@@ -901,6 +901,31 @@ impl Vulkan {
                     Err(code) => frame.shader_timings().record_refused(key, code),
                 }
             }
+            // A program is drawn only when every pass has its pipeline; until then (or when one is refused) its layer is
+            // drawn without it, reported under the program's key as the first pass's reason.
+            if let Some(program) = effects.program() {
+                let mut refused = None;
+                for pass in program.passes() {
+                    let key = pass.key();
+                    let outcome = match found.iter().find(|(held, _)| *held == key) {
+                        Some((_, outcome)) => *outcome,
+                        None => {
+                            let outcome = cache.resolve_program(pass);
+                            found.push((key, outcome));
+                            outcome
+                        }
+                    };
+                    if let Err(code) = outcome {
+                        refused.get_or_insert(code);
+                    }
+                }
+                match refused {
+                    None => {
+                        shaders.programs.insert(index);
+                    }
+                    Some(code) => frame.shader_timings().record_refused(program.key(), code),
+                }
+            }
         }
         let pipelines = found
             .into_iter()
@@ -1354,7 +1379,7 @@ impl Vulkan {
             })
             .chain(planned.draws.iter());
         for draw in drawn {
-            if let PassKind::User(key) = draw.kind
+            if let PassKind::User(key) | PassKind::Program { program: key, .. } = draw.kind
                 && !keys.contains(&key)
             {
                 keys.push(key);
@@ -1641,12 +1666,14 @@ impl Vulkan {
                         (PassKind::Shadow | PassKind::InsetShadow | PassKind::Border | PassKind::Blur, Some(_)) => {
                             continue;
                         }
-                        (PassKind::User(key), None) => match bindings.pipelines.iter().find(|(held, _)| *held == key) {
-                            Some((_, pipeline)) => *pipeline,
-                            None => continue,
-                        },
-                        // A plugin's shader has no pipeline in a pass with a depth buffer.
-                        (PassKind::User(_), Some(_)) => continue,
+                        (PassKind::User(key) | PassKind::Program { pass: key, .. }, None) => {
+                            match bindings.pipelines.iter().find(|(held, _)| *held == key) {
+                                Some((_, pipeline)) => *pipeline,
+                                None => continue,
+                            }
+                        }
+                        // A plugin's shader or program has no pipeline in a pass with a depth buffer.
+                        (PassKind::User(_) | PassKind::Program { .. }, Some(_)) => continue,
                     };
                     if pipeline == vk::Pipeline::null() {
                         continue;
@@ -1692,7 +1719,7 @@ impl Vulkan {
                     &[bindings.uniform],
                     &[draw.uniform_offset, draw.user_offset],
                 );
-                for (set, slot) in [(1, draw.slot), (2, draw.backdrop.map(TextureSlot::Backdrop))] {
+                for (set, slot) in [(1, draw.slot), (2, draw.second)] {
                     if let Some(slot) = slot
                         && let Some((_, texture)) = bindings.textures.iter().find(|(candidate, _)| *candidate == slot)
                     {
@@ -1707,7 +1734,7 @@ impl Vulkan {
                     }
                 }
                 let key = match draw.kind {
-                    PassKind::User(key) => Some(key),
+                    PassKind::User(key) | PassKind::Program { program: key, .. } => Some(key),
                     PassKind::Solid
                     | PassKind::Surface
                     | PassKind::Shadow

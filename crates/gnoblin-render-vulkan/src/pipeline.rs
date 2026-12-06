@@ -63,13 +63,12 @@ use ash::vk;
 
 use super::context::{CacheIdentity, VkContext};
 use super::error::VulkanError;
-use super::shader::{StageKind, compile, compile_user};
+use super::shader::{StageKind, compile, compile_program, compile_user};
 use super::spatial::DepthExtras;
 use crate::log;
-use gnoblin_render::ShaderKey;
-use gnoblin_render::ShaderPass;
+use gnoblin_render::{ProgramPass, ShaderKey, ShaderPass};
 use gnoblin_render_frame::redraw::RedrawSignal;
-use gnoblin_render_frame::shader::uniforms::USER_BLOCK_BYTES;
+use gnoblin_render_frame::shader::uniforms::{PROGRAM_BLOCK_BYTES, USER_BLOCK_BYTES};
 use gnoblin_render_frame::shader::{SHADER_CACHE_ENTRIES, ShaderCache};
 
 // The shipped pipelines are made when the renderer starts; a plugin's are built later on a worker thread.
@@ -837,8 +836,14 @@ impl Drop for DescriptorArena {
 /// bytes of the view pass; the layers' own is 112.
 pub(super) const BLOCK_RANGE: u64 = 128;
 
-/// The size of a plugin's shader pass's own block a descriptor binds, in bytes: `GnoblinUser` in `user_block.wgsl`.
-pub(super) const USER_BLOCK_RANGE: u64 = USER_BLOCK_BYTES as u64;
+/// The size of a plugin's pass's own block a descriptor binds, in bytes: the larger of `GnoblinUser` in `user_block.wgsl` and
+/// `GnoblinProgram` in `program_block.wgsl`. Each block sits at its own [`super::plan::UNIFORM_STRIDE`], so the range never
+/// reaches the next draw's.
+pub(super) const USER_BLOCK_RANGE: u64 = if PROGRAM_BLOCK_BYTES > USER_BLOCK_BYTES {
+    PROGRAM_BLOCK_BYTES as u64
+} else {
+    USER_BLOCK_BYTES as u64
+};
 
 /// A plugin's shader pass as a pipeline.
 #[derive(Clone, Copy, Debug)]
@@ -871,6 +876,8 @@ struct PipelineRefusal {
 struct BuildRequest {
     key: ShaderKey,
     source: std::sync::Arc<str>,
+    /// Whether the source is a program pass (`fn draw`) and not a user shader (`fn effect`): they are wrapped differently.
+    program: bool,
     /// A test's stand-in for a slow driver: how long the worker waits before it builds.
     delay: Duration,
     /// A test's stand-in for a driver that refuses the pipeline.
@@ -890,9 +897,20 @@ struct Worker {
     thread: JoinHandle<()>,
 }
 
-/// Compiles `source` and makes its pipeline. This runs on the worker thread, and uses only handles of the device.
-fn build(ctx: &GraphicsContext, source: &str, fail: Option<vk::Result>) -> Result<UserPipeline, PipelineRefusal> {
-    let compiled = compile_user(source).map_err(|reason| PipelineRefusal {
+/// Compiles `source` (a program pass's when `program`) and makes its pipeline. This runs on the worker thread, and uses only
+/// handles of the device.
+fn build(
+    ctx: &GraphicsContext,
+    source: &str,
+    program: bool,
+    fail: Option<vk::Result>,
+) -> Result<UserPipeline, PipelineRefusal> {
+    let compiled = if program {
+        compile_program(source)
+    } else {
+        compile_user(source)
+    }
+    .map_err(|reason| PipelineRefusal {
         code: COMPILE_FAILED,
         reason,
     })?;
@@ -929,7 +947,7 @@ fn work(
         if !request.delay.is_zero() {
             std::thread::sleep(request.delay);
         }
-        let outcome = build(ctx, &request.source, request.fail);
+        let outcome = build(ctx, &request.source, request.program, request.fail);
         let built = outcome.is_ok();
         if let Err(failed) = results.send(BuildResult {
             key: request.key,
@@ -1051,7 +1069,24 @@ impl ShaderPipelines {
     ///
     /// [`COMPILING`], [`CACHE_FULL`], [`COMPILE_FAILED`] or [`PIPELINE_FAILED`].
     pub(super) fn resolve(&mut self, pass: &ShaderPass) -> Result<UserPipeline, &'static str> {
-        let key = pass.key();
+        self.resolve_source(pass.key(), false, || std::sync::Arc::clone(pass.shared_source()))
+    }
+
+    /// The pipeline for a program pass's source, as [`Self::resolve`] answers for a shader pass's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve`].
+    pub(super) fn resolve_program(&mut self, pass: &ProgramPass) -> Result<UserPipeline, &'static str> {
+        self.resolve_source(pass.key(), true, || std::sync::Arc::from(pass.source()))
+    }
+
+    fn resolve_source(
+        &mut self,
+        key: ShaderKey,
+        program: bool,
+        source: impl FnOnce() -> std::sync::Arc<str>,
+    ) -> Result<UserPipeline, &'static str> {
         if !self.touched.contains(&key) {
             if self.touched.len() >= SHADER_CACHE_ENTRIES {
                 return Err(CACHE_FULL);
@@ -1066,7 +1101,8 @@ impl ShaderPipelines {
         }
         let request = BuildRequest {
             key,
-            source: std::sync::Arc::clone(pass.shared_source()),
+            source: source(),
+            program,
             #[cfg(test)]
             delay: self.context.faults.build_delay.take().unwrap_or(Duration::ZERO),
             #[cfg(not(test))]

@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
-use gnoblin_core::host::{Effect, EffectKind, NodeId};
+use gnoblin_core::host::{Effect, EffectKind, NodeId, ProgramPass};
 
 use super::values::{Entry, ListProp, MAX_GRADE, MAX_SHADERS, MAX_STYLE_LIST, Prop, Radii, ScalarProp};
 use crate::animation::{staging, transaction};
@@ -674,9 +674,11 @@ fn wire_colour(text: &str) -> String {
 /// shape, `borders` are `border` effects and the `backdropFilter` is one backdrop blur whose saturation, brightness and contrast are
 /// the products of the chain's. A `ShaderFilter` of either filter list is one `shader` effect (the `backdropFilter`'s first), placed
 /// after the blur: it is written only while `user_shaders` (the seat's capability) is on, and at most [`MAX_SHADERS`] of them. The
-/// `background` is one `background` effect. The `filter`'s other elements are one `filter` effect: its blurs add as Gaussians do (the
-/// root of the sum of their squares) and its saturation, brightness and contrast are the products of the chain's, as for the
-/// backdrop. Whether the renderer draws a kind is the compositor's to say (the node's `skipped`), not the style's.
+/// `backdropFilter`'s first `ProgramFilter` is one `program` effect after the shaders, under the same switch; a window draws one, so
+/// a later one is said in `unapplied`. The `background` is one `background` effect. The `filter`'s other elements are one `filter`
+/// effect: its blurs add as Gaussians do (the root of the sum of their squares) and its saturation, brightness and contrast are the
+/// products of the chain's, as for the backdrop. Whether the renderer draws a kind is the compositor's to say (the node's `skipped`),
+/// not the style's.
 pub(crate) fn map_style(computed: &Computed, user_shaders: bool) -> Mapping {
     let mut effects = Vec::new();
     let mut unapplied = Vec::new();
@@ -772,6 +774,39 @@ pub(crate) fn map_style(computed: &Computed, user_shaders: bool) -> Mapping {
             effects.push(Effect::shader(source, params));
         }
     }
+    let programs: Vec<(&[super::values::Pass], f64)> = backdrop
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Program { passes, pad } => Some((passes.as_slice(), *pad)),
+            _ => None,
+        })
+        .collect();
+    if let Some((passes, pad)) = programs.first() {
+        if !user_shaders {
+            unapplied.push(
+                "backdropFilter: a ProgramFilter is not drawn because the compositor's custom shaders are switched off (`compositor.user-shaders` is false); the window is drawn without it"
+                    .to_owned(),
+            );
+        } else {
+            if programs.len() > 1 {
+                unapplied.push(format!(
+                    "backdropFilter: a window draws one program, so the first of the {} ProgramFilters is drawn",
+                    programs.len()
+                ));
+            }
+            let passes = passes
+                .iter()
+                .map(|pass| ProgramPass {
+                    source: pass.source.clone(),
+                    first: pass.first.clone(),
+                    second: pass.second.clone(),
+                    downscale: pass.downscale,
+                    params: pass.params.clone(),
+                })
+                .collect();
+            effects.push(Effect::program(passes, *pad));
+        }
+    }
     if let Some(background) = &computed.background {
         let mut fill = Effect::new(EffectKind::Background);
         fill.colour = wire_colour(background);
@@ -856,7 +891,7 @@ fn map_filter(filter: &[Entry], unapplied: &mut Vec<String>) -> Option<Effect> {
             Entry::Saturate(amount) => saturation *= amount,
             Entry::Brightness(amount) => brightness *= amount,
             Entry::Contrast(amount) => contrast *= amount,
-            Entry::Border { .. } | Entry::Shadow { .. } | Entry::Shader { .. } => {}
+            Entry::Border { .. } | Entry::Shadow { .. } | Entry::Shader { .. } | Entry::Program { .. } => {}
         }
     }
     let blur = f64::sqrt(variance);
@@ -969,6 +1004,76 @@ mod tests {
                 "{note}"
             );
         }
+    }
+
+    fn program(source: &str, pad: f64) -> Entry {
+        Entry::Program {
+            passes: vec![
+                super::super::values::Pass {
+                    source: format!("{source}-reduce"),
+                    first: "backdrop".to_owned(),
+                    second: String::new(),
+                    downscale: 2,
+                    params: vec![1.0],
+                },
+                super::super::values::Pass {
+                    source: source.to_owned(),
+                    first: "pass:0".to_owned(),
+                    second: "content".to_owned(),
+                    downscale: 1,
+                    params: Vec::new(),
+                },
+            ],
+            pad,
+        }
+    }
+
+    #[test]
+    fn a_program_filter_is_one_program_effect_with_its_passes_and_pad_and_a_second_one_is_said() {
+        let computed = style_with(&[(
+            ListProp::BackdropFilter,
+            vec![Entry::Blur(12.0), program("glass", 17.0), program("other", 3.0)],
+        )]);
+        let mapping = map_style(&computed, true);
+        assert_eq!(
+            mapping.effects.iter().map(|effect| effect.kind).collect::<Vec<_>>(),
+            [EffectKind::Blur, EffectKind::Program],
+            "the blur, then the first program"
+        );
+        let written = &mapping.effects[1];
+        assert_eq!(written.pad, 17.0);
+        assert_eq!(written.program.len(), 2);
+        assert_eq!(written.program[0].source, "glass-reduce");
+        assert_eq!(
+            (
+                written.program[0].first.as_str(),
+                written.program[0].downscale,
+                written.program[0].params.as_slice()
+            ),
+            ("backdrop", 2, &[1.0][..])
+        );
+        assert_eq!(
+            (written.program[1].first.as_str(), written.program[1].second.as_str()),
+            ("pass:0", "content")
+        );
+        assert_eq!(
+            mapping.unapplied,
+            ["backdropFilter: a window draws one program, so the first of the 2 ProgramFilters is drawn"]
+        );
+    }
+
+    #[test]
+    fn with_user_shaders_off_a_program_filter_is_not_written_and_the_backdrop_says_why() {
+        let computed = style_with(&[(ListProp::BackdropFilter, vec![program("glass", 0.0)])]);
+        let mapping = map_style(&computed, false);
+        assert!(mapping.effects.is_empty(), "{:?}", kinds(&mapping));
+        assert_eq!(mapping.unapplied.len(), 1, "{:?}", mapping.unapplied);
+        assert!(
+            mapping.unapplied[0].starts_with("backdropFilter: a ProgramFilter is not drawn")
+                && mapping.unapplied[0].contains("compositor.user-shaders"),
+            "{}",
+            mapping.unapplied[0]
+        );
     }
 
     #[test]

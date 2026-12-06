@@ -216,6 +216,47 @@ impl UserBlock {
     }
 }
 
+/// The size of a program pass's own block (`gnoblin_program` in `program_block.wgsl`), in bytes: eight numbers, the clock and
+/// five `vec4`s of geometry.
+pub const PROGRAM_BLOCK_BYTES: usize = 128;
+
+/// The values of a program pass's own block, `gnoblin_program` in the WGSL: what `first_texel`, `target_texel`,
+/// `logical_pixel` and `node_rect` answer, the part of the area a draw covers and how `uv` maps onto the second input.
+///
+/// Every rectangle is in `uv` over the program's area: (0, 0) its top-left and (1, 1) its bottom-right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProgramBlock {
+    /// The pass's numbers, `p[0..8]`.
+    pub params: [f32; 8],
+    /// The program's time in seconds, `t`.
+    pub time: f32,
+    /// One pixel of the first and of the second input.
+    pub texels: [f32; 4],
+    /// One pixel of the pass's picture, then one logical pixel.
+    pub pixels: [f32; 4],
+    /// The node: left, top, right, bottom.
+    pub node: [f32; 4],
+    /// The part of the area the draw covers: origin and size.
+    pub area: [f32; 4],
+    /// The second input's texture coordinate of a `uv`: origin and scale.
+    pub second_src: [f32; 4],
+}
+
+impl ProgramBlock {
+    /// Writes the block for one draw into `out`, replacing what it held.
+    pub fn pack(&self, out: &mut Vec<u8>) {
+        out.clear();
+        out.resize(PROGRAM_BLOCK_BYTES, 0);
+        write_floats(out, 0, &self.params);
+        write_floats(out, 32, &[self.time, 0.0, 0.0, 0.0]);
+        write_floats(out, 48, &self.texels);
+        write_floats(out, 64, &self.pixels);
+        write_floats(out, 80, &self.node);
+        write_floats(out, 96, &self.area);
+        write_floats(out, 112, &self.second_src);
+    }
+}
+
 /// A colour as the four floats a shader reads, clamped so an overshooting animation cannot
 /// produce a colour outside the unit range.
 fn components(colour: Color) -> [f32; 4] {
