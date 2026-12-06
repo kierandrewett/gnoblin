@@ -363,15 +363,15 @@ fn stale_partial_bytes_never_reach_the_new_peer() {
 }
 
 #[test]
-fn the_owner_reload_with_no_runtime_is_refused_by_name_and_commits_nothing() {
-    // The failure this prevents: `config reload` hangs waiting for a runtime that is not
-    // there, or writes the document itself. Reload asks the runtime, so with none connected
+fn the_owner_reload_with_no_session_owner_is_refused_by_name_and_commits_nothing() {
+    // The failure this prevents: `config reload` hangs waiting for a session owner that is not
+    // there, or writes the document itself. Reload asks the owner, so with none connected
     // it is refused and says so, and the configuration stays unset.
     let session = Session::start();
     let reload = session.ctl(&["config", "reload"]);
-    assert_ne!(reload.code, 0, "a reload with no runtime must not succeed");
+    assert_ne!(reload.code, 0, "a reload with no session owner must not succeed");
     assert!(
-        reload.err.contains("no runtime role is connected"),
+        reload.err.contains("no session owner is connected"),
         "the refusal says why: {}",
         reload.err
     );
