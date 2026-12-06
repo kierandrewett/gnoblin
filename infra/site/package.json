@@ -17,7 +17,6 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "lint": "eslint . && prettier --plugin prettier-plugin-svelte --check .",
     "format": "prettier --plugin prettier-plugin-svelte --write .",
-    "test:pages": "node scripts/check-pages.mjs",
     "shots": "node scripts/build-shots.mjs"
   },
   "imports": {

@@ -29,8 +29,6 @@ the sidebar nor the unlisted list. Links to files outside `docs/` should point d
 `yarn build` also writes the data of the [API reference](#api-reference) and checks the [Rust examples](#check-the-rust-examples).
 Both need the Rust toolchain of the source repository, because the SDK generator and the SDK crates are Rust.
 
-To check the built pages in headless Chrome, run `yarn test:pages` after `yarn build`.
-
 ## Publish
 
 The Infrastructure workflow builds and checks the site on pull requests, which catches broken pages.

@@ -80,7 +80,7 @@
 
 #### Documentation and tests
 
-- `yarn test:pages` of the documentation site runs the sweeps over many pages several at a time. `CHECK_PAGES_JOBS` sets how many (default: the number of CPU cores, at least 4); `infra/site/README.md` says so.
+- The documentation site no longer runs a headless Chrome sweep over its built pages (`yarn test:pages` and `scripts/check-pages.mjs` are removed). The build still fails on broken links, missing sidebar entries and redirects to missing pages.
 - The location settings page now says how to allow the `gnoblin` agent in GeoClue's `[agent]` whitelist, with the drop-in to save (also in the source tree as `packaging/geoclue/50-gnoblin.conf`).
 - `just ext-deny` checks the extension workspace against `extensions/gnoblin-xr/deny.toml`: the root `deny.toml` carries licence exceptions and a git source only the root workspace uses, which made every extension run warn that they were unmatched. The three duplicate crates of that workspace (`hashbrown`, `libloading`, `syn`) are recorded with their reasons.
 - `just deny` of the root workspace prints no warning. The cargo-deny graph is the two Linux targets Gnoblin is built for, so the Windows-only crates (`windows-sys`, the `windows_*` target crates, `hermit-abi`) are no longer counted; `prost` is at 0.14.6, which drops a duplicate `itertools`; and each duplicate version left has a `skip` entry in `deny.toml` that names the crates asking for each version and why no release makes them agree.

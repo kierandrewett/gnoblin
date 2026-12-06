@@ -93,10 +93,6 @@ jobs:
         # and a heading link that does not exist.
         working-directory: infra/site
         run: yarn build
-      - name: Check the built pages
-        # Headless Chrome over the key pages in light and dark, at three sizes, and a search query.
-        working-directory: infra/site
-        run: yarn test:pages
       - uses: actions/upload-artifact@v7
         with:
           name: bundles

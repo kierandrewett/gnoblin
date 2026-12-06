@@ -34,18 +34,7 @@ Steps 1 and 2 need the Rust toolchain of the repository.
 ```sh
 yarn check        # svelte-check and TypeScript
 yarn lint         # ESLint and Prettier
-yarn test:pages   # after yarn build: headless Chrome over key pages
 ```
-
-`yarn test:pages` opens the built pages in headless Chrome. It uses `google-chrome`, `google-chrome-stable` or `chromium` from your
-`PATH`; set `CHROME` to use another browser. Add `--shots DIR` to save a screenshot of every page. The sweeps over many pages keep
-several pages open at once; set `CHECK_PAGES_JOBS` to change how many (default: the number of CPU cores, at least 4).
-
-- The key pages open in light and dark, at desktop, tablet and phone sizes. It fails on console errors, failed requests, horizontal
-  overflow and images that do not load, and checks that search finds a page.
-- The API reference opens in each language at 375, 1280 to 1324 and 1440 px, with no sideways scroll. It also checks the heading outline,
-  the table headings, the language picker (radio group, arrow keys, and spelling as the only change), the page a member's anchor opens,
-  the contrast of its text in both schemes, search by each spelling of a member, and the redirects from the old per-language references.
 
 The build itself fails when:
 
@@ -100,7 +89,6 @@ Links between pages work as written in `docs/`: `install-fedora.md`, `../guides/
 | `static/icons.svg`        | Icon sprite: Bingux icons (MIT, `static/icons.COPYING`) and Simple Icons marks (CC0) |
 | `static/shots/`           | Screenshots as WebP and PNG at 1x and 2x                                             |
 | `scripts/build-shots.mjs` | Rebuilds the screenshots from the original captures: `yarn shots`                    |
-| `scripts/check-pages.mjs` | The headless Chrome check                                                            |
 
 The screenshots are committed, so a build needs no original captures. Run `yarn shots` only to change them; set
 `SHOTS_DIR` if the captures are not in the default place.
