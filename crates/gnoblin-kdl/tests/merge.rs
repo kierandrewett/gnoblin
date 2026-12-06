@@ -83,6 +83,19 @@ fn a_leaf_with_properties_replaces_an_earlier_leaf_whole() {
 }
 
 #[test]
+fn in_a_plugin_section_a_leaf_with_a_key_and_properties_is_an_entry_known_by_its_key() {
+    let (tree, errs, _) = merged(
+        "gestures {\n    gesture \"four-up\" {\n        fingers 4\n    }\n    gesture \"mute\" gesture=\"pinch\" fingers=3\n    gesture \"again\" gesture=\"pinch\" fingers=3\n    gesture \"mute\" fingers=5\n}\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(
+        tree,
+        "gestures {\n  gesture \"four-up\" {\n    fingers 4\n  }\n  gesture \"mute\" fingers=5\n  gesture \"again\" gesture=\"pinch\" fingers=3\n}\n"
+    );
+}
+
+#[test]
 fn reset_and_remove_are_ordinary_node_names_and_delete_nothing() {
     let (tree, errs, _) = merged("a 1\nb 2\nremove \"a\"\nreset \"b\"\n", &[]);
     assert_eq!(errs, Vec::<String>::new());

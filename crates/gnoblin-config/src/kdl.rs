@@ -42,6 +42,7 @@
 //! | Leaf with arguments and properties            | A table: the properties, and `args` with the list     |
 //! | Block: `master { … }`                         | A table of its children (a block has no properties)   |
 //! | Keyed blocks of one name in a plugin section  | A list of tables, each with its key in `key`          |
+//! | Several `NAME key=value` of one name there    | Keyed entries too, alone or beside keyed blocks       |
 //! | A property and a child of one name            | An error                                              |
 //!
 //! Where the schema declares a collection ([`SHAPES`]) the schema decides the value, because `value::Map` is sorted and
@@ -220,6 +221,12 @@ struct Lowerer {
 
 fn is_keyed(node: &Node) -> bool {
     node.children.is_some() && !node.args.is_empty()
+}
+
+/// An entry of a family of several in a plugin section: a key argument with a block or with properties
+/// (`gesture "four-up" { … }` beside `gesture "mute" gesture="pinch" fingers=3`), the property form of a keyed block.
+fn is_keyed_entry(node: &Node) -> bool {
+    !node.args.is_empty() && (node.children.is_some() || !node.props.is_empty())
 }
 
 /// What a value has to be at its place in the schema.
@@ -440,7 +447,12 @@ impl Lowerer {
 
     /// The nodes of one name, with no shape to say what they are.
     fn group(&mut self, nodes: &[&Node], schema: &[String], path: &Path) -> Option<Value> {
-        if nodes.iter().all(|node| is_keyed(node)) {
+        let keyed = if self.plugin_mode && nodes.len() > 1 {
+            nodes.iter().all(|node| is_keyed_entry(node))
+        } else {
+            nodes.iter().all(|node| is_keyed(node))
+        };
+        if keyed {
             let mut list = Vec::new();
             for (index, node) in nodes.iter().enumerate() {
                 let at = path.entry(index);

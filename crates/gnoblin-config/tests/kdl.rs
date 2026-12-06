@@ -203,6 +203,30 @@ fn a_family_written_with_and_without_a_key_is_an_error() {
 }
 
 #[test]
+fn entries_with_a_key_and_properties_are_keyed_entries_beside_keyed_blocks() {
+    let document = document(
+        "my-plugin {\n    gesture \"four-up\" {\n        fingers 4\n    }\n    gesture \"mute\" gesture=\"pinch\" fingers=3\n    gesture \"again\" gesture=\"pinch\" fingers=3\n}\n",
+    );
+    assert_eq!(errors(&document), Vec::<String>::new());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "my-plugin", "gesture"]),
+        &Value::List(vec![
+            Value::table([("key", Value::string("four-up")), ("fingers", Value::Integer(4))]),
+            Value::table([
+                ("key", Value::string("mute")),
+                ("gesture", Value::string("pinch")),
+                ("fingers", Value::Integer(3)),
+            ]),
+            Value::table([
+                ("key", Value::string("again")),
+                ("gesture", Value::string("pinch")),
+                ("fingers", Value::Integer(3)),
+            ]),
+        ])
+    );
+}
+
+#[test]
 fn null_and_a_number_too_big_for_a_setting_are_errors_with_a_place() {
     let document = document("cursor {\n    theme #null\n    size 99999999999999999999999\n}\n");
     let found = errors(&document);
