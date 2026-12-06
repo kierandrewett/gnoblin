@@ -15,9 +15,7 @@ const SERVICES: ChildId = ChildId::new(2);
 const PORTAL: ChildId = ChildId::new(3);
 const FRONT: ChildId = ChildId::new(4);
 const XR: ChildId = ChildId::new(5);
-const FIRST_APP: ChildId = ChildId::new(6);
-const SECOND_APP: ChildId = ChildId::new(7);
-const CHILDREN: [ChildId; 7] = [COMPOSITOR, SERVICES, PORTAL, FRONT, XR, FIRST_APP, SECOND_APP];
+const CHILDREN: [ChildId; 5] = [COMPOSITOR, SERVICES, PORTAL, FRONT, XR];
 
 /// A 64-bit linear congruential generator: small, hand-written and identical on
 /// every platform, so a failing seed replays exactly.
@@ -42,13 +40,7 @@ impl Rng {
 }
 
 fn plan() -> Plan {
-    Plan::standard(
-        true,
-        true,
-        true,
-        ["first.desktop".to_owned(), "second.desktop".to_owned()],
-    )
-    .expect("valid plan")
+    Plan::standard(true, true, true).expect("valid plan")
 }
 
 fn rules() -> Rules {
@@ -341,7 +333,7 @@ fn generate(rng: &mut Rng, guardian: &Guardian, now: &mut u64) -> Event {
         },
         // A late exit from an earlier instance.
         17 | 18 => {
-            let child = CHILDREN[usize::try_from(rng.below(7)).expect("seven children")];
+            let child = CHILDREN[usize::try_from(rng.below(5)).expect("five children")];
             EventKind::Exited {
                 child,
                 generation: generation(child).saturating_sub(1),
@@ -359,7 +351,6 @@ fn generate(rng: &mut Rng, guardian: &Guardian, now: &mut u64) -> Event {
             if rng.below(2) == 0 {
                 EventKind::ConfigAccepted {
                     revision: rng.below(9) + 1,
-                    autostart: Vec::new(),
                 }
             } else {
                 EventKind::ConfigRejected {
@@ -427,12 +418,10 @@ fn invariants_hold_over_random_sequences() {
                 harness.observed.spawns[slot(child)]
             );
         }
-        for child in [FRONT, FIRST_APP, SECOND_APP] {
-            assert!(
-                harness.observed.spawns[slot(child)] <= 1,
-                "seed {seed}: {child:?} is not restartable"
-            );
-        }
+        assert!(
+            harness.observed.spawns[slot(FRONT)] <= 1,
+            "seed {seed}: the front is not restartable"
+        );
         assert!(
             harness.observed.spawns[slot(COMPOSITOR)] <= 1,
             "seed {seed}: the compositor is never restarted"

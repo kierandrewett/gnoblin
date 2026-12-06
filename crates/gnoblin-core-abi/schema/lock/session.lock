@@ -59,10 +59,13 @@ member | session_listener.on_bell | method (session:object:session, count:uint) 
 member | session_listener.on_lock_state_changed | method (session:object:session, state:enum:lock_state, revision:uint) | 0.2.0
 member | session_listener.on_ready | method (session:object:session) | 0.2.0
 member | session_listener.on_reload_requested | method (session:object:session, generation:uint) | 0.2.0
+member | session_status.keyring_enabled | property bool rw | 0.2.0
 member | session_status.lock_available | property bool rw | 0.2.0
 member | session_status.lock_state | property enum:lock_state ro,optional | 0.2.0
 member | session_status.revision | property uint rw | 0.2.0
 member | session_status.state | property enum:session_state rw | 0.2.0
+member | session_status.x11_display | property string rw | 0.2.0
+member | session_status.x11_pending | property bool rw | 0.2.0
 
 object | build_version | base none record | 0.2.0
 object | compositor_settings | base none service | 0.2.0

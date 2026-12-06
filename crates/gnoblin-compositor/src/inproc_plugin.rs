@@ -101,15 +101,12 @@ impl std::fmt::Display for PluginEnd {
 ///
 /// A plugin in its own process reports over the descriptor the guardian gave it (`gnoblin_proto::report`); an in-process
 /// plugin has no such process, so it calls this instead and the compositor, which holds the guardian's descriptor, writes
-/// the report. The four reports are the ones a plugin in its own process sends: one `autostart` per
-/// enabled entry of a configuration revision, then `config-accepted` or `config-rejected`, and `ready` once the plugin
+/// the report. The three reports are the ones a plugin in its own process sends: `config-accepted` or `config-rejected` for a
+/// configuration revision, and `ready` once the plugin
 /// serves. This is the interface; the startup work decides what the guardian does with them and fills it in. Every
 /// method defaults to doing nothing, so a plugin that is run without a guardian reports into the void, as a child with no
 /// report descriptor does.
 pub trait PluginReports: Send + Sync {
-    /// An enabled autostart entry of configuration `revision`.
-    fn autostart(&self, _revision: u64, _name: &str, _command: &[String]) {}
-
     /// The plugin accepted configuration `revision`.
     fn config_accepted(&self, _revision: u64) {}
 
@@ -119,44 +116,14 @@ pub trait PluginReports: Send + Sync {
     /// The plugin serves, at configuration `revision`.
     fn ready(&self, _revision: u64) {}
 
-    /// The plugin committed `document` (JSON) as configuration `revision` and the compositor accepted it: one `autostart` line for
-    /// every enabled entry of the document, then `config_accepted`, which is the order the guardian reads them in (it has the
-    /// entries by the time it learns the revision was accepted). A document that does not read back starts nothing, and is said.
-    fn config_committed(&self, revision: u64, document: &[u8]) {
-        for (name, command) in enabled_autostart_of(document) {
-            self.autostart(revision, &name, &command);
-        }
+    /// The plugin committed `document` (JSON) as configuration `revision` and the compositor accepted it.
+    fn config_committed(&self, revision: u64, _document: &[u8]) {
         self.config_accepted(revision);
     }
 
     /// The plugin's thread ended. Called once, on the plugin's thread for a return, an error or a panic, and on the stopping
     /// thread for an abandoned plugin.
     fn ended(&self, _end: &PluginEnd) {}
-}
-
-/// The enabled autostart entries of a committed document, in name order. The plugin validated the document before it committed
-/// it, so one that does not read back is a bug and starts nothing.
-fn enabled_autostart_of(document: &[u8]) -> Vec<(String, Vec<String>)> {
-    let config = match gnoblin_config::Config::from_json_bytes(document) {
-        Ok(config) => config,
-        Err(problems) => {
-            log::error!(
-                area = "inproc-plugin",
-                "the committed document does not read back, so it starts nothing: {problems}"
-            );
-            return Vec::new();
-        }
-    };
-    match gnoblin_config::enabled_autostart(&config) {
-        Ok(entries) => entries
-            .into_iter()
-            .map(|(name, command)| (name.to_owned(), command.to_vec()))
-            .collect(),
-        Err(problem) => {
-            log::error!(area = "inproc-plugin", "{problem}");
-            Vec::new()
-        }
-    }
 }
 
 /// The reports of a session that has no guardian to tell.
@@ -169,7 +136,7 @@ impl PluginReports for NoReports {}
 /// [`gnoblin_proto::report`] (the compositor's own `ready` and `x11` reports go down the same descriptor, so the reporter
 /// is shared and each report is one whole write).
 ///
-/// - `autostart`, `config_accepted` and `config_rejected` are the script runtime's three lines, unchanged.
+/// - `config_accepted` and `config_rejected` are the script runtime's lines, unchanged.
 /// - `ready` is the runtime's `ready` block with `GNOBLIN_CONFIG_REVISION`. The compositor reported its own `ready` when it
 ///   began to serve, so a guardian that sees this one has a duplicate of a report it has acted on and ignores it (it says so
 ///   at debug level); the block is kept so a plugin that is not a script reports as a script does, and so a guardian that
@@ -191,11 +158,6 @@ impl GuardianReports {
 }
 
 impl PluginReports for GuardianReports {
-    fn autostart(&self, revision: u64, name: &str, command: &[String]) {
-        self.write(&gnoblin_proto::report::autostart(revision, name, command));
-        self.then.autostart(revision, name, command);
-    }
-
     fn config_accepted(&self, revision: u64) {
         self.write(&gnoblin_proto::report::config_accepted(revision));
         self.then.config_accepted(revision);
@@ -1325,7 +1287,6 @@ mod tests {
         let (reporter, mut read) = pipe_reporter();
         let seen = Arc::new(Ends::default());
         let spec = InProcPluginSpec::new("reports", |_link, context| {
-            context.reports.autostart(0, "bar", &["waybar".to_owned()]);
             context.reports.config_accepted(0);
             context.reports.ready(0);
             Err("a failure after the reports".into())
@@ -1348,7 +1309,7 @@ mod tests {
         read.read_to_string(&mut text).expect("the report");
         assert_eq!(
             text,
-            "autostart 0 bar waybar\nconfig-accepted 0\nready\nGNOBLIN_CONFIG_REVISION=0\n\n\
+            "config-accepted 0\nready\nGNOBLIN_CONFIG_REVISION=0\n\n\
              config-rejected 0 the plugin failed: a failure after the reports\n"
         );
         assert_eq!(

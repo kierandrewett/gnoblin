@@ -306,10 +306,13 @@ fn a_record_map_takes_entries_by_key_or_by_node_name() {
 }
 
 #[test]
-fn a_one_item_command_is_a_list_of_one() {
-    let config = config("autostart {\n    bar {\n        command \"waybar\"\n    }\n}\n");
-    let entry = &config.autostart.as_ref().expect("autostart").autostart["bar"];
-    assert_eq!(entry.command.as_deref(), Some(&["waybar".to_owned()][..]));
+fn a_one_item_list_is_a_list_of_one() {
+    let config = config("xwayland {\n    grab-access-rules \"Xephyr\"\n}\n");
+    let rules = config
+        .xwayland
+        .as_ref()
+        .and_then(|xwayland| xwayland.grab_access_rules.as_deref());
+    assert_eq!(rules, Some(&["Xephyr".to_owned()][..]));
 }
 
 #[test]
@@ -322,7 +325,7 @@ fn a_collection_by_keyed_siblings_and_by_one_block_are_both_read() {
 
 #[test]
 fn a_map_entry_with_no_key_is_an_error() {
-    let fine = document("output {\n}\noutput \"A\" {\n    scale 1\n}\nautostart \"x\" {\n    command \"y\"\n}\n");
+    let fine = document("output {\n}\noutput \"A\" {\n    scale 1\n}\n");
     assert!(errors(&fine).is_empty(), "{:?}", fine.messages());
     // `tablet` inside `input` feeds the `tablets` map, and an entry of a map needs a key.
     let document = document("input {\n    tablet {\n        left-handed true\n    }\n}\n");

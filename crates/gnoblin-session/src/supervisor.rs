@@ -17,9 +17,9 @@
 //!   grants it a capability on. Each spawn makes a stream of its own, so a restarted child
 //!   never inherits what its predecessor left unread;
 //! - the report descriptor it writes readiness and configuration revisions on
-//!   ([`gnoblin_proto::report`]), for every child but an autostart program. That is an
-//!   ordinary application: it gets its standard streams and nothing else, and of the display
-//!   variables only the ones the compositor published, never the ones the session was started with;
+//!   ([`gnoblin_proto::report`]). The guardian starts only the session's own programs: a program a
+//!   plugin starts is the compositor's child, which the guardian adopts by its process group (an
+//!   [`Effect::Adopt`]) and stops; it gets its standard streams and nothing else of the session's;
 //! - for the XR extension alone, its Wayland connection as `WAYLAND_SOCKET`, one end of a socket
 //!   pair made for the spawn. The compositor gets the other end over the same control socket, tagged
 //!   [`privilege::VIEW_ROLE`], and serves it with the `view` role, so the extension's registry is the
@@ -38,7 +38,7 @@
 //! also started with [`gnoblin_proto::guardian::ARGUMENT`] and the guardian's pid, and ties its life to the guardian
 //! with it ([`gnoblin_proto::guardian::tie`]). It is an argument and not a variable, so nothing those programs start
 //! inherits it. The guardian spawns from the thread that runs its loop for the whole session, so the parent-death signal
-//! comes when the guardian process ends, not when some other thread of it does. An autostart program is not the
+//! comes when the guardian process ends, not when some other thread of it does. A program a plugin starts is not the
 //! session's own and is not told: the stop sequence ends its process group.
 //!
 //! # Why the loop ticks
@@ -90,7 +90,7 @@ use rustix::process::{Pid, Signal as ProcessSignal};
 use crate::activation::{ActivationExport, Ownership};
 use crate::effect::{Effect, Level};
 use crate::environment::{EnvTarget, Environment, InheritedEnvironment};
-use crate::event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason};
+use crate::event::{Event, EventKind, ExitStatus, ShutdownReason};
 use crate::guardian::{Guardian, Rules};
 use crate::ids::ChildId;
 use crate::plan::{Backoff, ChildKind, ChildSpec, Plan, Restart};
@@ -201,8 +201,8 @@ impl SupervisorConfig {
             }
             XrChoice::Found(path) => Some(path),
         };
-        let mut plan = Plan::standard(false, portal_program.is_some(), xr_program.is_some(), Vec::new())
-            .map_err(SupervisorError::Plan)?;
+        let mut plan =
+            Plan::standard(false, portal_program.is_some(), xr_program.is_some()).map_err(SupervisorError::Plan)?;
         let mut rules = Rules::standard(&inherited);
         let mut tick = Duration::from_millis(200);
         if std::env::var_os(TEST_FAST_VARIABLE).is_some() {
@@ -262,6 +262,9 @@ struct RunningChild {
     /// The process group to signal: the child was started in a group of its own, so the
     /// group id is its pid and a helper it started goes with it.
     pid: i32,
+    /// A program a plugin started, which this process does not reap: the compositor reports its end, and a signal that finds
+    /// its group gone reports it here.
+    adopted: bool,
 }
 
 /// The process supervisor.
@@ -301,7 +304,7 @@ impl Supervisor {
             raw,
             config,
             guardian,
-            base: base_environment(),
+            base: session_environment(),
             running: BTreeMap::new(),
             control: None,
             sender,
@@ -328,6 +331,15 @@ impl Supervisor {
                 } => self.spawn(child, generation, &name, &environment),
                 Effect::Signal { child, .. } => self.signal(child, ProcessSignal::TERM),
                 Effect::Kill { child } => self.signal(child, ProcessSignal::KILL),
+                Effect::Adopt { child, group } => {
+                    self.running.insert(
+                        child,
+                        RunningChild {
+                            pid: group,
+                            adopted: true,
+                        },
+                    );
+                }
                 Effect::Log { level, message } => log(level, &message),
                 Effect::ExportEnv { target, environment } => match target {
                     EnvTarget::Session => apply(&mut self.base, &environment),
@@ -440,18 +452,7 @@ impl Supervisor {
         if let Some(number) = view_number {
             command.env(WAYLAND_SOCKET, number.to_string());
         }
-        if spec.kind == ChildKind::Autostart {
-            // An autostart program is an ordinary application of the session. Its display is the session's: a display variable
-            // the compositor has not published is removed rather than inherited from whatever started the session (a nested
-            // session's `DISPLAY` names its host's X server). It reports nothing, so it gets no report descriptor, and the
-            // variables that name a descriptor of the session go too; its standard streams are all it holds.
-            for forwarded in &self.guardian.rules().environment.forwarded {
-                if environment.get(forwarded).is_none() {
-                    command.env_remove(forwarded);
-                }
-            }
-            command.env_remove(WAYLAND_SOCKET);
-        } else if let Ok(number) = inheritable(&writer) {
+        if let Ok(number) = inheritable(&writer) {
             // The report descriptor, which every role gets.
             command.env(report::READY_VARIABLE, number.to_string());
         }
@@ -559,7 +560,13 @@ impl Supervisor {
             .spawn(move || supervise_child(reader, process, child, generation, events, start));
         match spawned {
             Ok(_) => {
-                self.running.insert(child, RunningChild { pid: pid as i32 });
+                self.running.insert(
+                    child,
+                    RunningChild {
+                        pid: pid as i32,
+                        adopted: false,
+                    },
+                );
             }
             Err(error) => log(
                 Level::Error,
@@ -571,17 +578,10 @@ impl Supervisor {
     /// The command that starts one child.
     fn command(&self, spec: &ChildSpec) -> Command {
         let mut command = match spec.kind {
-            ChildKind::Autostart => {
-                // A third-party program: it is started as the configuration says, and is told nothing of the guardian.
-                return match spec.command.split_first() {
-                    Some((program, args)) => {
-                        let mut command = Command::new(program);
-                        command.args(args);
-                        command
-                    }
-                    // A plan-declared entry without a command runs by name, as it always has.
-                    None => Command::new(&spec.name),
-                };
+            ChildKind::PluginProcess => {
+                // A plugin's program is started by the compositor, never here; the guardian only adopts it. A plan never
+                // declares one, so this is a programming error made visible rather than a program run by name.
+                unreachable!("the guardian never starts a plugin's program");
             }
             ChildKind::Portal => {
                 // The portal is planned only when its binary was found, so the binary is there to run.
@@ -629,7 +629,7 @@ impl Supervisor {
             ChildKind::Front => Some("front".to_owned()),
             ChildKind::Portal => Some("portal".to_owned()),
             ChildKind::Xr => Some("xr".to_owned()),
-            ChildKind::Autostart => None,
+            ChildKind::PluginProcess => None,
         }
     }
 
@@ -665,14 +665,21 @@ impl Supervisor {
         let Some(running) = self.running.get(&child) else {
             return;
         };
-        let Some(group) = Pid::from_raw(running.pid) else {
+        let (pid, adopted) = (running.pid, running.adopted);
+        let Some(group) = Pid::from_raw(pid) else {
             return;
         };
-        if let Err(error) = rustix::process::kill_process_group(group, signal) {
-            log(
+        match rustix::process::kill_process_group(group, signal) {
+            Ok(()) => {}
+            // A plugin's program that is gone, which no compositor reports (the one that started it crashed): it has ended.
+            Err(rustix::io::Errno::SRCH) if adopted => {
+                self.running.remove(&child);
+                self.report(EventKind::ProcessEnded { group: pid });
+            }
+            Err(error) => log(
                 Level::Debug,
                 &format!("[guardian] cannot signal child {}: {error}", child.get()),
-            );
+            ),
         }
     }
 
@@ -869,6 +876,21 @@ fn base_environment() -> Environment {
     environment
 }
 
+/// The environment every child inherits: this process's own, and [`gnoblin_proto::guardian::SESSION_ID_VARIABLE`], which names
+/// this session and no other. A compositor the guardian restarts gets the same one, so what a plugin did once in the session
+/// (an autostart entry it ran) it can tell apart from a new session's.
+fn session_environment() -> Environment {
+    let mut environment = base_environment();
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    environment.set(
+        gnoblin_proto::guardian::SESSION_ID_VARIABLE.to_owned(),
+        format!("{}-{started}", std::process::id()),
+    );
+    environment
+}
+
 /// Apply a set of changes to an environment.
 fn apply(environment: &mut Environment, changes: &Environment) {
     for (key, value) in &changes.set {
@@ -927,9 +949,7 @@ fn supervise_child(
     // The block being read: `ready` or `display`, each sent once and then cleared.
     let mut block: Option<report::Line> = None;
     let mut environment: Vec<(String, String)> = Vec::new();
-    // The autostart lines of a revision arrive before its `config-accepted`, so they wait here.
-    // A rejection, or a line for another revision, discards them.
-    let mut pending: Option<(u64, Vec<AutostartEntry>)> = None;
+    // `process-ended` lines name a group; the guardian matches it to the program it adopted.
     while let Some(Ok(line)) = lines.next() {
         match report::parse(&line) {
             report::Line::Ready => {
@@ -959,45 +979,31 @@ fn supervise_child(
                     let _ = events.send(LoopWake::Event(Event::new(tick(), kind)));
                 }
             }
-            report::Line::Autostart {
-                revision,
-                name,
-                command,
-            } => {
-                if !matches!(&pending, Some((pending_revision, _)) if *pending_revision == revision) {
-                    pending = Some((revision, Vec::new()));
-                }
-                if let Some((_, entries)) = pending.as_mut() {
-                    entries.push(AutostartEntry { name, command });
-                }
-            }
             report::Line::ConfigAccepted { revision } => {
-                let autostart = match pending.take() {
-                    Some((pending_revision, entries)) if pending_revision == revision => entries,
-                    _ => Vec::new(),
-                };
                 let _ = events.send(LoopWake::Event(Event::new(
                     tick(),
-                    EventKind::ConfigAccepted { revision, autostart },
+                    EventKind::ConfigAccepted { revision },
                 )));
             }
             report::Line::ConfigRejected { revision, diagnostic } => {
-                pending = None;
                 let _ = events.send(LoopWake::Event(Event::new(
                     tick(),
                     EventKind::ConfigRejected { revision, diagnostic },
                 )));
             }
-            report::Line::X11 { revision, pending } => {
+            report::Line::Process { group, name } => {
                 let _ = events.send(LoopWake::Event(Event::new(
                     tick(),
-                    EventKind::X11Settled {
+                    EventKind::ProcessStarted {
                         child,
                         generation,
-                        revision,
-                        pending,
+                        group,
+                        name,
                     },
                 )));
+            }
+            report::Line::ProcessEnded { group } => {
+                let _ = events.send(LoopWake::Event(Event::new(tick(), EventKind::ProcessEnded { group })));
             }
             report::Line::Unknown => {}
         }
@@ -1075,6 +1081,11 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
                 },
             ),
         };
+        if let EventKind::ProcessEnded { group } = event.kind {
+            supervisor
+                .running
+                .retain(|_, running| !(running.adopted && running.pid == group));
+        }
         let effects = supervisor.guardian.apply(event);
         supervisor.perform(effects);
         if supervisor.guardian.session() == SessionState::Ended {
@@ -1090,6 +1101,8 @@ pub fn run(config: SupervisorConfig) -> Result<u8, SupervisorError> {
             let _ = rustix::process::kill_process_group(group, ProcessSignal::KILL);
         }
     }
+    // A plugin's program is not this process's child, so no exit of it is reported here: the kill is all it gets.
+    supervisor.running.retain(|_, running| !running.adopted);
     if !survivors.is_empty() {
         let deadline = Instant::now() + Duration::from_millis(supervisor.config.rules.stop_grace.get());
         while !supervisor.running.is_empty() && Instant::now() < deadline {
@@ -1285,10 +1298,9 @@ mod xr_tests {
         );
     }
 
-    /// The XR extension is a program of the session's own and is told the guardian's pid; an autostart program is a
-    /// third party's, started as the configuration wrote it, and is told nothing.
+    /// The XR extension is a program of the session's own and is told the guardian's pid.
     #[test]
-    fn the_extension_is_told_the_guardians_pid_and_an_autostart_program_is_not() {
+    fn the_extension_is_told_the_guardians_pid() {
         let (supervisor, _lines) = supervisor(PathBuf::from("/nonexistent/gnoblin-xr"));
         let arguments = |spec: &ChildSpec| {
             supervisor
@@ -1302,12 +1314,6 @@ mod xr_tests {
             arguments(&ChildSpec::new(ChildId::new(4), ChildKind::Xr, "xr")),
             [gnoblin_proto::guardian::ARGUMENT, pid.as_str()]
         );
-        let autostart = ChildSpec::autostart(
-            ChildId::new(5),
-            "bar",
-            vec!["waybar".to_owned(), "--log-level".to_owned(), "info".to_owned()],
-        );
-        assert_eq!(arguments(&autostart), ["--log-level", "info"]);
     }
 
     #[test]
@@ -1360,7 +1366,7 @@ mod xr_tests {
 
     #[test]
     fn the_fast_hook_shortens_the_optional_ladder_and_keeps_its_policy() {
-        let plan = Plan::standard(false, false, true, Vec::new()).expect("plan");
+        let plan = Plan::standard(false, false, true).expect("plan");
         let fast = fast_plan(&plan).expect("fast plan");
         let xr = fast
             .children()

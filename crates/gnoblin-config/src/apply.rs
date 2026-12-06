@@ -345,7 +345,6 @@ pub const RULES: &[ApplyRule] = &[
         StartProcess::Compositor,
         "the log sinks are opened when the process starts",
     ),
-    live("autostart", "*"),
     unused("keybindings", "*", "nothing reads the keybindings section"),
     unused("portals", "*", "nothing reads the portals section"),
 ];

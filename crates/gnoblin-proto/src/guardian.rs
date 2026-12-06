@@ -9,8 +9,9 @@
 //! compositor launches, a terminal opened in the session and a `gnoblin` run from that terminal know nothing of a
 //! guardian that is not their parent, and are not refused for one.
 //!
-//! An autostart program is a third-party program, which cannot be told to tie itself; the guardian's stop sequence ends
-//! its process group instead, and a guardian killed outright leaves it running (`docs/guides/autostart.md`).
+//! A program a plugin starts (an autostart entry, an app from the launcher) is a third-party program, which cannot be told to
+//! tie itself; the compositor reports its process group, the guardian's stop sequence ends that group instead, and a guardian
+//! killed outright leaves it running (`docs/guides/autostart.md`).
 
 use std::ffi::OsStr;
 
@@ -18,6 +19,10 @@ use rustix::process::{Pid, Signal};
 
 /// The argument the guardian starts its own programs with, followed by its pid.
 pub const ARGUMENT: &str = "--guardian-pid";
+
+/// The variable the guardian gives every child: an identifier of this session that no other session has, the same for a
+/// compositor the guardian restarts. A plugin keys what it did once in the session (an autostart entry it ran) by it.
+pub const SESSION_ID_VARIABLE: &str = "GNOBLIN_SESSION_ID";
 
 /// The guardian's pid among a program's `arguments` (without the program's name): the value after [`ARGUMENT`], or
 /// [`None`] when the program was not started by a guardian. Other arguments are left to the program.

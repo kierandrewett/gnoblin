@@ -149,6 +149,11 @@ fn status(cx: &Cx<'_>) -> Res<Val> {
         None => Val::None,
     };
     let state = cx.enum_val("session_state", if opened { "running" } else { "unavailable" })?;
+    let flag = |name: &str, otherwise: bool| match glue::owner_property("session", name) {
+        Some(gnoblin_model::Value::Bool(value)) if opened => value,
+        _ => otherwise,
+    };
+    let x11_display = text("x11_display").filter(|_| opened).unwrap_or_default();
     glue::record(
         cx,
         "session_status",
@@ -157,6 +162,9 @@ fn status(cx: &Cx<'_>) -> Res<Val> {
             Val::Bool(opened && lock_available),
             Val::Uint(if opened { revision } else { 0 }),
             if opened { lock_state } else { Val::None },
+            Val::Text(x11_display),
+            Val::Bool(flag("x11_pending", false)),
+            Val::Bool(flag("keyring_enabled", true)),
         ],
     )
 }

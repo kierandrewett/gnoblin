@@ -15,8 +15,8 @@ use crate::recovery::Recovery;
 pub enum Effect {
     /// Start one child in its own process group, with exactly this environment.
     ///
-    /// The group matters on stop: the caller signals the group, so an autostart
-    /// application's helpers go with it.
+    /// The group matters on stop: the caller signals the group, so a child's
+    /// helpers go with it.
     Spawn {
         /// Which child to start.
         child: ChildId,
@@ -41,6 +41,15 @@ pub enum Effect {
     Kill {
         /// Which child to kill.
         child: ChildId,
+    },
+    /// Take a running process group the caller did not start (a program a plugin of the compositor started) as `child`, so a
+    /// later [`Effect::Signal`] or [`Effect::Kill`] of `child` reaches `group`. The caller does not reap it: the compositor
+    /// reports its end.
+    Adopt {
+        /// The identifier the guardian gave it.
+        child: ChildId,
+        /// Its process group id.
+        group: i32,
     },
     /// Add one line to the session log.
     ///

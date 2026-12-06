@@ -225,6 +225,9 @@ object session since 0.2.0 secret false
   property lock_revision type uint since 0.2.0 secret false
   property backend type string since 0.2.0 secret false
   property config_file type string since 0.2.0 secret false
+  property x11_display type string since 0.2.0 secret false
+  property x11_pending type bool since 0.2.0 secret false
+  property keyring_enabled type bool since 0.2.0 secret false
   method logout since 0.2.0 secret false function true
   method poweroff since 0.2.0 secret false function true
   method reboot since 0.2.0 secret false function true
@@ -1440,6 +1443,12 @@ message Session {
     string backend = 9;
     // since 0.2.0
     string config_file = 10;
+    // since 0.2.0
+    string x11_display = 11;
+    // since 0.2.0
+    bool x11_pending = 12;
+    // since 0.2.0
+    bool keyring_enabled = 13;
   }
 
   // Method `logout`, since 0.2.0.

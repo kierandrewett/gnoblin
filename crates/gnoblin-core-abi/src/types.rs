@@ -1443,9 +1443,8 @@ abi_structs! {
         pub setting_set: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, value: *const GnoblinValue) -> i32,
         // ---- the guardian's reports -----------------------------------------------------------------------------------
         /// Tells the host the plugin committed `document` (UTF-8 JSON, `len` bytes) as configuration `revision`, and the compositor
-        /// accepted it. The host tells the guardian: one `autostart` line for every enabled entry of the document, then the
-        /// revision accepted. A plugin with no configuration document of its own never calls it (the host reports revision zero
-        /// for it). Plugin thread.
+        /// accepted it. The host tells the guardian the revision accepted. A plugin with no configuration document of its own never
+        /// calls it (the host reports revision zero for it). Plugin thread.
         pub report_config: unsafe extern "C" fn(ctx: GnoblinCtx, revision: u64, document: *const u8, len: usize) -> i32,
         /// Tells the host the plugin refused a configuration revision (`revision` is zero when the document never got that far),
         /// with the reason as UTF-8 text. The guardian is told; the last accepted configuration stays in force. Plugin thread.
