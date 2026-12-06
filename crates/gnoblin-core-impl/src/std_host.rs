@@ -106,7 +106,7 @@ pub fn install() -> StdHostOutcome {
 /// A context for the std library: a generation of the host's own that is active from the start and never retires, so what
 /// std registers on it lives as long as the process.
 fn new_context(path: &std::path::Path) -> GnoblinCtx {
-    let ctx = registry::new_context(&path.display().to_string(), 0, false);
+    let ctx = registry::new_context(&path.display().to_string(), 0);
     // An active generation is one whose registrations receive events: the shared model's listeners stand on this context.
     if let Err(why) = registry::activate(ctx) {
         log::warn!(area = "std", "the std context did not activate: {why}");

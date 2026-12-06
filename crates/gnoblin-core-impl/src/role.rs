@@ -248,7 +248,6 @@ mod tests {
             &["gnoblin", "--role", "services"][..],
             &["gnoblin", "--role", "plugin"][..],
             &["gnoblin", "--role"][..],
-            &["gnoblin", "--role", "compositor", "--isolate"][..],
             &["gnoblin", "--role", "compositor", "a.so"][..],
             &["gnoblin", "--role", "compositor", "--plugin", "a.so"][..],
             &["gnoblin", "--role", "compositor", "--watch"][..],

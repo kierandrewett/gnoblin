@@ -925,7 +925,7 @@ fn a_boolean_that_also_takes_inherit_keeps_that_word_and_names_all_three_when_it
 #[test]
 fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() {
     let document = document(
-        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    watch true\n}\nclock-sync {\n    command \"uv run clock_sync.py\"\n    isolate true\n}\ncursor {\n    size 24\n}\n",
+        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    watch true\n}\nclock-sync {\n    server \"pool.ntp.org\"\n    utc true\n}\ncursor {\n    size 24\n}\n",
     );
     assert!(document.accepted().is_some(), "{:?}", document.messages());
     assert_eq!(
@@ -944,10 +944,8 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
     );
     assert_eq!(
         value_at(&document.value, &["plugin-sections", "clock-sync"]),
-        &Value::table([
-            ("command", Value::string("uv run clock_sync.py")),
-            ("isolate", Value::Bool(true))
-        ])
+        &Value::table([("server", Value::string("pool.ntp.org")), ("utc", Value::Bool(true))]),
+        "a plugin's own bare boolean is a boolean"
     );
     assert_eq!(warnings(&document), Vec::<String>::new());
 }

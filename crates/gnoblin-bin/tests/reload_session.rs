@@ -526,30 +526,6 @@ fn example_18_replacements_that_cannot_take_over_leave_the_running_plugin_servin
 }
 
 #[test]
-fn a_block_that_asks_for_a_process_of_its_own_fails_with_the_reason_and_the_others_run() {
-    let home = Home::new();
-    let isolated = home.copy(&hot().v1, "live/libhot_reload.so");
-    home.write(
-        "config/gnoblin/config.kdl",
-        &format!("{NAME} {{\n    path \"{}\"\n    isolate true\n}}\n", isolated.display()),
-    );
-    let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
-    let mut session = Gnoblin::launch(home, Launch::compositor(&[]).with_plugin(&minimal));
-    let started = session.wait_log("the minimal plugin runs", |line| {
-        line.contains("the plugin minimal runs from ")
-    });
-    let row = wait_plugin_state(&mut session, NAME, "failed");
-    assert_eq!(
-        row["error"], "`isolate true`: plugins in a process of their own are not available in this build",
-        "{row}"
-    );
-    assert_eq!(
-        wait_plugin_state(&mut session, "minimal", "running")["generation"],
-        generation_of(&started.text)
-    );
-}
-
-#[test]
 fn a_session_with_no_plugin_installed_lists_each_bundled_one_as_missing() {
     let mut session = Gnoblin::launch(Home::new(), Launch::compositor(&[]));
     session.wait_serving();

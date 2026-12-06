@@ -13,8 +13,8 @@
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
 //!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was.
 //! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
-//!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the five keys that
-//!   are the host's (`enabled`, `path`, `command`, `isolate`, `watch`); every other key is the plugin's. The section is kept,
+//!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the three keys that
+//!   are the host's (`enabled`, `path`, `watch`); every other key is the plugin's. The section is kept,
 //!   lowered without a schema, in the document's `plugin-sections` table, and a plugin reads the one with its own name. A
 //!   name that is close to a core section (or to a bundled plugin) but is neither is a warning with a suggestion, as that is
 //!   a typing mistake; any other name may be an installed plugin and is accepted.
@@ -742,19 +742,13 @@ fn lower(loaded: &Loaded) -> Lowered {
 
 /// The host's keys of a plugin section, as the document keeps them beside the plugin's own.
 fn insert_reserved(map: &mut BTreeMap<String, Value>, section: &PluginSection) {
-    for (key, flag) in [
-        ("enabled", section.enabled),
-        ("isolate", section.isolate),
-        ("watch", section.watch),
-    ] {
+    for (key, flag) in [("enabled", section.enabled), ("watch", section.watch)] {
         if let Some(flag) = flag {
             map.insert(key.to_owned(), Value::Bool(flag));
         }
     }
-    for (key, text) in [("path", &section.path), ("command", &section.command)] {
-        if let Some(text) = text {
-            map.insert(key.to_owned(), Value::string(text.clone()));
-        }
+    if let Some(path) = &section.path {
+        map.insert("path".to_owned(), Value::string(path.clone()));
     }
 }
 

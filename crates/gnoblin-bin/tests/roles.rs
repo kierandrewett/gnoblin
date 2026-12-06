@@ -94,7 +94,6 @@ fn the_help_documents_only_the_flags_this_build_has() {
         "--watch",
         "--role",
         "--check-plugin",
-        "--isolate",
         "--list-plugins",
     ] {
         assert!(!help.contains(gone), "the help no longer mentions `{gone}`:\n{help}");
@@ -112,7 +111,6 @@ fn a_positional_path_and_the_removed_flags_are_usage_errors() {
         &["--role", "check", "--plugin", "./x.so"][..],
         &["--config"][..],
         &["--config", "a.kdl", "b.kdl"][..],
-        &["--isolate"][..],
         &["--list-plugins"][..],
         &["--role", "shell"][..],
         &["--role", "plugin"][..],

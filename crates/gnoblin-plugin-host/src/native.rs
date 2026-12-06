@@ -504,7 +504,6 @@ impl<E: 'static> NativeLoader<E> {
             module_path: path.display().to_string(),
             state_dir: String::new(),
             reload_count,
-            isolate: false,
         });
         let ctx = encode(KIND_CTX, generation);
         // SAFETY: calling the plugin's `init` with the core's table and the context made for it, on this thread, which

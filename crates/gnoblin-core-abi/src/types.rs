@@ -556,7 +556,7 @@ abi_structs! {
         pub generation: u64,
         /// How many times this plugin has been reloaded before this load.
         pub reload_count: u32,
-        /// Nonzero when the plugin host runs in the isolated child process.
+        /// Unused; always 0.
         pub isolate: u32,
         /// The path of the module as it was asked for. Valid for the life of the process.
         pub module_path: GnoblinStr,

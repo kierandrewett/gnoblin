@@ -30,7 +30,7 @@
 //! closed, the plugin is detached (so `holder_attached` is cleared and the standard window manager, or the null one, takes
 //! over), the end is logged as an error when it was not a requested stop, and [`PluginReports::ended`] is told. The
 //! compositor continues. A segfault or an abort in native plugin code cannot be contained in process (design section
-//! 5.7, 6); that is the price of the default, and `isolate` is the way back.
+//! 5.7, 6); that is the price of running every plugin in the compositor's process.
 //!
 //! # Stopping with the compositor
 //!

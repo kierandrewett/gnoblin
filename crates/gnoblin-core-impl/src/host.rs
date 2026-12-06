@@ -124,7 +124,7 @@ pub fn set_budget_limits(limits: crate::budget::BudgetLimits) {
 ///
 /// The generation could not be activated.
 pub fn open_generation(label: &str) -> Result<GnoblinCtx, String> {
-    let ctx = crate::registry::new_context(label, 0, false);
+    let ctx = crate::registry::new_context(label, 0);
     crate::registry::activate(ctx)?;
     Ok(ctx)
 }
@@ -132,7 +132,7 @@ pub fn open_generation(label: &str) -> Result<GnoblinCtx, String> {
 /// Opens a generation that is only staged, as the loader does for a reload while the old one still serves: its claims are kept and sent
 /// when [`take_over`] makes it the active one. `label` names it in the log.
 pub fn stage_generation(label: &str) -> GnoblinCtx {
-    crate::registry::new_context(label, 1, false)
+    crate::registry::new_context(label, 1)
 }
 
 /// A staged generation takes over from the active one: the claims of the old generation are released and the new one's go out behind

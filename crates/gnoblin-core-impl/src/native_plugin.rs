@@ -445,21 +445,6 @@ impl HostThread {
             slot.error = None;
             return;
         }
-        if slot.entry.isolate || slot.entry.command.is_some() {
-            slot.stop();
-            slot.state = PluginState::Failed;
-            slot.error = Some(if slot.entry.isolate {
-                "`isolate true`: plugins in a process of their own are not available in this build".to_owned()
-            } else {
-                "`command`: program plugins are not available in this build".to_owned()
-            });
-            log::error!(
-                plugin = name.as_str(),
-                "the plugin {name} cannot run: {}",
-                slot.error.as_deref().unwrap_or("")
-            );
-            return;
-        }
         let found = match gnoblin_plugin_lookup::find(&self.environment, &name, slot.entry.path.as_deref()) {
             Ok(found) => found,
             Err(error) => {

@@ -32,7 +32,7 @@ pub(crate) struct Gen {
 impl Gen {
     pub(crate) fn staged() -> Gen {
         Gen {
-            ctx: registry::new_context("tests", 0, false),
+            ctx: registry::new_context("tests", 0),
         }
     }
 

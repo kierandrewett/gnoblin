@@ -39,17 +39,15 @@ fn every_block_that_is_not_a_core_section_is_a_plugin_section_in_the_order_writt
 }
 
 #[test]
-fn the_five_reserved_keys_are_the_hosts_and_every_other_key_is_the_plugins() {
+fn the_three_reserved_keys_are_the_hosts_and_every_other_key_is_the_plugins() {
     let (sections, errs) = sections_of(
-        "my-tiler {\n    enabled true\n    path \"~/dev/my-tiler/libmy_tiler.so\"\n    command \"uv run tiler.py\"\n    isolate true\n    watch false\n    ratio 0.6\n    gap 4\n}\n",
+        "my-tiler {\n    enabled true\n    path \"~/dev/my-tiler/libmy_tiler.so\"\n    watch false\n    ratio 0.6\n    gap 4\n    mode {\n        x 1\n    }\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
     let section = &sections[0];
     assert_eq!(section.enabled, Some(true));
     assert_eq!(section.path.as_deref(), Some("~/dev/my-tiler/libmy_tiler.so"));
-    assert_eq!(section.command.as_deref(), Some("uv run tiler.py"));
-    assert_eq!(section.isolate, Some(true));
     assert_eq!(section.watch, Some(false));
 }
 
@@ -59,8 +57,6 @@ fn a_section_that_sets_no_reserved_key_sets_none_of_them() {
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(sections[0].enabled, None);
     assert_eq!(sections[0].path, None);
-    assert_eq!(sections[0].command, None);
-    assert_eq!(sections[0].isolate, None);
     assert_eq!(sections[0].watch, None);
 }
 
@@ -77,30 +73,23 @@ fn a_leaf_with_one_boolean_is_the_enabled_shorthand() {
 #[test]
 fn bare_and_hash_booleans_are_both_booleans_in_every_reserved_flag() {
     let (sections, errs) = sections_of(
-        "a {\n    enabled true\n    isolate #true\n    watch false\n}\nb {\n    enabled #false\n    isolate false\n    watch #true\n}\n",
+        "a {\n    enabled true\n    watch false\n}\nb {\n    enabled #false\n    watch #true\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
-    assert_eq!(
-        (sections[0].enabled, sections[0].isolate, sections[0].watch),
-        (Some(true), Some(true), Some(false))
-    );
-    assert_eq!(
-        (sections[1].enabled, sections[1].isolate, sections[1].watch),
-        (Some(false), Some(false), Some(true))
-    );
+    assert_eq!((sections[0].enabled, sections[0].watch), (Some(true), Some(false)));
+    assert_eq!((sections[1].enabled, sections[1].watch), (Some(false), Some(true)));
 }
 
 #[test]
 fn a_word_that_is_not_true_or_false_is_refused_with_its_place_and_what_is_accepted() {
-    let (sections, errs) = sections_of("p {\n    enabled \"yes\"\n    watch 1\n    isolate on\n}\nq on\n", &[]);
+    let (sections, errs) = sections_of("p {\n    enabled \"yes\"\n    watch 1\n}\nq on\n", &[]);
     assert_eq!(
         errs,
         vec![
             "config.kdl:2:13: expected true or false, not \"yes\"",
             "config.kdl:3:11: expected true or false, not 1",
-            "config.kdl:4:13: expected true or false, not \"on\"",
-            "config.kdl:6:3: expected true or false, not \"on\"",
+            "config.kdl:5:3: expected true or false, not \"on\"",
         ]
     );
     assert!(sections.is_empty(), "a section with a problem is left out");
@@ -109,10 +98,10 @@ fn a_word_that_is_not_true_or_false_is_refused_with_its_place_and_what_is_accept
 #[test]
 fn a_reserved_key_takes_one_value_and_nothing_else() {
     let (_, errs) = sections_of(
-        "p {\n    enabled\n    path \"a\" \"b\"\n    watch true extra=1\n    command {\n        x 1\n    }\n}\n",
+        "p {\n    enabled\n    path \"a\" \"b\"\n    watch true extra=1\n}\n",
         &[],
     );
-    assert_eq!(errs.len(), 4, "{errs:?}");
+    assert_eq!(errs.len(), 3, "{errs:?}");
     assert!(
         errs[0].starts_with("config.kdl:2:5: `enabled` takes one value and nothing else"),
         "{errs:?}"
@@ -125,20 +114,16 @@ fn a_reserved_key_takes_one_value_and_nothing_else() {
         errs[2].starts_with("config.kdl:4:5: `watch` takes one value"),
         "{errs:?}"
     );
-    assert!(
-        errs[3].starts_with("config.kdl:5:5: `command` takes one value"),
-        "{errs:?}"
-    );
 }
 
 #[test]
-fn path_and_command_are_non_empty_strings() {
-    let (_, errs) = sections_of("p {\n    path \"\"\n    command 3\n}\n", &[]);
+fn path_is_a_non_empty_string() {
+    let (_, errs) = sections_of("p {\n    path \"\"\n    watch true\n}\nq {\n    path 3\n}\n", &[]);
     assert_eq!(
         errs,
         vec![
             "config.kdl:2:10: `path` must be a non-empty string",
-            "config.kdl:3:13: `command` must be a non-empty string",
+            "config.kdl:6:10: `path` must be a non-empty string",
         ]
     );
 }
@@ -218,8 +203,6 @@ fn section(name: &str, enabled: Option<bool>) -> PluginSection {
         span: loaded.nodes[0].span,
         enabled,
         path: None,
-        command: None,
-        isolate: None,
         watch: None,
     }
 }
@@ -422,18 +405,12 @@ fn a_plugin_that_is_not_bundled_is_on_with_a_section_and_off_with_enabled_false(
 #[test]
 fn the_load_keys_are_carried_into_the_set_and_unset_flags_are_false() {
     let (sections, _) = sections_of(
-        "a {\n    path \"/a.so\"\n    watch true\n}\nb {\n    command \"uv run b.py\"\n    isolate true\n}\n",
+        "a {\n    path \"/a.so\"\n    watch true\n}\nb {\n    ratio 0.6\n}\n",
         &[],
     );
     let set = PluginSet::new(&sections, &[]);
     let a = set.get("a").expect("a");
-    assert_eq!(
-        (a.path.as_deref(), a.command.as_deref(), a.isolate, a.watch),
-        (Some("/a.so"), None, false, true)
-    );
+    assert_eq!((a.path.as_deref(), a.watch), (Some("/a.so"), true));
     let b = set.get("b").expect("b");
-    assert_eq!(
-        (b.path.as_deref(), b.command.as_deref(), b.isolate, b.watch),
-        (None, Some("uv run b.py"), true, false)
-    );
+    assert_eq!((b.path.as_deref(), b.watch), (None, false));
 }

@@ -70,8 +70,6 @@ pub struct ModuleInfo {
     pub generation: u64,
     /// How many times this plugin was reloaded before this load.
     pub reload_count: u32,
-    /// Whether the plugin host runs in the isolated child process.
-    pub isolate: bool,
     /// The path of the module as it was asked for.
     pub module_path: String,
     /// A directory the plugin may keep state in across reloads, empty when there is none.
@@ -245,7 +243,6 @@ impl Host {
         Ok(ModuleInfo {
             generation: raw.generation,
             reload_count: raw.reload_count,
-            isolate: raw.isolate != 0,
             module_path: copy_str(&raw.module_path),
             state_dir: copy_str(&raw.state_dir),
         })

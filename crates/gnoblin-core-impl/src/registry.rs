@@ -55,14 +55,13 @@ fn signal_label(class: u32, signal: u32) -> String {
 /// Makes a context for a module that is about to run `init`, staged, owned by the calling thread (which becomes the plugin
 /// thread). The generation number is the context's sequence number. The loader does this for a real module; the tests do it
 /// for a context of their own, and the std host for the library it loads into the compositor's process.
-pub(crate) fn new_context(module_path: &str, reload_count: u32, isolate: bool) -> GnoblinCtx {
+pub(crate) fn new_context(module_path: &str, reload_count: u32) -> GnoblinCtx {
     use gnoblin_plugin_host::generation::GenerationInfo;
 
     let id = HOST.new_generation(GenerationInfo {
         module_path: module_path.to_owned(),
         state_dir: String::new(),
         reload_count,
-        isolate,
         ..GenerationInfo::default()
     });
     encode(KIND_CTX, id)
@@ -143,7 +142,7 @@ pub(crate) fn ctx_info(ctx: GnoblinCtx) -> Result<GnoblinCtxInfo, i32> {
         size: size_of::<GnoblinCtxInfo>() as u32,
         generation: index,
         reload_count: info.reload_count,
-        isolate: u32::from(info.isolate),
+        isolate: 0,
         // The host keeps the record, which is never removed and never mutated, so the pointers stay valid after `info`
         // (our handle on it) is dropped.
         module_path: GnoblinStr::borrowed(&info.module_path),

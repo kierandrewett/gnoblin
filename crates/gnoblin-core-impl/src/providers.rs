@@ -425,7 +425,7 @@ mod tests {
 
     fn generation(path: &str) -> Gen {
         let generation = Gen {
-            ctx: registry::new_context(path, 0, false),
+            ctx: registry::new_context(path, 0),
         };
         registry::activate(generation.ctx).expect("activates");
         generation
@@ -476,7 +476,7 @@ mod tests {
 
         // The reload stages the next generation while the old one serves.
         let next = Gen {
-            ctx: registry::new_context("plugin.so", 1, false),
+            ctx: registry::new_context("plugin.so", 1),
         };
         let reg = register_wm(&slots, next.ctx);
         assert_ne!(reg, 0, "a reload's staged generation is not refused: {}", last_error());

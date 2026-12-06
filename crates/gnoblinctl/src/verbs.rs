@@ -412,8 +412,6 @@ fn validate_in(
                     "bundled": plugin.bundled,
                     "configured": plugin.configured,
                     "path": plugin.path,
-                    "command": plugin.command,
-                    "isolate": plugin.isolate,
                     "watch": plugin.watch,
                 })
             })
@@ -453,12 +451,6 @@ fn plugin_line(plugin: &gnoblin_kdl::PluginEntry) -> String {
     }
     if let Some(path) = &plugin.path {
         parts.push(format!("path {path}"));
-    }
-    if let Some(command) = &plugin.command {
-        parts.push(format!("command {command}"));
-    }
-    if plugin.isolate {
-        parts.push("isolate".to_owned());
     }
     if plugin.watch {
         parts.push("watch".to_owned());

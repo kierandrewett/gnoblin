@@ -13,25 +13,19 @@
 //! firefox-rules {
 //!     watch true                // reload it when the file changes
 //! }
-//! clock-sync {
-//!     command "uv run clock_sync.py"
-//!     isolate true              // run it in a child process
-//! }
 //! my-tiler {
 //!     path "~/dev/my-tiler/target/debug/libmy_tiler.so"
 //! }
 //! ```
 //!
 //! Every top-level node that is not a core section is a plugin section named after its plugin. A section is a block, or a leaf
-//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, five keys are the host's and every other key
+//! with one boolean, which stands for `name { enabled <boolean> }`. Inside a block, three keys are the host's and every other key
 //! is the plugin's:
 //!
 //! | Key       | Value  | Meaning                                                        |
 //! | --------- | ------ | -------------------------------------------------------------- |
 //! | `enabled` | bool   | `false` turns the plugin off, `true` turns it on               |
 //! | `path`    | string | the file to load instead of searching for the plugin           |
-//! | `command` | string | the program of a plugin that runs as one                       |
-//! | `isolate` | bool   | run the plugin in a child process                              |
 //! | `watch`   | bool   | reload the plugin when its artifact or a source file changes   |
 //!
 //! Whether a plugin is on: a [`BUNDLED`] plugin is on unless its section says `enabled false`; any other plugin is on when it
@@ -67,10 +61,10 @@ pub const BUNDLED: &[&str] = &[
 ];
 
 /// The keys of a plugin section that the host reads. Every other key belongs to the plugin.
-pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "command", "isolate", "watch"];
+pub const RESERVED_KEYS: &[&str] = &["enabled", "path", "watch"];
 
 /// The reserved keys whose value is a boolean.
-pub const FLAG_KEYS: &[&str] = &["enabled", "isolate", "watch"];
+pub const FLAG_KEYS: &[&str] = &["enabled", "watch"];
 
 /// One plugin section, read.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,10 +77,6 @@ pub struct PluginSection {
     pub enabled: Option<bool>,
     /// `path`: the file to use instead of searching, as written.
     pub path: Option<String>,
-    /// `command`: the program of a plugin that runs as one, as written.
-    pub command: Option<String>,
-    /// `isolate`: run it in a child process.
-    pub isolate: Option<bool>,
     /// `watch`: reload when the artifact or a source file changes.
     pub watch: Option<bool>,
 }
@@ -125,10 +115,6 @@ pub struct PluginEntry {
     pub configured: bool,
     /// `path`, as written.
     pub path: Option<String>,
-    /// `command`, as written.
-    pub command: Option<String>,
-    /// `isolate`, `false` when the section does not say.
-    pub isolate: bool,
     /// `watch`, `false` when the section does not say.
     pub watch: bool,
 }
@@ -141,8 +127,6 @@ impl PluginEntry {
             bundled: bundled.contains(&section.name.as_str()),
             configured: true,
             path: section.path.clone(),
-            command: section.command.clone(),
-            isolate: section.isolate == Some(true),
             watch: section.watch == Some(true),
         }
     }
@@ -154,8 +138,6 @@ impl PluginEntry {
             bundled: true,
             configured: false,
             path: None,
-            command: None,
-            isolate: false,
             watch: false,
         }
     }
@@ -241,8 +223,6 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         span: node.span,
         enabled: None,
         path: None,
-        command: None,
-        isolate: None,
         watch: None,
     };
     let Some(children) = &node.children else {
@@ -300,10 +280,8 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
         let span = child.args[0].span;
         match child.name.as_str() {
             "enabled" => set_flag(&mut section.enabled, value, span, &mut fail),
-            "isolate" => set_flag(&mut section.isolate, value, span, &mut fail),
             "watch" => set_flag(&mut section.watch, value, span, &mut fail),
-            "path" => set_text(&mut section.path, "path", value, span, &mut fail),
-            _ => set_text(&mut section.command, "command", value, span, &mut fail),
+            _ => set_text(&mut section.path, "path", value, span, &mut fail),
         }
     }
     let ok = found.is_empty();
@@ -312,10 +290,10 @@ fn read_section(node: &Node, diagnostics: &mut Vec<Diagnostic>) -> Option<Plugin
 }
 
 fn example(key: &str) -> &'static str {
-    match key {
-        "path" => "\"~/dev/my-plugin/libmy_plugin.so\"",
-        "command" => "\"uv run plugin.py\"",
-        _ => "true",
+    if key == "path" {
+        "\"~/dev/my-plugin/libmy_plugin.so\""
+    } else {
+        "true"
     }
 }
 

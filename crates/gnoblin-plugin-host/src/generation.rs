@@ -83,8 +83,6 @@ pub struct GenerationInfo {
     pub state_dir: String,
     /// How many reloads preceded this load.
     pub reload_count: u32,
-    /// Whether the plugin runs isolated in a child process.
-    pub isolate: bool,
 }
 
 /// Why a call scoped to a generation was refused.

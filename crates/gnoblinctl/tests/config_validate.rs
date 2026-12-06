@@ -146,7 +146,7 @@ fn json_output_names_the_file_and_lists_the_warnings() {
 #[test]
 fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
     let root = config_home(
-        "overview false\nmy-tiler {\n    path \"~/libtiler.so\"\n    isolate true\n}\ncursr {\n    size 24\n}\n",
+        "overview false\nmy-tiler {\n    path \"~/libtiler.so\"\n    watch true\n}\ncursr {\n    size 24\n}\n",
         &[],
     );
     let run = validate(root.path(), &[]);
@@ -162,11 +162,11 @@ fn plugin_sections_are_checked_and_a_misspelt_core_section_is_a_warning() {
         "plugin sections are no warning: {out}"
     );
     assert!(
-        out.contains("plugin my-tiler: on, path ~/libtiler.so, isolate\n"),
+        out.contains("plugin my-tiler: on, path ~/libtiler.so, watch\n"),
         "{out}"
     );
 
-    let root = config_home("my-tiler {\n    isolate \"yes\"\n}\n", &[]);
+    let root = config_home("my-tiler {\n    watch \"yes\"\n}\n", &[]);
     let run = validate(root.path(), &[]);
     assert_eq!(run.status.code(), Some(1), "stdout: {}", text(&run.stdout));
     assert!(text(&run.stderr).contains("config.kdl:2:"), "{}", text(&run.stderr));
@@ -215,10 +215,7 @@ fn plugin_lines(stdout: &str) -> Vec<&str> {
 fn a_valid_file_prints_its_plugin_set_in_load_order() {
     let root = config_home(
         "my-tiler {\n    path \"/opt/t.so\"\n    watch true\n}\nnight-tint false\ninclude \"conf.d/*.kdl\"\n",
-        &[(
-            "conf.d/10-clock.kdl",
-            "clock {\n    command \"uv run clock.py\"\n    isolate true\n}\n",
-        )],
+        &[("conf.d/10-clock.kdl", "clock {\n    format \"%H:%M\"\n}\n")],
     );
     let run = validate(root.path(), &[]);
     assert_eq!(run.status.code(), Some(0), "stderr: {}", text(&run.stderr));
@@ -227,7 +224,7 @@ fn a_valid_file_prints_its_plugin_set_in_load_order() {
     let expected = [
         "plugin my-tiler: on, path /opt/t.so, watch",
         "plugin night-tint: off",
-        "plugin clock: on, command uv run clock.py, isolate",
+        "plugin clock: on",
     ];
     assert_eq!(plugin_lines(&stdout), expected, "{stdout}");
 
