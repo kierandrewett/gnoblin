@@ -6,8 +6,9 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 ## Bundled plugins
 
-These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, `wallpaper` and
-`night-light`, which run only when `config.kdl` has a section for them. The name is the one you write in `config.kdl`.
+These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, `wobbly`, `cube`,
+`wallpaper` and `night-light`, which run only when `config.kdl` has a section for them. The name is the one you write in
+`config.kdl`.
 
 | Plugin                | What it does                                                                                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,6 +38,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
 | `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) when they move, resize or open                                                 |
 | `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
+| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |
 | `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                    |
 | `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                      |

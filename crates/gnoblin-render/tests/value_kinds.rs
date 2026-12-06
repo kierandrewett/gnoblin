@@ -9,7 +9,7 @@ use gnoblin_render::transaction::{
     TreeValue, ValueType, validate_and_apply,
 };
 use gnoblin_render::{Band, Border, Effects, FilterParams, Pass, Shadow};
-use gnoblin_render::{NodeSpec, Scene};
+use gnoblin_render::{Camera, NodeSpec, Projection, Scene};
 use gnoblin_types::{Color, NodeId, Rect, Vec3};
 
 /// One property of each kind. `Panel` derives from `Window`, so a `Window` reference accepts it.
@@ -17,7 +17,7 @@ struct Kinds;
 
 impl ClassInfo for Kinds {
     fn has_class(&self, class: &str) -> bool {
-        matches!(class, "Window" | "Panel" | "View" | "surface")
+        matches!(class, "Window" | "Panel" | "View" | "surface" | "camera")
     }
 
     fn is_a(&self, class: &str, ancestor: &str) -> bool {
@@ -29,10 +29,10 @@ impl ClassInfo for Kinds {
             return None;
         }
         let (kind, readonly) = match key {
-            "label" | "frame_policy" | "band" => (ValueType::Text, false),
+            "label" | "frame_policy" | "band" | "projection" => (ValueType::Text, false),
             "layer" => (ValueType::Int, false),
             "count" => (ValueType::Uint, false),
-            "ratio" | "frame_rate" => (ValueType::Double, false),
+            "ratio" | "frame_rate" | "fov" | "near" | "far" => (ValueType::Double, false),
             "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
             "reserve" | "mesh" | "colour_matrix" => (ValueType::ListDouble, false),
@@ -770,4 +770,36 @@ fn mesh_takes_a_grid_of_offsets_and_refuses_a_misshapen_list() {
     }
     assert!(apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(Vec::new()))).is_none());
     assert!(scene.mesh(card).is_none(), "an empty list clears the mesh");
+}
+
+/// A `camera` node the plugin writes `projection` `perspective` on is a space: its children are drawn in perspective, with
+/// the `fov` and `far` it writes, and flat again when it writes `orthographic`.
+#[test]
+fn a_camera_the_plugin_makes_perspective_projects_its_children() {
+    let mut scene = scene();
+    let camera = node(&mut scene, 0x51, "camera");
+    let card = NodeId::new(0x52);
+    let mut spec = NodeSpec::new(Rect::new(0, 0, 50, 50));
+    spec.parent = Some(camera);
+    scene.insert_as(Actor::Plugin, card, spec).unwrap();
+    assert_eq!(scene.projection_for(card), Some(Projection::Orthographic));
+    for (key, value) in [
+        ("fov", TreeValue::Double(40.0)),
+        ("far", TreeValue::Double(5000.0)),
+        ("projection", TreeValue::Text("perspective".into())),
+    ] {
+        assert!(apply(&mut scene, set(camera, key, value)).is_none(), "{key}");
+    }
+    assert_eq!(
+        scene.projection_for(card),
+        Some(Camera::perspective(40.0, 0.1, 5000.0).projection)
+    );
+    assert!(
+        apply(
+            &mut scene,
+            set(camera, "projection", TreeValue::Text("orthographic".into()))
+        )
+        .is_none()
+    );
+    assert_eq!(scene.projection_for(card), Some(Projection::Orthographic));
 }

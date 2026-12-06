@@ -170,6 +170,57 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
   `mesh: unsupported-by-renderer`. A blur filter's picture and a program's glass are drawn unbent.
 - A mesh on a window in 3D bends it on its plane.
 
+## Draw in perspective
+
+A `camera` node whose `projection` is `perspective` is a space: the nodes under it are drawn with depth, as an eye in
+front of it sees them. The bundled `cube` plugin is built this way.
+
+- The eye stands where the camera's rectangle fills its view exactly, so a child at depth 0 is drawn at its own size.
+- A child with a larger `z` is nearer the eye, and one with a smaller `z` is further away.
+- A child turned about its vertical axis draws its far edge smaller.
+
+This plugin shows the focused window again on a card in the middle of the first monitor, turned 30 degrees away:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let space = host.create_node("camera")?;
+    space.set("band", "overlay")?;
+    for (key, value) in [("width", 1280.0), ("height", 720.0), ("fov", 50.0), ("far", 10000.0)] {
+        space.set(key, value)?;
+    }
+    space.set("projection", "perspective")?;
+    host.insert_on_top(&space)?;
+    for window in host.windows()? {
+        if window.is_focused()? {
+            // A `view` draws another node, here the window, as a picture.
+            let card = host.create_node("view")?;
+            for (key, value) in [("x", 320.0), ("y", 180.0), ("width", 640.0), ("height", 360.0)] {
+                card.set(key, value)?;
+            }
+            card.set("rotation", vec![0.0, 30.0, 0.0])?;
+            card.set("source", window.id())?;
+            card.insert_into(&space, None)?;
+        }
+    }
+    Ok(())
+}
+```
+
+| Key          | Means                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `projection` | `perspective` makes the camera a space; `orthographic` (the default) and `stereo` do not. |
+| `fov`        | The eye's vertical angle in degrees, above 0 and below 180. The default is 60.            |
+| `near`       | How near the eye a point is still drawn, in logical pixels. The default is 0.1.           |
+| `far`        | How far from the eye a point is still drawn, in logical pixels. The default is 1000.      |
+
+- A camera with no height, an `fov` outside the range, or a `near` that is not above 0 and below `far` draws its children
+  flat.
+- Everything in the space is redrawn when anything in it changes.
+
 ## Write your own shader
 
 A shader is a small GPU program that decides the colour of each pixel of a window. A `ShaderFilter` in a style's `filter`

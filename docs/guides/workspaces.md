@@ -62,6 +62,7 @@ The core `workspaces` section of earlier versions is a removed section: it is lo
 | --------------------------------------- | -------------------------------------------------------------------------- |
 | `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order the block declares them |
 | A three-finger swipe                    | Slides to the next or the previous workspace                               |
+| `Super+Ctrl` and a left drag            | Turns the workspaces as a [cube](#turn-the-workspaces-as-a-cube), when the `cube` plugin is on |
 | The window menu's **Move to workspace** | Moves the window to another workspace                                      |
 
 The `workspace-switcher` plugin binds the keys and the `workspace-slide` plugin the swipe. Turn either off with
@@ -106,6 +107,29 @@ shortcuts {
 - Nothing wraps round: past the last or the first workspace, the function does nothing.
 - On a workspace whose layout is not `strip`, `focus-left` and `focus-right` do nothing.
 - Each answers what it did, which `gnoblinctl plugin call workspace-switcher::next` prints.
+
+## Turn the workspaces as a cube
+
+The bundled `cube` plugin shows the workspaces as the faces of a cube. It is off until you turn it on:
+
+```kdl
+cube {
+    fov 50          // the view's vertical angle, 10 to 150 degrees
+    duration 300    // how long it settles on a face after you let go, 0 to 5000 ms
+    depth 0.4       // how far it moves away while it turns, 0 to 4 monitor widths
+}
+```
+
+Hold `Super+Ctrl` and drag with the left button on a monitor. Each declared workspace is one face, in the order the block
+declares them, and each face shows that workspace's windows as they are.
+
+Dragging across the monitor's width turns one face: right brings the workspace before into view, left the one after,
+round the end of the list. Let go and the cube settles on the nearest face and shows that workspace. With reduced motion
+it settles at once.
+
+- A face shows each window's own rectangle: a titlebar or a shadow drawn outside it is not on the face.
+- With one workspace the drag does nothing.
+- Turn it off with `cube false`, or remove its block.
 
 ## Several monitors
 

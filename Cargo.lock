@@ -1841,6 +1841,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-cube"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+]
+
+[[package]]
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [

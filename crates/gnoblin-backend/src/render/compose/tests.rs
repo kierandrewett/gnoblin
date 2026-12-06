@@ -5805,3 +5805,43 @@ fn a_scale_rotation_and_depth_the_plugin_wrote_survive_a_commit_and_a_new_placem
         "a placement of the compositor's lands its scale"
     );
 }
+
+/// A `camera` node whose `projection` is `perspective` places its children through a perspective matrix, which the GPU
+/// renderers draw as they draw any 3D layer; with `orthographic` an upright child is a flat rectangle again.
+#[test]
+fn a_perspective_camera_node_places_its_children_in_perspective() {
+    let (mut composer, _output) = screen();
+    let (camera, card) = (NodeId::new(0x9001), NodeId::new(0x9002));
+    composer.with_scene(|scene| {
+        scene
+            .insert(camera, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(camera, Some("camera".to_owned())).expect("its class");
+        let mut spec = NodeSpec::new(Rect::new(0, 0, 200, 100));
+        spec.parent = Some(camera);
+        scene.insert(card, spec).expect("a card under it");
+    });
+    let output = Rect::new(0, 0, 800, 600);
+    assert!(
+        composer.model(card, output).is_none(),
+        "an orthographic camera draws the card flat"
+    );
+    composer.with_scene(|scene| {
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("the projection")
+    });
+    let model = composer
+        .model(card, output)
+        .expect("a matrix places a child of a perspective camera");
+    assert!(
+        !model.matrix.is_planar(),
+        "the matrix carries the perspective: {model:?}"
+    );
+    composer.with_scene(|scene| {
+        scene
+            .set_value(camera, "projection", TreeValue::Text("orthographic".to_owned()))
+            .expect("the projection")
+    });
+    assert!(composer.model(card, output).is_none());
+}

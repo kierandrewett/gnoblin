@@ -92,6 +92,8 @@ use crate::transaction::TreeValue;
 
 /// The class of a window node. The scene keeps no node of this class inside another's subtree ([`SceneError::WindowNested`]).
 const WINDOW_CLASS: &str = "window";
+/// The class of a node that is a perspective space when its `projection` says so ([`Scene::refresh_space`]).
+const CAMERA_CLASS: &str = "camera";
 
 /// The default number of damage rectangles per output.
 ///
@@ -1187,6 +1189,7 @@ impl Scene {
         }
         check_rect_bounds(bounds)?;
         self.change(id, |node| node.bounds = bounds);
+        self.refresh_space(id);
         Ok(())
     }
 
@@ -1216,7 +1219,12 @@ impl Scene {
             }
         }
         let node = self.nodes.get_mut(&id).expect("node existence checked above");
+        let was_camera = node.class.as_deref() == Some(CAMERA_CLASS);
         node.class = class;
+        if was_camera && node.class.as_deref() != Some(CAMERA_CLASS) && node.kind != NodeKind::Visual {
+            self.change(id, |node| node.kind = NodeKind::Visual);
+        }
+        self.refresh_space(id);
         Ok(())
     }
 
@@ -1237,6 +1245,33 @@ impl Scene {
         None
     }
 
+    /// Makes a `camera` node a perspective space or a flat node from what it holds now. One whose `projection` is
+    /// `perspective` and whose height is positive projects its children with its `fov`, `near` and `far` (60 degrees, 0.1
+    /// and 1000 logical pixels when it sets none); one whose values cannot be projected is flat. A node of another class
+    /// keeps its kind. A change of kind damages the node's subtree where it was and where it is now.
+    fn refresh_space(&mut self, id: NodeId) {
+        let Some(node) = self.nodes.get(&id) else {
+            return;
+        };
+        if node.class.as_deref() != Some(CAMERA_CLASS) {
+            return;
+        }
+        let perspective = self.text(id, "projection") == Some("perspective");
+        let kind = if perspective {
+            let number = |key: &str, default: f64| self.number(id, key).unwrap_or(default) as f32;
+            let camera = Camera::perspective(number("fov", 60.0), number("near", 0.1), number("far", 1000.0));
+            match camera.validate(node.bounds.to_f64()) {
+                Ok(()) => NodeKind::Space(camera),
+                Err(_) => NodeKind::Visual,
+            }
+        } else {
+            NodeKind::Visual
+        };
+        if node.kind != kind {
+            self.change(id, |node| node.kind = kind);
+        }
+    }
+
     /// The value the tree last accepted for `key` on a node, or `None` when it has none.
     /// Read by the tree and its snapshot; the scene draws nothing from it.
     #[must_use]
@@ -1252,9 +1287,10 @@ impl Scene {
             .flat_map(|node| node.values.iter().map(|(key, value)| (key.as_str(), value)))
     }
 
-    /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value:
-    /// bytes are what a `buffer` shows, so writing them bumps the node's [`Scene::content_revision`], damages the
-    /// node's bounds and marks the node dirty for anything drawn from it.
+    /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value and a
+    /// camera's `projection`, `fov`, `near` and `far`: bytes are what a `buffer` shows, so writing them bumps the node's
+    /// [`Scene::content_revision`], damages the node's bounds and marks the node dirty for anything drawn from it, and a
+    /// camera's projection decides whether it is a perspective space ([`Scene::refresh_space`]).
     pub fn set_value(&mut self, id: NodeId, key: &str, value: TreeValue) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
         let bytes = matches!(value, TreeValue::Bytes(_));
@@ -1266,6 +1302,9 @@ impl Scene {
             }
             self.dirty.insert(id);
             self.dirty.extend(self.ancestors(id));
+        }
+        if matches!(key, "projection" | "fov" | "near" | "far") {
+            self.refresh_space(id);
         }
         Ok(())
     }
@@ -1364,8 +1403,8 @@ impl Scene {
         }
     }
 
-    /// Store a text property on a node. Text is read by the tree and its snapshot, not drawn,
-    /// so it damages no pixels.
+    /// Store a text property on a node. Text is read by the tree and its snapshot, not drawn, so it damages no pixels; a
+    /// camera's `projection` is the one text that changes how its children are drawn ([`Scene::refresh_space`]).
     pub fn set_text(&mut self, id: NodeId, key: &str, value: String) -> Result<(), SceneError> {
         self.set_value(id, key, TreeValue::Text(value))
     }
@@ -2386,6 +2425,58 @@ mod tests {
         let error = scene.insert(NodeId::new(2), bad).expect_err("must refuse");
         assert!(matches!(error, SceneError::Camera(CameraError::FieldOfView { .. })));
         assert!(!scene.contains(NodeId::new(2)));
+    }
+
+    /// A `camera` node whose `projection` is `perspective` projects its children; a field of view it cannot draw, no height,
+    /// another projection or another class leaves them flat.
+    #[test]
+    fn a_perspective_camera_node_is_a_space_for_its_children() {
+        let (camera, child) = (NodeId::new(1), NodeId::new(2));
+        let mut scene = Scene::new();
+        scene
+            .insert(camera, NodeSpec::new(rect(0, 0, 800, 600)))
+            .expect("camera");
+        let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+        spec.parent = Some(camera);
+        scene.insert(child, spec).expect("child");
+        let flat = Some(Projection::Orthographic);
+        // Not a camera yet: the projection text alone changes nothing.
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("projection");
+        assert_eq!(scene.projection_for(child), flat);
+        scene.set_class(camera, Some("camera".to_owned())).expect("class");
+        assert_eq!(
+            scene.projection_for(child),
+            Some(Camera::perspective(60.0, 0.1, 1000.0).projection),
+            "the schema's defaults"
+        );
+        scene.set_value(camera, "fov", TreeValue::Double(40.0)).expect("fov");
+        scene.set_value(camera, "far", TreeValue::Double(5000.0)).expect("far");
+        assert_eq!(
+            scene.projection_for(child),
+            Some(Camera::perspective(40.0, 0.1, 5000.0).projection)
+        );
+        assert!(
+            !scene.world_matrix(child).expect("a world matrix").is_planar(),
+            "the child is drawn in perspective"
+        );
+        scene.set_value(camera, "fov", TreeValue::Double(180.0)).expect("fov");
+        assert_eq!(scene.projection_for(child), flat, "a field of view it cannot draw");
+        scene.set_value(camera, "fov", TreeValue::Double(40.0)).expect("fov");
+        scene.set_bounds(camera, rect(0, 0, 800, 0)).expect("no height");
+        assert_eq!(scene.projection_for(child), flat, "no height to fit");
+        scene.set_bounds(camera, rect(0, 0, 800, 600)).expect("height again");
+        assert_ne!(scene.projection_for(child), flat);
+        scene
+            .set_value(camera, "projection", TreeValue::Text("stereo".to_owned()))
+            .expect("projection");
+        assert_eq!(scene.projection_for(child), flat, "only perspective is a space");
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("projection");
+        scene.set_class(camera, None).expect("class");
+        assert_eq!(scene.projection_for(child), flat, "no longer a camera");
     }
 
     #[test]
