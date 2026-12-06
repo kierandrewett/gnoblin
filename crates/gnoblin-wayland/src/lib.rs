@@ -306,8 +306,9 @@ pub use observation::{PresentAnswer, WindowChange, WindowChangeRefusal, WindowVi
 pub use output_control::{NoOutputControl, OutputControl};
 /// Plugin hooks the compositor thread runs: input filters, hit tests, frame hooks and the protocols plugins serve.
 pub use plugin_hooks::{
-    FRAME_BUDGET, Filtered, FrameHook, FrameInfo, FramePhase, HIT_TEST_BUDGET, Hit, HitTester, HookOwner, INPUT_BUDGET,
-    InputFilter, PROTOCOL_BUDGET, PluginHooks, Verdict, monotonic_ns, monotonic_us,
+    AxisSource, FRAME_BUDGET, Filtered, FrameHook, FrameInfo, FramePhase, HIT_TEST_BUDGET, Hit, HitTester, HookOwner,
+    HookedInput, INPUT_BUDGET, InputFilter, PROTOCOL_BUDGET, PluginHooks, ScrollAxis, ScrollFrame, Verdict,
+    monotonic_ns, monotonic_us,
 };
 /// The protocols plugins serve.
 pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage};

@@ -1260,6 +1260,7 @@ dependencies = [
  "thiserror 2.0.21",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "x11rb",
  "xdg-desktop-portal-gnoblin",
  "zbus",
@@ -1483,6 +1484,7 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "wayland-backend",
  "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
 ]
 

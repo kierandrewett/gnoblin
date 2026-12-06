@@ -1,5 +1,5 @@
-//! `hook_input`, `hook_hit_test`, `hook_frame`, `protocol_serve`, `protocol_send` and `protocol_post_error`: the ABI face of the
-//! compositor's plugin hooks (`gnoblin_wayland`'s `plugin_hooks`).
+//! `hook_input`, `hook_hit_test`, `hook_frame`, `protocol_serve`, `protocol_send`, `protocol_post_error` and `protocol_create`: the
+//! ABI face of the compositor's plugin hooks (`gnoblin_wayland`'s `plugin_hooks`).
 //!
 //! A plugin's hook is a C function and a `user` pointer. This module wraps each as the Rust trait the compositor thread calls,
 //! converting the compositor's events to the ABI's structs and the plugin's answers back, and puts it in the process's one table
@@ -7,8 +7,8 @@
 //! cleanup takes the hook out of the table, waiting for a call of it that is running on the compositor thread, before the plugin's
 //! `drop_user` runs on the plugin thread. A hook of a staged generation is not called until the generation takes over ([`activated`]).
 //!
-//! The functions that register run on the plugin thread. `protocol_send` and `protocol_post_error` run on any thread: a protocol's
-//! handler calls them on the compositor thread.
+//! The functions that register run on the plugin thread. `protocol_send`, `protocol_post_error` and `protocol_create` run on any
+//! thread: a protocol's handler calls them on the compositor thread.
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
@@ -16,9 +16,10 @@ use std::os::fd::BorrowedFd;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use gnoblin_compositor::plugin_hooks::{
-    DeviceId, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, InArg, InputEvent, InputFilter, OutArg,
-    OutputId, PluginHooks, Point, PointF, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, TabletEvent,
-    TouchPhase, Verdict,
+    AxisSource, DeviceCaps, DeviceId, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg,
+    InputEvent, InputFilter, OutArg, OutputId, PluginHooks, Point, PointF, ProtocolError, ProtocolEvent,
+    ProtocolHandler, ProtocolMessage, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample, ScrollAxis, ScrollFrame,
+    TabletEvent, TouchPhase, Verdict,
 };
 use gnoblin_core_abi::{
     self as abi, GnoblinCtx, GnoblinDropFn, GnoblinFrameHookFn, GnoblinFrameInfo, GnoblinHitQuery, GnoblinHitTestFn,
@@ -133,6 +134,13 @@ fn blank_event() -> GnoblinInputEvent {
         y: 0.0,
         pressure: f64::NAN,
         tool: 0,
+        source: 0,
+        flags: 0,
+        steps_x: 0,
+        steps_y: 0,
+        scale: 1.0,
+        angle: 0.0,
+        name: GnoblinStr::EMPTY,
     }
 }
 
@@ -155,14 +163,132 @@ fn touch_phase(state: u32) -> Option<TouchPhase> {
     }
 }
 
-/// `event` as a filter sees it, or `None` for an event no filter is offered (a gesture sample, a device joining or leaving, a
-/// keyboard's layout or modifier state).
-fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
+fn gesture_kind(kind: RawTouchpadKind) -> u32 {
+    match kind {
+        RawTouchpadKind::Swipe => abi::INPUT_GESTURE_SWIPE,
+        RawTouchpadKind::Pinch => abi::INPUT_GESTURE_PINCH,
+        RawTouchpadKind::Hold => abi::INPUT_GESTURE_HOLD,
+    }
+}
+
+fn gesture_state(phase: RawTouchpadPhase) -> u32 {
+    match phase {
+        RawTouchpadPhase::Begin => abi::GESTURE_BEGIN,
+        RawTouchpadPhase::Update => abi::GESTURE_UPDATE,
+        RawTouchpadPhase::End => abi::GESTURE_END,
+        RawTouchpadPhase::Cancel => abi::GESTURE_CANCEL,
+    }
+}
+
+fn gesture_phase(state: u32) -> Option<RawTouchpadPhase> {
+    match state {
+        abi::GESTURE_BEGIN => Some(RawTouchpadPhase::Begin),
+        abi::GESTURE_UPDATE => Some(RawTouchpadPhase::Update),
+        abi::GESTURE_END => Some(RawTouchpadPhase::End),
+        abi::GESTURE_CANCEL => Some(RawTouchpadPhase::Cancel),
+        _ => None,
+    }
+}
+
+/// A device's capabilities as `DEVICE_CAP_*` bits.
+fn device_caps(caps: DeviceCaps) -> u32 {
+    [
+        (DeviceCaps::KEYBOARD, abi::DEVICE_CAP_KEYBOARD),
+        (DeviceCaps::POINTER, abi::DEVICE_CAP_POINTER),
+        (DeviceCaps::TOUCH, abi::DEVICE_CAP_TOUCH),
+        (DeviceCaps::GESTURE, abi::DEVICE_CAP_GESTURE),
+        (DeviceCaps::TABLET_TOOL, abi::DEVICE_CAP_TABLET_TOOL),
+        (DeviceCaps::TABLET_PAD, abi::DEVICE_CAP_TABLET_PAD),
+        (DeviceCaps::SWITCH, abi::DEVICE_CAP_SWITCH),
+    ]
+    .into_iter()
+    .filter(|(cap, _)| caps.contains(*cap))
+    .fold(0, |bits, (_, bit)| bits | bit)
+}
+
+fn scroll_source(source: AxisSource) -> u32 {
+    match source {
+        AxisSource::Wheel => abi::SCROLL_SOURCE_WHEEL,
+        AxisSource::Finger => abi::SCROLL_SOURCE_FINGER,
+        AxisSource::Continuous => abi::SCROLL_SOURCE_CONTINUOUS,
+        AxisSource::WheelTilt => abi::SCROLL_SOURCE_WHEEL_TILT,
+    }
+}
+
+fn axis_source(source: u32) -> Option<AxisSource> {
+    match source {
+        abi::SCROLL_SOURCE_WHEEL => Some(AxisSource::Wheel),
+        abi::SCROLL_SOURCE_FINGER => Some(AxisSource::Finger),
+        abi::SCROLL_SOURCE_CONTINUOUS => Some(AxisSource::Continuous),
+        abi::SCROLL_SOURCE_WHEEL_TILT => Some(AxisSource::WheelTilt),
+        _ => None,
+    }
+}
+
+/// The `SCROLL_*` bits of the horizontal axis: it is there, it stopped, it counts steps.
+const HORIZONTAL: [u32; 3] = [
+    abi::SCROLL_HORIZONTAL,
+    abi::SCROLL_STOP_HORIZONTAL,
+    abi::SCROLL_STEPS_HORIZONTAL,
+];
+/// The `SCROLL_*` bits of the vertical axis.
+const VERTICAL: [u32; 3] = [
+    abi::SCROLL_VERTICAL,
+    abi::SCROLL_STOP_VERTICAL,
+    abi::SCROLL_STEPS_VERTICAL,
+];
+
+/// One axis of a scroll frame as the event's distance, steps and flags.
+fn axis_fields(axis: Option<ScrollAxis>, [there, stop, steps]: [u32; 3]) -> (f64, i32, u32) {
+    let Some(axis) = axis else {
+        return (0.0, 0, 0);
+    };
+    let mut flags = there;
+    if axis.stop {
+        flags |= stop;
+    }
+    if axis.steps.is_some() {
+        flags |= steps;
+    }
+    (axis.pixels, axis.steps.unwrap_or(0), flags)
+}
+
+/// One axis of a scroll frame from the event's distance, steps and flags; `None` when the frame does not touch it, or its distance
+/// is not a number.
+fn axis_of(pixels: f64, count: i32, flags: u32, [there, stop, steps]: [u32; 3]) -> Option<Option<ScrollAxis>> {
+    if flags & there == 0 {
+        return Some(None);
+    }
+    if !pixels.is_finite() {
+        return None;
+    }
+    Some(Some(ScrollAxis {
+        pixels,
+        steps: (flags & steps != 0).then_some(count),
+        stop: flags & stop != 0,
+    }))
+}
+
+/// `event` as a filter sees it, or `None` for an event no filter is offered (the pointer leaving every output; a keyboard's layout
+/// or modifier state never reaches the filters). A device's name is lent from `event`.
+fn to_raw(event: &HookedInput, time_us: u64) -> Option<GnoblinInputEvent> {
     let mut raw = GnoblinInputEvent {
         time_us,
         ..blank_event()
     };
-    match *event {
+    let event = match event {
+        HookedInput::Event(event) => event,
+        HookedInput::Scroll(frame) => {
+            raw.kind = abi::INPUT_POINTER_SCROLL;
+            raw.device = DeviceId::VIRTUAL.get();
+            raw.source = scroll_source(frame.source);
+            let (x, steps_x, horizontal) = axis_fields(frame.horizontal, HORIZONTAL);
+            let (y, steps_y, vertical) = axis_fields(frame.vertical, VERTICAL);
+            (raw.x, raw.steps_x, raw.y, raw.steps_y, raw.flags) = (x, steps_x, y, steps_y, horizontal | vertical);
+            return Some(raw);
+        }
+    };
+    match event {
         InputEvent::Key {
             device,
             keycode,
@@ -170,8 +296,8 @@ fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
         } => {
             raw.kind = abi::INPUT_KEY;
             raw.device = device.get();
-            raw.code = keycode;
-            raw.state = u32::from(pressed);
+            raw.code = *keycode;
+            raw.state = u32::from(*pressed);
         }
         InputEvent::PointerMotion {
             device,
@@ -187,8 +313,8 @@ fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
         InputEvent::PointerMotionRelative { device, dx, dy } => {
             raw.kind = abi::INPUT_POINTER_MOTION_RELATIVE;
             raw.device = device.get();
-            raw.x = f64::from(dx);
-            raw.y = f64::from(dy);
+            raw.x = f64::from(*dx);
+            raw.y = f64::from(*dy);
         }
         InputEvent::PointerButton {
             device,
@@ -197,8 +323,8 @@ fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
         } => {
             raw.kind = abi::INPUT_POINTER_BUTTON;
             raw.device = device.get();
-            raw.code = button;
-            raw.state = u32::from(pressed);
+            raw.code = *button;
+            raw.state = u32::from(*pressed);
         }
         InputEvent::PointerAxis {
             device,
@@ -207,8 +333,8 @@ fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
         } => {
             raw.kind = abi::INPUT_POINTER_AXIS;
             raw.device = device.get();
-            raw.x = f64::from(horizontal);
-            raw.y = f64::from(vertical);
+            raw.x = f64::from(*horizontal);
+            raw.y = f64::from(*vertical);
         }
         InputEvent::Touch {
             device,
@@ -220,10 +346,30 @@ fn to_raw(event: &InputEvent, time_us: u64) -> Option<GnoblinInputEvent> {
             raw.kind = abi::INPUT_TOUCH;
             raw.device = device.get();
             raw.output = output.get();
-            raw.code = slot;
-            raw.state = touch_state(phase);
+            raw.code = *slot;
+            raw.state = touch_state(*phase);
             raw.x = f64::from(position.x);
             raw.y = f64::from(position.y);
+        }
+        InputEvent::Touchpad(sample) => {
+            raw.kind = gesture_kind(sample.kind);
+            raw.device = sample.device.get();
+            raw.code = u32::from(sample.fingers);
+            raw.state = gesture_state(sample.phase);
+            raw.x = sample.dx;
+            raw.y = sample.dy;
+            raw.scale = sample.scale;
+            raw.angle = sample.angle;
+        }
+        InputEvent::DeviceAdded { device } => {
+            raw.kind = abi::INPUT_DEVICE_ADDED;
+            raw.device = device.id.get();
+            raw.code = device_caps(device.caps);
+            raw.name = GnoblinStr::borrowed(&device.name);
+        }
+        InputEvent::DeviceRemoved { id } => {
+            raw.kind = abi::INPUT_DEVICE_REMOVED;
+            raw.device = id.get();
         }
         InputEvent::Tablet(_) => return to_raw_tablet(event, raw),
         _ => return None,
@@ -334,11 +480,25 @@ fn pressed(state: u32) -> Option<bool> {
     }
 }
 
-/// The event a filter made up (`inject`) or turned another into (a changed `kind`): a key, a pointer event or a touch point. A
-/// tablet event cannot be made up (it names a tool the backend announced), nor can an unknown kind, or a state out of range.
-fn from_raw(raw: &GnoblinInputEvent) -> Option<InputEvent> {
+/// The event a filter made up (`inject`) or turned another into (a changed `kind`): a key, a pointer event, a scroll frame, a touch
+/// point or a touchpad gesture sample. A tablet event cannot be made up (it names a tool the backend announced), nor can a device
+/// joining or leaving, an unknown kind, or a state, source or finger count out of range.
+fn from_raw(raw: &GnoblinInputEvent) -> Option<HookedInput> {
     let device = DeviceId::new(raw.device);
-    Some(match raw.kind {
+    let gesture = |kind: RawTouchpadKind| -> Option<HookedInput> {
+        let finite = |value: f64| value.is_finite().then_some(value);
+        Some(HookedInput::Event(InputEvent::Touchpad(RawTouchpadSample {
+            device,
+            phase: gesture_phase(raw.state)?,
+            kind,
+            fingers: u8::try_from(raw.code).ok()?,
+            dx: finite(raw.x)?,
+            dy: finite(raw.y)?,
+            scale: finite(raw.scale)?,
+            angle: finite(raw.angle)?,
+        })))
+    };
+    let event = match raw.kind {
         abi::INPUT_KEY => InputEvent::Key {
             device,
             keycode: raw.code,
@@ -371,22 +531,35 @@ fn from_raw(raw: &GnoblinInputEvent) -> Option<InputEvent> {
             position: Point::new(whole(raw.x), whole(raw.y)),
             phase: touch_phase(raw.state)?,
         },
+        abi::INPUT_POINTER_SCROLL => {
+            return Some(HookedInput::Scroll(ScrollFrame {
+                source: axis_source(raw.source)?,
+                horizontal: axis_of(raw.x, raw.steps_x, raw.flags, HORIZONTAL)?,
+                vertical: axis_of(raw.y, raw.steps_y, raw.flags, VERTICAL)?,
+            }));
+        }
+        abi::INPUT_GESTURE_SWIPE => return gesture(RawTouchpadKind::Swipe),
+        abi::INPUT_GESTURE_PINCH => return gesture(RawTouchpadKind::Pinch),
+        abi::INPUT_GESTURE_HOLD => return gesture(RawTouchpadKind::Hold),
         _ => return None,
-    })
+    };
+    Some(HookedInput::Event(event))
 }
 
 /// Writes what a filter changed in `raw` back to `event`. A field a filter cannot change (the time, a tool's serial, a pad's
-/// fields) keeps its value, and so does a field it set out of range. A changed `kind` replaces the event with the one `raw`
-/// describes, when the compositor can route such an event.
-fn apply(event: &mut InputEvent, raw: &GnoblinInputEvent, offered: u32) {
-    if let InputEvent::Tablet(tablet) = event
-        && raw.kind == offered
-    {
-        apply_tablet(tablet, raw);
-        return;
+/// fields, a device's name) keeps its value, and so does a field it set out of range. A changed `kind` replaces the event with the
+/// one `raw` describes, when the compositor can route such an event. A device joining or leaving is never changed.
+fn apply(event: &mut HookedInput, raw: &GnoblinInputEvent, offered: u32) {
+    match event {
+        HookedInput::Event(InputEvent::Tablet(tablet)) if raw.kind == offered => {
+            apply_tablet(tablet, raw);
+            return;
+        }
+        HookedInput::Event(InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => return,
+        _ => {}
     }
-    // A key, pointer or touch event is all the filter's fields, so it becomes the one `raw` says; so does an event whose kind the
-    // filter changed. One the compositor cannot route (a state out of range, a made-up tablet event) stays as it was.
+    // A key, pointer, scroll, touch or gesture event is all the filter's fields, so it becomes the one `raw` says; so does an event
+    // whose kind the filter changed. One the compositor cannot route (a state out of range, a made-up tablet event) stays as it was.
     if let Some(made) = from_raw(raw) {
         *event = made;
     }
@@ -439,7 +612,7 @@ fn apply_tablet(tablet: &mut TabletEvent, raw: &GnoblinInputEvent) {
 
 /// Where `push` puts the events a filter injects during one call.
 struct Injected<'a> {
-    events: &'a mut Vec<InputEvent>,
+    events: &'a mut Vec<HookedInput>,
 }
 
 /// `GnoblinInputSink.push`.
@@ -462,7 +635,8 @@ unsafe extern "C" fn push_injected(sink: *mut c_void, event: *const GnoblinInput
             set_code_error(
                 abi::E_TYPE,
                 format!(
-                    "inject: an event of kind {} with state {} cannot be routed (a key, a pointer event or a touch point can)",
+                    "inject: an event of kind {} with state {} cannot be routed (a key, a pointer event, a scroll frame, a touch \
+                     point or a touchpad gesture sample can)",
                     copy.kind, copy.state
                 ),
             );
@@ -482,7 +656,7 @@ struct ForeignInput {
 }
 
 impl InputFilter for ForeignInput {
-    fn filter(&self, event: &mut InputEvent, time_us: u64, inject: &mut Vec<InputEvent>) -> Verdict {
+    fn filter(&self, event: &mut HookedInput, time_us: u64, inject: &mut Vec<HookedInput>) -> Verdict {
         let Some(mut raw) = to_raw(event, time_us) else {
             return Verdict::Pass;
         };
@@ -635,18 +809,22 @@ impl ProtocolHandler for ForeignProtocol {
                     bytes: text.map_or(GnoblinStr::EMPTY, borrowed_bytes),
                     ..blank_arg(abi::ARG_STRING)
                 },
-                InArg::Object { handle, id, interface } | InArg::NewId { handle, id, interface } => {
-                    GnoblinProtocolArg {
-                        integer: i64::from(id),
-                        object: handle,
-                        bytes: GnoblinStr::borrowed(interface),
-                        ..blank_arg(if matches!(arg, InArg::NewId { .. }) {
-                            abi::ARG_NEW_ID
-                        } else {
-                            abi::ARG_OBJECT
-                        })
-                    }
-                }
+                InArg::Object { handle, id, interface }
+                | InArg::NewId { handle, id, interface }
+                | InArg::Node {
+                    node: handle,
+                    id,
+                    interface,
+                } => GnoblinProtocolArg {
+                    integer: i64::from(id),
+                    object: handle,
+                    bytes: GnoblinStr::borrowed(interface),
+                    ..blank_arg(match arg {
+                        InArg::NewId { .. } => abi::ARG_NEW_ID,
+                        InArg::Node { .. } => abi::ARG_NODE,
+                        _ => abi::ARG_OBJECT,
+                    })
+                },
                 InArg::Array(bytes) => GnoblinProtocolArg {
                     bytes: borrowed_bytes(bytes),
                     ..blank_arg(abi::ARG_ARRAY)
@@ -739,11 +917,8 @@ unsafe fn out_arg(arg: &GnoblinProtocolArg, at: usize) -> Result<OutArg, (i32, S
                 )
             })?)
         }
-        abi::ARG_NEW_ID => {
-            return Err(wrong(
-                "makes an object, which an event of a plugin's protocol cannot do",
-            ));
-        }
+        abi::ARG_NEW_ID => OutArg::NewId(arg.object),
+        abi::ARG_NODE => OutArg::Node(arg.object),
         other => return Err(wrong(&format!("has the kind {other}, which is not an ARG_* kind"))),
     })
 }
@@ -882,49 +1057,101 @@ pub(crate) fn protocol_post_error(ctx: GnoblinCtx, object: u64, code: u32, messa
     }
 }
 
+/// `protocol_create`: the new object's handle, or the ABI code with the last error set.
+pub(crate) fn protocol_create(ctx: GnoblinCtx, object: u64, interface: &str) -> Result<u64, i32> {
+    const WHAT: &str = "protocol_create";
+    let generation = registry::check_ctx(ctx, WHAT, false)?;
+    HOOKS
+        .protocol_create(&plugin_name(generation), object, interface)
+        .map_err(|error| refused(WHAT, &error))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn key(keycode: u32, pressed: bool) -> InputEvent {
-        InputEvent::Key {
+    fn key(keycode: u32, pressed: bool) -> HookedInput {
+        HookedInput::Event(InputEvent::Key {
             device: DeviceId::new(3),
             keycode,
             pressed,
-        }
+        })
+    }
+
+    fn swipe(phase: RawTouchpadPhase, dx: f64) -> HookedInput {
+        HookedInput::Event(InputEvent::Touchpad(RawTouchpadSample {
+            device: DeviceId::new(6),
+            phase,
+            kind: RawTouchpadKind::Swipe,
+            fingers: 3,
+            dx,
+            dy: -2.5,
+            scale: 1.0,
+            angle: 0.0,
+        }))
+    }
+
+    /// A finger scroll of a virtual pointer that moved horizontally and stopped vertically.
+    fn finger_scroll() -> HookedInput {
+        HookedInput::Scroll(ScrollFrame {
+            source: AxisSource::Finger,
+            horizontal: Some(ScrollAxis {
+                pixels: 12.5,
+                steps: None,
+                stop: false,
+            }),
+            vertical: Some(ScrollAxis {
+                pixels: 0.0,
+                steps: None,
+                stop: true,
+            }),
+        })
     }
 
     #[test]
     fn an_event_crosses_to_the_abi_and_back_unchanged() {
         let events = [
             key(30, true),
-            InputEvent::PointerMotion {
+            HookedInput::Event(InputEvent::PointerMotion {
                 device: DeviceId::new(1),
                 output: OutputId::new(2),
                 position: Point::new(10, -4),
-            },
-            InputEvent::PointerMotionRelative {
+            }),
+            HookedInput::Event(InputEvent::PointerMotionRelative {
                 device: DeviceId::new(1),
                 dx: -3,
                 dy: 7,
-            },
-            InputEvent::PointerButton {
+            }),
+            HookedInput::Event(InputEvent::PointerButton {
                 device: DeviceId::new(1),
                 button: 272,
                 pressed: false,
-            },
-            InputEvent::PointerAxis {
+            }),
+            HookedInput::Event(InputEvent::PointerAxis {
                 device: DeviceId::new(1),
                 horizontal: 0,
                 vertical: 120,
-            },
-            InputEvent::Touch {
+            }),
+            HookedInput::Event(InputEvent::Touch {
                 device: DeviceId::new(4),
                 output: OutputId::new(2),
                 slot: 1,
                 position: Point::new(5, 6),
                 phase: TouchPhase::Up,
-            },
+            }),
+            swipe(RawTouchpadPhase::Update, 4.0),
+            HookedInput::Event(InputEvent::Touchpad(RawTouchpadSample {
+                device: DeviceId::new(6),
+                phase: RawTouchpadPhase::End,
+                kind: RawTouchpadKind::Pinch,
+                fingers: 2,
+                dx: 0.5,
+                dy: 0.25,
+                scale: 1.5,
+                angle: -0.125,
+            })),
+            finger_scroll(),
+            HookedInput::Scroll(ScrollFrame::wheel(0, -240)),
         ];
         for event in events {
             let raw = to_raw(&event, 99).expect("offered to the filters");
@@ -933,6 +1160,74 @@ mod tests {
             apply(&mut back, &raw, raw.kind);
             assert_eq!(back, event);
         }
+    }
+
+    #[test]
+    fn a_scroll_frame_and_a_gesture_cross_with_every_field() {
+        let raw = to_raw(&finger_scroll(), 0).expect("a scroll frame is offered");
+        assert_eq!(
+            (raw.kind, raw.source, raw.x, raw.y),
+            (abi::INPUT_POINTER_SCROLL, abi::SCROLL_SOURCE_FINGER, 12.5, 0.0)
+        );
+        assert_eq!(
+            raw.flags,
+            abi::SCROLL_HORIZONTAL | abi::SCROLL_VERTICAL | abi::SCROLL_STOP_VERTICAL
+        );
+        let wheel = to_raw(&HookedInput::Scroll(ScrollFrame::wheel(120, 0)), 0).expect("offered");
+        assert_eq!(wheel.flags, abi::SCROLL_HORIZONTAL | abi::SCROLL_STEPS_HORIZONTAL);
+        assert_eq!(wheel.steps_x, 120);
+
+        let raw = to_raw(&swipe(RawTouchpadPhase::Begin, 1.0), 0).expect("a gesture is offered");
+        assert_eq!(
+            (raw.kind, raw.code, raw.state, raw.device),
+            (abi::INPUT_GESTURE_SWIPE, 3, abi::GESTURE_BEGIN, 6)
+        );
+        // A filter that turns a three-finger swipe into a four-finger one, and a scroll into a wheel scroll.
+        let mut event = swipe(RawTouchpadPhase::Begin, 1.0);
+        let mut raw = to_raw(&event, 0).expect("offered");
+        raw.code = 4;
+        apply(&mut event, &raw, abi::INPUT_GESTURE_SWIPE);
+        assert!(matches!(event, HookedInput::Event(InputEvent::Touchpad(sample)) if sample.fingers == 4));
+        let mut raw = to_raw(&finger_scroll(), 0).expect("offered");
+        raw.source = 99;
+        assert_eq!(from_raw(&raw), None, "a source the ABI does not have cannot be routed");
+        raw.source = abi::SCROLL_SOURCE_WHEEL;
+        raw.flags = abi::SCROLL_VERTICAL | abi::SCROLL_STEPS_VERTICAL;
+        (raw.y, raw.steps_y) = (15.0, 120);
+        assert_eq!(from_raw(&raw), Some(HookedInput::Scroll(ScrollFrame::wheel(0, 120))));
+        raw.code = 300;
+        raw.kind = abi::INPUT_GESTURE_HOLD;
+        raw.state = abi::GESTURE_END;
+        assert_eq!(from_raw(&raw), None, "a finger count past 255 cannot be routed");
+    }
+
+    #[test]
+    fn a_device_joining_or_leaving_is_offered_with_its_name_and_never_changed_or_made_up() {
+        let mut device = gnoblin_compositor::plugin_hooks::DeviceInfo::new(
+            DeviceId::new(9),
+            "Test Pad",
+            gnoblin_compositor::plugin_hooks::DeviceKind::Touchpad,
+        );
+        device.caps = DeviceCaps::POINTER.union(DeviceCaps::GESTURE);
+        let mut added = HookedInput::Event(InputEvent::DeviceAdded { device });
+        let mut raw = to_raw(&added, 0).expect("a device joining is offered");
+        assert_eq!(raw.kind, abi::INPUT_DEVICE_ADDED);
+        assert_eq!(raw.device, 9);
+        assert_eq!(raw.code, abi::DEVICE_CAP_POINTER | abi::DEVICE_CAP_GESTURE);
+        // SAFETY: the name is lent from `added`, which is alive.
+        let name = unsafe { std::slice::from_raw_parts(raw.name.ptr, raw.name.len) };
+        assert_eq!(name, b"Test Pad");
+        let before = added.clone();
+        raw.kind = abi::INPUT_KEY;
+        apply(&mut added, &raw, abi::INPUT_DEVICE_ADDED);
+        assert_eq!(
+            added, before,
+            "a filter cannot turn a device's arrival into something else"
+        );
+        let removed = HookedInput::Event(InputEvent::DeviceRemoved { id: DeviceId::new(9) });
+        let raw = to_raw(&removed, 0).expect("a device leaving is offered");
+        assert_eq!((raw.kind, raw.device), (abi::INPUT_DEVICE_REMOVED, 9));
+        assert_eq!(from_raw(&raw), None, "a device leaving cannot be injected");
     }
 
     #[test]
@@ -949,11 +1244,11 @@ mod tests {
         apply(&mut event, &raw, abi::INPUT_KEY);
         assert_eq!(
             event,
-            InputEvent::PointerButton {
+            HookedInput::Event(InputEvent::PointerButton {
                 device: DeviceId::new(3),
                 button: 274,
                 pressed: true,
-            }
+            })
         );
 
         let mut raw = to_raw(&event, 0).expect("a button is offered");
@@ -969,7 +1264,6 @@ mod tests {
 
     #[test]
     fn what_a_filter_is_not_offered_passes_untouched() {
-        let removed = InputEvent::DeviceRemoved { id: DeviceId::new(1) };
-        assert!(to_raw(&removed, 0).is_none());
+        assert!(to_raw(&HookedInput::Event(InputEvent::PointerLeave), 0).is_none());
     }
 }

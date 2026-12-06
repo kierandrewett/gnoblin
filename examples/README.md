@@ -57,22 +57,22 @@ LD_LIBRARY_PATH="$PWD/target/debug" GNOBLIN_BACKEND=nested target/debug/gnoblin 
 These use only `libgnoblin-core`: windows, input, programs and the session. Their `Cargo.toml` sets
 `default-features = false`.
 
-| Example                                                       | What it shows                                                   | Try it                                                            |
-| ------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [`01-minimal-core-plugin`](01-minimal-core-plugin/src/lib.rs) | A whole plugin in thirty lines: place, focus, bind keys         | `Super+Return` starts foot; `Super+q` closes a window             |
-| [`21-native-model`](21-native-model/src/lib.rs)               | The windows as a live collection, selections and listeners      | Open and close windows; read the `model:` lines                   |
-| [`28-native-input`](28-native-input/src/lib.rs)               | Key bindings with priority, and a binding that declines a press | `Super+a` runs two bindings; `Super+b` across a reload            |
-| [`30-native-pointer`](30-native-pointer/src/lib.rs)           | A pointer drag, a click and a touchpad swipe                    | Drag with `Super` and the left button; turn off `pointer-drags`   |
-| [`35-native-root`](35-native-root/src/lib.rs)                 | The root object: timers, `find`, the build identity, settings   | Open a window; read the `root:` lines                             |
-| [`23-native-services`](23-native-services/src/lib.rs)         | Programs, idle watches, launches and the session lock           | `Super+e` asks for the lock; read the `services:` lines           |
-| [`39-native-errors`](39-native-errors/src/lib.rs)             | The code and target of a refused call                           | Close a window; read the `errors:` lines                          |
-| [`08-no-workspaces`](08-no-workspaces/src/lib.rs)             | A tiler with no workspaces: it writes each window's rectangle   | Open windows; `Super+m` makes one the master                      |
-| [`10-hot-reload`](10-hot-reload/src/lib.rs)                   | What survives a reload: kept state, nodes found by name, timers | Edit `STEP` and rebuild while it runs                             |
-| [`44-native-config`](44-native-config/src/lib.rs)             | A plugin's own block: settings with their places, heard live    | A `native-config { greeting "hi" }` block; read `config:` lines   |
-| [`45-native-key-remap`](45-native-key-remap/src/lib.rs)       | An input filter on the compositor thread remaps keys            | Press `CapsLock`: it is `Escape`; read the `remap:` lines         |
-| [`46-native-hot-corner`](46-native-hot-corner/src/lib.rs)     | A hit test on the compositor thread: a hot corner               | Move the pointer to the top-left corner; read `hot-corner:` lines |
-| [`47-native-frame-time`](47-native-frame-time/src/lib.rs)     | A per-frame hook that measures presented frames                 | Read the `frame-time:` lines                                      |
-| [`48-native-protocol`](48-native-protocol/src/lib.rs)         | A Wayland protocol a plugin serves from its XML                 | `cargo run -p gnoblin-example-native-protocol-client -- 10 2 3`   |
+| Example                                                       | What it shows                                                                               | Try it                                                                                                |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [`01-minimal-core-plugin`](01-minimal-core-plugin/src/lib.rs) | A whole plugin in thirty lines: place, focus, bind keys                                     | `Super+Return` starts foot; `Super+q` closes a window                                                 |
+| [`21-native-model`](21-native-model/src/lib.rs)               | The windows as a live collection, selections and listeners                                  | Open and close windows; read the `model:` lines                                                       |
+| [`28-native-input`](28-native-input/src/lib.rs)               | Key bindings with priority, and a binding that declines a press                             | `Super+a` runs two bindings; `Super+b` across a reload                                                |
+| [`30-native-pointer`](30-native-pointer/src/lib.rs)           | A pointer drag, a click and a touchpad swipe                                                | Drag with `Super` and the left button; turn off `pointer-drags`                                       |
+| [`35-native-root`](35-native-root/src/lib.rs)                 | The root object: timers, `find`, the build identity, settings                               | Open a window; read the `root:` lines                                                                 |
+| [`23-native-services`](23-native-services/src/lib.rs)         | Programs, idle watches, launches and the session lock                                       | `Super+e` asks for the lock; read the `services:` lines                                               |
+| [`39-native-errors`](39-native-errors/src/lib.rs)             | The code and target of a refused call                                                       | Close a window; read the `errors:` lines                                                              |
+| [`08-no-workspaces`](08-no-workspaces/src/lib.rs)             | A tiler with no workspaces: it writes each window's rectangle                               | Open windows; `Super+m` makes one the master                                                          |
+| [`10-hot-reload`](10-hot-reload/src/lib.rs)                   | What survives a reload: kept state, nodes found by name, timers                             | Edit `STEP` and rebuild while it runs                                                                 |
+| [`44-native-config`](44-native-config/src/lib.rs)             | A plugin's own block: settings with their places, heard live                                | A `native-config { greeting "hi" }` block; read `config:` lines                                       |
+| [`45-native-key-remap`](45-native-key-remap/src/lib.rs)       | An input filter on the compositor thread remaps keys                                        | Press `CapsLock`: it is `Escape`; read the `remap:` lines                                             |
+| [`46-native-hot-corner`](46-native-hot-corner/src/lib.rs)     | A hit test on the compositor thread: a hot corner                                           | Move the pointer to the top-left corner; read `hot-corner:` lines                                     |
+| [`47-native-frame-time`](47-native-frame-time/src/lib.rs)     | A per-frame hook that measures presented frames                                             | Read the `frame-time:` lines                                                                          |
+| [`48-native-protocol`](48-native-protocol/src/lib.rs)         | A Wayland protocol a plugin serves from its XML; events that make objects, windows as nodes | `cargo run -p gnoblin-example-native-protocol-client -- 10 2 3` (or `split 11`, `identify`, `hold 4`) |
 
 ## The std library
 

@@ -1,7 +1,8 @@
 # Wayland protocol catalogue
 
-This page lists every global a Gnoblin session advertises. A test keeps it true: it starts a headless session and
-reads the registry on the privileged and the ordinary socket.
+This page lists every global a Gnoblin session advertises of its own. A test keeps it true: it starts a headless session and
+reads the registry on the privileged and the ordinary socket. A plugin can add globals of its own protocols; see
+[Globals plugins serve](#globals-plugins-serve).
 
 The test compares each registry with the table below, so a global cannot be added, removed, re-versioned or made
 restricted without this page changing (`crates/gnoblin-wayland/tests/protocol_list.rs`). A client must bind the interface the running compositor
@@ -183,6 +184,15 @@ exposes `$XDG_RUNTIME_DIR`.
 
 The portal path depends on the selected backend. Disabling this global does not
 block screen sharing.
+
+## Globals plugins serve
+
+A plugin can serve a Wayland protocol from its XML ([hooks](/reference/hooks#plugin-protocols)). Its global is
+advertised to every client on both sockets while the plugin runs, and goes when the plugin stops or reloads. When it
+goes, each object a client still holds is ended: one whose interface has a destructor event without arguments is sent
+it, and a client holding any other object is disconnected with the protocol error `wl_display.error` `implementation`.
+These globals are not in the table above: which exist depends on the plugins `config.kdl` runs. `gnoblinctl log`
+names each one as the plugin starts serving it.
 
 ## Inspect a running session
 

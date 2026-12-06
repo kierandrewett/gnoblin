@@ -3,11 +3,14 @@
 //! Every other callback of a plugin runs on the plugin host thread, one turn later than the compositor decided. A hook runs inside
 //! the compositor's own path, synchronously, as a Wayfire plugin's signal handler does:
 //!
-//! - [`Host::input_filter`] sees each keyboard, pointer, touch and tablet event before it is routed, and may rewrite it, drop it or
-//!   inject others: a key remapper, a debounce, a precision mode for the pointer.
+//! - [`Host::input_filter`] sees each keyboard, pointer, touch, touchpad gesture and tablet event, each scroll frame of a virtual
+//!   pointer and each device that joins or leaves the seat before it is routed, and may rewrite it, drop it or inject others: a key
+//!   remapper, a debounce, a precision mode for the pointer, a gesture recogniser.
 //! - [`Host::hit_test`] answers what takes the pointer at a point: a window, a node of the plugin's tree, or nothing.
 //! - [`Host::frame_hook`] runs before each frame of an output is composed and after it is presented, with the frame's timing.
-//! - [`Host::serve_protocol`] serves a Wayland protocol from its XML; [`ProtocolSender`] answers its clients from any thread.
+//! - [`Host::serve_protocol`] serves a Wayland protocol from its XML; [`ProtocolSender`] answers its clients from any thread, makes
+//!   the objects its events create ([`ProtocolSender::create`]) and names the compositor's own surfaces, toplevels, outputs and seats
+//!   by their tree nodes ([`Arg::Node`], [`EventArg::Node`]).
 //!
 //! A hook blocks the compositor while it runs: a slow one delays every frame and every key, a hung one hangs the session and a crash
 //! in one crashes it. Each call is timed, and one longer than its budget (1 ms for input and hit tests, 2 ms for frames and
@@ -57,6 +60,21 @@ pub enum InputKind {
     TabletToolButton,
     /// A tablet pad's button, ring or strip: a filter may drop it, and a change to it is ignored.
     TabletPad,
+    /// A scroll frame of a virtual pointer: `x` horizontal and `y` vertical in logical pixels, `source` a [`ScrollSource`] as a
+    /// number, `flags` the [`scroll_flags`] bits, `steps_x` and `steps_y` the wheel steps in 1/120 of a step.
+    PointerScroll,
+    /// A touchpad swipe: `code` the finger count, `state` a [`GestureState`] as a number, `x`, `y` the movement since the last
+    /// sample.
+    GestureSwipe,
+    /// A touchpad pinch: as [`GestureSwipe`](Self::GestureSwipe), and `scale` since the begin, `angle` since the last sample.
+    GesturePinch,
+    /// A touchpad hold: `code` the finger count, `state` a [`GestureState`] as a number.
+    GestureHold,
+    /// A device joined the seat: `device` its number, `name` its name, `code` its [`device_caps`] bits. A filter sees it and cannot
+    /// drop or change it, nor inject one.
+    DeviceAdded,
+    /// The device `device` left the seat. As [`DeviceAdded`](Self::DeviceAdded), a filter cannot drop, change or inject it.
+    DeviceRemoved,
 }
 
 impl InputKind {
@@ -74,6 +92,12 @@ impl InputKind {
             Self::TabletToolTip => abi::INPUT_TABLET_TOOL_TIP,
             Self::TabletToolButton => abi::INPUT_TABLET_TOOL_BUTTON,
             Self::TabletPad => abi::INPUT_TABLET_PAD,
+            Self::PointerScroll => abi::INPUT_POINTER_SCROLL,
+            Self::GestureSwipe => abi::INPUT_GESTURE_SWIPE,
+            Self::GesturePinch => abi::INPUT_GESTURE_PINCH,
+            Self::GestureHold => abi::INPUT_GESTURE_HOLD,
+            Self::DeviceAdded => abi::INPUT_DEVICE_ADDED,
+            Self::DeviceRemoved => abi::INPUT_DEVICE_REMOVED,
         }
     }
 
@@ -91,6 +115,12 @@ impl InputKind {
             abi::INPUT_TABLET_TOOL_TIP => Self::TabletToolTip,
             abi::INPUT_TABLET_TOOL_BUTTON => Self::TabletToolButton,
             abi::INPUT_TABLET_PAD => Self::TabletPad,
+            abi::INPUT_POINTER_SCROLL => Self::PointerScroll,
+            abi::INPUT_GESTURE_SWIPE => Self::GestureSwipe,
+            abi::INPUT_GESTURE_PINCH => Self::GesturePinch,
+            abi::INPUT_GESTURE_HOLD => Self::GestureHold,
+            abi::INPUT_DEVICE_ADDED => Self::DeviceAdded,
+            abi::INPUT_DEVICE_REMOVED => Self::DeviceRemoved,
             _ => return None,
         })
     }
@@ -109,9 +139,74 @@ pub enum TouchState {
     Cancel = abi::TOUCH_CANCEL as isize,
 }
 
-/// One input event, as a filter sees it and may change it. Which fields mean something depends on [`kind`](Self::kind).
+/// A touchpad gesture's phase, as [`InputEvent::state`] of a gesture numbers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GestureState {
+    /// The gesture was recognised.
+    Begin = abi::GESTURE_BEGIN as isize,
+    /// The fingers moved.
+    Update = abi::GESTURE_UPDATE as isize,
+    /// The gesture ended.
+    End = abi::GESTURE_END as isize,
+    /// The gesture was cancelled.
+    Cancel = abi::GESTURE_CANCEL as isize,
+}
+
+/// What produced a scroll frame, as [`InputEvent::source`] numbers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollSource {
+    /// A wheel.
+    Wheel = abi::SCROLL_SOURCE_WHEEL as isize,
+    /// Fingers on a touchpad.
+    Finger = abi::SCROLL_SOURCE_FINGER as isize,
+    /// A continuous device, such as a trackpoint.
+    Continuous = abi::SCROLL_SOURCE_CONTINUOUS as isize,
+    /// A wheel tilted sideways.
+    WheelTilt = abi::SCROLL_SOURCE_WHEEL_TILT as isize,
+}
+
+/// The bits of [`InputEvent::flags`] of a scroll frame.
+pub mod scroll_flags {
+    use gnoblin_core_abi as abi;
+
+    /// The frame has a horizontal axis (`x`).
+    pub const HORIZONTAL: u32 = abi::SCROLL_HORIZONTAL;
+    /// The frame has a vertical axis (`y`).
+    pub const VERTICAL: u32 = abi::SCROLL_VERTICAL;
+    /// The horizontal axis stopped: a finger lifted, and a client ends its kinetic scroll.
+    pub const STOP_HORIZONTAL: u32 = abi::SCROLL_STOP_HORIZONTAL;
+    /// The vertical axis stopped.
+    pub const STOP_VERTICAL: u32 = abi::SCROLL_STOP_VERTICAL;
+    /// `steps_x` counts the horizontal wheel steps.
+    pub const STEPS_HORIZONTAL: u32 = abi::SCROLL_STEPS_HORIZONTAL;
+    /// `steps_y` counts the vertical wheel steps.
+    pub const STEPS_VERTICAL: u32 = abi::SCROLL_STEPS_VERTICAL;
+}
+
+/// The bits of [`InputEvent::code`] of a device joining the seat: what it can do.
+pub mod device_caps {
+    use gnoblin_core_abi as abi;
+
+    /// Keys.
+    pub const KEYBOARD: u32 = abi::DEVICE_CAP_KEYBOARD;
+    /// A pointer.
+    pub const POINTER: u32 = abi::DEVICE_CAP_POINTER;
+    /// Touch points.
+    pub const TOUCH: u32 = abi::DEVICE_CAP_TOUCH;
+    /// Touchpad gestures.
+    pub const GESTURE: u32 = abi::DEVICE_CAP_GESTURE;
+    /// A drawing tablet's tool.
+    pub const TABLET_TOOL: u32 = abi::DEVICE_CAP_TABLET_TOOL;
+    /// A drawing tablet's pad.
+    pub const TABLET_PAD: u32 = abi::DEVICE_CAP_TABLET_PAD;
+    /// A switch, such as a laptop lid.
+    pub const SWITCH: u32 = abi::DEVICE_CAP_SWITCH;
+}
+
+/// One input event, as a filter sees it and may change it. Which fields mean something depends on [`kind`](Self::kind). `'a` is the
+/// filter's call: a device's name is lent for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct InputEvent {
+pub struct InputEvent<'a> {
     /// What the event is. A filter that changes it turns the event into another (a key into a button, say).
     pub kind: InputKind,
     /// The device's number; zero for virtual input.
@@ -120,21 +215,36 @@ pub struct InputEvent {
     pub output: u64,
     /// When the compositor took the event, in microseconds of `CLOCK_MONOTONIC`. A change is ignored.
     pub time_us: u64,
-    /// The key or button code, the touch slot, or the tablet's button, ring or strip.
+    /// The key or button code, the touch slot, the tablet's button, ring or strip, a gesture's finger count, or a joining device's
+    /// [`device_caps`].
     pub code: u32,
-    /// 1 pressed and 0 released, a tip's 1 down and 0 up, or a [`TouchState`].
+    /// 1 pressed and 0 released, a tip's 1 down and 0 up, a [`TouchState`] or a [`GestureState`].
     pub state: u32,
-    /// The position, the motion or the horizontal scroll.
+    /// The position, the motion, the horizontal scroll or a gesture's horizontal movement.
     pub x: f64,
-    /// The position, the motion or the vertical scroll.
+    /// The position, the motion, the vertical scroll or a gesture's vertical movement.
     pub y: f64,
     /// A tablet tool's pressure, 0 to 1; NaN when it reports none.
     pub pressure: f64,
     /// A tablet tool's serial. A change is ignored.
     pub tool: u64,
+    /// A scroll frame's [`ScrollSource`].
+    pub source: u32,
+    /// A scroll frame's [`scroll_flags`].
+    pub flags: u32,
+    /// A scroll frame's horizontal wheel steps, in 1/120 of a step.
+    pub steps_x: i32,
+    /// A scroll frame's vertical wheel steps, in 1/120 of a step.
+    pub steps_y: i32,
+    /// A pinch's scale since the gesture began; 1 otherwise.
+    pub scale: f64,
+    /// A pinch's rotation since the last sample, in radians, clockwise positive.
+    pub angle: f64,
+    /// A joining device's name; empty otherwise. A change is ignored.
+    pub name: &'a str,
 }
 
-impl InputEvent {
+impl InputEvent<'static> {
     /// A key `code` (evdev) pressed or released on the virtual device: what a filter injects.
     #[must_use]
     pub fn key(code: u32, pressed: bool) -> Self {
@@ -175,10 +285,40 @@ impl InputEvent {
         }
     }
 
-    /// Whether a key or button is pressed, or a tablet tip down.
+    /// A scroll frame of `source` by `dx`, `dy` logical pixels: an axis with a distance of zero is left out, and `stop` stops both
+    /// axes (a finger lifted).
     #[must_use]
-    pub fn pressed(&self) -> bool {
-        self.state == 1
+    pub fn scroll(source: ScrollSource, dx: f64, dy: f64, stop: bool) -> Self {
+        let mut flags = 0;
+        if dx != 0.0 || stop {
+            flags |= scroll_flags::HORIZONTAL;
+        }
+        if dy != 0.0 || stop {
+            flags |= scroll_flags::VERTICAL;
+        }
+        if stop {
+            flags |= scroll_flags::STOP_HORIZONTAL | scroll_flags::STOP_VERTICAL;
+        }
+        Self {
+            x: dx,
+            y: dy,
+            source: source as u32,
+            flags,
+            ..Self::blank(InputKind::PointerScroll)
+        }
+    }
+
+    /// A touchpad gesture sample of `kind` ([`InputKind::GestureSwipe`], [`InputKind::GesturePinch`] or
+    /// [`InputKind::GestureHold`]) with `fingers` fingers, in the phase `state`, moved by `dx`, `dy`.
+    #[must_use]
+    pub fn gesture(kind: InputKind, state: GestureState, fingers: u32, dx: f64, dy: f64) -> Self {
+        Self {
+            code: fingers,
+            state: state as u32,
+            x: dx,
+            y: dy,
+            ..Self::blank(kind)
+        }
     }
 
     fn blank(kind: InputKind) -> Self {
@@ -193,10 +333,36 @@ impl InputEvent {
             y: 0.0,
             pressure: f64::NAN,
             tool: 0,
+            source: 0,
+            flags: 0,
+            steps_x: 0,
+            steps_y: 0,
+            scale: 1.0,
+            angle: 0.0,
+            name: "",
         }
     }
+}
 
-    fn from_raw(raw: &GnoblinInputEvent) -> Option<Self> {
+impl<'a> InputEvent<'a> {
+    /// Whether a key or button is pressed, or a tablet tip down.
+    #[must_use]
+    pub fn pressed(&self) -> bool {
+        self.state == 1
+    }
+
+    /// The event the core lent, with the device's name it lends for the call.
+    ///
+    /// # Safety
+    ///
+    /// A non-null `raw.name.ptr` points at `raw.name.len` bytes readable for `'a`.
+    unsafe fn from_raw(raw: &GnoblinInputEvent) -> Option<Self> {
+        let name = if raw.name.ptr.is_null() || raw.name.len == 0 {
+            ""
+        } else {
+            // SAFETY: the caller's contract.
+            std::str::from_utf8(unsafe { std::slice::from_raw_parts(raw.name.ptr, raw.name.len) }).unwrap_or("")
+        };
         Some(Self {
             kind: InputKind::from_raw(raw.kind)?,
             device: raw.device,
@@ -208,6 +374,13 @@ impl InputEvent {
             y: raw.y,
             pressure: raw.pressure,
             tool: raw.tool,
+            source: raw.source,
+            flags: raw.flags,
+            steps_x: raw.steps_x,
+            steps_y: raw.steps_y,
+            scale: raw.scale,
+            angle: raw.angle,
+            name,
         })
     }
 
@@ -224,6 +397,13 @@ impl InputEvent {
             y: self.y,
             pressure: self.pressure,
             tool: self.tool,
+            source: self.source,
+            flags: self.flags,
+            steps_x: self.steps_x,
+            steps_y: self.steps_y,
+            scale: self.scale,
+            angle: self.angle,
+            name: GnoblinStr::borrowed(self.name),
         }
     }
 }
@@ -243,12 +423,14 @@ pub struct Injector<'a> {
 }
 
 impl Injector<'_> {
-    /// Injects `event`: a key, a pointer event or a touch point (a tablet event cannot be made up).
+    /// Injects `event`: a key, a pointer event, a scroll frame, a touch point or a touchpad gesture sample (a tablet event or a device
+    /// joining or leaving cannot be made up).
     ///
     /// # Errors
     ///
-    /// The compositor cannot route `event`: a tablet kind, or a key or button `state` that is not 0 or 1.
-    pub fn inject(&mut self, event: InputEvent) -> Result<()> {
+    /// The compositor cannot route `event`: a tablet or device kind, a key or button `state` that is not 0 or 1, or a gesture or touch
+    /// `state`, scroll source or finger count out of range.
+    pub fn inject(&mut self, event: InputEvent<'_>) -> Result<()> {
         let raw = event.raw();
         // SAFETY: the sink is the core's, valid for the hook's call, which this borrow cannot outlive; `raw` is a live local.
         let rc = unsafe { (self.sink.push)(self.sink.sink, &raw const raw) };
@@ -351,6 +533,17 @@ pub enum Arg<'a> {
         /// The interface.
         interface: &'a str,
     },
+    /// `object` of the compositor's own `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat`: the tree node it is (the window's
+    /// node for its surface or toplevel, the screen node of an output, the seat node), [`NodeId::NIL`] for null or an object that is
+    /// no node, and its protocol id and interface.
+    Node {
+        /// The node.
+        node: NodeId,
+        /// The protocol id.
+        id: u32,
+        /// The interface.
+        interface: &'a str,
+    },
     /// `array`.
     Array(&'a [u8]),
     /// `fd`, lent for the call: duplicate it to keep it.
@@ -393,6 +586,12 @@ pub enum EventArg<'a> {
     Str(Option<&'a str>),
     /// `object`: a handle of the same client's object of one of the plugin's protocols, or zero for null.
     Object(u64),
+    /// `object` of the compositor's own `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat`, as the XML types the argument: the
+    /// tree node whose object the receiving client holds is sent ([`NodeId::NIL`] for null). An event naming a node the client
+    /// has no such object of is not sent, and the compositor's log says why.
+    Node(NodeId),
+    /// `new_id`: an object [`ProtocolSender::create`] made for this event.
+    NewId(u64),
     /// `array`.
     Array(&'a [u8]),
     /// `fd`: the compositor sends a duplicate.
@@ -452,6 +651,8 @@ impl ProtocolSender {
                         out.bytes = text.map_or(GnoblinStr::EMPTY, |text| borrowed(text.as_bytes()));
                     }
                     EventArg::Object(handle) => (out.kind, out.object) = (abi::ARG_OBJECT, handle),
+                    EventArg::Node(node) => (out.kind, out.object) = (abi::ARG_NODE, node.0),
+                    EventArg::NewId(handle) => (out.kind, out.object) = (abi::ARG_NEW_ID, handle),
                     EventArg::Array(bytes) => (out.kind, out.bytes) = (abi::ARG_ARRAY, borrowed(bytes)),
                     EventArg::Fd(fd) => (out.kind, out.fd) = (abi::ARG_FD, fd.as_raw_fd()),
                 }
@@ -461,6 +662,32 @@ impl ProtocolSender {
         // SAFETY: `raw` and what it borrows from `args` live for the call; `protocol_send` copies what it keeps.
         let rc = unsafe { (self.api.protocol_send)(self.ctx, object, opcode, raw.as_ptr(), raw.len()) };
         checked(rc, "the event was not sent")
+    }
+
+    /// Makes an object of the interface `interface` of the protocol `parent` belongs to, for `parent`'s client, to be sent as the
+    /// [`EventArg::NewId`] of an event, and returns its handle. The object exists for the client once that event is sent; until then
+    /// no event may be sent on it or name it.
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates it (`Unsupported`), `parent` is gone or belongs to another plugin, or the protocol has no such
+    /// interface; the error says which.
+    pub fn create(&self, parent: u64, interface: &str) -> Result<u64> {
+        if !abi::table_has(
+            self.api.size,
+            core::mem::offset_of!(GnoblinApi, protocol_create) + size_of::<usize>(),
+        ) {
+            return Err(CoreError::new(
+                ErrorKind::Unsupported,
+                "cannot make an object for an event: the installed core was built before protocol_create",
+            ));
+        }
+        let mut handle = 0;
+        // SAFETY: `interface` is borrowed for the call and `handle` is a live local.
+        let rc =
+            unsafe { (self.api.protocol_create)(self.ctx, parent, GnoblinStr::borrowed(interface), &raw mut handle) };
+        checked(rc, "the object was not made")?;
+        Ok(handle)
     }
 
     /// Posts the protocol error `code` with `message` on `object`, which disconnects its client.
@@ -492,7 +719,7 @@ unsafe extern "C" fn input_tramp<F>(
     inject: *const GnoblinInputSink,
 ) -> i32
 where
-    F: Fn(&mut InputEvent, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
+    F: Fn(&mut InputEvent<'_>, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
 {
     // SAFETY: `user` is the `Box<F>` leaked by `input_filter`; the core keeps it alive until `drop_slot` and calls this on the
     // compositor thread only, never twice at once.
@@ -501,15 +728,16 @@ where
     let (Some(raw), Some(sink)) = (unsafe { event.as_mut() }, unsafe { inject.as_ref() }) else {
         return abi::HOOK_PASS;
     };
-    let Some(mut view) = InputEvent::from_raw(raw) else {
+    // SAFETY: the core lends the device's name for the call, which `view` does not outlive.
+    let Some(mut view) = (unsafe { InputEvent::from_raw(raw) }) else {
         return abi::HOOK_PASS;
     };
     let mut injector = Injector { sink };
     match catch_unwind(AssertUnwindSafe(|| f(&mut view, &mut injector))) {
         Ok(Verdict::Pass) => {
-            let size = raw.size;
+            let (size, name) = (raw.size, raw.name);
             *raw = view.raw();
-            raw.size = size;
+            (raw.size, raw.name) = (size, name);
             abi::HOOK_PASS
         }
         Ok(Verdict::Drop) => abi::HOOK_DROP,
@@ -624,6 +852,11 @@ where
                 id: u32::try_from(arg.integer).unwrap_or_default(),
                 interface: text_of(&arg.bytes),
             },
+            abi::ARG_NODE => Arg::Node {
+                node: NodeId(arg.object),
+                id: u32::try_from(arg.integer).unwrap_or_default(),
+                interface: text_of(&arg.bytes),
+            },
             abi::ARG_ARRAY => Arg::Array(bytes_of(&arg.bytes)),
             abi::ARG_FD => Arg::Fd(arg.fd),
             _ => Arg::Object {
@@ -667,16 +900,18 @@ impl Host {
         }
     }
 
-    /// Registers an input filter: `f` runs on the compositor thread for every keyboard, pointer, touch and tablet event before the
-    /// compositor routes it (before the lock screen, grabs, shortcuts and clients, so it sees a password's keys too). It may change the
-    /// event, drop it ([`Verdict::Drop`]) or inject others. Filters run in ascending `priority`, then in the plugins' load order.
+    /// Registers an input filter: `f` runs on the compositor thread for every keyboard, pointer, touch, touchpad gesture and tablet
+    /// event, every scroll frame of a virtual pointer and every device joining or leaving the seat, before the compositor routes it
+    /// (before the lock screen, grabs, shortcuts and clients, so it sees a password's keys too). It may change the event, drop it
+    /// ([`Verdict::Drop`]) or inject others; a device joining or leaving is routed as it came whatever the filter does. Filters run
+    /// in ascending `priority`, then in the plugins' load order.
     ///
     /// # Errors
     ///
     /// The installed core predates hooks (`Unsupported`), or the generation has retired.
     pub fn input_filter<F>(&self, priority: i32, f: F) -> Result<Subscription>
     where
-        F: Fn(&mut InputEvent, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
+        F: Fn(&mut InputEvent<'_>, &mut Injector<'_>) -> Verdict + Send + Sync + 'static,
     {
         self.has_hooks(
             core::mem::offset_of!(GnoblinApi, hook_input) + size_of::<usize>(),
@@ -745,8 +980,10 @@ impl Host {
 
     /// Serves the Wayland protocol `xml` (as `wayland-scanner` reads it), advertising its interface `global` at `version` while this
     /// generation runs. `f` runs on the compositor thread for each bind, request and destroyed object, with a [`ProtocolSender`] to
-    /// answer. An event that makes an object, and a request that makes an object of an interface the XML does not declare, are not
-    /// served.
+    /// answer. When this generation ends (a reload, the plugin switched off), the global is removed and the objects clients hold are
+    /// ended: an object whose interface has a destructor event without arguments is sent it, and a client holding any other object
+    /// of the protocol is disconnected with a protocol error naming the plugin. A `new_id` that names no interface or one the XML does
+    /// not declare, and a request that makes an object of its own interface, are not served.
     ///
     /// # Errors
     ///

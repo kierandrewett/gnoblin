@@ -106,6 +106,8 @@ Three strikes within 30 seconds make the plugin degraded: its generation retires
 
 A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Slow callbacks](/write-a-plugin#slow-callbacks) has the details.
 
+A [hook](/reference/hooks) is the exception: an input filter, a hit test, a frame hook or a protocol a plugin serves runs on the compositor's own thread, inside its input, pick or frame path. Its budget is 1 or 2 ms, an overrun is logged with the plugin's name, and a hook that never returns hangs the compositor itself.
+
 What a library did not apply (a style property, or an output profile the compositor refuses) is written to the log as a warning, the first of each once per reload. Read the log with `gnoblinctl log --follow`.
 
 ## Spelling

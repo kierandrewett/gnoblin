@@ -212,7 +212,10 @@ change, not a patch.
 - **Applications see standard protocols, and the protocols plugins declare.** Gnoblin serves standard Wayland protocols.
   Its own surface is the tree over the plugin ABI and the IPC. The one Gnoblin-owned protocol, `gnoblin_view_source_v1`,
   is advertised only on the owner's privileged connection, never to applications. A plugin may serve a protocol from its
-  XML (`protocol_serve`): its global is advertised while the plugin's generation serves and removed when it retires.
+  XML (`protocol_serve`): its global is advertised while the plugin's generation serves and removed when it retires,
+  when the objects clients hold of it are ended (a destructor event without arguments, or else a protocol error for the
+  client). Its events may make objects (`protocol_create`), and the compositor's own `wl_surface`, `xdg_toplevel`,
+  `wl_output` and `wl_seat` cross its messages as tree nodes, so the plugin never holds a compositor resource.
 - **Secrets stay secret.** Values the schema marks secret are copied into wiped buffers and never appear in logs,
   errors or traces.
 - **Generated code is not committed.** Bindings, declarations and protocol manifests are rendered from their sources
