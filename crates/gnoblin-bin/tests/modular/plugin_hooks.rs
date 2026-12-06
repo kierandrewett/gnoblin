@@ -69,10 +69,7 @@ fn example_44_remaps_a_key_before_another_plugins_chord_and_switching_it_off_tak
     let config = session.home().config().join("config.kdl");
     save_over(
         &config,
-        &format!(
-            "native_key_remap false\n{}",
-            plugin_block("native_input", &built.input, false)
-        ),
+        &format!("native_key_remap false\n{}", plugin_block("native_input", &built.input)),
     );
     wait_plugin_state(&mut session, "native_key_remap", "disabled");
     typist.super_plus(KEY_A);

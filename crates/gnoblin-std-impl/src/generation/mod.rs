@@ -36,7 +36,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-use gnoblin_core::host::Host;
 use gnoblin_core_abi::{self as abi, GnoblinCtx};
 use gnoblin_object::Obj;
 use gnoblin_std_abi::GnoblinStdBuiltin;
