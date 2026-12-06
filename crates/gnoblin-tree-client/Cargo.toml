@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-tree-client"
-description = "The client side of the tree protocol: the mirror of the object graph, its transaction builder and the socket link. No script runtime."
+description = "The client side of the tree protocol: the mirror of the object graph, its transaction builder and the socket link."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

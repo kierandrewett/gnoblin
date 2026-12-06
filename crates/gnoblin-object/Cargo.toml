@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-object"
-description = "The object protocol of Gnoblin's libraries, written once: the value that crosses, its conversion to and from the C ABI's GnoblinValue, the server that gives a library classes from a catalog, and the client every SDK and script runtime calls it through."
+description = "The object protocol of Gnoblin's libraries, written once: the value that crosses, its conversion to and from the C ABI's GnoblinValue, the server that gives a library classes from a catalog, and the client the SDK calls it through."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
