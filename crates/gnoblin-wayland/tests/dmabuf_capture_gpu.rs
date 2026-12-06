@@ -1,9 +1,10 @@
-//! A capture into a real GPU buffer, by the real compositor on a real GLES context: the hardware proof
+//! A capture into a real GPU buffer, by the real compositor on each real renderer: the hardware proof
 //! `tests/dmabuf_capture.rs` cannot give (beads gnoblin-lubw).
 //!
 //! A client maps a window with a top half of one colour and a bottom half of another, opens an `ext-image-copy-capture`
 //! session on the output, allocates a GBM buffer on the render node the session names, shares it, and captures into it.
-//! The GL blit the compositor makes (`Gles::copy_frame_into_dmabuf`) is then read back through GBM and the window's
+//! The blit the compositor makes (`Gles::copy_frame_into_dmabuf`, or the Vulkan renderer's GPU blit into the imported
+//! buffer) is then read back through GBM and the window's
 //! two halves are probed: that proves the frame lands the right way up in a *dmabuf* texture, which the renderer's own
 //! tests can only state on a texture of theirs.
 //!
@@ -75,13 +76,21 @@ fn gbm_on(device: u64) -> Result<GbmDevice<DrmDeviceFd>, String> {
 
 #[test]
 fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up() {
-    let backend = match Headless::with_config(HeadlessConfig::gles()) {
-        Ok(backend) => backend,
-        Err(error) => {
-            println!("skipping the GPU capture test: no GLES renderer on this machine ({error})");
-            return;
-        }
-    };
+    match Headless::with_config(HeadlessConfig::gles()) {
+        Ok(backend) => capture_into_a_gpu_buffer(backend, "GLES"),
+        Err(error) => println!("skipping the GPU capture test: no GLES renderer on this machine ({error})"),
+    }
+}
+
+#[test]
+fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up_on_vulkan() {
+    match Headless::with_config(HeadlessConfig::vulkan()) {
+        Ok(backend) => capture_into_a_gpu_buffer(backend, "Vulkan"),
+        Err(error) => println!("skipping the GPU capture test: no Vulkan renderer on this machine ({error})"),
+    }
+}
+
+fn capture_into_a_gpu_buffer(backend: Headless, renderer: &'static str) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
     let privileged = directory.path().join("wayland-0-privileged.sock");
@@ -92,7 +101,7 @@ fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up() {
     };
     let server = Server::new(Box::new(backend), config).expect("the session starts");
     if !server.state().serves_dmabuf() {
-        println!("skipping the GPU capture test: the EGL display imports no dmabuf format (no render node)");
+        println!("skipping the {renderer} GPU capture test: the renderer imports no dmabuf format (no render node)");
         return;
     }
     server.control().set_reduced_motion(true);
@@ -179,7 +188,7 @@ fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up() {
                 }
             };
             let (out_width, out_height) = capture.size.expect("the session's size");
-            let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::WRITE | GbmBufferFlags::RENDERING);
+            let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING);
             let target = match allocator.create_buffer(out_width, out_height, Fourcc::Argb8888, &[Modifier::Linear]) {
                 Ok(target) => target,
                 Err(error) => {
@@ -261,7 +270,7 @@ fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up() {
     }
     outcome.expect("the loop stops cleanly");
     if let Some(reason) = skipped.lock().expect("the skip note").take() {
-        println!("skipping the GPU capture test: {reason}");
+        println!("skipping the {renderer} GPU capture test: {reason}");
     }
 }
 

@@ -233,7 +233,9 @@ fn a_gpu_buffer_is_drawn_from_the_texture_the_compositor_imports() {
 
             // One opaque red pixel, repeated: ARGB8888 is B, G, R, A in memory.
             let (width, height) = (64u32, 48u32);
-            let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::WRITE);
+            // `GBM_BO_USE_WRITE` (gbm_bo_write) is for cursor buffers only on most drivers; a rendering buffer is
+            // filled through a CPU mapping instead.
+            let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING);
             let mut buffer = match allocator.create_buffer(width, height, Fourcc::Argb8888, &[Modifier::Linear]) {
                 Ok(buffer) => buffer,
                 Err(error) => {
@@ -242,8 +244,17 @@ fn a_gpu_buffer_is_drawn_from_the_texture_the_compositor_imports() {
                     return;
                 }
             };
-            let pixels: Vec<u8> = [0u8, 0, 255, 255].repeat((width * height) as usize);
-            buffer.write(&pixels).expect("a linear buffer takes a write");
+            let pixel = [0u8, 0, 255, 255];
+            buffer
+                .map_mut(0, 0, width, height, |mapped| {
+                    let stride = mapped.stride() as usize;
+                    for row in mapped.buffer_mut().chunks_mut(stride).take(height as usize) {
+                        for texel in row[..width as usize * 4].as_chunks_mut::<4>().0 {
+                            *texel = pixel;
+                        }
+                    }
+                })
+                .expect("a linear buffer maps for writing");
             let dmabuf = buffer.export().expect("the buffer exports as a dmabuf");
 
             let params = global.create_params(&qh, ());
