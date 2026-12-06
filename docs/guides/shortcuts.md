@@ -137,7 +137,7 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 
 | Chord                                                           | What it does                                                          | Plugin               |
 | --------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------- |
-| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer | `workspace-switcher` |
+| `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer     | `workspace-switcher` |
 | `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                    | `launcher`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused                 | `window-state`       |
@@ -148,6 +148,10 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        | `media-keys`         |
 | `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     | `media-keys`         |
 | `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             | `media-keys`         |
+
+`Super+1` to `Super+9` reach the workspaces that the `workspace-switcher` block of `config.kdl` declares, in the order it
+declares them. With no `workspace-switcher` block there are no workspaces, so these keys do nothing. A key past the last
+declared workspace also does nothing. [Workspaces](/guides/workspaces) shows how to declare them.
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
