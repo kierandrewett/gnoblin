@@ -185,6 +185,49 @@ type = "double"
 since = "0.2.0"
 default = 0.0
 
+# What draws an output, as its driver reports it; nothing is interpreted, and a value the driver does not report is empty.
+# It changes only when the output's renderer is made anew (a GPU reset).
+[[object]]
+name = "renderer"
+since = "0.2.0"
+kind = "record"
+
+# `gles`, `vulkan` or `software`.
+[[object.property]]
+name = "kind"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# The graphics API version: `3.2` for OpenGL ES, `1.4.311` for Vulkan, empty for software.
+[[object.property]]
+name = "api_version"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# The device as the driver names it: `GL_RENDERER`, or the Vulkan device's `deviceName`. Empty for software.
+[[object.property]]
+name = "device"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# The driver's name for itself: the EGL display's driver (`radeonsi`) for OpenGL ES, the Vulkan `driverName` (`radv`),
+# `pixman` for software.
+[[object.property]]
+name = "driver"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# What the driver says of its version: the vendor part of `GL_VERSION`, or the Vulkan `driverInfo` (`Mesa 25.1.3`).
+[[object.property]]
+name = "driver_info"
+type = "string"
+since = "0.2.0"
+default = ""
+
 # What an output is told to do, as the argument of `output.apply`: a field left out keeps the output's value. The compositor
 # applies it through its transactional engine and keeps it as the output's profile, so the same monitor on the same port gets it
 # back after an unplug. `primary` is not a setting: the layout derives the primary output.
@@ -999,6 +1042,13 @@ readonly = true
 [[object.property]]
 name = "frame_times"
 type = "object:frame_times"
+since = "0.2.0"
+readonly = true
+
+# What draws the output: the renderer kind, the API version, the device and the driver, as the driver reports them.
+[[object.property]]
+name = "renderer"
+type = "object:renderer"
 since = "0.2.0"
 readonly = true
 

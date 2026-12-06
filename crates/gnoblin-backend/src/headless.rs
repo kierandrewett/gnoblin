@@ -329,6 +329,12 @@ impl HeadlessTarget {
         self.renderer.footprint()
     }
 
+    /// What this target's renderer draws with, as its driver names it.
+    #[must_use]
+    pub fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        self.renderer.identity()
+    }
+
     /// Reads the offscreen buffer back, with each secure layer drawn as `treatment` says.
     ///
     /// # Errors
@@ -1097,6 +1103,10 @@ impl<S: Host + 'static> Backend<S> for Headless {
         self.target_of(output)
             .map(HeadlessTarget::footprint)
             .unwrap_or_default()
+    }
+
+    fn renderer_identity(&self, output: OutputId) -> Option<&gnoblin_render_frame::identity::RendererIdentity> {
+        self.target_of(output).map(HeadlessTarget::identity)
     }
 
     fn dispatch(&mut self, host: &mut S) -> Vec<BackendEvent> {

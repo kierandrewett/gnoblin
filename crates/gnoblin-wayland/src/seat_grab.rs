@@ -1,12 +1,14 @@
-//! The plugin's hold on the seat's input: a grab of the pointer, the keyboard or both, and claims on every button of a
-//! named pointer.
+//! The plugin's hold on the seat's input: a grab of the pointer, the keyboard, touch points and tablet tools, and claims
+//! on every button of a named pointer.
 //!
 //! A **grab** (`Seat.grab`) takes the seat's input for one node of the plugin's own. The keyboard grab is a grab in the
 //! router (`gnoblin-input`'s `begin_grab`): it comes before every binding and claim and before the client, so every
 //! key edge is the grab's and goes to the node as its `key` event. The router sees keys and the five buttons a chord
 //! can name; motion, the wheel and the other buttons never reach it, so the pointer grab is this module's: while it
 //! holds, every button edge, every motion and every wheel step goes to the node, in the node's own space, and the
-//! client that had the pointer is told it left. The compositor's modal (a dialog provider's frame) takes the keys and
+//! client that had the pointer is told it left. The touch grab takes every touch point that goes down while it holds,
+//! and the tablet grab every tablet tool that comes into proximity: each is the grab's until it lifts or leaves, and
+//! the node hears it in its own space. The compositor's modal (a dialog provider's frame) takes the keys and
 //! buttons before `State::input` gets to a grab, so no plugin can sit between the user and a dialog.
 //!
 //! A **button claim** (`Seat.claim_pointer`) takes every button of the pointers a device name selects, the way
@@ -33,9 +35,11 @@
 //!    that checks it, and nothing else of the plugin may listen to the lock screen:
 //!    `a_grab_is_refused_while_locked_and_ends_when_the_session_locks`.
 //! 4. **A press that came before the grab.** Its release goes where its press went (the router's rule for keys, the
-//!    button's own record for buttons), so the client is never left with a key or button down:
+//!    button's own record for buttons, and likewise a touch point that was down and a tablet tool that was near), so the
+//!    client is never left with a key, button or point down:
 //!    `a_grab_does_not_take_the_release_of_a_key_that_was_already_down`.
-//! 5. **A press the grab took outlives the grab.** Its release is withheld from the client, which never saw the press:
+//! 5. **A press the grab took outlives the grab.** Its release is withheld from the client, which never saw the press,
+//!    and so is the rest of a touch point or a tablet tool the grab took:
 //!    `a_button_the_grab_took_is_released_to_nobody_when_the_grab_has_ended`.
 //! 6. **A pointer leaves mid-press.** The node is sent the release the pointer can no longer make, and the claim's
 //!    owner too, so neither is left holding a button.
@@ -43,6 +47,8 @@
 
 use std::collections::BTreeSet;
 
+use gnoblin_backend::TouchPhase;
+use gnoblin_backend::tablet::{TabletEvent, TabletTool};
 use gnoblin_input::{DeviceSelector, GrabId, Scope, Target};
 use gnoblin_lock::State as LockState;
 use gnoblin_render::transaction::TreeCall;
@@ -52,9 +58,27 @@ use smithay::backend::input::InputTime;
 use crate::State;
 use crate::keyboard::claim_name;
 use crate::session_lock::internal_locker;
-use crate::tree_frame::{PointerButtonEvent, TreeInput};
+use crate::tree_frame::{PointerButtonEvent, TabletStep, TouchStep, TreeInput};
 
 use crate::log;
+
+/// What a grab takes: the keys and the pointer as the router's scope, and touch points and tablet tools.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GrabScope {
+    /// The keys, the pointer or both, or `None` for neither.
+    pub(crate) router: Option<Scope>,
+    /// Every touch point that goes down while the grab holds.
+    pub(crate) touch: bool,
+    /// Every tablet tool that comes into proximity while the grab holds.
+    pub(crate) tablet: bool,
+}
+
+impl GrabScope {
+    /// Whether the grab takes the pointer.
+    fn pointer(self) -> bool {
+        self.router.is_some_and(|scope| scope.covers(Scope::Pointer))
+    }
+}
 
 /// The seat's input, held by one node of the plugin.
 #[derive(Clone, Copy, Debug)]
@@ -66,9 +90,9 @@ pub(crate) struct SeatGrab {
     /// The node that hears the input.
     pub(crate) node: NodeId,
     /// What the grab takes.
-    pub(crate) scope: Scope,
-    /// The grab in the router, which decides every key.
-    router: GrabId,
+    pub(crate) scope: GrabScope,
+    /// The grab in the router, which decides every key, when the grab takes the keys or the pointer.
+    router: Option<GrabId>,
 }
 
 /// A claim on every button of the pointers a device name selects.
@@ -89,6 +113,11 @@ pub(crate) struct SeatInputTables {
     pub(crate) grab: Option<SeatGrab>,
     /// The buttons a grab took the press of, by pointer and `evdev` code, so their release is the grab's too.
     pub(crate) grab_buttons: BTreeSet<(DeviceId, u32)>,
+    /// The touch points a grab took as they went down, by slot: every later event of each is the grab's too.
+    pub(crate) grab_touches: BTreeSet<u32>,
+    /// The tablet tools a grab took as they came into proximity, with where each is in global logical coordinates:
+    /// every event of each is the grab's until it leaves.
+    pub(crate) grab_tools: Vec<(TabletTool, PointF)>,
     /// The button claims, by their name (`claim_name` of the seat and the id).
     pub(crate) claims: std::collections::BTreeMap<String, ButtonClaim>,
     /// The buttons a claim took the press of, by pointer and `evdev` code, with the claim's name: their release is the
@@ -96,23 +125,41 @@ pub(crate) struct SeatInputTables {
     pub(crate) pressed: std::collections::BTreeMap<(DeviceId, u32), String>,
 }
 
-/// The scope a call's text names.
-fn parse_scope(text: &str) -> Option<Scope> {
-    match text {
-        "pointer" => Some(Scope::Pointer),
-        "keyboard" => Some(Scope::Keyboard),
-        "both" => Some(Scope::Both),
-        _ => None,
+/// The scope a call's text names: one or more of `pointer`, `keyboard`, `both`, `touch` and `tablet`, joined by `+`.
+fn parse_scope(text: &str) -> Option<GrabScope> {
+    let (mut pointer, mut keyboard, mut touch, mut tablet) = (false, false, false, false);
+    for word in text.split('+') {
+        match word {
+            "pointer" => pointer = true,
+            "keyboard" => keyboard = true,
+            "both" => (pointer, keyboard) = (true, true),
+            "touch" => touch = true,
+            "tablet" => tablet = true,
+            _ => return None,
+        }
     }
+    let router = match (pointer, keyboard) {
+        (true, true) => Some(Scope::Both),
+        (true, false) => Some(Scope::Pointer),
+        (false, true) => Some(Scope::Keyboard),
+        (false, false) => None,
+    };
+    Some(GrabScope { router, touch, tablet })
 }
 
-/// The name `Seat.grabbed` publishes for a scope.
-const fn scope_name(scope: Scope) -> &'static str {
-    match scope {
+/// The name `Seat.grabbed` publishes for a scope: `pointer`, `keyboard` or `both`, then `touch` and `tablet`, joined by `+`.
+fn scope_name(scope: GrabScope) -> String {
+    let router = scope.router.map(|scope| match scope {
         Scope::Pointer => "pointer",
         Scope::Keyboard => "keyboard",
         Scope::Both => "both",
-    }
+    });
+    let words: Vec<&str> = router
+        .into_iter()
+        .chain(scope.touch.then_some("touch"))
+        .chain(scope.tablet.then_some("tablet"))
+        .collect();
+    words.join("+")
 }
 
 impl State {
@@ -132,7 +179,7 @@ impl State {
             log::warn!(
                 area = "grab",
                 grab = id,
-                "a seat grab's scope is not pointer, keyboard or both"
+                "a seat grab's scope is not pointer, keyboard, both, touch or tablet, or several of them joined by +"
             );
             return;
         };
@@ -158,7 +205,9 @@ impl State {
             return;
         }
         self.end_seat_grab();
-        let router = self.keyboard_tables.router.begin_grab(scope);
+        let router = scope
+            .router
+            .map(|router| self.keyboard_tables.router.begin_grab(router));
         self.input_tables.grab = Some(SeatGrab {
             seat: call.node,
             id,
@@ -166,20 +215,16 @@ impl State {
             scope,
             router,
         });
-        if scope.covers(Scope::Pointer) {
+        if scope.pointer() {
             // The client that had the pointer is told it left, and the plugin's own hover ends: the node has it now.
             self.plugin_pointer(None);
             self.clear_pointer_focus();
         }
-        self.composer.publish_main_seat_grab(scope_name(scope));
+        let name = scope_name(scope);
+        self.composer.publish_main_seat_grab(&name);
         // The client's cursor is not the pointer's while the plugin holds the pointer, and is again when it lets go.
         self.update_cursor(true);
-        log::debug!(
-            area = "grab",
-            grab = id,
-            scope = scope_name(scope),
-            "the plugin took the seat's input"
-        );
+        log::debug!(area = "grab", grab = id, scope = %name, "the plugin took the seat's input");
     }
 
     /// Ends the grab the plugin holds, if any, and gives the pointer back to the surface under it.
@@ -187,11 +232,13 @@ impl State {
         let Some(grab) = self.input_tables.grab.take() else {
             return;
         };
-        self.keyboard_tables.router.end_grab(grab.router);
+        if let Some(router) = grab.router {
+            self.keyboard_tables.router.end_grab(router);
+        }
         self.composer.publish_main_seat_grab("");
         // The client's cursor is not the pointer's while the plugin holds the pointer, and is again when it lets go.
         self.update_cursor(true);
-        if grab.scope.covers(Scope::Pointer) {
+        if grab.scope.pointer() {
             self.move_pointer(self.pointer_position, InputTime::now());
         }
         log::debug!(area = "grab", grab = grab.id, "the plugin's grab ended");
@@ -237,7 +284,7 @@ impl State {
     /// the pointer, and for a node that has gone.
     pub(crate) fn pointer_grab_target(&self) -> Option<(NodeId, PointF)> {
         let grab = self.input_tables.grab?;
-        if !grab.scope.covers(Scope::Pointer) {
+        if !grab.scope.pointer() {
             return None;
         }
         let position = self.pointer_position;
@@ -249,9 +296,136 @@ impl State {
 
     /// Whether a pointer grab holds the pointer.
     pub(crate) fn pointer_grabbed(&self) -> bool {
-        self.input_tables
-            .grab
-            .is_some_and(|grab| grab.scope.covers(Scope::Pointer))
+        self.input_tables.grab.is_some_and(|grab| grab.scope.pointer())
+    }
+
+    /// Routes one touch event, at `location` in global logical coordinates, through the grab, and says whether it is the
+    /// grab's: a point that goes down while a touch grab holds is the grab's until it lifts, and the grab's node hears each
+    /// of its events in the node's own space. A point that was down before the grab stays with its client, and a point the
+    /// grab took stays withheld from clients after the grab ends. A cancel ends the grab's points and goes on to the clients.
+    pub(crate) fn route_grab_touch(&mut self, slot: u32, location: PointF, phase: TouchPhase) -> bool {
+        let grab = self.input_tables.grab.filter(|grab| grab.scope.touch);
+        let (step, taken) = match phase {
+            TouchPhase::Down => {
+                if grab.is_none() {
+                    return false;
+                }
+                self.input_tables.grab_touches.insert(slot);
+                (TouchStep::Down, true)
+            }
+            TouchPhase::Motion => (TouchStep::Motion, self.input_tables.grab_touches.contains(&slot)),
+            TouchPhase::Up => (TouchStep::Up, self.input_tables.grab_touches.remove(&slot)),
+            TouchPhase::Cancel => {
+                let had = !self.input_tables.grab_touches.is_empty();
+                self.input_tables.grab_touches.clear();
+                if had && let Some((node, local)) = grab.and_then(|grab| self.seat_grab_local(grab, location)) {
+                    self.tree.input(
+                        node,
+                        TreeInput::Touch {
+                            step: TouchStep::Cancel,
+                            slot,
+                            x: local.x,
+                            y: local.y,
+                        },
+                    );
+                }
+                return false;
+            }
+        };
+        if !taken {
+            return false;
+        }
+        if let Some((node, local)) = grab.and_then(|grab| self.seat_grab_local(grab, location)) {
+            self.tree.input(
+                node,
+                TreeInput::Touch {
+                    step,
+                    slot,
+                    x: local.x,
+                    y: local.y,
+                },
+            );
+        }
+        true
+    }
+
+    /// Routes one tablet event through the grab, and says whether it is the grab's: a tool that comes into proximity while
+    /// a tablet grab holds is the grab's until it leaves, and the grab's node hears its proximity, motion, tip and buttons
+    /// in the node's own space. A tool that was near before the grab stays with its client, a tool the grab took stays
+    /// withheld from clients after the grab ends, and a pad's buttons, rings and strips are never the grab's.
+    pub(crate) fn route_grab_tablet(&mut self, event: &TabletEvent) -> bool {
+        let grab = self.input_tables.grab.filter(|grab| grab.scope.tablet);
+        let (tool, step, button, pressed) = match *event {
+            TabletEvent::ToolIn {
+                output, tool, position, ..
+            } => {
+                if grab.is_none() {
+                    return false;
+                }
+                let Some(at) = self.global_point(output, position) else {
+                    return false;
+                };
+                self.input_tables.grab_tools.retain(|(held, _)| *held != tool);
+                self.input_tables.grab_tools.push((tool, at));
+                (tool, TabletStep::In, 0, false)
+            }
+            TabletEvent::ToolMotion {
+                output, tool, position, ..
+            } => {
+                let at = self.global_point(output, position);
+                let Some(held) = self.input_tables.grab_tools.iter_mut().find(|(held, _)| *held == tool) else {
+                    return false;
+                };
+                if let Some(at) = at {
+                    held.1 = at;
+                }
+                (tool, TabletStep::Motion, 0, false)
+            }
+            TabletEvent::ToolTip { tool, down, .. } => {
+                let step = if down { TabletStep::Down } else { TabletStep::Up };
+                (tool, step, 0, down)
+            }
+            TabletEvent::ToolButton {
+                tool, button, pressed, ..
+            } => (tool, TabletStep::Button, button, pressed),
+            TabletEvent::ToolOut { tool, .. } => (tool, TabletStep::Out, 0, false),
+            TabletEvent::PadButton { .. } | TabletEvent::PadRing { .. } | TabletEvent::PadStrip { .. } => return false,
+        };
+        let Some(index) = self.input_tables.grab_tools.iter().position(|(held, _)| *held == tool) else {
+            return false;
+        };
+        let at = self.input_tables.grab_tools[index].1;
+        if step == TabletStep::Out {
+            self.input_tables.grab_tools.remove(index);
+        }
+        if let Some((node, local)) = grab.and_then(|grab| self.seat_grab_local(grab, at)) {
+            self.tree.input(
+                node,
+                TreeInput::Tablet {
+                    step,
+                    x: local.x,
+                    y: local.y,
+                    button,
+                    pressed,
+                },
+            );
+        }
+        true
+    }
+
+    /// The grab's node and `at` (global logical coordinates) in its local space, while the node is there.
+    fn seat_grab_local(&self, grab: SeatGrab, at: PointF) -> Option<(NodeId, PointF)> {
+        let local = self.composer.plugin_node_local(grab.node, at)?;
+        Some((grab.node, local))
+    }
+
+    /// An output-local point as a point of the layout, or `None` for an output the session does not have.
+    fn global_point(&self, output: gnoblin_types::OutputId, position: PointF) -> Option<PointF> {
+        let rect = self.output_rect(output)?;
+        Some(PointF::new(
+            position.x + f64::from(rect.x),
+            position.y + f64::from(rect.y),
+        ))
     }
 
     /// Sends a key edge the router gave to the grab `target` to the grab's node. An edge for a grab that has ended
@@ -260,7 +434,7 @@ impl State {
         let Target::Grab(id) = target else {
             return;
         };
-        let Some(grab) = self.input_tables.grab.filter(|grab| grab.router == id) else {
+        let Some(grab) = self.input_tables.grab.filter(|grab| grab.router == Some(id)) else {
             return;
         };
         self.tree.input(

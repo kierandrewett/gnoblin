@@ -64,6 +64,7 @@ impl GestureTrigger {
         let kind = match self.kind {
             GestureKind::Swipe => "Swipe",
             GestureKind::Pinch => "Pinch",
+            GestureKind::Hold => "Hold",
         };
         let way = match self.direction {
             STD_WAY_LEFT => "Left",
@@ -83,6 +84,8 @@ pub(super) fn way_of(kind: GestureKind, dx: f64, dy: f64, scale: f64) -> u32 {
     let decide = match kind {
         GestureKind::Swipe => SWIPE_DECIDE,
         GestureKind::Pinch => PINCH_DECIDE,
+        // A hold does not move, so it never has a way.
+        GestureKind::Hold => f64::INFINITY,
     };
     way_past(kind, dx, dy, scale, decide)
 }
@@ -111,6 +114,7 @@ pub(crate) fn way_past(kind: GestureKind, dx: f64, dy: f64, scale: f64, threshol
                 STD_WAY_OUT
             }
         }
+        GestureKind::Hold => STD_WAY_NONE,
     }
 }
 
@@ -133,6 +137,8 @@ pub(super) fn progress_of(trigger: &GestureTrigger, dx: f64, dy: f64, scale: f64
             STD_WAY_DOWN => unit(dy / SWIPE_TRAVEL),
             _ => unit(dx.hypot(dy) / SWIPE_TRAVEL),
         },
+        // A hold does not move: it is whole once it ends.
+        GestureKind::Hold => 1.0,
     }
 }
 

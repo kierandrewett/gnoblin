@@ -27,6 +27,7 @@
 //! | the key above Tab | `Above_Tab` | layout independent |
 //! | a hardware key code | `0x3f` | exactly two hex digits, `0x01` to `0xff` |
 //! | a pointer button | `Button1` to `Button9` | [`ChordKind::Pointer`] only; needs a modifier unless it is `Button8` or `Button9` |
+//! | a scroll direction | `ScrollUp`, `ScrollDown`, `ScrollLeft`, `ScrollRight` | [`ChordKind::Pointer`] only; needs a modifier; X11's wheel buttons 4 to 7, and written this way |
 //!
 //! The bare word `Super`, with no angle brackets, is a chord only for
 //! [`ChordKind::Key`]: Super pressed and released with no other key between. A
@@ -244,7 +245,10 @@ impl fmt::Display for Key {
             Self::Symbol(symbol) => formatter.write_str(symbol.name()),
             Self::KeyCode(code) => write!(formatter, "0x{:02x}", code.get()),
             Self::AboveTab => formatter.write_str("Above_Tab"),
-            Self::Button(button) => write!(formatter, "Button{button}"),
+            Self::Button(button) => match scroll_name(*button) {
+                Some(name) => formatter.write_str(name),
+                None => write!(formatter, "Button{button}"),
+            },
             Self::BareSuper => formatter.write_str("Super"),
         }
     }
@@ -614,7 +618,11 @@ impl Reason {
             Self::DuplicateModifier { name } => format!("<{name}> appears twice"),
             Self::MissingKey => "it has no key after the modifiers".to_owned(),
             Self::MoreThanOneKey => "it has more than one key, or a modifier after the key".to_owned(),
-            Self::NotAButton => "a pointer chord ends with a button, Button1 to Button9".to_owned(),
+            Self::NotAButton => {
+                "a pointer chord ends with a button, Button1 to Button9, or a scroll direction, ScrollUp, ScrollDown, \
+                 ScrollLeft or ScrollRight"
+                    .to_owned()
+            }
             Self::PointerNeedsModifier => {
                 "a pointer chord needs at least one modifier before its button, except Button8 and Button9".to_owned()
             }
@@ -667,9 +675,29 @@ fn modifier_word(lowered: &str) -> Option<Modifiers> {
     })
 }
 
+/// The scroll directions, by X11's wheel button numbers: 4 up, 5 down, 6 left, 7 right.
+const SCROLLS: [(u8, &str); 4] = [
+    (4, "ScrollUp"),
+    (5, "ScrollDown"),
+    (6, "ScrollLeft"),
+    (7, "ScrollRight"),
+];
+
+/// The written name of a wheel button, `ScrollUp` for 4; `None` for a button that is not the wheel's.
+fn scroll_name(button: u8) -> Option<&'static str> {
+    SCROLLS
+        .iter()
+        .find(|(number, _)| *number == button)
+        .map(|(_, name)| *name)
+}
+
 /// The button a written name means, for pointer chords: `Button1` to `Button9`, the numbers X11 and GTK give them
-/// (1 left, 2 middle, 3 right, 8 back, 9 forward).
+/// (1 left, 2 middle, 3 right, 8 back, 9 forward), or a scroll direction, which is X11's wheel button (`ScrollUp` is 4,
+/// `ScrollDown` 5, `ScrollLeft` 6, `ScrollRight` 7).
 fn button_named(text: &str) -> Option<u8> {
+    if let Some((number, _)) = SCROLLS.iter().find(|(_, name)| *name == text) {
+        return Some(*number);
+    }
     let digits = text.strip_prefix("Button")?;
     if digits.len() != 1 {
         return None;
@@ -1034,7 +1062,15 @@ mod tests {
         for number in 1..=9u8 {
             let written = format!("<Super>Button{number}");
             let chord = pointer(&written).expect(&written);
-            assert_eq!(chord.to_string(), written, "the written form is canonical");
+            // The wheel's buttons are written as the direction they scroll; the others as written.
+            let canonical = match number {
+                4 => "<Super>ScrollUp".to_owned(),
+                5 => "<Super>ScrollDown".to_owned(),
+                6 => "<Super>ScrollLeft".to_owned(),
+                7 => "<Super>ScrollRight".to_owned(),
+                _ => written.clone(),
+            };
+            assert_eq!(chord.to_string(), canonical, "the written form is canonical");
             assert!(chord.matches_button(number, Modifiers::SUPER), "{written}");
         }
         for written in ["<Super>Button0", "<Super>Button10", "<Super>Button", "<Super>button1"] {
@@ -1044,6 +1080,34 @@ mod tests {
                 "{written}"
             );
         }
+    }
+
+    #[test]
+    fn a_scroll_direction_is_the_wheel_button_it_scrolls_with_and_needs_a_modifier() {
+        for (written, number) in [
+            ("<Super>ScrollUp", 4u8),
+            ("<Super>ScrollDown", 5),
+            ("<Super>ScrollLeft", 6),
+            ("<Super>ScrollRight", 7),
+        ] {
+            let chord = pointer(written).expect(written);
+            assert_eq!(chord.to_string(), written, "the written form is canonical");
+            assert!(chord.matches_button(number, Modifiers::SUPER), "{written}");
+            assert!(chord.is_pointer());
+        }
+        assert_eq!(
+            pointer("Super+ScrollDown").expect("the plus form").to_string(),
+            "<Super>ScrollDown"
+        );
+        assert_eq!(
+            pointer("ScrollUp").expect_err("no modifier").reason(),
+            &Reason::PointerNeedsModifier,
+            "a bare scroll claim would take every notch the wheel turns"
+        );
+        assert_eq!(
+            pointer("<Super>scrollup").expect_err("names are exact").reason(),
+            &Reason::NotAButton
+        );
     }
 
     #[test]

@@ -91,6 +91,11 @@ impl VulkanScan {
         self.renderer.footprint()
     }
 
+    /// What the renderer draws with, as its driver names it.
+    pub(crate) fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        self.renderer.identity()
+    }
+
     /// Notes the renderer's answer: a lost device is permanent for this renderer.
     fn note<T>(&mut self, answer: Result<T, RenderError>) -> Result<T, RenderError> {
         if answer.as_ref().is_err_and(|error| *error == RenderError::Lost) {

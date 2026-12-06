@@ -141,10 +141,10 @@ fn claim_call(
             ))
         }
         abi::CLAIM_GESTURE => {
-            if !matches!(subject, "swipe" | "pinch") {
+            if !matches!(subject, "swipe" | "pinch" | "hold") {
                 return Err((
                     abi::E_ERR,
-                    format!("{what}: a gesture is `swipe` or `pinch`, not `{subject}`"),
+                    format!("{what}: a gesture is `swipe`, `pinch` or `hold`, not `{subject}`"),
                 ));
             }
             if !(2..=5).contains(&spec.fingers) {
@@ -167,15 +167,87 @@ fn claim_call(
             Ok((method, None, device.to_owned()))
         }
         abi::CLAIM_GRAB => {
-            if !matches!(subject, "pointer" | "keyboard" | "both") {
+            let known = |word: &str| matches!(word, "pointer" | "keyboard" | "both" | "touch" | "tablet");
+            if !subject.split('+').all(known) {
                 return Err((
                     abi::E_ERR,
-                    format!("{what}: a grab's scope is `pointer`, `keyboard` or `both`, not `{subject}`"),
+                    format!(
+                        "{what}: a grab's scope is one or more of `pointer`, `keyboard`, `both`, `touch` and `tablet` \
+                         joined by `+`, not `{}`",
+                        subject.escape_debug()
+                    ),
                 ));
             }
             let node = i64::try_from(spec.node)
                 .map_err(|_| (abi::E_ERR, format!("{what}: the grab's node id is out of range")))?;
             Ok(("grab", Some(node), subject.to_owned()))
+        }
+        abi::CLAIM_REGION => {
+            const REGIONS: [&str; 8] = [
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right",
+                "top",
+                "bottom",
+                "left",
+                "right",
+            ];
+            if !REGIONS.contains(&subject) {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a region is `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or \
+                         `right`, not `{subject}`"
+                    ),
+                ));
+            }
+            if !device.is_empty() {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a region claim is for every pointer, not one device"),
+                ));
+            }
+            if !(0..=10_000).contains(&spec.fingers) {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a region's dwell is 0 to 10000 ms, not {}", spec.fingers),
+                ));
+            }
+            Ok(("claim_region", Some(spec.fingers), subject.to_owned()))
+        }
+        abi::CLAIM_TOUCH_GESTURE => {
+            let known = match subject.split_once('\n') {
+                None => matches!(subject, "swipe" | "pinch"),
+                Some(("left" | "right" | "top" | "bottom", kind)) => kind == "swipe",
+                Some(_) => false,
+            };
+            if !known {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a touchscreen gesture is `swipe` or `pinch`, or an edge (`left`, `right`, `top` or `bottom`), a \
+                         line feed and `swipe`, not `{}`",
+                        subject.escape_debug()
+                    ),
+                ));
+            }
+            if !device.is_empty() {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a touchscreen gesture claim is for every touchscreen, not one device"),
+                ));
+            }
+            if !(2..=5).contains(&spec.fingers) {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a touchscreen gesture takes 2 to 5 fingers, not {}",
+                        spec.fingers
+                    ),
+                ));
+            }
+            Ok(("claim_touch_gesture", Some(spec.fingers), subject.to_owned()))
         }
         other => Err((abi::E_UNSUPPORTED, format!("{what}: {other} is not a claim kind"))),
     }

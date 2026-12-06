@@ -781,6 +781,10 @@ impl<S: Host + 'static> Backend<S> for Drm {
         }
     }
 
+    fn renderer_identity(&self, output: OutputId) -> Option<&gnoblin_render_frame::identity::RendererIdentity> {
+        self.buffers.get(&output).map(Buffers::identity)
+    }
+
     fn release_views(&mut self) {
         self.scanout.release_views();
         for buffers in self.buffers.values_mut() {

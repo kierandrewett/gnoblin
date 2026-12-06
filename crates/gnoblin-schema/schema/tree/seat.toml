@@ -225,7 +225,8 @@ since = "0.2.0"
 default = true
 
 # The scope of the input grab the plugin holds on this seat (the `grab` call): empty for none, else `pointer`, `keyboard` or
-# `both`. Read-only: the compositor publishes it, and it returns to empty when the grab ends, whether the plugin asked,
+# `both`, then `touch` and `tablet`, joined by `+` (`both+touch`; `touch` alone for a touch-only grab). Read-only: the
+# compositor publishes it, and it returns to empty when the grab ends, whether the plugin asked,
 # the session locked, the grab's node went, or the plugin detached. A plugin that wants to know whether its grab took
 # effect reads it: a refused `grab` leaves it as it was.
 [[object.property]]
@@ -320,6 +321,13 @@ since = "0.2.0"
 # `chord`. `grab` has no effect on such a claim: its release always comes back as `end`. Every button but `Button8` and
 # `Button9` needs a modifier, so a claim cannot take the ordinary click. A press with another modifier set, or while
 # the session is locked, is not the claim's and reaches the client as usual.
+#
+# A chord that ends in a scroll direction (`ScrollUp`, `ScrollDown`, `ScrollLeft`, `ScrollRight`, which are X11's wheel
+# buttons 4 to 7 and are written this way) claims each turn of the wheel that way: with exactly the chord's modifiers
+# held, each scroll event that moves along the direction's axis is withheld from clients and the plugin's nodes, and
+# the owner hears it as the chord's `press` and then `release` on `chord`. A turn the other way, a turn along the
+# other axis, and a turn while the plugin grabs the pointer or the session is locked are not the claim's. A scroll
+# direction needs a modifier, so a claim cannot take the ordinary wheel.
 [[object.method]]
 name = "claim"
 since = "0.2.0"
@@ -354,8 +362,8 @@ name = "id"
 type = "int"
 since = "0.2.0"
 
-# Claim a touchpad gesture for this seat: the compositor withholds every gesture of `kind` (`swipe` or
-# `pinch`) with `fingers` contacts (2 to 5) from the configured bindings and emits `gesture` to the owner,
+# Claim a touchpad gesture for this seat: the compositor withholds every gesture of `kind` (`swipe`, `pinch`
+# or `hold`) with `fingers` contacts (2 to 5) from the configured bindings and emits `gesture` to the owner,
 # from its begin to its end or cancel. `id` is allocated by the plugin, per connection, never reused, and
 # shares its number space with `claim`: `unclaim` removes either. One holder per kind and finger count:
 # a second claim of the same gesture is refused, and a claim of an id already held replaces it. A gesture
@@ -387,6 +395,43 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
+# Claim a touchscreen gesture for this seat: a gesture of `kind` (`swipe` or `pinch`) made with `fingers` touch points
+# (2 to 5) on any touchscreen, and, when `edge` is not empty (`left`, `right`, `top` or `bottom`, a swipe only), only a
+# swipe whose points started within 48 logical pixels of that border of the output the first point went down on.
+# Touch points reach their clients as usual until the compositor recognises a gesture a claim takes: then every
+# client's touch points are cancelled (`wl_touch.cancel`), the owner hears the gesture on `gesture` from its begin to
+# its end or cancel, and no client hears a touch point again until every point of that stream has lifted. A gesture
+# no claim takes leaves the points with their clients. A claim for an edge takes a swipe from that edge before a claim
+# for anywhere does. Nothing is recognised while no touchscreen gesture is claimed, and a gesture that began while the
+# session was locked, or before the claim, is not the claim's. `id` is allocated by the plugin, per connection, never
+# reused, and shares its number space with `claim`: `unclaim` removes it, and a claim of an id already held replaces
+# it. One holder per kind, finger count and `edge`: a second claim of the same gesture is refused and logged, as is a
+# kind, edge or count the seat does not know. Only the owner may claim. The claim goes with the plugin that made it.
+# On the call the text is `kind`, or, when `edge` is not empty, `edge`, a line feed and `kind`.
+[[object.method]]
+name = "claim_touch_gesture"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "kind"
+type = "string"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "fingers"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "edge"
+type = "string"
+since = "0.2.0"
+
 # Make the devices that report the name `device` (a name from `Seat.device`) binding-only: their keys never reach a
 # client, the seat's key state or the plugin's text input, and fire only chords claimed for them or for every device.
 # A chord that matches no claim is dropped. The device's own modifiers and keysyms are what a chord matches, since
@@ -409,15 +454,22 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
-# Take the seat's input for the plugin node `node` (a node of the plugin's own, not a window): `scope` is `pointer`,
-# `keyboard` or `both`, and `id` is allocated by the plugin, per connection, never reused, in the number space of `claim`:
-# `unclaim` ends a grab as it removes a claim. While the grab is held, no client, claim, binding or plugin node but `node`
-# hears the input it takes. The keyboard grab sends every key press and release to `node` as its `key` event (the
-# layout-resolved keysym; the plugin repeats a key itself, the compositor sends no repeats). The pointer grab sends `node`
-# every button press and release of every pointer, its motion wherever the pointer is, and the wheel, each in the node's
-# local space, as it does for a press that holds a node; the client that had the pointer is told it left, and has it
-# again when the grab ends. Touch, tablets and the touchpad's gestures are not part of the grab. The grab does not
-# take what a key or button already held when it began: its release still goes where its press went.
+# Take the seat's input for the plugin node `node` (a node of the plugin's own, not a window): `scope` is one or more of
+# `pointer`, `keyboard`, `both`, `touch` and `tablet` joined by `+` (`pointer+tablet`), and `id` is allocated by the
+# plugin, per connection, never reused, in the number space of `claim`: `unclaim` ends a grab as it removes a claim.
+# While the grab is held, no client, claim, binding or plugin node but `node` hears the input it takes. The keyboard grab
+# sends every key press and release to `node` as its `key` event (the layout-resolved keysym; the plugin repeats a key
+# itself, the compositor sends no repeats). The pointer grab sends `node` every button press and release of every
+# pointer, its motion wherever the pointer is, and the wheel, each in the node's local space, as it does for a press that
+# holds a node; the client that had the pointer is told it left, and has it again when the grab ends. The touch grab sends
+# `node` each touch point that goes down while it holds, from its `touch_down` through `touch_motion` to its `touch_up`
+# (`button` is the point's slot), and a `touch_cancel` when the touchscreen cancels its points. The tablet grab sends
+# `node` each drawing tablet tool that comes into proximity while it holds, from its `tablet_in` through
+# `tablet_motion`, `tablet_down`, `tablet_up` and `tablet_button` (`button` the tool button's code, `pressed` its edge)
+# to its `tablet_out`; a pad's buttons, rings and strips are not part of it. Touch and tablet events are in the node's
+# local space. The touchpad's gestures are not part of any grab. The grab does not take what a key, button, touch point
+# or tool already held when it began: its release still goes where its press went; a point or tool the grab took stays
+# away from clients until it lifts or leaves, even when the grab ends first.
 #
 # One grab at a time: a grab while another is held, or one whose `node` is not a live node of the plugin, is refused
 # (the call has no answer; `Seat.grabbed` stays as it was). Only the plugin host may grab, on the main seat,
@@ -457,6 +509,95 @@ name = "id"
 type = "int"
 since = "0.2.0"
 
+# Hear a copy of the seat's input on this seat node: `kinds` is one or more of `keys`, `buttons`, `motion`, `scroll` and
+# `touch` joined by `+`, and `id` is allocated by the plugin, per connection, never reused, in the number space of `claim`:
+# `unclaim` ends the observation, and an observation of an id already held replaces it. An observation takes nothing:
+# the input still reaches the client, grab, claim or binding it would have reached, and the seat node also hears it as
+# an `observed_*` event, in global logical coordinates. A key is observed as the layout resolves it, from every
+# keyboard, with no `key` or `text` while the session is not unlocked. The pointer's motion is its last place in each
+# frame, and the wheel's turns in a frame are summed. Only the plugin host may observe, on the main seat; a refused call
+# is logged and has no answer. The observation goes with the plugin that made it. On the call the text is `kinds`.
+[[object.method]]
+name = "observe"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "kinds"
+type = "string"
+since = "0.2.0"
+
+# Press or release the key `key` (a Linux code, `KEY_A` is 30) as if a keyboard of the plugin's had. The input goes
+# through the session's EIS endpoint as the plugin's own EI context and meets the rules an EI client's input does: a
+# code Linux does not define, or a press of a key the plugin already holds, is refused (logged; the call has no answer),
+# and a release of a key it does not hold is dropped. It then reaches the seat as a device's input does: the lock gate,
+# input hooks, grabs, claims, bindings and the focused client. Nothing is sent while the session is not unlocked, so a
+# plugin cannot type into a lock screen. Only the plugin host may send, on the main seat. Every key and button the plugin
+# holds is released when it detaches.
+[[object.method]]
+name = "send_key"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "key"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "pressed"
+type = "bool"
+since = "0.2.0"
+
+# Press or release the pointer button `button` (a Linux code, `BTN_LEFT` is 272), as `send_key` sends a key.
+[[object.method]]
+name = "send_button"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "button"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "pressed"
+type = "bool"
+since = "0.2.0"
+
+# Move the pointer by `dx`, `dy` logical pixels, as a mouse of the plugin's would, under the rules of `send_key`.
+[[object.method]]
+name = "send_motion"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dx"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dy"
+type = "int"
+since = "0.2.0"
+
+# Turn the wheel by `horizontal`, `vertical` in 1/120 of a step (120 is one notch down or right), under the rules of
+# `send_key`.
+[[object.method]]
+name = "send_axis"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "horizontal"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "vertical"
+type = "int"
+since = "0.2.0"
+
 # Claim every pointer button of the pointers that report the name `device` (a name from `Seat.device`, never empty):
 # a press of any button on those pointers (any evdev code, so a pad of side buttons is as claimable as the left button)
 # is withheld from clients, the claims, the bindings and the plugin's nodes, and the owner hears it as `pointer_button`
@@ -481,6 +622,36 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
+# Claim a corner or an edge of the outputs: `region` is `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`,
+# `bottom`, `left` or `right`. Once the pointer has rested within one logical pixel of that border of the output it is on
+# for `dwell_ms` (0 to 10000; 0 fires as it arrives), the owner hears `chord` with the claim's `id`, the region's name as
+# the chord and `press`; when the pointer leaves the region it hears `release`. A region is on every output, so the pointer
+# crosses an edge two outputs share as it passes, and a claim with a dwell fires there only when the pointer rests. The claim
+# takes nothing: the pointer still moves and clients still hear it. Nothing fires while the session is not unlocked or
+# while the plugin grabs the pointer, and a region that
+# fired is released when either begins. `id` is allocated by the plugin, per connection, never reused, and shares its
+# number space with `claim`: `unclaim` removes it, and a `claim_region` of an id already held as a region replaces that
+# claim. A region name or dwell the seat refuses is logged and the claim is not made. Only the owner may claim. The claim
+# goes with the plugin that made it. On the call the text is `region` and the arguments are `id` and `dwell_ms`.
+[[object.method]]
+name = "claim_region"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "region"
+type = "string"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dwell_ms"
+type = "int"
+since = "0.2.0"
+
 # A claimed chord changed state: `state` is `press`, `release` or `repeat`.
 [[object.signal]]
 name = "chord"
@@ -502,11 +673,14 @@ type = "string"
 since = "0.2.0"
 
 # A claimed gesture advanced: `phase` is `begin`, `update`, `end` or `cancel`. `dx` and `dy` are the
-# centroid's movement since the begin, in touchpad units (x to the right, y downward); `scale` is the
-# mean distance of the contacts from their centroid relative to the begin (1 is unchanged, above 1 a
-# spread); `rotation` is the contacts' rotation since the begin in radians, clockwise positive. A swipe
-# reports a scale of 1 and a rotation of 0. `cancel` follows a lift that libinput cancelled, a lock
-# that came up mid-gesture, and ends the gesture without an `end`.
+# centroid's movement since the begin, in touchpad units for a touchpad and in logical pixels for a
+# touchscreen (x to the right, y downward); `scale` is the mean distance of the contacts from their
+# centroid relative to the begin (1 is unchanged, above 1 a spread); `rotation` is the contacts'
+# rotation since the begin in radians, clockwise positive. A touchpad swipe reports a scale of 1 and a
+# rotation of 0. A hold (fingers resting without moving) has no `update`: its
+# `begin` comes once the fingers rest, then `end` when they lift, or `cancel` when they start to move,
+# with no movement, a scale of 1 and a rotation of 0. `cancel` also follows a lift that libinput
+# cancelled and a lock that came up mid-gesture, and ends the gesture without an `end`.
 [[object.signal]]
 name = "gesture"
 since = "0.2.0"

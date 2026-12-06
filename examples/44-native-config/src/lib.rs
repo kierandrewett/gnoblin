@@ -10,7 +10,8 @@
 //! }
 //! ```
 //!
-//! - `greeting` (a string) and `count` (a whole number) are logged with the place they are written at;
+//! - `greeting` (a string) and `count` (a whole number) are logged with the place they are written at, and the greeting is
+//!   emitted as the event `native-config::greeting` for any plugin that listens (`g.on_event`);
 //! - `call` names another plugin's export and its arguments, each read as a bare value is (`"5"` is the number 5), and the plugin
 //!   calls it and logs the answer;
 //! - a key it does not know, or a value of the wrong kind, is logged as a warning with its file and line, and the rest is used.
@@ -45,7 +46,12 @@ fn apply(g: &Gnoblin, block: &Block) {
     }
     if let Some(node) = block.get("greeting") {
         match node.string() {
-            Ok(greeting) => g.log(&format!("config: greeting = {greeting} at {}", node.place())),
+            Ok(greeting) => {
+                g.log(&format!("config: greeting = {greeting} at {}", node.place()));
+                if let Err(error) = g.emit_event("native-config::greeting", &[Val::Text(greeting.to_owned())]) {
+                    g.log(&format!("config: the greeting was not emitted: {error}"));
+                }
+            }
             Err(problem) => g.report_config(&problem),
         }
     }

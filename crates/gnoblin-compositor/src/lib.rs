@@ -456,6 +456,8 @@ impl Compositor {
         let wayland = gnoblin_wayland::Config {
             observer: Some(observer),
             tree: tree.hooks(),
+            // The plugin's `send_*` calls go through the session's EIS endpoint, bound below.
+            seat_injector: Some(config.eis.seat_injector()),
             ..config.wayland
         };
         // The guardian's report goes out once the server is ready, and the X11 factory reports the

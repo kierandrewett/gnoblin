@@ -272,6 +272,10 @@ pub struct Config {
     /// provider. One registered later through `gnoblin-compositor`'s provider slots replaces it
     /// ([`ControlHandle::set_window_manager`]).
     pub window_manager: Option<WindowManagerFactory>,
+    /// Where the plugin's `Seat.send_key`, `send_button`, `send_motion` and `send_axis` calls go: the composition root's
+    /// EIS endpoint, which holds the plugin's input to the rules of an EI client and hands the events back to the seat's
+    /// own input path. [`None`] (the default, and a session with no EIS endpoint) refuses every such call.
+    pub seat_injector: Option<crate::seat_inject::SeatInjector>,
 }
 
 /// An authenticator and the user it checks the lock's password for.
@@ -325,6 +329,7 @@ impl Default for Config {
             pipewire_socket: None,
             lock_check: None,
             window_manager: None,
+            seat_injector: None,
         }
     }
 }
@@ -530,6 +535,7 @@ impl Server {
         state.frame_stats = crate::gpu_memory::Publisher::new(config.frame_stats_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
         state.window_process_override = config.window_process_override;
+        state.seat_injector = config.seat_injector;
         state.plugin_hooks = config.hooks.clone();
         let clock = config.clock.clone();
         // A worker's answer lands here, so the lock settles on the loop that owns the state.
@@ -543,6 +549,10 @@ impl Server {
             .map_err(|error| StartupError::EventLoop(error.into()))?;
         let heads = state.output_heads(backend.as_ref());
         state.publish_output_heads(heads);
+        // What draws each output is written before anyone can attach, when the backend made its renderers with the outputs
+        // (headless, nested), so the first snapshot holds it and no change batch for it reaches a plugin that attached
+        // before the first frame. A backend that makes a renderer on its first draw (DRM) is published after that frame.
+        state.publish_renderers(backend.as_ref());
         // The keyboard is configured before the socket is bound, so the first client that
         // connects already sees the keymap the document asked for.
         if let Some(keyboard) = &config.keyboard {

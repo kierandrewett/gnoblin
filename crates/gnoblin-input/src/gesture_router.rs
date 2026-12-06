@@ -218,6 +218,7 @@ impl GestureSpec {
             return Err(GestureError::EmptyCommand);
         }
         let matcher = match kind {
+            GestureKind::Hold => return Err(GestureError::HoldNotBindable),
             GestureKind::Swipe => {
                 if self.direction.is_some() {
                     return Err(GestureError::UnexpectedDirection);
@@ -246,9 +247,9 @@ impl GestureSpec {
             }
         };
         let threshold = match (kind, self.threshold) {
-            (GestureKind::Swipe, None) => DEFAULT_SWIPE_THRESHOLD,
+            (GestureKind::Swipe | GestureKind::Hold, None) => DEFAULT_SWIPE_THRESHOLD,
             (GestureKind::Pinch, None) => DEFAULT_PINCH_THRESHOLD,
-            (GestureKind::Swipe, Some(threshold)) => {
+            (GestureKind::Swipe | GestureKind::Hold, Some(threshold)) => {
                 // Swipe thresholds are in caller units, so their range is wider than a pinch's
                 // fraction of the starting spread.
                 if !(16.0..=240.0).contains(&threshold) {
@@ -318,6 +319,8 @@ pub enum GestureError {
     UnexpectedDirection,
     /// A pinch with a path, which would be ignored.
     UnexpectedPath,
+    /// A hold, which only a plugin's claim takes: it has no path or direction to match.
+    HoldNotBindable,
     /// The path has fewer than two points.
     PathTooShort {
         /// The number of points given.
@@ -372,6 +375,9 @@ impl fmt::Display for GestureError {
         match self {
             Self::Name(error) => write!(formatter, "{error}"),
             Self::MissingGesture => formatter.write_str("a touchpad gesture needs gesture = \"swipe\" or \"pinch\""),
+            Self::HoldNotBindable => {
+                formatter.write_str("a touchpad hold has no path or direction to bind; a plugin claims it instead")
+            }
             Self::MissingFingers => formatter.write_str("a touchpad gesture needs a finger count from 2 to 5"),
             Self::FingersOutOfRange { fingers } => {
                 write!(formatter, "fingers = {fingers} is outside 2 to 5")

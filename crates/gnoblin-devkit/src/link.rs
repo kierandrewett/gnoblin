@@ -20,6 +20,7 @@ use gnoblin_model::{Fields, Filter, ObjectId, Observation, OperationOutcome, Val
 
 use crate::input::EiSender;
 use crate::plugins::{self, SwitchError};
+use crate::stats::{CompositorFrames, RendererReport};
 
 /// The devices the devkit's remote desktop grant covers, as the RemoteDesktop portal's bitmask: keyboard, pointer and
 /// touch screen.
@@ -107,6 +108,10 @@ pub struct DevkitOutput {
     pub supersample: f64,
     /// Its mode, `<width>x<height>@<refresh>`.
     pub mode: String,
+    /// The compositor's own frame timing for it (`frame_*`), once it presented frames.
+    pub frames: Option<CompositorFrames>,
+    /// What draws it (`renderer_*`), once the session reported it.
+    pub renderer: Option<RendererReport>,
 }
 
 impl DevkitOutput {
@@ -303,6 +308,8 @@ impl DevkitLink {
                     scale: double(properties, "scale").unwrap_or(1.0),
                     supersample: double(properties, "supersample").unwrap_or(1.0),
                     mode: text(properties, "mode"),
+                    frames: compositor_frames(properties),
+                    renderer: renderer_report(properties),
                 })
             })
             .collect();
@@ -701,6 +708,35 @@ fn double(properties: &Fields, name: &str) -> Option<f64> {
     }
 }
 
+/// The compositor's frame figures in an `output` object's properties, or `None` before it presented frames (or from a
+/// session that does not publish them).
+fn compositor_frames(properties: &Fields) -> Option<CompositorFrames> {
+    // A count published as a double is a whole number below 2^53, which the conversion keeps.
+    let count = |name: &str| double(properties, name).map_or(0, |value| value as u64);
+    let presented = count("frame_presented_total");
+    (presented > 0).then(|| CompositorFrames {
+        draw_ms: double(properties, "frame_draw_ms").unwrap_or(0.0),
+        draw_max_ms: double(properties, "frame_draw_max_ms").unwrap_or(0.0),
+        interval_ms: double(properties, "frame_interval_ms").unwrap_or(0.0),
+        interval_max_ms: double(properties, "frame_interval_max_ms").unwrap_or(0.0),
+        missed: count("frame_missed_total"),
+        presented,
+    })
+}
+
+/// What draws an output, from an `output` object's properties, or `None` before the session reported it (or from a
+/// session that does not).
+fn renderer_report(properties: &Fields) -> Option<RendererReport> {
+    let kind = text(properties, "renderer_kind");
+    (!kind.is_empty()).then(|| RendererReport {
+        kind,
+        api_version: text(properties, "renderer_api_version"),
+        device: text(properties, "renderer_device"),
+        driver: text(properties, "renderer_driver"),
+        driver_info: text(properties, "renderer_driver_info"),
+    })
+}
+
 fn text(properties: &Fields, name: &str) -> String {
     match properties.get(name) {
         Some(Value::Text(value)) => value.clone(),
@@ -744,6 +780,8 @@ mod tests {
             scale: 1.5,
             supersample: 2.0,
             mode: "960x600@60".to_owned(),
+            frames: None,
+            renderer: None,
         };
         assert_eq!(output.pixels(), Some((960, 600)));
         assert_eq!(output.scale_percent(), 150);

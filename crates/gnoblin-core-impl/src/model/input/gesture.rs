@@ -1,4 +1,4 @@
-//! Touchpad gestures: a claimed swipe or pinch, and what the fingers do until they leave the pad.
+//! Touchpad gestures: a claimed swipe, pinch or hold, and what the fingers do until they leave the pad.
 //!
 //! The compositor sends a claimed gesture as `begin`, `update`, `end` and `cancel`, and this matcher keeps one run for each claim from
 //! `begin` to the end of its hooks. As for a pointer press ([`super::pointer`]), what a message decides is decided from a turn queued for it.
@@ -243,8 +243,12 @@ fn way_of(hook: &InputHook, sample: FingerSample) -> Option<&'static str> {
     }
 }
 
-/// How far a gesture has gone for the trigger, from 0 to 1. A trigger with a direction counts only its own way.
+/// How far a gesture has gone for the trigger, from 0 to 1. A trigger with a direction counts only its own way. A hold does not move:
+/// it is whole from its begin, and a hold the fingers moved out of is cancelled rather than ended.
 fn progress_of(hook: &InputHook, sample: FingerSample) -> f64 {
+    if hook.trigger.gesture == Some("hold") {
+        return 1.0;
+    }
     if hook.trigger.gesture == Some("pinch") {
         let spread = match hook.trigger.direction {
             Some("in") => 1.0 - sample.scale,

@@ -703,6 +703,8 @@ pub struct State {
     pub(crate) screen_switches: crate::screen_switches::ScreenSwitchState,
     /// The timing of each output's presented frames (`frame_timing.rs`).
     pub(crate) frame_timing: crate::frame_timing::FrameTimings,
+    /// What draws each output, as its screen node holds it (`renderer_identity.rs`).
+    pub(crate) renderers: crate::renderer_identity::PublishedRenderers,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -733,6 +735,14 @@ pub struct State {
     pub(crate) shader_wake: crate::shader_wake::ShaderWake,
     /// The timer that wakes the loop when a closed window the plugin keeps runs out of time: see [`crate::linger`].
     pub(crate) linger_wake: crate::linger::LingerWake,
+    /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
+    pub(crate) hot_regions: crate::hot_region::HotRegions,
+    /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
+    pub(crate) touch_gestures: crate::touch_gesture::TouchGestures,
+    /// Where the plugin's `Seat.send_*` calls go (the composition root's EIS endpoint); [`None`] refuses them.
+    pub(crate) seat_injector: Option<crate::seat_inject::SeatInjector>,
+    /// The plugin's read-only copies of the seat's input: see [`crate::seat_observe`].
+    pub(crate) seat_observers: crate::seat_observe::SeatObservers,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1073,6 +1083,7 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             screen_switches: crate::screen_switches::ScreenSwitchState::default(),
             frame_timing: BTreeMap::new(),
+            renderers: HashMap::new(),
             touch_points: HashMap::new(),
             dragged: None,
             plugin_hooks: crate::PluginHooks::new(),
@@ -1087,6 +1098,10 @@ impl State {
             redraw_waker: None,
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
+            hot_regions: crate::hot_region::HotRegions::default(),
+            touch_gestures: crate::touch_gesture::TouchGestures::default(),
+            seat_injector: None,
+            seat_observers: crate::seat_observe::SeatObservers::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
@@ -1690,6 +1705,7 @@ impl State {
             // A frame queued for a flip on an output that is gone is never shown.
             self.answer_presentation(entry.backend, None);
             self.forget_frame_timing(entry.backend);
+            self.forget_renderer(entry.backend);
             log::debug!(area = "output", connector = %entry.output.name(), "disconnected");
             let mut effects = self.with_seat(|wm, seat| wm.output_removed(entry.backend, seat));
             if self.composer.holder_attached() {
@@ -2268,6 +2284,9 @@ impl State {
         time: InputTime,
     ) {
         self.pointer_position = position;
+        self.observe_motion(position.x, position.y);
+        // A corner or edge a plugin claimed is entered or left wherever the motion goes next.
+        self.follow_hot_regions();
         // The magnifier centres on the pointer, so a moved pointer changes every magnified
         // output. Each output is repainted rather than waiting for other damage to reach it.
         if self.composer.zoom().is_some() {
@@ -2396,6 +2415,11 @@ impl State {
         if scroll.is_empty() {
             return;
         }
+        // An observation of the wheel hears every turn, wherever it goes next.
+        let turned = |axis: Option<gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollAxis>| {
+            axis.map_or(0.0, |axis| axis.pixels)
+        };
+        self.observe_scroll(turned(scroll.horizontal), turned(scroll.vertical));
         // A wheel over a plugin node is the plugin's: the tree gets the pixel distance, and no client does. The
         // plugin's grab of the pointer takes the wheel wherever the pointer is.
         let picked = if self.pointer_grabbed() {
@@ -2893,6 +2917,8 @@ impl State {
                     rect: entry.rect,
                     hdr: entry.hdr.is_some(),
                     hdr_refused: entry.hdr_refused.clone(),
+                    frames: self.published_frames(entry.backend),
+                    renderer: self.renderers.get(&entry.backend).cloned().unwrap_or_default(),
                     name,
                 }
             })
@@ -4309,7 +4335,7 @@ impl State {
     /// Smithay's cancel acts only on a pending frame, and a frame opens with an event, so
     /// each point first gets a motion to the location it was last seen at. That repeats a
     /// position the client already has, and the cancel that follows ends the points.
-    fn cancel_touches(&mut self) {
+    pub(crate) fn cancel_touches(&mut self) {
         if self.touch_points.is_empty() {
             return;
         }
@@ -4904,6 +4930,8 @@ impl Host for State {
         self.follow_screen_switches();
         // A closed window the plugin kept for its close animation goes when the session locks or the plugin host leaves.
         self.follow_lingering();
+        // A corner that fired is released when the session locks or the plugin grabs the pointer.
+        self.follow_hot_regions();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();
@@ -5135,6 +5163,8 @@ impl Host for State {
                 button,
                 pressed,
             } => {
+                // An observation of the buttons hears every edge, wherever it goes next.
+                self.observe_button(button, pressed);
                 // A new press starts a new gesture: a move or resize a client asks for with it starts the next drag.
                 if pressed {
                     self.request_drag = false;
@@ -5228,12 +5258,18 @@ impl Host for State {
             // cannot tell a wheel from a touchpad finger, so the source is the wheel: a client
             // that smooths scrolling still gets the exact fractional steps. A scroll that moved
             // nothing sends nothing, so a client never sees an empty frame.
+            // A turn a plugin's scroll claim takes (`<Super>ScrollDown`) is the plugin's and that axis reaches no client.
             InputEvent::PointerAxis {
-                horizontal, vertical, ..
-            } => self.route_scroll(
-                gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
-                time,
-            ),
+                device,
+                horizontal,
+                vertical,
+            } => {
+                let (horizontal, vertical) = self.route_scroll_claims(device, horizontal, vertical);
+                self.route_scroll(
+                    gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
+                    time,
+                );
+            }
             // A gesture a plugin claimed goes to that plugin and to no client or binding; any other is
             // routed to a configured binding and never to a client. While the session is locked it
             // fires nothing: bindings do not run on the lock screen.
@@ -5262,10 +5298,24 @@ impl Host for State {
                 let Some(entry) = self.outputs.iter().find(|entry| entry.backend == output) else {
                     return;
                 };
-                let location = SmithayPoint::from((
-                    f64::from(position.x + entry.rect.x),
-                    f64::from(position.y + entry.rect.y),
-                ));
+                let rect = entry.rect;
+                let location = SmithayPoint::from((f64::from(position.x + rect.x), f64::from(position.y + rect.y)));
+                // An observation of touch hears every point, wherever it goes next.
+                let step = match phase {
+                    TouchPhase::Down => crate::tree_frame::TouchStep::Down,
+                    TouchPhase::Motion => crate::tree_frame::TouchStep::Motion,
+                    TouchPhase::Up => crate::tree_frame::TouchStep::Up,
+                    TouchPhase::Cancel => crate::tree_frame::TouchStep::Cancel,
+                };
+                self.observe_touch(step, slot, location.x, location.y);
+                // A grab that takes touch takes a point that goes down while it holds, until that point lifts.
+                if self.route_grab_touch(slot, PointF::new(location.x, location.y), phase) {
+                    return;
+                }
+                // A touchscreen gesture a plugin claimed takes the points from its begin until the last one lifts.
+                if self.route_touch_gesture(rect, slot, (location.x, location.y), phase) {
+                    return;
+                }
                 self.touch_input(slot, location, phase, time);
             }
             // A device joining or leaving changes no focus or pointer state; the seat records it, tells the
@@ -5276,8 +5326,12 @@ impl Host for State {
             // Taken before the gates, above.
             InputEvent::Keymap { .. } | InputEvent::Modifiers { .. } => {}
             // A drawing tablet's tool goes to the client under it and its pad to the client with the keyboard; a tool
-            // moves no pointer.
-            InputEvent::Tablet(event) => gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event),
+            // moves no pointer. A grab that takes tablets takes a tool that comes near while it holds.
+            InputEvent::Tablet(event) => {
+                if !self.route_grab_tablet(&event) {
+                    gnoblin_wayland_protocols::zwp_tablet_v2::input(self, event);
+                }
+            }
         }
     }
 

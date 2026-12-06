@@ -346,6 +346,50 @@ since = "0.2.0"
 default = 0.0
 readonly = true
 
+# What draws the output, read-only, as the driver reports it; nothing is interpreted. The compositor writes them when the
+# output's renderer is made, and again only if the renderer is made anew (a GPU reset). A value the driver does not
+# report is empty. `renderer_kind` is `gles`, `vulkan` or `software`. `renderer_api_version` is the version of the
+# graphics API: `3.2` for OpenGL ES (`GL_MAJOR_VERSION` and `GL_MINOR_VERSION`), `1.4.311` for Vulkan (the device's
+# `apiVersion`), empty for software. `renderer_device` is the device as the driver names it (`GL_RENDERER`, or the
+# Vulkan device's `deviceName`), empty for software. `renderer_driver` is the driver's name for itself
+# (`eglGetDisplayDriverName` for OpenGL ES, empty when the EGL display does not offer `EGL_MESA_query_driver`; the
+# Vulkan driver's `driverName`; `pixman` for software). `renderer_driver_info` is what the driver says of its version:
+# the vendor part of `GL_VERSION` after `OpenGL ES N.M`, or the Vulkan driver's `driverInfo`.
+[[object.property]]
+name = "renderer_kind"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+[[object.property]]
+name = "renderer_api_version"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+[[object.property]]
+name = "renderer_device"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+[[object.property]]
+name = "renderer_driver"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+[[object.property]]
+name = "renderer_driver_info"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or

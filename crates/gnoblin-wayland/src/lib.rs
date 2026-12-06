@@ -226,6 +226,7 @@ mod frame_stats;
 mod frame_timing;
 mod glue;
 mod gpu_memory;
+mod hot_region;
 mod interactive;
 mod keyboard;
 mod layer_draw;
@@ -249,10 +250,13 @@ mod popup;
 mod presentation;
 mod process;
 mod protocols;
+mod renderer_identity;
 mod request_guard;
 mod request_tap;
 mod screen_switches;
 mod seat_grab;
+mod seat_inject;
+mod seat_observe;
 mod selection_bridge;
 mod server;
 mod session_lock;
@@ -261,6 +265,7 @@ mod state;
 mod subsurface_position;
 mod surface_override;
 mod surface_tree;
+mod touch_gesture;
 mod touchpad;
 mod tree_frame;
 mod view_capture;
@@ -306,6 +311,8 @@ pub use plugin_hooks::{
 };
 /// The protocols plugins serve.
 pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage};
+/// The plugin's `Seat.send_*` input and the way to the EIS endpoint that injects it.
+pub use seat_inject::{SeatInjection, SeatInjector};
 /// Server configuration, control handle, input sink, startup and loop errors.
 pub use server::{
     CAST_TIMEOUT, Config, ControlHandle, CursorSettings, DEFAULT_PRIVILEGED_SOCKET_NAME, DEFAULT_SOCKET_NAME,
@@ -324,9 +331,9 @@ pub use smithay::wayland::{Dispatch2, GlobalDispatch2};
 /// The tree's frame boundary: the queue the plugin's transactions wait in, and the batch a
 /// frame publishes for the plugin's mirror.
 pub use tree_frame::{
-    ChordEvent, ChordState, FrameTreeEvent, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
-    TREE_FRAME_BUDGET, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput, TreeQueue, TreeRequest,
-    keysym_name, keysym_text,
+    ChordEvent, ChordState, FrameTreeEvent, ObservedInput, PointerButtonEvent, PointerChordEvent, PointerChordPhase,
+    TREE_FRAME_BUDGET, TabletStep, TouchStep, TreeAnswer, TreeBatch, TreeFrame, TreeFrameInput, TreeHooks, TreeInput,
+    TreeQueue, TreeRequest, keysym_name, keysym_text,
 };
 
 /// Protocol extension trait and host traits, with the activation and surface types they use.

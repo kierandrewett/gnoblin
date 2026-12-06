@@ -203,6 +203,12 @@ impl Handle {
             phase,
         });
     }
+
+    /// Queues one drawing tablet event, with the first output as the output a tool event names.
+    fn tablet(&self, event: impl FnOnce(gnoblin_types::OutputId) -> gnoblin_backend::tablet::TabletEvent) {
+        let output = self.snapshot().outputs().first().copied().expect("an output");
+        self.control.inject_input(InputEvent::Tablet(event(output)));
+    }
 }
 
 /// Stops the session when the worker finishes, including when it panics.
@@ -2704,7 +2710,16 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
         class == "seat"
             && matches!(
                 method,
-                "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "grab" | "ungrab" | "unclaim"
+                "claim"
+                    | "claim_gesture"
+                    | "claim_touch_gesture"
+                    | "claim_device"
+                    | "claim_pointer"
+                    | "claim_region"
+                    | "observe"
+                    | "grab"
+                    | "ungrab"
+                    | "unclaim"
             )
     }
 }
@@ -3810,6 +3825,202 @@ fn a_claimed_swipe_reaches_the_plugin_from_begin_to_end() {
 }
 
 #[test]
+fn a_claimed_hold_reaches_the_plugin_as_a_begin_and_its_end_or_cancel() {
+    use gnoblin_backend::RawTouchpadPhase::{Begin, Cancel, End};
+    use gnoblin_input::GesturePhase;
+    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        assert!(
+            apply_on_plugin(
+                &queue,
+                &mut 0,
+                TreeTransaction::new(vec![
+                    TreeOp::New {
+                        class: "seat".to_owned(),
+                        id: CLAIM_SEAT,
+                    },
+                    TreeOp::TreeCall {
+                        node: CLAIM_SEAT,
+                        method: "claim_gesture".to_owned(),
+                        args: vec![1, 3],
+                        token: 1,
+                        text: SecretText::new("hold"),
+                    },
+                ]),
+            ),
+            "the plugin's hold claim applies"
+        );
+        let hold = |phase| {
+            InputEvent::Touchpad(gnoblin_backend::RawTouchpadSample {
+                device: DeviceId::new(1),
+                phase,
+                kind: gnoblin_backend::RawTouchpadKind::Hold,
+                fingers: 3,
+                dx: 0.0,
+                dy: 0.0,
+                scale: 1.0,
+                angle: 0.0,
+            })
+        };
+        // A three-finger swipe is not the hold's; a hold that lifts ends, and one the fingers moved out of is cancelled.
+        swipe_gesture(session, 3);
+        for phase in [Begin, End, Begin, Cancel] {
+            session.control.inject_input(hold(phase));
+        }
+
+        let heard = settled_gestures(&batches, 4);
+        let shape: Vec<_> = heard
+            .iter()
+            .map(|(node, delivery)| (*node, delivery.id, delivery.kind, delivery.fingers, delivery.phase))
+            .collect();
+        let hold_of = |phase| (CLAIM_SEAT, 1, gnoblin_input::GestureKind::Hold, 3, phase);
+        assert_eq!(
+            shape,
+            [
+                hold_of(GesturePhase::Begin),
+                hold_of(GesturePhase::End),
+                hold_of(GesturePhase::Begin),
+                hold_of(GesturePhase::Cancel),
+            ]
+        );
+        assert!(
+            heard
+                .iter()
+                .all(|(_, delivery)| (delivery.dx, delivery.dy, delivery.scale) == (0.0, 0.0, 1.0)),
+            "a hold does not move: {heard:?}"
+        );
+    });
+}
+
+/// The plugin creates its seat and claims the touchscreen gestures `claims` (an id and the call's text: `swipe`, or
+/// `left`, a line feed and `swipe`) of two points.
+fn claim_touch_on_plugin(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, claims: &[(i64, &str)]) {
+    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+    let mut ops = vec![TreeOp::New {
+        class: "seat".to_owned(),
+        id: CLAIM_SEAT,
+    }];
+    for (token, (id, text)) in (1..).zip(claims) {
+        ops.push(TreeOp::TreeCall {
+            node: CLAIM_SEAT,
+            method: "claim_touch_gesture".to_owned(),
+            args: vec![*id, 2],
+            token,
+            text: SecretText::new(*text),
+        });
+    }
+    assert!(
+        apply_on_plugin(queue, base, TreeTransaction::new(ops)),
+        "the plugin's touch gesture claims apply"
+    );
+}
+
+/// Two touch points, `from` and 100 pixels below it, go down, move right 30 pixels at a time for `steps` frames, and lift.
+fn two_finger_swipe(session: &Handle, from: Point, steps: i32) {
+    let (top, bottom) = (from, Point::new(from.x, from.y + 100));
+    session.touch(0, top, TouchPhase::Down);
+    session.touch(1, bottom, TouchPhase::Down);
+    for step in 1..=steps {
+        session.touch(0, Point::new(top.x + 30 * step, top.y), TouchPhase::Motion);
+        session.touch(1, Point::new(bottom.x + 30 * step, bottom.y), TouchPhase::Motion);
+    }
+    let end = 30 * steps;
+    session.touch(0, Point::new(top.x + end, top.y), TouchPhase::Up);
+    session.touch(1, Point::new(bottom.x + end, bottom.y), TouchPhase::Up);
+}
+
+#[test]
+fn a_claimed_touchscreen_swipe_takes_the_points_from_the_client_and_reaches_the_plugin() {
+    use gnoblin_input::GesturePhase::{Begin, End, Update};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut client = Client::app(session.socket());
+        let _window = client.map_window("org.gnoblin.Swiped");
+        let geometry = session.focused_window();
+        client.touch_device();
+        claim_touch_on_plugin(&queue, &mut 0, &[(1, "swipe")]);
+
+        // A frame closes when a point moves again. The client hears the moves to 30 and 60; the frame at 60, closed when the
+        // first point moves to 90, has moved the centroid 60 > 48, so the swipe begins, the client's points are cancelled
+        // and the move to 90 is withheld; the frames at 90 and 120 are updates, and the first lift ends the swipe.
+        let at = centre(geometry);
+        two_finger_swipe(session, Point::new(at.x, at.y - 50), 4);
+        let heard = settled_gestures(&batches, 4);
+        let phases: Vec<_> = heard
+            .iter()
+            .map(|(node, delivery)| (*node, delivery.id, delivery.fingers, delivery.phase, delivery.dx))
+            .collect();
+        assert_eq!(
+            phases,
+            [
+                (CLAIM_SEAT, 1, 2, Begin, 0.0),
+                (CLAIM_SEAT, 1, 2, Update, 30.0),
+                (CLAIM_SEAT, 1, 2, Update, 60.0),
+                (CLAIM_SEAT, 1, 2, End, 60.0)
+            ],
+            "the plugin hears the swipe from its begin, in logical pixels"
+        );
+        let state = client.wait_for(|state| state.touch_cancels == 1);
+        assert_eq!(state.touch_downs.len(), 2, "the points went down on the client");
+        // Before the cancel the seat moves each point to where the client last saw it, so the client hears the frame at 60
+        // a second time; nothing past it reaches the client.
+        assert!(state.touch_motions.len() >= 4, "{:?}", state.touch_motions);
+        let (before, at_cancel) = state.touch_motions.split_at(4);
+        let mut at_cancel = at_cancel.to_vec();
+        at_cancel.sort_by_key(|motion| motion.0);
+        assert_eq!(
+            at_cancel,
+            before[2..],
+            "the client hears the two frames before the swipe began, then only where the points were at the cancel: {:?}",
+            state.touch_motions
+        );
+        assert!(state.touch_ups.is_empty(), "the lifts were the plugin's: {:?}", state.touch_ups);
+
+        // Once every point has lifted, the next touch is the client's again.
+        session.touch(0, at, TouchPhase::Down);
+        let state = client.wait_for(|state| state.touch_downs.len() == 3);
+        assert_eq!(state.touch_cancels, 1);
+    });
+}
+
+#[test]
+fn a_touchscreen_swipe_claimed_from_an_edge_takes_only_a_swipe_that_starts_there() {
+    use gnoblin_input::GesturePhase::{Begin, End, Update};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut client = Client::app(session.socket());
+        let _window = client.map_window("org.gnoblin.EdgeSwiped");
+        let geometry = session.focused_window();
+        client.touch_device();
+        claim_touch_on_plugin(&queue, &mut 0, &[(2, "left\nswipe")]);
+
+        // A swipe in the middle of the window is not from the left edge: the client keeps its points to the lifts.
+        let at = centre(geometry);
+        two_finger_swipe(session, Point::new(at.x, at.y - 50), 4);
+        let state = client.wait_for(|state| state.touch_ups.len() == 2);
+        assert_eq!(state.touch_cancels, 0, "nothing took the swipe");
+        assert_eq!(state.touch_motions.len(), 8);
+        assert!(gesture_events(&batches).is_empty(), "the plugin hears nothing of it");
+
+        // Points that go down 10 pixels from the output's left border start an edge swipe.
+        two_finger_swipe(session, Point::new(10, 200), 4);
+        let heard = settled_gestures(&batches, 4);
+        let phases: Vec<_> = heard
+            .iter()
+            .map(|(_, delivery)| (delivery.id, delivery.phase))
+            .collect();
+        assert_eq!(phases, [(2, Begin), (2, Update), (2, Update), (2, End)]);
+    });
+}
+
+#[test]
 fn a_swipe_nobody_claimed_sends_the_plugin_nothing() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
@@ -4415,6 +4626,178 @@ fn a_press_that_holds_other_modifiers_is_not_the_claims() {
 }
 
 #[test]
+fn a_claimed_scroll_direction_is_withheld_from_the_client_and_each_turn_reaches_the_plugin() {
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = PointerRig::start(session, &batches);
+        claim_chord(&queue, &batches, rig.seat, 1, "<Super>ScrollDown");
+
+        // A notch down with no Super held is nobody's claim: the client scrolls and the plugin hears nothing.
+        session.scroll(0, 120);
+        let state = rig.client.wait_for(|state| !state.scrolls.is_empty());
+        assert_eq!(state.scroll_steps, vec![(wl_pointer::Axis::VerticalScroll, 120)]);
+
+        // With Super held: two notches down are the claim's, a notch up is not, and a diagonal turn gives the claim its
+        // downward part and the client its sideways part.
+        session.key(KEY_LEFTMETA, true);
+        session.scroll(0, 120);
+        session.scroll(0, 120);
+        session.scroll(0, -120);
+        session.scroll(-240, 120);
+        session.key(KEY_LEFTMETA, false);
+        let heard = wait_for_chords(&batches, 6);
+        let state = rig.client.wait_for(|state| state.scroll_steps.len() >= 3);
+        assert_eq!(
+            state.scroll_steps,
+            vec![
+                (wl_pointer::Axis::VerticalScroll, 120),
+                (wl_pointer::Axis::VerticalScroll, -120),
+                (wl_pointer::Axis::HorizontalScroll, -240),
+            ],
+            "the client hears the unclaimed notches and none of the claimed ones"
+        );
+        let turn = |state| {
+            (
+                rig.seat,
+                gnoblin_wayland::ChordEvent {
+                    id: 1,
+                    chord: "<Super>ScrollDown".to_owned(),
+                    state,
+                },
+            )
+        };
+        let (press, release) = (
+            turn(gnoblin_wayland::ChordState::Press),
+            turn(gnoblin_wayland::ChordState::Release),
+        );
+        assert_eq!(
+            heard,
+            vec![
+                press.clone(),
+                release.clone(),
+                press.clone(),
+                release.clone(),
+                press,
+                release
+            ],
+            "each claimed turn is the chord's press and release on the chord signal"
+        );
+
+        // Super is up again: a notch down is the client's.
+        session.scroll(0, 120);
+        let state = rig.client.wait_for(|state| state.scroll_steps.len() >= 4);
+        assert_eq!(state.scroll_steps[3], (wl_pointer::Axis::VerticalScroll, 120));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            chord_events(&batches).len(),
+            6,
+            "an unclaimed turn tells the plugin nothing"
+        );
+    });
+}
+
+/// The chord event the plugin hears for the region claim `id` named `region`.
+fn region_event(
+    seat: NodeId,
+    id: i64,
+    region: &str,
+    state: gnoblin_wayland::ChordState,
+) -> (NodeId, gnoblin_wayland::ChordEvent) {
+    (
+        seat,
+        gnoblin_wayland::ChordEvent {
+            id,
+            chord: region.to_owned(),
+            state,
+        },
+    )
+}
+
+#[test]
+fn a_claimed_corner_fires_when_the_pointer_arrives_and_lets_go_when_it_leaves() {
+    use gnoblin_wayland::ChordState::{Press, Release};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        call_on_plugin(&queue, &batches, rig.seat, "claim_region", vec![1, 0], "top-left");
+
+        // Along the top edge is not the corner; the corner itself fires at once.
+        session.move_pointer(Point::new(300, 0));
+        thread::sleep(Duration::from_millis(100));
+        assert!(chord_events(&batches).is_empty(), "the top edge is not the corner");
+        session.move_pointer(Point::new(0, 0));
+        let heard = wait_for_chords(&batches, 1);
+        assert_eq!(heard, vec![region_event(rig.seat, 1, "top-left", Press)]);
+
+        // Leaving lets go, once; coming back presses again.
+        session.move_pointer(rig.at);
+        wait_for_chords(&batches, 2);
+        session.move_pointer(rig.at);
+        session.move_pointer(Point::new(0, 0));
+        let heard = wait_for_chords(&batches, 3);
+        assert_eq!(
+            heard,
+            vec![
+                region_event(rig.seat, 1, "top-left", Press),
+                region_event(rig.seat, 1, "top-left", Release),
+                region_event(rig.seat, 1, "top-left", Press),
+            ]
+        );
+
+        // Once the claim is gone, leaving and coming back tell the plugin nothing.
+        call_on_plugin(&queue, &batches, rig.seat, "unclaim", vec![1], "");
+        session.move_pointer(rig.at);
+        session.move_pointer(Point::new(0, 0));
+        session.move_pointer(rig.at);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            chord_events(&batches).len(),
+            3,
+            "an unclaimed corner tells the plugin nothing"
+        );
+    });
+}
+
+#[test]
+fn a_claimed_edge_waits_for_the_pointer_to_rest_for_its_dwell() {
+    use gnoblin_wayland::ChordState::{Press, Release};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        call_on_plugin(&queue, &batches, rig.seat, "claim_region", vec![2, 300], "left");
+
+        // A pass along the edge that leaves before the dwell is over fires nothing.
+        session.move_pointer(Point::new(0, rig.at.y));
+        thread::sleep(Duration::from_millis(50));
+        session.move_pointer(rig.at);
+        thread::sleep(Duration::from_millis(400));
+        assert!(
+            chord_events(&batches).is_empty(),
+            "the pointer did not rest on the edge"
+        );
+
+        // Resting there fires once the dwell is over, with no further motion, and leaving lets go.
+        let arrived = Instant::now();
+        session.move_pointer(Point::new(0, rig.at.y));
+        let heard = wait_for_chords(&batches, 1);
+        assert!(
+            arrived.elapsed() >= Duration::from_millis(300),
+            "the press waited for the dwell: {:?}",
+            arrived.elapsed()
+        );
+        assert_eq!(heard, vec![region_event(rig.seat, 2, "left", Press)]);
+        session.move_pointer(rig.at);
+        let heard = wait_for_chords(&batches, 2);
+        assert_eq!(heard[1], region_event(rig.seat, 2, "left", Release));
+    });
+}
+
+#[test]
 fn a_competing_claim_of_the_chord_is_refused_and_the_first_holder_keeps_it() {
     let (queue, batches, config) = claim_session();
     let session = Session::with_config(config);
@@ -4953,6 +5336,10 @@ fn describe(input: &gnoblin_wayland::TreeInput) -> String {
         TreeInput::Key { pressed, keysym } => {
             format!("key {} {:#x}", if pressed { "down" } else { "up" }, keysym.get())
         }
+        TreeInput::Touch { slot, x, y, .. } => format!("{} {slot} {x:.2} {y:.2}", input.name()),
+        TreeInput::Tablet {
+            x, y, button, pressed, ..
+        } => format!("{} {x:.2} {y:.2} {button:#x} {pressed}", input.name()),
     }
 }
 
@@ -5644,6 +6031,288 @@ fn a_pointer_that_leaves_while_its_button_is_held_tells_the_owner_it_was_release
                 .collect::<Vec<_>>(),
             [(BTN_SIDE, true), (BTN_SIDE, false)],
             "the release will never come, so the owner is not left holding the button"
+        );
+    });
+}
+
+#[test]
+fn a_touch_grab_takes_the_points_that_go_down_while_it_holds_and_leaves_the_pointer() {
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        rig.client.touch_device();
+        rig.grab(&queue, &batches, 1, "touch");
+        wait_grab(&batches, rig.seat, "touch");
+
+        let (x, y) = rig.local();
+        session.touch(0, rig.at, TouchPhase::Down);
+        session.touch(0, Point::new(rig.at.x + 4, rig.at.y + 2), TouchPhase::Motion);
+        session.touch(0, Point::new(rig.at.x + 4, rig.at.y + 2), TouchPhase::Up);
+        assert_eq!(
+            wait_for_node_inputs(&batches, GRAB_NODE, 3),
+            [
+                format!("touch_down 0 {x:.2} {y:.2}"),
+                format!("touch_motion 0 {:.2} {:.2}", x + 4.0, y + 2.0),
+                format!("touch_up 0 {:.2} {:.2}", x + 4.0, y + 2.0),
+            ],
+            "the node hears the point in its own space, though it went down on the window"
+        );
+        assert_eq!(
+            rig.client.state.pointer_leaves, 0,
+            "a touch grab leaves the pointer with its client"
+        );
+
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        wait_grab(&batches, rig.seat, "");
+        session.touch(1, rig.at, TouchPhase::Down);
+        session.touch(1, rig.at, TouchPhase::Up);
+        let state = rig.client.wait_for(|state| !state.touch_downs.is_empty());
+        assert_eq!(
+            state.touch_downs.len(),
+            1,
+            "the client heard none of the grabbed point and gets the next one"
+        );
+        assert_eq!(state.touch_cancels, 0);
+        assert_eq!(
+            node_inputs(&batches, GRAB_NODE).len(),
+            3,
+            "the node hears no touch after the grab"
+        );
+    });
+}
+
+#[test]
+fn a_tablet_grab_takes_a_tool_that_comes_near_while_it_holds_until_it_leaves() {
+    use gnoblin_backend::tablet::{TabletAxes, TabletEvent, TabletTool};
+    use gnoblin_types::PointF;
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        rig.grab(&queue, &batches, 1, "pointer+tablet");
+        wait_grab(&batches, rig.seat, "pointer+tablet");
+
+        let pen = TabletTool::pen(7);
+        let device = DeviceId::VIRTUAL;
+        let at = PointF::new(f64::from(rig.at.x), f64::from(rig.at.y));
+        let moved = PointF::new(at.x + 6.0, at.y);
+        let (x, y) = rig.local();
+        session.tablet(|output| TabletEvent::ToolIn {
+            device,
+            output,
+            tool: pen,
+            position: at,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|output| TabletEvent::ToolMotion {
+            device,
+            output,
+            tool: pen,
+            position: moved,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|_| TabletEvent::ToolTip {
+            device,
+            tool: pen,
+            down: true,
+        });
+        session.tablet(|_| TabletEvent::ToolButton {
+            device,
+            tool: pen,
+            button: 0x14b,
+            pressed: true,
+        });
+        session.tablet(|_| TabletEvent::ToolTip {
+            device,
+            tool: pen,
+            down: false,
+        });
+        session.tablet(|_| TabletEvent::ToolOut { device, tool: pen });
+        let (mx, my) = (x + 6.0, y);
+        assert_eq!(
+            wait_for_node_inputs(&batches, GRAB_NODE, 6),
+            [
+                format!("tablet_in {x:.2} {y:.2} 0x0 false"),
+                format!("tablet_motion {mx:.2} {my:.2} 0x0 false"),
+                format!("tablet_down {mx:.2} {my:.2} 0x0 true"),
+                format!("tablet_button {mx:.2} {my:.2} 0x14b true"),
+                format!("tablet_up {mx:.2} {my:.2} 0x0 false"),
+                format!("tablet_out {mx:.2} {my:.2} 0x0 false"),
+            ],
+            "the node hears the tool's proximity, motion, tip and button in its own space"
+        );
+
+        // A pad is never the grab's, and a tool that came near before the grab is not either.
+        session.tablet(|_| TabletEvent::PadButton {
+            device,
+            button: 0,
+            pressed: true,
+        });
+        call_on_plugin(&queue, &batches, rig.seat, "ungrab", vec![1], "");
+        wait_grab(&batches, rig.seat, "");
+        session.tablet(|output| TabletEvent::ToolIn {
+            device,
+            output,
+            tool: pen,
+            position: at,
+            axes: TabletAxes::default(),
+        });
+        session.tablet(|_| TabletEvent::ToolOut { device, tool: pen });
+        // The keys come after the tablet events on the same input queue: once the client has them, the seat has routed those.
+        session.key(KEY_A, true);
+        session.key(KEY_A, false);
+        rig.client.wait_for(|state| state.key_edges.len() >= 2);
+        assert_eq!(
+            node_inputs(&batches, GRAB_NODE).len(),
+            6,
+            "the node hears no tablet event after the grab"
+        );
+    });
+}
+
+/// The observed copies of the seat's input `seat` was sent, in order.
+fn observed(batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>, seat: NodeId) -> Vec<gnoblin_wayland::ObservedInput> {
+    batches
+        .lock()
+        .expect("the batch lock")
+        .iter()
+        .flat_map(|batch| batch.events.iter())
+        .filter(|event| event.node == seat)
+        .filter_map(|event| match event.event {
+            gnoblin_wayland::TreeFrameInput::Observed(observed) => Some(observed),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits until `seat` has been sent an observation `done` accepts, and returns every observation so far.
+fn wait_observed(
+    batches: &Mutex<Vec<gnoblin_wayland::TreeBatch>>,
+    seat: NodeId,
+    done: impl Fn(&[gnoblin_wayland::ObservedInput]) -> bool,
+) -> Vec<gnoblin_wayland::ObservedInput> {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let heard = observed(batches, seat);
+        if done(&heard) {
+            return heard;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the seat never heard the observation; it heard {heard:?}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn an_observation_hears_the_seats_input_takes_none_of_it_and_names_no_key_while_locked() {
+    use gnoblin_wayland::ObservedInput;
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut rig = GrabRig::start(session, &queue, &batches);
+        call_on_plugin(
+            &queue,
+            &batches,
+            rig.seat,
+            "observe",
+            vec![1],
+            "keys+buttons+motion+scroll",
+        );
+
+        session.key(KEY_A, true);
+        session.key(KEY_A, false);
+        let state = rig.client.wait_for(|state| state.key_edges.len() >= 2);
+        assert_eq!(
+            state.key_edges,
+            vec![(KEY_A, true), (KEY_A, false)],
+            "the client still has the keys"
+        );
+        button_edge(session, BTN_LEFT, true);
+        button_edge(session, BTN_LEFT, false);
+        session.move_pointer_by(5, 3);
+        session.move_pointer_by(5, 3);
+        session.scroll(0, 120);
+        session.scroll(0, 120);
+        let (x, y) = (f64::from(rig.at.x), f64::from(rig.at.y));
+        let heard = wait_observed(&batches, rig.seat, |heard| {
+            heard
+                .iter()
+                .filter_map(|observed| match *observed {
+                    ObservedInput::Scroll { dy, .. } => Some(dy),
+                    _ => None,
+                })
+                .sum::<f64>()
+                >= 30.0
+        });
+        let keysym = |symbol: u32| Some(gnoblin_types::Keysym::new(symbol));
+        assert_eq!(
+            heard[..4],
+            [
+                ObservedInput::Key {
+                    pressed: true,
+                    keysym: keysym(KEYSYM_A)
+                },
+                ObservedInput::Key {
+                    pressed: false,
+                    keysym: keysym(KEYSYM_A)
+                },
+                ObservedInput::Button {
+                    button: BTN_LEFT,
+                    pressed: true,
+                    x,
+                    y
+                },
+                ObservedInput::Button {
+                    button: BTN_LEFT,
+                    pressed: false,
+                    x,
+                    y
+                },
+            ],
+            "the keys as the layout made them, then the click at the pointer: {heard:?}"
+        );
+        // The motions of one frame are one, and so are its turns of the wheel: however the frames fell, the last motion is
+        // where the pointer went and the turns add up to both.
+        let motions: Vec<(f64, f64)> = heard
+            .iter()
+            .filter_map(|observed| match *observed {
+                ObservedInput::Motion { x, y } => Some((x, y)),
+                _ => None,
+            })
+            .collect();
+        assert!((1..=2).contains(&motions.len()), "{heard:?}");
+        assert_eq!(motions.last(), Some(&(x + 10.0, y + 6.0)), "{heard:?}");
+        let turns = heard
+            .iter()
+            .filter(|observed| matches!(observed, ObservedInput::Scroll { .. }))
+            .count();
+        assert!((1..=2).contains(&turns), "{heard:?}");
+        rig.client.wait_for(|state| state.pointer_buttons >= 2);
+
+        let (_locker, _manager, _lock) = lock_session(session);
+        session.key(KEY_B, true);
+        let heard = wait_observed(&batches, rig.seat, |heard| {
+            heard
+                .iter()
+                .filter(|observed| matches!(observed, ObservedInput::Key { .. }))
+                .count()
+                >= 3
+        });
+        assert_eq!(
+            heard
+                .iter()
+                .rev()
+                .find(|observed| matches!(observed, ObservedInput::Key { .. })),
+            Some(&ObservedInput::Key {
+                pressed: true,
+                keysym: None
+            }),
+            "a key typed at the locked session is observed as an edge with no symbol"
         );
     });
 }

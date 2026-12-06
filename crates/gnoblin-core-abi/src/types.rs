@@ -297,7 +297,8 @@ abi_consts! {
     /// `GnoblinNodeEvent.kind`: a property of a node changed.
     pub const NODE_CHANGED: u32 = 3;
 
-    /// `GnoblinClaim.kind`: a key chord, or a pointer chord when it ends in `Button1` to `Button9`.
+    /// `GnoblinClaim.kind`: a key chord, or a pointer chord when it ends in `Button1` to `Button9`. A chord that ends in `ScrollUp`,
+    /// `ScrollDown`, `ScrollLeft` or `ScrollRight` is pressed and released once for each turn of the wheel that way.
     pub const CLAIM_CHORD: u32 = 1;
     /// `GnoblinClaim.kind`: a touchpad gesture of `subject` kind with `fingers` contacts.
     pub const CLAIM_GESTURE: u32 = 2;
@@ -307,6 +308,14 @@ abi_consts! {
     pub const CLAIM_POINTER: u32 = 4;
     /// `GnoblinClaim.kind`: the seat's pointer, keyboard or both (`subject`) for the plugin node `node`.
     pub const CLAIM_GRAB: u32 = 5;
+    /// `GnoblinClaim.kind`: a corner or edge of the outputs (`subject`: `top-left`, `top-right`, `bottom-left`,
+    /// `bottom-right`, `top`, `bottom`, `left` or `right`), told as a chord's `press` once the pointer has rested there for
+    /// `fingers` milliseconds and its `release` when the pointer leaves.
+    pub const CLAIM_REGION: u32 = 6;
+    /// `GnoblinClaim.kind`: a touchscreen gesture of `fingers` touch points (`subject`: `swipe` or `pinch`, or for a swipe
+    /// from one edge of the screen the edge, a line feed and `swipe`: `left\nswipe`), told as a gesture's steps. Every
+    /// client's touch points are cancelled when the claim takes the gesture.
+    pub const CLAIM_TOUCH_GESTURE: u32 = 7;
 
     /// `GnoblinClaim.flags`: a chord claim withholds the key from clients and the seat's key state ("grab" in the schema).
     pub const CLAIM_FLAG_GRAB: u32 = 1;
@@ -751,16 +760,19 @@ abi_structs! {
     pub struct GnoblinClaim {
         /// Size of this struct, set by the caller.
         pub size: u32,
-        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER` or `CLAIM_GRAB`.
+        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER`, `CLAIM_GRAB`, `CLAIM_REGION` or
+        /// `CLAIM_TOUCH_GESTURE`.
         pub kind: u32,
         /// `CLAIM_FLAG_*` flags.
         pub flags: u32,
         /// Zero.
         pub reserved: u32,
-        /// A gesture's finger count (2 to 5).
+        /// A gesture's finger count (2 to 5), or a region's dwell in milliseconds (0 to 10000).
         pub fingers: i64,
-        /// The chord (`Super+Return`, or one ending in `Button1` for a pointer chord), the gesture kind (`swipe` or
-        /// `pinch`), or a grab's scope (`pointer`, `keyboard` or `both`). Empty for a device or pointer claim.
+        /// The chord (`Super+Return`, or one ending in `Button1` for a pointer chord), the gesture kind (`swipe`, `pinch`
+        /// or `hold`), a grab's scope (`pointer`, `keyboard`, `both`, `touch` or `tablet`, or several joined by `+`), a
+        /// region (`top-left`), or a touchscreen gesture (`swipe`, `pinch`, or an edge, a line feed and `swipe`). Empty for
+        /// a device or pointer claim.
         pub subject: GnoblinStr,
         /// The device a claim is scoped to (a name from the seat's `device`), empty for every device. Required for
         /// `CLAIM_DEVICE` and `CLAIM_POINTER`.
@@ -780,7 +792,7 @@ abi_structs! {
         /// A chord's `press`, `release` or `repeat`; a gesture's or drag's phase (`start`, `update`, `end`, `cancel`, or
         /// a gesture's own); a button's `press` or `release`.
         pub state: GnoblinStr,
-        /// A chord's text, a gesture's kind (`swipe` or `pinch`), a pointer chord's modifiers.
+        /// A chord's text, a gesture's kind (`swipe`, `pinch` or `hold`), a pointer chord's modifiers.
         pub text: GnoblinStr,
         /// A gesture's finger count.
         pub fingers: i64,
@@ -1856,6 +1868,25 @@ abi_structs! {
         /// Posts the protocol error `code` with `message` on the object `object` of a protocol the generation `ctx` serves, which
         /// disconnects its client. Errors and ordering as `protocol_send`. Any thread.
         pub protocol_post_error: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32,
+
+        // ---- Events between plugins. ----
+
+        /// Subscribes the generation `ctx` to the plugin event `name` (any non-empty UTF-8 text; `area::what`, such as
+        /// `osd::shown`, is the convention, as for exports): `invoke` runs on the plugin thread, between dispatches, with
+        /// `member` zero and the emitter's arguments (booleans, integers, doubles and text) for every `event_emit` of `name` by
+        /// any plugin, this one included, as a closure of the object protocol runs; what it puts in `out` is ignored, and a
+        /// failure is logged with the plugin named. Returns a registration that ends with the generation, or with `remove`,
+        /// when `drop_user` runs once; zero for an empty name or a context that is not live (`user` is then not adopted). A
+        /// staged generation hears nothing until it serves. A table too short to hold this field (`table_has`) belongs to a
+        /// core built before it. Plugin thread.
+        pub event_subscribe: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Emits the plugin event `name` with `n_args` arguments at `args` (booleans, integers, doubles and text; copied for
+        /// the call) and returns at once: every subscription to `name` of a serving generation hears it later on the plugin
+        /// thread, in the order the events were emitted, each in the order the subscriptions were made. An event nobody
+        /// subscribes to is dropped. `E_ERR` with the last error saying why for an empty name or an argument of another
+        /// kind; `E_STALE` or `E_RETIRED` for a context that is not live. A table too short to hold this field (`table_has`)
+        /// belongs to a core built before it. Plugin thread.
+        pub event_emit: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize) -> i32,
 
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]

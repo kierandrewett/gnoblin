@@ -204,19 +204,58 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 `focused()` on the clients collection is the window with the keyboard focus, if any. `spawn` takes the program and each
 argument as a separate string, so a space inside a string stays in that argument.
 
-A plugin's triggers also name pointer buttons and touchpad gestures:
+A plugin's triggers also name pointer buttons, the scroll wheel and touchpad gestures:
 
-| Trigger                  | Input                                      |
-| ------------------------ | ------------------------------------------ |
-| `"Super"`                | A tap of Super, with no other key          |
-| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button |
-| `"WheelUp"`              | The scroll wheel up                        |
-| `"Swipe3"`               | A three-finger swipe                       |
+| Trigger                  | Input                                                       |
+| ------------------------ | ----------------------------------------------------------- |
+| `"Super"`                | A tap of Super, with no other key                           |
+| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button                  |
+| `"Super+WheelDown"`      | Each notch the scroll wheel turns down while Super is held  |
+| `"Swipe3"`               | A three-finger swipe                                        |
 
 Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
 
 - A pointer trigger is a button (`MouseLeft`, `MouseMiddle` or `MouseRight`) and `Click` or `Drag`.
+- A wheel trigger is `WheelUp`, `WheelDown`, `WheelLeft` or `WheelRight` with at least one modifier. The binding runs once
+  for each notch, and the window under the pointer does not scroll. A notch the other way still scrolls the window.
 - A gesture is `Swipe` or `Pinch` and 2 to 5 fingers, with an optional direction such as `Swipe3Left` or `Pinch4In`.
+  `Hold` and 2 to 5 fingers (`Hold3`) is fingers resting on the touchpad without moving: the binding runs when they
+  lift, and not if they start to move.
+
+### Hot corners and screen edges
+
+`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor. The region is
+`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`, and the number is how many
+milliseconds the pointer must rest there first. This opens a launcher when the pointer stays in the top-left corner
+for 150 ms:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    g.host().bind_region("top-left", 150, |g, event| {
+        if event.pressed() {
+            g.spawn("fuzzel").ok();
+        }
+    })?;
+    Ok(())
+}
+```
+
+The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
+the pointer and the window under it behave as usual. Nothing fires while the session is locked.
+
+### Touchscreen gestures
+
+`bind_touch_gesture` runs a closure for each step of a swipe or pinch made with two to five fingers on a touchscreen.
+Give it an edge to take only a swipe that starts within 48 pixels of that border of the monitor, such as a two-finger
+swipe in from the left edge.
+
+The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
+the app's touches are cancelled, and it hears nothing more until every finger has lifted. `dx` and `dy` are in logical
+pixels from where the gesture began. A swipe or pinch no plugin takes stays with the app, and nothing is recognised while
+the session is locked.
 
 ### Minimise and restore
 

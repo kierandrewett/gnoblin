@@ -230,7 +230,7 @@ impl State {
             log::warn!(
                 area = "claim",
                 claim = id,
-                "a seat gesture claim names a kind that is not swipe or pinch"
+                "a seat gesture claim names a kind that is not swipe, pinch or hold"
             );
             return;
         };

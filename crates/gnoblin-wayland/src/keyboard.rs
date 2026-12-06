@@ -562,22 +562,36 @@ impl State {
         self.rebuild_keymap();
     }
 
-    /// Applies the seat `claim`, `claim_gesture`, `claim_device`, `claim_pointer`, `grab`, `ungrab` and `unclaim` calls the
-    /// plugin's transactions made.
+    /// Applies the seat `claim`, `claim_gesture`, `claim_touch_gesture`, `claim_device`, `claim_pointer`, `claim_region`,
+    /// `grab`, `ungrab` and `unclaim` calls the plugin's transactions made.
     /// A claim binds its chord in the router, so the router delivers it before any client; a gesture claim takes its
-    /// gesture from the touchpad bindings; a device claim makes a keyboard binding-only; an unclaim removes any.
+    /// gesture from the touchpad bindings; a touch gesture claim takes a touchscreen gesture from the clients; a device
+    /// claim makes a keyboard binding-only; a region claim watches a corner or edge of the outputs; an unclaim removes any.
     pub(crate) fn apply_claims(&mut self, calls: Vec<TreeCall>) {
         let made = calls
             .iter()
             .filter(|call| {
                 matches!(
                     call.method.as_str(),
-                    "claim" | "claim_gesture" | "claim_device" | "claim_pointer"
+                    "claim"
+                        | "claim_gesture"
+                        | "claim_touch_gesture"
+                        | "claim_device"
+                        | "claim_pointer"
+                        | "claim_region"
                 )
             })
             .count();
         let released = calls.iter().filter(|call| call.method == "unclaim").count();
         for call in calls {
+            // The plugin's input goes through the EIS endpoint; a send call has no claim id.
+            if matches!(
+                call.method.as_str(),
+                "send_key" | "send_button" | "send_motion" | "send_axis"
+            ) {
+                self.send_seat_input(&call);
+                continue;
+            }
             let Some(&id) = call.args.first() else {
                 log::warn!(area = "claim", method = %call.method, "a seat claim call has no id");
                 continue;
@@ -586,12 +600,24 @@ impl State {
                 self.claim_gesture(&call, id);
                 continue;
             }
+            if call.method == "claim_touch_gesture" {
+                self.claim_touch_gesture(&call, id);
+                continue;
+            }
             if call.method == "claim_device" {
                 self.claim_device(&call, id);
                 continue;
             }
+            if call.method == "claim_region" {
+                self.claim_region(&call, id);
+                continue;
+            }
             if call.method == "claim_pointer" {
                 self.claim_pointer(&call, id);
+                continue;
+            }
+            if call.method == "observe" {
+                self.begin_observe(&call, id);
                 continue;
             }
             if call.method == "grab" {
@@ -604,6 +630,9 @@ impl State {
             }
             if call.method == "unclaim" {
                 self.touchpad_gestures.claims_mut().unclaim(call.node.get(), id);
+                self.hot_regions.unclaim(call.node, id);
+                self.touch_gestures.unclaim(call.node, id);
+                self.seat_observers.unclaim(call.node, id);
                 self.end_seat_grab_of(call.node, id);
             }
             let name = claim_name(call.node, id);
@@ -680,9 +709,13 @@ impl State {
     /// Releases every claim the plugin that detached held: a claim outlives no connection, so a plugin that
     /// leaves, crashes or is restarted leaves its chords and gestures to the clients and the configured
     /// bindings again, and the plugin that replaces it claims afresh. `kept` names the seats that belong to
-    /// someone else (an observer's own), whose claims stay.
+    /// someone else (an observer's own), whose claims stay. Every key and button the plugin's `send_*` calls
+    /// hold is released with them.
     pub(crate) fn release_plugin_claims(&mut self, kept: &BTreeSet<NodeId>) {
         self.release_claims_where(|node| !kept.contains(&node));
+        if self.composer.main_seat_node().is_some_and(|seat| !kept.contains(&seat)) {
+            self.release_seat_input();
+        }
     }
 
     /// Drops the chord and gesture claims made on the seats `released` names.
@@ -702,6 +735,9 @@ impl State {
         }
         self.touchpad_gestures
             .release_where(|holder| released(NodeId::new(holder)));
+        self.hot_regions.release_where(&released);
+        self.touch_gestures.release_where(&released);
+        self.seat_observers.release_where(&released);
         self.keyboard_tables
             .pressed_claims
             .retain(|_, claim| !released(claim.node));
@@ -1061,6 +1097,8 @@ impl State {
             keycode,
             state,
         } = edge;
+        // An observation of keys hears every edge, wherever it goes next.
+        self.observe_key(state == KeyState::Pressed, symbol);
         let inhibit = if self.focused_shortcuts_inhibited() {
             ShortcutInhibit::Inhibited
         } else {

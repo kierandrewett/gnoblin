@@ -708,6 +708,12 @@ impl NestedTarget {
         self.renderer.footprint()
     }
 
+    /// What this target's renderer draws with, as its driver names it.
+    #[must_use]
+    pub fn identity(&self) -> &gnoblin_render_frame::identity::RendererIdentity {
+        self.renderer.identity()
+    }
+
     /// Applies a new configure: the mode the output is in, the scale it composes at, and how its buffers are shown on
     /// the parent's surface.
     ///

@@ -36,6 +36,15 @@ pub(crate) struct FrameStats {
     missed_total: u64,
     /// The frames the output presented since it appeared.
     presented_total: u64,
+    /// The figures last published, which the session snapshot's `output` objects carry too.
+    published: Option<FrameSummary>,
+}
+
+impl FrameStats {
+    /// The figures last published, or `None` before the output presented frames.
+    pub(crate) fn published(&self) -> Option<FrameSummary> {
+        self.published
+    }
 }
 
 /// The frames of one period.
@@ -109,15 +118,23 @@ impl State {
         }
     }
 
-    /// Publishes each output's figures for the period that ended, when one did.
+    /// Publishes each output's figures for the period that ended, when one did: on the screen node, and in the session
+    /// snapshot the IPC's `output` objects are made from.
     pub(crate) fn publish_frame_stats(&mut self) {
         if !self.frame_stats.due(Instant::now()) {
             return;
         }
+        let mut published = false;
         for output in self.output_ids() {
-            if let Some(summary) = self.frame_stats_of(output).take() {
+            let stats = self.frame_stats_of(output);
+            if let Some(summary) = stats.take() {
+                stats.published = Some(summary);
                 self.composer.set_output_frame_summary(output, &summary);
+                published = true;
             }
+        }
+        if published {
+            self.publish();
         }
     }
 }

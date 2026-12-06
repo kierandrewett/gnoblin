@@ -333,6 +333,35 @@ The function receives each argument as a `Val`:
 What the function returns is the answer the caller prints, and an `Err` is the reason the call failed. Name exports
 `area::verb`. When two plugins export one name, the plugin earlier in [load order](/plugins#load-order) runs it.
 
+## Send events to other plugins
+
+An event tells every plugin that listens that something happened. Unlike an export, an event can have any number of
+listeners, and nothing answers it. Emit one with `g.emit_event`, and listen with `g.on_event`:
+
+```rust
+use gnoblin::{Gnoblin, Val};
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    g.on_event("osd::shown", |g, args| {
+        let what = match args.first() {
+            Some(arg) => arg.text()?,
+            None => "something",
+        };
+        g.log(&format!("the OSD showed {what}"));
+        Ok(())
+    })?;
+    g.emit_event("osd::shown", &[Val::Text("volume".to_owned())])?;
+    Ok(())
+}
+```
+
+The arguments are the same kinds an export takes. `emit_event` returns at once: the listeners run later, between
+callbacks, in the order the events were emitted, so an event never runs another plugin's code inside your callback. Every
+listener of the name hears the event, your own plugin's included. An event that nobody listens to is dropped, and a
+listener added later does not hear it. A listener ends with its plugin's generation, so after a reload only the new
+generation hears events. Name events `area::what`, as you name exports.
+
 ## What a reload keeps
 
 A reload starts a new generation of the plugin beside the old one. The new one takes over in one step, only if its

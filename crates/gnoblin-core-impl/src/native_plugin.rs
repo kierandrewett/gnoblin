@@ -809,6 +809,8 @@ fn turn_until_done(
         if crate::plugin_exports::serve_queued() {
             plugins.commit_settings();
         }
+        // Events between plugins are delivered after the turn, so an emit from a callback never runs a listener inside it.
+        crate::plugin_events::serve_queued();
         match turn {
             Some(code) if code < 0 => {
                 if stopped() {

@@ -238,6 +238,31 @@ pub(crate) fn gl_entry_point(name: &std::ffi::CStr) -> Option<*const std::ffi::c
     (!address.is_null()).then_some(address.cast())
 }
 
+/// `eglGetDisplayDriverName` (`EGL_MESA_query_driver`).
+type DisplayDriverName = unsafe extern "system" fn(ffi::egl::types::EGLDisplay) -> *const std::ffi::c_char;
+
+/// The name the driver of `context`'s display gives itself (`radeonsi`, `iris`, `swrast`), or `None` when the display
+/// does not offer `EGL_MESA_query_driver` or the driver answers nothing.
+pub(crate) fn driver_name(context: &EGLContext) -> Option<String> {
+    let display = context.display();
+    if !display.extensions().iter().any(|name| name == "EGL_MESA_query_driver") {
+        return None;
+    }
+    let address = gl_entry_point(c"eglGetDisplayDriverName")?;
+    // SAFETY: the driver returned this address for `eglGetDisplayDriverName`, whose signature the extension defines as
+    // `const char *(EGLDisplay)`, which `DisplayDriverName` states.
+    let query = unsafe { std::mem::transmute::<*const std::ffi::c_void, DisplayDriverName>(address) };
+    let handle = display.get_display_handle();
+    // SAFETY: the display is initialised and alive (`handle` holds it); the call only reads it.
+    let name = unsafe { query(**handle) };
+    if name.is_null() {
+        return None;
+    }
+    // SAFETY: the driver answers a NUL-terminated string it owns for the display's lifetime, copied out here.
+    let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned();
+    (!name.is_empty()).then_some(name)
+}
+
 /// The owner of a context [`robust_context`] made: destroys it when Smithay's last handle to it drops.
 struct RobustContext {
     display: std::sync::Arc<smithay::backend::egl::display::EGLDisplayHandle>,

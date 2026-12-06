@@ -977,6 +977,15 @@ pub trait Backend<S: Host + 'static> {
         gnoblin_render_frame::footprint::Footprint::default()
     }
 
+    /// What draws `output`, as its driver names it: the renderer kind, the API version, the device and the driver.
+    ///
+    /// The host publishes it to the output's screen node. `None` for an output this backend does not drive, or whose
+    /// renderer is not made yet; a backend with no renderer of its own (a recorder, a test double) answers `None`
+    /// throughout.
+    fn renderer_identity(&self, _output: OutputId) -> Option<&gnoblin_render_frame::identity::RendererIdentity> {
+        None
+    }
+
     /// Deliver queued input to the host and report state changes.
     ///
     /// Input is delivered first so a host that reacts to a mode change sees the

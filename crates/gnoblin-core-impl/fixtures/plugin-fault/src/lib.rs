@@ -16,6 +16,8 @@
 //!   and writes the same line to `echo` and to the log (`fault::echo answers ...`), so a test can tell which plugin's generation
 //!   ran it, that a `call` shortcut reached it, and that the plugin's own log lines carry its name. An argument `fail` makes it
 //!   fail with the words `told to fail`.
+//! - It listens for the event `native-config::greeting` (example 44 emits it) and logs `fault generation N heard
+//!   native-config::greeting: ARGS`, so a test can tell which generation heard an event, and that a retired one hears none.
 //!
 //! Every file the plugin writes holds a line of text, written whole.
 
@@ -45,11 +47,8 @@ fn note(dir: &Path, name: &str, text: &str) {
     }
 }
 
-#[gnoblin::export("fault::echo")]
-fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
-    if args.iter().any(|arg| matches!(arg, Val::Text(text) if text == "fail")) {
-        return Err(Fail::err("told to fail"));
-    }
+/// Each argument with the kind it arrived as: `int:5`, `text:hi`.
+fn words(args: &[Val]) -> String {
     let words: Vec<String> = args
         .iter()
         .map(|arg| match arg {
@@ -60,8 +59,16 @@ fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
             other => format!("{other:?}"),
         })
         .collect();
+    words.join(" ")
+}
+
+#[gnoblin::export("fault::echo")]
+fn echo(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+    if args.iter().any(|arg| matches!(arg, Val::Text(text) if text == "fail")) {
+        return Err(Fail::err("told to fail"));
+    }
     let generation = g.host().info()?.generation;
-    let answer = format!("generation {generation}: {}", words.join(" "));
+    let answer = format!("generation {generation}: {}", words(args));
     if let Some(dir) = std::env::var_os("GNOBLIN_FIXTURE_DIR") {
         note(Path::new(&dir), "echo", &answer);
     }
@@ -79,6 +86,14 @@ fn main(root: &Gnoblin) -> gnoblin::Result<()> {
     );
     assert!(!dir.join("fail-init").exists(), "the fixture was told to fail its init");
     root.export(echo)?;
+    root.on_event("native-config::greeting", |g, args| {
+        let generation = g.host().info()?.generation;
+        g.log(&format!(
+            "fault generation {generation} heard native-config::greeting: {}",
+            words(args)
+        ));
+        Ok(())
+    })?;
 
     // Windows: placed where only this plugin would put them.
     let placed = Rc::new(Cell::new(0u32));

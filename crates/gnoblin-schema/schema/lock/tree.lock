@@ -268,6 +268,11 @@ member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
 member | screen.powered | property bool rw | 0.2.0
 member | screen.primary | property bool rw | 0.2.0
+member | screen.renderer_api_version | property string ro | 0.2.0
+member | screen.renderer_device | property string ro | 0.2.0
+member | screen.renderer_driver | property string ro | 0.2.0
+member | screen.renderer_driver_info | property string ro | 0.2.0
+member | screen.renderer_kind | property string ro | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0
 member | screen.screen_height | property double ro | 0.2.0
@@ -294,6 +299,8 @@ member | seat.claim | method (id:int, chord:string, grab:bool, device:string) | 
 member | seat.claim_device | method (id:int, device:string) | 0.2.0
 member | seat.claim_gesture | method (id:int, kind:string, fingers:int, device:string) | 0.2.0
 member | seat.claim_pointer | method (id:int, device:string) | 0.2.0
+member | seat.claim_region | method (id:int, region:string, dwell_ms:int) | 0.2.0
+member | seat.claim_touch_gesture | method (id:int, kind:string, fingers:int, edge:string) | 0.2.0
 member | seat.clip | property bool rw | 0.2.0
 member | seat.corner_radius | property double rw,animated | 0.2.0
 member | seat.cursor_hidden | property bool rw | 0.2.0
@@ -323,6 +330,7 @@ member | seat.input | property bool rw | 0.2.0
 member | seat.input_mode | property string rw | 0.2.0
 member | seat.middle_click | property string ro | 0.2.0
 member | seat.name | property string ro | 0.2.0
+member | seat.observe | method (id:int, kinds:string) | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
 member | seat.parent | property object:node ro | 0.2.0
 member | seat.pointer_button | signal (claim:int, button:int, state:string, x:double, y:double, time:int) | 0.2.0
@@ -336,6 +344,10 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
+member | seat.send_axis | method (horizontal:int, vertical:int) | 0.2.0
+member | seat.send_button | method (button:int, pressed:bool) | 0.2.0
+member | seat.send_key | method (key:int, pressed:bool) | 0.2.0
+member | seat.send_motion | method (dx:int, dy:int) | 0.2.0
 member | seat.shown_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0

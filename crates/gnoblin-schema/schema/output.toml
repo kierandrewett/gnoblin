@@ -129,6 +129,70 @@ name = "hdr_refused"
 type = "string"
 since = "0.2.0"
 
+# The output's frame timing over the last period the compositor published (half a second by default), the same figures
+# as the screen node's `frame_*` values. `frame_draw_ms` and `frame_draw_max_ms` are the mean and the longest time the
+# compositor took to draw a frame, in milliseconds; `frame_interval_ms` and `frame_interval_max_ms` the mean and the
+# longest time between two frames drawn back to back, in milliseconds (0 when the period had none);
+# `frame_missed_total` the frames shown a refresh late and `frame_presented_total` the frames presented since the output
+# appeared. All are 0 until the output presents its first frames, and an idle output keeps the last figures.
+[[object.property]]
+name = "frame_draw_ms"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "frame_draw_max_ms"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "frame_interval_ms"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "frame_interval_max_ms"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "frame_missed_total"
+type = "double"
+since = "0.2.0"
+
+[[object.property]]
+name = "frame_presented_total"
+type = "double"
+since = "0.2.0"
+
+# What draws the output, as the driver reports it, the same values as the screen node's `renderer_*`: the kind (`gles`,
+# `vulkan` or `software`), the graphics API version, the device, the driver's name for itself and what it says of its
+# version. A value the driver does not report, and every value before the output's renderer is made, is empty.
+[[object.property]]
+name = "renderer_kind"
+type = "string"
+since = "0.2.0"
+
+[[object.property]]
+name = "renderer_api_version"
+type = "string"
+since = "0.2.0"
+
+[[object.property]]
+name = "renderer_device"
+type = "string"
+since = "0.2.0"
+
+[[object.property]]
+name = "renderer_driver"
+type = "string"
+since = "0.2.0"
+
+[[object.property]]
+name = "renderer_driver_info"
+type = "string"
+since = "0.2.0"
+
 # Apply a new configuration to this output. This is the write half of the
 # `DisplayConfig` mapping: one logical monitor is one output in this slice, so the
 # position, scale, transform and mode arrive here rather than in a separate

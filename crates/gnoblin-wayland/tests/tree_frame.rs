@@ -734,6 +734,7 @@ fn pointer_edges_reach_the_plugin_in_the_order_they_arrive_in_one_batch() {
             TreeFrameInput::Gesture(_) => "gesture",
             TreeFrameInput::PointerChord(_) => "pointer_chord",
             TreeFrameInput::PointerButton(_) => "pointer_button",
+            TreeFrameInput::Observed(observed) => observed.name(),
         })
         .collect();
     assert_eq!(names, ["enter", "motion", "press", "release", "scroll", "leave"]);

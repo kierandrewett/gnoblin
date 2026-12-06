@@ -432,6 +432,8 @@ pub fn render(
     state.publish_gpu_memory(backend);
     // Each output's frame figures for the period that ended, published the same way.
     state.publish_frame_stats();
+    // What draws each output, written only when its renderer is new (`renderer_identity.rs`).
+    state.publish_renderers(backend);
     // The power a plugin switched in this turn's transactions (`screen.powered`) reaches the backend now: a still session
     // may have no next turn to carry it.
     state.apply_output_controls(&mut crate::output_control::BackendControl(&mut *backend));

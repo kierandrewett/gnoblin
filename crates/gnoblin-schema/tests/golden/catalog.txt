@@ -64,6 +64,17 @@ object output since 0.2.0 secret false
   property height type uint since 0.2.0 secret false
   property hdr type bool since 0.2.0 secret false
   property hdr_refused type string since 0.2.0 secret false
+  property frame_draw_ms type double since 0.2.0 secret false
+  property frame_draw_max_ms type double since 0.2.0 secret false
+  property frame_interval_ms type double since 0.2.0 secret false
+  property frame_interval_max_ms type double since 0.2.0 secret false
+  property frame_missed_total type double since 0.2.0 secret false
+  property frame_presented_total type double since 0.2.0 secret false
+  property renderer_kind type string since 0.2.0 secret false
+  property renderer_api_version type string since 0.2.0 secret false
+  property renderer_device type string since 0.2.0 secret false
+  property renderer_driver type string since 0.2.0 secret false
+  property renderer_driver_info type string since 0.2.0 secret false
   method apply since 0.2.0 secret false function false
     param x type int since 0.2.0 secret false optional true
     param y type int since 0.2.0 secret false optional true
@@ -673,6 +684,11 @@ object screen since 0.2.0 secret false
   property frame_last_interval_ms type double since 0.2.0 secret false
   property frame_last_missed type bool since 0.2.0 secret false
   property frame_last_presented_ms type double since 0.2.0 secret false
+  property renderer_kind type string since 0.2.0 secret false
+  property renderer_api_version type string since 0.2.0 secret false
+  property renderer_device type string since 0.2.0 secret false
+  property renderer_driver type string since 0.2.0 secret false
+  property renderer_driver_info type string since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -743,6 +759,11 @@ object seat since 0.2.0 secret false
     param kind type string since 0.2.0 secret false
     param fingers type int since 0.2.0 secret false
     param device type string since 0.2.0 secret false
+  method claim_touch_gesture since 0.2.0 secret false function false
+    param id type int since 0.2.0 secret false
+    param kind type string since 0.2.0 secret false
+    param fingers type int since 0.2.0 secret false
+    param edge type string since 0.2.0 secret false
   method claim_device since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
     param device type string since 0.2.0 secret false
@@ -752,9 +773,28 @@ object seat since 0.2.0 secret false
     param scope type string since 0.2.0 secret false
   method ungrab since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
+  method observe since 0.2.0 secret false function false
+    param id type int since 0.2.0 secret false
+    param kinds type string since 0.2.0 secret false
+  method send_key since 0.2.0 secret false function false
+    param key type int since 0.2.0 secret false
+    param pressed type bool since 0.2.0 secret false
+  method send_button since 0.2.0 secret false function false
+    param button type int since 0.2.0 secret false
+    param pressed type bool since 0.2.0 secret false
+  method send_motion since 0.2.0 secret false function false
+    param dx type int since 0.2.0 secret false
+    param dy type int since 0.2.0 secret false
+  method send_axis since 0.2.0 secret false function false
+    param horizontal type int since 0.2.0 secret false
+    param vertical type int since 0.2.0 secret false
   method claim_pointer since 0.2.0 secret false function false
     param id type int since 0.2.0 secret false
     param device type string since 0.2.0 secret false
+  method claim_region since 0.2.0 secret false function false
+    param id type int since 0.2.0 secret false
+    param region type string since 0.2.0 secret false
+    param dwell_ms type int since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
   signal chord since 0.2.0 secret false
     field id type int since 0.2.0 secret false
@@ -1074,6 +1114,28 @@ message Output {
     bool hdr = 15;
     // since 0.2.0
     string hdr_refused = 16;
+    // since 0.2.0
+    double frame_draw_ms = 17;
+    // since 0.2.0
+    double frame_draw_max_ms = 18;
+    // since 0.2.0
+    double frame_interval_ms = 19;
+    // since 0.2.0
+    double frame_interval_max_ms = 20;
+    // since 0.2.0
+    double frame_missed_total = 21;
+    // since 0.2.0
+    double frame_presented_total = 22;
+    // since 0.2.0
+    string renderer_kind = 23;
+    // since 0.2.0
+    string renderer_api_version = 24;
+    // since 0.2.0
+    string renderer_device = 25;
+    // since 0.2.0
+    string renderer_driver = 26;
+    // since 0.2.0
+    string renderer_driver_info = 27;
   }
 
   // Method `apply`, since 0.2.0.
@@ -2553,6 +2615,16 @@ message Screen {
     bool frame_last_missed = 61;
     // since 0.2.0
     double frame_last_presented_ms = 62;
+    // since 0.2.0
+    string renderer_kind = 63;
+    // since 0.2.0
+    string renderer_api_version = 64;
+    // since 0.2.0
+    string renderer_device = 65;
+    // since 0.2.0
+    string renderer_driver = 66;
+    // since 0.2.0
+    string renderer_driver_info = 67;
   }
 
   // Method `capture`, since 0.2.0.
@@ -2712,6 +2784,18 @@ message Seat {
     string device = 4;
   }
 
+  // Method `claim_touch_gesture`, since 0.2.0.
+  message ClaimTouchGestureArgs {
+    // since 0.2.0
+    int64 id = 1;
+    // since 0.2.0
+    string kind = 2;
+    // since 0.2.0
+    int64 fingers = 3;
+    // since 0.2.0
+    string edge = 4;
+  }
+
   // Method `claim_device`, since 0.2.0.
   message ClaimDeviceArgs {
     // since 0.2.0
@@ -2736,12 +2820,62 @@ message Seat {
     int64 id = 1;
   }
 
+  // Method `observe`, since 0.2.0.
+  message ObserveArgs {
+    // since 0.2.0
+    int64 id = 1;
+    // since 0.2.0
+    string kinds = 2;
+  }
+
+  // Method `send_key`, since 0.2.0.
+  message SendKeyArgs {
+    // since 0.2.0
+    int64 key = 1;
+    // since 0.2.0
+    bool pressed = 2;
+  }
+
+  // Method `send_button`, since 0.2.0.
+  message SendButtonArgs {
+    // since 0.2.0
+    int64 button = 1;
+    // since 0.2.0
+    bool pressed = 2;
+  }
+
+  // Method `send_motion`, since 0.2.0.
+  message SendMotionArgs {
+    // since 0.2.0
+    int64 dx = 1;
+    // since 0.2.0
+    int64 dy = 2;
+  }
+
+  // Method `send_axis`, since 0.2.0.
+  message SendAxisArgs {
+    // since 0.2.0
+    int64 horizontal = 1;
+    // since 0.2.0
+    int64 vertical = 2;
+  }
+
   // Method `claim_pointer`, since 0.2.0.
   message ClaimPointerArgs {
     // since 0.2.0
     int64 id = 1;
     // since 0.2.0
     string device = 2;
+  }
+
+  // Method `claim_region`, since 0.2.0.
+  message ClaimRegionArgs {
+    // since 0.2.0
+    int64 id = 1;
+    // since 0.2.0
+    string region = 2;
+    // since 0.2.0
+    int64 dwell_ms = 3;
   }
 
   // Signal `destroyed`, since 0.2.0.

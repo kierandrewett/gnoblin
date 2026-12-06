@@ -45,6 +45,15 @@ pub struct ChordEvent {
     pub state: ChordState,
 }
 
+impl ChordEvent {
+    /// Whether the chord went down (a region: the pointer has rested in it for its dwell), as opposed to a release or a
+    /// repeat. A page can test it without naming the state's type.
+    #[must_use]
+    pub fn pressed(&self) -> bool {
+        self.state == ChordState::Press
+    }
+}
+
 /// The phase of a pointer drag or a touchpad gesture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragPhase {
@@ -97,12 +106,28 @@ pub enum GestureKind {
     Swipe,
     /// Fingers moving apart or together.
     Pinch,
+    /// Fingers resting on the touchpad without moving: a `begin`, then an `end` when they lift or a `cancel` when they
+    /// start to move. Its steps report no movement.
+    Hold,
+}
+
+/// The border of the screen a touchscreen swipe starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenEdge {
+    /// The left border.
+    Left,
+    /// The right border.
+    Right,
+    /// The top border.
+    Top,
+    /// The bottom border.
+    Bottom,
 }
 
 /// One step of a claimed touchpad gesture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GestureEvent {
-    /// `swipe` or `pinch`.
+    /// `swipe`, `pinch` or `hold`.
     pub kind: String,
     /// How many fingers.
     pub fingers: i64,
@@ -142,6 +167,10 @@ pub enum GrabScope {
     Keyboard,
     /// Both.
     Both,
+    /// Every touch point that goes down while the grab holds, until it lifts.
+    Touch,
+    /// Every drawing tablet tool that comes near while the grab holds, until it leaves.
+    Tablet,
 }
 
 impl GrabScope {
@@ -150,6 +179,8 @@ impl GrabScope {
             GrabScope::Pointer => "pointer",
             GrabScope::Keyboard => "keyboard",
             GrabScope::Both => "both",
+            GrabScope::Touch => "touch",
+            GrabScope::Tablet => "tablet",
         }
     }
 }
@@ -263,7 +294,8 @@ impl Host {
     /// `chord` is written either way: `Super+Return`, `Ctrl+Alt+Delete` (the spelling of the spec and of most plugin authors) or the
     /// compositor's own `<Super>Return`, `<Control><Alt>Delete`. It is claimed as it is written: the compositor's parser reads both
     /// spellings as one chord. `f` returns `()` or a `Result` (an `Err` is logged, see [`CallbackResult`](crate::host::CallbackResult)), so
-    /// `|g| g.spawn("foot")` is a whole callback.
+    /// `|g| g.spawn("foot")` is a whole callback. A scroll direction with a modifier, `Super+ScrollDown`, is a chord too: it is pressed
+    /// once for each notch the wheel turns that way, and that notch reaches no client.
     ///
     /// ```no_run
     /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
@@ -346,7 +378,7 @@ impl Host {
     }
 
     /// Claims every touchpad gesture of `kind` with `fingers` contacts (2 to 5) and calls `f` for each step.
-    pub fn bind_gesture<F, R>(&self, kind: GestureKind, fingers: u8, mut f: F) -> Result<Subscription>
+    pub fn bind_gesture<F, R>(&self, kind: GestureKind, fingers: u8, f: F) -> Result<Subscription>
     where
         F: FnMut(&Host, &GestureEvent) -> R + 'static,
         R: CallbackResult,
@@ -354,10 +386,65 @@ impl Host {
         let name = match kind {
             GestureKind::Swipe => "swipe",
             GestureKind::Pinch => "pinch",
+            GestureKind::Hold => "hold",
         };
         let spec = Self::claim_spec(abi::CLAIM_GESTURE, 0, i64::from(fingers), name, "", 0);
+        self.claim_gesture_steps(&spec, "bind_gesture", f)
+    }
+
+    /// Claims every touchscreen gesture of `kind` (a swipe or a pinch; a touchscreen has no hold) made with `fingers` touch
+    /// points (2 to 5), and with `edge` only a swipe that starts at that border of the screen, and calls `f` for each step.
+    /// The clients that had the touch points lose them when the gesture begins; its movement is in logical pixels.
+    ///
+    /// ```no_run
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// use gnoblin_core::host::{GestureKind, ScreenEdge};
+    /// g.bind_touch_gesture(GestureKind::Swipe, 2, Some(ScreenEdge::Left), |_, step| {
+    ///     println!("{:?} {}", step.phase, step.dx);
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn bind_touch_gesture<F, R>(
+        &self,
+        kind: GestureKind,
+        fingers: u8,
+        edge: Option<ScreenEdge>,
+        f: F,
+    ) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &GestureEvent) -> R + 'static,
+        R: CallbackResult,
+    {
+        let name = match kind {
+            GestureKind::Swipe => "swipe",
+            GestureKind::Pinch => "pinch",
+            GestureKind::Hold => "hold",
+        };
+        let subject = match edge {
+            None => name.to_owned(),
+            Some(edge) => {
+                let edge = match edge {
+                    ScreenEdge::Left => "left",
+                    ScreenEdge::Right => "right",
+                    ScreenEdge::Top => "top",
+                    ScreenEdge::Bottom => "bottom",
+                };
+                format!("{edge}\n{name}")
+            }
+        };
+        let spec = Self::claim_spec(abi::CLAIM_TOUCH_GESTURE, 0, i64::from(fingers), &subject, "", 0);
+        self.claim_gesture_steps(&spec, "bind_touch_gesture", f)
+    }
+
+    /// Makes the gesture claim `spec` and calls `f` with each step of a gesture it takes.
+    fn claim_gesture_steps<F, R>(&self, spec: &GnoblinClaim, what: &'static str, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &GestureEvent) -> R + 'static,
+        R: CallbackResult,
+    {
         self.claim_raw(
-            &spec,
+            spec,
             Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_GESTURE {
                     return;
@@ -374,7 +461,52 @@ impl Host {
                         rotation: raw.rotation,
                     },
                 )
-                .settle(g, "bind_gesture");
+                .settle(g, what);
+            }),
+        )
+    }
+
+    /// Claims a corner or edge of the outputs (`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`,
+    /// `left` or `right`) and calls `f` with a [`ChordState::Press`] once the pointer has rested there for `dwell_ms`
+    /// milliseconds (0 to 10000), and a [`ChordState::Release`] when it leaves. The event's `chord` is the region. The pointer
+    /// keeps moving and clients still hear it: a region takes nothing from them.
+    ///
+    /// ```no_run
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// use gnoblin_core::host::ChordState;
+    /// g.bind_region("top-left", 150, |g, event| {
+    ///     if event.state == ChordState::Press {
+    ///         g.spawn("fuzzel").ok();
+    ///     }
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn bind_region<F, R>(&self, region: &str, dwell_ms: u32, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &ChordEvent) -> R + 'static,
+        R: CallbackResult,
+    {
+        let spec = Self::claim_spec(abi::CLAIM_REGION, 0, i64::from(dwell_ms), region, "", 0);
+        self.claim_raw(
+            &spec,
+            Some(move |g: &Host, raw: &RawClaim<'_>| {
+                if raw.kind != abi::CLAIM_EVENT_CHORD {
+                    return;
+                }
+                let state = if raw.state == "release" {
+                    ChordState::Release
+                } else {
+                    ChordState::Press
+                };
+                f(
+                    g,
+                    &ChordEvent {
+                        chord: raw.text.to_owned(),
+                        state,
+                    },
+                )
+                .settle(g, "bind_region");
             }),
         )
     }
@@ -415,10 +547,17 @@ impl Host {
         self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 
-    /// Takes the seat's pointer, keyboard or both for `node`, a node of the plugin's own: while the grab stands, no client, claim or
-    /// other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
+    /// Takes the seat's pointer, keyboard, both, touch or tablets for `node`, a node of the plugin's own: while the grab stands, no
+    /// client, claim or other node hears what it takes, and `node` hears it as events ([`Host::on_node_event`]). One grab at a time.
     pub fn grab_input(&self, node: &Node, scope: GrabScope) -> Result<Subscription> {
-        let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, scope.text(), "", node.id().0);
+        self.grab_inputs(node, &[scope])
+    }
+
+    /// Takes every scope in `scopes` for `node` as one grab, as [`Host::grab_input`] takes one: `&[GrabScope::Pointer,
+    /// GrabScope::Tablet]` takes the pointer and the tablets' tools together.
+    pub fn grab_inputs(&self, node: &Node, scopes: &[GrabScope]) -> Result<Subscription> {
+        let text = scopes.iter().map(|scope| scope.text()).collect::<Vec<_>>().join("+");
+        let spec = Self::claim_spec(abi::CLAIM_GRAB, 0, 0, &text, "", node.id().0);
         self.claim_raw::<fn(&Host, &RawClaim<'_>)>(&spec, None)
     }
 }

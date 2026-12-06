@@ -210,6 +210,16 @@ pub mod screen {
         FRAME_LAST_MISSED = "frame_last_missed";
         /// When the last presented frame reached the screen, in milliseconds of `CLOCK_MONOTONIC`.
         FRAME_LAST_PRESENTED_MS = "frame_last_presented_ms";
+        /// The renderer kind: `gles`, `vulkan` or `software`.
+        RENDERER_KIND = "renderer_kind";
+        /// The graphics API version the renderer's context or device offers.
+        RENDERER_API_VERSION = "renderer_api_version";
+        /// The device, as the driver names it.
+        RENDERER_DEVICE = "renderer_device";
+        /// The driver's name for itself.
+        RENDERER_DRIVER = "renderer_driver";
+        /// What the driver says of its version.
+        RENDERER_DRIVER_INFO = "renderer_driver_info";
     }
 }
 

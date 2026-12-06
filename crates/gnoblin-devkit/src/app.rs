@@ -1891,6 +1891,8 @@ impl Devkit {
             history: stream.map(|stream| &stream.history),
             cpu: self.panel.cpu(),
             now: Instant::now(),
+            frames: output.frames,
+            renderer: output.renderer.as_ref(),
         };
         crate::panel::paint(ctx, area, self.panel.state(), &view);
     }
@@ -2556,6 +2558,8 @@ mod tests {
             scale: 1.0,
             supersample: 1.0,
             mode: "1280x800@60.000".to_owned(),
+            frames: None,
+            renderer: None,
         }
     }
 

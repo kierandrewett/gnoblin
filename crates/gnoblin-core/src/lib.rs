@@ -87,7 +87,7 @@ pub mod host {
     pub use crate::generated::*;
     pub use crate::gnoblin::{CoreStats, Host, LogLevel, ModuleInfo, Poster, ScopedSubscription, Subscription};
     pub use crate::input::{
-        ChordEvent, ChordState, DragPhase, GestureEvent, GestureKind, GrabScope, PointerButton, PointerDrag,
+        ChordEvent, ChordState, DragPhase, GestureEvent, GestureKind, GrabScope, PointerButton, PointerDrag, ScreenEdge,
     };
     pub use crate::owned::Value;
     pub use crate::process::{Command, Process, ProcessExit, Signal, Stream};

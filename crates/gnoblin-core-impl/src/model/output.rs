@@ -270,6 +270,20 @@ pub(super) fn register(builder: &mut Builder) {
                 ],
             )
         })
+        .get("renderer", |state, cx| {
+            let field = |name: &'static str, key: &str| (name, Val::Text(state.read(key).string()));
+            record(
+                cx,
+                "renderer",
+                vec![
+                    field("kind", "renderer_kind"),
+                    field("api_version", "renderer_api_version"),
+                    field("device", "renderer_device"),
+                    field("driver", "renderer_driver"),
+                    field("driver_info", "renderer_driver_info"),
+                ],
+            )
+        })
         .get("mirror_of", |state, cx| {
             let source = state.read("mirror_of").string();
             if source.is_empty() {

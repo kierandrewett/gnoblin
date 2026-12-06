@@ -135,6 +135,36 @@ impl TreeRequest {
     }
 }
 
+/// The step of a grabbed touch point, as a [`TreeInput::Touch`] tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchStep {
+    /// The point went down.
+    Down,
+    /// The point moved.
+    Motion,
+    /// The point lifted.
+    Up,
+    /// The touchscreen cancelled every point.
+    Cancel,
+}
+
+/// The step of a grabbed tablet tool, as a [`TreeInput::Tablet`] tells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabletStep {
+    /// The tool came into proximity.
+    In,
+    /// The tool moved.
+    Motion,
+    /// The tip touched the tablet.
+    Down,
+    /// The tip left the tablet.
+    Up,
+    /// A tool button went down or up.
+    Button,
+    /// The tool left proximity.
+    Out,
+}
+
 /// A pointer event for a plugin node, in that node's local space. The plugin decides what a press
 /// or a scroll means; the compositor only reports where the ray landed.
 #[derive(Clone, Copy, PartialEq)]
@@ -154,6 +184,17 @@ pub enum TreeInput {
     /// A key went down or up while the node holds seat keyboard focus. The keysym is the
     /// layout-resolved symbol; the plugin reads it as `keysym` and `pressed` as the edge.
     Key { pressed: bool, keysym: Keysym },
+    /// A touch point of a grab that takes touch; `slot` names the point until it lifts.
+    Touch { step: TouchStep, slot: u32, x: f64, y: f64 },
+    /// A tablet tool of a grab that takes tablets; `button` and `pressed` are a tool button's code and edge for
+    /// [`TabletStep::Button`], and `pressed` is true for [`TabletStep::Down`].
+    Tablet {
+        step: TabletStep,
+        x: f64,
+        y: f64,
+        button: u32,
+        pressed: bool,
+    },
 }
 
 /// `Debug` by hand because a key's keysym is what was typed, which in a passphrase entry is the passphrase: a
@@ -189,6 +230,27 @@ impl std::fmt::Debug for TreeInput {
                 .field("pressed", &pressed)
                 .field("keysym", &format_args!("<redacted>"))
                 .finish(),
+            Self::Touch { step, slot, x, y } => f
+                .debug_struct("Touch")
+                .field("step", &step)
+                .field("slot", &slot)
+                .field("x", &x)
+                .field("y", &y)
+                .finish(),
+            Self::Tablet {
+                step,
+                x,
+                y,
+                button,
+                pressed,
+            } => f
+                .debug_struct("Tablet")
+                .field("step", &step)
+                .field("x", &x)
+                .field("y", &y)
+                .field("button", &button)
+                .field("pressed", &pressed)
+                .finish(),
         }
     }
 }
@@ -205,6 +267,20 @@ impl TreeInput {
             Self::Enter { .. } => "enter",
             Self::Leave => "leave",
             Self::Key { .. } => "key",
+            Self::Touch { step, .. } => match step {
+                TouchStep::Down => "touch_down",
+                TouchStep::Motion => "touch_motion",
+                TouchStep::Up => "touch_up",
+                TouchStep::Cancel => "touch_cancel",
+            },
+            Self::Tablet { step, .. } => match step {
+                TabletStep::In => "tablet_in",
+                TabletStep::Motion => "tablet_motion",
+                TabletStep::Down => "tablet_down",
+                TabletStep::Up => "tablet_up",
+                TabletStep::Button => "tablet_button",
+                TabletStep::Out => "tablet_out",
+            },
         }
     }
 }
@@ -267,6 +343,82 @@ pub enum TreeFrameInput {
     PointerChord(PointerChordEvent),
     /// A button of a pointer a `claim_pointer` claimed went down or up. The claim is the plugin's, named by its `claim`.
     PointerButton(PointerButtonEvent),
+    /// A copy of the seat's input for a `Seat.observe` the plugin made, sent to the seat node.
+    Observed(ObservedInput),
+}
+
+/// The seat's input as an observation hears it, in global logical coordinates.
+#[derive(Clone, Copy, PartialEq)]
+pub enum ObservedInput {
+    /// A key edge; `keysym` is what the layout made of it, or `None` while the session is not unlocked.
+    Key { pressed: bool, keysym: Option<Keysym> },
+    /// A pointer button edge at the pointer's place.
+    Button { button: u32, pressed: bool, x: f64, y: f64 },
+    /// The pointer's place at the end of a frame's motion.
+    Motion { x: f64, y: f64 },
+    /// The wheel's turns in a frame, summed, in pixels.
+    Scroll { x: f64, y: f64, dx: f64, dy: f64 },
+    /// A touch point's event.
+    Touch { step: TouchStep, slot: u32, x: f64, y: f64 },
+}
+
+/// `Debug` by hand for the reason [`TreeInput`]'s is: an observed key's keysym is what was typed.
+impl std::fmt::Debug for ObservedInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Key { pressed, keysym } => f
+                .debug_struct("Key")
+                .field("pressed", &pressed)
+                .field(
+                    "keysym",
+                    &format_args!("{}", if keysym.is_some() { "<redacted>" } else { "none" }),
+                )
+                .finish(),
+            Self::Button { button, pressed, x, y } => f
+                .debug_struct("Button")
+                .field("button", &button)
+                .field("pressed", &pressed)
+                .field("x", &x)
+                .field("y", &y)
+                .finish(),
+            Self::Motion { x, y } => f.debug_struct("Motion").field("x", &x).field("y", &y).finish(),
+            Self::Scroll { x, y, dx, dy } => f
+                .debug_struct("Scroll")
+                .field("x", &x)
+                .field("y", &y)
+                .field("dx", &dx)
+                .field("dy", &dy)
+                .finish(),
+            Self::Touch { step, slot, x, y } => f
+                .debug_struct("Touch")
+                .field("step", &step)
+                .field("slot", &slot)
+                .field("x", &x)
+                .field("y", &y)
+                .finish(),
+        }
+    }
+}
+
+impl ObservedInput {
+    /// The `kind` the plugin reads: `observed_key`, `observed_press`, `observed_release`, `observed_motion`,
+    /// `observed_scroll`, or `observed_touch_down`, `_motion`, `_up` or `_cancel`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Key { .. } => "observed_key",
+            Self::Button { pressed: true, .. } => "observed_press",
+            Self::Button { pressed: false, .. } => "observed_release",
+            Self::Motion { .. } => "observed_motion",
+            Self::Scroll { .. } => "observed_scroll",
+            Self::Touch { step, .. } => match step {
+                TouchStep::Down => "observed_touch_down",
+                TouchStep::Motion => "observed_touch_motion",
+                TouchStep::Up => "observed_touch_up",
+                TouchStep::Cancel => "observed_touch_cancel",
+            },
+        }
+    }
 }
 
 #[cfg(test)]
@@ -836,6 +988,35 @@ impl TreeFrame {
         self.push_event(node, TreeFrameInput::Input(input));
     }
 
+    /// Records an observation of the seat's input for the seat node `node`, delivered in the next batch. A motion after
+    /// the node's last observed event, when that was a motion, moves it; a turn of the wheel after a turn adds to it; so a
+    /// batch holds one motion and one scroll between any two other observed edges.
+    pub fn observe(&mut self, node: NodeId, input: ObservedInput) {
+        let last = self.events.iter_mut().rev().find_map(|event| match &mut event.event {
+            TreeFrameInput::Observed(observed) if event.node == node => Some(observed),
+            _ => None,
+        });
+        match (last, input) {
+            (Some(ObservedInput::Motion { x, y }), ObservedInput::Motion { x: to_x, y: to_y }) => {
+                (*x, *y) = (to_x, to_y);
+            }
+            (
+                Some(ObservedInput::Scroll { x, y, dx, dy }),
+                ObservedInput::Scroll {
+                    x: at_x,
+                    y: at_y,
+                    dx: more_x,
+                    dy: more_y,
+                },
+            ) => {
+                (*x, *y) = (at_x, at_y);
+                *dx += more_x;
+                *dy += more_y;
+            }
+            _ => self.push_event(node, TreeFrameInput::Observed(input)),
+        }
+    }
+
     fn push_event(&mut self, node: NodeId, event: TreeFrameInput) {
         self.next_seq += 1;
         self.events.push(FrameTreeEvent {
@@ -1045,11 +1226,18 @@ impl TreeFrame {
                                     call.method.as_str(),
                                     "claim"
                                         | "claim_gesture"
+                                        | "claim_touch_gesture"
                                         | "claim_device"
                                         | "claim_pointer"
+                                        | "claim_region"
                                         | "grab"
                                         | "ungrab"
                                         | "unclaim"
+                                        | "observe"
+                                        | "send_key"
+                                        | "send_button"
+                                        | "send_motion"
+                                        | "send_axis"
                                 )
                         });
                     let (auths, calls): (Vec<TreeCall>, Vec<TreeCall>) = rest

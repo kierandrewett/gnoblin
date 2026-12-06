@@ -831,14 +831,14 @@ fn a_binding_moved_to_another_trigger_moves_its_claim_and_a_refusal_leaves_it_wh
 }
 
 #[test]
-fn a_wheel_trigger_is_refused_and_leaves_nothing_behind() {
+fn a_wheel_trigger_that_names_no_direction_is_refused_and_leaves_nothing_behind() {
     let mut rig = Rig::new(false);
     let input = rig.primary();
     let refused = rig
         .bind(input, "Super+Wheel", rig.plain("wheel", None), Val::None)
-        .expect_err("the compositor has no claim for a wheel");
+        .expect_err("the compositor has no claim for a wheel with no direction");
     assert!(
-        words(&refused).contains("wheel triggers cannot be bound yet"),
+        words(&refused).contains("a wheel trigger names its direction: WheelUp, WheelDown, WheelLeft or WheelRight"),
         "{}",
         refused.message
     );
@@ -851,6 +851,29 @@ fn a_wheel_trigger_is_refused_and_leaves_nothing_behind() {
     );
     assert!(rig.claim_calls().is_empty());
     assert_eq!(rig.ok(input, "describe_bindings", &[]).list().expect("a list").len(), 0);
+}
+
+#[test]
+fn a_wheel_direction_claims_its_scroll_chord_and_each_turn_runs_the_binding() {
+    let mut rig = Rig::new(false);
+    let input = rig.primary();
+    rig.bind(input, "Super+WheelDown", rig.plain("down", None), Val::None)
+        .expect("bound");
+    rig.settle();
+    assert_eq!(
+        rig.claim_calls(),
+        vec![(1, "claim".to_owned(), "<Super>ScrollDown".to_owned())],
+        "the wheel's direction is the compositor's scroll chord"
+    );
+    // Each turn is the chord's press and release; the press runs the binding.
+    for _ in 0..2 {
+        rig.chord("<Super>ScrollDown", "press");
+        rig.chord("<Super>ScrollDown", "release");
+    }
+    assert_eq!(
+        rig.drain_log(),
+        vec![json!({ "label": "down" }), json!({ "label": "down" })]
+    );
 }
 
 // ---- the plugin's own objects --------------------------------------------------------------------------------------------------
@@ -2065,6 +2088,31 @@ fn a_function_bound_to_a_gesture_runs_once_at_the_end_when_the_gesture_went_far_
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].phase, Some("end"));
     assert_eq!(steps[0].progress, Some(0.15));
+}
+
+#[test]
+fn a_function_bound_to_a_hold_runs_when_the_fingers_lift_and_not_when_they_move() {
+    let mut rig = Rig::new(false);
+    let input = rig.primary();
+    let heard: Seens = Rc::default();
+    rig.bind(input, "Hold3", rig.recorder(&heard, false), Val::None)
+        .expect("a hold is bound with a function");
+    rig.settle();
+    assert_eq!(
+        rig.claim_calls(),
+        vec![(1, "claim_gesture".to_owned(), "hold".to_owned())],
+        "the hold is a gesture claim"
+    );
+    // Fingers that start to move cancel the hold, which runs nothing.
+    rig.gesture("hold", 3, "begin", (0.0, 0.0));
+    rig.gesture("hold", 3, "cancel", (0.0, 0.0));
+    assert!(heard.borrow().is_empty());
+    rig.gesture("hold", 3, "begin", (0.0, 0.0));
+    rig.gesture("hold", 3, "end", (0.0, 0.0));
+    let steps = heard.borrow().clone();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].phase, Some("end"));
+    assert_eq!(steps[0].progress, Some(1.0), "a hold is whole once it ends");
 }
 
 #[test]

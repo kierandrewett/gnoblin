@@ -112,6 +112,11 @@ impl State {
         &mut self.frame_timing.entry(output).or_default().stats
     }
 
+    /// The frame figures last published for `output`, or `None` before it presented frames.
+    pub(crate) fn published_frames(&self, output: OutputId) -> Option<gnoblin_backend::render::compose::FrameSummary> {
+        self.frame_timing.get(&output).and_then(|state| state.stats.published())
+    }
+
     /// The one place a presented frame's timing goes: it is kept as `output`'s last, and the plugins' frame hooks of the
     /// output hear it (`plugin_frames.rs`).
     pub(crate) fn frame_presented(&mut self, output: OutputId, timing: &FrameTiming) {

@@ -1236,6 +1236,12 @@ impl Service {
         self.admit(name, context_type, self.grant, None)
     }
 
+    /// Accepts a context the caller has already consented to with `capabilities`: the plugin's own input
+    /// ([`crate::plugin`]), which the compositor allows by taking the call. It is a sender, with no scope.
+    pub fn connect_granted(&mut self, name: Option<&str>, capabilities: Caps) -> (ContextId, Vec<Action>) {
+        self.admit(name, ContextType::Sender, Grant::granted(capabilities), None)
+    }
+
     /// Accepts a client that arrived through `scope`, which gets a context and whatever
     /// the scope's decision is worth now: nothing, until the scope is decided.
     pub fn connect_in(
