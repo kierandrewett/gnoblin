@@ -28,11 +28,12 @@ use pipewire::main_loop::MainLoopRc;
 use pipewire::properties::properties;
 use pipewire::registry::{Listener, RegistryRc};
 use pipewire::spa;
+use pipewire::spa::buffer::DataType;
 use pipewire::spa::param::ParamType;
 use pipewire::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
 use pipewire::spa::pod::serialize::PodSerializer;
-use pipewire::spa::pod::{Pod, Value};
+use pipewire::spa::pod::{Pod, Property, PropertyFlags, Value};
 use pipewire::spa::utils::{Direction, Fraction, Rectangle, SpaTypes};
 use pipewire::stream::{StreamFlags, StreamListener, StreamRc};
 use pipewire::types::ObjectType;
@@ -370,6 +371,10 @@ struct Received {
     empty: usize,
     /// Every state the consumer's stream went through.
     states: Vec<String>,
+    /// Whether the format fixed last names a modifier: the producer hands this consumer its GPU buffers.
+    gpu: bool,
+    /// How many frames arrived in a GPU buffer.
+    gpu_frames: usize,
 }
 
 /// A consumer of one node's frames, linked to it the way a session manager would link it.
@@ -389,6 +394,16 @@ pub struct FrameConsumer {
 impl FrameConsumer {
     /// Connects a consumer to `node` on the daemon at `socket` and links the two.
     pub fn connect(socket: &Path, node: u32) -> Self {
+        Self::connect_with(socket, node, None)
+    }
+
+    /// [`FrameConsumer::connect`] for a consumer that takes GPU buffers of `modifier`: its format names the modifier,
+    /// so a producer that offers them hands it its dmabufs, which this consumer reads through their fds.
+    pub fn connect_taking_modifier(socket: &Path, node: u32, modifier: u64) -> Self {
+        Self::connect_with(socket, node, Some(modifier))
+    }
+
+    fn connect_with(socket: &Path, node: u32, modifier: Option<u64>) -> Self {
         let observer = Observer::connect(socket);
         observer.wait_for(node);
         let received = Arc::new(Mutex::new(Received::default()));
@@ -415,10 +430,13 @@ impl FrameConsumer {
                 let Some(param) = param else {
                     return;
                 };
+                let gpu = crate::names_modifier(param);
                 let mut info = VideoInfoRaw::new();
+                let mut guard = lock(received);
+                guard.gpu = gpu;
                 if info.parse(param).is_ok() {
                     let size = info.size();
-                    lock(received).size = Some((size.width, size.height));
+                    guard.size = Some((size.width, size.height));
                 }
             })
             .process(|stream, received| {
@@ -434,15 +452,25 @@ impl FrameConsumer {
                     guard.empty += 1;
                     return;
                 }
-                let Some(bytes) = data.data().and_then(|bytes| bytes.get(..length)).map(<[u8]>::to_vec) else {
+                let offset = u64::from(data.chunk().offset());
+                let gpu = data.type_() == DataType::DmaBuf;
+                let bytes = if gpu {
+                    crate::buffers::read_plane(data.fd(), offset, length)
+                } else {
+                    data.data().and_then(|bytes| bytes.get(..length)).map(<[u8]>::to_vec)
+                };
+                let Some(bytes) = bytes else {
                     return;
                 };
+                if gpu {
+                    guard.gpu_frames += 1;
+                }
                 let (width, height) = guard.size.unwrap_or_default();
                 guard.frames.push(ReceivedFrame { width, height, bytes });
             })
             .register()
             .expect("register the consumer callbacks");
-        let format = consumer_format();
+        let format = consumer_format(modifier);
         let mut params = [Pod::from_bytes(&format).expect("the format pod is valid")];
         stream
             .connect(
@@ -478,6 +506,12 @@ impl FrameConsumer {
     /// How many buffers arrived empty since the last [`FrameConsumer::forget`]: frames the producer refused.
     pub fn empty_frames(&self) -> usize {
         lock(&self.received).empty
+    }
+
+    /// Whether the format the producer fixed last hands this consumer GPU buffers, and how many frames came in one.
+    pub fn gpu(&self) -> (bool, usize) {
+        let received = lock(&self.received);
+        (received.gpu, received.gpu_frames)
     }
 
     /// The size the producer negotiated last, if it has negotiated one.
@@ -569,9 +603,9 @@ fn lock(received: &Arc<Mutex<Received>>) -> std::sync::MutexGuard<'_, Received> 
     received.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The format a consumer accepts: `BGRA` or `BGRx`, any size, any rate.
-fn consumer_format() -> Vec<u8> {
-    let object = spa::pod::object!(
+/// The format a consumer accepts: `BGRA` or `BGRx`, any size, any rate, and with `modifier` only GPU buffers of it.
+fn consumer_format(modifier: Option<u64>) -> Vec<u8> {
+    let mut object = spa::pod::object!(
         SpaTypes::ObjectParamFormat,
         ParamType::EnumFormat,
         spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
@@ -607,6 +641,13 @@ fn consumer_format() -> Vec<u8> {
             Fraction { num: 1000, denom: 1 }
         ),
     );
+    if let Some(modifier) = modifier {
+        object.properties.push(Property {
+            key: FormatProperties::VideoModifier.as_raw(),
+            flags: PropertyFlags::MANDATORY,
+            value: Value::Long(i64::from_ne_bytes(modifier.to_ne_bytes())),
+        });
+    }
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(object))
         .map(|(cursor, _)| cursor.into_inner())
         .expect("the consumer's format pod serialises")

@@ -13,7 +13,7 @@ use gnoblin_render_frame::image::Image;
 use gnoblin_types::{ClientId, NodeId, OutputId, Rect, Size, Tick, WindowId};
 
 use super::testing::{Daemon, FrameConsumer, Observer};
-use super::{ExportError, PipewireExport, PlaneSource, write_region};
+use super::{CastBuffer, CastBuffers, ExportError, PipewireExport, PlaneSource, write_region};
 
 const SIZE: Size = Size::new(64, 48);
 /// The colour the headless window paints, as red, green and blue.
@@ -942,4 +942,111 @@ fn concurrent_callers_initialise_pipewire_through_one_once() {
     for thread in threads {
         thread.join().expect("no caller crashes or panics");
     }
+}
+
+/// The DRM modifier of a linear buffer.
+const LINEAR: u64 = 0;
+
+/// Stand-ins for GPU buffers: memfds of one frame each, which the daemon passes on as dmabufs without looking inside,
+/// and a file of each for the source to write through.
+fn gpu_buffers() -> (CastBuffers, Vec<std::fs::File>) {
+    let stride = SIZE.width * 4;
+    let mut files = Vec::new();
+    let buffers = (0..4)
+        .map(|_| {
+            let fd = rustix::fs::memfd_create("gnoblin-cast-test", rustix::fs::MemfdFlags::CLOEXEC).expect("a memfd");
+            let file = std::fs::File::from(fd.try_clone().expect("the memfd duplicates"));
+            file.set_len(u64::from(stride * SIZE.height))
+                .expect("the memfd takes a frame");
+            files.push(file);
+            CastBuffer { fd, offset: 0, stride }
+        })
+        .collect();
+    (
+        CastBuffers {
+            modifier: LINEAR,
+            buffers,
+        },
+        files,
+    )
+}
+
+/// A source that paints a GPU buffer [`WINDOW_PIXEL`] (through the stand-in's file) and shared memory
+/// [`OTHER_PIXEL`], so a frame says which way it came.
+struct GpuSource {
+    files: Vec<std::fs::File>,
+}
+
+impl PlaneSource for GpuSource {
+    fn bounds(&self, _target: Target) -> Option<Rect> {
+        Some(Rect::from_size(SIZE))
+    }
+
+    fn copy_into(&mut self, _target: Target, _region: Rect, _format: Format, plane: &mut [u8]) -> Copied {
+        for pixel in plane.as_chunks_mut::<4>().0 {
+            *pixel = OTHER_PIXEL;
+        }
+        Copied::Copied
+    }
+
+    fn copy_into_buffer(&mut self, _session: SessionId, _target: Target, region: Rect, buffer: usize) -> Copied {
+        let Some(file) = self.files.get(buffer) else {
+            return Copied::Nothing;
+        };
+        let bytes = WINDOW_PIXEL.repeat(region.width as usize * region.height as usize);
+        match std::os::unix::fs::FileExt::write_all_at(file, &bytes, 0) {
+            Ok(()) => Copied::Copied,
+            Err(_) => Copied::Nothing,
+        }
+    }
+}
+
+/// A stream that offers GPU buffers hands them to a consumer whose format names their modifier: every frame arrives
+/// in one of them, written by the source's GPU copy, never by the shared-memory fill.
+#[test]
+fn a_consumer_that_names_the_modifier_is_handed_the_gpu_buffers() {
+    let daemon = Daemon::start();
+    let mut table = Table::new();
+    let session = table.open(owner(), output(), CaptureStream::Granted, format());
+    let mut export = PipewireExport::with_socket(daemon.socket());
+    let (buffers, files) = gpu_buffers();
+    let node = export
+        .start_offering(&table, session, owner(), RATE, Some(buffers))
+        .expect("a granted session starts");
+    let consumer = FrameConsumer::connect_taking_modifier(&daemon.socket(), node, LINEAR);
+    let mut source = GpuSource { files };
+    consumer.wait_for_frame_pumping(
+        "in a GPU buffer",
+        pump_of(&mut export, &mut table, &mut source),
+        |frame| frame.is_solid(WINDOW_COLOUR) && (frame.width, frame.height) == (SIZE.width, SIZE.height),
+    );
+    let (gpu, gpu_frames) = consumer.gpu();
+    assert!(gpu, "the format the consumer took names the modifier");
+    assert_eq!(gpu_frames, consumer.frames().len(), "every frame came in a GPU buffer");
+    assert!(
+        consumer.frames().iter().all(|frame| frame.is_solid(WINDOW_COLOUR)),
+        "no frame was filled in shared memory"
+    );
+}
+
+/// Shared memory stays the negotiated alternative: a consumer whose format names no modifier takes the second format a
+/// stream with GPU buffers offers, and the stream fills memfds it made for it.
+#[test]
+fn a_consumer_without_the_modifier_takes_shared_memory_from_a_stream_that_offers_gpu_buffers() {
+    let daemon = Daemon::start();
+    let mut table = Table::new();
+    let session = table.open(owner(), output(), CaptureStream::Granted, format());
+    let mut export = PipewireExport::with_socket(daemon.socket());
+    let (buffers, files) = gpu_buffers();
+    let node = export
+        .start_offering(&table, session, owner(), RATE, Some(buffers))
+        .expect("a granted session starts");
+    let consumer = FrameConsumer::connect(&daemon.socket(), node);
+    let mut source = GpuSource { files };
+    consumer.wait_for_frame_pumping(
+        "in shared memory",
+        pump_of(&mut export, &mut table, &mut source),
+        |frame| frame.is_solid(OTHER_COLOUR) && (frame.width, frame.height) == (SIZE.width, SIZE.height),
+    );
+    assert_eq!(consumer.gpu(), (false, 0), "no frame came in a GPU buffer");
 }

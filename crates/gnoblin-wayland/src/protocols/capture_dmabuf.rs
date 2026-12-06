@@ -36,15 +36,25 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use smithay::backend::allocator::dmabuf::Dmabuf;
+use std::os::fd::OwnedFd;
+
+use smithay::backend::allocator::dmabuf::{AsDmabuf as _, Dmabuf};
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::allocator::{Allocator as _, Format as DrmFormat, Fourcc, Modifier};
+use smithay::backend::drm::{DrmDeviceFd, DrmNode};
 use smithay::reexports::wayland_server::Resource;
+use smithay::utils::DeviceFd;
 
 use gnoblin_backend::{Backend, Capabilities, DmabufCopy, DmabufSource, DmabufSupport};
 use gnoblin_capture::{
     CaptureOutcome, CaptureSource as PixelSource, Copied, Format, FrameClaim, Session, SessionId, Target,
 };
 use gnoblin_lock::{Capture, CaptureStream};
-use gnoblin_types::{ClientId, OutputId, Point, Rect, Tick};
+use gnoblin_pipewire_export::{CastBuffer, CastBuffers};
+use gnoblin_types::{ClientId, OutputId, Point, Rect, Size, Tick};
+
+/// How many GPU buffers a cast of an output offers: as many as its shared memory has.
+const CAST_BUFFERS: usize = 4;
 
 use super::{Cached, Targets};
 use crate::State;
@@ -228,6 +238,70 @@ impl State {
     /// What a capture of `output` may be written into, which is what `zwlr_screencopy` announces as `linux_dmabuf`.
     pub(crate) fn screencopy_dmabuf_support(&self, output: OutputId) -> Option<&DmabufSupport> {
         self.capture.dmabuf.frames.get(&output)
+    }
+
+    /// Allocates the GPU buffers a cast of `output` offers besides shared memory ([`CastBuffers`]): linear `Argb8888`
+    /// dmabufs of `size` on the device the output's frames are drawn on, which the backend copies a frame into
+    /// ([`gnoblin_backend::Backend::copy_to_dmabuf`]) as it does for screencopy. Linear, because every consumer that
+    /// imports a dmabuf can import that one. [`None`] when the output's frames cannot be copied into one (the software
+    /// renderer, no render node, no linear `Argb8888`) or the device refuses: the cast then offers shared memory alone.
+    pub(crate) fn allocate_cast_buffers(&self, output: OutputId, size: Size) -> Option<(CastBuffers, Vec<Dmabuf>)> {
+        let support = self.screencopy_dmabuf_support(output)?;
+        let linear = DrmFormat {
+            code: Fourcc::Argb8888,
+            modifier: Modifier::Linear,
+        };
+        if !support.formats.contains(&linear) {
+            return None;
+        }
+        let device = support.main_device?;
+        let refused = |what: &str, error: &dyn std::fmt::Display| {
+            log::info!(area = "capture", %output, %error, "a cast offers shared memory alone: {what}");
+        };
+        let node = DrmNode::from_dev_id(device)
+            .map_err(|error| refused("no DRM node for the output's device", &error))
+            .ok()?;
+        let path = node.dev_path()?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|error| refused("the output's device cannot be opened", &error))
+            .ok()?;
+        let gbm = GbmDevice::new(DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file))))
+            .map_err(|error| refused("no GBM device", &error))
+            .ok()?;
+        let mut allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING);
+        let mut offered = Vec::new();
+        let mut dmabufs = Vec::new();
+        for _ in 0..CAST_BUFFERS {
+            let dmabuf = allocator
+                .create_buffer(size.width, size.height, Fourcc::Argb8888, &[Modifier::Linear])
+                .map_err(|error| refused("the device allocates no buffer", &error))
+                .ok()?
+                .export()
+                .map_err(|error| refused("a buffer cannot be shared", &error))
+                .ok()?;
+            let fd = dmabuf
+                .handles()
+                .next()?
+                .try_clone_to_owned()
+                .map_err(|error| refused("a buffer's fd cannot be duplicated", &error))
+                .ok()?;
+            offered.push(CastBuffer {
+                fd,
+                offset: dmabuf.offsets().next()?,
+                stride: dmabuf.strides().next()?,
+            });
+            dmabufs.push(dmabuf);
+        }
+        Some((
+            CastBuffers {
+                modifier: u64::from(Modifier::Linear),
+                buffers: offered,
+            },
+            dmabufs,
+        ))
     }
 
     /// Queues the copy of an `ext-image-copy-capture` frame into `dmabuf` for the loop.

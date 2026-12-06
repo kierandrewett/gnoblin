@@ -1009,6 +1009,7 @@ dependencies = [
  "gnoblin-model",
  "gnoblin-plugin-lookup",
  "gnoblin-proto",
+ "libloading",
  "pipewire",
  "raw-window-handle",
  "reis",

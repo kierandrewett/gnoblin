@@ -43,6 +43,7 @@
 //! Exit codes: 0 when the window closed, 1 when the session or the window could not start, 2 for a usage error.
 
 mod app;
+mod egl;
 mod host;
 mod texture;
 mod worker;

@@ -101,11 +101,13 @@ use gnoblin_render_frame::shm::copy_into;
 use gnoblin_types::{ClientId, NodeId, OutputId, Point, Rect, Size, Tick, WindowId};
 
 use crate::State;
+use gnoblin_backend::{DmabufCopy, DmabufSource};
 use gnoblin_pipewire_export::{PipewireExport, PlaneSource, write_region};
 use gnoblin_wayland_api::Registrar;
 use gnoblin_wayland_protocols::ext_image_copy_capture_v1::ImageCopySession;
 use gnoblin_wayland_protocols::zwlr_screencopy_v1::ShmCopy;
 use gnoblin_wayland_protocols::{ext_image_capture_source_v1, ext_image_copy_capture_v1, zwlr_screencopy_v1};
+use smithay::backend::allocator::dmabuf::Dmabuf;
 
 use crate::log;
 
@@ -282,6 +284,8 @@ pub(crate) struct CaptureTables {
     /// The PipeWire connection the loop watches for the casts ([`PipewireExport::events_fd`]): its number, and the
     /// watch's token (none when the watch could not be made).
     cast_events: Option<(u64, Option<RegistrationToken>)>,
+    /// The GPU buffers each cast of an output offers its consumer, by session: the dmabufs a frame is copied into.
+    cast_buffers: BTreeMap<SessionId, Vec<Dmabuf>>,
     /// What the casts cost, for the debug log.
     cast_stats: CastStats,
     /// The directory a View still may be written under: the session's runtime directory, or `None` when the session
@@ -327,6 +331,7 @@ impl CaptureTables {
             pipewire: PipewireExport::new(),
             view_drawn: BTreeMap::new(),
             cast_wake: None,
+            cast_buffers: BTreeMap::new(),
             cast_events: None,
             cast_stats: CastStats::new(Instant::now()),
             still_root: None,
@@ -665,6 +670,12 @@ struct PlanePixels<'a> {
     presented: &'a BTreeMap<OutputId, Tick>,
     /// The tick each View's picture last changed at.
     view_drawn: &'a BTreeMap<NodeId, Tick>,
+    /// The backend, which copies a frame into a cast's GPU buffer on the GPU.
+    backend: &'a mut dyn gnoblin_backend::Backend<State>,
+    /// The GPU buffers of each cast that offers them.
+    gpu: &'a BTreeMap<SessionId, Vec<Dmabuf>>,
+    /// Whether a frame copied into a GPU buffer has the cursor in it.
+    with_cursor: bool,
 }
 
 impl PlaneSource for PlanePixels<'_> {
@@ -706,6 +717,33 @@ impl PlaneSource for PlanePixels<'_> {
         };
         let origin = self.targets.origin(target);
         write_region(&cached.image, region.translate(origin.x, origin.y), format, plane)
+    }
+
+    /// An output's or a window's region of the frame its output presented last, copied on the GPU into the cast's
+    /// buffer: nothing is read back. A View has no GPU buffers (its stream offers shared memory alone).
+    fn copy_into_buffer(&mut self, session: SessionId, target: Target, region: Rect, buffer: usize) -> Copied {
+        let Some(dmabuf) = self.gpu.get(&session).and_then(|buffers| buffers.get(buffer)) else {
+            return Copied::Nothing;
+        };
+        let Some(output) = self.targets.output(target) else {
+            return Copied::Nothing;
+        };
+        // An output that has presented no frame has nothing to copy, as for shared memory.
+        if !self.presented.contains_key(&output) {
+            return Copied::Nothing;
+        }
+        let source = DmabufSource::Frame {
+            output,
+            with_cursor: self.with_cursor,
+        };
+        let from = self.targets.origin(target);
+        match self.backend.copy_to_dmabuf(source, dmabuf, DmabufCopy { region, from }) {
+            Ok(()) => Copied::Copied,
+            Err(error) => {
+                log::warn!(area = "capture", %error, %target, "a cast frame could not be copied into its GPU buffer");
+                Copied::Nothing
+            }
+        }
     }
 }
 
@@ -790,13 +828,22 @@ impl State {
             .output(target)
             .and_then(|output| self.outputs.iter().find(|entry| entry.backend == output))
             .map_or(0, |entry| entry.mode.refresh_mhz);
+        // A cast of an output offers GPU buffers besides shared memory when the backend can copy a frame into one.
+        let (offer, dmabufs) = match target {
+            Target::Output(output) => self.allocate_cast_buffers(output, bounds.size()),
+            Target::View(_) | Target::Window(_) => None,
+        }
+        .map_or((None, Vec::new()), |(offer, dmabufs)| (Some(offer), dmabufs));
         match self
             .capture
             .pipewire
-            .start(&self.capture.table, session, owner, refresh_mhz)
+            .start_offering(&self.capture.table, session, owner, refresh_mhz, offer)
         {
             Ok(node) => {
-                log::info!(area = "capture", %target, node, "a screen cast started");
+                log::info!(area = "capture", %target, node, gpu = !dmabufs.is_empty(), "a screen cast started");
+                if !dmabufs.is_empty() {
+                    self.capture.cast_buffers.insert(session, dmabufs);
+                }
                 self.publish();
                 Ok(CastStream {
                     session,
@@ -881,6 +928,10 @@ impl State {
     /// connection the loop watches.
     pub(crate) fn pump_casts(&mut self, backend: &mut dyn gnoblin_backend::Backend<State>) {
         self.watch_cast_connection();
+        // A cast that ended gives its GPU buffers back.
+        self.capture
+            .cast_buffers
+            .retain(|session, _| self.capture.pipewire.serves(*session));
         if !self.capture.pipewire.is_live() {
             return;
         }
@@ -918,6 +969,9 @@ impl State {
             frames: &self.capture.pixels,
             presented: &self.capture.presented,
             view_drawn: &self.capture.view_drawn,
+            backend,
+            gpu: &self.capture.cast_buffers,
+            with_cursor: cursor,
         };
         let sent = self
             .capture

@@ -188,7 +188,9 @@ const CORE_ROOTS: &[&str] = &["gnoblin-compositor", "gnoblin-core-impl", "gnobli
 /// generated-protocol crates, `gnoblin-core-abi` (the `repr(C)` types), `gnoblin-core`, `gnoblin-macros` and `gnoblin-std` of the SDK, the
 /// session launcher (one `unsafe` call into the core), the vtable adapters of the provider ABI (`gnoblin-provider-wire`), the core's test-fixture launcher and the reload fixture plugin (which exports `gnoplugin_unload_safe`), the plugin host (whose
 /// `native` module is the one loader and is the only module that opens libraries), the developer viewer `gnoblin-devkit` (whose `host`
-/// module adopts winit's `wl_display` with one call), and every [`IMPL`] crate. An addition here is a reviewed change.
+/// module adopts winit's `wl_display` with one call), the screen cast's PipeWire producer `gnoblin-pipewire-export` (whose `buffers`
+/// module fills the raw `pw_buffer` PipeWire hands a stream that allocates its own buffers), and every [`IMPL`] crate. An addition
+/// here is a reviewed change.
 const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-client",
     "gnoblin-object",
@@ -202,6 +204,7 @@ const LINT_OPT_OUT: &[&str] = &[
     "gnoblin-fixture-plugin-hot",
     "gnoblin-lock-auth",
     "gnoblin-macros",
+    "gnoblin-pipewire-export",
     "gnoblin-plugin-host",
     "gnoblin-provider-wire",
     "gnoblin-render-frame",
