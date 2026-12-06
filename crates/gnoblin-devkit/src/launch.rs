@@ -404,8 +404,9 @@ impl NestedSession {
             .and_then(|owned| owned.child.try_wait().ok().flatten())
     }
 
-    /// The environment a program run in the session gets: its Wayland socket, its bus and its IPC socket. `DISPLAY` is
-    /// removed so an X11 program does not reach the desktop the devkit runs on.
+    /// The environment a program run in the session gets: its Wayland socket, its bus, its IPC socket and, once the
+    /// session's X server is up, its `DISPLAY` ([`Self::x11_display`]). The desktop's own `DISPLAY` is never passed on,
+    /// so an X11 program reaches the session's X server or none, not the desktop the devkit runs on.
     #[must_use]
     pub fn client_env(&self) -> Vec<(OsString, OsString)> {
         let mut env = vec![
@@ -416,7 +417,20 @@ impl NestedSession {
         if let Some(address) = &self.bus_address {
             env.push((OsString::from("DBUS_SESSION_BUS_ADDRESS"), OsString::from(address)));
         }
+        if let Some(display) = self.x11_display() {
+            env.push((OsString::from("DISPLAY"), display));
+        }
         env
+    }
+
+    /// The display of the session's X server (`:N`), while one runs: the display argument of the `Xwayland` process
+    /// among the session's descendants. The compositor publishes the same value to the programs it starts; the devkit
+    /// is not one of them, and an attached session's processes are not the devkit's to look at, so that answers `None`.
+    #[must_use]
+    pub fn x11_display(&self) -> Option<OsString> {
+        let (number, _) = self.owned.as_ref()?;
+        let root = live().get(number)?.child.id();
+        x11_display_under(Path::new("/proc"), root)
     }
 
     /// Runs `command_line` with `sh -c` in the session ([`Self::client_env`]); what it writes goes to the log, and its
@@ -430,8 +444,8 @@ impl NestedSession {
         command
             .arg("-c")
             .arg(command_line)
-            .envs(self.client_env())
             .env_remove("DISPLAY")
+            .envs(self.client_env())
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -678,9 +692,78 @@ fn stop_child(mut child: Child, patience: Duration) {
     let _ = child.wait();
 }
 
+/// The display argument (`:N`) of an `Xwayland` process descended from `root`, read from `proc` (`/proc`, or a tree
+/// shaped like it in a test): each process's parent from `stat`, its name from `comm`, its arguments from `cmdline`.
+fn x11_display_under(proc: &Path, root: u32) -> Option<OsString> {
+    let mut parents = Vec::new();
+    for entry in std::fs::read_dir(proc).ok()?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        // `pid (comm) state ppid …`: the name may hold spaces and parentheses, so the fields after it are read from
+        // the last `)`.
+        let ppid = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|ppid| ppid.parse::<u32>().ok());
+        if let Some(ppid) = ppid {
+            parents.push((pid, ppid));
+        }
+    }
+    let mut under = vec![root];
+    let mut index = 0;
+    while let Some(&parent) = under.get(index) {
+        index += 1;
+        under.extend(parents.iter().filter(|(_, ppid)| *ppid == parent).map(|(pid, _)| *pid));
+    }
+    under.iter().skip(1).find_map(|pid| {
+        let directory = proc.join(pid.to_string());
+        let name = std::fs::read_to_string(directory.join("comm")).ok()?;
+        if name.trim_end() != "Xwayland" {
+            return None;
+        }
+        let arguments = std::fs::read(directory.join("cmdline")).ok()?;
+        arguments
+            .split(|byte| *byte == 0)
+            .skip(1)
+            .find(|argument| {
+                argument.len() > 1 && argument[0] == b':' && argument[1..].iter().all(u8::is_ascii_digit)
+            })
+            .map(|argument| OsString::from(String::from_utf8_lossy(argument).into_owned()))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes a fake `/proc` entry.
+    fn process(proc: &Path, pid: u32, name: &str, ppid: u32, arguments: &[&str]) {
+        let directory = proc.join(pid.to_string());
+        std::fs::create_dir_all(&directory).expect("a process directory");
+        std::fs::write(directory.join("stat"), format!("{pid} ({name}) S {ppid} 0 0")).expect("stat");
+        std::fs::write(directory.join("comm"), format!("{name}\n")).expect("comm");
+        let mut cmdline = arguments.join("\0");
+        cmdline.push('\0');
+        std::fs::write(directory.join("cmdline"), cmdline).expect("cmdline");
+    }
+
+    #[test]
+    fn the_session_display_is_its_own_xwayland_s_not_another_one() {
+        let proc = tempfile::tempdir().expect("a temporary directory");
+        let proc = proc.path();
+        process(proc, 10, "gnoblin", 1, &["gnoblin"]);
+        process(proc, 11, "gnoblin (compositor)", 10, &["gnoblin", "--role", "compositor"]);
+        process(proc, 12, "Xwayland", 11, &["Xwayland", ":7", "-rootless", "-listenfd", "5"]);
+        // Another desktop's X server, not under the session.
+        process(proc, 20, "Xwayland", 1, &["Xwayland", ":0", "-rootless"]);
+        assert_eq!(x11_display_under(proc, 10), Some(OsString::from(":7")));
+        assert_eq!(x11_display_under(proc, 20), None, "a process is not its own descendant");
+        assert_eq!(x11_display_under(proc, 99), None, "no session, no display");
+    }
 
     #[test]
     fn the_log_keeps_the_newest_lines_and_counts_every_one() {
