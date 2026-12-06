@@ -105,7 +105,7 @@ Native code cannot be interrupted, so a slow call is counted instead:
 
 Three strikes within 30 seconds make the plugin degraded: its generation retires, and it starts again after a back-off of 1, 2, then at most 4 seconds, or at the next save of `config.kdl`. A third degradation within 30 seconds marks it failed.
 
-A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Plugins](/docs/plugins#slow-plugins) has the details.
+A call that never returns holds the plugin host, so every plugin stops receiving events until it returns. The compositor keeps running. [Plugins](/plugins#slow-plugins) has the details.
 
 What a library did not apply (a style property, or an output profile the compositor refuses) is written to the log as a warning, the first of each once per reload. Read the log with `gnoblinctl log --follow`.
 
