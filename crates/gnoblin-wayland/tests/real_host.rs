@@ -10,7 +10,7 @@
 //! `SWAYSOCK`, which lets a test ask it for its window tree and change its output's scale. The clipboard scenarios
 //! use `wl-copy` and `wl-paste` against the host's own data-control protocol.
 //!
-//! What a headless real host cannot show is named in `contributing/backend-status.md`: it has no tablet, no pointer of the person's
+//! What a headless real host cannot show is named in `crates/gnoblin-backend/DESIGN.md`: it has no tablet, no pointer of the person's
 //! to lock, and (here) no GPU for the dmabuf path.
 
 use gnoblin_wayland_testkit::stock;

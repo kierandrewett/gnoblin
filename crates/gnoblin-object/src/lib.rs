@@ -13,7 +13,7 @@
 //! - [`Fail`] is a failed call as data (its [`FailKind`], code, reason, site and words), and [`site`] builds and compares the site
 //!   `Class#id.member` it names.
 //!
-//! `contributing/abi-compatibility.md` states what may change.
+//! `crates/gnoblin-core-abi/DESIGN.md` states what may change.
 
 pub mod catalog;
 pub mod client;

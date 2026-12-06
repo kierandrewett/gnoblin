@@ -1,11 +1,10 @@
 //! The per-backend status table, read from the committed markdown so a test can hold the document to what the code
 //! does.
 //!
-//! `crates/gnoblin-backend/parity.md` carries one row per capability and one cell per backend. A cell is a status word, an
+//! `crates/gnoblin-backend/DESIGN.md` carries one row per capability and one cell per backend. A cell is a status word, an
 //! optional colon and a note: `supported`, `refused: the host owns the window size`, `n/a: no window`. The
 //! conformance tests measure the same capability on each backend and compare the status word with the cell, so the
-//! table cannot say something the backend does not do, and a capability nobody measures cannot sit in it. The user
-//! page repeats the table in consumer words; [`StatusTable::parse`] reads either, and a test compares them.
+//! table cannot say something the backend does not do, and a capability nobody measures cannot sit in it.
 //!
 //! The grammar is small on purpose: a table between two marker comments, cells split on `|`, no escapes. A note that
 //! needs a bar is reworded.
@@ -139,8 +138,8 @@ fn parse_cell(text: &str) -> Result<Cell, String> {
 }
 
 impl StatusTable {
-    /// Reads the table between the status markers of `markdown`. Two layouts are accepted: the design's, with an
-    /// `Id` column before the capability, and the user page's, without one (its rows get the capability as id).
+    /// Reads the table between the status markers of `markdown`. Two layouts are accepted: with an `Id` column before
+    /// the capability, and without one (its rows get the capability as id).
     ///
     /// # Errors
     ///

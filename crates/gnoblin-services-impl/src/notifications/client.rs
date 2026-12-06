@@ -293,7 +293,7 @@ async fn commanded(agent: &Proxy<'_>, command: Command) {
             true,
         ),
         Command::Stop { reply } => (reply, within(agent.call::<_, _, ()>("Stop", &())).await, true),
-        // The library sends no activation token: a plugin cannot mint one a compositor accepts (design/contrib-services.md, Phase 4).
+        // The library sends no activation token: a plugin cannot mint one a compositor accepts (`DESIGN.md`, "Activation tokens").
         Command::Invoke { id, key, reply } => (
             reply,
             within(agent.call::<_, _, ()>("InvokeAction", &(id, key, ""))).await,
