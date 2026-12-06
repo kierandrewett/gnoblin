@@ -20,12 +20,12 @@ use std::collections::BTreeMap;
 
 use crate::engine::{Parser, section_table, unknown_keys};
 use crate::generated::{
-    Access, Appearance, Auth, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Input, InputSources, KeyringConfig,
+    Appearance, Auth, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Input, InputSources, KeyringConfig,
     LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, VisualAccessibility, WindowManagement,
-    Xwayland, parse_access, parse_appearance, parse_auth, parse_capture_settings, parse_compat, parse_compositor,
-    parse_cursor, parse_dialogs, parse_input, parse_input_sources, parse_keyring_config, parse_layer_shell,
-    parse_location, parse_logging, parse_monitors, parse_notifications, parse_outputs, parse_protocols,
-    parse_visual_accessibility, parse_window_management, parse_xwayland,
+    Xwayland, parse_appearance, parse_auth, parse_capture_settings, parse_compat, parse_compositor, parse_cursor,
+    parse_dialogs, parse_input, parse_input_sources, parse_keyring_config, parse_layer_shell, parse_location,
+    parse_logging, parse_monitors, parse_notifications, parse_outputs, parse_protocols, parse_visual_accessibility,
+    parse_window_management, parse_xwayland,
 };
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
@@ -44,8 +44,6 @@ pub use crate::generated::CARRIED_SECTIONS;
 /// A validated configuration document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    /// `access`: the access profiles, which Wayland globals each kind of program sees.
-    pub access: Option<Access>,
     /// `appearance`: the colour scheme and accent every toolkit is told about.
     pub appearance: Option<Appearance>,
     /// `dialogs`: how the compositor's own dialogs look.
@@ -124,8 +122,6 @@ impl Config {
             Value::Map(entries) => {
                 let root = Path::root();
                 unknown_keys(entries, &root, &mut out, TOP_LEVEL_KEYS);
-                config.access = section_table(entries, "access", &root, &mut out)
-                    .map(|table| parse_access(table, &root.key("access"), &mut out));
                 config.appearance = section_table(entries, "appearance", &root, &mut out)
                     .map(|table| parse_appearance(table, &root.key("appearance"), &mut out));
                 config.dialogs = section_table(entries, "dialogs", &root, &mut out)
@@ -202,7 +198,6 @@ impl Config {
     /// a document is read and as the result of a salvage that kept nothing.
     pub(crate) fn empty() -> Config {
         Config {
-            access: None,
             appearance: None,
             dialogs: None,
             compositor: None,

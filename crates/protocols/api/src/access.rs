@@ -351,15 +351,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// The profile the configuration's `profile` entry describes.
-    #[must_use]
-    pub fn from_config(profile: &gnoblin_config::AccessProfile) -> Self {
-        Self {
-            allow: profile.allow.clone().unwrap_or_default(),
-            deny: profile.deny.clone().unwrap_or_default(),
-        }
-    }
-
     /// Whether a connection of this profile sees the global advertised as `interface`.
     #[must_use]
     pub fn sees(&self, interface: &str) -> bool {
