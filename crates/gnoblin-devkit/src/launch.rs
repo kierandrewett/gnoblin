@@ -729,9 +729,7 @@ fn x11_display_under(proc: &Path, root: u32) -> Option<OsString> {
         arguments
             .split(|byte| *byte == 0)
             .skip(1)
-            .find(|argument| {
-                argument.len() > 1 && argument[0] == b':' && argument[1..].iter().all(u8::is_ascii_digit)
-            })
+            .find(|argument| argument.len() > 1 && argument[0] == b':' && argument[1..].iter().all(u8::is_ascii_digit))
             .map(|argument| OsString::from(String::from_utf8_lossy(argument).into_owned()))
     })
 }
@@ -756,8 +754,20 @@ mod tests {
         let proc = tempfile::tempdir().expect("a temporary directory");
         let proc = proc.path();
         process(proc, 10, "gnoblin", 1, &["gnoblin"]);
-        process(proc, 11, "gnoblin (compositor)", 10, &["gnoblin", "--role", "compositor"]);
-        process(proc, 12, "Xwayland", 11, &["Xwayland", ":7", "-rootless", "-listenfd", "5"]);
+        process(
+            proc,
+            11,
+            "gnoblin (compositor)",
+            10,
+            &["gnoblin", "--role", "compositor"],
+        );
+        process(
+            proc,
+            12,
+            "Xwayland",
+            11,
+            &["Xwayland", ":7", "-rootless", "-listenfd", "5"],
+        );
         // Another desktop's X server, not under the session.
         process(proc, 20, "Xwayland", 1, &["Xwayland", ":0", "-rootless"]);
         assert_eq!(x11_display_under(proc, 10), Some(OsString::from(":7")));
