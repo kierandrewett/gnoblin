@@ -1,6 +1,7 @@
 //! A plugin's own block of `config.kdl` (example 44): the plugin reads its keys with their places, reports a wrong one with its
 //! file and line, calls another plugin's export, and hears a live edit of its block through `on_config` without a reload. A plugin
-//! with no `on_config` (the fault fixture) is reloaded when its keys change.
+//! with no `on_config` (the fault fixture) is reloaded when its keys change. The greeting example 44 emits as an event reaches
+//! the fault fixture's listener, and a generation of the fixture that retired hears no more of it.
 
 use std::time::Instant;
 
@@ -80,4 +81,55 @@ fn a_plugin_reads_its_block_reports_a_wrong_key_at_its_line_and_hears_an_edit_wi
         std::thread::sleep(POLL);
     }
     assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The generation of `name` once it is past `old`.
+#[track_caller]
+fn generation_after(session: &mut Gnoblin, name: &str, old: u64) -> u64 {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let now = generation(session, name);
+        if now > old {
+            return now;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no new generation of {name}: {}",
+            session.log_text()
+        );
+        std::thread::sleep(POLL);
+    }
+}
+
+#[test]
+fn an_event_one_plugin_emits_reaches_another_and_a_retired_generation_hears_no_more() {
+    let heard = |generation: u64, greeting: &str| {
+        format!("fault generation {generation} heard native-config::greeting: text:{greeting}")
+    };
+    let (_prefix, mut session) = start(&config("", "hello", ""));
+    let fault = generation(&mut session, "fault");
+    generation(&mut session, "native-config");
+    let file = session.home().config().join("config.kdl");
+
+    // Example 44 emits its greeting each time it reads its block; the fixture, another plugin, hears it.
+    save_over(&file, &config("", "hi", ""));
+    session.wait_log("the fixture heard the event example 44 emitted", |line| {
+        line.contains(&heard(fault, "hi"))
+    });
+
+    // A key of the fixture's own reloads it: the old generation retires and the new one listens in its place.
+    save_over(&file, &config("", "hi", "    extra 1\n"));
+    let newer = generation_after(&mut session, "fault", fault);
+
+    save_over(&file, &config("", "bye", "    extra 1\n"));
+    session.wait_log("the new generation heard the next event", |line| {
+        line.contains(&heard(newer, "bye"))
+    });
+    let log = session.log_text();
+    assert!(
+        !log.contains(&heard(fault, "bye")),
+        "the retired generation hears no more: {log}"
+    );
+    assert!(!log.contains("failed on the event"), "no listener failed: {log}");
+    assert!(session.exited().is_none(), "{log}");
 }

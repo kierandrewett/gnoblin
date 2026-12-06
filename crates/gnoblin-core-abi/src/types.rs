@@ -1876,6 +1876,25 @@ abi_structs! {
         /// disconnects its client. Errors and ordering as `protocol_send`. Any thread.
         pub protocol_post_error: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32,
 
+        // ---- Events between plugins. ----
+
+        /// Subscribes the generation `ctx` to the plugin event `name` (any non-empty UTF-8 text; `area::what`, such as
+        /// `osd::shown`, is the convention, as for exports): `invoke` runs on the plugin thread, between dispatches, with
+        /// `member` zero and the emitter's arguments (booleans, integers, doubles and text) for every `event_emit` of `name` by
+        /// any plugin, this one included, as a closure of the object protocol runs; what it puts in `out` is ignored, and a
+        /// failure is logged with the plugin named. Returns a registration that ends with the generation, or with `remove`,
+        /// when `drop_user` runs once; zero for an empty name or a context that is not live (`user` is then not adopted). A
+        /// staged generation hears nothing until it serves. A table too short to hold this field (`table_has`) belongs to a
+        /// core built before it. Plugin thread.
+        pub event_subscribe: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Emits the plugin event `name` with `n_args` arguments at `args` (booleans, integers, doubles and text; copied for
+        /// the call) and returns at once: every subscription to `name` of a serving generation hears it later on the plugin
+        /// thread, in the order the events were emitted, each in the order the subscriptions were made. An event nobody
+        /// subscribes to is dropped. `E_ERR` with the last error saying why for an empty name or an argument of another
+        /// kind; `E_STALE` or `E_RETIRED` for a context that is not live. A table too short to hold this field (`table_has`)
+        /// belongs to a core built before it. Plugin thread.
+        pub event_emit: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize) -> i32,
+
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

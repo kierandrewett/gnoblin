@@ -472,6 +472,79 @@ impl Host {
         Ok(answer)
     }
 
+    /// Emits the plugin event `name` with `args` (each a boolean, an integer, a double or text) and returns at once. Every
+    /// subscription to `name` ([`Host::on_event`]) of every serving plugin, this one included, hears it later on its plugin
+    /// thread, in the order the events were emitted; an event nobody subscribes to is dropped. `area::what` (`osd::shown`)
+    /// is the convention, as for exports. Unlike an export, an event has any number of listeners and no answer.
+    ///
+    /// # Errors
+    ///
+    /// `name` is empty, an argument is of another kind, the installed core predates events (`Unsupported`), or the
+    /// generation has retired.
+    pub fn emit_event(&self, name: &str, args: &[Val]) -> Result<()> {
+        let end = core::mem::offset_of!(GnoblinApi, event_emit) + size_of::<usize>();
+        if !self.table_has(end) {
+            return Err(Self::too_old("emit_event"));
+        }
+        let arena = gnoblin_object::wire::Arena::new();
+        let raws: Vec<abi::GnoblinValue> = args
+            .iter()
+            .map(|arg| gnoblin_object::wire::to_raw(arg, &arena))
+            .collect();
+        // SAFETY: `name` and `raws` (with what they point at, in `args` and `arena`) are borrowed for the call; the core copies
+        // the arguments.
+        let rc =
+            unsafe { (self.api().event_emit)(self.ctx(), abi::GnoblinStr::borrowed(name), raws.as_ptr(), raws.len()) };
+        arena.finish(false);
+        if rc != abi::E_OK {
+            return Err(CoreError::new(
+                ErrorKind::Failed,
+                last_text_or(&format!("the event {name} was not emitted")),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs `f` with the arguments of every plugin event `name` that any plugin emits ([`Host::emit_event`]), this one
+    /// included, on the plugin thread between dispatches. An `Err` from `f` is logged with this plugin named. A
+    /// subscription made after an event was emitted does not hear it. The subscription ends with the generation, or with
+    /// [`unsubscribe`](Subscription::unsubscribe).
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates events (`Unsupported`), `name` is empty, or the generation has retired.
+    pub fn on_event<F>(&self, name: &str, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&[Val]) -> Res<()> + 'static,
+    {
+        let end = core::mem::offset_of!(GnoblinApi, event_subscribe) + size_of::<usize>();
+        if !self.table_has(end) {
+            return Err(Self::too_old("on_event"));
+        }
+        let closure = gnoblin_object::client::closure(move |_member, args| f(args).map(|()| Val::None));
+        let (invoke, user, drop_user) = gnoblin_object::wire::export_closure(&closure);
+        // SAFETY: `name` is borrowed for the call; `user` owns one reference to the closure, which the core frees once with
+        // `drop_user` when it adopts it (a nonzero registration) and which is freed below when it does not.
+        let reg = unsafe {
+            (self.api().event_subscribe)(
+                self.ctx(),
+                abi::GnoblinStr::borrowed(name),
+                invoke,
+                user,
+                Some(drop_user),
+            )
+        };
+        if reg == 0 {
+            // SAFETY: the core returned zero, so it did not adopt `user`, made just above by `export_closure`.
+            unsafe { gnoblin_object::wire::free_closure_user(user) };
+            return Err(CoreError::new(
+                ErrorKind::Failed,
+                last_text_or(&format!("the core refused the subscription to {name}")),
+            ));
+        }
+        Ok(Subscription { g: self.clone(), reg })
+    }
+
     /// Looks a class up by name (`window`, or `namespace.object` for a class outside the tree). The answer is remembered.
     pub fn class(&self, name: &str) -> Result<Class> {
         if let Some(class) = self.shared.classes.borrow().get(name) {

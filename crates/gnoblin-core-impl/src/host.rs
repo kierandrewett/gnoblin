@@ -103,6 +103,7 @@ pub fn reset_session() {
     crate::budget::reset();
     crate::document::reset();
     crate::plugin_exports::reset();
+    crate::plugin_events::reset();
     crate::plugin_config::reset();
 }
 

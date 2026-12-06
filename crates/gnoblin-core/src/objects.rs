@@ -244,6 +244,34 @@ impl Gnoblin {
         Self::running().call_export(name, args)
     }
 
+    /// Emits the plugin event `name` with `args` (booleans, integers, doubles and text) and returns at once. Every
+    /// [`on_event`](Gnoblin::on_event) of `name` of every running plugin, this one included, hears it later, in the order the
+    /// events were emitted. An event nobody listens to is dropped. Unlike an export, an event has any number of listeners and
+    /// no answer. `area::what` (`osd::shown`) is the convention.
+    ///
+    /// # Errors
+    ///
+    /// `name` is empty, an argument is of another kind, the installed core predates events, or the generation has retired.
+    pub fn emit_event(&self, name: &str, args: &[gnoblin_object::Val]) -> Result<()> {
+        Self::running().emit_event(name, args)
+    }
+
+    /// Runs `f` with the root of this generation and the arguments of every plugin event `name` that any plugin emits
+    /// ([`emit_event`](Gnoblin::emit_event)), this one included, between callbacks. An `Err` from `f` is logged with this
+    /// plugin named. The listener ends with the generation: a plugin that reloads hears nothing more in its old generation.
+    ///
+    /// # Errors
+    ///
+    /// `name` is empty, the installed core predates events, or the generation has retired.
+    pub fn on_event<F>(&self, name: &str, mut f: F) -> Result<crate::host::Subscription>
+    where
+        F: FnMut(&Gnoblin, &[gnoblin_object::Val]) -> gnoblin_object::Res<()> + 'static,
+    {
+        let host = Self::running();
+        let root = root_of(host.ctx())?;
+        host.on_event(name, move |args| f(root, args))
+    }
+
     /// The host layer of the running generation, for the language runtimes and the libraries built on this crate.
     #[doc(hidden)]
     pub fn host(&self) -> &'static Host {

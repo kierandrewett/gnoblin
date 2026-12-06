@@ -707,7 +707,7 @@ field | GnoblinProtocolMessage.request | GnoblinStr @56 +16 | 1.0
 field | GnoblinProtocolMessage.args | *const GnoblinProtocolArg @72 +8 | 1.0
 field | GnoblinProtocolMessage.n_args | usize @80 +8 | 1.0
 
-struct | GnoblinApi | size 600 align 8 extensible | 1.0
+struct | GnoblinApi | size 616 align 8 extensible | 1.0
 
 field | GnoblinApi.size | u32 @0 +4 | 1.0
 field | GnoblinApi.major | u32 @4 +4 | 1.0
@@ -786,3 +786,5 @@ field | GnoblinApi.hook_frame | unsafe extern "C" fn(ctx: GnoblinCtx, output: Gn
 field | GnoblinApi.protocol_serve | unsafe extern "C" fn(ctx: GnoblinCtx, xml: GnoblinStr, global: GnoblinStr, version: u32, cb: GnoblinProtocolFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @576 +8 | 1.0
 field | GnoblinApi.protocol_send | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, opcode: u32, args: *const GnoblinProtocolArg, n_args: usize) -> i32 @584 +8 | 1.0
 field | GnoblinApi.protocol_post_error | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32 @592 +8 | 1.0
+field | GnoblinApi.event_subscribe | unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @600 +8 | 1.0
+field | GnoblinApi.event_emit | unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize) -> i32 @608 +8 | 1.0

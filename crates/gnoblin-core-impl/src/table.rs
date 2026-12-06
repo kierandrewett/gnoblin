@@ -103,6 +103,8 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     protocol_serve: api_protocol_serve,
     protocol_send: api_protocol_send,
     protocol_post_error: api_protocol_post_error,
+    event_subscribe: api_event_subscribe,
+    event_emit: api_event_emit,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -1098,6 +1100,67 @@ unsafe extern "C" fn api_protocol_post_error(ctx: GnoblinCtx, object: u64, code:
             Ok(message) => crate::hooks::protocol_post_error(ctx, object, code, message),
             Err(code) => code,
         }
+    })
+}
+
+unsafe extern "C" fn api_event_subscribe(
+    ctx: GnoblinCtx,
+    name: GnoblinStr,
+    invoke: abi::GnoblinInvokeFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "event_subscribe", || {
+        // SAFETY: the table's contract passes `name` as readable text for the call.
+        let name = match unsafe { text(name.ptr, name.len, "event_subscribe") } {
+            Ok(name) => name,
+            Err(_) => return 0,
+        };
+        crate::plugin_events::subscribe(ctx, name, invoke, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_event_emit(
+    ctx: GnoblinCtx,
+    name: GnoblinStr,
+    args: *const GnoblinValue,
+    n_args: usize,
+) -> i32 {
+    const WHAT: &str = "event_emit";
+    guard(abi::E_PANIC, WHAT, || {
+        // SAFETY: the table's contract passes `name` as readable text for the call.
+        let name = match unsafe { text(name.ptr, name.len, WHAT) } {
+            Ok(name) => name,
+            Err(code) => return code,
+        };
+        if n_args > 0 && args.is_null() {
+            set_code_error(
+                abi::E_ERR,
+                format!("{WHAT}: a null argument array with {n_args} arguments"),
+            );
+            return abi::E_ERR;
+        }
+        let raws: &[GnoblinValue] = if n_args == 0 {
+            &[]
+        } else {
+            // SAFETY: the table's contract passes `args` as `n_args` readable values for the call.
+            unsafe { slice::from_raw_parts(args, n_args) }
+        };
+        let mut values = Vec::with_capacity(raws.len());
+        for (at, raw) in raws.iter().enumerate() {
+            // SAFETY: each value is the caller's, readable for the call; it is copied here.
+            match unsafe { gnoblin_object::wire::from_raw(raw, false) } {
+                Ok(value) => values.push(value),
+                Err(fail) => {
+                    set_code_error(
+                        abi::E_ERR,
+                        format!("{WHAT}: argument {at} of {name}: {}", fail.full_text()),
+                    );
+                    return abi::E_ERR;
+                }
+            }
+        }
+        crate::plugin_events::emit(ctx, name, values)
     })
 }
 
