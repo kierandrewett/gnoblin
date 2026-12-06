@@ -48,6 +48,14 @@
 //! watches it and calls [`PipewireExport::dispatch`] when it turns readable, then pumps, sends the picture as soon as
 //! the format lands, without polling for it.
 //!
+//! A stream of an output may also offer GPU buffers ([`CastBuffers`]): dmabufs the caller allocated, which it fills on
+//! the GPU ([`PlaneSource::copy_into_buffer`]), so a frame costs no read-back, no copy on the CPU and no upload in a
+//! consumer that imports the buffer. The stream offers its format twice, first with the buffers' modifier and then
+//! without one, and the consumer's own formats decide: one that names the modifier is handed the dmabufs, any other
+//! the shared memory every consumer reads. Such a stream allocates its buffers itself (`buffers.rs`): the dmabufs, or a
+//! memfd per buffer for a consumer that took shared memory. A View or a window changes size with its target, so its
+//! stream offers shared memory alone.
+//!
 //! The `testing` feature (and this crate's own tests) compile `testing.rs`: a private daemon, a second
 //! client that watches it, and a consumer that reads a node's frames.
 
@@ -55,7 +63,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io::Cursor;
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -75,15 +83,18 @@ use pipewire::spa;
 use pipewire::spa::param::ParamType;
 use pipewire::spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use pipewire::spa::param::video::{VideoFormat, VideoInfoRaw};
+use pipewire::spa::pod::deserialize::PodDeserializer;
 use pipewire::spa::pod::serialize::PodSerializer;
 use pipewire::spa::pod::{Object, Pod, Property, PropertyFlags, Value};
 use pipewire::spa::utils::{Direction, Fraction, Rectangle, SpaTypes};
 use pipewire::stream::{StreamFlags, StreamListener, StreamRc, StreamState};
 
+mod buffers;
+
 /// The refresh a stream is paced at when its caller names none it can trust (a refresh of zero): 60 Hz.
 pub const DEFAULT_REFRESH_MHZ: u32 = 60_000;
 /// How many PipeWire buffers the stream offers. Each holds one frame.
-const BUFFER_COUNT: i32 = 4;
+const BUFFER_COUNT: usize = 4;
 /// How long a new stream may take to appear in the daemon before the start fails.
 const START_DEADLINE: Duration = Duration::from_secs(5);
 /// The one buffer id a stream uses. A stream holds one buffer at a time.
@@ -133,6 +144,61 @@ pub trait PlaneSource {
 
     /// Writes `region` of `target` into `plane`, laid out as `format` describes.
     fn copy_into(&mut self, target: Target, region: Rect, format: Format, plane: &mut [u8]) -> Copied;
+
+    /// Copies `region` of `target` into the GPU buffer `buffer` of `session`'s stream (an index into the
+    /// [`CastBuffers`] it was started with), on the GPU. A source that gave no GPU buffers has nothing to copy.
+    fn copy_into_buffer(&mut self, _session: SessionId, _target: Target, _region: Rect, _buffer: usize) -> Copied {
+        Copied::Nothing
+    }
+}
+
+/// One plane of a dmabuf the caller allocated for a stream ([`CastBuffers`]).
+#[derive(Debug)]
+pub struct CastBuffer {
+    /// The dmabuf. The stream hands its consumer this fd and keeps it open while the stream lives.
+    pub fd: OwnedFd,
+    /// Where the plane starts in the dmabuf, in bytes.
+    pub offset: u32,
+    /// The bytes from one row's start to the next.
+    pub stride: u32,
+}
+
+/// The GPU buffers a stream of an output may hand its consumer instead of shared memory: dmabufs of the output's size
+/// and the session's pixel layout, all of one `modifier`, which the caller fills ([`PlaneSource::copy_into_buffer`]).
+#[derive(Debug)]
+pub struct CastBuffers {
+    /// The DRM format modifier of every buffer.
+    pub modifier: u64,
+    /// The buffers, at most one in a consumer's hands at a time per frame it holds.
+    pub buffers: Vec<CastBuffer>,
+}
+
+/// What a stream that offers GPU buffers shares with its `add_buffer` and `remove_buffer` callbacks.
+#[derive(Debug)]
+struct GpuBuffers {
+    /// The caller's buffers.
+    cast: CastBuffers,
+    /// Which of them a buffer of the stream holds now.
+    taken: RefCell<Vec<bool>>,
+    /// The memfds of the shared-memory buffers the stream made for a consumer that took shared memory.
+    memfds: RefCell<Vec<buffers::Memfd>>,
+}
+
+/// Adapts a [`PlaneSource`] and one GPU buffer to the [`CaptureSource`] the table copies through.
+struct GpuPlane<'a> {
+    source: &'a mut dyn PlaneSource,
+    session: SessionId,
+    buffer: usize,
+}
+
+impl CaptureSource for GpuPlane<'_> {
+    fn bounds(&self, target: Target) -> Option<Rect> {
+        self.source.bounds(target)
+    }
+
+    fn copy(&mut self, target: Target, region: Rect, _format: Format) -> Copied {
+        self.source.copy_into_buffer(self.session, target, region, self.buffer)
+    }
 }
 
 /// Adapts a [`PlaneSource`] and one buffer's plane to the [`CaptureSource`] the table copies
@@ -266,6 +332,8 @@ fn pipewire_error(error: impl Display) -> ExportError {
 struct FixedFormat {
     /// The size of the fixed format, or [`None`] while none is fixed (no consumer is linked, or the link was undone).
     size: Option<Size>,
+    /// Whether the consumer took the format with the GPU buffers' modifier, so it is handed the dmabufs.
+    dmabuf: bool,
     /// How many times the daemon fixed or cleared the format, so a stream sees that its consumer was renegotiated.
     count: u64,
 }
@@ -296,6 +364,9 @@ struct PipewireExportStream {
     negotiation: Rc<Cell<FixedFormat>>,
     /// The [`FixedFormat::count`] the stream has seen: `sent` counts only under that negotiation.
     negotiations_seen: u64,
+    /// The GPU buffers the stream offers, with what its buffer callbacks share. Declared after the stream, so the fds
+    /// and mappings outlive the buffers that name them.
+    gpu: Option<Rc<GpuBuffers>>,
 }
 
 impl PipewireExportStream {
@@ -323,7 +394,8 @@ impl PipewireExportStream {
         let Some(format) = Format::new(size, size.width.saturating_mul(4), self.format.pixel()) else {
             return false;
         };
-        let (Ok(format_bytes), Ok(buffer_bytes)) = (format_pod(format, self.refresh_mhz), buffer_pod(format)) else {
+        let (Ok(format_bytes), Ok(buffer_bytes)) = (format_pod(format, self.refresh_mhz, None), buffer_pod(format))
+        else {
             return false;
         };
         let Some(pod) = Pod::from_bytes(&format_bytes) else {
@@ -445,6 +517,42 @@ impl PipewireExportStream {
             table.cancel(claim);
             return false;
         };
+        if self.negotiation.get().dmabuf {
+            // The consumer took the GPU buffers: the caller copies the frame into the one this buffer holds, on the GPU.
+            let held = self.gpu.as_ref().and_then(|gpu| {
+                let fd = data.fd();
+                gpu.cast
+                    .buffers
+                    .iter()
+                    .position(|cast| std::os::fd::AsRawFd::as_raw_fd(&cast.fd) == fd)
+                    .map(|index| (index, gpu.cast.buffers[index].offset, gpu.cast.buffers[index].stride))
+            });
+            let Some((index, offset, stride)) = held else {
+                table.cancel(claim);
+                return false;
+            };
+            let outcome = {
+                let mut plane_source = GpuPlane {
+                    source,
+                    session: self.session,
+                    buffer: index,
+                };
+                table.capture(claim, tick, capture, &mut plane_source)
+            };
+            let chunk = data.chunk_mut();
+            return match outcome {
+                CaptureOutcome::Copied(_) => {
+                    *chunk.size_mut() = stride.saturating_mul(self.format.size().height);
+                    *chunk.stride_mut() = i32::try_from(stride).unwrap_or(i32::MAX);
+                    *chunk.offset_mut() = offset;
+                    true
+                }
+                CaptureOutcome::Refused(_) => {
+                    *chunk.size_mut() = 0;
+                    false
+                }
+            };
+        }
         let Some(length) = self.format.bytes() else {
             table.cancel(claim);
             return false;
@@ -524,7 +632,7 @@ impl PipewireExport {
 
     /// Starts the stream for `session` and answers its node id. The stream advertises `refresh_mhz` (the refresh of
     /// the output its target is on, in millihertz; zero takes [`DEFAULT_REFRESH_MHZ`]) and sends at most that many
-    /// frames a second.
+    /// frames a second, in shared memory.
     ///
     /// The session must hold [`CaptureStream::Granted`] and must not have stopped. Any other
     /// session is refused before PipeWire is touched, so no stream and no node id come into
@@ -535,6 +643,19 @@ impl PipewireExport {
         session: SessionId,
         caller: ClientId,
         refresh_mhz: u32,
+    ) -> Result<u32, ExportError> {
+        self.start_offering(table, session, caller, refresh_mhz, None)
+    }
+
+    /// [`PipewireExport::start`], with the GPU buffers the stream offers besides shared memory when `gpu` names them
+    /// for an output's session. A View or window session offers shared memory alone and drops them.
+    pub fn start_offering(
+        &mut self,
+        table: &Table,
+        session: SessionId,
+        caller: ClientId,
+        refresh_mhz: u32,
+        gpu: Option<CastBuffers>,
     ) -> Result<u32, ExportError> {
         let entry = table.get(session).ok_or(ExportError::Unknown)?;
         if entry.owner() != caller {
@@ -581,51 +702,122 @@ impl PipewireExport {
             },
         )
         .map_err(pipewire_error)?;
-        let format_pod = format_pod(format, refresh_mhz)?;
+        let gpu = gpu
+            .filter(|cast| matches!(entry.target(), Target::Output(_)) && !cast.buffers.is_empty())
+            .map(|cast| {
+                Rc::new(GpuBuffers {
+                    taken: RefCell::new(vec![false; cast.buffers.len()]),
+                    memfds: RefCell::new(Vec::new()),
+                    cast,
+                })
+            });
+        let shm_format = format_pod(format, refresh_mhz, None)?;
         let buffer_pod = buffer_pod(format)?;
-        let mut params = [
-            Pod::from_bytes(&format_pod).ok_or_else(|| ExportError::Pipewire("format pod".to_owned()))?,
-            Pod::from_bytes(&buffer_pod).ok_or_else(|| ExportError::Pipewire("buffer pod".to_owned()))?,
-        ];
+        // A stream with GPU buffers offers the format with their modifier first; the consumer's formats choose. It
+        // answers the buffers once it knows which (`param_changed`), so none go with the offer.
+        let gpu_answer = match &gpu {
+            Some(gpu) => {
+                let stride = gpu.cast.buffers.first().map_or(0, |buffer| buffer.stride);
+                Some((
+                    format_pod(format, refresh_mhz, Some(gpu.cast.modifier))?,
+                    buffers_pod(
+                        gpu.cast.buffers.len(),
+                        stride.saturating_mul(format.size().height),
+                        stride,
+                        1 << spa::sys::SPA_DATA_DmaBuf,
+                    )?,
+                ))
+            }
+            None => None,
+        };
+        let offered: Vec<&[u8]> = match &gpu_answer {
+            Some((gpu_format, _)) => vec![gpu_format, &shm_format],
+            None => vec![&shm_format, &buffer_pod],
+        };
+        let mut params = offered
+            .into_iter()
+            .map(|bytes| Pod::from_bytes(bytes).ok_or_else(|| ExportError::Pipewire("format pod".to_owned())))
+            .collect::<Result<Vec<&Pod>, ExportError>>()?;
         // The daemon fixes the format, then waits for the buffers this stream answers with; without
         // them the link never leaves Paused. What it fixed is kept, so a picture goes only into a buffer of the size
-        // the stream offered last.
+        // the stream offered last, and of the kind (GPU or shared memory) the consumer took.
         let buffers = Rc::new(RefCell::new(buffer_pod.clone()));
         let answer = Rc::clone(&buffers);
+        let gpu_buffers = gpu_answer.as_ref().map(|(_, buffers)| buffers.clone());
         let negotiation = Rc::new(Cell::new(FixedFormat::default()));
         let heard = Rc::clone(&negotiation);
-        let listener = stream
+        let mut builder = stream
             .add_local_listener_with_user_data(())
             .param_changed(move |output, _, id, param| {
                 if id != ParamType::Format.as_raw() {
                     return;
                 }
-                let size = param.and_then(|param| {
+                let info = param.and_then(|param| {
                     let mut info = VideoInfoRaw::new();
                     info.parse(param).ok()?;
-                    Some(Size::new(info.size().width, info.size().height))
+                    Some(info)
                 });
+                let dmabuf = param.is_some_and(names_modifier);
                 heard.set(FixedFormat {
-                    size,
+                    size: info.map(|info| Size::new(info.size().width, info.size().height)),
+                    dmabuf,
                     count: heard.get().count.wrapping_add(1),
                 });
                 if param.is_none() {
                     return;
                 }
-                let bytes = answer.borrow();
-                if let Some(buffers) = Pod::from_bytes(&bytes) {
+                let shm = answer.borrow();
+                let bytes = match &gpu_buffers {
+                    Some(gpu) if dmabuf => gpu.as_slice(),
+                    _ => shm.as_slice(),
+                };
+                if let Some(buffers) = Pod::from_bytes(bytes) {
                     let _ = output.update_params(&mut [buffers]);
                 }
-            })
-            .register()
-            .map_err(pipewire_error)?;
+            });
+        let mut flags = StreamFlags::AUTOCONNECT | StreamFlags::DRIVER;
+        if let Some(gpu) = &gpu {
+            // The stream allocates its buffers: the caller's dmabufs, or memfds it maps itself for shared memory.
+            flags |= StreamFlags::ALLOC_BUFFERS;
+            let adding = Rc::clone(gpu);
+            let removing = Rc::clone(gpu);
+            let fixed = Rc::clone(&negotiation);
+            let shm_size = u32::try_from(format.bytes().unwrap_or(0)).unwrap_or(0);
+            let dmabuf_size = gpu
+                .cast
+                .buffers
+                .first()
+                .map_or(0, |buffer| buffer.stride.saturating_mul(format.size().height));
+            builder = builder
+                .add_buffer(move |_, _, buffer| {
+                    if fixed.get().dmabuf {
+                        let mut taken = adding.taken.borrow_mut();
+                        let free = taken.iter().position(|taken| !taken);
+                        if let Some(index) = free
+                            && let Some(cast) = adding.cast.buffers.get(index)
+                            && buffers::attach_dmabuf(buffer, cast.fd.as_fd(), dmabuf_size, index)
+                        {
+                            taken[index] = true;
+                        }
+                    } else if let Some(memfd) = buffers::attach_memfd(buffer, shm_size) {
+                        adding.memfds.borrow_mut().push(memfd);
+                    }
+                })
+                .remove_buffer(move |_, _, buffer| {
+                    if let Some(index) = buffers::dmabuf_index(buffer) {
+                        if let Some(taken) = removing.taken.borrow_mut().get_mut(index) {
+                            *taken = false;
+                        }
+                    } else if let Some(fd) = buffers::plane_fd(buffer) {
+                        removing.memfds.borrow_mut().retain(|memfd| memfd.raw_fd() != fd);
+                    }
+                });
+        } else {
+            flags |= StreamFlags::MAP_BUFFERS;
+        }
+        let listener = builder.register().map_err(pipewire_error)?;
         stream
-            .connect(
-                Direction::Output,
-                None,
-                StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::DRIVER,
-                &mut params,
-            )
+            .connect(Direction::Output, None, flags, &mut params)
             .map_err(pipewire_error)?;
         let node = wait_for_node(&mainloop, &stream)?;
 
@@ -644,6 +836,7 @@ impl PipewireExport {
                 sent: None,
                 negotiation,
                 negotiations_seen: 0,
+                gpu,
             },
         );
         Ok(node)
@@ -698,7 +891,10 @@ impl PipewireExport {
         self.exports
             .values()
             .filter(|export| {
-                now >= export.next_frame && export.stream.state() == StreamState::Streaming && export.format_fixed()
+                now >= export.next_frame
+                    && export.stream.state() == StreamState::Streaming
+                    && export.format_fixed()
+                    && !export.negotiation.get().dmabuf
             })
             .filter_map(|export| export.target(table))
             .collect()
@@ -824,15 +1020,23 @@ fn wait_for_node(mainloop: &MainLoopRc, stream: &StreamRc) -> Result<u32, Export
     }
 }
 
+/// Whether the format `param` fixes names a DRM format modifier: the consumer took the format the GPU buffers go with.
+pub(crate) fn names_modifier(param: &Pod) -> bool {
+    PodDeserializer::deserialize_any_from(param.as_bytes()).is_ok_and(|(_, value)| {
+        matches!(value, Value::Object(object)
+            if object.properties.iter().any(|property| property.key == FormatProperties::VideoModifier.as_raw()))
+    })
+}
+
 /// The video format a stream offers: the session's pixel layout, size and the advertised rate, `refresh_mhz`
-/// millihertz.
-fn format_pod(format: Format, refresh_mhz: u32) -> Result<Vec<u8>, ExportError> {
+/// millihertz, and with `modifier` the DRM format modifier of the GPU buffers it hands a consumer that takes it.
+fn format_pod(format: Format, refresh_mhz: u32, modifier: Option<u64>) -> Result<Vec<u8>, ExportError> {
     let video = match format.pixel() {
         PixelFormat::Argb8888 => VideoFormat::BGRA,
         PixelFormat::Xrgb8888 => VideoFormat::BGRx,
     };
     let size = format.size();
-    let object = spa::pod::object!(
+    let mut object = spa::pod::object!(
         SpaTypes::ObjectParamFormat,
         ParamType::EnumFormat,
         spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
@@ -855,32 +1059,50 @@ fn format_pod(format: Format, refresh_mhz: u32) -> Result<Vec<u8>, ExportError> 
             }
         ),
     );
+    if let Some(modifier) = modifier {
+        // Mandatory: a consumer that does not name the modifier does not take this format, and takes the next one.
+        object.properties.push(Property {
+            key: FormatProperties::VideoModifier.as_raw(),
+            flags: PropertyFlags::MANDATORY,
+            value: Value::Long(i64::from_ne_bytes(modifier.to_ne_bytes())),
+        });
+    }
     serialise(&Value::Object(object), "format")
 }
 
-/// The buffer layout a stream needs: [`BUFFER_COUNT`] memfd planes, each holding one frame.
+/// The buffer layout a stream needs in shared memory: [`BUFFER_COUNT`] memfd planes, each holding one frame.
 fn buffer_pod(format: Format) -> Result<Vec<u8>, ExportError> {
     let bytes = format
         .bytes()
         .ok_or_else(|| ExportError::Pipewire("the format has no size".to_owned()))?;
-    let bytes = i32::try_from(bytes).map_err(pipewire_error)?;
-    let stride = i32::try_from(format.stride()).map_err(pipewire_error)?;
+    let bytes = u32::try_from(bytes).map_err(pipewire_error)?;
+    let stride = format.stride();
+    // One bit per memory type: memfd, the only shared memory this producer maps.
+    buffers_pod(BUFFER_COUNT, bytes, stride, 1 << spa::sys::SPA_DATA_MemFd)
+}
+
+/// A buffer layout: `count` buffers of one plane of `size` bytes, rows `stride` apart, of the memory types
+/// `data_types` names (one bit per `spa_data_type`).
+fn buffers_pod(count: usize, size: u32, stride: u32, data_types: u32) -> Result<Vec<u8>, ExportError> {
     let int = |key: u32, value: i32| Property {
         key,
         flags: PropertyFlags::empty(),
         value: Value::Int(value),
     };
+    let number = |value: u32| i32::try_from(value).map_err(pipewire_error);
     let object = Object {
         type_: SpaTypes::ObjectParamBuffers.as_raw(),
         id: ParamType::Buffers.as_raw(),
         properties: vec![
-            int(spa::sys::SPA_PARAM_BUFFERS_buffers, BUFFER_COUNT),
+            int(
+                spa::sys::SPA_PARAM_BUFFERS_buffers,
+                i32::try_from(count).map_err(pipewire_error)?,
+            ),
             int(spa::sys::SPA_PARAM_BUFFERS_blocks, 1),
-            int(spa::sys::SPA_PARAM_BUFFERS_size, bytes),
-            int(spa::sys::SPA_PARAM_BUFFERS_stride, stride),
+            int(spa::sys::SPA_PARAM_BUFFERS_size, number(size)?),
+            int(spa::sys::SPA_PARAM_BUFFERS_stride, number(stride)?),
             int(spa::sys::SPA_PARAM_BUFFERS_align, 16),
-            // One bit per memory type: 1 << 2 is memfd, the only type this producer maps.
-            int(spa::sys::SPA_PARAM_BUFFERS_dataType, 1 << 2),
+            int(spa::sys::SPA_PARAM_BUFFERS_dataType, number(data_types)?),
         ],
     };
     serialise(&Value::Object(object), "buffers")

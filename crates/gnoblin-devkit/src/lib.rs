@@ -20,6 +20,9 @@
 //! - [`switches`]: the plugin menu's rows, in alphabetical order, and their switches from pending to applied or failed.
 //! - [`renderer`]: which renderer the session draws with: what `config.kdl` says, or what the devkit is asked for.
 
+// The component the devkit's own lines log under; the binary installs the log (`gnoblin_log::init`).
+gnoblin_log::logger!(log = "devkit");
+
 pub mod input;
 pub mod launch;
 pub mod link;

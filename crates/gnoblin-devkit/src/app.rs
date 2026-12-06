@@ -35,6 +35,7 @@ use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::SessionPlan;
+use crate::egl::Egl;
 use crate::host::{HostFlags, HostInput};
 use crate::texture::CastTexture;
 use crate::worker::{SessionCommand, SessionInput, SessionWorker, Update};
@@ -603,6 +604,9 @@ struct Devkit {
     spare_textures: Vec<CastTexture>,
     /// Why the last texture could not be made, so the log says it once.
     texture_error: Option<String>,
+    /// The EGL calls that import a cast's GPU buffer, when the window's display has them: then the casts take the
+    /// session's GPU buffers.
+    egl: Option<Egl>,
     windows: BTreeMap<u64, OutputWindow>,
     /// The plugin menu's rows.
     switches: PluginSwitches,
@@ -628,12 +632,17 @@ impl Devkit {
         renderer: Option<Renderer>,
     ) -> Result<Self, String> {
         let ctx = creation.egui_ctx.clone();
+        // eframe made its GL context current for this call, so the display a GPU buffer would be imported on is known
+        // now, before the session thread connects the casts.
+        let egl = Egl::load()
+            .inspect_err(|reason| crate::log::info!("the casts take shared memory: {reason}"))
+            .ok();
         ctx.set_fonts(fonts());
         // Ctrl with + and - belong to the session while the stream has the keyboard; the menu does not zoom.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let outputs = link.outputs();
         let (updates_in, updates) = std::sync::mpsc::channel();
-        let worker = SessionWorker::spawn(link, ctx, updates_in)
+        let worker = SessionWorker::spawn(link, ctx, updates_in, egl.is_some())
             .map_err(|error| format!("the session thread could not start: {error}"))?;
         let flags = Arc::new(HostFlags::default());
         let mut status = String::new();
@@ -662,6 +671,7 @@ impl Devkit {
             textures: BTreeMap::new(),
             spare_textures: Vec::new(),
             texture_error: None,
+            egl,
             windows: BTreeMap::new(),
             switches: PluginSwitches::default(),
             input_ready: false,
@@ -683,10 +693,11 @@ impl Devkit {
         }
     }
 
-    /// A line of the devkit's own for the log window, in order with the session's, and for the devkit's standard error
-    /// (where a run from a terminal, or a script, reads it).
-    fn note(&mut self, line: String) {
-        eprintln!("{line}");
+    /// A line of the devkit's own: logged on the console the session's programs log on (where a run from a terminal,
+    /// or a script, reads it), and shown in the log window tagged `[devkit]`, in order with the session's lines.
+    fn note(&mut self, text: String) {
+        crate::log::info!("{text}");
+        let line = format!("[devkit] {text}");
         match &self.session {
             Some(session) => session.log().push(line),
             None => push_line(&mut self.log, line),
@@ -722,13 +733,13 @@ impl Devkit {
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
                 Update::Message(text) => {
-                    self.note(format!("[devkit] {text}"));
+                    self.note(text.clone());
                     self.status = text;
                 }
                 Update::Ended(reason) => {
                     // A restart stops the session on purpose: its end is not news.
                     if self.restarting.is_none() {
-                        self.note(format!("[devkit] the session connection ended: {reason}"));
+                        self.note(format!("the session connection ended: {reason}"));
                         self.ended = Some(reason);
                     }
                 }
@@ -769,7 +780,7 @@ impl Devkit {
         if let Some(worker) = &self.worker
             && !worker.detach()
         {
-            self.note("[devkit] the session thread did not let go of the session in time".to_owned());
+            self.note("the session thread did not let go of the session in time".to_owned());
         }
         // What the old session wrote last is kept; the next one's log starts at its first line.
         if let Some(session) = &self.session {
@@ -797,7 +808,7 @@ impl Devkit {
         match spawned {
             Ok(_) => {
                 self.status = format!("{}{}…", label::RESTARTING, choice.label());
-                self.note(format!("[devkit] {}", self.status));
+                self.note(self.status.clone());
                 self.restarting = Some(Restarting { choice, done });
             }
             Err(error) => {
@@ -824,7 +835,7 @@ impl Devkit {
         let asked = restarting.choice;
         self.restarting = None;
         for note in restarted.notes {
-            self.note(format!("[devkit] {note}"));
+            self.note(note);
         }
         match restarted.started {
             Some((session, link, renderer, choice)) => {
@@ -1097,14 +1108,23 @@ impl Devkit {
             });
     }
 
-    /// Uploads each cast's newest frame to its output's texture. It runs in the root window's `ui`, where eframe has
-    /// made the GL context current, before any window paints; the frames were copied out of PipeWire on the cast's
-    /// own thread, so what the window's thread does per frame is the upload alone.
+    /// Brings each cast's newest frame into its output's texture: a frame in shared memory is uploaded, one in a GPU
+    /// buffer is copied on the GPU ([`CastTexture::import`]) and its buffer released to the session. It runs in the
+    /// root window's `ui`, where eframe has made the GL context current, before any window paints.
     fn upload_frames(&mut self, frame: &mut eframe::Frame) {
+        /// A frame as it arrived.
+        enum Taken {
+            Shared(gnoblin_devkit::stream::CastFrame),
+            Gpu(gnoblin_devkit::stream::GpuFrame),
+        }
         let mut lines = Vec::new();
         for (&number, stream) in &mut self.streams {
-            let Some(cast) = stream.receiver.take_frame() else {
-                continue;
+            let taken = match stream.receiver.take_gpu_frame() {
+                Some(gpu) => Taken::Gpu(gpu),
+                None => match stream.receiver.take_frame() {
+                    Some(cast) => Taken::Shared(cast),
+                    None => continue,
+                },
             };
             let texture = match self.textures.entry(number) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -1116,8 +1136,11 @@ impl Devkit {
                     match made {
                         Ok(texture) => entry.insert(texture),
                         Err(reason) => {
+                            if let Taken::Gpu(gpu) = &taken {
+                                stream.receiver.release(gpu.sequence);
+                            }
                             if self.texture_error.as_deref() != Some(reason.as_str()) {
-                                lines.push(format!("[devkit] an output's cast cannot be shown: {reason}"));
+                                lines.push(format!("an output's cast cannot be shown: {reason}"));
                                 self.texture_error = Some(reason);
                             }
                             continue;
@@ -1126,7 +1149,27 @@ impl Devkit {
                 }
             };
             let began = Instant::now();
-            texture.upload(&cast);
+            let (width, height, how) = match &taken {
+                Taken::Shared(cast) => {
+                    texture.upload(cast);
+                    (cast.width, cast.height, "upload")
+                }
+                Taken::Gpu(gpu) => {
+                    let copied = match &self.egl {
+                        Some(egl) => texture.import(egl, gpu),
+                        None => Err("the window imports no GPU buffer".to_owned()),
+                    };
+                    // The copy is submitted, or did not happen: the session may draw into the buffer again.
+                    stream.receiver.release(gpu.sequence);
+                    if let Err(reason) = copied
+                        && self.texture_error.as_deref() != Some(reason.as_str())
+                    {
+                        lines.push(format!("an output's GPU frame cannot be shown: {reason}"));
+                        self.texture_error = Some(reason);
+                    }
+                    (gpu.width, gpu.height, "copy on the GPU")
+                }
+            };
             let now = Instant::now();
             if let Some((fps, ms)) = stream.stats.frame(now - began, now) {
                 let connector = self
@@ -1135,8 +1178,7 @@ impl Devkit {
                     .find(|output| output.number == number)
                     .map_or("", |output| output.connector.as_str());
                 lines.push(format!(
-                    "[devkit] {connector} cast: {fps:.1} frames/s at {}x{}, {ms:.2} ms a frame to upload",
-                    cast.width, cast.height
+                    "{connector} cast: {fps:.1} frames/s at {width}x{height}, {ms:.2} ms a frame to {how}"
                 ));
             }
         }

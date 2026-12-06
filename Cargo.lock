@@ -1776,6 +1776,7 @@ dependencies = [
  "gnoblin-render-frame",
  "gnoblin-types",
  "pipewire",
+ "rustix 1.1.6",
 ]
 
 [[package]]

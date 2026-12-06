@@ -133,8 +133,9 @@ pub struct SessionWorker {
 }
 
 impl SessionWorker {
-    /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update.
-    pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>) -> std::io::Result<Self> {
+    /// Starts the thread on `link`; `updates` reaches the window, which `ctx` repaints after each update. With `gpu`
+    /// (the window imports dmabufs) each output's cast takes the session's GPU buffers when it offers them.
+    pub fn spawn(link: DevkitLink, ctx: egui::Context, updates: Sender<Update>, gpu: bool) -> std::io::Result<Self> {
         let (commands, received) = std::sync::mpsc::channel();
         let (links, changes) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -143,6 +144,7 @@ impl SessionWorker {
                 let mut state = SessionThread {
                     link,
                     ctx,
+                    gpu,
                     updates,
                     casts: BTreeMap::new(),
                     input: None,
@@ -238,6 +240,8 @@ type Region = (u64, i64, i64, u32, u32);
 struct SessionThread {
     link: DevkitLink,
     ctx: egui::Context,
+    /// Whether the window imports dmabufs, so a cast takes GPU buffers.
+    gpu: bool,
     updates: Sender<Update>,
     casts: BTreeMap<u64, OutputCast>,
     input: Option<(String, EiSender)>,
@@ -456,7 +460,12 @@ impl SessionThread {
         };
         let ctx = self.ctx.clone();
         let wake = move || ctx.request_repaint_of(egui::ViewportId::ROOT);
-        match CastReceiver::connect(None, stream.node, wake) {
+        let connected = if self.gpu {
+            CastReceiver::connect_taking_gpu(None, stream.node, wake)
+        } else {
+            CastReceiver::connect(None, stream.node, wake)
+        };
+        match connected {
             Ok(receiver) => {
                 let receiver = Arc::new(receiver);
                 self.casts.insert(

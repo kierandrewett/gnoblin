@@ -118,6 +118,8 @@ pub enum ProcessRole {
     Services,
     /// The xdg-desktop-portal backend.
     Portal,
+    /// The developer kit (`gnoblin-devkit`), the program that shows a session in windows of another desktop.
+    Devkit,
 }
 
 impl ProcessRole {
@@ -128,6 +130,7 @@ impl ProcessRole {
             Self::Guardian => "guardian",
             Self::Services => "services",
             Self::Portal => "portal",
+            Self::Devkit => "devkit",
         }
     }
 }

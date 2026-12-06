@@ -37,6 +37,9 @@ gnoblin-model = { path = "../gnoblin-model" }
 gnoblin-kdl = { path = "../gnoblin-kdl" }
 # The configuration directory and the `GNOBLIN_CONFIG` variable, as the session finds them.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
+# The devkit's own lines (what the log window shows tagged `[devkit]`) go through the gnoblin log, on the console the
+# session's programs use: `GNOBLIN_LOG` filters them and `GNOBLIN_LOG_FORMAT` formats them, under the role `devkit`.
+gnoblin-log = { path = "../gnoblin-log", features = ["init"] }
 # The EI protocol, client side: pointer, buttons, scroll, keys and touch sent to the session's EIS socket.
 reis = { version = "0.7.1", default-features = false }
 # The PipeWire client library: one consumer stream per output cast. The same version and feature as the export.
@@ -57,6 +60,9 @@ clap = { version = "4.6.7", default-features = false, features = ["std", "help",
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland"] }
 # The window's display handle: the host's `wl_display` the grab and the key reader share with winit.
 raw-window-handle = "0.6.2"
+# The EGL entry points that import a cast's GPU buffer (`src/egl.rs`), loaded from libEGL at run time as glutin loads
+# it: eframe hands the window a GL context, not its EGL display. The release the lock already has through glutin.
+libloading = "0.8.9"
 # The host side of the grab and the key reader: a second queue on winit's own `wl_display` (libwayland, loaded at run
 # time, which winit already uses), `wl_seat`/`wl_keyboard` for evdev key codes and
 # `zwp_keyboard_shortcuts_inhibit_manager_v1` for the grab.
@@ -68,10 +74,11 @@ wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 # The tests' private homes and prefixes.
 tempfile = "3.23.0"
 
-# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, and the cast texture module
-# (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`. So the crate states the
-# root workspace's lint table with `unsafe_code = "deny"` and those modules alone allow it (Cargo.toml at the root says
-# how).
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the cast texture module
+# (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`, the EGL module
+# (`src/egl.rs`) calls libEGL through pointers, and the cast receiver (`src/stream.rs`) duplicates the fd of a GPU
+# buffer PipeWire hands it (`duplicate_plane`). So the crate states the root workspace's lint table with
+# `unsafe_code = "deny"` and those alone allow it (Cargo.toml at the root says how).
 [lints.rust]
 unsafe_code = "deny"
 

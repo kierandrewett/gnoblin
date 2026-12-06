@@ -546,7 +546,7 @@ pub fn stop_sessions_on_signals() -> std::io::Result<()> {
         .name("devkit-signals".to_owned())
         .spawn(move || {
             if let Some(signal) = signals.forever().next() {
-                eprintln!("gnoblin-devkit: signal {signal}: stopping the session");
+                crate::log::info!("signal {signal}: stopping the session");
                 stop_all();
                 std::process::exit(128 + signal);
             }

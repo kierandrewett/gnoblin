@@ -21,11 +21,19 @@ gnoblin-render-frame = { path = "../gnoblin-render-frame" }
 # needs to produce a frame on its own schedule.
 # Only this crate links PipeWire.
 pipewire = { version = "0.10", features = ["v0_3_34"] }
+# The memfds a stream that allocates its own buffers makes and maps for a consumer that takes shared memory.
+rustix = { workspace = true, features = ["fs", "mm"] }
 
 [features]
 # The private-daemon and consumer helpers (`testing.rs`), for the integration tests of the crates whose streams
 # a test must read. Nothing in a shipped build turns it on.
 testing = []
 
-[lints]
-workspace = true
+# The workspace forbids `unsafe`; this crate restates the table with `unsafe_code = "deny"` because PipeWire hands a
+# stream that allocates its own buffers (the GPU buffers of a cast) a raw `pw_buffer`, which `src/buffers.rs` alone
+# fills (the root `Cargo.toml` says how).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
