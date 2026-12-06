@@ -6,12 +6,11 @@
 //! with none has neither. What std registers here as C vtables through the core's `provider_register`:
 //!
 //! - not the portal, polkit and keyring dialogs: the bundled `system-dialogs` plugin registers those (Gnoblin draws no UI);
-//! - the window motion: the compositor's fades and placement tween last 200 ms in a session that has std, and are instant in one that
-//!   does not (core's default), as `register_defaults` sets them;
-//! - the configuration observer, which turns the `window-management`, `accessibility` and `compositor` sections of the accepted
-//!   document into `setting_set` calls: the window management policy and titlebar gestures, the magnifier and colour filter,
-//!   and the visual bell. What the document means is std's (`settings_of`); the keys, their kinds, defaults and encodings are
-//!   the one table both std and the compositor use, `gnoblin_config::observer`.
+//! - the configuration observer, which turns the `window-management` and `accessibility` sections of the accepted document into
+//!   `setting_set` calls: the window management policy and titlebar gestures, the magnifier and colour filter. What the
+//!   document means is std's (`settings_of`); the keys, their kinds, defaults and encodings are the one table both std and the
+//!   compositor use, `gnoblin_config::observer`. The window motion (`motion.*`) is not std's: the bundled `window-fades` plugin
+//!   sets it, and without that plugin the compositor's fades and placement tween are instant (core's default).
 //!
 //! [`register_defaults`] is the one entry. It runs from `gnoblin_std_init` (the compositor process opening std for the stock
 //! session, on a context of the host's own that never retires) and from `open` (a plugin that uses std, on its own generation, so a
@@ -30,12 +29,26 @@ use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
 /// never disagree.
 const DEFAULT_ZOOM: f64 = 2.0;
 
-/// How long the desktop's window fades and placement tween take, in milliseconds: the look the compositor played before motion became std's
-/// to set.
-const STOCK_MOTION_MS: u32 = 200;
+/// The setting groups a document decides. The window motion is not one: the `window-fades` plugin sets it.
+const DOCUMENT_GROUPS: [SettingGroup; 3] = [
+    SettingGroup::WindowManagement,
+    SettingGroup::Zoom,
+    SettingGroup::ColourFilter,
+];
 
-/// The compositor settings an accepted document means. Every key is sent every time ([`ObserverSettings::encode`]), so a
-/// section the document leaves out puts its settings back to the defaults of the table, [`ObserverSettings::DEFAULT`].
+/// The keys and values the observer sends for `config`: every key of the [document's groups](DOCUMENT_GROUPS), so a section the
+/// document leaves out puts its settings back to the defaults of the table.
+fn document_settings(config: &Config) -> Vec<(&'static str, SettingValue)> {
+    let settings = settings_of(config);
+    DOCUMENT_GROUPS
+        .iter()
+        .flat_map(|group| settings.encode_group(*group).collect::<Vec<_>>())
+        .collect()
+}
+
+/// The compositor settings an accepted document means. The observer sends every key of the document's groups every time
+/// ([`document_settings`]), so a section the document leaves out puts its settings back to the defaults of the table,
+/// [`ObserverSettings::DEFAULT`].
 pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
     let table = ObserverSettings::DEFAULT;
     let wm = config.window_management.clone().unwrap_or_default();
@@ -89,19 +102,7 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
         titlebar_right_click: wm.action_right_click_titlebar.unwrap_or(table.titlebar_right_click),
         zoom,
         colour_filter: a11y.colour_filter.and_then(colour_matrix),
-        ..stock_motion()
-    }
-}
-
-/// The desktop's window motion: the compositor's built-in fades and placement tween last as long as the stock look says. The core's own
-/// default is none (a core-only plugin moves its windows itself), so this is std's policy, set for every session that has std. The
-/// document has nothing to say about it yet (`animations` is a carried section that nothing reads).
-const fn stock_motion() -> ObserverSettings {
-    ObserverSettings {
-        map_fade_ms: STOCK_MOTION_MS,
-        unmap_fade_ms: STOCK_MOTION_MS,
-        retarget_ms: STOCK_MOTION_MS,
-        ..ObserverSettings::DEFAULT
+        ..table
     }
 }
 
@@ -165,7 +166,7 @@ fn set(api: &GnoblinApi, ctx: GnoblinCtx, key: &str, value: &SettingValue) -> i3
 fn observe(api: &'static GnoblinApi, ctx: GnoblinCtx, document: &str) -> Result<(), String> {
     let config = Config::from_json_bytes(document.as_bytes())?;
     let mut refused = Vec::new();
-    for (key, value) in settings_of(&config).encode() {
+    for (key, value) in document_settings(&config) {
         let code = set(api, ctx, key, &value);
         if code != abi::E_OK {
             refused.push(format!("{key} ({code})"));
@@ -198,8 +199,8 @@ pub(crate) struct Registered {
     pub(crate) kept_by_others: Vec<&'static str>,
 }
 
-/// Registers std's configuration observer on `ctx`, and sets the desktop's window motion. std registers no window manager, and the
-/// portal, polkit and keyring dialogs are not std's: the bundled `system-dialogs` plugin registers them.
+/// Registers std's configuration observer on `ctx`. std registers no window manager, and the portal, polkit and keyring dialogs
+/// are not std's: the bundled `system-dialogs` plugin registers them.
 ///
 /// # Errors
 /// A provider the core would not take for a reason other than the kind being held: the text says which and why. The kinds
@@ -218,18 +219,6 @@ pub(crate) fn register_defaults(api: &'static GnoblinApi, ctx: GnoblinCtx) -> Re
             export_config(Box::new(move |document| observe(api, ctx, document))),
         )?,
     );
-    // The desktop's window motion is set as std opens, not only when a document is accepted: a session that has no document yet fades its
-    // windows too, and a session with no std (core only) never gets here and keeps the core's instant default.
-    let mut refused = Vec::new();
-    for (key, value) in stock_motion().encode_group(SettingGroup::Motion) {
-        let code = set(api, ctx, key, &value);
-        if code != abi::E_OK {
-            refused.push(format!("{key} ({code})"));
-        }
-    }
-    if !refused.is_empty() {
-        return Err(format!("the core refused {}", refused.join(", ")));
-    }
     Ok(Registered {
         taken,
         kept_by_others: kept,
@@ -241,11 +230,9 @@ mod tests {
     use super::*;
     use gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS;
 
-    /// What the observer sends for a document: every key of the table, as it crosses the ABI.
+    /// What the observer sends for a document, as it crosses the ABI.
     fn settings(json: &str) -> Vec<(&'static str, SettingValue)> {
-        settings_of(&Config::from_json_bytes(json.as_bytes()).expect("a valid document"))
-            .encode()
-            .collect()
+        document_settings(&Config::from_json_bytes(json.as_bytes()).expect("a valid document"))
     }
 
     fn value(settings: &[(&'static str, SettingValue)], key: &str) -> SettingValue {
@@ -256,13 +243,17 @@ mod tests {
             .unwrap_or_else(|| panic!("{key} is not set"))
     }
 
+    /// The failure this prevents: std sets the window motion for every session, so turning the `window-fades` plugin off leaves
+    /// the windows fading (and a document accepted later would undo the plugin's setting).
     #[test]
-    fn every_document_sets_the_desktops_window_motion_to_two_hundred_milliseconds() {
+    fn no_document_sends_a_motion_setting() {
         for json in ["{}", r#"{"accessibility": {"magnifier": true}}"#] {
             let all = settings(json);
-            for key in ["motion.map_fade_ms", "motion.unmap_fade_ms", "motion.retarget_ms"] {
-                assert_eq!(value(&all, key), SettingValue::Uint(200), "{key} in {json}");
-            }
+            assert!(!all.is_empty(), "{json}");
+            assert!(
+                all.iter().all(|(key, _)| !key.starts_with("motion.")),
+                "{all:?} for {json}"
+            );
         }
     }
 

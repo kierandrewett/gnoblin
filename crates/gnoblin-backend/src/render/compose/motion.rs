@@ -10,7 +10,7 @@ pub(super) const MOTION_MS: u32 = 200;
 
 #[cfg(test)]
 impl Composer {
-    /// Sets the desktop's window motion, as the std library does in a session: these tests are about what the compositor's own motion does,
+    /// Sets the desktop's window motion, as the `window-fades` plugin does in a session: these tests are about what the compositor's own motion does,
     /// and a composer nobody set motion on lands every change at once ([`MotionPolicy::default`]).
     pub(super) fn set_stock_motion(&mut self) {
         self.setting_set(Setting::Motion(MotionPolicy {

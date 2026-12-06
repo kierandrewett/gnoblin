@@ -87,8 +87,9 @@ pub const BUNDLED: &[&str] = &[
     "lock-screen",
     "shortcuts",
     "touchpad-gestures",
-    "visual-bell",
     "autostart",
+    "visual-bell",
+    "window-fades",
     "media-keys",
 ];
 

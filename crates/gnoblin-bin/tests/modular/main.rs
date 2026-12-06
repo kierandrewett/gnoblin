@@ -47,6 +47,7 @@ mod shortcuts;
 mod touchpad_gestures;
 mod two_outputs;
 mod visual_bell;
+mod window_fades;
 mod window_frames;
 
 use std::fs;

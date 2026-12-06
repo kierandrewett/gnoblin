@@ -26,6 +26,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `touchpad-gestures`   | The [touchpad gestures](/guides/input-devices#touchpad-gestures) of its block run a command       |
 | `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                         |
 | `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)  |
+| `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once       |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
 
 More about what some of them do:

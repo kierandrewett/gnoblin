@@ -233,9 +233,9 @@ impl MotionPolicy {
 }
 
 impl Default for MotionPolicy {
-    /// Instant: a session with no std library to say how windows should move has windows that land at once, and a plugin
-    /// that wants motion drives it itself. The desktop's 200 ms look is the std
-    /// library's to set, through [`Setting::Motion`] (`libgnoblin-std`, `providers.rs`).
+    /// Instant: a session with no plugin to say how windows should move has windows that land at once. The desktop's 200 ms
+    /// look is the bundled `window-fades` plugin's to set, through [`Setting::Motion`] (`motion.*`); with it off, windows land
+    /// at once.
     fn default() -> Self {
         Self::INSTANT
     }
