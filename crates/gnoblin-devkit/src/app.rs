@@ -39,6 +39,7 @@ use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
 use gnoblin_devkit::stats::{FrameHistory, PanelState};
+use gnoblin_devkit::status::SessionStatus;
 use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
@@ -1048,6 +1049,10 @@ struct Devkit {
     root_title: String,
     /// The stats panel.
     panel: StatsPanel,
+    /// The session's configuration and plugins, as the session thread last read them for the overlay.
+    status: SessionStatus,
+    /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
+    status_watched: Option<bool>,
 }
 
 impl Devkit {
@@ -1116,6 +1121,8 @@ impl Devkit {
             log_seen: 0,
             root_title,
             panel: StatsPanel::load(),
+            status: SessionStatus::default(),
+            status_watched: None,
         })
     }
 
@@ -1172,6 +1179,7 @@ impl Devkit {
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
+                Update::Status(status) => self.status = status,
                 Update::Message(text) => {
                     self.note(text.clone());
                     self.alert = Some(text);
@@ -1802,6 +1810,7 @@ impl Devkit {
             return;
         }
         let stream = self.streams.get(&output.number);
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let view = HudView {
             output: output.lines(),
             refresh: output.refresh(),
@@ -1811,6 +1820,8 @@ impl Devkit {
             now: Instant::now(),
             frames: output.frames,
             renderer: output.renderer.as_ref(),
+            status: &self.status,
+            home: home.as_deref(),
             gpu_asked: self.plan.as_ref().is_some_and(|plan| {
                 matches!(
                     plan.choice,
@@ -1858,6 +1869,11 @@ impl eframe::App for Devkit {
         let root_pid = self.session.as_ref().and_then(NestedSession::pid);
         if let Some(line) = self.panel.tick(&ctx, Instant::now(), root_pid) {
             self.note(line);
+        }
+        let open = self.panel.is_open();
+        if self.status_watched != Some(open) {
+            self.send(SessionCommand::WatchStatus(open));
+            self.status_watched = Some(open);
         }
         let mut keyboard = self.window(ui, ViewportId::ROOT, root);
         for &number in others {

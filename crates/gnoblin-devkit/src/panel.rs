@@ -7,7 +7,11 @@
 //!   [`stats::ACTIVE_RATE`] a second or more and kept with its age afterwards); `draw 0.92 ms  show 0.65 ms` (the
 //!   compositor's mean draw time over the last period it published, the IPC `output` object's `frame_*`, and what
 //!   putting a frame on screen took the window); `missed 2 / 1200` (frames presented a refresh late, of all it
-//!   presented); then the output's two lines ([`gnoblin_client::display`]).
+//!   presented); the output's two lines ([`gnoblin_client::display`]); then the session's configuration
+//!   ([`config_lines`]): `Config: ~/.config/gnoblin/devkit.kdl`, `rev 4  reloaded 12 s ago` and `0 problems`; then its
+//!   plugins ([`plugin_lines`]): `Plugins: 7 loaded  1 off  0 failed` and a line for each plugin with its state, in
+//!   two columns when there are more than [`PLUGIN_ROWS`]. Both are read by the session thread once a
+//!   [`gnoblin_devkit::status::POLL`] while the overlay is shown ([`gnoblin_devkit::status`]).
 //! - Top right, right-aligned, the system: `Renderer:`, `GPU:` and `Driver:` as the session reports them
 //!   (`renderer_*`); `CPU: 18% compositor  9% devkit` (shares of one core) and `Mem: 312 MB compositor  85 MB devkit`
 //!   (resident memory), read from `/proc` once a second while the overlay is shown; `Cast:` how frames reach the window.
@@ -28,8 +32,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Stroke, Vec2};
+use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::launch;
 use gnoblin_devkit::stats::{self, CompositorFrames, CpuMeter, FrameHistory, PanelMemory, PanelState, RendererReport};
+use gnoblin_devkit::status::{PluginState, SessionStatus};
 
 /// How often the shown overlay is drawn again when nothing else repaints the window.
 pub const REFRESH: Duration = Duration::from_millis(250);
@@ -50,6 +56,12 @@ const STALE: Duration = Duration::from_secs(1);
 /// at [`stats::ACTIVE_RATE`] frames a second, in milliseconds.
 #[allow(clippy::cast_precision_loss)]
 const IDLE_MS: f32 = 1000.0 / stats::ACTIVE_RATE as f32;
+
+/// How many plugins the overlay lists down one column; more are listed down two.
+pub const PLUGIN_ROWS: usize = 6;
+
+/// The room between the two columns of plugins, in characters.
+const PLUGIN_GAP: usize = 4;
 
 /// The overlay's colours.
 pub mod tint {
@@ -105,6 +117,22 @@ pub mod label {
     pub const MAX: &str = " max";
     pub const FPS_GUIDE: &str = " FPS";
     pub const CPU_GUIDE: &str = "% CPU";
+    pub const CONFIG: &str = "Config: ";
+    pub const REV: &str = "rev ";
+    pub const RELOADED: &str = "  reloaded ";
+    pub const SECONDS: &str = " s";
+    pub const MINUTES: &str = " min";
+    pub const HOURS: &str = " h";
+    pub const SINCE: &str = " ago";
+    pub const PROBLEM: &str = " problem";
+    pub const PROBLEMS: &str = " problems";
+    pub const REFUSED: &str = "refused";
+    pub const PLUGINS: &str = "Plugins: ";
+    pub const LOADED: &str = " loaded";
+    pub const OFF: &str = " off";
+    pub const FAILED: &str = " failed";
+    /// Before each plugin's line.
+    pub const INDENT: &str = "  ";
 
     /// Every text above.
     #[cfg(test)]
@@ -133,6 +161,21 @@ pub mod label {
         MAX,
         FPS_GUIDE,
         CPU_GUIDE,
+        CONFIG,
+        REV,
+        RELOADED,
+        SECONDS,
+        MINUTES,
+        HOURS,
+        SINCE,
+        PROBLEM,
+        PROBLEMS,
+        REFUSED,
+        PLUGINS,
+        LOADED,
+        OFF,
+        FAILED,
+        INDENT,
     ];
 }
 
@@ -180,6 +223,10 @@ pub struct HudView<'a> {
     pub frames: Option<CompositorFrames>,
     /// What draws the output, once the session reported it.
     pub renderer: Option<&'a RendererReport>,
+    /// The session's configuration and plugins, as the session thread last read them.
+    pub status: &'a SessionStatus,
+    /// The home directory, which a configuration path under it is written from as `~`.
+    pub home: Option<&'a Path>,
     /// Whether the devkit started the session asking for a GPU renderer (automatic, GLES or Vulkan), so software
     /// drawing is a fallback.
     pub gpu_asked: bool,
@@ -371,6 +418,146 @@ impl Hud {
     }
 }
 
+/// A time that passed, at the unit its size warrants: `12` and ` s` up to a minute, then minutes, then hours.
+#[must_use]
+pub fn since(passed: Duration) -> (String, &'static str) {
+    let seconds = passed.as_secs();
+    match seconds {
+        0..60 => (seconds.to_string(), label::SECONDS),
+        60..3600 => ((seconds / 60).to_string(), label::MINUTES),
+        _ => ((seconds / 3600).to_string(), label::HOURS),
+    }
+}
+
+/// `path` as the overlay writes it: from `~` when it lies under `home`.
+#[must_use]
+pub fn shown_path(path: &Path, home: Option<&Path>) -> String {
+    let under = home
+        .filter(|home| home.is_absolute() && home.parent().is_some())
+        .and_then(|home| path.strip_prefix(home).ok());
+    match under {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+/// The session's configuration, each line only when it was read: `Config: <file>`; `rev 4`, then `  reloaded 12 s ago`
+/// once the devkit saw the revision change; `2 problems`, yellow with any problem and red, with `refused`, when an error
+/// made the session refuse the file and keep the revision in force.
+#[must_use]
+pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if let Some(path) = &status.config {
+        lines.push(vec![key(label::CONFIG), plain(shown_path(path, home))]);
+    }
+    if let Some(revision) = status.revision {
+        let mut line = vec![key(label::REV), plain(revision.to_string())];
+        if let Some(at) = status.reloaded {
+            let (value, unit) = since(now.saturating_duration_since(at));
+            line.extend([
+                key(label::RELOADED),
+                plain(value),
+                key(format!("{unit}{}", label::SINCE)),
+            ]);
+        }
+        lines.push(line);
+    }
+    if let Some(problems) = status.problems {
+        let tone = if problems.refused {
+            Tone::Bad
+        } else if problems.count > 0 {
+            Tone::Warn
+        } else {
+            Tone::Plain
+        };
+        let mut line = vec![
+            toned(problems.count.to_string(), tone),
+            key(if problems.count == 1 {
+                label::PROBLEM
+            } else {
+                label::PROBLEMS
+            }),
+        ];
+        if problems.refused {
+            line.extend([key("  "), toned(label::REFUSED, Tone::Bad)]);
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// A plugin's state word: grey, red when it failed, light while it reloads (or when the devkit does not know the state).
+fn state_run(state: PluginState, word: &str) -> Run {
+    match state {
+        PluginState::Loaded | PluginState::Off => key(word),
+        PluginState::Reloading | PluginState::Other => plain(word),
+        PluginState::Failed => toned(word, Tone::Bad),
+    }
+}
+
+/// The width of `text` in the overlay's monospace font, in characters.
+fn chars(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// The session's plugins: `Plugins: 7 loaded  1 off  0 failed` (a reloading plugin counts as loaded, a failed count
+/// above 0 is red), then each plugin's name and state ([`PluginState::of`]) in load order, down one column, or down two
+/// side by side when there are more than [`PLUGIN_ROWS`]. Names and states are padded so the second column lines up.
+#[must_use]
+pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
+    let entries: Vec<(&str, PluginState, &str)> = rows
+        .iter()
+        .map(|row| {
+            let (state, word) = PluginState::of(row);
+            (row.name.as_str(), state, word)
+        })
+        .collect();
+    let count = |wanted: &[PluginState]| entries.iter().filter(|(_, state, _)| wanted.contains(state)).count();
+    let loaded = count(&[PluginState::Loaded, PluginState::Reloading]);
+    let off = count(&[PluginState::Off]);
+    let failed = count(&[PluginState::Failed]);
+    let mut lines = vec![vec![
+        key(label::PLUGINS),
+        plain(loaded.to_string()),
+        key(label::LOADED),
+        key("  "),
+        plain(off.to_string()),
+        key(label::OFF),
+        key("  "),
+        toned(failed.to_string(), if failed > 0 { Tone::Bad } else { Tone::Plain }),
+        key(label::FAILED),
+    ]];
+    let height = if entries.len() > PLUGIN_ROWS {
+        entries.len().div_ceil(2)
+    } else {
+        entries.len()
+    };
+    let (first, second) = entries.split_at(height);
+    let names = |column: &[(&str, PluginState, &str)]| column.iter().map(|entry| chars(entry.0)).max().unwrap_or(0);
+    let name_width = names(first);
+    let word_width = first.iter().map(|entry| chars(entry.2)).max().unwrap_or(0);
+    let second_width = names(second);
+    for (index, &(name, state, word)) in first.iter().enumerate() {
+        let mut line = vec![
+            key(label::INDENT),
+            plain(name),
+            key(" ".repeat(name_width - chars(name) + 2)),
+            state_run(state, word),
+        ];
+        if let Some(&(other, other_state, other_word)) = second.get(index) {
+            line.extend([
+                key(" ".repeat(word_width - chars(word) + PLUGIN_GAP)),
+                plain(other),
+                key(" ".repeat(second_width - chars(other) + 2)),
+                state_run(other_state, other_word),
+            ]);
+        }
+        lines.push(line);
+    }
+    lines
+}
+
 /// The overlay's text for `view`: measured values only, bad ones toned, unknown ones absent.
 #[must_use]
 pub fn hud(view: &HudView<'_>) -> Hud {
@@ -428,6 +615,10 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         ]);
     }
     left.extend(view.output.iter().map(|line| output_runs(line)));
+    left.extend(config_lines(view.status, view.now, view.home));
+    if let Some(plugins) = &view.status.plugins {
+        left.extend(plugin_lines(plugins));
+    }
 
     let mut right = Vec::new();
     if let Some(renderer) = view.renderer {
@@ -857,6 +1048,8 @@ impl StatsPanel {
 
 #[cfg(test)]
 mod tests {
+    use gnoblin_devkit::status::Problems;
+
     use super::*;
 
     const OUTPUT: [&str; 2] = [
@@ -886,9 +1079,20 @@ mod tests {
         history
     }
 
+    /// A session whose configuration and plugins were not read.
+    static UNREAD: SessionStatus = SessionStatus {
+        config: None,
+        revision: None,
+        reloaded: None,
+        problems: None,
+        plugins: None,
+    };
+
     fn view<'a>(history: Option<&'a FrameHistory>, cpu: &'a CpuShown, now: Instant) -> HudView<'a> {
         HudView {
             output: OUTPUT.map(str::to_owned),
+            status: &UNREAD,
+            home: None,
             refresh: Some(60),
             history,
             path: Some(CastPath::Gpu),
@@ -1216,5 +1420,235 @@ mod tests {
         let (clicked, hovered, _) = frame(&ctx, vec![button(false)]);
         assert!(hovered, "the stream under the overlay is hovered");
         assert!(clicked, "a click on the overlay is the stream's");
+    }
+
+    fn row(name: &str, state: &str) -> PluginRow {
+        PluginRow {
+            name: name.to_owned(),
+            state: state.to_owned(),
+            ..PluginRow::default()
+        }
+    }
+
+    #[test]
+    fn the_configuration_and_the_plugins_follow_the_output_lines() {
+        let start = Instant::now();
+        let now = start + Duration::from_secs(12);
+        let none = CpuShown::default();
+        let status = SessionStatus {
+            config: Some("/home/k/.config/gnoblin/devkit.kdl".into()),
+            revision: Some(4),
+            reloaded: Some(start),
+            problems: Some(Problems {
+                count: 0,
+                refused: false,
+            }),
+            plugins: Some(vec![row("window-menu", "running"), row("tiler", "disabled")]),
+        };
+        let shown = HudView {
+            status: &status,
+            home: Some(Path::new("/home/k")),
+            ..view(None, &none, now)
+        };
+        let hud = hud(&shown);
+        let (left, _) = hud.plain();
+        assert_eq!(
+            left[2..],
+            [
+                OUTPUT[0],
+                OUTPUT[1],
+                "Config: ~/.config/gnoblin/devkit.kdl",
+                "rev 4  reloaded 12 s ago",
+                "0 problems",
+                "Plugins: 1 loaded  1 off  0 failed",
+                "  window-menu  loaded",
+                "  tiler        off",
+            ]
+        );
+        assert!(
+            hud.toned(Tone::Warn).is_empty() && hud.toned(Tone::Bad).is_empty(),
+            "all in range"
+        );
+        let keys: Vec<&str> = hud
+            .toned(Tone::Key)
+            .into_iter()
+            .filter(|key| !key.trim().is_empty())
+            .skip_while(|key| *key != label::CONFIG)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "Config: ",
+                "rev ",
+                "  reloaded ",
+                " s ago",
+                " problems",
+                "Plugins: ",
+                " loaded",
+                " off",
+                " failed",
+                "loaded",
+                "off",
+                // The right column's one line in this view.
+                "Cast: ",
+            ],
+            "labels, units and the states in range are grey; the path, the numbers and the names light"
+        );
+    }
+
+    #[test]
+    fn lines_that_were_not_read_are_left_out() {
+        let now = Instant::now();
+        let revision_only = SessionStatus {
+            revision: Some(1),
+            ..UNREAD.clone()
+        };
+        let plain = |lines: Vec<Line>| -> Vec<String> {
+            lines
+                .iter()
+                .map(|line| line.iter().map(|run| run.text.as_str()).collect())
+                .collect()
+        };
+        assert!(config_lines(&UNREAD, now, None).is_empty());
+        assert_eq!(
+            plain(config_lines(&revision_only, now, None)),
+            ["rev 1"],
+            "a revision with no change seen has no time; no file, no path and no problems"
+        );
+        assert_eq!(
+            plain(plugin_lines(&[])),
+            ["Plugins: 0 loaded  0 off  0 failed"],
+            "a session with no plugin lists none"
+        );
+    }
+
+    #[test]
+    fn problems_are_yellow_and_a_refused_file_red() {
+        let now = Instant::now();
+        let with = |count, refused| SessionStatus {
+            problems: Some(Problems { count, refused }),
+            ..UNREAD.clone()
+        };
+        let toned = |status: &SessionStatus| -> Vec<(String, Tone)> {
+            config_lines(status, now, None)
+                .concat()
+                .into_iter()
+                .map(|run| (run.text, run.tone))
+                .collect()
+        };
+        assert_eq!(
+            toned(&with(0, false)),
+            [("0".to_owned(), Tone::Plain), (" problems".to_owned(), Tone::Key)]
+        );
+        assert_eq!(
+            toned(&with(1, false)),
+            [("1".to_owned(), Tone::Warn), (" problem".to_owned(), Tone::Key)]
+        );
+        assert_eq!(
+            toned(&with(3, true)),
+            [
+                ("3".to_owned(), Tone::Bad),
+                (" problems".to_owned(), Tone::Key),
+                ("  ".to_owned(), Tone::Key),
+                ("refused".to_owned(), Tone::Bad),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_time_since_is_written_at_the_unit_its_size_warrants() {
+        let since = |seconds| since(Duration::from_secs(seconds));
+        assert_eq!(since(0), ("0".to_owned(), " s"));
+        assert_eq!(since(59), ("59".to_owned(), " s"));
+        assert_eq!(since(60), ("1".to_owned(), " min"));
+        assert_eq!(since(3599), ("59".to_owned(), " min"));
+        assert_eq!(since(3600), ("1".to_owned(), " h"));
+        assert_eq!(since(90_000), ("25".to_owned(), " h"));
+    }
+
+    #[test]
+    fn a_path_under_the_home_is_written_from_a_tilde() {
+        let home = Some(Path::new("/home/k"));
+        let path = Path::new("/home/k/.config/gnoblin/config.kdl");
+        assert_eq!(shown_path(path, home), "~/.config/gnoblin/config.kdl");
+        assert_eq!(shown_path(Path::new("/home/k"), home), "~");
+        assert_eq!(
+            shown_path(Path::new("/home/kate/config.kdl"), home),
+            "/home/kate/config.kdl"
+        );
+        assert_eq!(shown_path(path, None), path.display().to_string());
+        assert_eq!(
+            shown_path(path, Some(Path::new("/"))),
+            path.display().to_string(),
+            "a home at the root is no home"
+        );
+    }
+
+    #[test]
+    fn a_few_plugins_are_listed_down_one_column_and_more_down_two() {
+        let few: Vec<PluginRow> = (1..=PLUGIN_ROWS).map(|n| row(&format!("p{n}"), "running")).collect();
+        let lines = plugin_lines(&few);
+        assert_eq!(lines.len(), 1 + PLUGIN_ROWS, "the count line and one a plugin");
+
+        let many = [
+            row("window-menu", "running"),
+            row("tiler", "disabled"),
+            row("clock", "failed"),
+            row("dock", "running"),
+            row("notes", "missing"),
+            row("osd", "stopped"),
+            PluginRow {
+                status: "generation 2 is running\na reload is waiting (files changed)\n".to_owned(),
+                ..row("keys", "running")
+            },
+        ];
+        let lines = plugin_lines(&many);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|line| line.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(
+            text,
+            [
+                "Plugins: 3 loaded  2 off  2 failed",
+                "  window-menu  loaded    notes  missing",
+                "  tiler        off       osd    stopped",
+                "  clock        failed    keys   reloading",
+                "  dock         loaded",
+            ],
+            "seven plugins: four down the left, three down the right, in load order; states line up"
+        );
+        let red: Vec<&str> = lines
+            .iter()
+            .flatten()
+            .filter(|run| run.tone == Tone::Bad)
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(
+            red,
+            ["2", "missing", "failed"],
+            "the failed count and the failed plugins"
+        );
+        let light: Vec<&str> = lines
+            .iter()
+            .skip(1)
+            .flatten()
+            .filter(|run| run.tone == Tone::Plain)
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(
+            light,
+            [
+                "window-menu",
+                "notes",
+                "tiler",
+                "osd",
+                "clock",
+                "keys",
+                "reloading",
+                "dock"
+            ],
+            "the names, and a reload in progress"
+        );
     }
 }

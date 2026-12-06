@@ -852,11 +852,13 @@ pub fn load(root: &Path) -> Result<Graph, String> {
     Ok(graph)
 }
 
-/// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader, the
-/// plugin lookup's directories and the log facade. No compositor, engine, core, std, services or plugin-host crate: it
-/// reaches the session through the IPC, the screen cast and the EIS socket like any client.
+/// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader and
+/// validator, the plugin lookup's directories and the log facade. No compositor, engine, core, std, services or
+/// plugin-host crate: it reaches the session through the IPC, the screen cast and the EIS socket like any client.
 const DEVKIT_DEPS: &[&str] = &[
     "gnoblin-client",
+    // The overlay counts the configuration's problems as `gnoblinctl config validate` does; a foundation crate.
+    "gnoblin-config",
     "gnoblin-kdl",
     // The log facade only: already in the tree through gnoblin-client; the rule keeps the compositor's crates out.
     "gnoblin-log",

@@ -21,6 +21,7 @@
 //! - [`renderer`]: which renderer the session draws with: what `config.kdl` says, or what the devkit is asked for.
 //! - [`stats`]: the stats overlay's numbers: each output's recent frames, the devkit's and the session's CPU, and the
 //!   overlay's corner and detail.
+//! - [`status`]: the session's configuration (its file, revision and problems) and its plugins, for the stats overlay.
 
 // The component the devkit's own lines log under; the binary installs the log (`gnoblin_log::init`).
 gnoblin_log::logger!(log = "devkit");
@@ -31,5 +32,6 @@ pub mod link;
 pub mod plugins;
 pub mod renderer;
 pub mod stats;
+pub mod status;
 pub mod stream;
 pub mod switches;

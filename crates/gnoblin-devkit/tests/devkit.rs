@@ -8,6 +8,8 @@
 //! - a click sent through the devkit's EIS connection reaches a Wayland client's window in the session;
 //! - a plugin switched off and on again is written to the session's `config.kdl` and applied by the session, also when
 //!   the session was started with a renderer written over the configuration's;
+//! - the stats overlay's status names the session's configuration file, its revision and its plugins, counts a warning,
+//!   sees an error refuse the file with the revision kept, and times a new revision;
 //! - a renderer asked for is the one the session is started with, `auto` falls back to software on a machine without a
 //!   render node, and a GLES session starts on a machine with one (skipped, with the reason, without);
 //! - a TERM to the devkit stops its session (guardian, compositor, services) and removes its runtime directory.
@@ -27,6 +29,7 @@ use gnoblin_devkit::launch::{self, LaunchOptions, NestedSession};
 use gnoblin_devkit::link::{DevkitLink, DevkitWindow};
 use gnoblin_devkit::plugins;
 use gnoblin_devkit::renderer::{self, Renderer, RendererChoice};
+use gnoblin_devkit::status::{Problems, SessionStatus, StatusWatch};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
@@ -298,6 +301,97 @@ fn a_click_sent_through_the_devkits_input_reaches_a_client() {
 #[test]
 fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
     plugin_switch_round_trip(&mut Fixture::start());
+}
+
+/// Polls `watch` on `fixture`'s session until its status answers `ready`, and answers that status.
+fn status_until(
+    fixture: &mut Fixture,
+    watch: &mut StatusWatch,
+    what: &str,
+    ready: impl Fn(&SessionStatus) -> bool,
+) -> SessionStatus {
+    let deadline = Instant::now() + PATIENCE;
+    let mut last = SessionStatus::default();
+    loop {
+        fixture
+            .link
+            .pump()
+            .unwrap_or_else(|error| panic!("{error}\n{}", fixture.log()));
+        if let Some(status) = watch.poll(&mut fixture.link, Instant::now()) {
+            last = status;
+        }
+        if ready(&last) {
+            return last;
+        }
+        assert!(Instant::now() < deadline, "never {what}: {last:#?}\n{}", fixture.log());
+        std::thread::sleep(POLL);
+    }
+}
+
+#[test]
+fn the_overlays_status_reads_the_configuration_and_follows_its_edits() {
+    let mut fixture = Fixture::start();
+    let mut watch = StatusWatch::default();
+    let first = status_until(&mut fixture, &mut watch, "read", |status| {
+        status.revision.is_some() && status.plugins.is_some()
+    });
+    let config = fixture.session.config().to_path_buf();
+    assert_eq!(first.config.as_deref(), Some(config.as_path()), "{first:#?}");
+    let clean = Problems {
+        count: 0,
+        refused: false,
+    };
+    assert_eq!(first.problems, Some(clean));
+    assert_eq!(
+        first.reloaded, None,
+        "the revision in force when the devkit came has no time"
+    );
+    let menu = |status: &SessionStatus| {
+        status
+            .plugins
+            .iter()
+            .flatten()
+            .find(|row| row.name == "window-menu")
+            .map(|row| row.state.clone())
+    };
+    assert_eq!(menu(&first).as_deref(), Some("running"), "{first:#?}");
+
+    let original = std::fs::read_to_string(&config).expect("devkit.kdl");
+    // A near miss of a section's name: a warning, and the session keeps using the file.
+    std::fs::write(&config, format!("{original}compositr {{\n}}\n")).expect("write devkit.kdl");
+    let warned = status_until(&mut fixture, &mut watch, "one warning", |status| {
+        status.problems
+            == Some(Problems {
+                count: 1,
+                refused: false,
+            })
+    });
+    // A value out of range: an error, so the session refuses the file and keeps the revision in force.
+    std::fs::write(&config, format!("{original}monitors {{\n    global-scale 9\n}}\n")).expect("write devkit.kdl");
+    let refused = status_until(&mut fixture, &mut watch, "refused", |status| {
+        status.problems.is_some_and(|problems| problems.refused)
+    });
+    assert_eq!(refused.revision, first.revision, "{warned:#?}\n{refused:#?}");
+
+    std::fs::write(&config, &original).expect("write devkit.kdl");
+    status_until(&mut fixture, &mut watch, "clean again", |status| {
+        status.problems == Some(clean)
+    });
+    fixture
+        .link
+        .set_plugin("window-menu", false)
+        .unwrap_or_else(|error| panic!("the switch is written: {error}"));
+    let switched = status_until(
+        &mut fixture,
+        &mut watch,
+        "a new revision with the plugin off",
+        |status| status.revision != first.revision && menu(status).as_deref() == Some("disabled"),
+    );
+    assert!(
+        switched.reloaded.is_some(),
+        "a revision change the devkit saw has its time: {switched:#?}"
+    );
+    assert_eq!(switched.problems, Some(clean));
 }
 
 #[test]
