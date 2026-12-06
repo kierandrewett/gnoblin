@@ -549,6 +549,10 @@ impl Server {
             .map_err(|error| StartupError::EventLoop(error.into()))?;
         let heads = state.output_heads(backend.as_ref());
         state.publish_output_heads(heads);
+        // What draws each output is written before anyone can attach, when the backend made its renderers with the outputs
+        // (headless, nested), so the first snapshot holds it and no change batch for it reaches a plugin that attached
+        // before the first frame. A backend that makes a renderer on its first draw (DRM) is published after that frame.
+        state.publish_renderers(backend.as_ref());
         // The keyboard is configured before the socket is bound, so the first client that
         // connects already sees the keymap the document asked for.
         if let Some(keyboard) = &config.keyboard {

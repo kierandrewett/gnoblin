@@ -4,7 +4,9 @@
 //!
 //! A renderer reads its identity once, when it is made, so the values change only when the renderer is made anew (a GPU
 //! reset on DRM). The compositor compares the backend's answer with what it published after every frame and writes the
-//! node, and publishes the session snapshot, only when they differ, so a steady session publishes nothing.
+//! node, and publishes the session snapshot, only when they differ, so a steady session publishes nothing. It also
+//! compares once at startup, before a plugin can attach, so a renderer made with its output is in the first snapshot and
+//! not a change batch after it.
 //!
 //! # Failure modes
 //!
