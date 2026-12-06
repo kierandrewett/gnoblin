@@ -251,7 +251,9 @@ Some findings are warnings. They print after `valid`, and the exit code stays 0:
 
 A valid file is followed by one line for each plugin it has a block for, in [load order](/plugins#load-order): whether the
 plugin is on, whether it is bundled, and its `path`. With `--json`, the `plugins` member lists every plugin, bundled ones
-without a block included. A block that still has the removed key `watch` is valid, with a warning that names the line.
+without a block included.
+
+A block that still has the removed key `watch` is valid, with a warning that names the line.
 
 ```text
 valid
