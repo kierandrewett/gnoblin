@@ -273,7 +273,8 @@ fn a_prefixs_bundled_plugins_all_run_from_beside_its_core_and_one_switched_off_d
     let names: Vec<&str> = rows.iter().filter_map(|row| row["name"].as_str()).collect();
     assert_eq!(names, order, "every bundled plugin, in load order");
     for row in &rows {
-        if row["name"] == "launcher" {
+        // `launcher false`, and an opt-in bundled plugin (the visual bell) with no section, do not start.
+        if row["name"] == "launcher" || gnoblin_kdl::OPT_IN.contains(&row["name"].as_str().unwrap_or("")) {
             assert_eq!(row["state"], "disabled", "{row}");
             assert_eq!(row["generation"], 0, "{row}");
             continue;

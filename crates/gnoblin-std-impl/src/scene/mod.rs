@@ -229,6 +229,14 @@ impl SceneState {
                     "{label}.input: must be \"forward\", \"capture\", \"none\" or a boolean"
                 ))),
             },
+            "band" => match &prop {
+                Prop::Text(band) if matches!(band.as_str(), "background" | "bottom" | "normal" | "top" | "overlay") => {
+                    write(g, node, &label, key, Prop::Text(band.clone()))
+                }
+                _ => Err(Fail::type_error(format!(
+                    "{label}.band: must be \"background\", \"bottom\", \"normal\", \"top\" or \"overlay\""
+                ))),
+            },
             "width" | "height" | "fps" if kind == Kind::View => {
                 let value = number(&prop, &label, key)?;
                 write(g, node, &label, key, Prop::Number(value))

@@ -27,9 +27,9 @@
 //!   this window". A window that names an application id and asks to be raised is
 //!   refused with `activation-denied: no-authority`.
 //! - **The bell is a signal.** `system_bell` raises the session's `bell` count and
-//!   publishes it; whether a bell is visual, audible or both is the configuration's
-//!   (`compositor.visual_bell`, `compositor.audible_bell`) and `gnoblin-a11y`'s
-//!   decision, not this adapter's.
+//!   publishes it; whether a bell flashes, sounds or both is the plugins' (the opt-in
+//!   `visual-bell` plugin, which its own `visual-bell` section in `config.kdl` turns on)
+//!   and `gnoblin-a11y`'s decision, not this adapter's.
 //!
 //! # Failure modes first
 //!

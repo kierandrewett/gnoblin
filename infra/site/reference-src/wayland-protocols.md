@@ -126,8 +126,15 @@ and keyboard interactivity, and Gnoblin answers as the protocol says:
 - It draws the surface in its layer: `background` and `bottom` are under every
   window, `top` and `overlay` above them, and a popup of a layer surface is
   drawn above all of them. A surface that has not drawn a buffer is not drawn.
-- The pointer goes to the surface it is over, so a window under a bar hears
-  nothing of a click on the bar. A surface that is not drawn takes no pointer.
+- A plugin's own drawing (a notification, an on-screen display, the visual
+  bell's flash) is with the windows unless the plugin sets the node's `band`
+  to `background`, `bottom`, `top` or `overlay`: the node is then drawn just
+  above the surfaces of that layer, so a flash at `overlay` covers every bar.
+  A popup of a layer surface is still drawn above it.
+- The pointer goes to what is drawn where it is, so a window under a bar hears
+  nothing of a click on the bar, and a bar under a plugin's node at `overlay`
+  hears nothing of a click on the node. A surface that is not drawn takes no
+  pointer.
 - A surface on the `top` or `overlay` layer that asks for exclusive keyboard
   interactivity keeps the keyboard until it exits, even when a new window
   would take focus. A surface on `background` or `bottom` does not. A surface

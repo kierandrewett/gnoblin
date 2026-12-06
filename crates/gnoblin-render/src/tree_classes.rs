@@ -191,6 +191,7 @@ mod tests {
             ("input", Some(DefaultValue::Bool(true))),
             ("input_mode", Some(DefaultValue::Text("forward".to_owned()))),
             ("secure", Some(DefaultValue::Bool(false))),
+            ("band", Some(DefaultValue::Text("normal".to_owned()))),
             ("tags", Some(DefaultValue::List(Vec::new()))),
             ("effects", Some(DefaultValue::List(Vec::new()))),
             ("skipped", Some(DefaultValue::List(Vec::new()))),

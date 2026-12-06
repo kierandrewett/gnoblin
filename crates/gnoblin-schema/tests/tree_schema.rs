@@ -143,6 +143,7 @@ fn node_carries_the_section_2_4_properties_with_their_defaults() {
         ("input", DefaultValue::Bool(true)),
         ("input_mode", DefaultValue::Text("forward".to_owned())),
         ("secure", DefaultValue::Bool(false)),
+        ("band", DefaultValue::Text("normal".to_owned())),
     ];
     for (name, default) in defaults {
         assert_eq!(
@@ -157,6 +158,10 @@ fn node_carries_the_section_2_4_properties_with_their_defaults() {
     assert!(property("opacity").animated, "opacity is animated");
     assert!(!property("visible").animated, "visible is not animated");
     assert!(!property("name").readonly, "name is settable");
+    assert!(
+        !property("band").readonly && !property("band").animated,
+        "the plugin sets band, at once"
+    );
 }
 
 #[test]

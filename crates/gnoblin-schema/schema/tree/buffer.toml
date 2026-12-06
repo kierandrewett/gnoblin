@@ -4,8 +4,10 @@ version = "0.2.0"
 # The `buffer` class: a visual that shows pixels the plugin rendered. Gnoblin draws no UI: a plugin that shows a titlebar,
 # a menu, a toast or a lock screen renders it with its own UI library and hands the picture over here. The compositor
 # draws the picture stretched over the node's rectangle, in the node's place in the paint order, with the node's
-# opacity, effects and corner radius. Input reaches the node as for any node (`input`, `input_mode`, the `tree.event`
-# signal, `seat.focus` for keys).
+# opacity, effects and corner radius. Beyond its edges a stretched picture repeats its edge pixels, so a picture smaller
+# than the node (one pixel of a flash, a one-pixel-wide bar) covers the node at full strength up to sharp edges, and an
+# edge pixel that is transparent stays transparent. Input reaches the node as for any node (`input`, `input_mode`, the
+# `tree.event` signal, `seat.focus` for keys).
 [[object]]
 name = "buffer"
 since = "0.2.0"

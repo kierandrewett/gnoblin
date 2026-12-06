@@ -11,9 +11,9 @@
 //! Every top-level node is an `include` (gone by now), a core section, or a section that belongs to a plugin.
 //!
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
-//!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was. A setting the core no longer has
-//!   ([`REMOVED_SETTINGS`]) is a warning that says what replaced it, and the line is dropped, so a file that still writes
-//!   it loads.
+//!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was. A key the core no longer has
+//!   ([`REMOVED_CORE_KEYS`]) is a warning that says what to write instead, and the line is dropped, so a file that still
+//!   writes it loads.
 //! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
 //!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the two keys that
 //!   are the host's (`enabled`, `path`); every other key is the plugin's, except `watch`, a removed key that is a warning and
@@ -43,6 +43,7 @@
 //! | Leaf with arguments and properties            | A table: the properties, and `args` with the list     |
 //! | Block: `master { … }`                         | A table of its children (a block has no properties)   |
 //! | Keyed blocks of one name in a plugin section  | A list of tables, each with its key in `key`          |
+//! | Several `NAME key=value` of one name there    | Keyed entries too, alone or beside keyed blocks       |
 //! | A property and a child of one name            | An error                                              |
 //!
 //! Where the schema declares a collection ([`SHAPES`]) the schema decides the value, because `value::Map` is sorted and
@@ -222,6 +223,12 @@ struct Lowerer {
 
 fn is_keyed(node: &Node) -> bool {
     node.children.is_some() && !node.args.is_empty()
+}
+
+/// An entry of a family of several in a plugin section: a key argument with a block or with properties
+/// (`gesture "four-up" { … }` beside `gesture "mute" gesture="pinch" fingers=3`), the property form of a keyed block.
+fn is_keyed_entry(node: &Node) -> bool {
+    !node.args.is_empty() && (node.children.is_some() || !node.props.is_empty())
 }
 
 /// What a value has to be at its place in the schema.
@@ -442,7 +449,12 @@ impl Lowerer {
 
     /// The nodes of one name, with no shape to say what they are.
     fn group(&mut self, nodes: &[&Node], schema: &[String], path: &Path) -> Option<Value> {
-        if nodes.iter().all(|node| is_keyed(node)) {
+        let keyed = if self.plugin_mode && nodes.len() > 1 {
+            nodes.iter().all(|node| is_keyed_entry(node))
+        } else {
+            nodes.iter().all(|node| is_keyed(node))
+        };
+        if keyed {
             let mut list = Vec::new();
             for (index, node) in nodes.iter().enumerate() {
                 let at = path.entry(index);
@@ -641,66 +653,6 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
-/// A setting of a core section the core no longer has, and what took its place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RemovedSetting {
-    /// The core section it was a key of.
-    section: &'static str,
-    /// Its key.
-    key: &'static str,
-    /// What to write instead, as the warning says it.
-    instead: &'static str,
-}
-
-/// The settings of core sections that were removed. A file that still writes one gets a warning naming it and what replaced
-/// it, and the line is dropped, so the rest of its section loads.
-pub(crate) const REMOVED_SETTINGS: &[RemovedSetting] = &[RemovedSetting {
-    section: "compositor",
-    key: "blur",
-    instead: "the blur behind windows is the bundled `blur` plugin's, set in a section of its own name (`blur { radius 12 }`, \
-              or `blur false` for none)",
-}];
-
-/// `node`, a core section, without the [removed](REMOVED_SETTINGS) settings it writes, each one a warning; `node` itself
-/// when it writes none.
-fn without_removed<'n>(node: &'n Node, diagnostics: &mut Vec<Diagnostic>) -> Cow<'n, Node> {
-    let removed = |child: &Node| {
-        REMOVED_SETTINGS
-            .iter()
-            .find(|setting| setting.section == node.name && setting.key == child.name)
-    };
-    let Some(children) = &node.children else {
-        return Cow::Borrowed(node);
-    };
-    let mut dropped = false;
-    for child in children {
-        if let Some(setting) = removed(child) {
-            dropped = true;
-            diagnostics.push(Diagnostic::warning(
-                Some(child.span),
-                format!(
-                    "`{section}.{key}` was removed, and this line does nothing: {instead}; delete the line",
-                    section = setting.section,
-                    key = setting.key,
-                    instead = setting.instead,
-                ),
-            ));
-        }
-    }
-    if !dropped {
-        return Cow::Borrowed(node);
-    }
-    let mut kept = node.clone();
-    kept.children = Some(
-        children
-            .iter()
-            .filter(|child| removed(child).is_none())
-            .cloned()
-            .collect(),
-    );
-    Cow::Owned(kept)
-}
-
 /// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
 /// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
 fn lower(loaded: &Loaded) -> Lowered {
@@ -725,6 +677,8 @@ fn lower(loaded: &Loaded) -> Lowered {
             _ => foreign.push(node),
         }
     }
+    // A removed key of a core section is a warning that names where its setting lives now, and is dropped before validation, so
+    // an old configuration still loads.
     let cleaned: Vec<Cow<'_, Node>> = core
         .iter()
         .map(|node| without_removed(node, &mut lowerer.diagnostics))
@@ -746,11 +700,24 @@ fn lower(loaded: &Loaded) -> Lowered {
     // shorthand's `enabled` is put in it below.
     let block_names: Vec<&str> = foreign
         .iter()
-        .filter(|node| node.children.is_some())
+        .filter(|node| node.children.is_some() || !node.props.is_empty())
         .map(|node| node.name.as_str())
         .collect();
     for node in &foreign {
         match &node.children {
+            // `visual-bell type="frame-flash"`: each property is a key of the block (`gnoblin_kdl::property_key`).
+            None if !node.props.is_empty() && node.args.is_empty() => {
+                let mut own = (*node).clone();
+                own.props = Vec::new();
+                own.children = Some(
+                    node.props
+                        .iter()
+                        .filter(|prop| !RESERVED_KEYS.contains(&prop.name.as_str()))
+                        .map(gnoblin_kdl::property_key)
+                        .collect(),
+                );
+                blocks.push(own);
+            }
             // `overview false`: only the reserved key `enabled`, filled in below.
             None => {
                 lowerer.spans.name(root.key(&node.name), node.span);
@@ -811,6 +778,82 @@ fn lower(loaded: &Loaded) -> Lowered {
         plugins,
         diagnostics: lowerer.diagnostics,
     }
+}
+
+/// What to write instead of a removed key, given the removed line.
+pub type Instead = fn(&Node) -> String;
+
+/// The keys a core section once had and has no more: section, key, and what to write instead, given the removed line. One in a
+/// section is a warning that says what to write, and the line is dropped, so a configuration written for an older Gnoblin
+/// still loads.
+pub const REMOVED_CORE_KEYS: &[(&str, &str, Instead)] = &[
+    ("compositor", "blur", |_| {
+        "the blur behind windows is the bundled `blur` plugin's, set in a section of its own name (`blur { radius 12 }`, or \
+         `blur false` for none)"
+            .to_owned()
+    }),
+    ("compositor", "visual-bell", |line| {
+        format!(
+            "the visual bell is the bundled plugin `visual-bell`, off until its section exists: write `visual-bell {}` at the \
+             top level",
+            first_value(line).unwrap_or_else(|| "true".to_owned())
+        )
+    }),
+    ("compositor", "visual-bell-type", |line| {
+        format!(
+            "the visual bell is the bundled plugin `visual-bell`: write `visual-bell type={}` at the top level (it turns the \
+             flash on)",
+            first_value(line).unwrap_or_else(|| "\"fullscreen-flash\"".to_owned())
+        )
+    }),
+];
+
+/// The first argument of `line`, written as KDL.
+fn first_value(line: &Node) -> Option<String> {
+    Some(match &line.args.first()?.value {
+        Scalar::Str(text) => format!("{text:?}"),
+        Scalar::Bool(flag) | Scalar::Bare(flag) => flag.to_string(),
+        Scalar::Int(number) => number.to_string(),
+        other => format!("{other:?}"),
+    })
+}
+
+/// `node`, a core section, without its [removed keys](REMOVED_CORE_KEYS), with a warning for each; `node` itself when it
+/// writes none.
+fn without_removed<'n>(node: &'n Node, diagnostics: &mut Vec<Diagnostic>) -> Cow<'n, Node> {
+    let removed = |child: &Node| {
+        REMOVED_CORE_KEYS
+            .iter()
+            .find(|(section, key, _)| *section == node.name && *key == child.name)
+    };
+    let Some(children) = &node.children else {
+        return Cow::Borrowed(node);
+    };
+    let mut dropped = false;
+    for child in children {
+        if let Some((section, key, instead)) = removed(child) {
+            dropped = true;
+            diagnostics.push(Diagnostic::warning(
+                Some(child.span),
+                format!(
+                    "`{section}.{key}` is a removed key, and this line does nothing: {}; then delete this line",
+                    instead(child)
+                ),
+            ));
+        }
+    }
+    if !dropped {
+        return Cow::Borrowed(node);
+    }
+    let mut kept = node.clone();
+    kept.children = Some(
+        children
+            .iter()
+            .filter(|child| removed(child).is_none())
+            .cloned()
+            .collect(),
+    );
+    Cow::Owned(kept)
 }
 
 /// The host's keys of a plugin section, as the document keeps them beside the plugin's own.

@@ -191,7 +191,7 @@ impl Composer {
             None => (transform.corner_radius, None),
         };
         frame.push_layer(Layer::Surface(Surface {
-            source: SurfaceSource::Snapshot(Arc::clone(image)),
+            source: SurfaceSource::Picture(Arc::clone(image)),
             src: RectF {
                 x: 0.0,
                 y: 0.0,

@@ -8,15 +8,12 @@
 
 use crate::effect::{Effect, Level};
 use crate::environment::{EnvTarget, Environment, EnvironmentRules, InheritedEnvironment};
-use crate::event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason, Signal};
+use crate::event::{Event, EventKind, ExitStatus, ShutdownReason, Signal};
 use crate::ids::ChildId;
 use crate::plan::{ChildKind, ChildSpec, Plan, Restart};
 use crate::recovery::{ConfigStatus, Recovery};
 use crate::state::{ChildState, ChildStatus, SessionState, StopCause, StopReason};
 use crate::time::{Tick, secs};
-
-/// How long an autostart application waits for DISPLAY, in milliseconds, before it starts without one.
-const DISPLAY_WAIT: u64 = 5_000;
 
 /// How the guardian behaves.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -76,10 +73,8 @@ struct Child {
     last_exit: Option<ExitStatus>,
     /// Why the child is `Stopping`, and whether it has been killed.
     stop: Option<StopPending>,
-    /// When a held autostart application that waits for DISPLAY starts without one.
-    display_deadline: Option<Tick>,
-    /// An autostart application a configuration dropped: a later configuration that lists it again starts it again.
-    retired: bool,
+    /// The process group of a program a plugin started, which the guardian took over rather than started.
+    group: Option<i32>,
 }
 
 impl Child {
@@ -95,25 +90,8 @@ impl Child {
             restarts: 0,
             last_exit: None,
             stop: None,
-            display_deadline: None,
-            retired: false,
+            group: None,
         }
-    }
-
-    /// An autostart application the session still means to run: one a configuration asked for
-    /// and that has not been stopped, failed or given up.
-    fn live_autostart(&self) -> bool {
-        self.spec.kind == ChildKind::Autostart
-            && matches!(
-                self.state,
-                ChildState::Pending | ChildState::Ready | ChildState::Running | ChildState::Backoff
-            )
-    }
-
-    /// Whether this is the autostart application of `entry`: the same name and command. Running or ended, it is the one run of that
-    /// entry the session makes until a configuration drops the entry.
-    fn runs_entry(&self, entry: &AutostartEntry) -> bool {
-        self.spec.kind == ChildKind::Autostart && self.spec.name == entry.name && self.spec.command == entry.command
     }
 }
 
@@ -148,14 +126,11 @@ pub struct Guardian {
     /// Whether this session ever became usable, which decides whether its end
     /// counts as a failed start.
     reached_up: bool,
-    /// The X server state the compositor last reported, as `(revision, pending)`, for its
-    /// current instance.
-    x11: Option<(u64, bool)>,
     /// The configuration revision the session accepted last.
     accepted_revision: Option<u64>,
     /// The newest time any event carried.
     now: Tick,
-    /// The identifier the next autostart child added by a configuration takes.
+    /// The identifier the next program a plugin starts takes.
     next_id: u32,
 }
 
@@ -169,7 +144,7 @@ impl Guardian {
     /// A guardian that continues from the recovery state the last session left.
     #[must_use]
     pub fn with_recovery(plan: Plan, rules: Rules, recovery: Recovery) -> Self {
-        // Autostart children are added while the session runs, so their identifiers continue
+        // A plugin's programs are added while the session runs, so their identifiers continue
         // above every declared one and no removed record is ever reused.
         let next_id = plan
             .children()
@@ -190,7 +165,6 @@ impl Guardian {
             stop: None,
             stop_reason: None,
             reached_up: false,
-            x11: None,
             accepted_revision: None,
             now: Tick::ZERO,
             next_id,
@@ -223,21 +197,22 @@ impl Guardian {
                 child,
                 generation,
                 environment,
-            } => self.display_published(child, generation, environment, now, &mut effects),
-            EventKind::X11Settled {
+            } => self.display_published(child, generation, environment, &mut effects),
+            EventKind::ProcessStarted {
                 child,
                 generation,
-                revision,
-                pending,
-            } => self.x11_settled(child, generation, revision, pending, now, &mut effects),
+                group,
+                name,
+            } => self.process_started(child, generation, group, name, &mut effects),
+            EventKind::ProcessEnded { group } => self.process_ended(group, now, &mut effects),
             EventKind::Exited {
                 child,
                 generation,
                 status,
             } => self.exited(child, generation, status, now, &mut effects),
             EventKind::Shutdown { reason } => self.end(reason, now, &mut effects),
-            EventKind::ConfigAccepted { revision, autostart } => {
-                self.config_accepted(revision, autostart, now, &mut effects);
+            EventKind::ConfigAccepted { revision } => {
+                self.config_accepted(revision, &mut effects);
             }
             EventKind::ConfigRejected { revision, diagnostic } => {
                 self.config_rejected(revision, &diagnostic, &mut effects);
@@ -398,7 +373,7 @@ impl Guardian {
                 // child waiting for its restart is not usable.
                 ChildState::Starting | ChildState::Stopping | ChildState::Backoff => return,
                 ChildState::Pending => {
-                    self.spawn_or_hold(index, now, effects);
+                    self.spawn(index, now, effects);
                     if self.children[index].state == ChildState::Starting {
                         return;
                     }
@@ -436,10 +411,6 @@ impl Guardian {
 
     fn spawn(&mut self, index: usize, now: Tick, effects: &mut Vec<Effect>) {
         let environment = self.environment();
-        if self.children[index].spec.kind == ChildKind::Compositor {
-            // A new compositor instance has not reported its X server yet.
-            self.x11 = None;
-        }
         let child = &mut self.children[index];
         child.generation += 1;
         let needs_ready = child.spec.ready_within.is_some();
@@ -452,7 +423,6 @@ impl Guardian {
         child.ready_at = if needs_ready { None } else { Some(now) };
         child.restart_at = None;
         child.stop = None;
-        child.display_deadline = None;
         effects.push(Effect::Spawn {
             child: child.spec.id,
             generation: child.generation,
@@ -461,77 +431,29 @@ impl Guardian {
         });
     }
 
-    /// Spawn a child, or hold an autostart application that needs a display until the compositor
-    /// has settled its X server for the accepted configuration. The hold is bounded by
-    /// `DISPLAY_WAIT`; `tick` starts a held application when it runs out.
-    fn spawn_or_hold(&mut self, index: usize, now: Tick, effects: &mut Vec<Effect>) {
-        if self.children[index].spec.kind != ChildKind::Autostart || !self.display_pending() {
-            self.spawn(index, now, effects);
-            return;
-        }
-        self.children[index]
-            .display_deadline
-            .get_or_insert(now.saturating_add(DISPLAY_WAIT));
-    }
-
-    /// Whether a display is still expected for the accepted configuration: none has been
-    /// published, and the compositor's X server for that revision has not settled. Before any
-    /// configuration is accepted nothing waits.
-    fn display_pending(&self) -> bool {
-        let Some(accepted) = self.accepted_revision else {
-            return false;
-        };
-        if self.published.iter().any(|(key, _)| key == "DISPLAY") {
-            return false;
-        }
-        match self.x11 {
-            Some((revision, pending)) if revision == accepted => pending,
-            _ => true,
-        }
-    }
-
-    /// Start every held application once no display is pending.
-    fn release_display_waits(&mut self, now: Tick, effects: &mut Vec<Effect>) {
-        if self.display_pending()
-            || !matches!(
-                self.session,
-                SessionState::Starting | SessionState::Up | SessionState::Degraded
-            )
-        {
-            return;
-        }
-        for index in 0..self.children.len() {
-            let child = &self.children[index];
-            if child.state == ChildState::Pending && child.display_deadline.is_some() {
-                self.spawn(index, now, effects);
-            }
-        }
-    }
-
-    /// Record the X server state the compositor reports for one configuration revision, and start
-    /// the applications that waited for it.
-    fn x11_settled(
+    /// Take a program a plugin of the compositor started as a child of the session: it is not restarted and reports no
+    /// readiness, and a session stop ends it first, with the grace and the forced kill every child gets.
+    fn process_started(
         &mut self,
         child: ChildId,
         generation: u64,
-        revision: u64,
-        pending: bool,
-        now: Tick,
+        group: i32,
+        name: String,
         effects: &mut Vec<Effect>,
     ) {
         let Some(index) = self.index(child) else {
             note(
                 Level::Warning,
-                format!("[guardian] X11 state from unknown child {}; ignored", child.get()),
+                format!("[guardian] a program from unknown child {}; ignored", child.get()),
                 effects,
             );
             return;
         };
-        let name = self.children[index].spec.name.clone();
+        let reporter = self.children[index].spec.name.clone();
         if self.children[index].spec.kind != ChildKind::Compositor {
             note(
                 Level::Warning,
-                format!("[guardian] {name} reported X11 state; only the compositor may; ignored"),
+                format!("[guardian] {reporter} reported a program; only the compositor may; ignored"),
                 effects,
             );
             return;
@@ -539,13 +461,67 @@ impl Guardian {
         if generation != self.children[index].generation {
             note(
                 Level::Debug,
-                format!("[guardian] X11 state from an earlier {name} instance ignored"),
+                format!("[guardian] a program from an earlier {reporter} instance ignored"),
                 effects,
             );
             return;
         }
-        self.x11 = Some((revision, pending));
-        self.release_display_waits(now, effects);
+        let id = ChildId::new(self.next_id);
+        self.next_id += 1;
+        let mut record = Child::new(ChildSpec::plugin_process(id, name));
+        record.generation = 1;
+        record.state = ChildState::Running;
+        record.ready_at = Some(self.now);
+        record.group = Some(group);
+        let label = record.spec.name.clone();
+        self.children.push(record);
+        effects.push(Effect::Adopt { child: id, group });
+        note(
+            Level::Debug,
+            format!("[guardian] {label} (process group {group}) joins the session"),
+            effects,
+        );
+        if matches!(self.session, SessionState::Stopping | SessionState::Ended) {
+            // The session's stop has passed the rank this program would be in: it goes now, with no grace left to give.
+            note(
+                Level::Warning,
+                format!("[guardian] {label} started while the session stops; killing it"),
+                effects,
+            );
+            effects.push(Effect::Kill { child: id });
+            if let Some(last) = self.children.last_mut() {
+                last.state = ChildState::Stopped;
+            }
+        }
+    }
+
+    /// A program a plugin started has ended. While the session runs its record goes; while it stops, the rank it is in may be
+    /// done.
+    fn process_ended(&mut self, group: i32, now: Tick, effects: &mut Vec<Effect>) {
+        let Some(index) = self
+            .children
+            .iter()
+            .position(|child| child.group == Some(group) && child.state != ChildState::Stopped)
+        else {
+            return;
+        };
+        match self.session {
+            SessionState::Stopping => {
+                let child = &mut self.children[index];
+                child.state = ChildState::Stopped;
+                child.stop = None;
+                child.deadline = None;
+                note(Level::Debug, format!("[guardian] {} stopped", child.spec.name), effects);
+                self.stop_step(now, effects);
+            }
+            SessionState::Ended => {}
+            // No stop holds its index, and every record before it is the plan's: the record goes, so a session that runs many
+            // programs keeps no record of the ones that ended.
+            SessionState::Idle | SessionState::Starting | SessionState::Up | SessionState::Degraded => {
+                self.children.remove(index);
+                self.cursor = self.cursor.min(self.children.len());
+            }
+        }
     }
 
     fn ready(
@@ -646,7 +622,7 @@ impl Guardian {
         }
         self.published = published;
         self.export_published(effects);
-        self.release_display_waits(now, effects);
+        // Nothing waits on the display: a program a plugin starts reads it from the compositor.
     }
 
     /// Take a display the compositor published after its ready report, which it
@@ -657,7 +633,6 @@ impl Guardian {
         child: ChildId,
         generation: u64,
         environment: Vec<(String, String)>,
-        now: Tick,
         effects: &mut Vec<Effect>,
     ) {
         let Some(index) = self.index(child) else {
@@ -716,7 +691,7 @@ impl Guardian {
             effects,
         );
         self.export_published(effects);
-        self.release_display_waits(now, effects);
+        // Nothing waits on the display: a program a plugin starts reads it from the compositor.
     }
 
     /// Export the published display to the session and to the D-Bus activation
@@ -777,27 +752,6 @@ impl Guardian {
             self.children[index].restart_at = None;
             note(Level::Debug, format!("[guardian] {name} stopped"), effects);
             self.stop_step(now, effects);
-            return;
-        }
-        if self.children[index].state == ChildState::Stopping
-            && self.children[index].stop.map(|stop| stop.cause) == Some(StopCause::Retired)
-        {
-            // The configuration dropped this application while the session keeps running. Its
-            // exit is what the retirement asked for, so it is not a failure and never restarts.
-            self.children[index].state = ChildState::Stopped;
-            self.children[index].stop = None;
-            self.children[index].deadline = None;
-            note(
-                Level::Info,
-                format!(
-                    "[guardian] {} stopped; the configuration no longer starts it",
-                    self.children[index].spec.name
-                ),
-                effects,
-            );
-            // A stopping child holds the start sequence and the Up transition back, so
-            // letting it go may let either proceed.
-            self.ladder(now, effects);
             return;
         }
         match self.children[index].state {
@@ -933,28 +887,6 @@ impl Guardian {
             SessionState::Starting | SessionState::Up | SessionState::Degraded => {}
         }
 
-        // An application held for a display that never came starts without one, and the log says so.
-        let mut expired = false;
-        for index in 0..self.children.len() {
-            let child = &self.children[index];
-            if child.state != ChildState::Pending || !child.display_deadline.is_some_and(|deadline| deadline <= now) {
-                continue;
-            }
-            note(
-                Level::Warning,
-                format!(
-                    "[guardian] {} starts without DISPLAY: none was published within {} ms",
-                    child.spec.name, DISPLAY_WAIT
-                ),
-                effects,
-            );
-            self.spawn(index, now, effects);
-            expired = true;
-        }
-        if expired {
-            self.ladder(now, effects);
-        }
-
         let grace = self.rules.stop_grace;
 
         // A child that missed its readiness deadline is unusable: kill it and
@@ -987,46 +919,6 @@ impl Guardian {
                 killed: true,
             });
             child.deadline = Some(now.saturating_add(grace.get()));
-        }
-
-        // A retired application that ignored its SIGTERM gets the same forced kill a session stop
-        // gives, so a wedged application cannot hold the start sequence open indefinitely.
-        for index in 0..self.children.len() {
-            let child = &mut self.children[index];
-            if child.state != ChildState::Stopping || child.stop.map(|stop| stop.cause) != Some(StopCause::Retired) {
-                continue;
-            }
-            let Some(deadline) = child.deadline else {
-                continue;
-            };
-            if deadline > now {
-                continue;
-            }
-            if child.stop.is_some_and(|stop| stop.killed) {
-                note(
-                    Level::Error,
-                    format!("[guardian] {} did not exit after the forced kill", child.spec.name),
-                    effects,
-                );
-                child.state = ChildState::Stopped;
-                child.stop = None;
-                child.deadline = None;
-            } else {
-                note(
-                    Level::Warning,
-                    format!(
-                        "[guardian] {} did not stop within {} ms; killing it",
-                        child.spec.name,
-                        grace.get()
-                    ),
-                    effects,
-                );
-                effects.push(Effect::Kill { child: child.spec.id });
-                if let Some(stop) = &mut child.stop {
-                    stop.killed = true;
-                }
-                child.deadline = Some(now.saturating_add(grace.get()));
-            }
         }
 
         // A killed child the caller never reported: the kernel guarantees the
@@ -1286,10 +1178,9 @@ impl Guardian {
     /// A configuration revision was accepted.
     ///
     /// Revision zero is no document: a plugin that has none of its own (a native one) reports it to say it came up. The compositor
-    /// numbers the documents it accepts from one and reports each of them with its autostart entries, so once one of those is in
-    /// force a report of revision zero leaves its revision and its autostart children as they are; before one, it is the
-    /// revision in force as it always was.
-    fn config_accepted(&mut self, revision: u64, autostart: Vec<AutostartEntry>, now: Tick, effects: &mut Vec<Effect>) {
+    /// numbers the documents it accepts from one, so once one of those is in force a report of revision zero leaves its revision
+    /// as it is; before one, it is the revision in force as it always was.
+    fn config_accepted(&mut self, revision: u64, effects: &mut Vec<Effect>) {
         let document_in_force = revision == 0 && self.accepted_revision.is_some_and(|accepted| accepted > 0);
         if !document_in_force {
             self.recovery.config.last_good = Some(revision);
@@ -1309,109 +1200,9 @@ impl Guardian {
             );
         }
         self.persist(effects);
-        if document_in_force {
-            return;
+        if !document_in_force {
+            self.accepted_revision = Some(revision);
         }
-        self.accepted_revision = Some(revision);
-        self.reconcile_autostart(&autostart, now, effects);
-    }
-
-    /// Bring the autostart children in line with the configuration just accepted.
-    ///
-    /// An entry runs once per session: a record the configuration still lists keeps running untouched, and one that has ended (the
-    /// user closed the application) is not started again by a later save. A listed entry with no record gets a new child. A live
-    /// record the configuration dropped is retired: an unspawned one is simply forgotten, and a running one is asked to exit, so it
-    /// can save its state, with the same grace period a session stop gives. A dropped record, live or ended, no longer counts as the
-    /// entry's run, so a configuration that lists the entry again starts it again.
-    fn reconcile_autostart(&mut self, entries: &[AutostartEntry], now: Tick, effects: &mut Vec<Effect>) {
-        // A session that is stopping or has ended starts nothing new.
-        if matches!(self.session, SessionState::Stopping | SessionState::Ended) {
-            return;
-        }
-        let mut claimed = vec![false; entries.len()];
-        for index in 0..self.children.len() {
-            let child = &self.children[index];
-            if child.spec.kind != ChildKind::Autostart || child.retired {
-                continue;
-            }
-            let entry = entries
-                .iter()
-                .enumerate()
-                .position(|(entry, wanted)| !claimed[entry] && child.runs_entry(wanted));
-            match entry {
-                // Running or ended, the entry has had its one run of the session: a saved configuration does not start it again.
-                Some(entry) => claimed[entry] = true,
-                None if self.children[index].live_autostart() => self.retire_autostart(index, now, effects),
-                // Ended and dropped: a configuration that lists it again starts it again.
-                None => self.children[index].retired = true,
-            }
-        }
-        for (entry, wanted) in entries.iter().enumerate() {
-            if claimed[entry] {
-                continue;
-            }
-            let id = ChildId::new(self.next_id);
-            self.next_id += 1;
-            self.children.push(Child::new(ChildSpec::autostart(
-                id,
-                wanted.name.clone(),
-                wanted.command.clone(),
-            )));
-            note(
-                Level::Info,
-                format!("[guardian] autostart {} added by the configuration", wanted.name),
-                effects,
-            );
-        }
-        if self.reached_up {
-            // The start sequence is over, so nothing else waits on a new application: start it now.
-            for index in 0..self.children.len() {
-                let child = &self.children[index];
-                if child.state == ChildState::Pending && child.spec.kind == ChildKind::Autostart {
-                    self.spawn_or_hold(index, now, effects);
-                }
-            }
-        } else {
-            // Still starting: the start sequence reaches the new entries in order.
-            self.ladder(now, effects);
-        }
-    }
-
-    /// Stop one autostart child the configuration no longer starts.
-    fn retire_autostart(&mut self, index: usize, now: Tick, effects: &mut Vec<Effect>) {
-        let grace = self.rules.stop_grace;
-        let child = &mut self.children[index];
-        child.retired = true;
-        if matches!(child.state, ChildState::Pending | ChildState::Backoff) {
-            // Never spawned, or waiting for a restart: there is no process to stop.
-            child.state = ChildState::Stopped;
-            child.restart_at = None;
-            child.display_deadline = None;
-            note(
-                Level::Info,
-                format!("[guardian] {} removed by the configuration", child.spec.name),
-                effects,
-            );
-            return;
-        }
-        child.state = ChildState::Stopping;
-        child.stop = Some(StopPending {
-            cause: StopCause::Retired,
-            killed: false,
-        });
-        child.deadline = Some(now.saturating_add(grace.get()));
-        effects.push(Effect::Signal {
-            child: child.spec.id,
-            signal: Signal::Term,
-        });
-        note(
-            Level::Info,
-            format!(
-                "[guardian] stopping {}; the configuration no longer starts it",
-                child.spec.name
-            ),
-            effects,
-        );
     }
 
     fn config_rejected(&mut self, revision: u64, diagnostic: &str, effects: &mut Vec<Effect>) {

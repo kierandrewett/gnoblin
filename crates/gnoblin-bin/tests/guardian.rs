@@ -605,16 +605,22 @@ fn command_line(pid: i32) -> Vec<String> {
 }
 
 /// The guardian's pid is an argument of the programs of the session's own, never a variable: the compositor's environment
-/// does not carry it, so nothing it starts inherits it, and an autostart program (a third party's) is not told it. The
-/// stop sequence ends an autostart program's whole process group, which is what ends it with the session: it cannot be
-/// tied to a guardian that is killed outright.
+/// does not carry it, so nothing it starts inherits it, and an autostart program (a third party's, which the bundled
+/// `autostart` plugin starts) is not told it. The guardian adopts that program and its stop sequence ends its whole process
+/// group, which is what ends it with the session: it cannot be tied to a guardian that is killed outright.
 #[test]
 fn the_guardians_pid_is_an_argument_no_program_of_the_session_inherits() {
     let programs = tempfile::tempdir().expect("a temporary directory");
     let probe_environment = programs.path().join("probe-environment");
     let probe_helper = programs.path().join("probe-helper");
+    // The bundled plugin as `cargo xtask stage` leaves it beside the binary.
+    let plugin = std::path::Path::new(BIN)
+        .parent()
+        .expect("the binary's directory")
+        .join("libautostart.so");
     let autostart = format!(
-        "autostart {{\n    probe {{\n        command \"sh\" \"-c\" \"env > '{}'; sleep 600 & echo $! > '{}'; wait\"\n    }}\n}}\n",
+        "{}    probe {{\n        command \"sh\" \"-c\" \"env > '{}'; sleep 600 & echo $! > '{}'; wait\"\n    }}\n}}\n",
+        plugin_block("autostart", &plugin).strip_suffix("}\n").expect("a block"),
         probe_environment.display(),
         probe_helper.display()
     );

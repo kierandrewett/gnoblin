@@ -1,9 +1,9 @@
-//! Guardian: supervision, systemd and logind, environment, autostart, logs and recovery.
+//! Guardian: supervision, systemd and logind, environment, logs and recovery.
 //!
 //! This crate is the guardian of the process model:
 //! one process lives for the login and owns the session, while the compositor, the plugin, the
-//! services role, the front and the autostart applications are children it
-//! starts, watches and stops.
+//! services role and the front are children it starts, watches and stops, and the programs a plugin of the compositor
+//! starts (an autostart entry, an app from the launcher) are children it adopts and stops.
 //!
 //! The state machine is pure logic: [`Guardian::apply`] spawns no process, signals no
 //! socket, reads no clock and writes no file, and every [`Event`] carries its own time, so
@@ -36,9 +36,9 @@
 //!   child that ignores the shutdown grace period, are killed, and a kill the
 //!   caller never reports does not hold the session open.
 //! - **The session ends in order.** Stop goes by rank in reverse start order
-//!   (autostart applications, front, plugin, services, compositor), so a
+//!   (the programs plugins started, front, plugin, services, compositor), so a
 //!   client is always stopped before the server it talks to. Everything in one
-//!   rank is signalled together, so a desktop with ten autostart applications
+//!   rank is signalled together, so a desktop with ten programs a plugin started
 //!   does not pay ten grace periods.
 //! - **The environment is data.** [`EnvironmentRules`] describes what the
 //!   session sets, clears and inherits, and the compositor's published display
@@ -57,8 +57,8 @@
 //! 3. A compositor crash leaves orphans running: every other child is stopped,
 //!    dependants first —
 //!    `a_compositor_crash_stops_every_other_child`.
-//! 4. Stop order leaves a client talking to a dead server: autostart
-//!    applications and the front stop before the plugin, services and
+//! 4. Stop order leaves a client talking to a dead server: the programs plugins
+//!    started and the front stop before the plugin, services and
 //!    compositor they talk to —
 //!    `dependants_stop_before_the_compositor`.
 //! 5. A child never becomes ready: it is killed at its deadline and treated as
@@ -73,8 +73,8 @@
 //!    `a_child_that_ignores_the_graceful_signal_is_killed`.
 //! 9. A child the caller never reaps holds the session open —
 //!    `an_unreaped_kill_does_not_hold_the_session`.
-//! 10. A failed autostart application ends the session —
-//!     `a_failed_autostart_entry_does_not_end_the_session`.
+//! 10. A failed program a plugin started ends the session —
+//!     `a_failed_plugin_program_does_not_end_the_session`.
 //! 11. A front that dies before the session is up blocks the start sequence —
 //!     `a_front_that_dies_before_the_session_is_up_does_not_block_it`.
 //! 12. The compositor never becomes ready, or reports ready without the display
@@ -121,7 +121,7 @@ mod time;
 
 pub use effect::{Effect, Level};
 pub use environment::{EnvTarget, Environment, EnvironmentRules, InheritedEnvironment};
-pub use event::{AutostartEntry, Event, EventKind, ExitStatus, ShutdownReason, Signal};
+pub use event::{Event, EventKind, ExitStatus, ShutdownReason, Signal};
 pub use guardian::{Guardian, Rules};
 pub use ids::ChildId;
 pub use plan::{Backoff, ChildKind, ChildSpec, DEFAULT_READY_WITHIN, Plan, PlanError, Restart};

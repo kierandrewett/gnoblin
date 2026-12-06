@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::{Headless, HeadlessConfig};
 use gnoblin_render::transaction::TreeValue;
-use gnoblin_types::{Point, Rect};
+use gnoblin_types::{NodeId, Point, Rect};
 use gnoblin_wayland::TreeHooks;
 use session::plugin::Plugin;
 use session::{App, BTN_LEFT, Client, Handle, LayerWindow, PopupPlace, Session};
@@ -463,6 +463,105 @@ fn a_popup_of_a_layer_surface_follows_the_surface_the_plugin_moves() {
         assert_eq!(session.probe(410, 310), YELLOW, "the bar is at the plugin's rectangle");
         assert_eq!(session.probe(190, 190), BACKGROUND, "the menu left where it was");
         assert_eq!(session.probe(110, 110), BACKGROUND, "and so did the bar");
+    });
+}
+
+/// The plugin's buffer in the band tests: a flash, or a card that takes the pointer.
+const CARD: NodeId = NodeId::new(0x7201);
+
+/// A `pixels` value of `width` by `height` opaque white pixels, the size the card is drawn at.
+fn white_picture(width: u32, height: u32) -> TreeValue {
+    let mut bytes: Vec<u8> = [u32::from_le_bytes(*b"GBUF"), width, height, 0]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    bytes.extend(WHITE.repeat(width as usize * height as usize));
+    TreeValue::Bytes(bytes)
+}
+
+/// Makes the white card at (0, 0), 600 by 300, in `band`: over the left of the bar's strip and the bar's menu.
+fn white_card(plugin: &Plugin, band: &str) {
+    plugin.create(
+        "buffer",
+        CARD,
+        None,
+        &[
+            ("x", TreeValue::Double(0.0)),
+            ("y", TreeValue::Double(0.0)),
+            ("width", TreeValue::Double(600.0)),
+            ("height", TreeValue::Double(300.0)),
+            ("pixels", white_picture(600, 300)),
+            ("band", TreeValue::Text(band.to_owned())),
+        ],
+    );
+}
+
+#[test]
+fn a_plugin_node_at_the_overlay_band_covers_a_bar_and_the_bars_menu_covers_it() {
+    for_each_renderer(|backend| {
+        let (plugin, session) = plugined(backend);
+        session.run(move |session| {
+            plugin.attach();
+            let mut client = Client::connect(session.privileged_socket());
+            let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
+            let _menu = solid_popup(&mut client, &bar, &PopupPlace::at(50, 50, (80, 80)), GREEN);
+            session.wait_for_pixel(90, 90, GREEN);
+
+            white_card(&plugin, "normal");
+            session.wait_for_pixel(300, 200, WHITE);
+            assert_eq!(
+                session.probe(300, 20),
+                RED,
+                "the control: at normal the bar is over the card"
+            );
+
+            plugin.write(CARD, &[("band", TreeValue::Text("overlay".to_owned()))]);
+            session.wait_for_pixel(300, 20, WHITE);
+            assert_eq!(session.probe(90, 90), GREEN, "the bar's menu stays over the card");
+            assert_eq!(session.probe(700, 20), RED, "and the bar shows past the card's edge");
+
+            plugin.write(CARD, &[("band", TreeValue::Text("normal".to_owned()))]);
+            session.wait_for_pixel(300, 20, RED);
+        });
+    });
+}
+
+#[test]
+fn the_pointer_finds_a_plugin_node_at_the_overlay_band_over_a_bar_and_the_bars_menu_over_it() {
+    let (plugin, session) = plugined(Headless::new());
+    session.run(move |session| {
+        plugin.attach();
+        let mut client = Client::connect(session.privileged_socket());
+        let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
+        let _menu = solid_popup(&mut client, &bar, &PopupPlace::at(50, 50, (80, 80)), GREEN);
+        white_card(&plugin, "overlay");
+        session.wait_for_pixel(300, 20, WHITE);
+
+        // A press where the card covers the bar is the card's.
+        session.click(Point::new(300, 20));
+        plugin.wait_input(CARD, "release", 1);
+        assert_quiet(&mut client, "the bar under the card heard no button", |state| {
+            state.pointer_buttons.is_empty()
+        });
+
+        // A press on the menu is the menu's: it is over every band.
+        session.click(Point::new(90, 90));
+        client.wait_until("the menu's button", |state| state.pointer_buttons.len() >= 2);
+        let presses = |plugin: &Plugin| {
+            plugin
+                .inputs(CARD)
+                .iter()
+                .filter(|input| input.name() == "press")
+                .count()
+        };
+        assert_eq!(presses(&plugin), 1, "the card under the menu heard nothing of it");
+
+        // Back at normal the bar is over the card again, and takes the press.
+        plugin.write(CARD, &[("band", TreeValue::Text("normal".to_owned()))]);
+        session.wait_for_pixel(300, 20, RED);
+        session.click(Point::new(300, 20));
+        client.wait_until("the bar's button", |state| state.pointer_buttons.len() >= 4);
+        assert_eq!(presses(&plugin), 1, "the card under the bar heard nothing of it");
     });
 }
 

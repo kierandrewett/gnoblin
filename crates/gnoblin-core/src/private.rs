@@ -125,6 +125,26 @@ pub fn operation_finish(g: &Host, op: abi::GnoblinObj, outcome: Result<(), (&str
     })
 }
 
+/// Sets the compositor setting `key` (as `gnoblin_config::observer` names it, such as `motion.map_fade_ms`) to the whole number
+/// `value`, through `setting_set`: for a bundled plugin that owns a compositor setting (`window-fades`). Any thread.
+///
+/// # Errors
+///
+/// The core has no such key (`NoSuchMember`), the key holds another kind (`Type`), or refuses the value (`Refused`).
+pub fn setting_set_uint(g: &Host, key: &str, value: u64) -> crate::host::Result<()> {
+    let raw = abi::GnoblinValue {
+        size: u32::try_from(core::mem::size_of::<abi::GnoblinValue>()).unwrap_or(u32::MAX),
+        kind: abi::VALUE_UINT,
+        flags: 0,
+        reserved: 0,
+        bits: value,
+        ptr: core::ptr::null(),
+        len: 0,
+    };
+    // SAFETY: `key` and `raw` are live for the call, and `setting_set` is a function of the core's table.
+    crate::error::check(unsafe { (g.api().setting_set)(g.ctx(), key.as_ptr(), key.len(), &raw const raw) })
+}
+
 /// The root of the object model for the entry function: [`root_of`](crate::objects::root_of) of the generation, the one root every
 /// callback of the generation is handed, made once and leaked like the host handle.
 pub fn root(host: &'static Host) -> Result<&'static crate::Gnoblin, String> {

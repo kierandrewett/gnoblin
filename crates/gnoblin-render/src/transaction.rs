@@ -77,7 +77,7 @@ use gnoblin_secret::SecretText;
 use gnoblin_types::{NodeId, Rect};
 
 use crate::effect::{EffectError, Effects, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, Pass};
-use crate::scene::{NodeSpec, Scene, SceneError};
+use crate::scene::{Band, NodeSpec, Scene, SceneError};
 use crate::scene_ids::Actor;
 
 /// The most ops one transaction may carry. A longer batch is refused `too-large`. The bound is the wire's
@@ -1232,6 +1232,19 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
     {
         return Err(Code::BadValue);
     }
+    if let ("band", TreeValue::Text(band)) = (key, value) {
+        if Band::from_name(band).is_none() {
+            return Err(Code::BadValue);
+        }
+        // Only a node the plugin made leaves the windows' band: a window, a surface, the lock and the root keep the
+        // place the compositor gives them.
+        if work
+            .node(node)
+            .is_some_and(|stored| stored.owner() == Actor::Compositor)
+        {
+            return Err(Code::NotOwner);
+        }
+    }
     // A surface the plugin may place is a popup, a subsurface or a layer surface. A lock surface, the cursor and a drag
     // icon are the compositor's, and so is a node that names no role at all.
     if let ("placement_override", TreeValue::Bool(true)) = (key, value)
@@ -1272,6 +1285,7 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
         ("placement", TreeValue::Text(placement)) => work
             .set_behind(node, placement == "under")
             .and_then(|()| work.set_framed(node, placement == "frame")),
+        ("band", TreeValue::Text(band)) => work.set_band(node, Band::from_name(band).unwrap_or_default()),
         ("rotation", TreeValue::ListDouble(axes)) => set_axes(
             work,
             node,
@@ -1324,7 +1338,17 @@ fn effect_chain(passes: &[Pass]) -> Result<Effects, SceneError> {
 fn is_stored(key: &str) -> bool {
     matches!(
         key,
-        "width" | "height" | "visible" | "clip" | "input" | "placement" | "rotation" | "scale" | "source" | "camera"
+        "width"
+            | "height"
+            | "visible"
+            | "clip"
+            | "input"
+            | "placement"
+            | "band"
+            | "rotation"
+            | "scale"
+            | "source"
+            | "camera"
     ) || visual_property(key).is_some()
 }
 

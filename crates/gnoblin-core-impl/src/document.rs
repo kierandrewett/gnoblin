@@ -9,7 +9,7 @@
 //!
 //! The ledger lays over the document in force, and nothing else changes: the document is what the compositor last accepted, else the one the
 //! session started with (the last accepted document of the previous login, which the compositor reads from its store), so a section no
-//! setting of the ledger names (`appearance`, `cursor`, the autostart entries) is carried over untouched. The keys an earlier commit of this plugin
+//! setting of the ledger names (`appearance`, `cursor`, a plugin's own block) is carried over untouched. The keys an earlier commit of this plugin
 //! set are taken out first ([`gnoblin_config::patch`]), so a reload whose new generation no longer writes a setting takes it back. A
 //! plugin that wrote nothing commits nothing and changes nothing: the document of a session whose plugin has no
 //! settings is the previous login's. Nothing is sent when the result is the document already in force.
@@ -27,9 +27,8 @@
 //! second to half a minute, at most eight times for one revision of the ledger; the next write starts again. An unconfirmed commit may have
 //! been applied, so the keys it carried are taken back by the next one like the keys of a confirmed one.
 //!
-//! This module reports nothing to the guardian. The compositor reports each document it accepts, a commit from here included, with the
-//! `autostart` entries the guardian starts. A commit carries the entries of the document in force over untouched: in a `config.kdl` session
-//! they are the file's and already run; in a session with none they are the previous login's document's, which start with the first commit.
+//! This module reports nothing to the guardian. The compositor reports each document it accepts, a commit from here included, by its
+//! revision.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

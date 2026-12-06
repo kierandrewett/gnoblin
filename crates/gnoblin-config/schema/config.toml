@@ -62,15 +62,6 @@ variants = [
 ]
 
 [[enum]]
-name = "VisualBellType"
-setting = "visual-bell-type"
-doc = "Which part of the screen the visual bell flashes."
-variants = [
-    { spelling = "fullscreen-flash", doc = "Flash the whole screen." },
-    { spelling = "frame-flash", doc = "Flash the focused window instead." },
-]
-
-[[enum]]
 name = "FocusMode"
 setting = "focus-mode"
 doc = "When pointer movement changes focus."
@@ -259,32 +250,6 @@ variants = [
     { spelling = "help", doc = "Ask the plugin to show pad help." },
     { spelling = "switch-monitor", doc = "Cycle the mapped monitor." },
     { spelling = "keybinding", doc = "Run the configured keybinding." },
-]
-
-[[enum]]
-name = "GestureKind"
-setting = "gesture"
-doc = "The shape of a touchpad gesture."
-variants = [
-    { spelling = "swipe", doc = "A swipe along a path." },
-    { spelling = "pinch", doc = "A pinch in or out." },
-]
-
-[[enum]]
-name = "GestureDirection"
-setting = "direction"
-doc = "The direction of a pinch gesture."
-variants = [
-    { spelling = "in", doc = "Fingers moving together." },
-    { spelling = "out", doc = "Fingers moving apart." },
-]
-
-[[enum]]
-name = "AutostartWhen"
-setting = "when"
-doc = "When an autostart entry starts."
-variants = [
-    { spelling = "on_login", doc = "When the user session starts." },
 ]
 
 [[enum]]
@@ -1244,134 +1209,6 @@ doc = "The accelerator the tertiary button runs."
 since = "0.2.0"
 
 [[record]]
-name = "GesturePoint"
-doc = "One point of a swipe path, normalised to the range -1 to 1."
-
-[[record.field]]
-key = "x"
-kind = "float"
-min = -1.0
-max = 1.0
-required = "a number from -1 to 1"
-accepted = "a number from -1 to 1"
-doc = "Horizontal position, increasing to the right."
-since = "0.2.0"
-
-[[record.field]]
-key = "y"
-kind = "float"
-min = -1.0
-max = 1.0
-required = "a number from -1 to 1"
-accepted = "a number from -1 to 1"
-doc = "Vertical position, increasing downwards."
-since = "0.2.0"
-
-[[record]]
-name = "Gesture"
-doc = "One touchpad gesture binding."
-hook = "gesture"
-
-[[record.field]]
-key = "name"
-kind = "text"
-required = "a gesture name"
-accepted = "a unique name of 1 to 64 letters, digits, underscores or dashes"
-doc = "The unique name diagnostics use."
-since = "0.2.0"
-
-[[record.field]]
-key = "gesture"
-kind = "enum"
-enum = "GestureKind"
-required = "swipe or pinch"
-accepted = "one of swipe, pinch"
-doc = "Whether this is a swipe or a pinch."
-since = "0.2.0"
-
-[[record.field]]
-key = "fingers"
-kind = "int"
-min = 2
-max = 5
-required = "a finger count from 2 to 5"
-accepted = "an integer from 2 to 5 fingers"
-doc = "How many fingers the gesture needs."
-since = "0.2.0"
-
-[[record.field]]
-key = "direction"
-kind = "enum"
-enum = "GestureDirection"
-accepted = "one of in, out"
-doc = "The pinch direction; only for a pinch."
-since = "0.2.0"
-
-[[record.field]]
-key = "path"
-kind = "record-list"
-record = "GesturePoint"
-accepted = "a path of 2 to 16 points"
-doc = "The swipe path; only for a swipe."
-since = "0.2.0"
-
-[[record.field]]
-key = "command"
-kind = "text-list"
-first_nonempty = true
-accepted = "a nonempty argv array whose first entry names the program"
-doc = "The command to start."
-since = "0.2.0"
-
-[[record.field]]
-key = "threshold"
-kind = "float"
-min = 16.0
-max = 240.0
-accepted = "a swipe threshold from 16 to 240"
-doc = "The minimum movement before the path can match."
-since = "0.2.0"
-
-[[record.field]]
-key = "tolerance"
-kind = "float"
-min = 0.05
-max = 0.5
-accepted = "a tolerance from 0.05 to 0.5"
-doc = "How closely the movement must match the path."
-since = "0.2.0"
-
-[[record]]
-name = "AutostartEntry"
-doc = "One program Gnoblin starts with the session."
-
-[[record.field]]
-key = "command"
-kind = "text-list"
-first_nonempty = true
-required = "a command argv"
-accepted = "a nonempty argv array whose first entry names the program"
-doc = "The program and its arguments, run directly with no plugin."
-since = "0.2.0"
-
-[[record.field]]
-key = "when"
-kind = "enum"
-enum = "AutostartWhen"
-accepted = "the string on_login"
-default = { enum = "on_login" }
-doc = "When the program starts. on_login is the only trigger."
-since = "0.2.0"
-
-[[record.field]]
-key = "enable"
-kind = "bool"
-accepted = "true or false"
-default = { bool = true }
-doc = "Whether the program starts. Set false to keep an imported entry but not run it."
-since = "0.2.0"
-
-[[record]]
 name = "InputSource"
 doc = "One input source."
 
@@ -1529,28 +1366,11 @@ doc = "The key that triggers the pointer locator."
 since = "0.2.0"
 
 [[section.field]]
-key = "visual-bell"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Flash the screen when an application rings the visual bell."
-since = "0.2.0"
-
-[[section.field]]
 key = "audible-bell"
 kind = "bool"
 accepted = "a boolean"
 default = { bool = true }
 doc = "Play a sound when an application rings the audible bell."
-since = "0.2.0"
-
-[[section.field]]
-key = "visual-bell-type"
-kind = "enum"
-enum = "VisualBellType"
-accepted = "one of fullscreen-flash, frame-flash"
-default = { enum = "fullscreen-flash" }
-doc = "Which part of the screen the visual bell flashes."
 since = "0.2.0"
 
 [[section.field]]
@@ -2202,19 +2022,6 @@ accepted = "a list of workspace tables"
 doc = "The declared workspaces."
 
 [[section]]
-key = "touchpad-gestures"
-type = "TouchpadGestures"
-doc = "The touchpad gesture bindings, in declaration order."
-hook = "gestures"
-
-[section.spread]
-field = "gestures"
-kind = "record-list"
-record = "Gesture"
-accepted = "a list of gesture tables"
-doc = "The gesture bindings."
-
-[[section]]
 key = "logging"
 type = "Logging"
 doc = "What the process logs, and where the log file is kept."
@@ -2262,16 +2069,3 @@ accepted = "an integer from 0 to 1048576; 0 means no limit"
 default = { int = 0 }
 doc = "Rotate gnoblin.jsonl when a batch would take it past this many megabytes. Three rotated files are kept as gnoblin.jsonl.1 to .3."
 since = "0.2.0"
-
-[[section]]
-key = "autostart"
-type = "Autostart"
-doc = "Programs Gnoblin starts with the session, by name."
-
-[section.spread]
-field = "autostart"
-kind = "record-map"
-record = "AutostartEntry"
-id = "name"
-accepted = "a table of autostart entry tables, keyed by a name of 1 to 64 letters, digits, underscores or dashes"
-doc = "Each entry, in name order."

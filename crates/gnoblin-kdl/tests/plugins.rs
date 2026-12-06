@@ -194,11 +194,11 @@ fn path_is_a_non_empty_string() {
 }
 
 #[test]
-fn a_plugin_section_is_a_block_or_one_boolean_and_takes_no_key() {
-    let (_, errs) = sections_of("a\nb 1 2\nc x=1\nd \"key\" {\n    ratio 1\n}\n", &[]);
+fn a_plugin_section_is_a_block_one_boolean_or_properties_and_takes_no_key() {
+    let (_, errs) = sections_of("a\nb 1 2\nc true x=1\nd \"key\" {\n    ratio 1\n}\n", &[]);
     assert_eq!(errs.len(), 4, "{errs:?}");
     assert!(
-        errs[0].starts_with("config.kdl:1:1: the plugin section `a` is a block, or a single true or false"),
+        errs[0].starts_with("config.kdl:1:1: the plugin section `a` is a block, a single true or false, or properties"),
         "{errs:?}"
     );
     assert!(
@@ -213,6 +213,30 @@ fn a_plugin_section_is_a_block_or_one_boolean_and_takes_no_key() {
         errs[3].starts_with("config.kdl:4:3: the plugin section `d` takes no key"),
         "{errs:?}"
     );
+}
+
+#[test]
+fn a_leaf_with_properties_is_a_block_with_one_key_per_property() {
+    let (sections, errs) = sections_of(
+        "visual-bell type=\"frame-flash\"\nclock {\n    type \"frame-flash\"\n}\nquiet enabled=false\n",
+        &[],
+    );
+    assert_eq!(errs, Vec::<String>::new());
+    assert_eq!(
+        sections[0].block,
+        "N\t0\ttype\t\t0\n@\t1\tconfig.kdl\nA\t\tsframe-flash\n"
+    );
+    assert_eq!(
+        sections[0].settings, sections[1].settings,
+        "the property form reads as the block form"
+    );
+    assert_eq!(sections[0].enabled, None);
+    assert_eq!(
+        sections[2].enabled,
+        Some(false),
+        "a reserved key written as a property is the host's"
+    );
+    assert_eq!(sections[2].block, "");
 }
 
 #[test]
@@ -314,12 +338,27 @@ fn a_plugin_that_is_not_bundled_is_on_when_its_section_exists() {
 fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
     assert!(!gnoblin_kdl::BUNDLED.is_empty());
     for name in gnoblin_kdl::BUNDLED {
-        assert!(is_enabled(name, None, gnoblin_kdl::BUNDLED), "{name}");
+        let opt_in = gnoblin_kdl::OPT_IN.contains(name);
+        assert_eq!(is_enabled(name, None, gnoblin_kdl::BUNDLED), !opt_in, "{name}");
         assert!(
             !is_enabled(name, Some(&section(name, Some(false))), gnoblin_kdl::BUNDLED),
             "{name}"
         );
     }
+    // An opt-in bundled plugin is on with a section that does not say `enabled false`, and off without one.
+    assert_eq!(gnoblin_kdl::OPT_IN, ["visual-bell"]);
+    assert!(is_enabled(
+        "visual-bell",
+        Some(&section("visual-bell", None)),
+        gnoblin_kdl::BUNDLED
+    ));
+    assert!(is_enabled(
+        "visual-bell",
+        Some(&section("visual-bell", Some(true))),
+        gnoblin_kdl::BUNDLED
+    ));
+    let set = PluginSet::new(&[], gnoblin_kdl::BUNDLED);
+    assert!(!set.get("visual-bell").expect("visual-bell is in the set").enabled);
     // Another plugin is on only with a section.
     assert!(!is_enabled("dwindle", None, gnoblin_kdl::BUNDLED));
     let (sections, errs) = sections_of("window-menu false\n", &[]);

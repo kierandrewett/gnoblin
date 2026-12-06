@@ -214,10 +214,11 @@ default = ""
 # the plugin writes it. The plugin host writes false once, at startup, to place windows at once and play only
 # its own timed writes: a window then appears, moves and leaves with no compositor motion. It affects only the changes
 # that start after the write, so a tween already running finishes. It is read only while the plugin host holds the tree: with no
-# plugin the compositor's own desktop animates as it always has, and the compositor sets it back to true when the plugin
-# that wrote it lets go of the tree, so the next plugin starts from the built-in behaviour. It is one switch for the whole
-# session and not a property of each window, because the compositor starts a window's fade in as the window's node is
-# made, before the plugin has had a frame to write anything on it. `reduced_motion` still turns every animation off.
+# plugin the compositor's own motion plays, and the compositor sets it back to true when the plugin that wrote it lets go of the
+# tree, so the next plugin starts from the built-in behaviour. How long that motion takes is the `motion.*` settings, instant
+# unless the bundled `window-fades` plugin sets them. It is one switch for the whole session and not a property of each
+# window, because the compositor starts a window's fade in as the window's node is made, before the plugin has had a frame
+# to write anything on it. `reduced_motion` still turns every animation off.
 [[object.property]]
 name = "builtin_motion"
 type = "bool"

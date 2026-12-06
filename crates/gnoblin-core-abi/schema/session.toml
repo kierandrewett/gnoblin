@@ -69,6 +69,28 @@ since = "0.2.0"
 readonly = true
 optional = true
 
+# The `DISPLAY` of the session's X server once it is ready (`:1`); empty while there is none.
+[[object.property]]
+name = "x11_display"
+type = "string"
+since = "0.2.0"
+default = ""
+
+# Whether the session's X server is starting, so its `DISPLAY` is still to come. A program that needs `DISPLAY` waits while
+# this is true.
+[[object.property]]
+name = "x11_pending"
+type = "bool"
+since = "0.2.0"
+default = false
+
+# Whether Gnoblin's keyring serves the session, so a program that starts another keyring daemon must not run.
+[[object.property]]
+name = "keyring_enabled"
+type = "bool"
+since = "0.2.0"
+default = true
+
 # The build identity (`gnoblin.version()`). A field the build does not give is `unknown`; credentials are removed from the remote.
 [[object]]
 name = "build_version"

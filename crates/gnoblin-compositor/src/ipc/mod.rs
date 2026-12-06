@@ -50,7 +50,6 @@ pub use privileged::{Privileged, guardian_from_environment};
 pub(crate) use server::{Channels, IpcServer, PrivilegedInputs, Services};
 pub use session::SessionSync;
 
-#[cfg(test)]
 pub(crate) use server::IpcEvent;
 pub(crate) use server::{events, wake};
 

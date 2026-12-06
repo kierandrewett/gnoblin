@@ -281,7 +281,7 @@ pub use frame::{FrameStats, SCREENSHOT_TIMEOUT, ShotRefusal};
 pub use frame_timing::FrameTiming;
 /// The compositor settings a provider sets: the composer's own knobs, entered through [`Config::settings`] and
 /// [`ControlHandle::setting_set`].
-pub use gnoblin_backend::render::compose::{BellFlash, MotionPolicy, Setting};
+pub use gnoblin_backend::render::compose::{MotionPolicy, Setting};
 pub use gnoblin_lock::State as LockState;
 /// Output configuration types the output management protocol reports and asks for.
 pub use gnoblin_wayland_types::activation::ActivationDenial;

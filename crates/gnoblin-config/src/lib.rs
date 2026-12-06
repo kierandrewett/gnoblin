@@ -43,8 +43,9 @@
 //!     `0600` file, owned by this user, or the load refuses.
 //! 11. **The config path depends on who asked.** One [`locate`] answers with one file: the session's own (`gnoblin --config
 //!     FILE`, as [`CONFIG_VARIABLE`]) or `config.kdl` in the config directory, whichever plugins run.
-//! 12. **A removed setting reads as a typo.** There are no removed settings to map: Gnoblin keeps no aliases for old keys,
-//!     so a key that is not in the schema is an unknown key, with a suggestion when one is close.
+//! 12. **A removed setting reads as a typo.** Gnoblin keeps no aliases for old keys, so a key that is not in the schema is an
+//!     unknown key, with a suggestion when one is close; the few keys that moved out of a core section into a plugin's own
+//!     (`kdl::REMOVED_CORE_KEYS`) are a warning that says what to write instead, and the line is dropped.
 //! 13. **Generated and hand-written validators disagree.** `tests/catalogue.rs`
 //!     re-reads the catalogue: every default is inside its own range and the hooks the schema lists are the hooks that
 //!     exist.
@@ -56,8 +57,6 @@
 pub mod appearance;
 /// What a running session does when a setting changes: applied live, read at start, or unused.
 pub mod apply;
-/// Which autostart entries start, and the keyring conflict rule both runtime roles apply.
-pub mod autostart;
 /// The typed configuration document and the salvage that keeps its valid sections.
 pub mod document;
 /// The validation engine: reads one setting and reports the diagnostic for a wrong one.
@@ -97,21 +96,18 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }
 
-/// The enabled autostart entries of a document, and the rule against a second keyring daemon.
-pub use autostart::{enabled_autostart, keyring_conflict};
 /// The typed document, the sections it carries, and the salvage that keeps valid sections.
 pub use document::{CARRIED_SECTIONS, Config, Salvaged, TOP_LEVEL_KEYS, salvage};
 /// Generated enums and settings, all from `schema/config.toml`.
 pub use generated::{
-    AccelProfile, Accessibility, Appearance, Auth, Autostart, AutostartEntry, AutostartWhen, BackendChoice, BounceKeys,
-    CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture, Compositor,
-    Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle, ENUM_SPECS,
-    FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint, Handedness, Input, InputSource,
-    InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy, LogConsole,
-    Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton, PadButtonAction, PointingStick,
-    Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus, StylusAction, StylusEraserMode,
-    Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility,
-    VisualBellType, WindowManagement, Workspace, Xwayland, XwaylandExtension,
+    AccelProfile, Accessibility, Appearance, Auth, BackendChoice, BounceKeys, CaptureSecureTreatment, CaptureSettings,
+    ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture, Compositor, Cursor, CursorProvider,
+    DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle, ENUM_SPECS, FocusMode, FocusNewWindows,
+    Handedness, Input, InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location,
+    LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton,
+    PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus,
+    StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad,
+    Trackball, VisualAccessibility, WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};

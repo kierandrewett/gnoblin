@@ -342,29 +342,6 @@ pub(crate) fn strings(
     Some(written)
 }
 
-/// The argv at `key`: a list of strings whose first entry names the program.
-///
-/// An empty argv has nothing to run, and an empty first entry names no program,
-/// so both are refused here rather than at spawn time.
-pub(crate) fn nonempty_argv(
-    map: &mut BTreeMap<String, Value>,
-    key: &str,
-    path: &Path,
-    out: &mut Parser,
-) -> Option<Vec<String>> {
-    let words = strings(map, key, path, out)?;
-    if words.first().is_none_or(String::is_empty) {
-        out.problem(
-            &path.key(key),
-            Fault::UnsupportedValue {
-                expected: "a nonempty argv whose first entry names the program".to_owned(),
-            },
-        );
-        return None;
-    }
-    Some(words)
-}
-
 /// The list of enumerated values at `key`.
 pub(crate) fn settings<T: SettingEnum>(
     map: &mut BTreeMap<String, Value>,

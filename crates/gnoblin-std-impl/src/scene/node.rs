@@ -23,6 +23,12 @@ const NONE: u32 = 3;
 /// The places of `projection`, counted from one.
 const PROJECTIONS: [&str; 3] = ["orthographic", "perspective", "stereo"];
 
+/// The places of `band`, counted from one: the tree's band names, bottom first.
+const BANDS: [&str; 5] = ["background", "bottom", "normal", "top", "overlay"];
+
+/// The place of `normal` in `band`, counted from one.
+const NORMAL_BAND: u32 = 3;
+
 pub(super) fn enumeration(value: u32) -> Val {
     Val::Enum { class: 0, value }
 }
@@ -234,6 +240,22 @@ fn node_members(class: Class<'_>) -> Class<'_> {
         })
         .set("input", |h, _, value| {
             h.put("input", Prop::Text(mode_of(&value)?.to_owned()))
+        })
+        .get("band", |h, _| {
+            let held = h.text("band")?;
+            Ok(enumeration(
+                BANDS
+                    .iter()
+                    .position(|name| *name == held)
+                    .map_or(NORMAL_BAND, |at| at as u32 + 1),
+            ))
+        })
+        .set("band", |h, _, value| {
+            let name = (value.enum_value()? as usize)
+                .checked_sub(1)
+                .and_then(|at| BANDS.get(at))
+                .ok_or_else(|| Fail::type_error("not a value of `band`"))?;
+            h.put("band", Prop::Text((*name).to_owned()))
         })
         .get("metres_per_unit", |h, _| {
             Ok(Val::Double(h.world.entry(h.node).map_or(1.0, |entry| entry.metres)))

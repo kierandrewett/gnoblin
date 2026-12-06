@@ -151,6 +151,25 @@ type = "bool"
 since = "0.2.0"
 default = false
 
+# Where the node is drawn and takes the pointer against the layers of the layer-shell protocol: `background`, `bottom`,
+# `normal` (the default), `top` or `overlay`. `normal` is with the windows: over the surfaces of the `bottom` layer and
+# under those of the `top` layer. Each other band is drawn just over the surfaces of the layer it names and under those
+# of the next layer up, so a node at `overlay` covers every bar and panel, and one at `background` is over a wallpaper
+# and under everything else. The popups of layer surfaces stay over every band, and while the session is locked the lock
+# cover is all an output shows, whatever the band.
+#
+# Nodes in one band are drawn among themselves in the tree's paint order, and the pointer finds them in the same order
+# the frame draws them: a node at `top` takes a press a bar under it would have had. The band reaches the node's whole
+# subtree down to the first node the compositor made: a node at `normal` is in the band of the nearest node above it
+# that names another, so a window moved under a node at `overlay` is still drawn with the windows, and a node under that
+# window is `normal` unless it names a band itself. Only a node the plugin made takes it: a write on a window, a surface,
+# the lock, a seat or the root is refused `not-owner`, and any other word `bad-value`.
+[[object.property]]
+name = "band"
+type = "string"
+since = "0.2.0"
+default = "normal"
+
 # The `.tag` selector keys.
 [[object.property]]
 name = "tags"

@@ -13,9 +13,9 @@ setting has no rule or when this table disagrees with the rules.
    and line.
 3. An accepted document is applied in `Server::commit` (`crates/gnoblin-compositor/src/ipc/server.rs`): it publishes the
    `settings` object, hands each live setting to the Wayland loop through `ControlHandle`, reconciles the X11 session,
-   and reports the autostart entries to the guardian. std's configuration observer turns the `window-management`,
-   `accessibility` and `compositor` sections into `setting_set` calls (`crates/gnoblin-std-impl/src/providers.rs`), so
-   the policy those settings express stays a plugin's.
+   and reports the revision to the guardian. std's configuration observer turns the `window-management` and
+   `accessibility` sections into `setting_set` calls (`crates/gnoblin-std-impl/src/providers.rs`), so the policy those
+   settings express stays a plugin's.
 4. The reply carries the revision and one line for every accepted setting that was **not** applied: `restart required`
    or `no effect`. `gnoblinctl config reload` prints them, and the `config_reloaded` event carries them as
    `not_applied`.
@@ -39,13 +39,10 @@ that already applies; it never hides one that does not.
 
 | Setting                                          | Status  | Applied by, or why not                                                                                        |
 | ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- |
-| `autostart.*`                                    | live    | The guardian starts new entries, keeps unchanged ones and asks removed ones to exit (`reconcile_autostart`).  |
 | `compositor.debug`                               | unused  | Nothing reads it.                                                                                             |
 | `compositor.locate-pointer`                      | unused  | Nothing reads it.                                                                                             |
 | `compositor.locate-pointer-key`                  | unused  | Nothing reads it.                                                                                             |
-| `compositor.visual-bell`                         | live    | std's configuration observer sets the bell flash.                                                             |
 | `compositor.audible-bell`                        | unused  | Nothing reads it; the bell signal reaches the plugins, which decide the sound.                                |
-| `compositor.visual-bell-type`                    | live    | Same as `visual-bell`.                                                                                        |
 | `compositor.renderer`                            | restart | The backend builds its renderer once; a renderer cannot be swapped under live buffers and captures.           |
 | `compositor.user-shaders`                        | restart | The tree host is built with it once.                                                                          |
 | `compositor.gpu-memory-budget-mib`               | restart | The memory ledger is made when the server starts.                                                             |
@@ -114,7 +111,6 @@ that already applies; it never hides one that does not.
 | `xwayland.disable-extensions`                    | live    | Same.                                                                                                         |
 | `xwayland.scaling-factor`                        | live    | Same.                                                                                                         |
 | `workspaces.*`                                   | restart | See below.                                                                                                    |
-| `touchpad-gestures.*`                            | live    | `ControlHandle::set_touchpad_gestures`; a table that cannot be built keeps the previous one.                  |
 | `logging.console`                                | restart | See below.                                                                                                    |
 | `logging.level`                                  | restart | Same.                                                                                                         |
 | `logging.file`                                   | restart | Same.                                                                                                         |

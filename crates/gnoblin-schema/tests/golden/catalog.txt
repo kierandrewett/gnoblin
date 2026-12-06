@@ -236,6 +236,9 @@ object session since 0.2.0 secret false
   property lock_revision type uint since 0.2.0 secret false
   property backend type string since 0.2.0 secret false
   property config_file type string since 0.2.0 secret false
+  property x11_display type string since 0.2.0 secret false
+  property x11_pending type bool since 0.2.0 secret false
+  property keyring_enabled type bool since 0.2.0 secret false
   method logout since 0.2.0 secret false function true
   method poweroff since 0.2.0 secret false function true
   method reboot since 0.2.0 secret false function true
@@ -357,6 +360,7 @@ object buffer since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -383,6 +387,7 @@ object camera since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -416,6 +421,7 @@ object controller since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -472,6 +478,7 @@ object lock since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -617,6 +624,7 @@ object node since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -639,6 +647,7 @@ object screen since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -712,6 +721,7 @@ object seat since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -844,6 +854,7 @@ object surface since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -878,6 +889,7 @@ object tween since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -903,6 +915,7 @@ object view since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -929,6 +942,7 @@ object window since 0.2.0 secret false
   property input type bool since 0.2.0 secret false
   property input_mode type string since 0.2.0 secret false
   property secure type bool since 0.2.0 secret false
+  property band type string since 0.2.0 secret false
   property tags type list<string> since 0.2.0 secret false
   property effects type list<object:effect> since 0.2.0 secret false
   property skipped type list<string> since 0.2.0 secret false
@@ -1527,6 +1541,12 @@ message Session {
     string backend = 9;
     // since 0.2.0
     string config_file = 10;
+    // since 0.2.0
+    string x11_display = 11;
+    // since 0.2.0
+    bool x11_pending = 12;
+    // since 0.2.0
+    bool keyring_enabled = 13;
   }
 
   // Method `logout`, since 0.2.0.
@@ -1878,20 +1898,22 @@ message Buffer {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    bytes pixels = 21;
+    bytes pixels = 22;
     // since 0.2.0
-    double buffer_scale = 22;
+    double buffer_scale = 23;
     // since 0.2.0
-    string placement = 23;
+    string placement = 24;
     // since 0.2.0
-    string label = 24;
+    string label = 25;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -1936,34 +1958,36 @@ message Camera {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    string projection = 21;
+    string projection = 22;
     // since 0.2.0
-    double metres = 22;
+    double metres = 23;
     // since 0.2.0
-    double near = 23;
+    double near = 24;
     // since 0.2.0
-    double far = 24;
+    double far = 25;
     // since 0.2.0
-    double fov = 25;
+    double fov = 26;
     // since 0.2.0
-    double ipd = 26;
+    double ipd = 27;
     // since 0.2.0
-    double fov_left = 27;
+    double fov_left = 28;
     // since 0.2.0
-    double fov_right = 28;
+    double fov_right = 29;
     // since 0.2.0
-    double fov_up = 29;
+    double fov_up = 30;
     // since 0.2.0
-    double fov_down = 30;
+    double fov_down = 31;
     // since 0.2.0
-    uint64 layer_budget = 31;
+    uint64 layer_budget = 32;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2008,32 +2032,34 @@ message Controller {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    string hand = 21;
+    string hand = 22;
     // since 0.2.0
-    bool tracked = 22;
+    bool tracked = 23;
     // since 0.2.0
-    double trigger = 23;
+    double trigger = 24;
     // since 0.2.0
-    double grip = 24;
+    double grip = 25;
     // since 0.2.0
-    double thumbstick_x = 25;
+    double thumbstick_x = 26;
     // since 0.2.0
-    double thumbstick_y = 26;
+    double thumbstick_y = 27;
     // since 0.2.0
-    bool thumbstick_click = 27;
+    bool thumbstick_click = 28;
     // since 0.2.0
-    bool primary = 28;
+    bool primary = 29;
     // since 0.2.0
-    bool secondary = 29;
+    bool secondary = 30;
     // since 0.2.0; list
-    repeated string claimed = 30;
+    repeated string claimed = 31;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2136,16 +2162,18 @@ message Lock {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    string state = 21;
+    string state = 22;
     // since 0.2.0
-    bool engaged = 22;
+    bool engaged = 23;
   }
 
   // Method `lock`, since 0.2.0.
@@ -2475,12 +2503,14 @@ message Node {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -2525,106 +2555,108 @@ message Screen {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0; object id of `node`
-    string source = 21;
+    string source = 22;
     // since 0.2.0
-    uint64 fps = 22;
+    uint64 fps = 23;
     // since 0.2.0; object id of `node`
-    string camera = 23;
+    string camera = 24;
     // since 0.2.0
-    string make = 24;
+    string make = 25;
     // since 0.2.0
-    string model = 25;
+    string model = 26;
     // since 0.2.0
-    double screen_x = 26;
+    double screen_x = 27;
     // since 0.2.0
-    double screen_y = 27;
+    double screen_y = 28;
     // since 0.2.0
-    double screen_width = 28;
+    double screen_width = 29;
     // since 0.2.0
-    double screen_height = 29;
+    double screen_height = 30;
     // since 0.2.0
-    double output_scale = 30;
+    double output_scale = 31;
     // since 0.2.0
-    string transform = 31;
+    string transform = 32;
     // since 0.2.0
-    bool primary = 32;
+    bool primary = 33;
     // since 0.2.0
-    bool enabled = 33;
+    bool enabled = 34;
     // since 0.2.0
-    string mode = 34;
+    string mode = 35;
     // since 0.2.0
-    string connector = 35;
+    string connector = 36;
     // since 0.2.0
-    string identity = 36;
+    string identity = 37;
     // since 0.2.0
-    string mirror_of = 37;
+    string mirror_of = 38;
     // since 0.2.0
-    double supersample = 38;
+    double supersample = 39;
     // since 0.2.0
-    double gpu_memory_target_bytes = 39;
+    double gpu_memory_target_bytes = 40;
     // since 0.2.0
-    double gpu_memory_scratch_bytes = 40;
+    double gpu_memory_scratch_bytes = 41;
     // since 0.2.0
-    double gpu_memory_staging_bytes = 41;
+    double gpu_memory_staging_bytes = 42;
     // since 0.2.0
-    double gpu_memory_views_bytes = 42;
+    double gpu_memory_views_bytes = 43;
     // since 0.2.0
-    double gpu_memory_capture_bytes = 43;
+    double gpu_memory_capture_bytes = 44;
     // since 0.2.0
-    double gpu_memory_bytes = 44;
+    double gpu_memory_bytes = 45;
     // since 0.2.0
-    double gpu_memory_clients_bytes = 45;
+    double gpu_memory_clients_bytes = 46;
     // since 0.2.0
-    double gpu_memory_budget_bytes = 46;
+    double gpu_memory_budget_bytes = 47;
     // since 0.2.0
-    double gpu_memory_refused_total = 47;
+    double gpu_memory_refused_total = 48;
     // since 0.2.0
-    double gpu_memory_evicted_total = 48;
+    double gpu_memory_evicted_total = 49;
     // since 0.2.0
-    bool powered = 49;
+    bool powered = 50;
     // since 0.2.0
-    bool black_out = 50;
+    bool black_out = 51;
     // since 0.2.0
-    double frame_draw_ms = 51;
+    double frame_draw_ms = 52;
     // since 0.2.0
-    double frame_draw_max_ms = 52;
+    double frame_draw_max_ms = 53;
     // since 0.2.0
-    double frame_interval_ms = 53;
+    double frame_interval_ms = 54;
     // since 0.2.0
-    double frame_interval_max_ms = 54;
+    double frame_interval_max_ms = 55;
     // since 0.2.0
-    double frame_missed_total = 55;
+    double frame_missed_total = 56;
     // since 0.2.0
-    double frame_presented_total = 56;
+    double frame_presented_total = 57;
     // since 0.2.0
-    bool frame_events = 57;
+    bool frame_events = 58;
     // since 0.2.0
-    double frame_sequence = 58;
+    double frame_sequence = 59;
     // since 0.2.0
-    double frame_last_draw_ms = 59;
+    double frame_last_draw_ms = 60;
     // since 0.2.0
-    double frame_last_interval_ms = 60;
+    double frame_last_interval_ms = 61;
     // since 0.2.0
-    bool frame_last_missed = 61;
+    bool frame_last_missed = 62;
     // since 0.2.0
-    double frame_last_presented_ms = 62;
+    double frame_last_presented_ms = 63;
     // since 0.2.0
-    string renderer_kind = 63;
+    string renderer_kind = 64;
     // since 0.2.0
-    string renderer_api_version = 64;
+    string renderer_api_version = 65;
     // since 0.2.0
-    string renderer_device = 65;
+    string renderer_device = 66;
     // since 0.2.0
-    string renderer_driver = 66;
+    string renderer_driver = 67;
     // since 0.2.0
-    string renderer_driver_info = 67;
+    string renderer_driver_info = 68;
   }
 
   // Method `capture`, since 0.2.0.
@@ -2681,74 +2713,76 @@ message Seat {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0; object id of `node`
-    string focus = 21;
+    string focus = 22;
     // since 0.2.0; object id of `node`
-    string screen = 22;
+    string screen = 23;
     // since 0.2.0
-    double pointer_x = 23;
+    double pointer_x = 24;
     // since 0.2.0
-    double pointer_y = 24;
+    double pointer_y = 25;
     // since 0.2.0; list
-    repeated string device = 25;
+    repeated string device = 26;
     // since 0.2.0
-    bool edge_tiling = 26;
+    bool edge_tiling = 27;
     // since 0.2.0
-    string drag_constraint = 27;
+    string drag_constraint = 28;
     // since 0.2.0
-    string focus_mode = 28;
+    string focus_mode = 29;
     // since 0.2.0
-    string focus_new_windows = 29;
+    string focus_new_windows = 30;
     // since 0.2.0
-    bool raise_on_click = 30;
+    bool raise_on_click = 31;
     // since 0.2.0
-    bool auto_raise = 31;
+    bool auto_raise = 32;
     // since 0.2.0
-    int64 auto_raise_delay = 32;
+    int64 auto_raise_delay = 33;
     // since 0.2.0
-    bool focus_change_on_pointer_rest = 33;
+    bool focus_change_on_pointer_rest = 34;
     // since 0.2.0
-    string double_click = 34;
+    string double_click = 35;
     // since 0.2.0
-    string middle_click = 35;
+    string middle_click = 36;
     // since 0.2.0
-    string right_click = 36;
+    string right_click = 37;
     // since 0.2.0; list
-    repeated string workspaces = 37;
+    repeated string workspaces = 38;
     // since 0.2.0
-    bool reduced_motion = 38;
+    bool reduced_motion = 39;
     // since 0.2.0; list
-    repeated string effect_kinds = 39;
+    repeated string effect_kinds = 40;
     // since 0.2.0
-    bool user_shaders = 40;
+    bool user_shaders = 41;
     // since 0.2.0
-    bool decorations_available = 41;
+    bool decorations_available = 42;
     // since 0.2.0
-    string active_workspace = 42;
+    string active_workspace = 43;
     // since 0.2.0
-    bool builtin_motion = 43;
+    bool builtin_motion = 44;
     // since 0.2.0
-    string grabbed = 44;
+    string grabbed = 45;
     // since 0.2.0
-    string cursor_shape = 45;
+    string cursor_shape = 46;
     // since 0.2.0
-    bytes cursor_image = 46;
+    bytes cursor_image = 47;
     // since 0.2.0
-    int64 cursor_hotspot_x = 47;
+    int64 cursor_hotspot_x = 48;
     // since 0.2.0
-    int64 cursor_hotspot_y = 48;
+    int64 cursor_hotspot_y = 49;
     // since 0.2.0
-    bool cursor_hidden = 49;
+    bool cursor_hidden = 50;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 50;
+    repeated string desktop_workspaces = 51;
     // since 0.2.0; list
-    repeated string shown_workspaces = 51;
+    repeated string shown_workspaces = 52;
   }
 
   // Method `warp`, since 0.2.0.
@@ -2988,36 +3022,38 @@ message Surface {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    string role = 21;
+    string role = 22;
     // since 0.2.0
-    bool mapped = 22;
+    bool mapped = 23;
     // since 0.2.0
-    string app_id = 23;
+    string app_id = 24;
     // since 0.2.0
-    bool placement_override = 24;
+    bool placement_override = 25;
     // since 0.2.0
-    int64 stack = 25;
+    int64 stack = 26;
     // since 0.2.0; list
-    repeated double reserve = 26;
+    repeated double reserve = 27;
     // since 0.2.0
-    string namespace = 27;
+    string namespace = 28;
     // since 0.2.0
-    string layer = 28;
+    string layer = 29;
     // since 0.2.0; list
-    repeated string anchor = 29;
+    repeated string anchor = 30;
     // since 0.2.0; list
-    repeated double margin = 30;
+    repeated double margin = 31;
     // since 0.2.0; list
-    repeated double requested_size = 31;
+    repeated double requested_size = 32;
     // since 0.2.0
-    double exclusive_zone = 32;
+    double exclusive_zone = 33;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3062,18 +3098,20 @@ message Tween {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    double progress = 21;
+    double progress = 22;
     // since 0.2.0
-    bool paused = 22;
+    bool paused = 23;
     // since 0.2.0
-    bool reverse = 23;
+    bool reverse = 24;
   }
 
   // Signal `destroyed`, since 0.2.0.
@@ -3118,18 +3156,20 @@ message View {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
-    // since 0.2.0; list
-    repeated string tags = 18;
-    // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
-    // since 0.2.0; list
-    repeated string skipped = 20;
-    // since 0.2.0; object id of `node`
-    string source = 21;
     // since 0.2.0
-    uint64 fps = 22;
+    string band = 18;
+    // since 0.2.0; list
+    repeated string tags = 19;
+    // since 0.2.0; list of record `effect`: the properties of one value
+    repeated Effect.Properties effects = 20;
+    // since 0.2.0; list
+    repeated string skipped = 21;
     // since 0.2.0; object id of `node`
-    string camera = 23;
+    string source = 22;
+    // since 0.2.0
+    uint64 fps = 23;
+    // since 0.2.0; object id of `node`
+    string camera = 24;
   }
 
   // Method `capture`, since 0.2.0.
@@ -3177,66 +3217,68 @@ message Window {
     string input_mode = 16;
     // since 0.2.0
     bool secure = 17;
+    // since 0.2.0
+    string band = 18;
     // since 0.2.0; list
-    repeated string tags = 18;
+    repeated string tags = 19;
     // since 0.2.0; list of record `effect`: the properties of one value
-    repeated Effect.Properties effects = 19;
+    repeated Effect.Properties effects = 20;
     // since 0.2.0; list
-    repeated string skipped = 20;
+    repeated string skipped = 21;
     // since 0.2.0
-    string title = 21;
+    string title = 22;
     // since 0.2.0
-    string app_id = 22;
+    string app_id = 23;
     // since 0.2.0
-    bool focused = 23;
+    bool focused = 24;
     // since 0.2.0
-    bool fullscreen = 24;
+    bool fullscreen = 25;
     // since 0.2.0
-    bool maximised = 25;
+    bool maximised = 26;
     // since 0.2.0
-    bool minimised = 26;
+    bool minimised = 27;
     // since 0.2.0
-    bool tiled = 27;
+    bool tiled = 28;
     // since 0.2.0
-    bool unresponsive = 28;
+    bool unresponsive = 29;
     // since 0.2.0; object id of `window`
-    string parent_window = 29;
+    string parent_window = 30;
     // since 0.2.0
-    bool from_launcher = 30;
+    bool from_launcher = 31;
     // since 0.2.0
-    string decoration = 31;
+    string decoration = 32;
     // since 0.2.0
-    string decoration_wanted = 32;
+    string decoration_wanted = 33;
     // since 0.2.0
-    string appmenu_service = 33;
+    string appmenu_service = 34;
     // since 0.2.0
-    string appmenu_path = 34;
+    string appmenu_path = 35;
     // since 0.2.0
-    string frame_policy = 35;
+    string frame_policy = 36;
     // since 0.2.0
-    double frame_rate = 36;
+    double frame_rate = 37;
     // since 0.2.0
-    bool report_presented = 37;
+    bool report_presented = 38;
     // since 0.2.0
-    uint64 presented = 38;
+    uint64 presented = 39;
     // since 0.2.0
-    string toplevel_id = 39;
+    string toplevel_id = 40;
     // since 0.2.0; list
-    repeated double extent = 40;
+    repeated double extent = 41;
     // since 0.2.0
-    string kind = 41;
+    string kind = 42;
     // since 0.2.0
-    bool xwayland = 42;
+    bool xwayland = 43;
     // since 0.2.0
-    string x11_class = 43;
+    string x11_class = 44;
     // since 0.2.0
-    string x11_instance = 44;
+    string x11_instance = 45;
     // since 0.2.0
-    int64 linger_ms = 45;
+    int64 linger_ms = 46;
     // since 0.2.0
-    bool closed = 46;
+    bool closed = 47;
     // since 0.2.0; list
-    repeated double blur_region = 47;
+    repeated double blur_region = 48;
   }
 
   // Method `focus`, since 0.2.0.

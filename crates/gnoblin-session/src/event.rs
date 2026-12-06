@@ -60,18 +60,23 @@ pub enum EventKind {
         /// The variables that changed, in its own order.
         environment: Vec<(String, String)>,
     },
-    /// The compositor's X11 state for one configuration revision. `pending` is true while its
-    /// X server is still starting, so an autostart application that needs `DISPLAY` waits.
-    /// Only the compositor reports it; any other child's report is ignored.
-    X11Settled {
+    /// A plugin of the compositor started a program in a process group of its own (`group`, its process group id). The
+    /// guardian keeps it as a child of the session, so a session stop ends it first, with the grace and the forced kill every
+    /// child gets. Only the compositor reports it; any other child's report is ignored.
+    ProcessStarted {
         /// Which child reported.
         child: ChildId,
         /// Which of its instances reported; a stale one is ignored.
         generation: u64,
-        /// The configuration revision the state belongs to.
-        revision: u64,
-        /// Whether the X server is still starting.
-        pending: bool,
+        /// The program's process group id.
+        group: i32,
+        /// The program, for the log.
+        name: String,
+    },
+    /// A program a plugin started ([`EventKind::ProcessStarted`]) ended, as the compositor saw it, or its process group is gone.
+    ProcessEnded {
+        /// The program's process group id.
+        group: i32,
     },
     /// A child's process ended.
     Exited {
@@ -87,12 +92,10 @@ pub enum EventKind {
         /// Why the session is ending.
         reason: ShutdownReason,
     },
-    /// The runtime committed a configuration document, with the autostart entries it enables.
+    /// The runtime committed a configuration document.
     ConfigAccepted {
         /// The revision it committed.
         revision: u64,
-        /// The enabled autostart entries of that revision, in the runtime's order.
-        autostart: Vec<AutostartEntry>,
     },
     /// The runtime rejected a configuration document; the previous accepted
     /// document stays in force.
@@ -107,15 +110,6 @@ pub enum EventKind {
         /// Why the saved document was unusable.
         reason: String,
     },
-}
-
-/// One enabled autostart entry of an accepted configuration revision.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AutostartEntry {
-    /// The entry's name, the key of its table in the configuration.
-    pub name: String,
-    /// The program and its arguments, run directly without a plugin.
-    pub command: Vec<String>,
 }
 
 /// How a child's process ended.

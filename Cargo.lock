@@ -1814,6 +1814,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-autostart"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "gnoblin-plugin-blur"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1919,6 +1927,28 @@ dependencies = [
  "iced_renderer",
  "iced_runtime",
  "iced_widget",
+]
+
+[[package]]
+name = "gnoblin-plugin-touchpad-gestures"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-input",
+]
+
+[[package]]
+name = "gnoblin-plugin-visual-bell"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-fades"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
 ]
 
 [[package]]
@@ -2394,7 +2424,6 @@ dependencies = [
  "gnoblin-authority",
  "gnoblin-backend",
  "gnoblin-capture",
- "gnoblin-client",
  "gnoblin-config",
  "gnoblin-cursor",
  "gnoblin-input",

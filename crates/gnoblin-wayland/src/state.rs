@@ -64,14 +64,14 @@ use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 
 use gnoblin_backend::render::compose::{
-    BellFlash, BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
+    BufferDamage, Composer, Content, Landing, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
 };
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
 use gnoblin_config::{Protocol, Protocols, TitlebarAction};
 use gnoblin_input::Activity;
 use gnoblin_lock::{Embargo, Lock, State as LockState};
-use gnoblin_render::Mat4;
 use gnoblin_render::transaction::PointerInput;
+use gnoblin_render::{Band, Mat4};
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, OutputFrame, View};
 use gnoblin_types::{NodeId, OutputId, PointF, Rect, RectF, Size, Tick, WindowId, WorkspaceId};
 use gnoblin_wayland_types::decoration::DecorationWanted;
@@ -80,7 +80,7 @@ use gnoblin_wm_api::{Open, Standing, WindowKind, WindowManager, WindowState, WmE
 use crate::extension::{Extension, TitlebarActions};
 use crate::frame_policy::{CallbackPacer, Pacing};
 use crate::keyboard::KeyboardTables;
-use crate::layer_draw::LayerPick;
+use crate::layer_draw::Over;
 use crate::modal::{Modal, ModalEvent};
 use crate::observation::{
     LockObservation, MenuAnchor, MenuRequest, MenuSource, ObservedWindow, Observer, PresentAnswer, SessionSnapshot,
@@ -3045,24 +3045,6 @@ impl State {
         self.publish_seat_policy();
     }
 
-    /// Replaces the touchpad gesture bindings. A table that cannot be built keeps the bindings
-    /// in force, as a refused shortcut table does.
-    pub(crate) fn apply_touchpad_gestures(&mut self, gestures: &[gnoblin_config::Gesture]) {
-        match crate::touchpad::TouchpadGestures::from_config(gestures) {
-            Ok(mut next) => {
-                // Claims belong to the plugin that made them, not to the document.
-                std::mem::swap(next.claims_mut(), self.touchpad_gestures.claims_mut());
-                self.touchpad_gestures = next;
-            }
-            Err(error) => {
-                log::error!(
-                    area = "touchpad",
-                    "touchpad gestures refused, the previous ones stay: {error}"
-                );
-            }
-        }
-    }
-
     /// Advances the window animations by the real time one loop turn took.
     pub(crate) fn advance_motion(&mut self, elapsed_ms: u32) {
         self.composer.advance_motion_from_turn(elapsed_ms);
@@ -3877,37 +3859,14 @@ impl State {
         self.composer.set_window_opacity(window, opacity);
     }
 
-    /// Rings the session bell: counts it for the published snapshot and, when the document
-    /// asks for a visual bell, flashes the screen.
+    /// Rings the session bell: counts it for the published snapshot, which the `session` object's `bell` signal tells
+    /// plugins (the bundled `visual-bell` plugin flashes for it).
     ///
-    /// The window is the one that asked, when the protocol named one. A plugin that wanted to
-    /// say *which* application is asking reads it from the snapshot; the flash itself does
-    /// not depend on it, since a frame flash covers the focused window.
+    /// The window is the one that asked, when the protocol named one.
     pub(crate) fn ring_bell(&mut self, window: Option<WindowId>) {
         self.bells = self.bells.saturating_add(1);
         log::debug!(area = "bell", ?window, bells = self.bells, "rung");
-        self.flash_bell();
         self.publish();
-    }
-
-    /// Flashes the screen for a rung bell, when the document declares a visual bell and the
-    /// session is unlocked.
-    ///
-    /// A locked session shows nothing, so a bell cannot reveal what the lock hides. A frame
-    /// flash covers the focused window; with no focused window there is nothing to flash.
-    fn flash_bell(&mut self) {
-        if self.lock.state() != LockState::Unlocked {
-            return;
-        }
-        let target = match self.composer.bell_flash() {
-            BellFlash::Off => return,
-            BellFlash::Fullscreen => None,
-            BellFlash::Frame => match self.focus {
-                Some(window) => Some(window),
-                None => return,
-            },
-        };
-        self.composer.flash_window(target);
     }
 
     /// The managed window an X11 window id names, when Xwayland has one.
@@ -4097,30 +4056,56 @@ impl State {
 
     /// The plugin node the pointer ray picks, with the point in its local space. Only an
     /// unlocked session whose plugin holds the tree has one: a locked session routes the ray to
-    /// the lock surface, and a window topmost at the point takes it. A plugin's hit test that answers
-    /// for the point decides instead.
+    /// the lock surface, and a window topmost at the point takes it. The ray meets what the frame
+    /// draws, topmost first: what is above the windows (a layer surface, or a node of the plugin's
+    /// at `top` or `overlay`), then a node of the `normal` band or a window, then, where none of
+    /// those nor a window's popup is, what is under the windows. Where nothing is above the windows,
+    /// a plugin's hit test that answers for the point decides instead.
     fn plugin_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
-        if let Some(pick) = self.hooked_pick(position) {
-            return match pick {
-                HookedPick::Node(node, local) => Some((node, local)),
-                HookedPick::Window(..) | HookedPick::Nothing => None,
-            };
+        let over = match self.above_windows_at(position) {
+            Some(over) => over,
+            None => {
+                if let Some(pick) = self.hooked_pick(position) {
+                    return match pick {
+                        HookedPick::Node(node, local) => Some((node, local)),
+                        HookedPick::Window(..) | HookedPick::Nothing => None,
+                    };
+                }
+                match self
+                    .composer
+                    .landing_at(PointF::new(position.x, position.y), Band::Normal)
+                {
+                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Window(..) | Landing::Nowhere) => return None,
+                    None => self.below_windows_uncovered(position)?,
+                }
+            }
+        };
+        match over {
+            Over::Node(Landing::Node(node, local)) => Some((node, local)),
+            Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
         }
-        // A layer surface drawn above the plugin's nodes covers them.
-        if self.layer_above_at(position) {
+    }
+
+    /// What the pointer finds under the windows at a position where nothing of the `normal` band is: nothing, when a
+    /// window's popup is there.
+    fn below_windows_uncovered(&self, position: SmithayPoint<f64, Logical>) -> Option<Over> {
+        if self.popup_under(position, None).is_some() {
             return None;
         }
-        self.composer.plugin_node_at(PointF::new(position.x, position.y))
+        self.below_windows_at(position)
     }
 
     /// What the plugins' hit tests (`hook_hit_test`) answered for a point, or `None` when none answered and the compositor's own
-    /// pick decides. A locked session asks none, and a layer surface above the windows covers whatever they would answer. A node
-    /// that is neither a pickable window's nor, while a plugin holds the tree, one of the tree's own counts as no answer.
+    /// pick decides. A locked session asks none. Callers ask only where nothing is drawn above the windows
+    /// ([`State::above_windows_at`]: a layer surface or a node of the plugin's at `top` or `overlay` covers whatever the hit tests
+    /// would answer). A node that is neither a pickable window's nor, while a plugin holds the tree, one of the tree's own counts
+    /// as no answer.
     fn hooked_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<HookedPick> {
-        if self.lock.state() != LockState::Unlocked || self.layer_above_at(position) {
+        if self.lock.state() != LockState::Unlocked {
             return None;
         }
         match self.plugin_hooks.hit_test(position.x, position.y) {
@@ -4409,27 +4394,43 @@ impl State {
     /// picks, otherwise the window under the ray. A window's pointer edges are the plugin's to read (its focus and
     /// raise policy follows them), and still reach the window's client as well.
     fn pointer_target(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
-        // A layer surface drawn above the windows takes the pointer from the plugin's nodes and every window beneath it.
-        if self.layer_above_at(position) {
-            return None;
-        }
-        if let Some(pick) = self.hooked_pick(position) {
-            return match pick {
-                HookedPick::Node(node, local) => Some((node, local)),
-                HookedPick::Window(window, local) if self.composer.holder_attached() => {
-                    Some((self.composer.window_node(window)?, local))
-                }
-                HookedPick::Window(..) | HookedPick::Nothing => None,
-            };
-        }
-        if let Some(pick) = self.plugin_pick(position) {
-            return Some(pick);
-        }
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
         }
-        let (window, local) = self.window_pick(position)?;
-        Some((self.composer.window_node(window)?, local))
+        // A layer surface drawn above the windows takes the pointer from the plugin's nodes and every window beneath it,
+        // and a node of the plugin's drawn above them is the plugin's, or the window a View there shows. Below them, a
+        // plugin's hit test that answers for the point decides.
+        let over = match self.above_windows_at(position) {
+            Some(over) => over,
+            None => {
+                if let Some(pick) = self.hooked_pick(position) {
+                    return match pick {
+                        HookedPick::Node(node, local) => Some((node, local)),
+                        HookedPick::Window(window, local) => Some((self.composer.window_node(window)?, local)),
+                        HookedPick::Nothing => None,
+                    };
+                }
+                match self
+                    .composer
+                    .landing_at(PointF::new(position.x, position.y), Band::Normal)
+                {
+                    Some(Landing::Node(node, local)) => return Some((node, local)),
+                    Some(Landing::Nowhere) => return None,
+                    Some(Landing::Window(..)) => {
+                        let (window, local) = self.window_pick(position)?;
+                        return Some((self.composer.window_node(window)?, local));
+                    }
+                    None => self.below_windows_uncovered(position)?,
+                }
+            }
+        };
+        match over {
+            Over::Node(Landing::Node(node, local)) => Some((node, local)),
+            Over::Node(Landing::Window(window, local)) if self.window_is_pickable(window) => {
+                Some((self.composer.window_node(window)?, local))
+            }
+            Over::Node(Landing::Window(..) | Landing::Nowhere) | Over::Surface(..) => None,
+        }
     }
 
     /// The surface under a global position, topmost first, with the surface's own
@@ -4451,21 +4452,24 @@ impl State {
         if self.lock.state() != LockState::Unlocked {
             return self.lock_surface_under(position);
         }
-        // The popups of the layer surfaces are above everything, and the layers above the windows cover the plugin's nodes
+        // The popups of the layer surfaces are above everything, and what is drawn above the windows (the surfaces of the
+        // `top` and `overlay` layers and the plugin's nodes of those bands) covers the plugin's nodes of the `normal` band
         // and the windows both.
-        if let Some(hit) = self
-            .layer_surface_under(position, LayerPick::Popups)
-            .or_else(|| self.layer_surface_under(position, LayerPick::Above))
-        {
-            return Some(hit);
+        if let Some(over) = self.above_windows_at(position) {
+            return self.surface_over(over, position);
         }
-        // A plugin's hit test that answers for the point decides what is under it. Otherwise a plugin node the ray picks covers the
-        // windows beneath it: the pointer goes to the plugin.
+        // A plugin's hit test that answers for the point decides what is under it. Otherwise a plugin node of the `normal` band
+        // the ray picks covers the windows beneath it: the pointer goes to the plugin.
         let picked = match self.hooked_pick(position) {
             Some(HookedPick::Window(window, local)) => Some((window, local)),
             Some(HookedPick::Node(..) | HookedPick::Nothing) => return None,
             None => {
-                if self.plugin_pick(position).is_some() {
+                if self.composer.holder_attached()
+                    && self
+                        .composer
+                        .plugin_node_at(PointF::new(position.x, position.y))
+                        .is_some()
+                {
                     return None;
                 }
                 self.window_pick(position)
@@ -4476,10 +4480,38 @@ impl State {
         if let Some(popup) = self.popup_under(position, picked.as_ref().map(|(window, _)| *window)) {
             return Some(popup);
         }
-        // Nothing is over the layers beneath the windows at this point: they are what the pointer is over, if anything.
+        // Nothing is over what is under the windows at this point (the plugin's nodes of the `bottom` and `background`
+        // bands and the layers beneath the windows): they are what the pointer is over, if anything.
         let Some((window, local)) = picked else {
-            return self.layer_surface_under(position, LayerPick::Below);
+            return self.surface_over(self.below_windows_at(position)?, position);
         };
+        self.window_surface_at(window, local, position)
+    }
+
+    /// The surface a pointer at `position` is over when what it found above or under the windows is `over`: a layer
+    /// surface's, or that of the window a View of the plugin's shows there. A node of the plugin's is not a surface.
+    fn surface_over(
+        &self,
+        over: Over,
+        position: SmithayPoint<f64, Logical>,
+    ) -> Option<(WlSurface, SmithayPoint<f64, Logical>)> {
+        match over {
+            Over::Surface(surface, origin) => Some((surface, origin)),
+            Over::Node(Landing::Window(window, local)) if self.window_is_pickable(window) => {
+                self.window_surface_at(window, local, position)
+            }
+            Over::Node(Landing::Window(..) | Landing::Node(..) | Landing::Nowhere) => None,
+        }
+    }
+
+    /// The surface of `window`'s tree under a pointer at `position`, which is `local` in the window node's local space,
+    /// with the surface's own origin in global logical coordinates.
+    fn window_surface_at(
+        &self,
+        window: WindowId,
+        local: PointF,
+        position: SmithayPoint<f64, Logical>,
+    ) -> Option<(WlSurface, SmithayPoint<f64, Logical>)> {
         // A window with a surface the plugin placed or hid is picked from the order the scene draws its surfaces in.
         if self.owner_has_surface_overrides(TreeOwner::Window(window)) {
             return self.plugin_surface_under(TreeOwner::Window(window), position, false);
@@ -5292,9 +5324,8 @@ impl Host for State {
                     time,
                 );
             }
-            // A gesture a plugin claimed goes to that plugin and to no client or binding; any other is
-            // routed to a configured binding and never to a client. While the session is locked it
-            // fires nothing: bindings do not run on the lock screen.
+            // A gesture a plugin claimed goes to that plugin and to no client; any other is dropped, and none reaches a
+            // client. While the session is locked no claim takes a gesture: the lock screen is the hard boundary.
             InputEvent::Touchpad(sample) => {
                 let lock = if self.lock.state() == LockState::Unlocked {
                     gnoblin_input::GestureLock::Unlocked
@@ -5302,12 +5333,10 @@ impl Host for State {
                     gnoblin_input::GestureLock::Locked
                 };
                 let device = self.keyboard_tables.router.device_name(sample.device);
-                match self.touchpad_gestures.route_from(self.clock, lock, device, sample) {
-                    crate::touchpad::TouchpadRoute::Fire(fire) => crate::touchpad::run(&fire),
-                    crate::touchpad::TouchpadRoute::Claimed(delivery) => {
-                        self.tree.gesture(NodeId::new(delivery.holder), delivery);
-                    }
-                    crate::touchpad::TouchpadRoute::Dropped => {}
+                if let crate::touchpad::TouchpadRoute::Claimed(delivery) =
+                    self.touchpad_gestures.route_from(self.clock, lock, device, sample)
+                {
+                    self.tree.gesture(NodeId::new(delivery.holder), delivery);
                 }
             }
             InputEvent::Touch {

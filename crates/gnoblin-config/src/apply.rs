@@ -115,9 +115,7 @@ pub const RULES: &[ApplyRule] = &[
     unused("compositor", "debug", "nothing reads it yet"),
     unused("compositor", "locate-pointer", "nothing reads it yet"),
     unused("compositor", "locate-pointer-key", "nothing reads it yet"),
-    live("compositor", "visual-bell"),
     unused("compositor", "audible-bell", "nothing reads it yet"),
-    live("compositor", "visual-bell-type"),
     restart(
         "compositor",
         "renderer",
@@ -312,7 +310,6 @@ pub const RULES: &[ApplyRule] = &[
         StartProcess::Compositor,
         "the workspaces are published to the plugins when the compositor starts, and the workspaces plugin builds its desks from them once",
     ),
-    live("touchpad-gestures", "*"),
     restart(
         "logging",
         "console",
@@ -343,7 +340,6 @@ pub const RULES: &[ApplyRule] = &[
         StartProcess::Compositor,
         "the log sinks are opened when the process starts",
     ),
-    live("autostart", "*"),
 ];
 
 /// The rule for `section.key`.

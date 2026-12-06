@@ -14,9 +14,7 @@ const COMPOSITOR: ChildId = ChildId::new(1);
 const SERVICES: ChildId = ChildId::new(2);
 const PORTAL: ChildId = ChildId::new(3);
 const FRONT: ChildId = ChildId::new(4);
-const FIRST_APP: ChildId = ChildId::new(5);
-const SECOND_APP: ChildId = ChildId::new(6);
-const CHILDREN: [ChildId; 6] = [COMPOSITOR, SERVICES, PORTAL, FRONT, FIRST_APP, SECOND_APP];
+const CHILDREN: [ChildId; 4] = [COMPOSITOR, SERVICES, PORTAL, FRONT];
 
 /// A 64-bit linear congruential generator: small, hand-written and identical on
 /// every platform, so a failing seed replays exactly.
@@ -41,7 +39,7 @@ impl Rng {
 }
 
 fn plan() -> Plan {
-    Plan::standard(true, true, ["first.desktop".to_owned(), "second.desktop".to_owned()]).expect("valid plan")
+    Plan::standard(true, true).expect("valid plan")
 }
 
 fn rules() -> Rules {
@@ -64,11 +62,11 @@ fn slot(child: ChildId) -> usize {
 /// spawn is matched" checkable.
 #[derive(Default)]
 struct Observed {
-    generation: [u64; 6],
-    live: [bool; 6],
-    spawns: [u32; 6],
-    exits: [u32; 6],
-    kills: [u32; 6],
+    generation: [u64; 4],
+    live: [bool; 4],
+    spawns: [u32; 4],
+    exits: [u32; 4],
+    kills: [u32; 4],
 }
 
 struct Harness {
@@ -334,7 +332,7 @@ fn generate(rng: &mut Rng, guardian: &Guardian, now: &mut u64) -> Event {
         },
         // A late exit from an earlier instance.
         17 | 18 => {
-            let child = CHILDREN[usize::try_from(rng.below(6)).expect("six children")];
+            let child = CHILDREN[usize::try_from(rng.below(4)).expect("four children")];
             EventKind::Exited {
                 child,
                 generation: generation(child).saturating_sub(1),
@@ -352,7 +350,6 @@ fn generate(rng: &mut Rng, guardian: &Guardian, now: &mut u64) -> Event {
             if rng.below(2) == 0 {
                 EventKind::ConfigAccepted {
                     revision: rng.below(9) + 1,
-                    autostart: Vec::new(),
                 }
             } else {
                 EventKind::ConfigRejected {
@@ -420,12 +417,10 @@ fn invariants_hold_over_random_sequences() {
                 harness.observed.spawns[slot(child)]
             );
         }
-        for child in [FRONT, FIRST_APP, SECOND_APP] {
-            assert!(
-                harness.observed.spawns[slot(child)] <= 1,
-                "seed {seed}: {child:?} is not restartable"
-            );
-        }
+        assert!(
+            harness.observed.spawns[slot(FRONT)] <= 1,
+            "seed {seed}: the front is not restartable"
+        );
         assert!(
             harness.observed.spawns[slot(COMPOSITOR)] <= 1,
             "seed {seed}: the compositor is never restarted"
@@ -435,7 +430,7 @@ fn invariants_hold_over_random_sequences() {
         if harness.reached_up {
             reached_up += 1;
         }
-        for index in 0..6 {
+        for index in 0..4 {
             totals.spawns[index] += harness.observed.spawns[index];
             totals.exits[index] += harness.observed.exits[index];
             totals.kills[index] += harness.observed.kills[index];

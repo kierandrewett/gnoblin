@@ -250,7 +250,7 @@ pub(crate) struct Services {
     pub(crate) plugin_host: Option<Arc<dyn crate::inproc_plugin::PluginControl>>,
     /// The providers registered through the C ABI.
     pub(crate) providers: crate::providers::ProviderSlots,
-    /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
+    /// The guardian's report descriptor: each accepted document is reported on it.
     pub(crate) reporter: Arc<Mutex<gnoblin_client::Reporter>>,
 }
 
@@ -839,7 +839,7 @@ struct Dispatcher {
     portal: PortalService,
     /// Where the providers registered through the C ABI are, and what they are told of an accepted document.
     providers: crate::providers::ProviderSlots,
-    /// The guardian's report descriptor: each accepted document is reported on it with its autostart entries.
+    /// The guardian's report descriptor: each accepted document is reported on it.
     reporter: Arc<Mutex<gnoblin_client::Reporter>>,
     /// The built-in passphrase dialog: it serves a `prompt.secret` request no plugin claimed.
     secret: SecretService,
@@ -1604,6 +1604,14 @@ impl Dispatcher {
             Ok(config) => {
                 Self::persist_last_good(keep, &config);
                 self.store.publish_settings(&config);
+                // Whether Gnoblin's keyring serves the session, for a plugin that must not start a second one (autostart).
+                self.store.set_keyring_enabled(
+                    config
+                        .keyring
+                        .as_ref()
+                        .and_then(|keyring| keyring.enabled)
+                        .unwrap_or(true),
+                );
                 self.portal.configure(&config);
                 crate::portal::report_dialog_style(&config);
                 // Reduced motion turns animations off in the compositor loop. A document that
@@ -1626,13 +1634,10 @@ impl Dispatcher {
                 // The configuration observer a provider registered (std's) reads the sections it owns (window management,
                 // accessibility, the visual bell) from the accepted document, so a reload applies them without a restart.
                 self.providers.commit_document(config.document_json());
-                // The touchpad gestures are re-derived from the accepted document too: a document with no such section drops
-                // the ones the previous one declared.
-                self.control.set_touchpad_gestures(config.touchpad_gestures.clone());
                 // The X11 session follows the accepted document. An unchanged session is left running; a
                 // changed one restarts the server only when no X11 client is connected, else it is refused.
                 if let Some(desired) = xwayland
-                    && let Err(message) = self.xwayland.apply(&self.control, revision, desired)
+                    && let Err(message) = self.xwayland.apply(&self.control, desired)
                 {
                     log::warn!(area = "xwayland", %message, "the accepted xwayland settings were not applied; the running X11 session stays");
                     notices.push(wire::ConfigNotice {
@@ -1659,14 +1664,11 @@ impl Dispatcher {
                 self.control.set_cursor_settings(crate::cursor::cursor_settings(
                     config.cursor.clone().unwrap_or_default(),
                 ));
-                // The guardian starts what the `autostart` entries name, and stops what a new document took out. It hears every
-                // document the compositor accepts (a `config.kdl` read and a commit alike), after the X11 state of the revision
-                // (`apply` above), so an entry that waits for `DISPLAY` knows what it waits for.
-                self.report_accepted(revision, &config);
+                // The guardian records the revision in force (and leaves safe mode on the first user document).
+                self.report_accepted(revision);
             }
             Err(reason) => {
                 log::warn!(area = "ipc", revision, %reason, "the configuration did not decode; the settings object keeps its last values");
-                self.xwayland.report(revision);
             }
         }
         log::info!(
@@ -1677,26 +1679,12 @@ impl Dispatcher {
         Ok(Accepted { revision, notices })
     }
 
-    /// Tells the guardian that `config` is in force as configuration `revision`: one `autostart` line for each enabled entry,
-    /// then `config-accepted`, written as one report so no other report falls between them. A document whose entries are refused
-    /// (one that would start a second keyring) starts none of them, and says why.
-    fn report_accepted(&self, revision: u64, config: &gnoblin_config::Config) {
-        let mut report = String::new();
-        match gnoblin_config::enabled_autostart(config) {
-            Ok(entries) => {
-                for (name, command) in entries {
-                    report.push_str(&gnoblin_proto::report::autostart(revision, name, command));
-                }
-            }
-            Err(problem) => {
-                log::warn!(area = "ipc", revision, %problem, "the autostart entries of the accepted document start nothing");
-            }
-        }
-        report.push_str(&gnoblin_proto::report::config_accepted(revision));
+    /// Tells the guardian that configuration `revision` is in force.
+    fn report_accepted(&self, revision: u64) {
         self.reporter
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .write(&report);
+            .write(&gnoblin_proto::report::config_accepted(revision));
     }
 
     /// Applies the document a session with a `config.kdl` started with, as an accepted document, so every setting a running
@@ -3262,6 +3250,9 @@ impl Dispatcher {
             // place; the state is whole and the graph still needs it.
             Err(poisoned) => poisoned.into_inner().clone(),
         };
+        // The X11 state is the compositor's own, not the Wayland session's: it is published beside the snapshot.
+        let (display, pending) = self.xwayland.state();
+        self.store.set_x11(display.as_deref(), pending);
         if let Err(error) = self.store.apply(&snapshot) {
             for failure in error.failures() {
                 log::warn!(area = "ipc", kind = failure.kind(),

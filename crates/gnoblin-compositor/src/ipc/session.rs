@@ -122,6 +122,12 @@ mod member {
     pub const LOCK_AVAILABLE: &str = "lock_available";
     /// The `session` object's lock_revision property: how many lock state changes were published.
     pub const LOCK_REVISION: &str = "lock_revision";
+    /// The `session` object's x11_display property: the X server's `DISPLAY` once it is ready, empty before.
+    pub const X11_DISPLAY: &str = "x11_display";
+    /// The `session` object's x11_pending property: whether an X server is starting and its display is still to come.
+    pub const X11_PENDING: &str = "x11_pending";
+    /// The `session` object's keyring_enabled property: whether Gnoblin's keyring serves the session.
+    pub const KEYRING_ENABLED: &str = "keyring_enabled";
     /// The `session` object's lock_state_changed signal, sent once per change of lock state.
     pub const LOCK_STATE_CHANGED: &str = "lock_state_changed";
     /// The lock_state_changed signal's state field: the new lock state's name.
@@ -234,6 +240,10 @@ impl SessionSync {
             ),
             (member::LOCK_AVAILABLE.to_owned(), Value::Bool(false)),
             (member::LOCK_REVISION.to_owned(), Value::Uint(0)),
+            // No X server until the dispatcher publishes the X11 state, and the keyring is on until a document says otherwise.
+            (member::X11_DISPLAY.to_owned(), Value::Text(String::new())),
+            (member::X11_PENDING.to_owned(), Value::Bool(false)),
+            (member::KEYRING_ENABLED.to_owned(), Value::Bool(true)),
         ]);
         properties.extend(gnoblin_model::Slots::new().fields());
         let session = graph.create(TypeKey::gnoblin("session"), properties)?;
@@ -287,6 +297,22 @@ impl SessionSync {
     /// once at start, before [`SessionSync::ready`]; an empty path is a session with no configuration path.
     pub fn set_config_file(&mut self, path: &str) {
         self.set_if_changed(self.session, member::CONFIG_FILE, Value::Text(path.to_owned()));
+    }
+
+    /// Publishes the X11 state: the X server's `display` once it is ready, and whether a display is still `pending` (a server
+    /// is starting). A program that needs `DISPLAY` waits while it is pending.
+    pub fn set_x11(&mut self, display: Option<&str>, pending: bool) {
+        self.set_if_changed(
+            self.session,
+            member::X11_DISPLAY,
+            Value::Text(display.unwrap_or_default().to_owned()),
+        );
+        self.set_if_changed(self.session, member::X11_PENDING, Value::Bool(pending));
+    }
+
+    /// Publishes whether Gnoblin's keyring serves the session (the accepted document's `keyring.enabled`).
+    pub fn set_keyring_enabled(&mut self, enabled: bool) {
+        self.set_if_changed(self.session, member::KEYRING_ENABLED, Value::Bool(enabled));
     }
 
     /// Raises `session.ready`, once, when the IPC server is about to accept.

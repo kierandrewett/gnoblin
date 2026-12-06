@@ -5,15 +5,17 @@ Gnoblin animates workspace switches and window changes on its own. `config.kdl` 
 
 ## What animates
 
-The std library sets the desktop's look, so the bundled plugins have these animations. A plugin of your own that uses no
-std library (a core-only plugin) animates its own windows.
+The bundled plugins have these animations. The workspace slide is the `workspace-slide` plugin's, and the window fades and
+the placement tween are the `window-fades` plugin's: `window-fades false` in `config.kdl` makes windows appear, move and
+go at once. A plugin of your own can animate its windows itself.
 
 - **Workspace switch.** The windows of the workspace being left slide off one side and the new workspace's windows slide in
   from the same side, by one output width over 250 ms with an ease-out cubic curve. The side follows the workspace order.
   A second switch during a slide starts from where the windows are drawn. A three-finger swipe on the touchpad drags the
   slide with your fingers.
-- **Hide and close.** Hiding a window, as minimising does, fades its last picture out over 200 ms. Restoring it during the
-  fade eases it back to opaque. A closing window fades out the same way.
+- **Open, hide and close.** A window that opens fades in over 200 ms. Hiding a window, as minimising does, fades its last
+  picture out over 200 ms. Restoring it during the fade eases it back to opaque. A closing window fades out the same way.
+- **Move.** A window that a plugin places somewhere else slides there over 200 ms.
 
 A client that reuses a GPU buffer for its next frame while a fade runs can show through the fade.
 

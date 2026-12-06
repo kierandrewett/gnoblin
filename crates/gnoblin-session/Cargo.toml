@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-session"
-description = "Guardian: supervision, systemd and logind, environment, autostart, logs and recovery."
+description = "Guardian: supervision, systemd and logind, environment, the programs plugins start, logs and recovery."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -282,15 +282,24 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `input-sources`       | Keyboard layouts and input methods                   | At once    | [Input devices](/guides/input-devices#keyboard-layouts)      |
 | `touchpad-gestures`   | Touchpad swipes and pinches that run a command       | At once    | [Input devices](/guides/input-devices#touchpad-gestures)     |
 | `monitors`, `output`  | Monitor modes, scale, position and mirroring         | At once    | [Monitors](/guides/monitors)                                 |
-| `compositor`          | Backend, renderer, memory limits, the visual bell    | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)    |
+| `compositor`          | Backend, renderer, memory limits                     | Next login | [Start Gnoblin](/starting-gnoblin#the-compositor-section)    |
 | `xwayland`            | What X11 apps may do                                 | At once    | [X11 apps](/guides/x11-apps)                                 |
 | `notifications`       | Whether Gnoblin is the notification daemon           | Next login | [Notifications](/services/notifications)                     |
 | `logging`             | What the session logs and where                      | Next login | [Logging](/guides/logging)                                   |
 | `dialogs`             | The look of the built-in dialogs                     | At once    | [Dialogs](/guides/dialogs)                                   |
 | `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                 |
 
-The visual bell of `compositor` applies at once. A top-level node that is none of the compositor's sections is a
-[plugin section](#plugin-sections).
+A top-level node that is none of the compositor's sections is a [plugin section](#plugin-sections). `shortcuts`,
+`touchpad-gestures`, `autostart` and `visual-bell` are the blocks of the bundled plugins of those names:
+
+- The plugin reads its block and logs a mistake with its line.
+- `shortcuts false`, `touchpad-gestures false` or `autostart false` turns that plugin off.
+- `visual-bell` is off until its section exists; see [The visual bell](/starting-gnoblin#the-visual-bell).
+- Saving `shortcuts`, `touchpad-gestures` or `visual-bell` reloads that plugin.
+- The `autostart` plugin applies a save itself, so a program that runs keeps running.
+
+A plugin section can also be written as properties: `visual-bell type="frame-flash"` is
+`visual-bell { type "frame-flash" }`.
 
 ## Next: plugins
 

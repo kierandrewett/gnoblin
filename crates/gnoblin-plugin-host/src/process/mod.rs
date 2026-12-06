@@ -570,6 +570,8 @@ impl Processes {
                 .map(|stream| std::thread::spawn(move || capture(stream, limit))),
         };
         let pid = child.id();
+        // The guardian stops it with the session, before the compositor: it leads a process group of its own, named by its pid.
+        gnoblin_client::children::started(pid, &argv[0]);
         let reaped = Arc::new(Mutex::new(false));
         let waiter_reaped = Arc::clone(&reaped);
         let sender = self.sender.clone();
@@ -578,6 +580,7 @@ impl Processes {
             .name(format!("process-{id}"))
             .spawn(move || {
                 let exit = wait_for(child, &waiter_reaped, timeout, readers);
+                gnoblin_client::children::ended(pid);
                 // The plugin may be gone: nobody is left to tell.
                 let _ = sender.send((id, exit));
             })

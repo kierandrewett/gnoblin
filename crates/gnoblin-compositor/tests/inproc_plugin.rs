@@ -505,11 +505,6 @@ fn what_the_plugin_reports_reaches_the_guardian_hook_and_its_end_is_reported_onc
     let spec = InProcPluginSpec::new("reporting", |link, context| {
         let mut plugin = Driven::new(link);
         plugin.attach();
-        context.reports.autostart(
-            4,
-            "terminal",
-            &["foot".to_owned(), "--title".to_owned(), "a b".to_owned()],
-        );
         context.reports.config_accepted(4);
         context.reports.ready(4);
         while !context.stop.requested() {
@@ -523,12 +518,7 @@ fn what_the_plugin_reports_reaches_the_guardian_hook_and_its_end_is_reported_onc
     session.stop().expect("the session stops cleanly");
     assert_eq!(
         reports.lines(),
-        [
-            "autostart 4 terminal foot --title a b",
-            "config-accepted 4",
-            "ready 4",
-            "ended the plugin returned"
-        ]
+        ["config-accepted 4", "ready 4", "ended the plugin returned"]
     );
 }
 

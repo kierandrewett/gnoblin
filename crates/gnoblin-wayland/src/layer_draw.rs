@@ -10,13 +10,16 @@
 //! The pointer finds what is drawn, so a lookup follows the frame's order, topmost first:
 //!
 //! 1. the popups of every layer surface, which are above everything,
-//! 2. the surfaces of the `overlay` and `top` layers, above the windows and the plugin's own nodes,
-//! 3. the plugin's nodes and the windows (`State::surface_under`),
-//! 4. the surfaces of the `bottom` and `background` layers.
+//! 2. the plugin's nodes at the `overlay` band, then the surfaces of the `overlay` layer,
+//! 3. the plugin's nodes at the `top` band, then the surfaces of the `top` layer,
+//! 4. the plugin's nodes at the `normal` band and the windows (`State::surface_under`),
+//! 5. the plugin's nodes at the `bottom` band, then the surfaces of the `bottom` layer,
+//! 6. the plugin's nodes at the `background` band, then the surfaces of the `background` layer.
 //!
 //! A surface answers only where its input region says so, so a bar's transparent corner lets the pointer through to the
-//! window beneath it. While a layer surface is under the pointer nothing under it hears the pointer: not a window and not a
-//! node of the plugin's.
+//! window beneath it. While a layer surface or a node of the plugin's is under the pointer nothing under it hears the
+//! pointer: a bar covers the windows and the plugin's nodes of the bands under it, and a node of the plugin's at
+//! `overlay` covers the bar.
 //!
 //! # Who has the keyboard
 //!
@@ -39,9 +42,11 @@ use smithay::desktop::{PopupKind, PopupManager, WindowSurfaceType};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
-use gnoblin_backend::render::compose::TreeOwner;
+use gnoblin_backend::render::compose::{Landing, TreeOwner};
 use gnoblin_lock::State as LockState;
+use gnoblin_render::Band;
 use gnoblin_types::PointF;
+use gnoblin_wayland_types::layer::LayerBand;
 
 use crate::State;
 use crate::popup::popup_origin;
@@ -51,10 +56,18 @@ use crate::popup::popup_origin;
 pub(crate) enum LayerPick {
     /// The popups of every layer surface: they are above everything.
     Popups,
-    /// The surfaces on the `top` and `overlay` layers, without their popups: they are above the windows.
-    Above,
-    /// The surfaces on the `bottom` and `background` layers, without their popups: they are below the windows.
-    Below,
+    /// The surfaces on one layer, without their popups.
+    Layer(LayerBand),
+}
+
+/// What a pointer finds above or below the windows and the plugin's nodes of the `normal` band.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Over {
+    /// A surface of a layer surface's tree, with its origin in global logical coordinates.
+    Surface(WlSurface, Point<f64, Logical>),
+    /// Where the ray lands among the plugin's nodes of a band: one of them, a window a View of the band shows, or
+    /// nothing (a View's picture shows nothing that takes input there).
+    Node(Landing),
 }
 
 impl State {
@@ -72,8 +85,7 @@ impl State {
         for node in self.composer.layer_stack().into_iter().rev() {
             let wanted = match (pick, self.composer.layer_band(node)) {
                 (LayerPick::Popups, Some(_)) => true,
-                (LayerPick::Above, Some(band)) => band.above_windows(),
-                (LayerPick::Below, Some(band)) => !band.above_windows(),
+                (LayerPick::Layer(layer), Some(band)) => band == layer,
                 (_, None) => false,
             };
             if !wanted {
@@ -131,11 +143,45 @@ impl State {
         Some((surface, origin))
     }
 
-    /// Whether a layer surface that is above the windows, or the popup of one, is under a position: nothing beneath it, no
-    /// plugin node and no window, is under the pointer there.
-    pub(crate) fn layer_above_at(&self, position: Point<f64, Logical>) -> bool {
-        self.layer_surface_under(position, LayerPick::Popups).is_some()
-            || self.layer_surface_under(position, LayerPick::Above).is_some()
+    /// What a pointer at `position` finds above the windows, topmost first in the order the frame draws: the popups of
+    /// every layer surface, then the plugin's nodes at `overlay` over the `overlay` layer and those at `top` over the
+    /// `top` layer. `None` when none of them is there, so the windows and the plugin's nodes of the `normal` band are
+    /// what the pointer is over, if anything.
+    pub(crate) fn above_windows_at(&self, position: Point<f64, Logical>) -> Option<Over> {
+        let surface = |pick| {
+            self.layer_surface_under(position, pick)
+                .map(|(surface, origin)| Over::Surface(surface, origin))
+        };
+        surface(LayerPick::Popups)
+            .or_else(|| self.band_at(position, Band::Overlay))
+            .or_else(|| surface(LayerPick::Layer(LayerBand::Overlay)))
+            .or_else(|| self.band_at(position, Band::Top))
+            .or_else(|| surface(LayerPick::Layer(LayerBand::Top)))
+    }
+
+    /// What a pointer at `position` finds below the windows and the plugin's nodes of the `normal` band, topmost first:
+    /// the plugin's nodes at `bottom` over the `bottom` layer, then those at `background` over the `background` layer.
+    /// The caller asks only where nothing of the `normal` band is.
+    pub(crate) fn below_windows_at(&self, position: Point<f64, Logical>) -> Option<Over> {
+        let surface = |pick| {
+            self.layer_surface_under(position, pick)
+                .map(|(surface, origin)| Over::Surface(surface, origin))
+        };
+        self.band_at(position, Band::Bottom)
+            .or_else(|| surface(LayerPick::Layer(LayerBand::Bottom)))
+            .or_else(|| self.band_at(position, Band::Background))
+            .or_else(|| surface(LayerPick::Layer(LayerBand::Background)))
+    }
+
+    /// Where the ray lands among the plugin's nodes of one band other than `normal`, while the session is unlocked and the
+    /// plugin holds the tree.
+    fn band_at(&self, position: Point<f64, Logical>, band: Band) -> Option<Over> {
+        if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
+            return None;
+        }
+        self.composer
+            .landing_at(PointF::new(position.x, position.y), band)
+            .map(Over::Node)
     }
 
     /// The root surface of the layer surface a surface belongs to, as its own surface, a subsurface of it or a popup of it:

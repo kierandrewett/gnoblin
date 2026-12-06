@@ -48,8 +48,6 @@ fn the_typed_values_are_available_without_reparsing() {
     assert_eq!(workspaces[1].name.as_deref(), Some("Chat"));
     let protocols = config.protocols.as_ref().expect("protocols");
     assert_eq!(protocols.toggles.len(), 1);
-    let gesture = &config.touchpad_gestures[0];
-    assert_eq!(gesture.threshold, Some(48.0), "a swipe threshold defaults to 48");
     let mouse = config
         .input
         .as_ref()
@@ -262,125 +260,6 @@ fn inherit_is_kept_apart_from_a_value() {
         .and_then(|input| input.mouse.as_ref())
         .expect("mouse");
     assert_eq!(mouse.speed, Some(Inherit::Inherit));
-}
-
-/// A swipe along x from the origin, the path every gesture test below starts from.
-fn swipe_right_path() -> Value {
-    list(vec![
-        table([("x", number(0.0)), ("y", number(0.0))]),
-        table([("x", number(1.0)), ("y", number(0.0))]),
-    ])
-}
-
-#[test]
-fn a_gesture_needs_a_command() {
-    let gesture = table([
-        ("name", text("bare")),
-        ("gesture", text("swipe")),
-        ("fingers", int(3)),
-        ("path", swipe_right_path()),
-    ]);
-    let problems = problems(table([("touchpad-gestures", list(vec![gesture]))]));
-    assert_eq!(problems.len(), 1);
-    assert_eq!(problems[0].0, "touchpad-gestures[1].command");
-    assert!(matches!(problems[0].1, Fault::Missing { .. }));
-}
-
-#[test]
-fn a_gesture_that_still_names_an_action_is_an_unknown_key() {
-    let alone = table([
-        ("name", text("old")),
-        ("gesture", text("swipe")),
-        ("fingers", int(3)),
-        ("path", swipe_right_path()),
-        ("action", text("workspace.next")),
-    ]);
-    let with_command = table([
-        ("name", text("old")),
-        ("gesture", text("swipe")),
-        ("fingers", int(3)),
-        ("path", swipe_right_path()),
-        ("action", text("workspace.next")),
-        ("command", list(vec![text("kgx")])),
-    ]);
-    // With a command the unknown key is the only problem; without one, the entry is refused for the missing command alone.
-    let problems_with = problems(table([("touchpad-gestures", list(vec![with_command]))]));
-    assert_eq!(problems_with.len(), 1, "{problems_with:?}");
-    assert_eq!(problems_with[0].0, "touchpad-gestures[1].action");
-    assert!(
-        matches!(problems_with[0].1, Fault::UnknownKey { .. }),
-        "{:?}",
-        problems_with[0].1
-    );
-    let problems_alone = problems(table([("touchpad-gestures", list(vec![alone]))]));
-    assert!(!problems_alone.is_empty(), "an entry with no command is refused");
-}
-
-#[test]
-fn a_gesture_that_still_sets_when_is_refused_as_an_unknown_key() {
-    let gesture = table([
-        ("name", text("lock-screen")),
-        ("gesture", text("swipe")),
-        ("fingers", int(3)),
-        (
-            "path",
-            list(vec![
-                table([("x", number(0.0)), ("y", number(0.0))]),
-                table([("x", number(1.0)), ("y", number(0.0))]),
-            ]),
-        ),
-        ("command", list(vec![text("kgx")])),
-        ("when", text("locked")),
-    ]);
-    let problems = problems(table([("touchpad-gestures", list(vec![gesture]))]));
-    assert_eq!(problems.len(), 1);
-    assert_eq!(problems[0].0, "touchpad-gestures[1].when");
-    assert!(matches!(problems[0].1, Fault::UnknownKey { .. }));
-}
-
-#[test]
-fn two_gestures_that_claim_the_same_movement_conflict() {
-    let gesture = |name: &str| {
-        table([
-            ("name", text(name)),
-            ("gesture", text("swipe")),
-            ("fingers", int(3)),
-            (
-                "path",
-                list(vec![
-                    table([("x", number(0.0)), ("y", number(0.0))]),
-                    table([("x", number(1.0)), ("y", number(0.0))]),
-                ]),
-            ),
-            ("command", list(vec![text("kgx")])),
-        ])
-    };
-    let problems = problems(table([(
-        "touchpad-gestures",
-        list(vec![gesture("first"), gesture("second")]),
-    )]));
-    assert_eq!(problems.len(), 1);
-    assert_eq!(problems[0].0, "touchpad-gestures[2]");
-    assert!(matches!(problems[0].1, Fault::Conflict { .. }));
-}
-
-#[test]
-fn a_swipe_path_must_start_at_the_origin() {
-    let gesture = table([
-        ("name", text("away")),
-        ("gesture", text("swipe")),
-        ("fingers", int(3)),
-        (
-            "path",
-            list(vec![
-                table([("x", number(0.5)), ("y", number(0.0))]),
-                table([("x", number(1.0)), ("y", number(0.0))]),
-            ]),
-        ),
-        ("command", list(vec![text("kgx")])),
-    ]);
-    let problems = problems(table([("touchpad-gestures", list(vec![gesture]))]));
-    assert_eq!(problems[0].0, "touchpad-gestures[1].path");
 }
 
 #[test]

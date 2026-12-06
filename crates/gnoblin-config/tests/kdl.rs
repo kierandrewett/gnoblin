@@ -203,6 +203,30 @@ fn a_family_written_with_and_without_a_key_is_an_error() {
 }
 
 #[test]
+fn entries_with_a_key_and_properties_are_keyed_entries_beside_keyed_blocks() {
+    let document = document(
+        "my-plugin {\n    gesture \"four-up\" {\n        fingers 4\n    }\n    gesture \"mute\" gesture=\"pinch\" fingers=3\n    gesture \"again\" gesture=\"pinch\" fingers=3\n}\n",
+    );
+    assert_eq!(errors(&document), Vec::<String>::new());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "my-plugin", "gesture"]),
+        &Value::List(vec![
+            Value::table([("key", Value::string("four-up")), ("fingers", Value::Integer(4))]),
+            Value::table([
+                ("key", Value::string("mute")),
+                ("gesture", Value::string("pinch")),
+                ("fingers", Value::Integer(3)),
+            ]),
+            Value::table([
+                ("key", Value::string("again")),
+                ("gesture", Value::string("pinch")),
+                ("fingers", Value::Integer(3)),
+            ]),
+        ])
+    );
+}
+
+#[test]
 fn null_and_a_number_too_big_for_a_setting_are_errors_with_a_place() {
     let document = document("cursor {\n    theme #null\n    size 99999999999999999999999\n}\n");
     let found = errors(&document);
@@ -282,21 +306,13 @@ fn a_record_map_takes_entries_by_key_or_by_node_name() {
 }
 
 #[test]
-fn a_one_item_command_is_a_list_of_one() {
-    let config = config("autostart {\n    bar {\n        command \"waybar\"\n    }\n}\n");
-    let entry = &config.autostart.as_ref().expect("autostart").autostart["bar"];
-    assert_eq!(entry.command.as_deref(), Some(&["waybar".to_owned()][..]));
-}
-
-#[test]
-fn gestures_are_a_list_with_the_key_as_the_name_and_a_path_of_points() {
-    let config = config(
-        // The points of a path repeat, so each needs a key, and a node with a key is a block: `point 1 { x 0; y 0 }`.
-        "touchpad-gestures {\n    gesture \"three-right\" {\n        gesture \"swipe\"\n        fingers 3\n        path {\n            point 1 {\n                x 0\n                y 0\n            }\n            point 2 {\n                x 0.5\n                y 0\n            }\n        }\n        command \"foot\"\n    }\n}\n",
-    );
-    assert_eq!(config.touchpad_gestures.len(), 1);
-    assert_eq!(config.touchpad_gestures[0].name.as_deref(), Some("three-right"));
-    assert_eq!(config.touchpad_gestures[0].path.as_ref().map(Vec::len), Some(2));
+fn a_one_item_list_is_a_list_of_one() {
+    let config = config("xwayland {\n    grab-access-rules \"Xephyr\"\n}\n");
+    let rules = config
+        .xwayland
+        .as_ref()
+        .and_then(|xwayland| xwayland.grab_access_rules.as_deref());
+    assert_eq!(rules, Some(&["Xephyr".to_owned()][..]));
 }
 
 #[test]
@@ -309,7 +325,7 @@ fn a_collection_by_keyed_siblings_and_by_one_block_are_both_read() {
 
 #[test]
 fn a_map_entry_with_no_key_is_an_error() {
-    let fine = document("output {\n}\noutput \"A\" {\n    scale 1\n}\nautostart \"x\" {\n    command \"y\"\n}\n");
+    let fine = document("output {\n}\noutput \"A\" {\n    scale 1\n}\n");
     assert!(errors(&fine).is_empty(), "{:?}", fine.messages());
     // `tablet` inside `input` feeds the `tablets` map, and an entry of a map needs a key.
     let document = document("input {\n    tablet {\n        left-handed true\n    }\n}\n");
@@ -981,10 +997,55 @@ fn compositor_blur_is_a_removed_setting_a_warning_that_names_the_blur_plugin_and
     let found = warnings(&document);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].starts_with("config.kdl:2:5: `compositor.blur` was removed, and this line does nothing: the blur behind windows is the bundled `blur` plugin's"),
+        found[0].starts_with("config.kdl:2:5: `compositor.blur` is a removed key, and this line does nothing: the blur behind windows is the bundled `blur` plugin's"),
         "{found:?}"
     );
     assert!(found[0].contains("`blur { radius 12 }`"), "{found:?}");
+}
+
+/// The visual bell moved from `compositor` to the opt-in `visual-bell` plugin. A file with the old keys still loads; each old
+/// key is a warning that says exactly what to write at the top level, and is dropped, so the flash is not lost silently.
+#[test]
+fn the_old_visual_bell_keys_of_compositor_are_removed_keys_that_say_what_to_write() {
+    let document = document(
+        "compositor {\n    renderer \"software\"\n    visual-bell true\n    visual-bell-type \"frame-flash\"\n}\n",
+    );
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["compositor"]),
+        &Value::table([("renderer", Value::string("software"))]),
+        "the other keys of the section stay and the old ones are dropped"
+    );
+    assert_eq!(
+        warnings(&document),
+        vec![
+            "config.kdl:3:5: `compositor.visual-bell` is a removed key, and this line does nothing: the visual bell is the \
+             bundled plugin `visual-bell`, off until its section exists: write `visual-bell true` at the top level; then \
+             delete this line",
+            "config.kdl:4:5: `compositor.visual-bell-type` is a removed key, and this line does nothing: the visual bell is \
+             the bundled plugin `visual-bell`: write `visual-bell type=\"frame-flash\"` at the top level (it turns the flash \
+             on); then delete this line",
+        ]
+    );
+}
+
+/// A plugin section written as properties is the block of those keys: `visual-bell type="frame-flash"`.
+#[test]
+fn a_plugin_section_of_properties_is_the_block_of_those_keys() {
+    let document = document("visual-bell type=\"frame-flash\"\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "visual-bell"]),
+        &Value::table([("type", Value::string("frame-flash"))])
+    );
+    assert!(document.plugin_set().get("visual-bell").expect("the section").enabled);
+    assert!(
+        !self::document("")
+            .plugin_set()
+            .get("visual-bell")
+            .expect("bundled")
+            .enabled
+    );
 }
 
 #[test]

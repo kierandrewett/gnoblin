@@ -9,6 +9,7 @@
 //! | Block (children, no key)                    | Merged with a block of the same name, child by child                   |
 //! | Keyed block (children, one argument)        | Merged with a block of the same name and key, child by child           |
 //! | Leaf (no children)                          | Replaces the earlier node of the same name whole                       |
+//! | In a plugin section, a leaf with a key and properties (`gesture "mute" fingers=3`) | An entry known by its key like a keyed block: one of another key stays apart, one of the same key replaces it whole |
 //! | A leaf over a block, or a block over a leaf | The later node replaces the earlier whole                              |
 //! | An entry of a collection                    | Merged with the entry of the same key, whichever form wrote either     |
 //! | Top level, a plugin section: `name true` or `name false`, and a block `name { … }` | The leaf is the block `name { enabled true }` and the two merge |
@@ -188,11 +189,18 @@ impl Merger<'_> {
     }
 
     fn plain(&mut self, target: &mut Vec<Node>, node: Node, here: &Here) {
-        let key = key_of(&node);
+        // In a plugin section a leaf with a key and properties (`gesture "mute" fingers=3`) is the property form of a keyed
+        // block: it is known by its key too, so two of them with different keys are two entries, not one leaf replacing another.
+        let plugin = here
+            .schema
+            .first()
+            .is_some_and(|section| !self.core.contains(&section.as_str()));
+        let key_here = |node: &Node| if plugin { entry_key_of(node) } else { key_of(node) };
+        let key = key_here(&node);
         let inner = here.block(&node.name, key.as_deref());
         let position = target
             .iter()
-            .position(|earlier| earlier.name == node.name && key_of(earlier) == key);
+            .position(|earlier| earlier.name == node.name && key_here(earlier) == key);
         match position {
             None => {
                 let node = self.settle(node, &inner);
@@ -406,4 +414,10 @@ fn as_block(mut node: Node) -> Node {
 fn key_of(node: &Node) -> Option<String> {
     let first = node.args.first()?;
     node.children.is_some().then(|| first.value.key_text())
+}
+
+/// The key of a node in a plugin section: its first argument, when it is a block or has properties.
+fn entry_key_of(node: &Node) -> Option<String> {
+    let first = node.args.first()?;
+    (node.children.is_some() || !node.props.is_empty()).then(|| first.value.key_text())
 }

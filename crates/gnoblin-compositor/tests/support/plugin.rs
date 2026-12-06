@@ -275,10 +275,6 @@ impl Recorder {
 }
 
 impl PluginReports for Recorder {
-    fn autostart(&self, revision: u64, name: &str, command: &[String]) {
-        self.push(format!("autostart {revision} {name} {}", command.join(" ")));
-    }
-
     fn config_accepted(&self, revision: u64) {
         self.push(format!("config-accepted {revision}"));
     }

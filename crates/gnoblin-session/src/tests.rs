@@ -17,6 +17,7 @@ const COMPOSITOR: ChildId = ChildId::new(1);
 const SERVICES: ChildId = ChildId::new(2);
 const PORTAL: ChildId = ChildId::new(3);
 const FRONT: ChildId = ChildId::new(4);
+/// The two programs a plugin starts in [`up`]: the guardian numbers them after the plan's children.
 const FIRST_APP: ChildId = ChildId::new(5);
 const SECOND_APP: ChildId = ChildId::new(6);
 
@@ -32,7 +33,7 @@ fn inherited() -> InheritedEnvironment<'static> {
 }
 
 fn plan() -> Plan {
-    Plan::standard(true, true, ["first.desktop".to_owned(), "second.desktop".to_owned()]).expect("valid plan")
+    Plan::standard(true, true).expect("valid plan")
 }
 
 fn rules() -> Rules {
@@ -147,7 +148,21 @@ fn level_of(effects: &[crate::Effect], needle: &str) -> Option<Level> {
     })
 }
 
-/// A guardian whose session is fully up, with every child started and ready.
+/// The compositor reports that a plugin started `name` in process group `group`.
+fn adopt(guardian: &mut Guardian, group: i32, name: &str, now: u64) -> Vec<crate::Effect> {
+    let compositor = generation(guardian, COMPOSITOR);
+    guardian.apply(at(
+        now,
+        EventKind::ProcessStarted {
+            child: COMPOSITOR,
+            generation: compositor,
+            group,
+            name: name.to_owned(),
+        },
+    ))
+}
+
+/// A guardian whose session is fully up, with every child started and ready, and two programs a plugin started.
 fn up() -> Guardian {
     let mut guardian = guardian();
     guardian.apply(at(0, EventKind::Start));
@@ -156,28 +171,10 @@ fn up() -> Guardian {
     ready(&mut guardian, PORTAL, 3);
     ready(&mut guardian, FRONT, 4);
     assert_eq!(guardian.session(), SessionState::Up);
-    guardian
-}
-
-/// A guardian whose session is up, but whose compositor published no DISPLAY: its X server is
-/// still starting, or there is none.
-fn up_without_display() -> Guardian {
-    let mut guardian = guardian();
-    guardian.apply(at(0, EventKind::Start));
-    let wayland = vec![("WAYLAND_DISPLAY".to_owned(), "wayland-1".to_owned())];
-    let compositor = generation(&guardian, COMPOSITOR);
-    guardian.apply(at(
-        1,
-        EventKind::Ready {
-            child: COMPOSITOR,
-            generation: compositor,
-            environment: wayland,
-        },
-    ));
-    ready(&mut guardian, SERVICES, 2);
-    ready(&mut guardian, PORTAL, 3);
-    ready(&mut guardian, FRONT, 4);
-    assert_eq!(guardian.session(), SessionState::Up);
+    adopt(&mut guardian, 501, "first.desktop", 5);
+    adopt(&mut guardian, 502, "second.desktop", 6);
+    assert_eq!(state(&guardian, FIRST_APP), ChildState::Running);
+    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
     guardian
 }
 
@@ -534,7 +531,7 @@ fn an_unreaped_kill_does_not_hold_the_session() {
 }
 
 #[test]
-fn a_failed_autostart_entry_does_not_end_the_session() {
+fn a_failed_plugin_program_does_not_end_the_session() {
     let mut guardian = up();
     let effects = exited(&mut guardian, FIRST_APP, ExitStatus::Exited(1), 100);
     assert_eq!(state(&guardian, FIRST_APP), ChildState::Failed);
@@ -556,8 +553,6 @@ fn a_front_that_dies_before_the_session_is_up_does_not_block_it() {
     exited(&mut guardian, FRONT, ExitStatus::Exited(1), 10);
     assert_eq!(state(&guardian, FRONT), ChildState::Failed);
     assert_eq!(guardian.session(), SessionState::Up);
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Running);
-    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
 }
 
 #[test]
@@ -663,13 +658,7 @@ fn safe_mode_is_requested_after_the_configured_failed_starts() {
     assert_eq!(next.session(), SessionState::Up);
     assert_eq!(next.recovery().failed_starts, 0);
     assert!(next.recovery().safe_mode);
-    next.apply(at(
-        10,
-        EventKind::ConfigAccepted {
-            revision: 4,
-            autostart: Vec::new(),
-        },
-    ));
+    next.apply(at(10, EventKind::ConfigAccepted { revision: 4 }));
     assert!(!next.recovery().safe_mode, "an accepted configuration leaves safe mode");
 }
 
@@ -677,13 +666,7 @@ fn safe_mode_is_requested_after_the_configured_failed_starts() {
 fn a_rejected_configuration_keeps_the_last_good_revision() {
     let mut guardian = guardian();
     guardian.apply(at(0, EventKind::Start));
-    guardian.apply(at(
-        1,
-        EventKind::ConfigAccepted {
-            revision: 7,
-            autostart: Vec::new(),
-        },
-    ));
+    guardian.apply(at(1, EventKind::ConfigAccepted { revision: 7 }));
     let effects = guardian.apply(at(
         2,
         EventKind::ConfigRejected {
@@ -871,23 +854,16 @@ fn a_display_published_after_ready_reaches_later_children() {
     assert_eq!(guardian.environment().get("DISPLAY"), Some(":1"));
     assert_eq!(guardian.environment().get("WAYLAND_DISPLAY"), Some("wayland-1"));
 
-    let effects = actions(guardian.apply(at(
-        20,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: vec![crate::AutostartEntry {
-                name: "third.desktop".to_owned(),
-                command: vec!["third".to_owned()],
-            }],
-        },
-    )));
+    // A child started after the display was published (the portal, restarted after a crash) gets it.
+    let _ = exited(&mut guardian, PORTAL, ExitStatus::Exited(1), 20);
+    let effects = actions(tick(&mut guardian, 2000));
     let started = effects
         .into_iter()
         .find_map(|effect| match effect {
             crate::Effect::Spawn { environment, .. } => Some(environment),
             _ => None,
         })
-        .expect("the autostart application is spawned");
+        .expect("the portal is restarted");
     assert_eq!(started.get("DISPLAY"), Some(":1"));
     assert_eq!(started.get("WAYLAND_DISPLAY"), Some("wayland-1"));
 }
@@ -1035,8 +1011,9 @@ fn restart_policies_match_the_plan() {
         Restart::Backoff(Backoff::guardian())
     );
     assert_eq!(plan.spec(FRONT).expect("front").restart, Restart::Never);
-    assert_eq!(plan.spec(FIRST_APP).expect("autostart").restart, Restart::Never);
-    assert_eq!(plan.spec(FIRST_APP).expect("autostart").ready_within, None);
+    let program = crate::ChildSpec::plugin_process(ChildId::new(9), "waybar");
+    assert_eq!(program.restart, Restart::Never);
+    assert_eq!(program.ready_within, None);
 
     // The plan refuses the orders that would leave a child without its display.
     let no_compositor = Plan::new(vec![crate::ChildSpec::new(
@@ -1058,393 +1035,170 @@ fn restart_policies_match_the_plan() {
 }
 
 #[test]
-fn a_configuration_that_keeps_an_entry_leaves_its_application_running() {
+fn a_program_a_plugin_starts_is_adopted_and_stopped_before_every_child_of_the_plan() {
+    // Failure mode: a program a plugin started outlives the session, or keeps talking to a compositor that is gone.
     let mut guardian = up();
-    let effects = guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: vec![
-                crate::AutostartEntry {
-                    name: "first.desktop".to_owned(),
-                    command: Vec::new(),
-                },
-                crate::AutostartEntry {
-                    name: "second.desktop".to_owned(),
-                    command: Vec::new(),
-                },
-            ],
-        },
-    ));
-    assert!(signals(effects).is_empty(), "a kept entry is not signalled");
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Running);
-    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
-}
-
-#[test]
-fn a_running_application_the_configuration_drops_is_asked_to_exit_and_never_restarts() {
-    let mut guardian = up();
-    let effects = guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: Vec::new(),
-        },
-    ));
-    assert_eq!(signals(effects), vec![FIRST_APP, SECOND_APP]);
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Stopping);
-
-    let effects = exited(&mut guardian, FIRST_APP, ExitStatus::Exited(0), 110);
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Stopped);
-    assert!(spawns(effects).is_empty(), "a retired application is not restarted");
+    let effects = adopt(&mut guardian, 777, "waybar", 50);
     assert_eq!(
-        guardian.session(),
-        SessionState::Up,
-        "retiring one application ends nothing"
-    );
-}
-
-#[test]
-fn a_plugin_with_no_document_leaves_the_autostart_of_the_document_in_force_running() {
-    // Failure mode: the compositor reports the `config.kdl` document with its entries, then a native plugin reports revision zero
-    // (it has no document of its own) and the entries it does not carry are retired.
-    let mut guardian = up();
-    let both = vec![
-        crate::AutostartEntry {
-            name: "first.desktop".to_owned(),
-            command: Vec::new(),
-        },
-        crate::AutostartEntry {
-            name: "second.desktop".to_owned(),
-            command: Vec::new(),
-        },
-    ];
-    guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 1,
-            autostart: both,
-        },
-    ));
-    let effects = guardian.apply(at(
-        110,
-        EventKind::ConfigAccepted {
-            revision: 0,
-            autostart: Vec::new(),
-        },
-    ));
-    assert!(signals(effects).is_empty(), "revision zero retires nothing");
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Running);
-    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
-
-    // The document in force is still revision 1: the next document reconciles against it as before.
-    let effects = guardian.apply(at(
-        120,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: Vec::new(),
-        },
-    ));
-    assert_eq!(signals(effects), vec![FIRST_APP, SECOND_APP]);
-}
-
-#[test]
-fn a_retired_application_that_ignores_its_grace_period_is_killed() {
-    let mut guardian = up();
-    guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: Vec::new(),
-        },
-    ));
-    let effects = tick(&mut guardian, 10_000);
-    assert!(kills(effects).contains(&FIRST_APP));
-}
-
-#[test]
-fn a_pending_application_the_configuration_drops_is_forgotten() {
-    let mut guardian = guardian();
-    guardian.apply(at(0, EventKind::Start));
-    ready(&mut guardian, COMPOSITOR, 1);
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Pending);
-    let effects = guardian.apply(at(
-        2,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: Vec::new(),
-        },
-    ));
-    assert!(signals(effects).is_empty(), "nothing to signal before a spawn");
-    assert_eq!(state(&guardian, FIRST_APP), ChildState::Stopped);
-}
-
-#[test]
-fn a_new_autostart_entry_gets_a_fresh_child_while_the_session_is_up() {
-    let mut guardian = up();
-    x11_state(&mut guardian, 50, 2, false);
-    let effects = guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: vec![crate::AutostartEntry {
-                name: "third.desktop".to_owned(),
-                command: vec!["third".to_owned()],
-            }],
-        },
-    ));
-    let added = ChildId::new(7);
-    assert_eq!(guardian.status(added).expect("added child").name, "third.desktop");
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-/// The autostart entries of the plan, as a configuration lists them.
-fn listed(names: &[&str]) -> Vec<crate::AutostartEntry> {
-    names
-        .iter()
-        .map(|name| crate::AutostartEntry {
-            name: (*name).to_owned(),
-            command: Vec::new(),
-        })
-        .collect()
-}
-
-#[test]
-fn an_autostart_application_that_ended_is_not_started_again_by_a_later_configuration() {
-    // gnoblin-39vp: the user closed the autostart terminal, and saving config.kdl started it again. An entry runs once per session.
-    let mut guardian = up();
-    let both = ["first.desktop", "second.desktop"];
-    guardian.apply(at(
-        100,
-        EventKind::ConfigAccepted {
-            revision: 1,
-            autostart: listed(&both),
-        },
-    ));
-    exited(&mut guardian, FIRST_APP, ExitStatus::Exited(0), 110);
-    let ended = state(&guardian, FIRST_APP);
-    assert!(
-        matches!(ended, ChildState::Stopped | ChildState::Failed),
-        "the application ended: {ended:?}"
+        actions(effects),
+        vec![crate::Effect::Adopt {
+            child: ChildId::new(7),
+            group: 777,
+        }]
     );
     let effects = guardian.apply(at(
-        120,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: listed(&both),
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
         },
     ));
-    assert!(spawns(effects).is_empty(), "a save starts no entry again");
-    assert_eq!(state(&guardian, FIRST_APP), ended);
-    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
-
-    // Dropped, then listed again, the entry starts again: once per listing.
-    guardian.apply(at(
-        130,
-        EventKind::ConfigAccepted {
-            revision: 3,
-            autostart: listed(&["second.desktop"]),
-        },
-    ));
-    let effects = guardian.apply(at(
-        140,
-        EventKind::ConfigAccepted {
-            revision: 4,
-            autostart: listed(&both),
-        },
-    ));
-    let started = spawns(effects);
-    assert_eq!(started.len(), 1, "{started:?}");
     assert_eq!(
-        guardian.status(started[0].0).expect("the new child").name,
-        "first.desktop"
+        signals(effects),
+        vec![ChildId::new(7), SECOND_APP, FIRST_APP],
+        "the programs go first, together"
     );
-    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
-}
-
-/// The X11 state the compositor reports for configuration `revision`.
-fn x11_state(guardian: &mut Guardian, now: u64, revision: u64, pending: bool) -> Vec<crate::Effect> {
-    guardian.apply(at(
-        now,
-        EventKind::X11Settled {
-            child: COMPOSITOR,
-            generation: generation(guardian, COMPOSITOR),
-            revision,
-            pending,
-        },
-    ))
-}
-
-/// Accept revision `revision`, which enables one autostart application named `name`.
-fn accept_autostart(guardian: &mut Guardian, now: u64, revision: u64, name: &str) -> Vec<crate::Effect> {
-    guardian.apply(at(
-        now,
-        EventKind::ConfigAccepted {
-            revision,
-            autostart: vec![crate::AutostartEntry {
-                name: name.to_owned(),
-                command: vec![name.to_owned()],
-            }],
-        },
-    ))
+    assert_eq!(state(&guardian, COMPOSITOR), ChildState::Running);
+    stop_all(&mut guardian);
+    assert_eq!(guardian.session(), SessionState::Ended);
 }
 
 #[test]
-fn an_autostart_application_waits_while_the_compositor_x11_server_is_pending() {
-    // Failure mode: an application that needs DISPLAY starts before the X server exists and
-    // cannot connect to it.
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 2, true));
-    let added = ChildId::new(7);
-    let effects = accept_autostart(&mut guardian, 20, 2, "third.desktop");
-    assert!(
-        !spawns(effects).iter().any(|(child, _)| *child == added),
-        "the application waits for DISPLAY"
-    );
-    assert_eq!(state(&guardian, added), ChildState::Pending);
-    let effects = tick(&mut guardian, 4000);
-    assert!(
-        !spawns(effects).iter().any(|(child, _)| *child == added),
-        "still inside the 5 s wait"
-    );
-}
-
-#[test]
-fn a_display_published_while_an_application_waits_starts_it() {
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 2, true));
-    let added = ChildId::new(7);
-    let _ = actions(accept_autostart(&mut guardian, 20, 2, "third.desktop"));
-    let effects = published_display(&mut guardian, 30, x11_display(":1"));
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-    assert_eq!(state(&guardian, added), ChildState::Running);
-}
-
-#[test]
-fn an_x11_server_that_settles_without_a_display_starts_the_application() {
-    // The compositor's X server failed or was disabled after it was pending: nothing will
-    // publish DISPLAY, so the application must not wait for it.
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 2, true));
-    let added = ChildId::new(7);
-    let _ = actions(accept_autostart(&mut guardian, 20, 2, "third.desktop"));
-    let effects = x11_state(&mut guardian, 30, 2, false);
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-#[test]
-fn a_report_for_an_older_revision_does_not_release_the_wait() {
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 1, false));
-    let added = ChildId::new(7);
-    let effects = accept_autostart(&mut guardian, 20, 2, "third.desktop");
-    assert!(
-        !spawns(effects).iter().any(|(child, _)| *child == added),
-        "revision 1 says nothing of revision 2"
-    );
-    let effects = x11_state(&mut guardian, 30, 2, false);
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-#[test]
-fn an_x11_report_from_another_child_does_not_release_the_wait() {
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 2, true));
-    let added = ChildId::new(7);
-    let _ = actions(accept_autostart(&mut guardian, 20, 2, "third.desktop"));
-    let effects = guardian.apply(at(
-        30,
-        EventKind::X11Settled {
-            child: SERVICES,
-            generation: generation(&guardian, SERVICES),
-            revision: 2,
-            pending: false,
-        },
-    ));
-    assert!(!spawns(effects).iter().any(|(child, _)| *child == added));
-    assert_eq!(state(&guardian, added), ChildState::Pending);
-}
-
-#[test]
-fn an_application_waits_for_a_report_of_its_own_revision_then_starts_without_display_after_five_seconds() {
-    // Failure mode: the compositor never reports, so the application would wait forever. The
-    // wait is named and bounded, and the start is logged as one without DISPLAY.
-    let mut guardian = up_without_display();
-    let added = ChildId::new(7);
-    let effects = accept_autostart(&mut guardian, 100, 2, "third.desktop");
-    assert!(!spawns(effects).iter().any(|(child, _)| *child == added));
-    let effects = tick(&mut guardian, 5099);
-    assert!(
-        !spawns(effects).iter().any(|(child, _)| *child == added),
-        "the wait is 5 s"
-    );
-    let effects = tick(&mut guardian, 5100);
-    assert_eq!(level_of(&effects, "without DISPLAY"), Some(Level::Warning));
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-#[test]
-fn an_application_is_not_held_when_the_x11_server_is_off() {
-    let mut guardian = up();
-    let _ = actions(x11_state(&mut guardian, 10, 2, false));
-    let added = ChildId::new(7);
-    let effects = accept_autostart(&mut guardian, 20, 2, "third.desktop");
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-#[test]
-fn an_application_is_not_held_when_display_is_already_published() {
-    let mut guardian = up();
-    let _ = actions(published_display(&mut guardian, 10, x11_display(":1")));
-    let _ = actions(x11_state(&mut guardian, 15, 2, true));
-    let added = ChildId::new(7);
-    let effects = accept_autostart(&mut guardian, 20, 2, "third.desktop");
-    assert!(spawns(effects).iter().any(|(child, _)| *child == added));
-}
-
-#[test]
-fn a_held_application_the_configuration_drops_is_never_started() {
-    let mut guardian = up_without_display();
-    let _ = actions(x11_state(&mut guardian, 10, 2, true));
-    let added = ChildId::new(7);
-    let _ = actions(accept_autostart(&mut guardian, 20, 2, "third.desktop"));
-    let _ = actions(guardian.apply(at(
-        30,
-        EventKind::ConfigAccepted {
-            revision: 3,
-            autostart: Vec::new(),
-        },
-    )));
-    assert_eq!(state(&guardian, added), ChildState::Stopped);
-    let effects = tick(&mut guardian, 10_000);
-    assert!(
-        !spawns(effects).iter().any(|(child, _)| *child == added),
-        "a dropped application never starts"
-    );
-}
-
-#[test]
-fn a_configuration_accepted_during_shutdown_starts_nothing() {
+fn a_program_that_ignores_its_term_is_killed_after_the_grace() {
     let mut guardian = up();
     guardian.apply(at(
         100,
         EventKind::Shutdown {
-            reason: crate::ShutdownReason::Logout,
+            reason: ShutdownReason::Logout,
         },
     ));
+    let effects = tick(&mut guardian, 2200);
+    assert_eq!(kills(effects), vec![SECOND_APP, FIRST_APP], "two seconds passed");
+    // The compositor says they ended: the next rank is signalled.
+    guardian.apply(at(2300, EventKind::ProcessEnded { group: 501 }));
+    let effects = guardian.apply(at(2301, EventKind::ProcessEnded { group: 502 }));
+    assert_eq!(signals(effects), vec![FRONT]);
+}
+
+#[test]
+fn programs_that_ignore_their_term_share_one_grace_so_logout_waits_about_two_seconds() {
+    // Failure mode: each program gets its own two seconds in turn, so ten stubborn programs hold the logout for twenty.
+    let mut guardian = up();
+    let groups = [503, 504, 505, 506];
+    for (offset, group) in groups.iter().enumerate() {
+        adopt(&mut guardian, *group, "stubborn", 10 + offset as u64);
+    }
+    let programs: Vec<ChildId> = (5..=10).rev().map(ChildId::new).collect();
     let effects = guardian.apply(at(
-        101,
-        EventKind::ConfigAccepted {
-            revision: 2,
-            autostart: vec![crate::AutostartEntry {
-                name: "late.desktop".to_owned(),
-                command: vec!["late".to_owned()],
-            }],
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
         },
     ));
-    assert!(spawns(effects).is_empty());
-    assert!(
-        guardian.status(ChildId::new(7)).is_none(),
-        "no child is added while stopping"
+    assert_eq!(signals(effects), programs, "every program is told at once");
+    assert!(kills(tick(&mut guardian, 2099)).is_empty(), "the grace is not over");
+    assert_eq!(
+        kills(tick(&mut guardian, 2100)),
+        programs,
+        "one shared deadline: every program left is killed together"
     );
+    let mut last = Vec::new();
+    for group in [501, 502].into_iter().chain(groups) {
+        last = guardian.apply(at(2105, EventKind::ProcessEnded { group }));
+    }
+    assert_eq!(
+        signals(last),
+        vec![FRONT],
+        "the plan's children follow 2 s after the logout began"
+    );
+}
+
+#[test]
+fn programs_whose_end_is_never_reported_hold_the_logout_for_two_graces_at_most() {
+    let mut guardian = up();
+    guardian.apply(at(
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
+        },
+    ));
+    assert_eq!(kills(tick(&mut guardian, 2100)), vec![SECOND_APP, FIRST_APP]);
+    assert!(signals(tick(&mut guardian, 4099)).is_empty());
+    assert_eq!(
+        signals(tick(&mut guardian, 4100)),
+        vec![FRONT],
+        "after the kill's grace they are taken as gone"
+    );
+}
+
+#[test]
+fn a_program_that_ended_leaves_the_session_and_is_not_signalled_at_its_end() {
+    let mut guardian = up();
+    let effects = guardian.apply(at(50, EventKind::ProcessEnded { group: 501 }));
+    assert!(actions(effects).is_empty());
+    assert!(guardian.status(FIRST_APP).is_none(), "its record goes");
+    assert_eq!(state(&guardian, SECOND_APP), ChildState::Running);
+    // A group nobody adopted, or one already gone, changes nothing.
+    assert!(actions(guardian.apply(at(51, EventKind::ProcessEnded { group: 501 }))).is_empty());
+    assert!(actions(guardian.apply(at(52, EventKind::ProcessEnded { group: 9999 }))).is_empty());
+    let effects = guardian.apply(at(
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
+        },
+    ));
+    assert_eq!(signals(effects), vec![SECOND_APP]);
+}
+
+#[test]
+fn a_program_report_from_another_child_or_an_earlier_compositor_is_ignored() {
+    let mut guardian = up();
+    let effects = guardian.apply(at(
+        50,
+        EventKind::ProcessStarted {
+            child: SERVICES,
+            generation: generation(&guardian, SERVICES),
+            group: 900,
+            name: "intruder".to_owned(),
+        },
+    ));
+    assert!(actions(effects).is_empty(), "only the compositor reports programs");
+    let effects = guardian.apply(at(
+        51,
+        EventKind::ProcessStarted {
+            child: COMPOSITOR,
+            generation: generation(&guardian, COMPOSITOR) + 1,
+            group: 901,
+            name: "stale".to_owned(),
+        },
+    ));
+    assert!(
+        actions(effects).is_empty(),
+        "a report of another compositor instance is not this one's"
+    );
+    assert!(guardian.status(ChildId::new(7)).is_none());
+}
+
+#[test]
+fn a_program_reported_while_the_session_stops_is_killed_at_once() {
+    let mut guardian = up();
+    guardian.apply(at(
+        100,
+        EventKind::Shutdown {
+            reason: ShutdownReason::Logout,
+        },
+    ));
+    let effects = adopt(&mut guardian, 778, "late", 101);
+    assert_eq!(kills(effects), vec![ChildId::new(7)]);
+}
+
+#[test]
+fn a_plugin_with_no_document_leaves_the_revision_in_force() {
+    // The compositor reports the `config.kdl` document as revision 1, then a native plugin reports revision zero (it has no
+    // document of its own): the revision in force stays 1.
+    let mut guardian = up();
+    guardian.apply(at(100, EventKind::ConfigAccepted { revision: 1 }));
+    guardian.apply(at(110, EventKind::ConfigAccepted { revision: 0 }));
+    assert_eq!(guardian.recovery().config.last_good, Some(1));
+    guardian.apply(at(120, EventKind::ConfigAccepted { revision: 2 }));
+    assert_eq!(guardian.recovery().config.last_good, Some(2));
 }

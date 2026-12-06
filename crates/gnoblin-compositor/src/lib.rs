@@ -469,10 +469,24 @@ impl Compositor {
         let reporter = Arc::new(std::sync::Mutex::new(gnoblin_client::Reporter::new(|name| {
             std::env::var(name).ok()
         })));
+        // Every program a plugin starts is reported on the same descriptor, so the guardian stops it with the session.
+        let process_reporter = Arc::clone(&reporter);
+        gnoblin_client::children::report_to(move |line| {
+            process_reporter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .write(line);
+        });
         // The X11 factory outlives this start: a commit that changes the `xwayland` table builds the
         // next server through it, so the search path and the XSETTINGS owner stay the same.
         let xwayland_path = config.xwayland_path.take().or_else(|| std::env::var_os("PATH"));
-        let x11_status = Arc::new(std::sync::Mutex::new(xwayland::X11Status::default()));
+        // A server that becomes ready or fails changes what the `session` object publishes, so it wakes the dispatcher.
+        let x11_events = events.clone();
+        let x11_status = Arc::new(std::sync::Mutex::new(xwayland::X11Status::waking(Arc::new(
+            move || {
+                let _ = x11_events.send(ipc::IpcEvent::Changed);
+            },
+        ))));
         let mut xwayland_factory = xwayland::factory(
             xwayland_path.clone(),
             config.xsettings.take(),
@@ -480,6 +494,8 @@ impl Compositor {
             Arc::clone(&x11_status),
         );
         let applied = config.xwayland.clone();
+        // A session that starts an X server has its display to come from the first moment a plugin can read the tree.
+        store.set_x11(None, applied.is_some());
         let server = match xwayland_factory(applied.clone()) {
             // No X11: the server has no X server, no grab manager and no process.
             None => Server::new(backend, wayland),
@@ -528,13 +544,7 @@ impl Compositor {
             },
             ipc::Services {
                 tree,
-                xwayland: xwayland::XwaylandReconciler::new(
-                    applied,
-                    xwayland_path,
-                    xwayland_factory,
-                    Arc::clone(&reporter),
-                    x11_status,
-                ),
+                xwayland: xwayland::XwaylandReconciler::new(applied, xwayland_path, xwayland_factory, x11_status),
                 power: config.power.take(),
                 started_with: config.started_with.take().unwrap_or_else(|| {
                     gnoblin_config::Config::from_json_bytes(b"{}").expect("the empty document is valid")

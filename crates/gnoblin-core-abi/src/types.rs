@@ -1774,15 +1774,14 @@ abi_structs! {
         pub provider_register: unsafe extern "C" fn(ctx: GnoblinCtx, kind: u32, vtable: *const c_void, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Sets a compositor setting by key. The keys, the kind of value each takes, its default and its encoding are one
         /// table, `KEYS` in `gnoblin_config::observer` (`crates/gnoblin-config/src/observer.rs`): the window management keys
-        /// (`wm.*`), the magnifier (`a11y.zoom`), the colour filter (`a11y.filter`), the visual bell (`bell.flash`) and the
-        /// window motion (`motion.*`). `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind,
+        /// (`wm.*`), the magnifier (`a11y.zoom`), the colour filter (`a11y.filter`) and the window motion (`motion.*`).
+        /// `E_NO_SUCH_MEMBER` for another key, `E_TYPE` for a value of the wrong kind,
         /// `E_REFUSED` with the reason for a value out of range. Any thread.
         pub setting_set: unsafe extern "C" fn(ctx: GnoblinCtx, key: *const u8, key_len: usize, value: *const GnoblinValue) -> i32,
         // ---- the guardian's reports -----------------------------------------------------------------------------------
         /// Tells the host the plugin committed `document` (UTF-8 JSON, `len` bytes) as configuration `revision`, and the compositor
-        /// accepted it. The host tells the guardian: one `autostart` line for every enabled entry of the document, then the
-        /// revision accepted. A plugin with no configuration document of its own never calls it (the host reports revision zero
-        /// for it). Plugin thread.
+        /// accepted it. The host tells the guardian the revision accepted. A plugin with no configuration document of its own never
+        /// calls it (the host reports revision zero for it). Plugin thread.
         pub report_config: unsafe extern "C" fn(ctx: GnoblinCtx, revision: u64, document: *const u8, len: usize) -> i32,
         /// Tells the host the plugin refused a configuration revision (`revision` is zero when the document never got that far),
         /// with the reason as UTF-8 text. The guardian is told; the last accepted configuration stays in force. Plugin thread.

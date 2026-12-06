@@ -138,7 +138,7 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     );
     for row in plugin_rows(&session) {
         if row["name"] != "window-menu" {
-            assert_eq!(row["state"], "running", "the other plugins run on: {row}");
+            assert_eq!(row["state"], on_by_default(&row), "the other plugins run on: {row}");
         }
     }
 
@@ -186,10 +186,7 @@ fn a_plugin_that_cannot_load_is_failed_in_plugin_list_and_every_bundled_plugin_r
         line.contains("the plugin broken did not start, the others run: ")
     });
 
-    for name in gnoblin_kdl::BUNDLED {
-        let row = plugin_row(&session, name).unwrap_or_else(|| panic!("{name} is listed"));
-        assert_eq!(row["state"], "running", "{row}");
-    }
+    bundled_run(&session);
     // And they work: the workspaces are there and a window gets its titlebar.
     let mut panel = Panel::connect(&session.wayland_privileged());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
@@ -287,7 +284,11 @@ fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_ke
     for row in plugin_rows(&session) {
         let off =
             ["workspace-slide", "pointer-drags", "workspace-switcher"].contains(&row["name"].as_str().unwrap_or(""));
-        assert_eq!(row["state"], if off { "disabled" } else { "running" }, "{row}");
+        assert_eq!(
+            row["state"],
+            if off { "disabled" } else { on_by_default(&row) },
+            "{row}"
+        );
     }
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
@@ -383,12 +384,22 @@ fn a_layout_a_plugin_set_on_a_workspace_goes_with_the_plugin_and_the_workspace_f
     assert!(session.exited().is_none(), "{log}");
 }
 
-/// Every bundled plugin runs.
+/// The state a plugin listed in `row` has with no section of its own: `running`, or `disabled` for an opt-in bundled one
+/// (`gnoblin_kdl::OPT_IN`, the visual bell).
+fn on_by_default(row: &serde_json::Value) -> &'static str {
+    if gnoblin_kdl::OPT_IN.contains(&row["name"].as_str().unwrap_or("")) {
+        "disabled"
+    } else {
+        "running"
+    }
+}
+
+/// Every bundled plugin runs, but an opt-in one, which is off with no section.
 #[track_caller]
 fn bundled_run(session: &Gnoblin) {
     for name in gnoblin_kdl::BUNDLED {
         let row = plugin_row(session, name).unwrap_or_else(|| panic!("{name} is listed"));
-        assert_eq!(row["state"], "running", "{row}");
+        assert_eq!(row["state"], on_by_default(&row), "{row}");
     }
 }
 

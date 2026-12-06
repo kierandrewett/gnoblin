@@ -8,11 +8,9 @@
 //!
 //! * the shape of a free-text value whose grammar belongs to another crate
 //!   (a keysym name, an output connector, a chord);
-//! * rules between settings of one table (a swipe path belongs to a swipe, an
-//!   action and a command are exclusive, a spacer does not open or close a
-//!   side);
-//! * rules over a list (workspace ids are unique, two gestures do not claim the
-//!   same movement, a pad button appears once).
+//! * rules between settings of one table (an action and a command are
+//!   exclusive, a spacer does not open or close a side);
+//! * rules over a list (workspace ids are unique, a pad button appears once).
 //!
 //! Every hook reports through the same [`Parser`] as the generated code, so a
 //! problem found here has the same path and the same accepted-values shape.
@@ -22,8 +20,8 @@ use std::collections::BTreeMap;
 use crate::appearance::Accent;
 use crate::engine::Parser;
 use crate::generated::{
-    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Gesture, GesturePoint, Output, PadButton,
-    PadButtonAction, Tablet, TouchpadGestures, Workspace, Workspaces, Xwayland,
+    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Output, PadButton, PadButtonAction, Tablet,
+    Workspace, Workspaces, Xwayland,
 };
 use crate::model::Inherit;
 use crate::path::Path;
@@ -202,156 +200,6 @@ pub(crate) fn workspace(
         valid = false;
     }
     valid
-}
-
-/// `touchpad-gestures`: no two gestures claim the same movement.
-///
-/// Both would reserve input at the start of the same gesture, so only one can
-/// run; refusing the document is clearer than picking one.
-pub(crate) fn gestures(section: &mut TouchpadGestures, _value: &Value, path: &Path, out: &mut Parser) -> bool {
-    let list_path = path.clone();
-    let mut valid = true;
-    for (index, gesture) in section.gestures.iter().enumerate() {
-        for previous in 0..index {
-            if claims_same_movement(&section.gestures[previous], gesture) {
-                out.problem(
-                    &list_path.entry(index),
-                    Fault::Conflict {
-                        other: list_path.entry(previous),
-                    },
-                );
-                valid = false;
-                break;
-            }
-        }
-    }
-    valid
-}
-
-/// Whether two gestures reserve the same movement.
-fn claims_same_movement(first: &Gesture, second: &Gesture) -> bool {
-    first.gesture == second.gesture
-        && first.fingers == second.fingers
-        && match (&first.path, &second.path) {
-            (Some(path), Some(other)) => path == other,
-            (None, None) => first.direction == second.direction,
-            _ => false,
-        }
-}
-
-/// `gesture`: the rules that depend on which kind of gesture this is.
-pub(crate) fn gesture(section: &mut Gesture, map: &BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> bool {
-    let mut valid = true;
-    let Some(kind) = section.gesture else {
-        return false;
-    };
-    let swipe = format!("{kind}") == "swipe";
-    if swipe {
-        if map.contains_key("direction") {
-            out.problem(
-                &path.key("direction"),
-                Fault::UnsupportedValue {
-                    expected: "a swipe takes path and no direction".to_owned(),
-                },
-            );
-            valid = false;
-        }
-        match &section.path {
-            Some(points) => {
-                if !path_shaped(points) {
-                    out.problem(
-                        &path.key("path"),
-                        Fault::UnsupportedValue {
-                            expected: "a path that starts at x = 0, y = 0 and moves".to_owned(),
-                        },
-                    );
-                    valid = false;
-                }
-            }
-            None => {
-                out.problem(
-                    &path.key("path"),
-                    Fault::Missing {
-                        expected: "a path of 2 to 16 points",
-                    },
-                );
-                valid = false;
-            }
-        }
-        if map.contains_key("tolerance") {
-            // The band itself is checked by the generated reader; the rule that
-            // tolerance applies only to swipes is here.
-        } else {
-            section.tolerance = Some(0.22);
-        }
-        if section.threshold.is_none() {
-            section.threshold = Some(48.0);
-        }
-    } else {
-        if map.contains_key("path") {
-            out.problem(
-                &path.key("path"),
-                Fault::UnsupportedValue {
-                    expected: "a pinch takes direction and no path".to_owned(),
-                },
-            );
-            valid = false;
-        }
-        if section.direction.is_none() {
-            out.problem(&path.key("direction"), Fault::Missing { expected: "in or out" });
-            valid = false;
-        }
-        if map.contains_key("tolerance") {
-            out.problem(
-                &path.key("tolerance"),
-                Fault::UnsupportedValue {
-                    expected: "tolerance applies only to swipe paths".to_owned(),
-                },
-            );
-            valid = false;
-        }
-        if section.threshold.is_none() {
-            section.threshold = Some(0.12);
-        }
-    }
-    if !map.contains_key("command") {
-        out.problem(
-            &path.key("command"),
-            Fault::Missing {
-                expected: "a command argv; to act in a plugin instead, bind the gesture there with a `Swipe3` binding in `keys`",
-            },
-        );
-        valid = false;
-    } else if section.command.is_none() {
-        valid = false;
-    }
-    if let Some(command) = &section.command
-        && (command.is_empty() || command.first().is_some_and(|first| first.is_empty()))
-    {
-        out.problem(
-            &path.key("command"),
-            Fault::UnsupportedValue {
-                expected: "a nonempty argv array whose first entry names the program".to_owned(),
-            },
-        );
-        valid = false;
-    }
-    valid
-}
-
-/// Whether a swipe path starts at the origin, moves, and ends away from it.
-fn path_shaped(points: &[GesturePoint]) -> bool {
-    if points.len() < 2 || points.len() > 16 {
-        return false;
-    }
-    let coordinate = |point: &GesturePoint| (point.x.unwrap_or(f64::NAN), point.y.unwrap_or(f64::NAN));
-    let starts_at_origin = coordinate(&points[0]) == (0.0, 0.0);
-    let moves = points
-        .windows(2)
-        .all(|pair| coordinate(&pair[0]) != coordinate(&pair[1]));
-    let last = coordinate(&points[points.len() - 1]);
-    let ends_away = last != (0.0, 0.0);
-    starts_at_origin && moves && ends_away
 }
 
 /// `accel-curve`: a positive step and at least two non-negative points.

@@ -59,10 +59,10 @@ since = "0.2.0"
 # An application rang the bell: `gtk_shell1.system_bell` or the display's own bell.
 #
 # A signal and not a property because there is no state to read afterwards: a reader
-# reacts to the change. Whether the bell is visual, audible or both is configuration
-# (`compositor.visual_bell`, `compositor.audible_bell`) and `gnoblin-a11y`'s decision,
-# so the signal carries the count and nothing that would make the compositor's choice
-# for it.
+# reacts to the change. Whether the bell flashes, sounds or both is the plugins' decision
+# (the opt-in `visual-bell` plugin, which its own `visual-bell` section in `config.kdl`
+# turns on) and `gnoblin-a11y`'s, so the signal carries the count and nothing that would
+# make the compositor's choice for it.
 [[object.signal]]
 name = "bell"
 since = "0.2.0"
@@ -168,6 +168,26 @@ since = "0.2.0"
 [[object.property]]
 name = "config_file"
 type = "string"
+since = "0.2.0"
+
+# The `DISPLAY` of the session's X server once it is ready (`:1`), and empty while there is none: no X11 configured, a server
+# still starting, or one that failed.
+[[object.property]]
+name = "x11_display"
+type = "string"
+since = "0.2.0"
+
+# Whether the session's X server is starting, so its `DISPLAY` is still to come. False once it is ready, when it failed, and
+# when the session runs no X server. A program that needs `DISPLAY` waits while this is true.
+[[object.property]]
+name = "x11_pending"
+type = "bool"
+since = "0.2.0"
+
+# Whether Gnoblin's keyring serves the session (the accepted document's `keyring.enabled`, true when it is not written).
+[[object.property]]
+name = "keyring_enabled"
+type = "bool"
 since = "0.2.0"
 
 # The session's lock state changed. `state` is the new state's name and `revision` is the

@@ -576,22 +576,30 @@ mod tests {
         let _serial = serial();
         let slots = ProviderSlots::new();
         let generation = generation("a.so");
-        let flash = text("frame");
-        assert_eq!(setting_set_in(&slots, generation.ctx, "bell.flash", &flash), abi::E_OK);
+        let action = text("lower");
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "bell.flash", &text("blink")),
+            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", &action),
+            abi::E_OK
+        );
+        assert_eq!(
+            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", &text("blink")),
             abi::E_REFUSED
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "no.such.key", &flash),
+            setting_set_in(&slots, generation.ctx, "bell.flash", &action),
+            abi::E_NO_SUCH_MEMBER,
+            "the visual bell is the `visual-bell` plugin's, not a setting of the compositor"
+        );
+        assert_eq!(
+            setting_set_in(&slots, generation.ctx, "no.such.key", &action),
             abi::E_NO_SUCH_MEMBER
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.edge_tiling", &flash),
+            setting_set_in(&slots, generation.ctx, "wm.edge_tiling", &action),
             abi::E_TYPE
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "bell.flash", core::ptr::null()),
+            setting_set_in(&slots, generation.ctx, "wm.titlebar.double_click", core::ptr::null()),
             abi::E_ERR
         );
     }

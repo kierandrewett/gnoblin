@@ -1360,9 +1360,10 @@ impl Gles {
         Some(self.in_working_space(texture, surface.source.colour(), surface.content.as_deref()))
     }
 
-    /// Imports a surface layer's pixels: its client buffer, or the snapshot a closing window
-    /// keeps once the client has let the buffer go. A snapshot's texture is pushed to `owned`,
-    /// which keeps its GL name alive until the frame is painted.
+    /// Imports a surface layer's pixels: its client buffer, the snapshot a closing window keeps once the client has let
+    /// the buffer go, or a buffer node's picture. A snapshot's or a picture's texture is pushed to `owned`, which keeps
+    /// its GL name alive until the frame is painted. The surface pass clamps every texture to its edge, so a picture
+    /// stretched over its node is sampled as `SurfaceSource::Picture` asks.
     fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
         let buffer = match &surface.source {
             // A single-pixel buffer has no pool for Smithay's shared-memory import: its one pixel is uploaded once as a
@@ -1374,7 +1375,7 @@ impl Gles {
                 return handle;
             }
             SurfaceSource::Buffer(buffer) => buffer,
-            SurfaceSource::Snapshot(image) => {
+            SurfaceSource::Snapshot(image) | SurfaceSource::Picture(image) => {
                 let texture = self.import_overlay(image)?;
                 let handle = Texture::from_smithay(&texture);
                 owned.push(texture);

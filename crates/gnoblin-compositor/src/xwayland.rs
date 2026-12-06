@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gnoblin_backend::x11::{Restart, Start};
-use gnoblin_client::{Reporter, report};
+use gnoblin_client::Reporter;
 use gnoblin_config::{Config, Xwayland};
 
 use gnoblin_wayland::{ControlHandle, XwaylandSession};
@@ -65,21 +65,38 @@ fn settings_for(section: Option<&Xwayland>, path: Option<&OsStr>) -> Result<Opti
 /// fresh supervisor and window policy.
 pub(crate) type Factory = Box<dyn FnMut(Option<Settings>) -> Option<XwaylandSession> + Send>;
 
-/// What the guardian was last told about X11, shared by the reconciler, which reports each accepted revision, and the running
-/// session, which reports a server that failed.
-#[derive(Debug, Default)]
+/// The X11 state the session publishes (the `session` object's `x11_display` and `x11_pending`), shared by the reconciler,
+/// which starts and stops servers, and the running session, which hears a server become ready or fail.
+#[derive(Default)]
 pub(crate) struct X11Status {
-    /// The last revision reported, [`None`] before the first.
-    revision: Option<u64>,
     /// The running session's server failed and no server has been ready since: no display is coming until one is.
     failed: bool,
+    /// The display of the running server once it is ready (`:1`), [`None`] before that and after it stops or fails.
+    display: Option<String>,
+    /// Wakes the dispatcher, which publishes the state on the `session` object.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl X11Status {
+    /// No server yet, and `wake` called on every change.
+    pub(crate) fn waking(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            wake: Some(wake),
+            ..Self::default()
+        }
+    }
+
+    fn changed(&self) {
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
 }
 
 /// The factory for `path`, publishing `xsettings` to every server the session starts.
 ///
 /// Every server reports its display to `reporter` once it is ready, so the guardian can give
-/// the children it starts afterwards `DISPLAY`, and reports X11 off when it fails, so the
-/// children held for a display start at once.
+/// the children it starts afterwards `DISPLAY`, and the session publishes it (and a failure) in `status`.
 pub(crate) fn factory(
     path: Option<OsString>,
     xsettings: Option<Box<dyn XSettings>>,
@@ -121,7 +138,6 @@ impl gnoblin_backend::x11::Session for ReportingSession {
 
     fn ready(&mut self, display: u32, now: Instant) {
         self.inner.ready(display, now);
-        self.status.lock().unwrap_or_else(PoisonError::into_inner).failed = false;
         let environment = [("DISPLAY".to_owned(), format!(":{display}"))];
         // A program the session starts from now on reaches this server, as the guardian's children do.
         gnoblin_client::children::publish(&environment);
@@ -129,21 +145,20 @@ impl gnoblin_backend::x11::Session for ReportingSession {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .display(&environment);
+        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        status.failed = false;
+        status.display = Some(format!(":{display}"));
+        status.changed();
     }
 
     fn failed(&mut self, now: Instant) -> Restart {
         // The server is gone, and a program started now must not be pointed at its display: a restart publishes the next.
         gnoblin_client::children::withdraw("DISPLAY");
-        // Nor should a program held for the display wait for one: X11 is off for the revision in force until a server is ready.
-        // The status stays locked until the line is written, so the guardian never reads an earlier revision after a later one.
+        // Nor should a program that waits for the display keep waiting: no display is coming until a server is ready.
         let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
         status.failed = true;
-        if let Some(revision) = status.revision {
-            self.reporter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .write(&report::x11(revision, false));
-        }
+        status.display = None;
+        status.changed();
         drop(status);
         self.inner.failed(now)
     }
@@ -193,9 +208,7 @@ pub(crate) struct XwaylandReconciler {
     path: Option<OsString>,
     /// Builds the session for a set of settings.
     factory: Factory,
-    /// Reports the X11 state to the guardian for each accepted revision.
-    reporter: Arc<Mutex<Reporter>>,
-    /// The revision last reported and whether the running server failed, shared with the session the factory built.
+    /// Whether the running server failed and its display, shared with the session the factory built.
     status: Arc<Mutex<X11Status>>,
 }
 
@@ -205,14 +218,12 @@ impl XwaylandReconciler {
         applied: Option<Settings>,
         path: Option<OsString>,
         factory: Factory,
-        reporter: Arc<Mutex<Reporter>>,
         status: Arc<Mutex<X11Status>>,
     ) -> Self {
         Self {
             applied,
             path,
             factory,
-            reporter,
             status,
         }
     }
@@ -226,21 +237,14 @@ impl XwaylandReconciler {
         settings_for(config.xwayland.as_ref(), self.path.as_deref())
     }
 
-    /// Makes the loop run `desired` for configuration `revision`: a changed set starts a new
-    /// session, and `None` stops the running one. Unchanged settings do nothing. The X11 state
-    /// is reported either way, so an application waiting for `DISPLAY` knows whether to keep
-    /// waiting for this revision.
+    /// Makes the loop run `desired`: a changed set starts a new session, and `None` stops the running one. Unchanged settings
+    /// do nothing.
     ///
     /// # Errors
     ///
     /// The reason the loop refused the change, which leaves the running session as it was.
-    pub(crate) fn apply(
-        &mut self,
-        control: &ControlHandle,
-        revision: u64,
-        desired: Option<Settings>,
-    ) -> Result<(), String> {
-        let result = if desired == self.applied {
+    pub(crate) fn apply(&mut self, control: &ControlHandle, desired: Option<Settings>) -> Result<(), String> {
+        if desired == self.applied {
             Ok(())
         } else {
             // The running server is replaced or stopped, so its display is no longer one to start a program on; the next
@@ -250,8 +254,11 @@ impl XwaylandReconciler {
             match control.set_xwayland(session) {
                 Ok(()) => {
                     self.applied = desired;
-                    // The new session has not failed yet.
-                    self.status.lock().unwrap_or_else(PoisonError::into_inner).failed = false;
+                    // The new session has not failed yet, and has no display until its server is ready.
+                    let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+                    status.failed = false;
+                    status.display = None;
+                    status.changed();
                     Ok(())
                 }
                 Err(message) => {
@@ -261,31 +268,21 @@ impl XwaylandReconciler {
                     Err(message)
                 }
             }
-        };
-        self.report(revision);
-        result
+        }
     }
 
-    /// Reports the X11 state still in force for `revision`, for a configuration that was
-    /// accepted without its X11 settings being applied.
-    pub(crate) fn report(&self, revision: u64) {
-        // The status stays locked until the line is written, so a failure the server reports meanwhile is told after it, for
-        // this revision.
-        let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
-        status.revision = Some(revision);
-        let line = x11_report(self.applied.as_ref(), status.failed, revision);
-        self.reporter
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .write(&line);
+    /// The X11 state to publish: the running server's display once it is ready, and whether one is still coming (a server
+    /// is configured, has not failed, and is not ready yet), so a program that needs `DISPLAY` knows whether to wait.
+    pub(crate) fn state(&self) -> (Option<String>, bool) {
+        let status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        x11_state(self.applied.as_ref(), &status)
     }
 }
 
-/// The X11 state report for `revision`: `pending` while the running session is configured and
-/// its server has not `failed`, which publishes `DISPLAY` once its server is ready, and `off`
-/// when there is no X11 session or its server failed and none has been ready since.
-fn x11_report(applied: Option<&Settings>, failed: bool, revision: u64) -> String {
-    report::x11(revision, applied.is_some() && !failed)
+/// [`XwaylandReconciler::state`] for the settings `applied` and `status`.
+fn x11_state(applied: Option<&Settings>, status: &X11Status) -> (Option<String>, bool) {
+    let pending = applied.is_some() && !status.failed && status.display.is_none();
+    (status.display.clone(), pending)
 }
 
 #[cfg(test)]
@@ -400,11 +397,24 @@ mod tests {
     }
 
     #[test]
-    fn the_x11_report_names_the_revision_and_whether_a_display_is_coming() {
+    fn the_x11_state_says_whether_a_display_is_coming() {
         let settings = Settings::default();
-        assert_eq!(x11_report(Some(&settings), false, 7), "x11 7 pending\n");
-        assert_eq!(x11_report(None, false, 7), "x11 7 off\n");
+        let mut status = X11Status::default();
+        assert_eq!(
+            x11_state(Some(&settings), &status),
+            (None, true),
+            "configured, not ready yet"
+        );
+        assert_eq!(x11_state(None, &status), (None, false), "no X11");
         // A configured server that failed brings no display until one is ready again.
-        assert_eq!(x11_report(Some(&settings), true, 7), "x11 7 off\n");
+        status.failed = true;
+        assert_eq!(x11_state(Some(&settings), &status), (None, false));
+        status.failed = false;
+        status.display = Some(":3".to_owned());
+        assert_eq!(
+            x11_state(Some(&settings), &status),
+            (Some(":3".to_owned()), false),
+            "ready"
+        );
     }
 }

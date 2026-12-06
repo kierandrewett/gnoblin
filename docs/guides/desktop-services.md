@@ -71,8 +71,9 @@ To stop gnome-keyring from starting at login, remove its autostart entries and i
 systemctl --user mask gnome-keyring-daemon.service gnome-keyring-daemon.socket
 ```
 
-Gnoblin's autostart check reads each word of an entry's command, so a shell string that starts gnome-keyring inside one
-word, such as `sh -c "gnome-keyring-daemon --start"`, is not caught. Pass the program as its own word, or remove the entry.
+The `autostart` plugin's check reads each word of an entry's command, so a shell string that starts gnome-keyring inside
+one word, such as `sh -c "gnome-keyring-daemon --start"`, is not caught. Pass the program as its own word, or remove the
+entry.
 
 ## Portals
 

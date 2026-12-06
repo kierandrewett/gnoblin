@@ -29,17 +29,11 @@ workspaces {
 // The bundled plugins are on unless a line turns one off. Mako draws the notifications here, so the toasts step aside.
 notification-toasts false
 
-// Programs that start with the session, and stop when you take them out.
+// The autostart plugin: programs that start once with the session, and stop when you take them out.
 autostart {
-    bar {
-        command "waybar"
-    }
-    notifications {
-        command "mako"
-    }
-    wallpaper {
-        command "swaybg" "--color" "#242424"
-    }
+    bar command="waybar"
+    notifications command="mako"
+    wallpaper command="swaybg --color '#242424'"
 }
 
 // Keys that run a command. A chord a plugin binds, such as Super+1, is refused with the whole section.
@@ -118,7 +112,8 @@ input-sources {
     }
 }
 
-// A four-finger swipe up opens the launcher. The workspace-slide plugin keeps three-finger swipes for workspaces.
+// The touchpad-gestures plugin: a four-finger swipe up opens the launcher. The workspace-slide plugin keeps three-finger
+// swipes for workspaces.
 touchpad-gestures {
     gesture "four-up" {
         gesture "swipe"
@@ -157,11 +152,8 @@ dialogs {
     }
 }
 
-// The visual bell applies at once; the rest of this section at the next login.
-compositor {
-    visual-bell true
-    visual-bell-type "frame-flash"
-}
+// The visual bell: a rung bell flashes the focused window. Without this line no bell flashes.
+visual-bell type="frame-flash"
 
 // Whether Gnoblin is the notification daemon. "auto" claims the name only when a plugin serves it.
 notifications {

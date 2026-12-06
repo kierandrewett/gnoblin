@@ -15,8 +15,11 @@
 //!   removed, and the descriptors themselves are close-on-exec from the moment this process adopts them (`inherit`), so a
 //!   program holds its standard streams and nothing else.
 //!
-//! [`command`] is the one way a program is started for the user: the plugin host's process table and the compositor's
-//! shortcut commands both build theirs here.
+//! [`command`] is the one way a program is started for the user: the plugin host's process table builds its commands here.
+//!
+//! A program started for the user outlives nothing of the session: once this process says where ([`report_to`], the
+//! compositor's guardian report), the plugin host reports each program it starts ([`started`]) and each that ends
+//! ([`ended`]), and the guardian stops the ones still running with the session, before the compositor.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -58,6 +61,35 @@ pub fn withdraw(key: &str) -> Option<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .as_mut()
         .and_then(|published| published.remove(key))
+}
+
+/// Where a program's start and end are reported, or [`None`] while this process reports to nobody.
+type Report = Box<dyn Fn(&str) + Send>;
+static REPORT: Mutex<Option<Report>> = Mutex::new(None);
+
+/// Reports every program started for the user from now on, and its end, as lines `write` sends to the guardian.
+pub fn report_to(write: impl Fn(&str) + Send + 'static) {
+    *REPORT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(write));
+}
+
+/// A program started for the user, `program`, runs in process group `group` (its pid: it leads a group of its own).
+pub fn started(group: u32, program: &str) {
+    let Ok(group) = i32::try_from(group) else {
+        return;
+    };
+    if let Some(write) = REPORT.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        write(&report::process(group, program));
+    }
+}
+
+/// The program of process group `group`, which [`started`] reported, has ended.
+pub fn ended(group: u32) {
+    let Ok(group) = i32::try_from(group) else {
+        return;
+    };
+    if let Some(write) = REPORT.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        write(&report::process_ended(group));
+    }
 }
 
 /// A command that starts `program` for the user: this process's environment with the session's variables over it and the

@@ -113,9 +113,8 @@ fn autostart_config(markers: &[(&str, &std::path::Path)]) -> String {
     text
 }
 
-/// The autostart entries of `config.kdl` start with a session that runs the bundled plugins, which commit no document of their own,
-/// and an entry added to the file while the session runs starts too: the compositor, which reads the file, tells the guardian each
-/// document it accepts.
+/// The autostart entries of `config.kdl` start with a session that runs the bundled plugins (the `autostart` plugin reads its
+/// block), and an entry added to the file while the session runs starts too.
 #[test]
 fn the_autostart_entries_of_config_kdl_start_under_the_bundled_plugins() {
     let prefix = Prefix::new();
@@ -203,7 +202,7 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
         .with_env("DISPLAY", ":4242");
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
-    let started = session.wait_log("the probe starts", |line| line.contains("[guardian] started probe ("));
+    let started = session.wait_log("the probe starts", |line| line.contains("autostart: started probe ("));
     let pid: u32 = started
         .text
         .rsplit_once("pid ")
@@ -295,12 +294,12 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
-/// How long the guardian holds an autostart entry for a display (`DISPLAY_WAIT` in `gnoblin-session`).
+/// How long the `autostart` plugin holds an entry for a display (`X11_WAIT` in `plugins/autostart`).
 const DISPLAY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// What an autostart entry of a session of the bundled plugins is given for X11, with the `PATH` `path` makes under the home's
 /// root and an X server of the host (`:4242`) in the environment the session starts from: the `DISPLAY` the entry got (empty for
-/// none) and how long after the guardian accepted the configuration the entry started.
+/// none) and how long after the `autostart` plugin started the entry started.
 fn autostart_display(path: impl FnOnce(&std::path::Path) -> String) -> (Gnoblin, String, std::time::Duration) {
     let prefix = Prefix::new();
     prefix.install_bundled();
@@ -323,10 +322,10 @@ fn autostart_display(path: impl FnOnce(&std::path::Path) -> String) -> (Gnoblin,
         .with_env("DISPLAY", ":4242");
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
-    let accepted = session.wait_log("the guardian accepts the configuration", |line| {
-        line.contains("[guardian] configuration revision 0 accepted")
+    let accepted = session.wait_log("the autostart plugin runs", |line| {
+        line.contains("the plugin autostart runs from")
     });
-    let started = session.wait_log("the probe starts", |line| line.contains("[guardian] started probe ("));
+    let started = session.wait_log("the probe starts", |line| line.contains("autostart: started probe ("));
     session.wait_for("the probe wrote its DISPLAY", |_| marker.exists());
     let display = std::fs::read_to_string(&marker).expect("the probe's DISPLAY");
     assert!(
@@ -492,6 +491,152 @@ fn the_bundled_plugins_serve_notifications_and_show_each_in_a_toast() {
     });
     session.wait_for("the toast removes itself", |session| {
         !paints(session, "Client: Hello — a body")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// The one directory of records the `autostart` plugin keeps for the session under `runtime` (`gnoblin/autostart/<session id>`).
+fn session_records(session: &mut Gnoblin, runtime: &std::path::Path) -> std::path::PathBuf {
+    let records = runtime.join("gnoblin").join("autostart");
+    session.wait_for("the plugin keeps a record directory for the session", |_| {
+        std::fs::read_dir(&records).is_ok_and(|entries| entries.count() == 1)
+    });
+    std::fs::read_dir(&records)
+        .expect("the records")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .next()
+        .expect("the session's directory")
+}
+
+/// How many lines of the session's log contain `text`.
+fn count(session: &Gnoblin, text: &str) -> usize {
+    session.log().iter().filter(|line| line.text.contains(text)).count()
+}
+
+/// Main 2026-12-06: an entry runs at most once in the session. Its record is written before its program starts, so a plugin
+/// that stops between the two leaves the entry recorded and not run. The boundary: the record is there and nothing ran; the
+/// plugin starts again (turned off and on); the entry does not run, and the log names it. An entry that ran and ended is not
+/// run again either, and is named too.
+#[test]
+fn an_entry_recorded_but_never_started_does_not_run_when_the_plugin_starts_again_and_the_log_names_it() {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let runtime = home.root().to_path_buf();
+    let fixture = home.root().join("fixture");
+    std::fs::create_dir_all(&fixture).expect("the fixture directory");
+    let runs = fixture.join("runs");
+    let lost = fixture.join("lost");
+    let config = |second: bool| {
+        let mut text = format!(
+            "autostart {{\n    first command=\"sh -c 'echo run >> {}'\"\n",
+            runs.display()
+        );
+        if second {
+            text.push_str(&format!("    second command=\"touch {}\"\n", lost.display()));
+        }
+        text.push_str("}\n");
+        text
+    };
+    home.write("config/gnoblin/config.kdl", &config(false));
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_for("the first entry ran", |_| {
+        std::fs::read_to_string(&runs).is_ok_and(|text| text.lines().count() == 1)
+    });
+    let records = session_records(&mut session, &runtime);
+    session.wait_for("the first entry's record names its program", |_| {
+        std::fs::read(records.join("first")).is_ok_and(|bytes| !bytes.starts_with(b"-\n"))
+    });
+
+    // `second` as a plugin that stopped after writing the record and before starting the program leaves it.
+    let mut record = b"-\n".to_vec();
+    for word in ["touch", lost.to_str().expect("a path")] {
+        record.extend_from_slice(word.as_bytes());
+        record.push(0);
+    }
+    std::fs::write(records.join("second"), record).expect("the record");
+
+    // The plugin stops, then starts again with `second` listed.
+    session.home().write("config/gnoblin/config.kdl", "autostart false\n");
+    session.wait_log("the plugin stops", |line| line.contains("the plugin autostart stopped"));
+    session.home().write("config/gnoblin/config.kdl", &config(true));
+    session.wait_for("the plugin starts again", |session| {
+        count(session, "the plugin autostart runs from") >= 2
+    });
+    session.wait_log("the log names the entry recorded but never started", |line| {
+        line.contains("autostart: second was due to start earlier in this session")
+            && line.contains("it does not start again this session")
+    });
+    session.wait_log("the log names the entry that ran and ended", |line| {
+        line.contains("autostart: first ran earlier in this session and has ended")
+    });
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert!(!lost.exists(), "the recorded entry ran:\n{}", session.log_text());
+    assert_eq!(
+        std::fs::read_to_string(&runs).expect("the runs").lines().count(),
+        1,
+        "the entry that ran ran again:\n{}",
+        session.log_text()
+    );
+    assert_eq!(
+        count(&session, "autostart: started second"),
+        0,
+        "{}",
+        session.log_text()
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// An entry taken out of the block has its program stopped: `SIGTERM` to its group, and `SIGKILL` two seconds later to a program
+/// that ignores it. Its record goes, so listing it again starts it again.
+#[test]
+fn an_entry_taken_out_is_stopped_killed_after_two_seconds_if_it_ignores_term_and_starts_again_when_listed_again() {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    let fixture = home.root().join("fixture");
+    std::fs::create_dir_all(&fixture).expect("the fixture directory");
+    let runs = fixture.join("runs");
+    let stubborn = format!(
+        "autostart {{\n    stubborn command=\"sh -c 'trap \\\"\\\" TERM; echo run >> {}; while :; do sleep 0.1; done'\"\n}}\n",
+        runs.display()
+    );
+    home.write("config/gnoblin/config.kdl", &stubborn);
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    let started = session.wait_log("the entry starts", |line| {
+        line.contains("autostart: started stubborn (")
+    });
+    let pid: i32 = started
+        .text
+        .rsplit_once("pid ")
+        .and_then(|(_, rest)| rest.split(')').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no pid in {:?}", started.text));
+    session.wait_for("the entry ran", |_| runs.exists());
+
+    session.home().write("config/gnoblin/config.kdl", "autostart {\n}\n");
+    let stopping = session.wait_log("the plugin stops the entry", |line| {
+        line.contains("autostart: stopping stubborn; the configuration no longer starts it")
+    });
+    let killing = session.wait_log("the entry ignores SIGTERM and is killed", |line| {
+        line.contains("autostart: stubborn did not stop within 2000 ms; killing it")
+    });
+    let waited = killing.at.saturating_duration_since(stopping.at);
+    assert!(
+        waited >= std::time::Duration::from_millis(1900) && waited < std::time::Duration::from_secs(4),
+        "SIGKILL came {waited:?} after SIGTERM"
+    );
+    session.wait_for("the program is gone", |_| {
+        !std::path::Path::new(&format!("/proc/{pid}")).exists()
+            || std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| stat.contains(") Z "))
+    });
+
+    session.home().write("config/gnoblin/config.kdl", &stubborn);
+    session.wait_for("listed again, the entry starts again", |session| {
+        count(session, "autostart: started stubborn (") == 2
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

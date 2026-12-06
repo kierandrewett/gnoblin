@@ -24,23 +24,24 @@ pub enum ChildKind {
     /// `gnoblin --role services`: the D-Bus agents.
     Services,
     /// `xdg-desktop-portal-gnoblin`: the portal backend. The guardian starts it so its bus
-    /// name exists before the front and autostart applications, and it is ready-gated for that.
+    /// name exists before the front and the session's applications, and it is ready-gated for that.
     Portal,
     /// The front a session manager starts in front of the session.
     Front,
-    /// One autostart application, from the configuration's `autostart` table.
-    Autostart,
+    /// A program a plugin of the compositor started, which the compositor reported: the guardian does not start it, but
+    /// stops it with the session, before the children it started itself.
+    PluginProcess,
 }
 
 impl ChildKind {
     /// Whether this kind reports readiness over a channel of its own.
     ///
-    /// An autostart application is a plain desktop application: it has no way to
-    /// say "ready", so it counts as running as soon as it is spawned and the
+    /// A plugin's program is a plain desktop application: it has no way to
+    /// say "ready", so it counts as running as soon as it is reported and the
     /// guardian never kills it for missing a deadline.
     #[must_use]
     pub const fn reports_ready(self) -> bool {
-        !matches!(self, Self::Autostart)
+        !matches!(self, Self::PluginProcess)
     }
 }
 
@@ -135,27 +136,23 @@ pub struct ChildSpec {
     pub ready_within: Option<Tick>,
     /// What happens when its process ends.
     pub restart: Restart,
-    /// The program and arguments an autostart application runs, directly without a
-    /// plugin. Empty for every other kind, whose process the plugin or the session
-    /// manager starts itself.
-    pub command: Vec<String>,
 }
 
 impl ChildSpec {
     /// A child with the policy its kind implies.
     ///
     /// The compositor ends the session when it exits; the plugin and services
-    /// restart with [`Backoff::guardian`]; the front and autostart
-    /// applications are not restarted, because the session manager owns front
+    /// restart with [`Backoff::guardian`]; the front and a plugin's
+    /// programs are not restarted, because the session manager owns front
     /// retries and a user application that dies is not the session's to raise.
-    /// Every kind except autostart applications reports readiness within
+    /// Every kind except a plugin's programs reports readiness within
     /// [`DEFAULT_READY_WITHIN`].
     #[must_use]
     pub fn new(id: ChildId, kind: ChildKind, name: impl Into<String>) -> Self {
         let restart = match kind {
             ChildKind::Compositor => Restart::EndsSession,
             ChildKind::Services | ChildKind::Portal => Restart::Backoff(Backoff::guardian()),
-            ChildKind::Front | ChildKind::Autostart => Restart::Never,
+            ChildKind::Front | ChildKind::PluginProcess => Restart::Never,
         };
         Self {
             id,
@@ -167,18 +164,14 @@ impl ChildSpec {
                 None
             },
             restart,
-            command: Vec::new(),
         }
     }
 
-    /// One autostart application: plain desktop programs with no readiness channel and no
-    /// restart, because a user application that dies is not the session's to raise.
+    /// A program a plugin started, with no readiness channel and no restart, because a user application that dies is not the
+    /// session's to raise.
     #[must_use]
-    pub fn autostart(id: ChildId, name: impl Into<String>, command: Vec<String>) -> Self {
-        Self {
-            command,
-            ..Self::new(id, ChildKind::Autostart, name)
-        }
+    pub fn plugin_process(id: ChildId, name: impl Into<String>) -> Self {
+        Self::new(id, ChildKind::PluginProcess, name)
     }
 }
 
@@ -259,12 +252,12 @@ impl Plan {
     }
 
     /// The session Gnoblin starts today: compositor, services, then the portal when the session has one, then the front
-    /// when the session manager asks for one, then each autostart entry in configuration order. Plugins have no child of
-    /// their own: they run on the compositor's plugin host thread.
+    /// when the session manager asks for one. Plugins have no child of their own: they run on the compositor's plugin host
+    /// thread, and the programs they start join the session as the compositor reports them.
     ///
     /// Services start before the portal and the front because both can reach them, and because a session whose agents
     /// are missing must be visible before user policy runs. Identifiers are assigned `1..=n` in this order.
-    pub fn standard(front: bool, portal: bool, autostart: impl IntoIterator<Item = String>) -> Result<Self, PlanError> {
+    pub fn standard(front: bool, portal: bool) -> Result<Self, PlanError> {
         let mut next = 1;
         let mut children = Vec::new();
         for (kind, name) in [(ChildKind::Compositor, "compositor"), (ChildKind::Services, "services")] {
@@ -277,11 +270,6 @@ impl Plan {
         }
         if front {
             children.push(ChildSpec::new(ChildId::new(next), ChildKind::Front, "front"));
-            next += 1;
-        }
-        for name in autostart {
-            children.push(ChildSpec::new(ChildId::new(next), ChildKind::Autostart, name));
-            next += 1;
         }
         Self::new(children)
     }
@@ -317,17 +305,14 @@ mod tests {
 
     #[test]
     fn plugins_have_no_child_of_their_own_and_the_rest_keep_their_order() {
-        let plan = Plan::standard(true, true, ["app.desktop".to_owned()]).expect("valid plan");
-        assert_eq!(
-            names(&plan),
-            ["compositor", "services", "portal", "front", "app.desktop"]
-        );
+        let plan = Plan::standard(true, true).expect("valid plan");
+        assert_eq!(names(&plan), ["compositor", "services", "portal", "front"]);
         assert_eq!(plan.children()[0].kind, ChildKind::Compositor);
     }
 
     #[test]
     fn without_a_portal_the_plan_is_the_session_it_was_before() {
-        let plan = Plan::standard(false, false, Vec::new()).expect("valid plan");
+        let plan = Plan::standard(false, false).expect("valid plan");
         assert_eq!(names(&plan), ["compositor", "services"]);
     }
 
