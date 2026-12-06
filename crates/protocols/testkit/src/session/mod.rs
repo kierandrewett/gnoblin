@@ -80,6 +80,34 @@ pub struct Handle {
     pub ledger: Arc<Ledger>,
 }
 
+/// Makes an application sandbox, as Flatpak does: a client on `session_socket` creates a `wp_security_context_v1`
+/// listener, and every connection to the returned socket is sandboxed.
+pub fn sandbox_socket(session_socket: &Path) -> SandboxSocket {
+    use std::os::fd::AsFd;
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("sandbox.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("a sandbox listener");
+    let (close_reader, close) = std::io::pipe().expect("a pipe");
+    let mut engine = Client::connect(session_socket);
+    let manager: wp_security_context_manager_v1::WpSecurityContextManagerV1 = engine
+        .globals
+        .bind(&engine.qh, 1..=1, ())
+        .expect("the session socket may create a sandbox");
+    let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &engine.qh, ());
+    context.set_sandbox_engine("org.gnoblin.Test".to_owned());
+    context.set_app_id("org.gnoblin.Sandboxed".to_owned());
+    context.commit();
+    engine.roundtrip();
+    SandboxSocket {
+        path,
+        _engine: engine,
+        _context: context,
+        _close: close,
+        _directory: directory,
+    }
+}
+
 impl Handle {
     /// The socket an ordinary application connects to.
     pub fn socket(&self) -> &Path {
@@ -89,6 +117,20 @@ impl Handle {
     /// The socket the session's own processes connect to.
     pub fn privileged_socket(&self) -> &Path {
         &self.privileged_socket
+    }
+
+    /// Makes an application sandbox on this session ([`sandbox_socket`]).
+    pub fn sandbox_socket(&self) -> SandboxSocket {
+        sandbox_socket(self.socket())
+    }
+
+    /// Connects a client inside a new application sandbox ([`Handle::sandbox_socket`]).
+    pub fn connect_sandboxed(&self) -> Sandboxed {
+        let socket = self.sandbox_socket();
+        Sandboxed {
+            client: Client::connect(&socket.path),
+            _socket: socket,
+        }
     }
 
     /// The window state right now.
@@ -259,6 +301,16 @@ impl Session {
             TreeHooks::default(),
             limits,
         )
+    }
+
+    /// Creates a session whose plugin hooks are `hooks`, so a test can serve a plugin's protocol before clients
+    /// connect.
+    pub fn start_with_hooks(hooks: gnoblin_wayland::PluginHooks) -> Self {
+        let config = Config {
+            hooks,
+            ..crate::stock::config()
+        };
+        Self::launch(Box::new(Headless::new()), config)
     }
 
     /// Creates a session with a plugin's tree attached: the hooks' queue is the plugin's way in and its publish hook
@@ -591,6 +643,24 @@ impl App {
     pub fn has(&self, interface: &str) -> bool {
         self.globals.contains_key(interface)
     }
+}
+
+/// An application sandbox's socket ([`Handle::sandbox_socket`]), with what keeps the sandbox alive: the creating
+/// client, its security context, the close pipe and the socket's directory.
+pub struct SandboxSocket {
+    /// Where a sandboxed client connects.
+    pub path: PathBuf,
+    _engine: Client,
+    _context: wp_security_context_v1::WpSecurityContextV1,
+    _close: std::io::PipeWriter,
+    _directory: tempfile::TempDir,
+}
+
+/// A client inside an application sandbox ([`Handle::connect_sandboxed`]) and the sandbox that keeps it so.
+pub struct Sandboxed {
+    /// The sandboxed client.
+    pub client: Client,
+    _socket: SandboxSocket,
 }
 
 /// A real Wayland client for one connection.

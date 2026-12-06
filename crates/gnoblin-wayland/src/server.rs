@@ -893,9 +893,10 @@ impl Server {
                 // one turn.
                 state.poll_xwayland(&handle, Instant::now());
                 state.sync_authority_lock();
-                for source in state.take_pending_contexts() {
-                    let inserted = handle.insert_source(source, |stream, (), state: &mut State| {
-                        if let Err(error) = state.accept_sandbox(stream) {
+                for pending in state.take_pending_contexts() {
+                    let creator = pending.creator;
+                    let inserted = handle.insert_source(pending.source, move |stream, (), state: &mut State| {
+                        if let Err(error) = state.accept_sandbox(stream, creator) {
                             log::warn!(area = "access", %error, "a sandboxed client could not be inserted");
                         }
                     });

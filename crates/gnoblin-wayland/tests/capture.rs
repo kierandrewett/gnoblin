@@ -1434,11 +1434,12 @@ fn a_window_source_follows_its_window_and_ends_with_it() {
 
 #[test]
 fn a_sandboxed_client_cannot_bind_the_capture_globals() {
-    // An application's connection is unprivileged: it may not see another client's
-    // pixels, and the roster is the one answer both capture protocols read.
+    // A sandboxed connection may not see another client's pixels, and the roster is the one
+    // answer both capture protocols read.
     let session = Session::start();
     session.run(|session| {
-        let client = Client::app(session.socket());
+        let sandbox = gnoblin_wayland_testkit::session::sandbox_socket(session.socket());
+        let client = Client::app(&sandbox.path);
         let advertised = client.advertised();
         for global in [
             "zwlr_screencopy_manager_v1",
@@ -1449,17 +1450,17 @@ fn a_sandboxed_client_cannot_bind_the_capture_globals() {
         ] {
             assert!(
                 !advertised.iter().any(|name| name == global),
-                "{global} must not reach an untrusted connection; it saw {advertised:?}"
+                "{global} must not reach a sandboxed connection; it saw {advertised:?}"
             );
         }
         // And binding it anyway fails, because the global is not in the registry list.
         let screens: Result<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1, _> =
             client.globals.bind(&client.qh, 1..=3, ());
-        assert!(screens.is_err(), "an unprivileged connection cannot bind screencopy");
+        assert!(screens.is_err(), "a sandboxed connection cannot bind screencopy");
 
-        // The same globals are exactly what the session's own socket sees, so the denial
+        // The same globals are exactly what the session socket sees, so the denial
         // is the role and not a missing feature.
-        let mut privileged = Client::capturer(session.privileged_socket());
+        let mut privileged = Client::capturer(session.socket());
         let seen = privileged.advertised();
         for global in [
             "zwlr_screencopy_manager_v1",
@@ -1469,7 +1470,7 @@ fn a_sandboxed_client_cannot_bind_the_capture_globals() {
         ] {
             assert!(
                 seen.iter().any(|name| name == global),
-                "a privileged connection sees {global}; it saw {seen:?}"
+                "a connection on the session socket sees {global}; it saw {seen:?}"
             );
         }
         privileged.roundtrip();

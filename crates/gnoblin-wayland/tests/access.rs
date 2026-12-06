@@ -1,10 +1,10 @@
 //! `wp_security_context_v1` and the per-client access policy, from both sides of the
 //! socket.
 //!
-//! The plan's rule is that access is decided per client, not only per global. That is
-//! only provable with two connections: one on the privileged socket, one on the
-//! ordinary socket, and one inside an application sandbox. Each test connects a real
-//! client on a real socket and asks what the registry answered.
+//! The rule is sway's: a connection on the session socket sees every global the session
+//! enabled, and a connection inside an application sandbox sees the fail-closed list of
+//! ordinary protocols. That is only provable with two connections, so each test connects
+//! real clients on real sockets and asks what the registry answered.
 
 use gnoblin_wayland_testkit::session;
 
@@ -13,10 +13,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
+use gnoblin_wayland::{HookOwner, PluginHooks, ProtocolHandler, ProtocolMessage};
 use session::{Client, Session};
 use wayland_protocols::wp::security_context::v1::client::{wp_security_context_manager_v1, wp_security_context_v1};
 
-/// The globals only a privileged or trusted connection may see.
+/// The globals that act on other clients or on the whole session: every connection on the session socket sees them,
+/// and no sandboxed one does.
 const PRIVILEGED: &[&str] = &[
     "zwlr_layer_shell_v1",
     "zwlr_foreign_toplevel_manager_v1",
@@ -77,15 +79,19 @@ fn create_sandbox(
     (path, context, close_writer)
 }
 
-/// Asserts that a connection sees exactly the ordinary globals and none of the others.
-fn assert_unprivileged(client: &Client, who: &str) {
-    for interface in ORDINARY {
+/// Asserts that a sandboxed connection sees the ordinary globals and blur, and none of the session-wide ones.
+fn assert_sandboxed(client: &Client, who: &str) {
+    for interface in ORDINARY.iter().chain(&["ext_background_effect_manager_v1"]) {
         assert!(
             client.has_global(interface),
             "{who} needs {interface} to be a working client"
         );
     }
-    for interface in PRIVILEGED {
+    for interface in PRIVILEGED.iter().chain(&[
+        "zwlr_screencopy_manager_v1",
+        "ext_session_lock_manager_v1",
+        "wp_security_context_manager_v1",
+    ]) {
         assert!(!client.has_global(interface), "{who} must not see {interface}");
     }
 }
@@ -95,23 +101,16 @@ fn a_sandboxed_client_sees_no_privileged_global() {
     let session = Session::start();
     session.run(|session| {
         let directory = tempfile::tempdir().expect("a temporary directory");
-        let mut plugin = Client::connect(session.privileged_socket());
-        let (sandbox_path, _context, _close) = create_sandbox(&mut plugin, &directory);
+        let mut engine = Client::connect(session.socket());
+        let (sandbox_path, _context, _close) = create_sandbox(&mut engine, &directory);
 
-        // The sandbox engine itself is privileged; what it creates is not.
+        // The sandbox engine runs on the session socket and sees everything; what it creates does not.
         for interface in PRIVILEGED {
-            assert!(
-                plugin.has_global(interface),
-                "the privileged connection sees {interface}"
-            );
+            assert!(engine.has_global(interface), "the session socket sees {interface}");
         }
 
         let mut sandboxed = Client::connect(Path::new(&sandbox_path));
-        assert_unprivileged(&sandboxed, "a sandboxed client");
-        assert!(
-            !sandboxed.has_global("wp_security_context_manager_v1"),
-            "a sandbox may not create another sandbox"
-        );
+        assert_sandboxed(&sandboxed, "a sandboxed client");
 
         // The marking is a policy, not a broken connection: the sandboxed client maps a
         // window and the session serves it like any other.
@@ -122,11 +121,73 @@ fn a_sandboxed_client_sees_no_privileged_global() {
 }
 
 #[test]
-fn an_unprivileged_client_sees_no_privileged_global() {
+fn a_terminal_style_client_sees_every_enabled_global() {
+    // Anything started from a terminal, autostart or a shortcut connects to WAYLAND_DISPLAY and is an ordinary
+    // connection: as on sway, it sees screencopy, layer-shell and data-control, and may create a sandbox.
     let session = Session::start();
     session.run(|session| {
-        let application = Client::connect(session.socket());
-        assert_unprivileged(&application, "an application");
+        let terminal = Client::connect(session.socket());
+        for interface in ORDINARY.iter().chain(PRIVILEGED).chain(&[
+            "zwlr_screencopy_manager_v1",
+            "ext_session_lock_manager_v1",
+            "wp_security_context_manager_v1",
+            "ext_background_effect_manager_v1",
+        ]) {
+            assert!(
+                terminal.has_global(interface),
+                "the session socket advertises {interface}"
+            );
+        }
+    });
+}
+
+/// A plugin's protocol with one global, for the test that plugin-served globals pass the access decision.
+const PLUGIN_PROTOCOL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="test_plugin_access">
+  <interface name="test_plugin_access_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+  </interface>
+</protocol>"#;
+
+/// A plugin that ignores every request.
+struct Quiet;
+impl ProtocolHandler for Quiet {
+    fn message(&self, _: &ProtocolMessage<'_>) {}
+}
+
+#[test]
+fn a_plugin_global_is_hidden_from_a_sandboxed_client() {
+    let hooks = PluginHooks::new();
+    let owner = HookOwner {
+        generation: 1,
+        plugin: "access-test".to_owned(),
+        rank: 0,
+        active: true,
+    };
+    hooks
+        .serve_protocol(
+            &owner,
+            PLUGIN_PROTOCOL,
+            "test_plugin_access_manager_v1",
+            1,
+            Box::new(Quiet),
+        )
+        .expect("the protocol is servable");
+    let session = Session::start_with_hooks(hooks);
+    session.run(|session| {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let mut engine = Client::connect(session.socket());
+        assert!(
+            engine.has_global("test_plugin_access_manager_v1"),
+            "the session socket sees the plugin's global"
+        );
+        let (sandbox_path, _context, _close) = create_sandbox(&mut engine, &directory);
+        let sandboxed = Client::connect(Path::new(&sandbox_path));
+        assert!(sandboxed.has_global("wl_compositor"), "the sandbox is a working client");
+        assert!(
+            !sandboxed.has_global("test_plugin_access_manager_v1"),
+            "a plugin's global is not on the sandbox list, so a sandbox does not see it"
+        );
     });
 }
 
@@ -146,55 +207,18 @@ fn the_privileged_socket_is_owner_only() {
 }
 
 #[test]
-fn screencopy_is_granted_on_the_privileged_socket_only() {
-    let session = Session::start();
-    session.run(|session| {
-        let privileged = Client::connect(session.privileged_socket());
-        assert!(
-            privileged.has_global("zwlr_screencopy_manager_v1"),
-            "the privileged socket grants screencopy"
-        );
-        let application = Client::connect(session.socket());
-        assert!(
-            !application.has_global("zwlr_screencopy_manager_v1"),
-            "the ordinary socket does not: an application must not copy another client's pixels"
-        );
-    });
-}
-
-#[test]
-fn a_privileged_client_sees_every_privileged_global() {
-    let session = Session::start();
-    session.run(|session| {
-        let privileged = Client::connect(session.privileged_socket());
-        for interface in PRIVILEGED {
-            assert!(
-                privileged.has_global(interface),
-                "the privileged socket advertises {interface}"
-            );
-        }
-        for interface in ORDINARY {
-            assert!(
-                privileged.has_global(interface),
-                "and the ordinary ones as well: {interface}"
-            );
-        }
-    });
-}
-
-#[test]
 fn a_disabled_protocol_is_advertised_to_nobody() {
     let mut protocols = gnoblin_config::Protocols::default();
     protocols.toggles.insert(gnoblin_config::Protocol::WlrLayerShell, false);
     let session = Session::start_with(protocols);
     session.run(|session| {
-        let privileged = Client::connect(session.privileged_socket());
+        let application = Client::connect(session.socket());
         assert!(
-            !privileged.has_global("zwlr_layer_shell_v1"),
+            !application.has_global("zwlr_layer_shell_v1"),
             "the configuration gate comes before the roster's: nobody sees it"
         );
         assert!(
-            privileged.has_global("zwlr_foreign_toplevel_manager_v1"),
+            application.has_global("zwlr_foreign_toplevel_manager_v1"),
             "and every other protocol is untouched"
         );
     });
@@ -205,8 +229,8 @@ fn a_sandboxed_client_still_uses_the_ordinary_clipboard() {
     let session = Session::start();
     session.run(|session| {
         let directory = tempfile::tempdir().expect("a temporary directory");
-        let mut plugin = Client::connect(session.privileged_socket());
-        let (sandbox_path, _context, _close) = create_sandbox(&mut plugin, &directory);
+        let mut engine = Client::connect(session.socket());
+        let (sandbox_path, _context, _close) = create_sandbox(&mut engine, &directory);
         let mut sandboxed = Client::connect(Path::new(&sandbox_path));
 
         // The sandbox flag denies the *managers*, not the clipboard an application
@@ -273,29 +297,27 @@ fn a_filtered_registry_round_trip_does_not_deadlock() {
             })
         };
 
-        // The allowed side of the filter: a connection that may see the privileged globals
-        // binds one, which is a request the filter answers for.
-        let mut privileged = Client::connect(session.privileged_socket());
-        let plugin: wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1 = privileged
+        // The allowed side of the filter: a connection on the session socket binds a global the filter answers for.
+        let mut application = Client::connect(session.socket());
+        let plugin: wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1 = application
             .globals
-            .bind(&privileged.qh, 1..=4, ())
-            .expect("the privileged socket sees zwlr_layer_shell_v1");
-        privileged.roundtrip();
+            .bind(&application.qh, 1..=4, ())
+            .expect("the session socket sees zwlr_layer_shell_v1");
+        application.roundtrip();
         drop(plugin);
 
-        // The denying side: every privileged global is refused to an ordinary application,
-        // and refusing each one is a filter call under the connection's own lock.
-        let mut application = Client::connect(session.socket());
-        application.roundtrip();
+        // The denying side: every privileged global is refused to a sandbox, and refusing each one is a filter call
+        // under the connection's own lock.
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let (sandbox_path, _context, _close) = create_sandbox(&mut application, &directory);
+        let mut sandboxed = Client::connect(Path::new(&sandbox_path));
+        sandboxed.roundtrip();
         assert!(
-            application.has_global("wl_compositor"),
+            sandboxed.has_global("wl_compositor"),
             "the connection is a working client"
         );
         for interface in PRIVILEGED {
-            assert!(
-                !application.has_global(interface),
-                "an application must not see {interface}"
-            );
+            assert!(!sandboxed.has_global(interface), "a sandbox must not see {interface}");
         }
 
         finished.store(true, Ordering::SeqCst);

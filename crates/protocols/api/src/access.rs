@@ -17,22 +17,24 @@
 //! A connection's role is recorded when the connection is accepted, not inferred from
 //! a request later, because every request arrives *after* the registry answer and
 //! could therefore only be refused, never hidden. The compositor marks its own clients
-//! trusted, the guardian's capture clients view and the privileged socket's connections
-//! privileged; every other connection is an
-//! application, and what an application sees is its access profile's answer: the
-//! `access { profile "NAME" { allow …; deny … } }` globs of the configuration, by
-//! interface name, for every global including the core ones. An application with no
-//! profile sees only the globals that were never privileged.
+//! trusted, the guardian's capture clients view and the connections of a
+//! `wp_security_context_v1` listener sandboxed; every other connection is unprivileged.
+//!
+//! The rule is the one sway and Hyprland follow: an unprivileged connection, which is
+//! anything on `WAYLAND_DISPLAY`, sees every global the session enabled (`protocols { }`
+//! still turns a protocol off for everybody) except Gnoblin's own view-source global, which
+//! is the guardian's view role's. A sandboxed connection sees the fail-closed
+//! [`APP_PROFILE_ALLOW`] list of ordinary protocols, by interface name, and never more than
+//! the connection that created its security context.
 //!
 //! ## Failure modes first
 //!
-//! 1. **A privileged global leaks to a sandboxed client.** Sandboxing is a denial no
-//!    other role can override: `a_sandboxed_client_sees_no_privileged_global` in
-//!    `tests/access.rs`.
-//! 2. **A global is advertised to a client that never earned it.** An unknown
-//!    connection is unprivileged, which is the safe default rather than a privileged
-//!    one: `an_unprivileged_client_sees_no_privileged_global` and the `decide` unit
-//!    tests at the bottom of this module.
+//! 1. **A privileged global leaks to a sandboxed client.** The sandbox list names the
+//!    ordinary protocols one by one, so a protocol added later stays hidden from sandboxes
+//!    until someone adds it on purpose: `a_sandboxed_client_sees_no_privileged_global` in
+//!    `tests/access.rs` and `the_sandbox_list_names_no_privileged_global` below.
+//! 2. **A sandbox gets more than its creator.** The creator's role is recorded with the
+//!    sandboxed connection and bounds it: `a_sandbox_never_sees_more_than_its_creator` below.
 //! 3. **A disabled global is still visible.** Protocol gating is an earlier answer than
 //!    the roster's: [`Global::is_advertised`] says whether the configuration kept the
 //!    global at all, so a session with data-control turned off advertises it to
@@ -104,13 +106,12 @@ pub enum Global {
 }
 
 impl Global {
-    /// Whether this global needs a privileged connection to see it.
+    /// Whether this global acts on other clients or on the whole session, so that a
+    /// sandbox must never see it.
     ///
-    /// The default answer is yes, which is the safe direction: a global a lane adds
-    /// without thinking about it is hidden from applications rather than leaked to
-    /// them. An unprivileged global — one every application legitimately needs, such
-    /// as an idle-notify or an input-method manager — says so here and
-    /// [`decide`] then admits every role that is not sandboxed.
+    /// The default answer is yes, which is the safe direction. An unprivileged global
+    /// says so here. The sandbox list ([`APP_PROFILE_ALLOW`]) is checked against this by
+    /// `the_sandbox_list_names_no_privileged_global`.
     #[must_use]
     pub const fn is_privileged(self) -> bool {
         match self {
@@ -303,12 +304,6 @@ impl ClientRole {
     }
 }
 
-/// Whether `interface` is the name of a global [`Global::is_privileged`] claims.
-#[must_use]
-pub fn is_privileged_interface(interface: &str) -> bool {
-    Global::of_interface(interface).is_some_and(Global::is_privileged)
-}
-
 /// Whether the glob `pattern` matches all of `text`: `*` is any run of characters, `?` one character, every other
 /// character itself.
 #[must_use]
@@ -341,28 +336,13 @@ pub fn glob_matches(pattern: &str, text: &str) -> bool {
     pattern[p..].iter().all(|c| *c == '*')
 }
 
-/// One access profile: the interface-name globs a connection of the profile may see.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Profile {
-    /// A global is visible when one of these matches its interface name...
-    pub allow: Vec<String>,
-    /// ...and none of these does.
-    pub deny: Vec<String>,
-}
-
-impl Profile {
-    /// Whether a connection of this profile sees the global advertised as `interface`.
-    #[must_use]
-    pub fn sees(&self, interface: &str) -> bool {
-        self.allow.iter().any(|glob| glob_matches(glob, interface))
-            && !self.deny.iter().any(|glob| glob_matches(glob, interface))
-    }
-}
-
-/// The `allow` globs of the shipped `app` profile: the ordinary protocols, named one by one, and no deny list.
+/// The interface-name globs a sandboxed connection may see: the ordinary protocols, named one by one.
 ///
-/// Fail closed: a privileged protocol added later matches none of these unless someone adds it here on purpose,
-/// which `the_shipped_app_profile_sees_no_privileged_global` catches.
+/// Fail closed: a protocol added later matches none of these unless someone adds it here on purpose, which
+/// `the_sandbox_list_names_no_privileged_global` checks for every privileged global. `ext_session_lock_manager_v1`
+/// is not here (a sandbox must not lock the session), nor is `wp_security_context_manager_v1` (a sandbox must not
+/// make another sandbox), nor `ext_idle_notifier_v1` (whether the user is at the keyboard is not an app's to watch;
+/// its own filter refuses sandboxes too).
 pub const APP_PROFILE_ALLOW: &[&str] = &[
     "wl_*",
     "xdg_*",
@@ -380,7 +360,6 @@ pub const APP_PROFILE_ALLOW: &[&str] = &[
     "wp_cursor_shape_manager_v1",
     "wp_linux_drm_syncobj_manager_v1",
     "wp_commit_timing_manager_v1",
-    "wp_security_context_manager_v1",
     "zwp_pointer_gestures_v1",
     "zwp_relative_pointer_manager_v1",
     "zwp_idle_inhibit_manager_v1",
@@ -390,30 +369,31 @@ pub const APP_PROFILE_ALLOW: &[&str] = &[
     "zwp_text_input_manager_v3",
     "zwp_linux_dmabuf_v1",
     "zwp_tablet_manager_v2",
-    "ext_idle_notifier_v1",
     "ext_background_effect_manager_v1",
     "org_kde_kwin_server_decoration_manager",
     "org_kde_kwin_appmenu_manager",
 ];
 
-/// The decision for one connection and one registry interface.
+/// Whether the glob list [`APP_PROFILE_ALLOW`] names `interface`.
+#[must_use]
+pub fn sandbox_sees(interface: &str) -> bool {
+    APP_PROFILE_ALLOW.iter().any(|glob| glob_matches(glob, interface))
+}
+
+/// The decision for one role and one registry interface.
 ///
 /// A pure function so the rule can be read and tested without a session: the view role
-/// earns only what it was started for, a trusted service everything but the owner's
-/// view-source global, the privileged socket everything, a sandbox no global this crate serves, and
-/// an application what its profile allows or, with no profile, exactly the globals [`Global::is_privileged`]
-/// does not claim.
+/// earns only what it was started for; a trusted service and an unprivileged connection every
+/// global the session enabled but the view-source global, which only the guardian's view role
+/// reads; and a sandbox the ordinary protocols of [`APP_PROFILE_ALLOW`]. A sandbox's creator
+/// bounds it further in [`Access::allows_interface`].
 #[must_use]
-pub fn decide(role: ClientRole, profile: Option<&Profile>, interface: &str) -> bool {
+pub fn decide(role: ClientRole, interface: &str) -> bool {
     match role {
         ClientRole::View => VIEW_INTERFACES.contains(&interface),
-        ClientRole::Trusted => interface != Global::ViewSource.as_str(),
+        ClientRole::Trusted | ClientRole::Unprivileged => interface != Global::ViewSource.as_str(),
         ClientRole::Privileged => true,
-        ClientRole::Sandboxed => Global::of_interface(interface).is_none(),
-        ClientRole::Unprivileged => profile.map_or_else(
-            || !is_privileged_interface(interface),
-            |profile| profile.sees(interface),
-        ),
+        ClientRole::Sandboxed => sandbox_sees(interface),
     }
 }
 
@@ -445,9 +425,9 @@ pub trait AccessPolicy: Send + Sync + 'static {
 struct Membership {
     /// What the connection is.
     role: ClientRole,
-    /// The access profile the connection was given, by name. `None`, or a name the configuration no longer has,
-    /// means the globals that were never privileged.
-    profile: Option<Arc<str>>,
+    /// For a sandboxed connection, the role of the connection that created its security context: the sandbox never
+    /// sees a global that role does not.
+    creator: Option<ClientRole>,
     /// The connection's number in this session, handed out in accept order.
     number: u32,
 }
@@ -460,8 +440,6 @@ struct Membership {
 #[derive(Debug, Default)]
 pub struct Access {
     connections: Mutex<HashMap<ClientKey, Membership>>,
-    /// The configuration's access profiles, by name. Always locked after `connections`, never before.
-    profiles: Mutex<HashMap<String, Profile>>,
     /// Roles the compositor has promised to a process, before it connects.
     ///
     /// A view extension is spawned as an ordinary client of the
@@ -508,31 +486,17 @@ impl Access {
             |record| record.number,
         );
         log::debug!(area = "access", client = ?client, role = role.as_str(), number, "recorded");
-        let profile = connections.get(client).and_then(|record| record.profile.clone());
-        connections.insert(client.clone(), Membership { role, profile, number });
+        let creator = connections.get(client).and_then(|record| record.creator);
+        connections.insert(client.clone(), Membership { role, creator, number });
     }
 
-    /// Gives a connection the access profile `profile`, or takes its profile away.
-    ///
-    /// The profile is named, not copied, so a configuration that changes the profile changes what the connection sees.
-    pub fn assign(&self, client: &ClientKey, profile: Option<&str>) {
-        let mut connections = self.connections();
-        if let Some(record) = connections.get_mut(client) {
-            log::debug!(area = "access", client = ?client, profile, "profile assigned");
-            record.profile = profile.map(Arc::from);
+    /// Records the role of the connection that created a sandboxed connection's security context, which bounds what
+    /// the sandbox sees.
+    pub fn bound_by(&self, client: &ClientKey, creator: ClientRole) {
+        if let Some(record) = self.connections().get_mut(client) {
+            log::debug!(area = "access", client = ?client, creator = creator.as_str(), "bounded by its creator");
+            record.creator = Some(creator);
         }
-    }
-
-    /// The name of the access profile a connection holds.
-    #[must_use]
-    pub fn profile_of(&self, client: &ClientKey) -> Option<Arc<str>> {
-        self.connections().get(client).and_then(|record| record.profile.clone())
-    }
-
-    /// Replaces the configuration's access profiles. The caller tells each connection's registry what changed.
-    pub fn set_profiles(&self, profiles: HashMap<String, Profile>) {
-        log::debug!(area = "access", profiles = profiles.len(), "profiles replaced");
-        *self.profiles.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = profiles;
     }
 
     /// Every recorded connection.
@@ -595,17 +559,14 @@ impl Access {
         self.allows_interface(client, global.as_str())
     }
 
-    /// Whether a connection may see the registry global whose interface is `interface`: [`decide`] for its role and
-    /// the profile it holds. An unknown connection is an application with no profile.
+    /// Whether a connection may see the registry global whose interface is `interface`: [`decide`] for its role, and
+    /// for a sandbox also for the role of its creator ([`bounded`]). An unknown connection is unprivileged.
     #[must_use]
     pub fn allows_interface(&self, client: &ClientKey, interface: &str) -> bool {
-        let connections = self.connections();
-        let Some(record) = connections.get(client) else {
-            return decide(ClientRole::Unprivileged, None, interface);
-        };
-        let profiles = self.profiles.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let profile = record.profile.as_deref().and_then(|name| profiles.get(name));
-        decide(record.role, profile, interface)
+        self.connections().get(client).map_or_else(
+            || decide(ClientRole::Unprivileged, interface),
+            |record| bounded(record.role, record.creator, interface),
+        )
     }
 
     /// The roster, or an empty one if a panic poisoned it.
@@ -656,12 +617,12 @@ impl Registration {
     /// interface is `interface`: [`Access::allows_interface`].
     ///
     /// Answered from the roster alone, so it is safe inside a global filter. A registration
-    /// not yet attached belongs to a connection with no recorded role: an application with no profile.
+    /// not yet attached belongs to a connection with no recorded role: an unprivileged one.
     #[must_use]
     pub fn allows_interface(&self, interface: &str) -> bool {
         let guard = self.client.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.as_ref().map_or_else(
-            || decide(ClientRole::Unprivileged, None, interface),
+            || decide(ClientRole::Unprivileged, interface),
             |client| self.access.allows_interface(client, interface),
         )
     }
@@ -676,22 +637,19 @@ impl Drop for Registration {
     }
 }
 
+/// [`decide`] for `role`, bounded by `creator`'s answer when the connection was made through a creator's security
+/// context: a sandbox never sees more than the connection that made it.
+#[must_use]
+pub fn bounded(role: ClientRole, creator: Option<ClientRole>, interface: &str) -> bool {
+    decide(role, interface) && creator.is_none_or(|creator| decide(creator, interface))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{APP_PROFILE_ALLOW, ClientRole, Global, Profile, VIEW_INTERFACES, decide, glob_matches};
+    use super::{APP_PROFILE_ALLOW, ClientRole, Global, VIEW_INTERFACES, bounded, decide, glob_matches, sandbox_sees};
 
-    fn sees(role: ClientRole, profile: Option<&Profile>, global: Global) -> bool {
-        global
-            .interfaces()
-            .iter()
-            .all(|interface| decide(role, profile, interface))
-    }
-
-    fn profile(allow: &[&str], deny: &[&str]) -> Profile {
-        Profile {
-            allow: allow.iter().map(|glob| (*glob).to_owned()).collect(),
-            deny: deny.iter().map(|glob| (*glob).to_owned()).collect(),
-        }
+    fn sees(role: ClientRole, global: Global) -> bool {
+        global.interfaces().iter().all(|interface| decide(role, interface))
     }
 
     #[test]
@@ -709,91 +667,99 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_app_profile_sees_no_privileged_global() {
+    fn the_sandbox_list_names_no_privileged_global() {
         // Fail closed, stated as a test: every global that needs privilege, and the seat's two powerful halves,
-        // are invisible to the shipped `app` profile. A privileged protocol whose name one of the app globs would
-        // match fails here, so it cannot reach applications by accident.
-        let app = profile(APP_PROFILE_ALLOW, &[]);
+        // are invisible to a sandbox. A privileged protocol whose name one of the sandbox globs would match fails
+        // here, so it cannot reach sandboxes by accident.
+        assert!(!APP_PROFILE_ALLOW.is_empty());
         for global in Global::ALL {
             if !global.is_privileged() && !matches!(global, Global::InputMethod | Global::VirtualKeyboard) {
                 continue;
             }
             for interface in global.interfaces() {
-                assert!(!app.sees(interface), "the app profile must not see {interface}");
+                assert!(!sandbox_sees(interface), "a sandbox must not see {interface}");
             }
         }
+    }
+
+    #[test]
+    fn a_sandbox_sees_the_ordinary_protocols_and_blur_but_not_the_session_lock() {
         for ordinary in [
             "wl_compositor",
             "wl_seat",
             "xdg_wm_base",
             "wp_viewporter",
             "zwp_linux_dmabuf_v1",
+            "ext_background_effect_manager_v1",
         ] {
-            assert!(app.sees(ordinary), "the app profile must see {ordinary}");
+            assert!(decide(ClientRole::Sandboxed, ordinary), "a sandbox must see {ordinary}");
+        }
+        for hidden in [
+            "ext_session_lock_manager_v1",
+            "wp_security_context_manager_v1",
+            "zwlr_layer_shell_v1",
+            "zwlr_screencopy_manager_v1",
+            "ext_data_control_manager_v1",
+            "a_global_nobody_has_named_yet",
+        ] {
+            assert!(
+                !decide(ClientRole::Sandboxed, hidden),
+                "a sandbox must not see {hidden}"
+            );
         }
     }
 
     #[test]
-    fn allow_then_deny() {
-        let desktop = profile(&["*"], &["zwlr_gamma*"]);
-        assert!(desktop.sees("zwlr_layer_shell_v1"));
-        assert!(!desktop.sees("zwlr_gamma_control_manager_v1"));
-        assert!(
-            !profile(&[], &[]).sees("wl_compositor"),
-            "an empty profile sees nothing, core included"
-        );
-    }
-
-    #[test]
-    fn a_profile_decides_core_globals_too() {
-        let narrow = profile(&["wl_shm"], &[]);
-        assert!(decide(ClientRole::Unprivileged, Some(&narrow), "wl_shm"));
-        assert!(!decide(ClientRole::Unprivileged, Some(&narrow), "wl_compositor"));
-        assert!(!decide(ClientRole::Unprivileged, Some(&narrow), "xdg_wm_base"));
-    }
-
-    #[test]
-    fn no_profile_means_exactly_the_globals_never_privileged() {
+    fn an_unprivileged_connection_sees_every_global_but_the_view_source() {
         for global in Global::ALL {
             assert_eq!(
-                sees(ClientRole::Unprivileged, None, global),
-                !global.is_privileged(),
+                sees(ClientRole::Unprivileged, global),
+                global != Global::ViewSource,
                 "{}",
                 global.as_str()
             );
         }
-        for core in ["wl_compositor", "xdg_wm_base", "ext_session_lock_manager_v1", "wl_seat"] {
-            assert!(decide(ClientRole::Unprivileged, None, core), "{core}");
+        for core in [
+            "wl_compositor",
+            "ext_session_lock_manager_v1",
+            "wp_security_context_manager_v1",
+            "a_global_nobody_has_named_yet",
+        ] {
+            assert!(decide(ClientRole::Unprivileged, core), "{core}");
         }
     }
 
     #[test]
-    fn a_profile_that_allows_everything_sees_every_privileged_global() {
-        let all = profile(&["*"], &[]);
-        for global in Global::ALL {
+    fn a_sandbox_never_sees_more_than_its_creator() {
+        // A view-role creator sees `wl_shm` and the capture globals only; a sandbox it made keeps the intersection.
+        assert!(bounded(ClientRole::Sandboxed, Some(ClientRole::View), "wl_shm"));
+        assert!(!bounded(ClientRole::Sandboxed, Some(ClientRole::View), "wl_compositor"));
+        assert!(!bounded(
+            ClientRole::Sandboxed,
+            Some(ClientRole::View),
+            "ext_image_copy_capture_manager_v1"
+        ));
+        // An unprivileged creator narrows nothing the sandbox list allows.
+        for interface in ["wl_compositor", "xdg_wm_base", "ext_background_effect_manager_v1"] {
             assert!(
-                sees(ClientRole::Unprivileged, Some(&all), global),
-                "{}",
-                global.as_str()
+                bounded(ClientRole::Sandboxed, Some(ClientRole::Unprivileged), interface),
+                "{interface}"
             );
         }
-    }
-
-    #[test]
-    fn a_sandboxed_client_is_refused_every_served_global_and_keeps_the_core() {
-        let all = profile(&["*"], &[]);
-        for global in Global::ALL {
-            assert!(!sees(ClientRole::Sandboxed, None, global), "{}", global.as_str());
-            assert!(!sees(ClientRole::Sandboxed, Some(&all), global), "{}", global.as_str());
-        }
-        assert!(decide(ClientRole::Sandboxed, None, "wl_compositor"));
+        assert!(!bounded(
+            ClientRole::Sandboxed,
+            Some(ClientRole::Unprivileged),
+            "zwlr_screencopy_manager_v1"
+        ));
+        // No creator recorded: the role's own answer.
+        assert!(bounded(ClientRole::Unprivileged, None, "zwlr_screencopy_manager_v1"));
     }
 
     #[test]
     fn a_trusted_service_sees_everything_but_the_view_source_global() {
         for global in Global::ALL {
             assert_eq!(
-                sees(ClientRole::Trusted, None, global),
+                sees(ClientRole::Trusted, global),
                 global != Global::ViewSource,
                 "{}",
                 global.as_str()
@@ -825,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_role_is_the_one_that_grants_nothing() {
+    fn the_default_role_is_an_ordinary_connection() {
         assert_eq!(ClientRole::default(), ClientRole::Unprivileged);
     }
 
@@ -839,9 +805,8 @@ mod tests {
                 "gnoblin_view_source_manager_v1"
             ]
         );
-        let all = profile(&["*"], &[]);
         for interface in VIEW_INTERFACES {
-            assert!(decide(ClientRole::View, None, interface), "{interface}");
+            assert!(decide(ClientRole::View, interface), "{interface}");
         }
         for interface in [
             "wl_compositor",
@@ -854,8 +819,7 @@ mod tests {
             "zwlr_screencopy_manager_v1",
             "a_global_nobody_has_named_yet",
         ] {
-            assert!(!decide(ClientRole::View, None, interface), "{interface}");
-            assert!(!decide(ClientRole::View, Some(&all), interface), "{interface}");
+            assert!(!decide(ClientRole::View, interface), "{interface}");
         }
     }
 

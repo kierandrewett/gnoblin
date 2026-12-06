@@ -11,15 +11,16 @@
 //! A privileged global carries a per-client filter its own module wires to the roster
 //! ([`gnoblin_wayland_api::access::decide`]). A *core* global does not: `wl_compositor`, `wl_seat`,
 //! `xdg_wm_base` and `ext_session_lock_manager_v1` are created by Smithay's own states with no
-//! filter, and every client is meant to see them. A role that must see none of them cannot be
+//! filter. A role that must see none of them (the `view` role), or only some (a sandbox), cannot be
 //! expressed in a filter that is not there, and wiring a filter into each of fifty globals
 //! would leave the next global added to default to visible.
 //!
 //! Every global the state serves, Smithay's and this crate's and a compat extension's, is
 //! bound through `State: GlobalDispatch<I, U>`, so this is the one place every global passes.
-//! The gate asks [`gnoblin_wayland_api::access::ClientRole::sees_interface`], which for the `view` role is
-//! an allow-list by interface name: a global added later is hidden from it until someone adds
-//! the name on purpose. It runs *in addition to* the global's own filter, never instead of it.
+//! The gate asks [`gnoblin_wayland_api::access::Access::allows_interface`], which for the `view`
+//! role and for a sandbox is an allow-list by interface name: a global added later is hidden
+//! from them until someone adds the name on purpose. It runs *in addition to* the global's own
+//! filter, never instead of it.
 //!
 //! The backend asks `can_view` both when it lists the registry and when a client binds, so a
 //! hidden global is neither advertised nor bindable by a guessed name: the backend refuses the

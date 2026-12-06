@@ -1341,8 +1341,8 @@ struct PluginObject {
 }
 
 impl GlobalHandler<State> for PluginGlobal {
-    /// A plugin's global is decided by its interface name like every other global: the connection's role and access
-    /// profile ([`gnoblin_wayland_api::access::Access::allows_interface`]). A connection that did not come through the accept
+    /// A plugin's global is decided by its interface name like every other global, by the connection's role
+    /// ([`gnoblin_wayland_api::access::Access::allows_interface`]): a sandbox does not see it. A connection that did not come through the accept
     /// path carries no registration and is not narrowed, as in `dispatch.rs`.
     fn can_view(&self, _client: ClientId, data: &Arc<dyn ClientData>, _global: GlobalId) -> bool {
         data.downcast_ref::<crate::glue::ClientState>()

@@ -1,4 +1,4 @@
-//! A sandboxed client is refused the background-effect manager by the access roster.
+//! A sandboxed client is offered the background-effect manager and refused the session lock (gnoblin-q9bg).
 //!
 //! The roster's promise is keyed by process, so this test owns its test binary: a
 //! sandboxed promise made here must not reach a test that expects an unprivileged
@@ -31,7 +31,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
 }
 
 #[test]
-fn a_sandboxed_client_is_not_offered_the_background_effect_manager() {
+fn a_sandboxed_client_is_offered_blur_but_not_the_session_lock() {
     let session = Session::start(Some(ClientRole::Sandboxed));
     session.run(|handle| {
         let stream = UnixStream::connect(handle.socket()).expect("the session is listening");
@@ -48,8 +48,12 @@ fn a_sandboxed_client_is_not_offered_the_background_effect_manager() {
             "the registry is live: the sandbox still gets the core globals; it saw {interfaces:?}"
         );
         assert!(
-            !interfaces.iter().any(|name| name == "ext_background_effect_manager_v1"),
-            "a sandboxed client must not see the blur manager; it saw {interfaces:?}"
+            interfaces.iter().any(|name| name == "ext_background_effect_manager_v1"),
+            "blur reads nothing outside the client's own surface, so a sandbox may use it; it saw {interfaces:?}"
+        );
+        assert!(
+            !interfaces.iter().any(|name| name == "ext_session_lock_manager_v1"),
+            "a sandboxed client must not be able to lock the session; it saw {interfaces:?}"
         );
     });
 }
