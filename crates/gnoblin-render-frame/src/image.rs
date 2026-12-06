@@ -1,9 +1,7 @@
 //! A frame's pixels, copied out of a renderer.
 //!
-//! This is the software path's readback and the shape every renderer's readback
-//! will have, because the plan's parity rule compares *semantic pixel probes* and
-//! a probe is a colour at a point of an [`Image`]. Capture, the diagnostics
-//! overlay and the tests all read the same type.
+//! This is the readback every renderer gives: a test probes a colour at a point of
+//! an [`Image`]. Capture, the diagnostics overlay and the tests all read the same type.
 //!
 //! # Orientation and colour space
 //!
@@ -21,7 +19,7 @@
 //!   function applied and no colour profile: colour management belongs to
 //!   Gnoblin's own pipeline, which does not exist yet. A probe is therefore
 //!   comparable with the 8-bit colour a client put in its buffer, which is
-//!   exactly what a parity check needs.
+//!   what a pixel probe needs.
 //!
 //! # Failure modes
 //!

@@ -59,9 +59,8 @@ impl RendererKind {
     pub const AUTO: Self = Self::Software;
 
     /// The order `compositor.renderer = auto` tries renderers on the nested backend when the host names a render node:
-    /// GLES first, as the hardware backend's `auto` is, because only GLES hands its frame to the host as a GPU buffer
-    /// (Vulkan reads every frame back into shared memory), then Vulkan, then software, which always starts. Each
-    /// renderer that does not start is logged with why.
+    /// GLES first, as the hardware backend's `auto` is, then Vulkan, then software, which always starts. Each renderer
+    /// that does not start is logged with why.
     pub const NESTED_AUTO: [Self; 3] = [Self::Gles, Self::Vulkan, Self::Software];
 
     /// The renderer's name, for a log line and a startup report.

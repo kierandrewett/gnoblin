@@ -2,8 +2,7 @@
 //! the test harness.
 //!
 //! One input injection path (EIS) serves remote desktop and the test harness, and input goes in through EIS on every
-//! target. A remote desktop session, a
-//! parity scenario and an integration test therefore all produce input the same way,
+//! target. A remote desktop session and an integration test therefore produce input the same way,
 //! through an EI client that this module answers, so a grab, a binding or the session
 //! lock's input gate cannot behave differently for one of them.
 //!

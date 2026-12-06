@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-sdkgen"
-description = "The one generator of every language SDK: Rust, Python and TypeScript bindings and their editor files, rendered from the schema catalog and the two ABI crates at build time."
+description = "The SDK generator: the Rust bindings and their editor files, rendered from the schema catalog and the two ABI crates at build time."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

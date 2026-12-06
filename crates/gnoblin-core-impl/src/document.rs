@@ -10,8 +10,8 @@
 //! The ledger lays over the document in force, and nothing else changes: the document is what the compositor last accepted, else the one the
 //! session started with (the last accepted document of the previous login, which the compositor reads from its store), so a section no
 //! setting of the ledger names (`appearance`, `cursor`, the autostart entries) is carried over untouched. The keys an earlier commit of this plugin
-//! set are taken out first ([`gnoblin_config::patch`]), so a reload whose new generation no longer writes a setting takes it back, as
-//! it does for a TypeScript plugin. A plugin that wrote nothing commits nothing and changes nothing: the document of a session whose plugin has no
+//! set are taken out first ([`gnoblin_config::patch`]), so a reload whose new generation no longer writes a setting takes it back. A
+//! plugin that wrote nothing commits nothing and changes nothing: the document of a session whose plugin has no
 //! settings is the previous login's. Nothing is sent when the result is the document already in force.
 //!
 //! # When it commits

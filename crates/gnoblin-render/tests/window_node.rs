@@ -1,5 +1,5 @@
-//! The window node's rules (crates/gnoblin-render/DESIGN.md, section 3.2): who may make a `window` or a `surface`
-//! node, who may move the toplevel surface node, and that no window sits inside another window.
+//! The window node's rules (`crates/gnoblin-render/DESIGN.md`, "Rules the core enforces"): who may make a `window` or a
+//! `surface` node, who may move the toplevel surface node, and that no window sits inside another window.
 //!
 //! Every refusal test asserts the tree hash is unchanged afterwards: a refused transaction changes nothing.
 

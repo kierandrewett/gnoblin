@@ -13,7 +13,7 @@
 //! buffer is what [`Backend::screenshot`] reads back.
 //!
 //! The virtual output's size is settable, which is how a test drives a mode change
-//! and how the parity harness will run a session at a fixed size.
+//! and runs a session at a fixed size.
 //!
 //! ## Choosing the renderer
 //!

@@ -67,7 +67,7 @@
 //!    lost.** The diffs are computed from the snapshot, and the pure mapping is
 //!    tested on its own in `ipc::session`'s tests.
 //!
-//! # Where the next lane plugs in
+//! # Where a new subsystem plugs in
 //!
 //! Every seam below is a trait, a channel or a match arm, so a subsystem lands
 //! without editing an existing module:
@@ -417,8 +417,8 @@ impl Compositor {
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned());
         let started_document = config.started_with.as_ref().map(gnoblin_config::Config::document_json);
-        // The accepted document the session starts with asks for reduced motion the way a commit does: a plugin that commits no document of
-        // its own (a Rust or a Python one) would otherwise never see its setting take effect.
+        // The accepted document the session starts with asks for reduced motion the way a commit does: a plugin that commits no
+        // document of its own would otherwise never see its setting take effect.
         let started_reduced_motion = config
             .started_with
             .as_ref()

@@ -2,8 +2,8 @@
 //!
 //! The compositor thread owns Smithay, the calloop loop and the scene, and it **never runs plugin code**: a plugin that is
 //! slow or hung cannot stall a frame. The plugin runs on [`InProcPlugin`]'s thread and talks to the tree through an
-//! [`InProcLink`], an implementation of the same `TreeLink` a socket plugin uses, so a plugin runtime (the JavaScript one, a
-//! native module through the plugin host) cannot tell which one it was given.
+//! [`InProcLink`], an implementation of the same `TreeLink` a socket plugin uses, so a plugin cannot tell which one it was
+//! given.
 //!
 //! # One tree host
 //!

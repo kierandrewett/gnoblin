@@ -7,8 +7,8 @@
 //! `appearance` section, which the compositor applies as soon as the document is committed. The ledger is the generation's: it holds what was
 //! written, in the order each setting was first written, and a number that grows with each change. `document` is its text in the document's
 //! own spelling (`{"input":{"mouse":{"speed":0.5}},"compositor":{"user-shaders":false},"appearance":{"color-scheme":"prefer-dark"}}`); a host
-//! commits it, and commits it again when `document_revision` has grown: the JavaScript runtime for a TypeScript plugin, and for every other
-//! plugin the core's plugin host (`crate::document`). Writing none takes a setting back to the system's. This module reaches no compositor: a
+//! commits it, and commits it again when `document_revision` has grown: the core's plugin host (`crate::document`). Writing none takes a
+//! setting back to the system's. This module reaches no compositor: a
 //! write is checked against the ranges the configuration schema accepts, and nothing more.
 
 use gnoblin_config::appearance::{Accent, AccentRgb};

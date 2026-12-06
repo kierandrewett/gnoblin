@@ -37,7 +37,7 @@
 //!
 //! `Super+Alt+F9`, `Ctrl+q` and `Super+Button1` are read as `<Super><Alt>F9`, `<Control>q` and `<Super>Button1`: the words
 //! before the last plus must be the modifiers above (no brackets, any case), and a key that is the plus sign is `plus`
-//! (`Super++`). It is one grammar, so the Rust, Python and TypeScript SDKs and the configuration all read a chord the same way.
+//! (`Super++`). It is one grammar, so the SDK and the configuration read a chord the same way.
 //! The bracket form stays the written form (`Display`), and a chord with both brackets and plus signs is refused.
 //!
 //! # Refused forms

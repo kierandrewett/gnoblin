@@ -1,8 +1,8 @@
 //! A scripted scenario for the std library's tests: the launcher loads a plugin, plays the script the test wrote, and prints what the
 //! windows look like after each step.
 //!
-//! The script is a file of lines (`GNOBLIN_TEST_SCRIPT` names it); the same lines are played by the test itself over the TypeScript
-//! library, so the two worlds see one sequence of events and the test compares what each left in the tree.
+//! The script is a file of lines (`GNOBLIN_TEST_SCRIPT` names it), taken from a recorded `tiling_*.json` fixture; the test compares
+//! what the plugin left in the tree with the windows the fixture recorded.
 //!
 //! ```text
 //! create ID TITLE             a window opens (it does not take the keyboard)

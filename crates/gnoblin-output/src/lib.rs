@@ -48,8 +48,7 @@
 //!
 //! # Failure modes first
 //!
-//! The plan's component card and the transaction in "Phase 4: feature parity" give
-//! this list, extended with the ways the layout engine and the parser can go wrong.
+//! The list covers the output transaction, the layout engine and the parser.
 //! Each entry names the test that covers it in `tests/failure_modes.rs` unless it
 //! says otherwise.
 //!

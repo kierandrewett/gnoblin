@@ -3,7 +3,7 @@
 //!
 //! Gnoblin renders on GLES, with Pixman for software rendering, and this crate is the Pixman
 //! half: it needs no GPU, no EGL and no session, so it runs in CI and it is what the
-//! integration tests and the parity harness read pixels from. The GLES and Vulkan
+//! integration tests read pixels from. The GLES and Vulkan
 //! renderers draw the same [`OutputFrame`] without changing it.
 //!
 //! # Why Pixman and not our own rasteriser

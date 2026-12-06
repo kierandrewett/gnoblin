@@ -3,8 +3,7 @@
 //!
 //! The generator is a small hand-written xorshift so the suite needs no dependency
 //! and every failure is reproducible from its seed. Each sequence replays twice and
-//! the effect streams must match, which is the determinism promise the parity
-//! harness relies on.
+//! the effect streams must match, so the model is deterministic.
 //!
 //! Invariants (from [`OutputModel::check_invariants`]):
 //!

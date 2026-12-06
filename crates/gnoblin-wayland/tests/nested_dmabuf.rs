@@ -15,7 +15,7 @@
 //! `created` and `failed`), the nested backend's buffer ring, the attach, damage and commit, the host's release, the
 //! pacing, the resize, and the fallback. What stays unproven is GBM allocation on a real device, and the GLES renderer's
 //! copy into a buffer it allocated: `gnoblin-render-gles`'s own tests and `tests/dmabuf_capture_gpu.rs` prove the copy on a
-//! machine with a GPU, and `contributing/real-hardware-verification.md` lists the owner-run check of the whole path.
+//! machine with a GPU, and "Verify on real hardware" in `CONTRIBUTING.md` lists the owner-run check of the whole path.
 
 use gnoblin_wayland_testkit::stock;
 mod mock_gpu;

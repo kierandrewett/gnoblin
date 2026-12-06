@@ -4,7 +4,7 @@
 //! checked in under `tests/golden/`, so a change to a blur kernel, a shadow falloff, a tint or the group-opacity rule
 //! shows as a diff in a file, not as a probe that happens to still hold. The two GPU renderers draw the same cases
 //! against the same files: a case one of them draws differently is a disagreement settled by the design
-//! (`gnoblin-render-vulkan/DESIGN.md`, section 6), not by whichever picture is newer.
+//! (`crates/gnoblin-render-vulkan/DESIGN.md`, "Effects"), not by whichever picture is newer.
 //!
 //! A golden is text, one row of the picture a line and one pixel a word of eight hex digits (`rrggbbaa`), so a diff can
 //! be read. A pixel matches within the case's own tolerance on every channel: one rounding step of one driver differs

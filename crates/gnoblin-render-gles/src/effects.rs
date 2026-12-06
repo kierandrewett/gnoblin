@@ -1,5 +1,5 @@
 //! The effects of one layer: outer and inset shadows, the backdrop blur, the background, the filter, the layer's own
-//! pixels and the borders, drawn in the order `crates/gnoblin-render-vulkan/DESIGN.md` section 6.1 fixes.
+//! pixels and the borders, in the order "Paint order of one layer" in `crates/gnoblin-render-vulkan/DESIGN.md` fixes.
 //!
 //! The order is by kind, whatever order the effects are listed in; within a kind the list order is the paint order.
 //!

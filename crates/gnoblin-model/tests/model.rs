@@ -3,8 +3,7 @@
 //!
 //! The generator is a small hand-written xorshift so the suite needs no dependency
 //! and every failure is reproducible from its seed. Each seed is replayed twice and
-//! the two observation streams must match, which is the determinism the parity
-//! harness and the QEMU runs will rely on.
+//! the two observation streams must match, so the model is deterministic.
 //!
 //! What is checked after every step:
 //!

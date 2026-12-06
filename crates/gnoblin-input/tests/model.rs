@@ -2,7 +2,7 @@
 //!
 //! The generator is a small hand-written xorshift, so the suite needs no dependency and a
 //! failure is reproducible from its seed. Each sequence runs twice: the recorded decision
-//! stream must be identical, which is the determinism the parity harness relies on.
+//! stream must be identical, so the decisions are deterministic.
 //!
 //! Invariants:
 //!

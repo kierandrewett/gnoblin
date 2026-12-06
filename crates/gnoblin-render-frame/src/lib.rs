@@ -15,7 +15,7 @@
 //! | [`capabilities`] | what a renderer draws, as the renderer states it: its effect kinds and whether it draws Views |
 //! | [`shader`]   | the WGSL passes and the uniform block: written once, no GPU API         |
 //! | [`view_scene`] | a View's source subtree, for a renderer that draws it into a texture    |
-//! | [`image`]    | the RGBA8 readback a screenshot, capture and the parity probes use      |
+//! | [`image`]    | the RGBA8 readback a screenshot, capture and the pixel probes use       |
 //! | [`dmabuf`]   | whether each plane of a client's dmabuf is a dma-buf the renderer may map |
 //! | [`yuv`]      | how a two-plane YUV buffer's samples become RGB in the renderers' conversion passes |
 //! | [`error`]    | [`error::RenderError`], the small `Copy` reason a renderer could not draw |

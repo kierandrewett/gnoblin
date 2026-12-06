@@ -173,9 +173,9 @@ pub mod code {
     pub const DENIED: &str = "denied";
     /// The slot name is not one this build has.
     pub const UNKNOWN_SLOT: &str = "unknown-slot";
-    /// A reload was refused by the runtime, which kept the last accepted document.
+    /// A reload was refused by the session owner, which kept the last accepted document.
     pub const CONFIG_REJECTED: &str = "config-rejected";
-    /// No runtime role is connected, so nothing can reload the configuration.
+    /// No session owner is connected, so nothing can reload the configuration.
     pub const NO_RUNTIME: &str = "no-runtime";
     /// The session runs no plugin host in the compositor's process, so there is no plugin to list or call.
     pub const NO_PLUGIN_HOST: &str = "no-plugin-host";
@@ -2155,8 +2155,8 @@ mod tests {
     #[test]
     fn a_request_answer_is_flagged_sensitive_and_redacts() {
         // The failure mode: a prompt's password travels in an answer, the layer is
-        // not an object member, and nothing flags the frame, so a log or the parity
-        // recorder keeps the bytes. `request.answer` is a schema member with a
+        // not an object member, and nothing flags the frame, so a log keeps the
+        // bytes. `request.answer` is a schema member with a
         // secret field, so the envelope the client builds is flagged and the one
         // thing that may be shown loses the payload.
         const SECRET: &[u8] = b"hunter2";

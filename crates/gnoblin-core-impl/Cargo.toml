@@ -48,8 +48,8 @@ gnoblin-compat-host = { path = "../compat/gnoblin-compat-host", default-features
 # plugin host's verbs reach.
 gnoblin-client = { path = "../gnoblin-client" }
 gnoblin-proto = { path = "../gnoblin-proto" }
-# The configuration document a plugin without a runtime of its own commits (`document`): the document tree, its validation and the
-# helpers that lay a plugin's keys over the document in force, as the JavaScript runtime does.
+# The configuration document a plugin commits (`document`): the document tree, its validation and the helpers that lay a plugin's
+# keys over the document in force.
 gnoblin-config = { path = "../gnoblin-config" }
 # The compositor's object model: the values of a verb's arguments, its answers and the signals it raises, as the owner socket carries
 # them.
@@ -67,7 +67,7 @@ gnoblin-tree-client = { path = "../gnoblin-tree-client" }
 # The wake descriptor (an epoll set over an eventfd, a timerfd and the link's descriptor) and the verbs thread's wake-up.
 rustix = { workspace = true, features = ["event", "time"] }
 # Test only (`test-driver`): the fake compositor the scenario driver gives the plugins it loads, so one process can load a plugin
-# `.so` and drive it with windows and keys. It is the same fake the JavaScript runtime's tests use. A shipped core has no use for
+# `.so` and drive it with windows and keys. A shipped core has no use for
 # it, and `cargo xtask dist-check` rejects the driver's export.
 gnoblin-testkit = { path = "../gnoblin-testkit", optional = true }
 
