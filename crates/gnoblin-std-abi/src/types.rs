@@ -594,8 +594,8 @@ abi_structs! {
         pub workspace: GnoblinStdWorkspace,
         /// With `STD_OUTPUT_HAS_RECT`: the output's rectangle in the compositor's logical pixels.
         pub rect: GnoblinStdRect,
-        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the room the plugin's bars
-        /// take (`output_set_insets`).
+        /// With `STD_OUTPUT_HAS_RECT`: what a layout tiles in on this output alone: its rectangle less the strips its layer
+        /// surfaces reserve (the screen node's `reserved`) and the room the plugin's bars take (`output_set_insets`).
         pub area: GnoblinStdRect,
     }
 

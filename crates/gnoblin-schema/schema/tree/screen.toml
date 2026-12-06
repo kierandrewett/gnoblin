@@ -390,6 +390,16 @@ since = "0.2.0"
 default = ""
 readonly = true
 
+# The strips the output's layer surfaces reserve (their exclusive zones, or the `reserve` a plugin gave a surface it places), summed
+# per edge, in pixels: top, right, bottom, left. Read-only. The work area a window manager places windows in is the output less
+# these; std's work area also takes off the room `desks.set_insets` gave the plugin's own bars, so the two add once each.
+[[object.property]]
+name = "reserved"
+type = "list<double>"
+since = "0.2.0"
+default = [0.0, 0.0, 0.0, 0.0]
+readonly = true
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or

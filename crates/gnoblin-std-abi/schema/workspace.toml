@@ -1837,7 +1837,8 @@ returns = "object:output_desk"
 name = "output"
 type = "uint"
 
-# The room the plugin's bars take from the top and the bottom of `output`: every workspace is laid out in what is left.
+# The room the plugin's bars take from the top and the bottom of `output`: every workspace is laid out in what is left. It is
+# taken on top of the strips the output's layer surfaces reserve (the screen node's `reserved`), each counted once.
 [[object.method]]
 name = "set_insets"
 since = "0.2.0"

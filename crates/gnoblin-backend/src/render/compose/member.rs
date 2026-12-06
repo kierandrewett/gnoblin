@@ -220,6 +220,8 @@ pub mod screen {
         RENDERER_DRIVER = "renderer_driver";
         /// What the driver says of its version.
         RENDERER_DRIVER_INFO = "renderer_driver_info";
+        /// The strips the output's layer surfaces reserve: top, right, bottom, left.
+        RESERVED = "reserved";
     }
 }
 

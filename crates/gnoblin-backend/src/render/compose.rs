@@ -102,7 +102,7 @@ use gnoblin_render::{
     TrackStart, TweenPlayer,
 };
 use gnoblin_types::{
-    Color, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
+    Color, Insets, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
 };
 use gnoblin_wayland_types::decoration::{DecorationWanted, WindowDecoration};
 
@@ -913,6 +913,17 @@ impl Composer {
         for (key, value) in values {
             self.write(node, key, value);
         }
+    }
+
+    /// Publishes the strips an output's layer surfaces reserve to its screen node's `reserved` (top, right, bottom, left),
+    /// announced as a `set` only when it differs from what the node holds. An output with no screen node yet publishes
+    /// nothing.
+    pub fn set_output_reserved(&mut self, output: OutputId, reserved: Insets) {
+        let Some(node) = self.screens.get(&output).copied() else {
+            return;
+        };
+        let sides = [reserved.top, reserved.right, reserved.bottom, reserved.left].map(f64::from);
+        self.write(node, member::screen::RESERVED, TreeValue::ListDouble(sides.to_vec()));
     }
 
     /// Publishes the bytes an output's renderer holds, and the bytes capture keeps of its last frame, to its screen
