@@ -105,7 +105,7 @@ workspace up in the `on_added` handler.
 - An app ID matches as a whole string. To match a prefix, use `starts_with`.
 - Placement happens when a window is added. You can move the window afterwards, and the rule does not run again for it.
 
-See [Workspaces](/guides/workspaces) and [Window rules](/guides/window-rules#send-a-window-to-a-workspace).
+See [Workspaces](/guides/workspaces) and the `workspace` setting in [Window rules](/guides/window-rules#settings).
 
 ## Next: dim unfocused windows
 
