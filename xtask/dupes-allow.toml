@@ -3444,3 +3444,81 @@ left = "gnoblin-render-software::Conversions"
 right = "gnoblin-render-vulkan::ColourPictures"
 kind = "same-shape"
 reason = "both are a per-surface map of converted pictures and a list of the surfaces a frame read, which is every such cache's shape; the pictures are CPU bytes and Vulkan images"
+
+[[allow]]
+left = "gnoblin-backend-drm::Facts"
+right = "gnoblin-window-match::Facts"
+kind = "same-name"
+reason = "what libinput reports of a device, and what a window match tests of a window: unrelated"
+
+[[allow]]
+left = "gnoblin-backend-drm::Refused"
+right = "gnoblin-plugin-window-rules::Refused"
+kind = "same-name"
+reason = "a DRM request the kernel refused, and a config value window-rules could not use: unrelated"
+
+[[allow]]
+left = "gnoblin-compat-core::Rule"
+right = "gnoblin-plugin-window-rules::Rule"
+kind = "same-name"
+reason = "a compat adapter's refusal rule, and one `rule` of the window-rules block: unrelated"
+
+[[allow]]
+left = "gnoblin-lock::State"
+right = "gnoblin-plugin-window-rules::State"
+kind = "same-name"
+reason = "each crate's own state; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::Border"
+right = "gnoblin-render::Border"
+kind = "same-name"
+reason = "a rule's `border` setting as written (width and colour text), handed to std's style; the renderer's border is resolved pixels and colour"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::Rule"
+right = "xtask::Rule"
+kind = "same-name"
+reason = "one `rule` of the window-rules block, and a workspace dependency rule: unrelated"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::Shadow"
+right = "gnoblin-render::Shadow"
+kind = "same-name"
+reason = "a rule's `shadow` setting as written (colour text), handed to std's style; the renderer's shadow is resolved pixels and colour"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::State"
+right = "gnoblin-service-notifications::State"
+kind = "same-name"
+reason = "each crate's own state; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::State"
+right = "gnoblin-std-impl::State"
+kind = "same-name"
+reason = "each crate's own state; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::State"
+right = "gnoblin-wayland::State"
+kind = "same-name"
+reason = "each crate's own state; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-plugin-window-rules::State"
+right = "xdg-desktop-portal-gnoblin::State"
+kind = "same-name"
+reason = "each crate's own state; the name is shared, the meaning is not"
+
+[[allow]]
+left = "gnoblin-render-frame::Text"
+right = "gnoblin-window-match::Text"
+kind = "same-name"
+reason = "a shader's text uniform, and a window match's test of one text: unrelated"
+
+[[allow]]
+left = "gnoblin-std-impl::Match"
+right = "gnoblin-window-match::Match"
+kind = "same-name"
+reason = "std's match of a display, and a config window match: unrelated"
