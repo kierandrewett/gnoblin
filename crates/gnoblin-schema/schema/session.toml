@@ -59,10 +59,10 @@ since = "0.2.0"
 # An application rang the bell: `gtk_shell1.system_bell` or the display's own bell.
 #
 # A signal and not a property because there is no state to read afterwards: a reader
-# reacts to the change. Whether the bell is visual, audible or both is configuration
-# (`compositor.visual_bell`, `compositor.audible_bell`) and `gnoblin-a11y`'s decision,
-# so the signal carries the count and nothing that would make the compositor's choice
-# for it.
+# reacts to the change. Whether the bell flashes, sounds or both is the plugins' decision
+# (the opt-in `visual-bell` plugin, which its own `visual-bell` section in `config.kdl`
+# turns on) and `gnoblin-a11y`'s, so the signal carries the count and nothing that would
+# make the compositor's choice for it.
 [[object.signal]]
 name = "bell"
 since = "0.2.0"

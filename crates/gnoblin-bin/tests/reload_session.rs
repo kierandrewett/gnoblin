@@ -544,6 +544,11 @@ fn a_session_with_no_plugin_installed_lists_each_bundled_one_as_missing() {
         plugin_rows(session).len() == gnoblin_kdl::BUNDLED.len()
     });
     for row in plugin_rows(&session) {
+        // An opt-in bundled plugin (the visual bell) is off with no section, so it is not looked for.
+        if gnoblin_kdl::OPT_IN.contains(&row["name"].as_str().unwrap_or("")) {
+            assert_eq!(row["state"], "disabled", "{row}");
+            continue;
+        }
         assert_eq!(row["state"], "missing", "{row}");
         assert!(
             row["error"]
