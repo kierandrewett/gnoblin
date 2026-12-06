@@ -106,8 +106,11 @@ struct Dirty {
 pub(crate) struct ClientProps {
     /// The plugin marked the client floating: a layout leaves it where it is.
     floating: bool,
-    /// The plugin keeps the client over the windows of its workspace that are not kept above: a raise of another puts it back on top.
-    keep_above: bool,
+    /// The user's choice to keep the client over the windows of its workspace that are not kept above (a window menu's Always on top),
+    /// or none while the user made none. It wins over `keep_above_rule`.
+    keep_above_choice: Option<bool>,
+    /// A rule's word that the client is kept above (the `window-rules` plugin's `keep-above`): it holds while the user made no choice.
+    keep_above_rule: bool,
     /// The room the client's frame takes round its content.
     inset: Inset,
     /// The generation that set the inset, while it is not zero: the room is that plugin's frame, and goes when it retires
@@ -134,9 +137,14 @@ impl ClientProps {
         self.floating
     }
 
-    /// Whether the plugin keeps the client above the others of its workspace.
+    /// Whether the client is kept above the others of its workspace: the user's choice when there is one, else the rule's word.
     pub(crate) fn keep_above(&self) -> bool {
-        self.keep_above
+        self.keep_above_choice.unwrap_or(self.keep_above_rule)
+    }
+
+    /// Whether a rule keeps the client above, whatever the user chose.
+    pub(crate) fn keep_above_rule(&self) -> bool {
+        self.keep_above_rule
     }
 
     /// The room the client's frame takes round its content.
@@ -187,9 +195,14 @@ impl ClientProps {
         self.dirty.invalidate = true;
     }
 
-    /// Keeps the client over the other windows of its workspace, or stops. The stack changes at the next raise.
-    pub(crate) fn set_keep_above(&mut self, keep_above: bool) {
-        self.keep_above = keep_above;
+    /// Records the user's choice to keep the client above the other windows of its workspace, or not. A rule's word no longer counts.
+    pub(crate) fn choose_keep_above(&mut self, keep_above: bool) {
+        self.keep_above_choice = Some(keep_above);
+    }
+
+    /// Records a rule's word that the client is kept above, or not. It counts only while the user made no choice.
+    pub(crate) fn set_keep_above_rule(&mut self, keep_above: bool) {
+        self.keep_above_rule = keep_above;
     }
 
     /// Sets the room the client's frame takes: four finite numbers of at least 0, as `owner`'s frame. A new inset lays the workspace out

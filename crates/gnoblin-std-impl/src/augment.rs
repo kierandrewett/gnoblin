@@ -21,7 +21,7 @@
 //! | `client.output`, `moveToOutput` | the output that shows the window's workspace, and a move to the workspace an output shows |
 //! | `client.frameInset` | the room the window's frame takes, as the decorations told the library |
 //! | `client.floating`, `floatingBounds` | the window's `ClientState.floating` and `floatingBounds`, read and written |
-//! | `client.keepAbove` | whether the window stays over the others of its workspace (`policy::stack`) |
+//! | `client.keepAbove`, `keepAboveRule` | whether the window stays over the others of its workspace: the user's choice, else a rule's (`policy::stack`) |
 //! | `client.moveWithKeys`, `resizeWithKeys` | the keyboard mode of `Repositioning` for the window (`policy`) |
 //! | `output.workspace`, `area`, `show` | the workspace the output shows, its work area, and showing one there (`workspace_objects`) |
 //! | `gnoblin.show` | the same call as `gnoblin.workspaces.show` |
@@ -110,6 +110,12 @@ pub(crate) fn register(builder: &mut Builder) {
         })
         .method("set_keep_above", |_, cx, args| {
             crate::workspace_objects::set_client_keep_above(cx, &args[0], &args[1])
+        })
+        .method("keep_above_rule", |_, cx, args| {
+            crate::workspace_objects::client_keep_above_rule(cx, &args[0])
+        })
+        .method("set_keep_above_rule", |_, cx, args| {
+            crate::workspace_objects::set_client_keep_above_rule(cx, &args[0], &args[1])
         })
         .method("move_with_keys", |_, cx, args| {
             crate::policy::reposition_with_keys(cx, &args[0], false)

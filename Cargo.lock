@@ -1911,7 +1911,6 @@ name = "gnoblin-plugin-window-rules"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
- "gnoblin-config",
  "gnoblin-kdl",
  "regex",
 ]

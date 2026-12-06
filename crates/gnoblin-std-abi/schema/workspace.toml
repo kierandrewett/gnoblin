@@ -2081,10 +2081,18 @@ type = "object:layout_rect"
 since = "0.2.0"
 optional = true
 
-# Whether the window stays over the windows of its workspace that are not kept above: a raise of another window puts it back on top
-# (under a fullscreen window). The stack follows at the next raise; `WindowState.raise` of the window puts it on top now.
+# Whether the window stays over the windows of its workspace that are not kept above: a window that maps or is raised goes under it,
+# and a fullscreen window over it. Reading gives the user's choice when there is one, else `keep_above_rule`; writing is the user's
+# choice (a window menu's Always on top), which a rule no longer changes. A window that is kept above now goes on top at once.
 [[augment.property]]
 name = "keep_above"
+type = "bool"
+since = "0.2.0"
+
+# A rule's word that the window is kept above (the bundled `window-rules` plugin writes it): it counts while the user made no choice
+# through `keep_above`. Reading gives the rule's word, whatever the user chose.
+[[augment.property]]
+name = "keep_above_rule"
 type = "bool"
 since = "0.2.0"
 

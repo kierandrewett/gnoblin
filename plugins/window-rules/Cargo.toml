@@ -12,13 +12,15 @@ publish.workspace = true
 name = "window_rules"
 crate-type = ["cdylib"]
 
+# The block comes from the core (`g.config()`), with the place each key was written, so a mistake is logged with its line.
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
-# Reads the plugin's own block of config.kdl with the place each value was written, so a mistake is logged with its line.
-gnoblin-config = { path = "../../crates/gnoblin-config" }
-gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
 # The `*-regex` matches.
 regex.workspace = true
+
+# The unit tests read a config.kdl as the session does and hand its block over in the core's records.
+[dev-dependencies]
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
 
 [lints]
 workspace = true

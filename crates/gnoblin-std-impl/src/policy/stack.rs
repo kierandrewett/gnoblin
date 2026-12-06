@@ -103,6 +103,29 @@ pub(super) fn raise(rt: &Runtime, client: u64) {
     }
 }
 
+/// A window mapped over every other: the windows kept above go back over it, then each fullscreen window of their workspaces over them.
+/// The new window's workspace may not be known yet, so every kept-above window goes; one on a hidden workspace is not seen either way.
+pub(super) fn cover_new(rt: &Runtime, client: u64) {
+    if kept_above(rt, client) {
+        return;
+    }
+    let mut workspaces = Vec::new();
+    for other in stack(rt) {
+        if other != client && kept_above(rt, other) && !nodes::flag(&rt.g, other, "fullscreen") {
+            to_top(rt, other);
+            workspaces.push(workspace_of(rt, other));
+        }
+    }
+    if workspaces.is_empty() {
+        return;
+    }
+    for other in stack(rt) {
+        if other != client && nodes::flag(&rt.g, other, "fullscreen") && workspaces.contains(&workspace_of(rt, other)) {
+            to_top(rt, other);
+        }
+    }
+}
+
 /// Whether a plugin keeps `client` above the other windows of its workspace (`client.keep_above`).
 fn kept_above(rt: &Runtime, client: u64) -> bool {
     look(rt.ctx, |st| {

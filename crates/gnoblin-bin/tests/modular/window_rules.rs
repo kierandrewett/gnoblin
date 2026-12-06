@@ -11,7 +11,9 @@ use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, save_over}
 use crate::support::{Mapper, snapshot};
 
 use super::bundled_plugins::{start, super_drag};
-use super::desktop_windows::{NO_PINGS, SCREEN, open, rect_of, titlebar_of, wait_focused, window_of};
+use super::desktop_windows::{
+    NO_PINGS, SCREEN, choose, open, open_menu, rect_of, titlebar_of, wait_focused, window_of,
+};
 use super::native_workspaces::Panel;
 
 /// The evdev code of the key `2`.
@@ -20,6 +22,23 @@ const KEY_2: u32 = 3;
 const BUTTON_LEFT: u32 = 0x110;
 /// How long a test waits to see that something does not happen.
 const QUIET: Duration = Duration::from_millis(1500);
+
+/// The window of the app that is on top of the others: the last window of the tree.
+fn top_window(session: &Gnoblin) -> Option<String> {
+    snapshot(&session.ipc())
+        .into_iter()
+        .filter(|node| node.class == "window")
+        .map(|node| node.app_id)
+        .next_back()
+}
+
+/// Clicks the bottom right corner of the window of `app`, and waits until it has the keyboard.
+fn click_corner(session: &mut Gnoblin, pointer: &mut Pointer, app: &str) {
+    let (x, y, width, height) = rect_of(session, app).expect("the window");
+    pointer.move_to((x + width - 5.0) as u32, (y + height - 5.0) as u32);
+    pointer.click(BUTTON_LEFT);
+    wait_focused(session, app);
+}
 
 /// The window node of `app`, as the tree holds it now.
 fn node_of(session: &Gnoblin, app: &str) -> Option<Properties> {
@@ -230,16 +249,8 @@ fn what_a_window_has_while_it_matches_follows_its_title_and_a_saved_block_applie
     });
     // Kept above: a click on the other window raises it under the follower.
     let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
-    let (x, y, width, height) = rect_of(&session, "other").expect("other");
-    pointer.move_to((x + width - 5.0) as u32, (y + height - 5.0) as u32);
-    pointer.click(BUTTON_LEFT);
-    wait_focused(&mut session, "other");
-    let order: Vec<String> = snapshot(&session.ipc())
-        .into_iter()
-        .filter(|node| node.class == "window")
-        .map(|node| node.app_id)
-        .collect();
-    assert_eq!(order.last().map(String::as_str), Some("follower"), "{order:?}");
+    click_corner(&mut session, &mut pointer, "other");
+    assert_eq!(top_window(&session).as_deref(), Some("follower"));
 
     // The title leaves the match: all of it goes.
     follower.set_title(0, "plain");
@@ -302,7 +313,9 @@ fn a_mistake_in_the_block_is_logged_with_its_line_and_the_other_rules_apply() {
     ));
     // NO_PINGS is three lines, so `opacity 3` is on line 6.
     let line = session.wait_log("the mistake is logged with its line", |line| {
-        line.contains("window-rules:") && line.contains("config.kdl:6:") && line.contains("from 0 to 1, got 3")
+        line.contains("plugin=\"window-rules\"")
+            && line.contains("config.kdl:6:")
+            && line.contains("from 0 to 1, got 3")
     });
     assert!(line.text.contains("config.kdl:6:"), "{}", line.text);
     session.wait_log("only the good rule is in force", |line| {
@@ -312,5 +325,55 @@ fn a_mistake_in_the_block_is_logged_with_its_line_and_the_other_rules_apply() {
     session.wait_for("the good rule dims every window", |session| {
         opacity(session, "any") == 0.5
     });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn the_users_always_on_top_wins_over_a_rule_and_a_title_change_does_not_take_it_back() {
+    let (_prefix, mut session) = start_with(
+        r#"    rule "up" {
+        match title-regex="^up"
+        keep-above true
+    }
+"#,
+    );
+    let _other = open(&mut session, "other", (300, 200));
+    let mut lifted = open(&mut session, "lifted", (300, 200));
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+
+    // The rule keeps lifted above: a click on the other window raises it under lifted.
+    lifted.set_title(0, "up");
+    session.wait_for("lifted is kept on top", |session| {
+        top_window(session).as_deref() == Some("lifted")
+    });
+    click_corner(&mut session, &mut pointer, "other");
+    assert_eq!(top_window(&session).as_deref(), Some("lifted"));
+
+    // The user turns Always on top off from lifted's menu: a click on the other window puts it over lifted.
+    open_menu(&mut session, &mut pointer, "lifted", "lifted's menu opens");
+    choose(&mut session, &mut pointer, "Always on top");
+    click_corner(&mut session, &mut pointer, "other");
+    session.wait_for("the other window is over lifted", |session| {
+        top_window(session).as_deref() == Some("other")
+    });
+
+    // The title leaves the rule's match and comes back into it: the rule's word changes twice, the user's choice stays.
+    lifted.set_title(0, "plain");
+    session.wait_for("lifted is titled plain", |session| {
+        node_of(session, "lifted").is_some_and(|node| node.title == "plain")
+    });
+    std::thread::sleep(QUIET);
+    lifted.set_title(0, "up again");
+    session.wait_for("lifted has its new title", |session| {
+        node_of(session, "lifted").is_some_and(|node| node.title == "up again")
+    });
+    std::thread::sleep(QUIET);
+    click_corner(&mut session, &mut pointer, "lifted");
+    click_corner(&mut session, &mut pointer, "other");
+    session.wait_for("the other window is over lifted again", |session| {
+        top_window(session).as_deref() == Some("other")
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(top_window(&session).as_deref(), Some("other"), "{}", session.log_text());
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

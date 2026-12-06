@@ -2,7 +2,8 @@
 
 A window rule matches windows and says how they open and how they look. Write rules in the `window-rules` block of
 [config.kdl](/guides/configuration-files). The bundled `window-rules` plugin reads the block, and a saved change applies
-within a second. A plugin can also apply rules in its own code: see [Rules in a plugin](#rules-in-a-plugin).
+as soon as you save it, without reloading the plugin. A plugin can also apply rules in its own code: see
+[Rules in a plugin](#rules-in-a-plugin).
 
 ## Write a rule
 
@@ -120,10 +121,13 @@ sets the style of one window overrides the rules for that window.
 A window with `decoration "none"` gets no frame from the bundled `window-frames` plugin, and the app is still told not to
 draw its own titlebar. A fullscreen window stays above a window that is kept above.
 
+`keep-above` is the rule's choice. If you turn **Always on top** on or off in the [window menu](/guides/window-menu), your
+choice wins for that window from then on: a title change or a saved `config.kdl` doesn't change it back.
+
 ## Mistakes
 
-A mistake in the block is written to the session's log with the file and line, for example
-`window-rules: ~/.config/gnoblin/config.kdl:6:17: expected a number from 0 to 1, got 3`. The rule with the mistake is left
+A mistake in the block is written to the session's log as a warning of the `window-rules` plugin, with the file and
+line, for example ``config.kdl:6: `opacity`: expected a number from 0 to 1, got 3``. The rule with the mistake is left
 out, and the other rules still apply. To read the log, see [Logging](/guides/logging).
 
 ## Rules in a plugin
@@ -162,9 +166,12 @@ What a plugin can do to a window:
 | Move to a workspace        | `client.move_to_workspace(&workspace)`                               |
 | Move to an output          | `client.move_to_output(&output)`                                     |
 | Maximise, fullscreen       | `WindowState::get(&objects)?.maximise(&client)`, `enter_fullscreen`  |
-| Keep above                 | `client.set_keep_above(true)`, then `WindowState::raise`             |
+| Keep above                 | `client.set_keep_above_rule(true)`                                   |
 | Hide from screen captures  | `client.set_secure(true)`                                            |
 | Change the look            | a [style on a selection](/guides/window-effects#choose-which-windows) |
+
+`set_keep_above_rule` is a rule's choice. `client.set_keep_above` is the user's choice, as the window menu's **Always on
+top** sets it: once made, it wins over every rule. A window that becomes kept above goes on top at once.
 
 For rules that change how a window looks, set a style on a selection and not a listener: a selection follows the windows
 that match it.

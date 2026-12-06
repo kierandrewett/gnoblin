@@ -5,10 +5,10 @@
 //!   applied once, when it first maps, and never again: a title that changes later cannot move a window the user moved.
 //! - What a window has while it matches (keep above, sticky, no frame, idle inhibition, opacity and the look) follows the window:
 //!   a title or app id that changes into or out of a rule's match turns it on or off.
-//! - The block is read with the session's reader, so a mistake is logged with its file and line, and a rule with a mistake is left
-//!   out. A saved change applies within a second: what windows have while they match is worked out again for every window; what
-//!   they get when they open applies to windows opened after it, and again to the open ones only for a rule that says
-//!   `reapply-on-reload true`.
+//! - The block comes from the core (`g.config()`), so a mistake is logged with its file and line, and a rule with a mistake is
+//!   left out. A saved change reaches `on_config` without a reload of the plugin: what windows have while they match is worked out
+//!   again for every window; what they get when they open applies to windows opened after it, and again to the open ones only for
+//!   a rule that says `reapply-on-reload true`.
 //!
 //! The look goes through std's style cascade: each window the rules style gets one selection (`ClientStyle.where_` by its id),
 //! under the window's own style, so a plugin that styles one window still wins. No frame is the node tag `frameless`, which the
@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
+use gnoblin::config::Block;
 use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
@@ -30,26 +31,25 @@ use gnoblin::std::{
 };
 use gnoblin::{Client, IdleInhibitor};
 
-use config::Stamp;
 use rules::{Facts, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
 
 /// The node tag that asks the frame plugin to leave a window bare.
 const FRAMELESS_TAG: &str = "frameless";
-/// How often the files of the block are looked at for a change, in milliseconds.
-const RELOAD_POLL_MS: u32 = 1000;
 /// Who holds the idle inhibition, as the session lists it.
 const IDLE_HOLDER: &str = "window-rules";
 
 struct State {
     g: Gnoblin,
     rules: Vec<Rule>,
-    stamp: Stamp,
     /// What each open window, by id, was last given of [`WhileMatched`].
     applied: HashMap<String, WhileMatched>,
+    /// The one style selection of each window the rules styled, by id.
+    selections: HashMap<String, ClientStyle>,
     /// The windows a rule makes sticky.
     sticky: HashSet<String>,
-    /// The window that had the keyboard last, for a window that opens without taking it.
-    focused: Option<String>,
+    /// The windows that had the keyboard, the latest last: a window that opens without taking it gives it back to the one before it,
+    /// which std may have already taken it from.
+    focus_order: Vec<String>,
     inhibitor: Option<IdleInhibitor>,
 }
 
@@ -57,15 +57,15 @@ type Shared = Rc<RefCell<State>>;
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let reading = config::load();
-    report(g, &reading.errors);
+    let host = g.host();
+    let rules = read(g, &host.config()?);
     let shared: Shared = Rc::new(RefCell::new(State {
         g: g.clone(),
-        rules: reading.rules.unwrap_or_default(),
-        stamp: reading.stamp,
+        rules,
         applied: HashMap::new(),
+        selections: HashMap::new(),
         sticky: HashSet::new(),
-        focused: None,
+        focus_order: Vec::new(),
         inhibitor: None,
     }));
     g.log(&format!(
@@ -108,8 +108,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     {
         let shared = Rc::clone(&shared);
         g.on_client_focus_changed(move |g, client, focused| {
-            if focused {
-                shared.borrow_mut().focused = client.id().ok();
+            if focused && let Ok(id) = client.id() {
+                let mut state = shared.borrow_mut();
+                state.focus_order.retain(|held| *held != id);
+                state.focus_order.push(id);
             }
             logged(g, refresh_idle(&shared, g));
         })?
@@ -126,7 +128,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     watch_workspaces(&shared, g)?;
     {
         let shared = Rc::clone(&shared);
-        g.host().every(RELOAD_POLL_MS, move |_| poll(&shared))?;
+        host.on_config(move |_, block| {
+            let g = shared.borrow().g.clone();
+            logged(&g, reread(&shared, &g, block));
+        })?;
     }
     // A window that was open before the plugin started had its opening already: it gets only what it has while it matches.
     for client in clients.to_list()? {
@@ -142,11 +147,13 @@ fn logged(g: &Gnoblin, result: gnoblin::Result<()>) {
     }
 }
 
-/// Logs every mistake of the block, with its place.
-fn report(g: &Gnoblin, errors: &[String]) {
-    for error in errors {
-        g.host().log_at(LogLevel::CoreError, &format!("window-rules: {error}"));
+/// The rules of `block`; every mistake is logged with its place.
+fn read(g: &Gnoblin, block: &Block) -> Vec<Rule> {
+    let (rules, problems) = config::rules_of(block);
+    for problem in &problems {
+        g.host().report_config(problem);
     }
+    rules
 }
 
 /// The names of `rules`, in order, for the log.
@@ -184,34 +191,22 @@ fn facts(client: &Client) -> Facts {
     }
 }
 
-/// A window mapped: what it gets when it opens, then what it has while it matches.
+/// A window mapped: what it gets when it opens, then what it has while it matches. std puts the windows kept above back over it.
 fn opened(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> {
     if !client.alive()? {
         return Ok(());
     }
     let (on_open, _) = resolve(&shared.borrow().rules, &facts(client));
-    let before = shared.borrow().focused.clone();
-    open(g, client, &on_open, before.as_deref())?;
-    follow(shared, g, client)?;
-    // A new window maps over every other; the windows a rule keeps above go back over it.
     let id = client.id()?;
-    let above: Vec<String> = shared
+    let before = shared
         .borrow()
-        .applied
+        .focus_order
         .iter()
-        .filter(|(other, applied)| **other != id && applied.keep_above == Some(true))
-        .map(|(other, _)| other.clone())
-        .collect();
-    if !above.is_empty() {
-        let window_state = WindowState::get(&g.objects()?.std()?)?;
-        let clients = g.clients()?;
-        for other in above {
-            if let Some(other) = clients.get_by_id(&other)? {
-                window_state.raise(&other)?;
-            }
-        }
-    }
-    Ok(())
+        .rev()
+        .find(|held| **held != id)
+        .cloned();
+    open(g, client, &on_open, before.as_deref())?;
+    follow(shared, g, client)
 }
 
 /// Applies what a window gets when it opens. `before` is the window that had the keyboard before it opened.
@@ -263,8 +258,9 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
             client.focus()?;
             window_state.raise(client)?;
         }
-        // The window that had the keyboard before keeps it. With none, the new window keeps it: there is nobody to give it to.
-        Some(false) if client.focused()? => {
+        // The window that had the keyboard before keeps it, whether or not the focus policy gave the new one the keyboard yet (the
+        // tree may not say so by now). With none, the new window keeps it: there is nobody to give it to.
+        Some(false) => {
             let earlier = before.and_then(|id| g.clients().ok()?.get_by_id(id).ok().flatten());
             if let Some(earlier) = earlier.filter(|earlier| earlier.alive().unwrap_or(false)) {
                 earlier.focus()?;
@@ -275,34 +271,46 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
     Ok(())
 }
 
-/// Floats the window at the size and place its rules give, on the work area of its output.
+/// Floats the window at the size and place its rules give, on the work area of its output, and puts it there now. The size is the
+/// content's; the position and the centring are the frame's (the content with the room its frame takes round it). A frame that comes
+/// later keeps its place: std moves the content in by what the frame takes.
 fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     let Some(area) = client.output()?.map(|output| output.area()).transpose()?.flatten() else {
         return Ok(());
     };
+    let inset = client.frame_inset()?;
     let (width, height) = match on_open.size {
         Some((width, height)) => (width.resolve(area.width), height.resolve(area.height)),
         None => (client.width()?, client.height()?),
     };
+    let (frame_width, frame_height) = (width + inset.left + inset.right, height + inset.top + inset.bottom);
     let (x, y) = if on_open.centre == Some(true) {
         (
-            area.x + (area.width - width) / 2.0,
-            area.y + (area.height - height) / 2.0,
+            area.x + (area.width - frame_width) / 2.0 + inset.left,
+            area.y + (area.height - frame_height) / 2.0 + inset.top,
         )
     } else if let Some((x, y)) = on_open.position {
-        (area.x + x.resolve(area.width), area.y + y.resolve(area.height))
+        (
+            area.x + x.resolve(area.width) + inset.left,
+            area.y + y.resolve(area.height) + inset.top,
+        )
     } else {
         (client.x()?, client.y()?)
     };
-    if on_open.floating.is_none() {
-        client.set_floating(true)?;
-    }
-    client.set_floating_bounds_with(&LayoutRect {
+    let rect = LayoutRect {
         x: x.round(),
         y: y.round(),
         width: width.round(),
         height: height.round(),
-    })?;
+    };
+    if on_open.floating.is_none() {
+        client.set_floating(true)?;
+    }
+    client.set_floating_bounds_with(&rect)?;
+    client.set_x(rect.x)?;
+    client.set_y(rect.y)?;
+    client.set_width(rect.width)?;
+    client.set_height(rect.height)?;
     Ok(())
 }
 
@@ -318,12 +326,11 @@ fn follow(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
         return Ok(());
     }
     let std = g.objects()?.std()?;
+    // The rule's word only: a choice the user made (the window menu's Always on top) wins over it, and std raises a window kept above
+    // now.
     let above = wanted.keep_above == Some(true);
     if above != (had.keep_above == Some(true)) {
-        client.set_keep_above(above)?;
-        if above {
-            WindowState::get(&std)?.raise(client)?;
-        }
+        client.set_keep_above_rule(above)?;
     }
     let frameless = wanted.frameless == Some(true);
     if frameless != (had.frameless == Some(true)) {
@@ -344,7 +351,7 @@ fn follow(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
             &had.shadow,
         );
         if differs {
-            style(&std, &id, &wanted)?;
+            style(shared, &std, &id, &wanted)?;
         }
     }
     {
@@ -359,12 +366,21 @@ fn follow(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
     refresh_idle(shared, g)
 }
 
-/// Sets the look of the window `id` to what `wanted` says, through one selection of the window in std's cascade.
-fn style(std: &gnoblin::std::Objects, id: &str, wanted: &WhileMatched) -> gnoblin::Result<()> {
-    let selection = ClientStyle::of_clients(std)?.where_(&StyleQuery {
-        id: Some(id.to_owned()),
-        ..StyleQuery::default()
-    })?;
+/// Sets the look of the window `id` to what `wanted` says, through the window's one selection in std's cascade, made at its first
+/// look and kept: a selection of std is there until it is released, so a new one for each change would leave the old look on.
+fn style(shared: &Shared, std: &gnoblin::std::Objects, id: &str, wanted: &WhileMatched) -> gnoblin::Result<()> {
+    let kept = shared.borrow().selections.get(id).cloned();
+    let selection = match kept {
+        Some(selection) => selection,
+        None => {
+            let made = ClientStyle::of_clients(std)?.where_(&StyleQuery {
+                id: Some(id.to_owned()),
+                ..StyleQuery::default()
+            })?;
+            shared.borrow_mut().selections.insert(id.to_owned(), made.clone());
+            made
+        }
+    };
     selection.reset()?;
     if let Some(opacity) = wanted.opacity {
         selection.set_opacity(opacity)?;
@@ -421,14 +437,15 @@ fn closed(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
     let Ok(id) = client.id() else {
         return Ok(());
     };
-    let had = {
+    let selection = {
         let mut state = shared.borrow_mut();
         state.sticky.remove(&id);
-        state.applied.remove(&id)
+        state.focus_order.retain(|held| *held != id);
+        state.applied.remove(&id);
+        state.selections.remove(&id)
     };
-    if had.is_some_and(|had| had.styles()) {
-        let std = g.objects()?.std()?;
-        style(&std, &id, &WhileMatched::default())?;
+    if let Some(selection) = selection {
+        selection.reset()?;
     }
     refresh_idle(shared, g)
 }
@@ -510,22 +527,10 @@ fn bring_sticky(shared: &Shared, g: &Gnoblin, workspace: &Workspace, output: u64
     Ok(())
 }
 
-/// Reads the block again when one of its files changed.
-fn poll(shared: &Shared) -> gnoblin::Result<()> {
-    let now = shared.borrow().stamp.again();
-    if now == shared.borrow().stamp {
-        return Ok(());
-    }
-    let g = shared.borrow().g.clone();
-    let reading = config::load();
-    report(&g, &reading.errors);
-    {
-        let mut state = shared.borrow_mut();
-        state.stamp = reading.stamp;
-        if let Some(rules) = reading.rules {
-            state.rules = rules;
-        }
-    }
+/// The block changed: its rules replace the ones in force.
+fn reread(shared: &Shared, g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
+    let rules = read(g, block);
+    shared.borrow_mut().rules = rules;
     g.log(&format!(
         "window-rules: read again; rules in force: {}",
         names(&shared.borrow().rules)
@@ -542,9 +547,9 @@ fn poll(shared: &Shared) -> gnoblin::Result<()> {
             // Focus is the user's by now: a reload does not move it.
             let (mut on_open, _) = resolve(&again, &facts(&client));
             on_open.focus = None;
-            open(&g, &client, &on_open, None)?;
+            open(g, &client, &on_open, None)?;
         }
-        follow(shared, &g, &client)?;
+        follow(shared, g, &client)?;
     }
     Ok(())
 }

@@ -1,13 +1,7 @@
-//! The plugin's block of `config.kdl`: read with the session's own reader (the same file, the same includes), turned into
-//! [`Rule`]s, every mistake named with the file and line it was written on.
+//! The plugin's block of `config.kdl`, as the core gives it (`g.config()`, `g.on_config`), turned into [`Rule`]s. Every mistake is
+//! a [`Problem`] with the file and line it was written on; a rule with a mistake is left out, the others are used.
 
-use std::os::unix::fs::MetadataExt as _;
-use std::path::PathBuf;
-use std::time::SystemTime;
-
-use gnoblin_config::kdl::{Document, read};
-use gnoblin_config::{Environment, Path, Value, locate};
-use gnoblin_kdl::{Options, RESERVED_KEYS, Severity};
+use gnoblin::config::{Block, Node, Problem, Value};
 use regex::Regex;
 
 use crate::rules::{Border, IdleInhibit, Length, Match, OnOpen, Rule, Shadow, Text, WhileMatched};
@@ -15,192 +9,64 @@ use crate::rules::{Border, IdleInhibit, Length, Match, OnOpen, Rule, Shadow, Tex
 /// The name of the block, the plugin's name.
 pub(crate) const SECTION: &str = "window-rules";
 
-/// What the files the block was read from looked like: a change to any of them is a change of the block.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Stamp(Vec<(PathBuf, Option<(SystemTime, u64, u64)>)>);
-
-impl Stamp {
-    fn of(paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        Self(
-            paths
-                .into_iter()
-                .map(|path| {
-                    let seen = std::fs::metadata(&path)
-                        .ok()
-                        .and_then(|meta| Some((meta.modified().ok()?, meta.len(), meta.ino())));
-                    (path, seen)
-                })
-                .collect(),
-        )
-    }
-
-    /// The same files, looked at again.
-    pub(crate) fn again(&self) -> Self {
-        Self::of(self.0.iter().map(|(path, _)| path.clone()))
-    }
-}
-
-/// One read of the block.
-pub(crate) struct Reading {
-    /// The rules, or `None` when the file could not be read at all: the rules in force stay, as the session keeps its last good
-    /// document.
-    pub(crate) rules: Option<Vec<Rule>>,
-    /// Every mistake in the block, each as `file:line:column: what`.
-    pub(crate) errors: Vec<String>,
-    pub(crate) stamp: Stamp,
-}
-
-/// Reads the block from the `config.kdl` the session reads.
-pub(crate) fn load() -> Reading {
-    let environment = Environment::from_env();
-    let Ok(located) = locate(&environment) else {
-        return Reading {
-            rules: Some(Vec::new()),
-            errors: Vec::new(),
-            stamp: Stamp::default(),
-        };
-    };
-    let path = located.path().to_path_buf();
-    if !path.exists() {
-        return Reading {
-            rules: Some(Vec::new()),
-            errors: Vec::new(),
-            stamp: Stamp::of([path]),
-        };
-    }
-    let options = Options {
-        home: environment.home.clone(),
-        ..Options::default()
-    };
-    let document = read(&path, &options);
-    let mut files: Vec<PathBuf> = document
-        .loaded
-        .sources
-        .files()
-        .map(|(_, file)| file.to_path_buf())
-        .collect();
-    if !files.contains(&path) {
-        files.insert(0, path);
-    }
-    let stamp = Stamp::of(files);
-    // A file that could not be read or lowered has an empty document; the session reports why.
-    if document.value.as_table().is_none_or(|table| table.is_empty())
-        && document
-            .diagnostics
-            .iter()
-            .any(|found| found.severity == Severity::Error)
-    {
-        return Reading {
-            rules: None,
-            errors: Vec::new(),
-            stamp,
-        };
-    }
-    let (rules, errors) = rules_of(&document);
-    Reading {
-        rules: Some(rules),
-        errors,
-        stamp,
-    }
-}
-
-/// The rules of the document's block, and the mistakes, each with its place.
-pub(crate) fn rules_of(document: &Document) -> (Vec<Rule>, Vec<String>) {
-    let root = Path::root().key("plugin-sections").key(SECTION);
-    let section = document
-        .value
-        .as_table()
-        .and_then(|table| table.get("plugin-sections"))
-        .and_then(Value::as_table)
-        .and_then(|sections| sections.get(SECTION));
-    let mut reader = Reader {
-        document,
-        errors: Vec::new(),
-    };
-    let Some(section) = section else {
-        return (Vec::new(), Vec::new());
-    };
-    let Some(table) = section.as_table() else {
-        return (Vec::new(), Vec::new());
-    };
+/// The rules of the block, in the order written, and the mistakes, each with its place.
+pub(crate) fn rules_of(block: &Block) -> (Vec<Rule>, Vec<Problem>) {
+    let mut reader = Reader { errors: Vec::new() };
     let mut rules = Vec::new();
-    for (key, value) in table {
-        if RESERVED_KEYS.contains(&key.as_str()) {
-            continue;
-        }
-        let at = root.key(key);
-        if key != "rule" {
+    for node in block.nodes() {
+        if node.name() != "rule" {
             reader.error(
-                &at,
-                format!("`{key}` is not a key of `{SECTION}`; write each rule as `rule \"name\" {{ … }}`"),
+                node,
+                format!(
+                    "`{}` is not a key of `{SECTION}`; write each rule as `rule \"name\" {{ … }}`",
+                    node.name()
+                ),
             );
             continue;
         }
-        match value {
-            Value::List(items) => {
-                for (index, item) in items.iter().enumerate() {
-                    if let Some(rule) = reader.rule(item, &at.entry(index)) {
-                        rules.push(rule);
-                    }
-                }
-            }
-            item => {
-                if let Some(rule) = reader.rule(item, &at) {
-                    rules.push(rule);
-                }
-            }
+        if let Some(rule) = reader.rule(node) {
+            rules.push(rule);
         }
     }
     (rules, reader.errors)
 }
 
 /// Reads values and keeps the mistakes, each with the place it was written.
-struct Reader<'a> {
-    document: &'a Document,
-    errors: Vec<String>,
+struct Reader {
+    errors: Vec<Problem>,
 }
 
 /// The value of a key could not be used; the reason is already kept.
 struct Refused;
 
-impl Reader<'_> {
-    fn error(&mut self, at: &Path, what: String) {
-        let place = self
-            .document
-            .spans
-            .nearest(at)
-            .map(|span| self.document.loaded.sources.locate(span));
-        self.errors.push(match place {
-            Some(place) => format!("{place}: {what}"),
-            None => what,
-        });
+impl Reader {
+    fn error(&mut self, node: &Node, what: String) {
+        self.errors.push(node.problem(what));
     }
 
     /// One rule, or `None` when it holds a mistake: a rule is used whole or not at all.
-    fn rule(&mut self, value: &Value, at: &Path) -> Option<Rule> {
-        let Some(table) = value.as_table() else {
-            self.error(at, "a rule is a block: `rule \"name\" { … }`".to_owned());
+    fn rule(&mut self, node: &Node) -> Option<Rule> {
+        let name = node.arg(0).and_then(Value::as_str).unwrap_or("").to_owned();
+        if !node.has_block() || node.args().len() > 1 || !node.props().is_empty() {
+            self.error(node, "a rule is a named block: `rule \"name\" { … }`".to_owned());
             return None;
-        };
-        let name = table.get("key").and_then(Value::as_str).unwrap_or("").to_owned();
+        }
         let mut rule = Rule {
             name: name.clone(),
             ..Rule::default()
         };
         let before = self.errors.len();
-        for (key, value) in table {
-            let at = at.key(key);
-            let _ = self.rule_key(&mut rule, key, value, &at);
+        for child in node.children() {
+            let _ = self.rule_key(&mut rule, child);
         }
         if self.errors.len() > before {
-            let leaving = format!("the rule `{name}` is left out until it is fixed");
-            self.error(at, leaving);
+            self.error(node, format!("the rule `{name}` is left out until it is fixed"));
             return None;
         }
         Some(rule)
     }
 
-    fn rule_key(&mut self, rule: &mut Rule, key: &str, value: &Value, at: &Path) -> Result<(), Refused> {
+    fn rule_key(&mut self, rule: &mut Rule, node: &Node) -> Result<(), Refused> {
         let OnOpen {
             floating,
             size,
@@ -223,74 +89,72 @@ impl Reader<'_> {
             border,
             shadow,
         } = &mut rule.while_matched;
-        match key {
-            "key" => {}
-            "match" => rule.test = self.test(value, at)?,
-            "float" => *floating = Some(self.flag(value, at)?),
-            "size" => *size = Some(self.pair(value, at)?),
-            "position" => *position = Some(self.pair(value, at)?),
-            "centre" => *centre = Some(self.flag(value, at)?),
-            "workspace" => *workspace = Some(self.name(value, at)?),
-            "output" => *output = Some(self.name(value, at)?),
-            "focus" => *focus = Some(self.flag(value, at)?),
-            "fullscreen" => *fullscreen = Some(self.flag(value, at)?),
-            "maximised" => *maximised = Some(self.flag(value, at)?),
-            "keep-above" => *keep_above = Some(self.flag(value, at)?),
-            "sticky" => *sticky = Some(self.flag(value, at)?),
+        match node.name() {
+            "match" => rule.test = self.test(node)?,
+            "float" => *floating = Some(self.flag(node)?),
+            "size" => *size = Some(self.pair(node)?),
+            "position" => *position = Some(self.pair(node)?),
+            "centre" => *centre = Some(self.flag(node)?),
+            "workspace" => *workspace = Some(self.name(node)?),
+            "output" => *output = Some(self.name(node)?),
+            "focus" => *focus = Some(self.flag(node)?),
+            "fullscreen" => *fullscreen = Some(self.flag(node)?),
+            "maximised" => *maximised = Some(self.flag(node)?),
+            "keep-above" => *keep_above = Some(self.flag(node)?),
+            "sticky" => *sticky = Some(self.flag(node)?),
             "decoration" => {
-                *frameless = Some(match self.word(value, at, &["none", "default"])? {
+                *frameless = Some(match self.word(node, &["none", "default"])? {
                     "none" => true,
                     _ => false,
                 });
             }
             "idle-inhibit" => {
-                *idle_inhibit = Some(match self.word(value, at, &["open", "focused", "fullscreen"])? {
+                *idle_inhibit = Some(match self.word(node, &["open", "focused", "fullscreen"])? {
                     "open" => IdleInhibit::Open,
                     "focused" => IdleInhibit::Focused,
                     _ => IdleInhibit::Fullscreen,
                 });
             }
-            "opacity" => *opacity = Some(self.number(value, at, 0.0, 1.0)?),
-            "corner-radius" => *corner_radius = Some(self.number(value, at, 0.0, f64::MAX)?),
-            "background" => *background = Some(self.text(value, at)?.to_owned()),
+            "opacity" => *opacity = Some(self.number(node, 0.0, 1.0)?),
+            "corner-radius" => *corner_radius = Some(self.number(node, 0.0, f64::MAX)?),
+            "background" => *background = Some(self.text(node)?.to_owned()),
             "border" => {
-                let fields = self.fields(value, at, &["width", "colour"])?;
+                self.fields(node, &["width", "colour"])?;
                 *border = Some(Border {
-                    width: self.field_number(fields, at, "width", 0.0)?,
-                    colour: self.field_text(fields, at, "colour")?,
+                    width: self.field_number(node, "width", 0.0)?,
+                    colour: self.field_text(node, "colour")?,
                 });
             }
             "shadow" => {
-                let fields = self.fields(value, at, &["x", "y", "blur", "spread", "colour"])?;
+                self.fields(node, &["x", "y", "blur", "spread", "colour"])?;
                 *shadow = Some(Shadow {
-                    x: self.field_number(fields, at, "x", f64::MIN)?,
-                    y: self.field_number(fields, at, "y", f64::MIN)?,
-                    blur: self.field_number(fields, at, "blur", 0.0)?,
-                    spread: self.field_number(fields, at, "spread", f64::MIN)?,
-                    colour: self.field_text(fields, at, "colour")?,
+                    x: self.field_number(node, "x", f64::MIN)?,
+                    y: self.field_number(node, "y", f64::MIN)?,
+                    blur: self.field_number(node, "blur", 0.0)?,
+                    spread: self.field_number(node, "spread", f64::MIN)?,
+                    colour: self.field_text(node, "colour")?,
                 });
             }
-            "reapply-on-reload" => rule.reapply_on_reload = self.flag(value, at)?,
+            "reapply-on-reload" => rule.reapply_on_reload = self.flag(node)?,
             other => {
-                self.error(at, format!("`{other}` is not a key of a rule"));
+                self.error(node, format!("`{other}` is not a key of a rule"));
                 return Err(Refused);
             }
         }
         Ok(())
     }
 
-    /// The tests of `match`.
-    fn test(&mut self, value: &Value, at: &Path) -> Result<Match, Refused> {
-        let Some(table) = value.as_table() else {
+    /// The tests of `match`: its properties.
+    fn test(&mut self, node: &Node) -> Result<Match, Refused> {
+        if node.props().is_empty() || !node.args().is_empty() || node.has_block() {
             self.error(
-                at,
+                node,
                 "`match` takes properties: `match app-id=\"foot\" title-regex=\"^~\"`".to_owned(),
             );
             return Err(Refused);
-        };
+        }
         let mut test = Match::default();
-        for (key, value) in table {
-            let at = at.key(key);
+        for (key, value) in node.props() {
             let (field, regex) = match key.strip_suffix("-regex") {
                 Some(field) => (field, true),
                 None => (key.as_str(), false),
@@ -302,39 +166,42 @@ impl Reader<'_> {
                 "instance" => &mut test.instance,
                 "parent-app-id" => &mut test.parent_app_id,
                 "type" if !regex => {
-                    test.kind = Some(self.word(value, &at, &["normal", "dialog", "modal"])?.to_owned());
+                    test.kind = Some(
+                        self.word_of(node, key, value, &["normal", "dialog", "modal"])?
+                            .to_owned(),
+                    );
                     continue;
                 }
                 "xwayland" if !regex => {
-                    test.xwayland = Some(self.flag(value, &at)?);
+                    test.xwayland = Some(self.flag_of(node, key, value)?);
                     continue;
                 }
                 "workspace" if !regex => {
-                    test.workspace = Some(self.name(value, &at)?);
+                    test.workspace = Some(self.name_of(node, key, value)?);
                     continue;
                 }
                 "output" if !regex => {
-                    test.output = Some(self.name(value, &at)?);
+                    test.output = Some(self.name_of(node, key, value)?);
                     continue;
                 }
                 _ => {
-                    self.error(&at, format!("`{key}` is not something `match` tests"));
+                    self.error(node, format!("`{key}` is not something `match` tests"));
                     return Err(Refused);
                 }
             };
             if slot.is_some() {
                 self.error(
-                    &at,
+                    node,
                     format!("`{field}` is tested twice: write `{field}` or `{field}-regex`"),
                 );
                 return Err(Refused);
             }
-            let text = self.text(value, &at)?;
+            let text = self.text_of(node, key, value)?;
             *slot = Some(if regex {
                 match Regex::new(text) {
                     Ok(compiled) => Text::Regex(compiled),
                     Err(error) => {
-                        self.error(&at, format!("`{key}` is not a regular expression: {error}"));
+                        self.error(node, format!("`{key}` is not a regular expression: {error}"));
                         return Err(Refused);
                     }
                 }
@@ -345,70 +212,120 @@ impl Reader<'_> {
         Ok(test)
     }
 
-    fn flag(&mut self, value: &Value, at: &Path) -> Result<bool, Refused> {
+    /// The one value of a key that takes one: `opacity 0.5`.
+    fn one<'n>(&mut self, node: &'n Node) -> Result<&'n Value, Refused> {
+        match node.args() {
+            [value] if node.props().is_empty() && !node.has_block() => Ok(value),
+            _ => {
+                self.error(node, format!("`{}` takes one value", node.name()));
+                Err(Refused)
+            }
+        }
+    }
+
+    fn flag(&mut self, node: &Node) -> Result<bool, Refused> {
+        let value = self.one(node)?;
+        self.flag_of(node, node.name(), value)
+    }
+
+    fn flag_of(&mut self, node: &Node, key: &str, value: &Value) -> Result<bool, Refused> {
         value.as_bool().ok_or_else(|| {
-            self.error(at, format!("expected true or false, got {}", value.kind()));
+            self.error(node, format!("`{key}`: expected true or false, got {}", value.kind()));
             Refused
         })
     }
 
-    fn text<'v>(&mut self, value: &'v Value, at: &Path) -> Result<&'v str, Refused> {
+    fn text<'n>(&mut self, node: &'n Node) -> Result<&'n str, Refused> {
+        let value = self.one(node)?;
+        self.text_of(node, node.name(), value)
+    }
+
+    fn text_of<'v>(&mut self, node: &Node, key: &str, value: &'v Value) -> Result<&'v str, Refused> {
         value.as_str().ok_or_else(|| {
-            self.error(at, format!("expected a string, got {}", value.kind()));
+            self.error(node, format!("`{key}`: expected a string, got {}", value.kind()));
             Refused
         })
     }
 
     /// A workspace or output name: a string, or a whole number written bare (`workspace 2`).
-    fn name(&mut self, value: &Value, at: &Path) -> Result<String, Refused> {
-        if let Some(number) = value.as_integer() {
-            return Ok(number.to_string());
-        }
-        self.text(value, at).map(str::to_owned)
+    fn name(&mut self, node: &Node) -> Result<String, Refused> {
+        let value = self.one(node)?;
+        self.name_of(node, node.name(), value)
     }
 
-    fn word<'w>(&mut self, value: &Value, at: &Path, words: &[&'w str]) -> Result<&'w str, Refused> {
-        let text = self.text(value, at)?;
+    fn name_of(&mut self, node: &Node, key: &str, value: &Value) -> Result<String, Refused> {
+        if let Some(number) = value.as_int() {
+            return Ok(number.to_string());
+        }
+        self.text_of(node, key, value).map(str::to_owned)
+    }
+
+    fn word<'w>(&mut self, node: &Node, words: &[&'w str]) -> Result<&'w str, Refused> {
+        let value = self.one(node)?;
+        self.word_of(node, node.name(), value, words)
+    }
+
+    fn word_of<'w>(&mut self, node: &Node, key: &str, value: &Value, words: &[&'w str]) -> Result<&'w str, Refused> {
+        let text = self.text_of(node, key, value)?;
         words.iter().copied().find(|word| *word == text).ok_or_else(|| {
-            self.error(at, format!("expected one of {}, got {text:?}", words.join(", ")));
+            self.error(
+                node,
+                format!("`{key}`: expected one of {}, got {text:?}", words.join(", ")),
+            );
             Refused
         })
     }
 
-    fn number(&mut self, value: &Value, at: &Path, min: f64, max: f64) -> Result<f64, Refused> {
-        match value.as_number() {
+    fn number(&mut self, node: &Node, min: f64, max: f64) -> Result<f64, Refused> {
+        let value = self.one(node)?;
+        self.number_of(node, node.name(), value, min, max)
+    }
+
+    fn number_of(&mut self, node: &Node, key: &str, value: &Value, min: f64, max: f64) -> Result<f64, Refused> {
+        match value.as_float() {
             Some(number) if number.is_finite() && (min..=max).contains(&number) => Ok(number),
             Some(number) if max == f64::MAX => {
-                self.error(at, format!("expected a number of at least {min}, got {number}"));
+                self.error(
+                    node,
+                    format!("`{key}`: expected a number of at least {min}, got {number}"),
+                );
                 Err(Refused)
             }
             Some(number) => {
-                self.error(at, format!("expected a number from {min} to {max}, got {number}"));
+                self.error(
+                    node,
+                    format!("`{key}`: expected a number from {min} to {max}, got {number}"),
+                );
                 Err(Refused)
             }
             None => {
-                self.error(at, format!("expected a number, got {}", value.kind()));
+                self.error(node, format!("`{key}`: expected a number, got {}", value.kind()));
                 Err(Refused)
             }
         }
     }
 
     /// Two lengths, `size 640 360` or `position "10%" "5%"`.
-    fn pair(&mut self, value: &Value, at: &Path) -> Result<(Length, Length), Refused> {
-        match value.as_list() {
-            Some([first, second]) => Ok((self.length(first, &at.entry(0))?, self.length(second, &at.entry(1))?)),
+    fn pair(&mut self, node: &Node) -> Result<(Length, Length), Refused> {
+        match node.args() {
+            [first, second] if node.props().is_empty() && !node.has_block() => {
+                Ok((self.length(node, first)?, self.length(node, second)?))
+            }
             _ => {
                 self.error(
-                    at,
-                    "expected two lengths, pixels or percentages: `640 360` or `\"50%\" \"40%\"`".to_owned(),
+                    node,
+                    format!(
+                        "`{}`: expected two lengths, pixels or percentages: `640 360` or `\"50%\" \"40%\"`",
+                        node.name()
+                    ),
                 );
                 Err(Refused)
             }
         }
     }
 
-    fn length(&mut self, value: &Value, at: &Path) -> Result<Length, Refused> {
-        if let Some(pixels) = value.as_number() {
+    fn length(&mut self, node: &Node, value: &Value) -> Result<Length, Refused> {
+        if let Some(pixels) = value.as_float() {
             if pixels.is_finite() && pixels >= 0.0 {
                 return Ok(Length::Pixels(pixels));
             }
@@ -422,55 +339,49 @@ impl Reader<'_> {
             return Ok(Length::Percent(percent));
         }
         self.error(
-            at,
-            "expected pixels (a number of at least 0) or a percentage from \"0%\" to \"100%\"".to_owned(),
+            node,
+            format!(
+                "`{}`: expected pixels (a number of at least 0) or a percentage from \"0%\" to \"100%\"",
+                node.name()
+            ),
         );
         Err(Refused)
     }
 
-    fn fields<'v>(
-        &mut self,
-        value: &'v Value,
-        at: &Path,
-        keys: &[&str],
-    ) -> Result<&'v std::collections::BTreeMap<String, Value>, Refused> {
-        let Some(table) = value.as_table() else {
-            self.error(at, format!("expected properties: {}", keys.join("=… ")));
-            return Err(Refused);
-        };
-        if let Some(unknown) = table.keys().find(|key| !keys.contains(&key.as_str())) {
+    /// Checks that a key of properties (`border width=2 colour="#fff"`) has only `keys`, each once, and nothing else.
+    fn fields(&mut self, node: &Node, keys: &[&str]) -> Result<(), Refused> {
+        if node.props().is_empty() || !node.args().is_empty() || node.has_block() {
             self.error(
-                &at.key(unknown),
-                format!("`{unknown}` is not one of {}", keys.join(", ")),
+                node,
+                format!("`{}`: expected properties: {}=…", node.name(), keys.join("=… ")),
             );
             return Err(Refused);
         }
-        Ok(table)
+        for (at, (key, _)) in node.props().iter().enumerate() {
+            if !keys.contains(&key.as_str()) {
+                self.error(node, format!("`{key}` is not one of {}", keys.join(", ")));
+                return Err(Refused);
+            }
+            if node.props()[..at].iter().any(|(earlier, _)| earlier == key) {
+                self.error(node, format!("`{key}` is written twice"));
+                return Err(Refused);
+            }
+        }
+        Ok(())
     }
 
-    fn field_number(
-        &mut self,
-        fields: &std::collections::BTreeMap<String, Value>,
-        at: &Path,
-        key: &str,
-        min: f64,
-    ) -> Result<f64, Refused> {
-        match fields.get(key) {
-            Some(value) => self.number(value, &at.key(key), min, f64::MAX),
+    fn field_number(&mut self, node: &Node, key: &str, min: f64) -> Result<f64, Refused> {
+        match node.prop(key) {
+            Some(value) => self.number_of(node, key, value, min, f64::MAX),
             None => Ok(0.0),
         }
     }
 
-    fn field_text(
-        &mut self,
-        fields: &std::collections::BTreeMap<String, Value>,
-        at: &Path,
-        key: &str,
-    ) -> Result<String, Refused> {
-        match fields.get(key) {
-            Some(value) => self.text(value, &at.key(key)).map(str::to_owned),
+    fn field_text(&mut self, node: &Node, key: &str) -> Result<String, Refused> {
+        match node.prop(key) {
+            Some(value) => self.text_of(node, key, value).map(str::to_owned),
             None => {
-                self.error(at, format!("`{key}` is missing"));
+                self.error(node, format!("`{}`: `{key}` is missing", node.name()));
                 Err(Refused)
             }
         }
@@ -479,19 +390,29 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
+    use gnoblin_kdl::{Options, load, read_sections};
+
     use super::*;
     use crate::rules::{Facts, resolve};
 
-    /// The rules and mistakes of a `config.kdl` holding `text`.
+    /// The rules and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
     fn read_text(text: &str) -> (Vec<Rule>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("window-rules-{}-{}", std::process::id(), text.len()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("config.kdl");
         std::fs::write(&path, text).expect("the file");
-        let document = read(&path, &Options::default());
-        let read = rules_of(&document);
+        let loaded = load(&path, &Options::default());
+        let mut found = Vec::new();
+        let sections = read_sections(&loaded.nodes, &[], &loaded.sources, &mut found);
         let _ = std::fs::remove_dir_all(&dir);
-        read
+        assert!(found.is_empty(), "the section reads");
+        let section = sections
+            .iter()
+            .find(|section| section.name == SECTION)
+            .expect("the block");
+        let block = Block::from_records(&section.block).expect("the records");
+        let (rules, errors) = rules_of(&block);
+        (rules, errors.iter().map(ToString::to_string).collect())
     }
 
     #[test]

@@ -385,9 +385,10 @@ fn watch_for_unlock(rt: &Rc<Runtime>) {
     }
 }
 
-/// A new window: it takes focus as the settings say, unless the plugin found it already open. Under the lock it does not: the window that
-/// had the keyboard before the lock is the one the compositor gives it back to at the unlock, and a window taking it now would be the
-/// one it gives it to. The arrival takes it at the unlock instead, when no window has it then.
+/// A new window: the windows kept above go back over it, and it takes focus as the settings say, unless the plugin found it already
+/// open. Under the lock it does not: the window that had the keyboard before the lock is the one the compositor gives it back to at the
+/// unlock, and a window taking it now would be the one it gives it to. The arrival takes it at the unlock instead, when no window has it
+/// then.
 fn added(rt: &Rc<Runtime>, client: u64) {
     if !started(rt) {
         return;
@@ -396,6 +397,7 @@ fn added(rt: &Rc<Runtime>, client: u64) {
     if !arrival {
         return;
     }
+    stack::cover_new(rt, client);
     let Some(settings) = settings(rt) else {
         return;
     };
