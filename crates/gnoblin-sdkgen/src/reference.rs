@@ -1048,7 +1048,8 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 2000, "the reference declares most members: {checked}");
+        // std's XR classes (`xr.toml`, about 150 members) went with XR; 1840 declarations are left.
+        assert!(checked > 1800, "the reference declares most members: {checked}");
     }
 
     #[test]
@@ -1121,9 +1122,10 @@ mod tests {
             }
         }
         // The std UI classes (UiBox, Text, the widgets, MenuEntry, the frame parts, ...) were most of the constructors and
-        // a third of the callbacks; they are gone. What is left: six constructors and 19 callbacks.
-        assert!(constructors >= 6, "{constructors} constructors");
+        // a third of the callbacks; they are gone, and so is std's XR API (`xr_camera3d`'s constructor and one callback).
+        // What is left: five constructors and 18 callbacks.
+        assert!(constructors >= 5, "{constructors} constructors");
         assert!(events > 100, "{events} generated events");
-        assert!(callbacks >= 19, "{callbacks} callbacks");
+        assert!(callbacks >= 18, "{callbacks} callbacks");
     }
 }
