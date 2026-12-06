@@ -54,6 +54,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/rust-core/generated.rs"));
 }
 mod gnoblin;
+pub mod hooks;
 mod input;
 pub mod objects;
 mod owned;

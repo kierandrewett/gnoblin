@@ -237,6 +237,9 @@ mod output_control;
 mod output_policy;
 mod output_sections;
 mod plugin_cursor;
+mod plugin_frames;
+mod plugin_hooks;
+mod plugin_protocols;
 mod pointer_chord;
 mod pointer_focus;
 mod popup;
@@ -290,6 +293,13 @@ pub use observation::{
 pub use observation::{PresentAnswer, WindowChange, WindowChangeRefusal, WindowVisual, WindowVisualRefusal};
 /// Output control: the trait a backend implements and the no-op default.
 pub use output_control::{NoOutputControl, OutputControl};
+/// Plugin hooks the compositor thread runs: input filters, hit tests, frame hooks and the protocols plugins serve.
+pub use plugin_hooks::{
+    FRAME_BUDGET, Filtered, FrameHook, FrameInfo, FramePhase, HIT_TEST_BUDGET, Hit, HitTester, HookOwner, INPUT_BUDGET,
+    InputFilter, PROTOCOL_BUDGET, PluginHooks, Verdict, monotonic_ns, monotonic_us,
+};
+/// The protocols plugins serve.
+pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage};
 /// Server configuration, control handle, input sink, startup and loop errors.
 pub use server::{
     CAST_TIMEOUT, Config, ControlHandle, CursorSettings, DEFAULT_PRIVILEGED_SOCKET_NAME, DEFAULT_SOCKET_NAME,

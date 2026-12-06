@@ -256,19 +256,25 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-Each key has typed readers that take one value (`bool`, `int`, `float`, `string`) or a list of strings (`strings`, for a
-command and its arguments). A reader returns a problem when the key has another kind of value. `report_config` logs a
-problem as a warning, with the file and line in front:
+Each key has typed readers:
+
+- `bool`, `int`, `float` and `string` take one value.
+- `strings` takes a list of strings, such as a command and its arguments.
+
+A reader returns a problem when the key has another kind of value. `report_config` logs a problem as a warning, with the
+file and line in front:
 
 ```text
 config.kdl:3: `count` takes a whole number, not a string
 ```
 
 An entry of a list, such as one shortcut, can take its settings as properties (`terminal binding="Super+Return"`) or as
-children, mixed in one entry. `entry.key("binding")` reads one setting from either form, and returns a problem when it is
-written twice. Its `words()` reads a command: a property string is split into words the way a shell splits them, without
-running one, and the strings of a child are taken as written. `entry.unknown_keys(&[...])` reports properties and children
-with a name you do not read.
+children, mixed in one entry. Read them with these:
+
+- `entry.key("binding")` reads one setting from either form, and returns a problem when it is written twice.
+- `words()` reads a command: a property string is split into words the way a shell splits them, without running one, and
+  the strings of a child are taken as written.
+- `entry.unknown_keys(&[...])` reports properties and children with a name you do not read.
 
 Check your settings when you read them, and keep going with the ones that are right. `gnoblinctl config validate` checks
 the host's keys of a block, and not yours. It cannot load your plugin to ask it.
@@ -343,6 +349,50 @@ the new build does not bind reaches the focused app again.
 
 `g.kept_state(key)` gives the bytes and the version an earlier generation kept. The version is yours: when the new code
 finds a version it does not understand, it starts from nothing. The store is empty after Gnoblin restarts.
+
+## Run code in the compositor's path
+
+Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,
+before it decides:
+
+| Hook                      | Runs                                                               | Answers                                                                    |
+| ------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `g.host().input_filter`   | for each key, pointer, touch and tablet event, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
+| `g.host().hit_test`       | each time the compositor asks what is under the pointer            | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
+| `g.host().frame_hook`     | before each frame of an output and after it is presented           | `true` to draw the next frame too                                          |
+| `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol       | events through the `ProtocolSender`                                        |
+
+```rust
+use gnoblin::hooks::{InputKind, Verdict};
+
+#[gnoblin::main]
+fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+    // CapsLock (58) is Escape (1) for every reader of the key.
+    g.host().input_filter(0, |event, _inject| {
+        if event.kind == InputKind::Key && event.code == 58 {
+            event.code = 1;
+        }
+        Verdict::Pass
+    })?;
+    Ok(())
+}
+```
+
+A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
+crashes hangs or crashes the session.
+
+Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames, protocols) is logged with your plugin's
+name. Keep a hook to arithmetic and table lookups, and post longer work to the plugin thread with `g.host().poster()`. An
+input filter sees the keys of the lock screen's password too.
+
+Filters and hit tests run in ascending priority, then in load order. A hook ends with your plugin's generation: turning
+the plugin off or reloading it removes it, after a call that is running returns.
+
+`serve_protocol` takes your protocol's XML and the interface to advertise as a global. Every client sees the global while
+your plugin runs; it goes when the plugin stops. An event that makes an object is not served.
+
+Examples `44-native-key-remap`, `45-native-hot-corner`, `46-native-frame-time` and `47-native-protocol` run hooks: a key
+remapper, a hot corner, a frame-time logger and a protocol with its client.
 
 ## Slow callbacks
 

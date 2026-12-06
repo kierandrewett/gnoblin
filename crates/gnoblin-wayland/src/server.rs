@@ -226,6 +226,9 @@ pub struct Config {
     /// ([`Backend::set_input_settings`]); a later commit hands it over again through
     /// [`ControlHandle::set_input_settings`]. [`None`] configures no device.
     pub input: Option<gnoblin_config::Input>,
+    /// The plugins' synchronous hooks and protocols (`crate::plugin_hooks`), which the compositor thread calls. The core library keeps
+    /// one table for the process and registers into it as plugins ask; the default is an empty table, a session no plugin hooks.
+    pub hooks: crate::PluginHooks,
     /// The document's `touchpad-gestures`, in declaration order.
     pub touchpad_gestures: Vec<gnoblin_config::Gesture>,
     /// A test seam: the process every window reports in place of its client's, so a test
@@ -306,6 +309,7 @@ impl Default for Config {
             input_sources: None,
             keyboard: None,
             input: None,
+            hooks: crate::PluginHooks::new(),
             touchpad_gestures: Vec::new(),
             titlebar_actions: TitlebarActions::default(),
             cursor: CursorSettings::default(),
@@ -520,6 +524,7 @@ impl Server {
         state.gpu_memory = crate::gpu_memory::Publisher::new(config.gpu_memory_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
         state.window_process_override = config.window_process_override;
+        state.plugin_hooks = config.hooks.clone();
         let clock = config.clock.clone();
         // A worker's answer lands here, so the lock settles on the loop that owns the state.
         event_loop
@@ -609,6 +614,13 @@ impl Server {
             logout: std::sync::atomic::AtomicBool::new(false),
             backend_lost: std::sync::atomic::AtomicBool::new(false),
         });
+        // A plugin that serves a protocol or sends an event from its own thread wakes the loop to advertise the global or send it. The
+        // globals of protocols registered before the session served are advertised now.
+        state.plugin_hooks.attach(Arc::new({
+            let control = Arc::clone(&control);
+            move || control.push(Command::PluginHooks)
+        }));
+        state.plugin_hooks_turn();
         event_loop
             .handle()
             .insert_source(source, {
@@ -617,6 +629,7 @@ impl Server {
                     for command in control.drain() {
                         match command {
                             Command::Input(event) => state.input(event),
+                            Command::PluginHooks => state.plugin_hooks_turn(),
                             Command::MoveWindow { window, geometry } => state.move_window(window, geometry),
                             Command::SetOpacity { window, opacity } => state.set_window_opacity(window, opacity),
                             Command::GrantRole { pid, role } => state.grant_role(pid, role),
@@ -1576,6 +1589,8 @@ impl ControlHandle {
 enum Command {
     /// An input event, as the backend would have delivered it.
     Input(InputEvent),
+    /// A plugin registered or removed a protocol, or queued an event from its own thread: the loop reconciles the globals and sends.
+    PluginHooks,
     /// A window-manager move, as a drag would produce.
     MoveWindow { window: WindowId, geometry: Rect },
     /// A scene opacity, as an animation would produce.

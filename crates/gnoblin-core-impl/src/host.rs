@@ -268,6 +268,7 @@ pub fn native_plugin(plugin: PluginRef, path: impl Into<std::path::PathBuf>) -> 
 pub fn set_plugin_order(order: &[PluginId]) {
     registry::HOST.set_order(order);
     crate::plugin_exports::set_order(order);
+    crate::hooks::set_order(order);
 }
 
 /// The plugins that asked to exit since the last call, each with the code it asked for, in the order they asked.

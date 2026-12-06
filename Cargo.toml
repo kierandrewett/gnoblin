@@ -136,6 +136,11 @@ members = [
     "examples/41-services-audio",
     "examples/42-services-media",
     "examples/43-services-notifications",
+    "examples/44-native-key-remap",
+    "examples/45-native-hot-corner",
+    "examples/46-native-frame-time",
+    "examples/47-native-protocol",
+    "examples/47-native-protocol/client",
     # The bundled plugins (`gnoblin_kdl::BUNDLED`), each on by default and switched off with `name false` in config.kdl.
     "plugins/*",
     "xtask",

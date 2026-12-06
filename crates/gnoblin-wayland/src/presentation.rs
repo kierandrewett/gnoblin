@@ -49,6 +49,8 @@ impl State {
     /// window that is hidden, minimised or on another output was not drawn, so a feedback
     /// it asked for stays pending, which is what the protocol wants.
     pub(crate) fn present_frame(&mut self, output: OutputId) {
+        // The plugins' frame hooks hear of the frame whatever surfaces it carried.
+        self.plugin_frame_presented(output, crate::plugin_hooks::monotonic_ns());
         let Some((smithay_output, rect)) = self.frame_target(output) else {
             return;
         };
@@ -102,6 +104,7 @@ impl State {
             shown.hardware_clock,
         );
         self.stamp_presented(&pending.windows, shown.time);
+        self.plugin_frame_presented(output, u64::try_from(shown.time.as_nanos()).unwrap_or(u64::MAX));
     }
 
     /// Tells the plugin of each of `windows` that asked (`report_presented`) the instant its frame was shown.

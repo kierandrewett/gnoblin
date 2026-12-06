@@ -45,9 +45,14 @@ gnoblin-types.workspace = true
 gnoblin-wm-api = { path = "../gnoblin-wm-api" }
 # The kill of a window's process goes through a pidfd (`process.rs`), which `rustix` wraps without `unsafe`; a frame
 # waiting for a client's commit polls the display's descriptor (`state.rs`, `await_configured_commits`).
-rustix = { workspace = true, features = ["event", "process"] }
+rustix = { workspace = true, features = ["event", "process", "time"] }
 # The memory budget's refusals (`gpu_memory/ledger.rs`) are an error type, not a string.
 thiserror.workspace = true
+# A protocol a plugin serves (`plugin_protocols.rs`) is read from its XML at run time and dispatched through the backend's own
+# object data and global handlers, which Smithay's typed API does not reach. The versions are the ones Smithay and
+# `wayland-scanner` already resolve, so no second copy is built.
+wayland-backend.workspace = true
+quick-xml = "0.41.0"
 # Window state transitions go through the pure policy state machine: this crate
 # translates protocols into `Wm::apply` events and turns the effects back into
 # configures, focus changes and stacking.

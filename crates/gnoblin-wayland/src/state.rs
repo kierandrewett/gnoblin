@@ -705,6 +705,15 @@ pub struct State {
     /// The window an interactive move or resize is dragging, while the gesture lasts (`crate::interactive`).
     pub(crate) dragged: Option<WindowId>,
 
+    /// The plugins' synchronous hooks and protocols (`crate::plugin_hooks`): the one place plugin code runs on this thread.
+    pub(crate) plugin_hooks: crate::PluginHooks,
+    /// The globals of the protocols plugins serve that are advertised now, by the registration that serves each.
+    pub(crate) plugin_globals: HashMap<u64, wayland_backend::server::GlobalId>,
+    /// Whether the event being routed came out of the input filters already, so the routing of it does not filter it again.
+    pub(crate) input_filtered: bool,
+    /// What each output's frame hooks were told (`crate::plugin_frames`).
+    pub(crate) plugin_frames: HashMap<OutputId, crate::plugin_frames::FrameClock>,
+
     /// The scene the frame path composes from: window nodes, stacking and damage.
     pub(crate) composer: Composer,
     /// The tree's queue, schema and publish hook. Its transactions apply at the start of each frame.
@@ -1056,6 +1065,10 @@ impl State {
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
             touch_points: HashMap::new(),
             dragged: None,
+            plugin_hooks: crate::PluginHooks::new(),
+            plugin_globals: HashMap::new(),
+            input_filtered: false,
+            plugin_frames: HashMap::new(),
             composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
             modal: None,
@@ -4017,16 +4030,48 @@ impl State {
 
     /// The plugin node the pointer ray picks, with the point in its local space. Only an
     /// unlocked session whose plugin holds the tree has one: a locked session routes the ray to
-    /// the lock surface, and a window topmost at the point takes it.
+    /// the lock surface, and a window topmost at the point takes it. A plugin's hit test that answers
+    /// for the point decides instead.
     fn plugin_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<(NodeId, PointF)> {
         if self.lock.state() != LockState::Unlocked || !self.composer.holder_attached() {
             return None;
+        }
+        if let Some(pick) = self.hooked_pick(position) {
+            return match pick {
+                HookedPick::Node(node, local) => Some((node, local)),
+                HookedPick::Window(..) | HookedPick::Nothing => None,
+            };
         }
         // A layer surface drawn above the plugin's nodes covers them.
         if self.layer_above_at(position) {
             return None;
         }
         self.composer.plugin_node_at(PointF::new(position.x, position.y))
+    }
+
+    /// What the plugins' hit tests (`hook_hit_test`) answered for a point, or `None` when none answered and the compositor's own
+    /// pick decides. A locked session asks none, and a layer surface above the windows covers whatever they would answer. A node
+    /// that is neither a pickable window's nor, while a plugin holds the tree, one of the tree's own counts as no answer.
+    fn hooked_pick(&self, position: SmithayPoint<f64, Logical>) -> Option<HookedPick> {
+        if self.lock.state() != LockState::Unlocked || self.layer_above_at(position) {
+            return None;
+        }
+        match self.plugin_hooks.hit_test(position.x, position.y) {
+            crate::plugin_hooks::Hit::Default => None,
+            crate::plugin_hooks::Hit::Nothing => Some(HookedPick::Nothing),
+            crate::plugin_hooks::Hit::Node(raw) => {
+                let node = NodeId::new(raw);
+                let local = self
+                    .composer
+                    .plugin_node_local(node, PointF::new(position.x, position.y))?;
+                match self.composer.window_of_node(node) {
+                    Some(window) => self
+                        .window_is_pickable(window)
+                        .then_some(HookedPick::Window(window, local)),
+                    None => self.composer.holder_attached().then_some(HookedPick::Node(node, local)),
+                }
+            }
+        }
     }
 
     /// Gives the plugin the node the pointer is over now, when the tree changed under a still pointer: a node placed under it is
@@ -4301,6 +4346,15 @@ impl State {
         if self.layer_above_at(position) {
             return None;
         }
+        if let Some(pick) = self.hooked_pick(position) {
+            return match pick {
+                HookedPick::Node(node, local) => Some((node, local)),
+                HookedPick::Window(window, local) if self.composer.holder_attached() => {
+                    Some((self.composer.window_node(window)?, local))
+                }
+                HookedPick::Window(..) | HookedPick::Nothing => None,
+            };
+        }
         if let Some(pick) = self.plugin_pick(position) {
             return Some(pick);
         }
@@ -4338,11 +4392,18 @@ impl State {
         {
             return Some(hit);
         }
-        // A plugin node the ray picks covers the windows beneath it: the pointer goes to the plugin.
-        if self.plugin_pick(position).is_some() {
-            return None;
-        }
-        let picked = self.window_pick(position);
+        // A plugin's hit test that answers for the point decides what is under it. Otherwise a plugin node the ray picks covers the
+        // windows beneath it: the pointer goes to the plugin.
+        let picked = match self.hooked_pick(position) {
+            Some(HookedPick::Window(window, local)) => Some((window, local)),
+            Some(HookedPick::Node(..) | HookedPick::Nothing) => return None,
+            None => {
+                if self.plugin_pick(position).is_some() {
+                    return None;
+                }
+                self.window_pick(position)
+            }
+        };
         // A popup is above its window and above the windows beneath that one, and it reaches past its window's
         // edge, so it is asked before the window is.
         if let Some(popup) = self.popup_under(position, picked.as_ref().map(|(window, _)| *window)) {
@@ -4882,6 +4943,9 @@ impl Host for State {
     }
 
     fn frame(&mut self, output: OutputId, frame: &mut OutputFrame) -> bool {
+        // The plugins' frame hooks run before the output's frame is composed; one that asks for frames damages the output, so
+        // this frame is drawn and the next one is due.
+        self.plugin_frame_before(output);
         // However the output is described below, the backend asked for its frame: the damage the iteration took for it
         // is spent here. An output nobody asks for keeps its damage for the iteration that does.
         self.composer.frame_asked(output);
@@ -4936,8 +5000,9 @@ impl Host for State {
         changed
     }
 
-    fn drawn(&mut self, _output: OutputId, frame: &mut OutputFrame) {
+    fn drawn(&mut self, output: OutputId, frame: &mut OutputFrame) {
         self.composer.shader_drawn(frame);
+        self.plugin_frame_drawn(output);
     }
 
     fn presented(&mut self, output: OutputId, presentation: Option<gnoblin_backend::Presentation>) {
@@ -4959,6 +5024,19 @@ impl Host for State {
             } => return self.set_device_modifiers(depressed, latched, locked, group),
             event => event,
         };
+        // The plugins' input filters see the event before anything routes it, and what they inject is routed right after it. The
+        // routing below runs once for the filtered event and once for each injected one, none of which meets the filters again.
+        if !self.input_filtered {
+            let filtered = self
+                .plugin_hooks
+                .filter_input(event, crate::plugin_hooks::monotonic_us());
+            self.input_filtered = true;
+            for event in filtered.event.into_iter().chain(filtered.injected) {
+                Host::input(self, event);
+            }
+            self.input_filtered = false;
+            return;
+        }
         if self.intercept_input(&event) {
             return;
         }
@@ -5188,6 +5266,28 @@ impl Host for State {
         fd: std::os::fd::OwnedFd,
     ) {
         self.session_selection_read(target, mime_type, fd);
+    }
+}
+
+/// What the plugins' hit tests made of a point (`State::hooked_pick`).
+#[derive(Clone, Copy, Debug)]
+enum HookedPick {
+    /// A pickable window, with the point in its node's local space.
+    Window(WindowId, PointF),
+    /// A node of the tree's holder, with the point in its local space.
+    Node(NodeId, PointF),
+    /// Nothing takes the pointer.
+    Nothing,
+}
+
+impl State {
+    /// What the plugins' hooks left the loop: the globals of the protocols they serve are advertised or removed, and the events
+    /// and errors they queued are sent.
+    pub(crate) fn plugin_hooks_turn(&mut self) {
+        let handle = self.display_handle.backend_handle();
+        let hooks = self.plugin_hooks.clone();
+        hooks.reconcile_globals(&handle, &mut self.plugin_globals);
+        hooks.drain_protocols(&handle);
     }
 }
 

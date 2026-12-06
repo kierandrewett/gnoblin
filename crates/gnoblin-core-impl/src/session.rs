@@ -914,6 +914,8 @@ impl LifecycleObserver for Lifecycle {
     }
 
     fn activated(&self, id: GenerationId, on_plugin_thread: bool) {
+        // The generation's hooks run on the compositor thread from now on, whichever thread activated it.
+        crate::hooks::activated(id);
         if on_plugin_thread {
             with(|session| session.activated(id));
         }
