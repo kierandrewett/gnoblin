@@ -56,14 +56,9 @@ gnoblin-compositor = { path = "../gnoblin-compositor" }
 # plain test dialogs in place of the bundled `system-dialogs` plugin.
 gnoblin-std-wm = { path = "../gnoblin-std-wm" }
 gnoblin-dialog-api = { path = "../gnoblin-dialog-api", features = ["testing"] }
-# A test kills a child the way a crash does, which is one signal to one process group; the authentication test plays
-# the guardian, whose control socket is a SEQPACKET pair (`net`). The idle-turn benchmark of `tests/js_plugin.rs` reads the
-# thread's CPU clock, to tell the time a turn computes from the time it waits in a read (`time`).
-rustix = { workspace = true, features = ["process", "net", "time"] }
-# `tests/js_plugin.rs` runs the JavaScript plugin against a real compositor session: the compositor's crate may
-# not name the plugin (and the plugin's crate may not name the compositor), so the test lives where both are
-# allowed. It maps real windows with a Wayland client, reads the scene back as a tree observer, and reads what
-# the plugin logged.
+# A test kills a child the way a crash does, which is one signal to one process group.
+rustix = { workspace = true, features = ["process"] }
+# The GPU memory soak and the workspace tests map real windows in a real session with a Wayland client.
 wayland-client.workspace = true
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # `tests/native_plugin.rs` types a chord into a real session through `zwp_virtual_keyboard_v1`, as an on-screen keyboard does: the
@@ -74,12 +69,7 @@ wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 gnoblin-client = { path = "../gnoblin-client" }
 gnoblin-proto = { path = "../gnoblin-proto" }
-# `tests/js_plugin.rs` moves a manual clock under the plugin and reads its health: the host's supervisor types.
-gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
-# `tests/js_lock.rs` runs the plugin over a link it wraps, to make the real compositor refuse one transaction.
-gnoblin-tree-client.workspace = true
-# `tests/js_runtime_role.rs` runs the JavaScript runtime role over a configuration directory of its own, which is a
-# `SearchPaths`.
+# The backend selection and GPU memory soak tests write the configuration the session reads.
 gnoblin-config = { path = "../gnoblin-config" }
 # The test support installs the bundled plugins (`gnoblin_kdl::BUNDLED`) into a prefix the way `cargo xtask dist` does.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
@@ -94,8 +84,8 @@ gnoblin-wayland = { path = "../gnoblin-wayland" }
 # The configuration and dialog tests read the document the compositor holds, ask it for a consent dialog the way
 # the portal does (a request's options are the model's `Fields`) and refuse nothing a fake could answer.
 gnoblin-model = { path = "../gnoblin-model" }
-# The in-process JavaScript plugin of `tests/js_plugin.rs` runs over a core with the std library loaded, as the compositor runs it: the stock
-# layouts of `gnoblin-std` are the library's (`tests/support/core_rig.rs`). A development edge is what `impl-sealed` allows.
+# `tests/abi_upgrade.rs` copies the built core and std libraries into a prefix, so both must be built first. A development
+# edge is what `impl-sealed` allows.
 gnoblin-core-impl = { path = "../gnoblin-core-impl" }
 gnoblin-core-abi = { path = "../gnoblin-core-abi" }
 gnoblin-std-impl = { path = "../gnoblin-std-impl" }
