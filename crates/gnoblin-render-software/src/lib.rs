@@ -342,6 +342,10 @@ impl Software {
     pub fn snapshot(&mut self, surface: &Surface) -> Result<Image, RenderError> {
         let buffer = match &surface.source {
             SurfaceSource::Snapshot(image) => return Ok(image.as_ref().clone()),
+            // A single-pixel buffer is its colour, read without a pool.
+            SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
+                return gnoblin_render_frame::shm::readback(buffer).map_err(|_| RenderError::Failed);
+            }
             SurfaceSource::Buffer(buffer) => buffer,
             // Pixman reads CPU memory only: a GPU buffer has no picture here.
             SurfaceSource::Dmabuf(_) | SurfaceSource::View(_) => return Err(RenderError::Unsupported),
@@ -839,6 +843,10 @@ fn import(
         Some(size) => size,
         None => {
             let texture = match &surface.source {
+                // A single-pixel buffer has no pool for Smithay's shared-memory import: its one pixel is a bitmap.
+                SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
+                    import_bitmap(renderer, &gnoblin_render_frame::shm::readback(buffer).ok()?)?
+                }
                 SurfaceSource::Buffer(buffer) => renderer
                     .import_shm_buffer(buffer, None, &[])
                     .map_err(|error| {

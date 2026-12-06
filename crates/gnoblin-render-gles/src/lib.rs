@@ -162,6 +162,8 @@ use gnoblin_render_frame::shader::sources as shaders;
 use smithay::backend::renderer::gles::GlesTexture;
 use smithay::backend::renderer::glow::GlowRenderer;
 use smithay::backend::renderer::{ImportMem, ImportMemWl};
+use smithay::reexports::wayland_server::Resource as _;
+use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Physical, Rectangle};
 
 use effects::EffectLayer;
@@ -230,6 +232,9 @@ pub struct Gles {
     backdrop_depth: u8,
     /// The RGBA pictures of the YUV buffers the frames draw, kept while their surfaces show the same commit.
     conversions: dmabuf::Conversions,
+    /// The textures of the single-pixel buffers the frames draw, kept while each buffer lives: such a buffer never
+    /// changes, so its one pixel is uploaded once.
+    single_pixels: Vec<(WlBuffer, GlesTexture)>,
     /// The pictures of surfaces converted into the output's working space (`colour.rs`).
     colour: colour::ColourPictures,
     /// How the output is driven in HDR10, `None` for SDR: the frame's [`OutputFrame::hdr`] last drawn.
@@ -368,6 +373,7 @@ impl Gles {
             },
             backdrop_depth: 0,
             conversions: dmabuf::Conversions::default(),
+            single_pixels: Vec::new(),
             colour: colour::ColourPictures::default(),
             hdr: None,
             space: ImageDescription::SRGB,
@@ -1222,6 +1228,14 @@ impl Gles {
     /// which keeps its GL name alive until the frame is painted.
     fn import_pixels(&mut self, surface: &Surface, owned: &mut Vec<GlesTexture>) -> Option<Texture> {
         let buffer = match &surface.source {
+            // A single-pixel buffer has no pool for Smithay's shared-memory import: its one pixel is uploaded once as a
+            // bitmap, which the surface pass stretches over the layer as it does any texture.
+            SurfaceSource::Buffer(buffer) if gnoblin_render_frame::shm::single_pixel(buffer).is_some() => {
+                let texture = self.single_pixel_texture(buffer)?;
+                let handle = Texture::from_smithay(&texture);
+                owned.push(texture);
+                return handle;
+            }
             SurfaceSource::Buffer(buffer) => buffer,
             SurfaceSource::Snapshot(image) => {
                 let texture = self.import_overlay(image)?;
@@ -1257,6 +1271,19 @@ impl Gles {
         // frame is painted would delete it from under the pass.
         owned.push(texture);
         handle
+    }
+
+    /// The texture of a single-pixel buffer: the one kept for it, or its pixel uploaded now and kept while the buffer
+    /// lives. Buffers the client has destroyed are let go of first.
+    fn single_pixel_texture(&mut self, buffer: &WlBuffer) -> Option<GlesTexture> {
+        self.single_pixels.retain(|(kept, _)| kept.is_alive());
+        if let Some((_, texture)) = self.single_pixels.iter().find(|(kept, _)| kept == buffer) {
+            return Some(texture.clone());
+        }
+        let image = gnoblin_render_frame::shm::readback(buffer).ok()?;
+        let texture = self.import_overlay(&image)?;
+        self.single_pixels.push((buffer.clone(), texture.clone()));
+        Some(texture)
     }
 
     /// Imports the overlay's premultiplied pixels as a texture.

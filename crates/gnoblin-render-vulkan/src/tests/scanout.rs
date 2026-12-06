@@ -207,3 +207,74 @@ fn a_supersampled_turned_frame_is_written_turned_into_its_buffer_on_the_gpu() {
     );
     clean(&vulkan);
 }
+
+#[test]
+fn a_frame_copied_into_a_tiled_buffer_goes_by_blit_and_leaves_its_fence_in_the_buffer() {
+    // What a nested session's buffer for its host is (gnoblin-lf3p): GBM's choice among the tiled pairs the renderer
+    // copies a frame into. The linear path refuses a tiled buffer, so a copy that succeeds went on the GPU.
+    let composed = Size::new(32, 16);
+    let Some((gbm, mut vulkan)) = gpu(composed) else { return };
+    let tiled: Vec<Modifier> = vulkan
+        .frame_copy_formats()
+        .iter()
+        .filter(|format| format.code == Fourcc::Xrgb8888 && format.modifier != Modifier::Linear)
+        .map(|format| format.modifier)
+        .collect();
+    assert!(
+        !tiled.is_empty(),
+        "a GPU with modifier import copies a frame into a tiled XRGB8888 buffer"
+    );
+    let edge = Size::new(16, 16);
+    let Some(gbm_buffer) = buffer(&gbm, edge, &tiled) else {
+        return;
+    };
+    let dmabuf = gbm_buffer.export().expect("the buffer as a dmabuf");
+    println!("copying into XRGB8888 in {:?}", dmabuf.format().modifier);
+    assert_ne!(dmabuf.format().modifier, Modifier::Linear);
+
+    // Blue, with red over the top half of the frame's right half; the buffer is read from the right half.
+    let mut picture = frame(Color::from_rgba8(0, 0, 255, 255), composed);
+    solid(&mut picture, Rect::new(16, 0, 16, 8), Color::from_rgba8(255, 0, 0, 255));
+    vulkan.draw(&picture, Scale::IDENTITY).expect("the frame");
+    vulkan
+        .copy_frame_region_into_dmabuf(
+            &dmabuf,
+            Rect::new(0, 0, edge.width, edge.height),
+            gnoblin_types::Point::new(16, 0),
+            true,
+        )
+        .expect("a tiled buffer the device writes is copied into on the GPU");
+    // The reader waits for the write through the buffer's own fences, as a host compositor does.
+    let plane = dmabuf.handles().next().expect("a plane");
+    wait_for_writer(plane, Duration::from_secs(10)).expect("the write's fence is in the buffer and signals");
+    let pixels = read(&gbm_buffer, edge);
+    assert_eq!(pixels[2 * 16 + 2], RED, "buffer (2, 2) is frame (18, 2)");
+    assert_eq!(pixels[12 * 16 + 2], BLUE, "buffer (2, 12) is frame (18, 12)");
+
+    // The next frame into the same buffer imports nothing new.
+    let next = frame(Color::from_rgba8(0, 255, 0, 255), composed);
+    vulkan.draw(&next, Scale::IDENTITY).expect("the next frame");
+    vulkan
+        .copy_frame_into_dmabuf(&dmabuf, true)
+        .expect("the whole frame into the buffer");
+    wait_for_writer(plane, Duration::from_secs(10)).expect("the second write signals");
+    assert_eq!(
+        read(&gbm_buffer, edge)[12 * 16 + 2],
+        GREEN,
+        "the whole frame from its origin"
+    );
+    assert_eq!(vulkan.gpu_copies.len(), 1, "a buffer is imported once while it lives");
+
+    // A buffer that is gone is let go of at the next copy.
+    drop(dmabuf);
+    drop(gbm_buffer);
+    let Some(other) = buffer(&gbm, edge, &tiled) else {
+        return;
+    };
+    let other = other.export().expect("the buffer as a dmabuf");
+    vulkan
+        .copy_frame_into_dmabuf(&other, true)
+        .expect("a copy into another buffer");
+    assert_eq!(vulkan.gpu_copies.len(), 1, "the dropped buffer's image is released");
+    clean(&vulkan);
+}

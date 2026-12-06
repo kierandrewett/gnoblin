@@ -1,11 +1,13 @@
-//! Copies between the renderer and a client's dmabuf: the frame into a buffer a capture client gave, an image into one, and a
-//! buffer out as an image.
+//! Copies between the renderer and a client's dmabuf: the frame into a buffer a capture client gave (or a nested session's
+//! buffer for its host), an image into one, and a buffer out as an image.
 //!
-//! Each is the linear path of `dmabuf.rs`: the buffer is mapped, bracketed with the kernel's sync ioctl and its rows are
-//! copied in the byte order of its format. A buffer that is not a single linear plane in an offered format is refused with
-//! [`RenderError::Unsupported`] before anything is read or written, so a capture client is told, and the compositor falls back
-//! to shared memory. Capture is offered [`Vulkan::capture_formats`] for that reason; clients' buffers to draw may be more
-//! ([`Vulkan::dmabuf_formats`]): a device that imports dmabufs as images takes any tiling it samples, and NV12 and P010.
+//! The frame goes into a buffer on the GPU when the device writes its format and modifier ([`Vulkan::writes_on_gpu`]):
+//! a blit from the target, handed on with a fence (`scanout.rs`). Everything else is the linear path of `dmabuf.rs`: the
+//! buffer is mapped, bracketed with the kernel's sync ioctl and its rows are copied in the byte order of its format. A
+//! buffer that is neither is refused with [`RenderError::Unsupported`] before anything is read or written, so a capture
+//! client is told, and the compositor falls back to shared memory. Capture is offered [`Vulkan::capture_formats`] for
+//! that reason; clients' buffers to draw may be more ([`Vulkan::dmabuf_formats`]): a device that imports dmabufs as
+//! images takes any tiling it samples, and NV12 and P010.
 //!
 //! # Failure modes
 //!
@@ -47,6 +49,39 @@ impl Vulkan {
         linear_formats()
     }
 
+    /// The format and modifier pairs the frame, cursor included, can be copied into
+    /// ([`Vulkan::copy_frame_region_into_dmabuf`] with the cursor): those the device writes on the GPU, then the linear
+    /// packed ones it writes through a mapping. A nested session allocates its host's buffers in these.
+    #[must_use]
+    pub fn frame_copy_formats(&self) -> Vec<Format> {
+        let mut formats: Vec<Format> = self
+            .device
+            .importer
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |importer| importer.written_formats());
+        for format in linear_formats() {
+            if !formats.contains(&format) {
+                formats.push(format);
+            }
+        }
+        formats
+    }
+
+    /// Whether the frame is copied into `dmabuf` on the GPU rather than through a mapping: the device writes its format and
+    /// modifier, the output is SDR (an HDR target is in the working space, which only a scan-out's signal is encoded
+    /// from), and the copy keeps the cursor or there is none (the pixels under it are kept on the CPU).
+    fn writes_on_gpu(&self, dmabuf: &Dmabuf, with_cursor: bool) -> bool {
+        self.hdr.is_none()
+            && (with_cursor || self.cursor_under.rect.is_none())
+            && self
+                .device
+                .importer
+                .borrow()
+                .as_ref()
+                .is_some_and(|importer| importer.writes(dmabuf.format()))
+    }
+
     /// Whether a client's `dmabuf` can be drawn: imported as images by a device that imports its format and modifier, or
     /// a single linear plane in an offered format. Nothing is read; a refused buffer is reported here so the client's
     /// `create` fails and no layer of it is ever skipped silently.
@@ -81,13 +116,20 @@ impl Vulkan {
         self.device.render_node()
     }
 
-    /// Draws what the output shows, with the cursor when `with_cursor`, into `dmabuf`. The copy has finished when it returns.
+    /// Draws what the output shows, with the cursor when `with_cursor`, into `dmabuf`. A buffer written on the GPU
+    /// ([`Vulkan::writes_on_gpu`]) carries the write's fence when the call returns, which its reader waits for; a linear
+    /// one has been written.
     ///
     /// # Errors
     ///
-    /// [`RenderError::Unsupported`] for a buffer that is not linear, single-plane and in an offered format, and the errors of
-    /// [`Vulkan::capture`].
+    /// [`RenderError::Unsupported`] for a buffer the device neither writes nor is linear, single-plane and in an offered
+    /// format, and the errors of [`Vulkan::capture`].
     pub fn copy_frame_into_dmabuf(&mut self, dmabuf: &Dmabuf, with_cursor: bool) -> Result<(), RenderError> {
+        if self.writes_on_gpu(dmabuf, with_cursor) {
+            let size = dmabuf.size();
+            let whole = Rect::new(0, 0, size.w.max(0).unsigned_abs(), size.h.max(0).unsigned_abs());
+            return self.copy_frame_on_gpu(dmabuf, whole, Point::ZERO);
+        }
         super::dmabuf::linear(dmabuf).map_err(|error| refused(&error))?;
         let image = self.capture(with_cursor)?;
         write_image(dmabuf, &image).map_err(|error| refused(&error))
@@ -115,6 +157,9 @@ impl Vulkan {
         from: Point,
         with_cursor: bool,
     ) -> Result<(), RenderError> {
+        if self.writes_on_gpu(dmabuf, with_cursor) {
+            return self.copy_frame_on_gpu(dmabuf, region, from);
+        }
         super::dmabuf::linear(dmabuf).map_err(|error| refused(&error))?;
         let image = self.capture(with_cursor)?;
         write_region(dmabuf, &image, region, from).map_err(|error| refused(&error))

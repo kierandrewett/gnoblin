@@ -1,8 +1,9 @@
 //! What the real compositor on the real Vulkan renderer tells a real client about GPU buffers, and what it refuses.
 //!
 //! A headless session draws with the Vulkan renderer (lavapipe on a machine with no GPU). The renderer answers
-//! `Capabilities::dmabuf` from the formats its device draws, so `zwp_linux_dmabuf_v1` is served: a software driver has no DRM
-//! render node, so version 3, which names formats and modifiers and no device. A client then shares buffers through
+//! `Capabilities::dmabuf` from the formats its device draws, so `zwp_linux_dmabuf_v1` is served; the client binds version 3,
+//! which names formats and modifiers and no device. A software driver offers only the linear modifier; a GPU also offers
+//! the tiled modifiers it imports, never one of another vendor's. A client then shares buffers through
 //! `zwp_linux_buffer_params_v1`, and the compositor's answer is the renderer's: a single linear plane in an offered format
 //! is created when it is a real dma-buf (`/dev/udmabuf`), a file that only has the shape of one is refused because it could be
 //! resized under the renderer's copy, and a buffer with a tiled modifier is refused with `failed` before any pixel is touched.
@@ -161,13 +162,27 @@ fn the_vulkan_renderer_offers_linear_buffers_creates_one_and_refuses_a_tiled_one
         queue.roundtrip(&mut app).expect("a round trip");
 
         assert!(!app.offered.is_empty(), "the compositor offered formats");
-        assert!(
-            app.offered.iter().all(|(_, modifier)| *modifier == LINEAR),
-            "only the linear modifier is offered: {:?}",
-            app.offered
-        );
         let argb = Fourcc::Argb8888 as u32;
         assert!(app.offered.contains(&(argb, LINEAR)), "ARGB8888 linear is offered");
+        assert!(
+            !app.offered.contains(&(argb, X_TILED)),
+            "another vendor's tiled modifier is not offered: {:?}",
+            app.offered
+        );
+        let gpu = std::fs::read_dir("/dev/dri")
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
+            })
+            .unwrap_or(false);
+        if !gpu {
+            assert!(
+                app.offered.iter().all(|(_, modifier)| *modifier == LINEAR),
+                "a software driver offers only the linear modifier: {:?}",
+                app.offered
+            );
+        }
 
         let (width, height) = (16u32, 8u32);
         let stride = width * 4;

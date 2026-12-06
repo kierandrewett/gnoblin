@@ -185,7 +185,7 @@ use gnoblin_types::{Scale, Size};
 pub use context::{DeviceChoice, DeviceInfo, GpuKind, Loader, Validation, VulkanOptions};
 pub use dmabuf::DmabufError;
 pub use error::VulkanError;
-pub use external::{SYNC_READ, SYNC_WRITE, export_sync_file, import_sync_file, wait_for_writer};
+pub use external::{SYNC_READ, SYNC_WRITE, export_sync_file, import_sync_file, wait_for_readers, wait_for_writer};
 pub use formats::linear_formats;
 pub use pipeline::PipelineCacheLocation;
 pub use scanout::ScanoutBuffer;
@@ -209,6 +209,7 @@ use gnoblin_render_frame::frame::OutputFrame;
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_frame::redraw::RedrawSignal;
 use gnoblin_render_frame::retire::Retirement;
+use smithay::backend::allocator::dmabuf::WeakDmabuf;
 
 /// What the renderer has done, which a test reads to prove that a frame did nothing, or did only what it had to.
 ///
@@ -561,6 +562,9 @@ pub struct Vulkan {
     shown: Option<RenderTarget>,
     /// The semaphore a scan-out write signals, exported as the flip's `sync_file`; made on the first write.
     scanout_signal: scanout::Signal,
+    /// The buffers of other processes a frame was copied into on the GPU (a nested host's, a capture client's), each
+    /// imported once and kept while the buffer lives (`scanout.rs`).
+    gpu_copies: Vec<(WeakDmabuf, ScanoutBuffer)>,
     /// The signal the plugin's shader worker asks this output for another frame on.
     redraw: RedrawSignal,
     /// The surfaces' pictures in the output's working space (`colour.rs`).
@@ -681,6 +685,7 @@ impl Vulkan {
             scratch: None,
             shown: None,
             scanout_signal: scanout::Signal::default(),
+            gpu_copies: Vec::new(),
             redraw,
             colour: colour::ColourPictures::default(),
             signal: None,
