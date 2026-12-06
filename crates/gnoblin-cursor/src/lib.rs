@@ -28,13 +28,11 @@
 //! 8. A provider name that is not built in is accepted: `ProviderKind::from_name`
 //!    returns `None` for it, and `gnoblin-config` refuses the name.
 //!
-//! # Deviation from the plan text
+//! # Size
 //!
 //! The request carries a physical size, not a logical size and a scale. The
 //! scale is folded in once by [`physical_size`], so no provider can apply it a
 //! second time.
-
-#![allow(dead_code, unused_imports)] // The compositor wiring lane consumes this API; until then nothing names it.
 
 mod builtin;
 mod chain;

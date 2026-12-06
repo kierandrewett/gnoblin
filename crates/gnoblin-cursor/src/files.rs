@@ -121,16 +121,6 @@ impl FsFiles {
         }
     }
 
-    /// Builds a loader from explicit directory lists, for tests and tools.
-    #[must_use]
-    pub fn with_roots(xcursor: Vec<PathBuf>, hyprcursor: Vec<PathBuf>, scalable: Vec<PathBuf>) -> Self {
-        Self {
-            xcursor,
-            hyprcursor,
-            scalable,
-        }
-    }
-
     /// The directories searched for one kind of theme, in the order configured.
     fn roots(&self, root: SearchPath) -> &[PathBuf] {
         match root {

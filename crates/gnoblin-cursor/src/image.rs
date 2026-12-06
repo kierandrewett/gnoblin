@@ -102,12 +102,6 @@ impl CursorFrame {
         &self.pixels
     }
 
-    /// How long the frame shows, in milliseconds.
-    #[must_use]
-    pub fn delay_ms(&self) -> u32 {
-        self.delay_ms
-    }
-
     /// The same frame with another delay.
     #[must_use]
     pub fn with_delay(mut self, delay_ms: u32) -> Self {
@@ -180,27 +174,6 @@ impl CursorImages {
     #[must_use]
     pub fn height(&self) -> u32 {
         self.frames[0].height
-    }
-
-    /// The frame to show `elapsed_ms` after the animation started.
-    ///
-    /// A static cursor always returns its one frame. An animation loops; a
-    /// frame's delay of zero counts as one millisecond so the loop always moves.
-    #[must_use]
-    pub fn frame_at(&self, elapsed_ms: u64) -> (usize, &CursorFrame) {
-        if self.frames.len() == 1 {
-            return (0, &self.frames[0]);
-        }
-        let total: u64 = self.frames.iter().map(|frame| u64::from(frame.delay_ms.max(1))).sum();
-        let mut remaining = elapsed_ms % total;
-        for (index, frame) in self.frames.iter().enumerate() {
-            let delay = u64::from(frame.delay_ms.max(1));
-            if remaining < delay {
-                return (index, frame);
-            }
-            remaining -= delay;
-        }
-        (self.frames.len() - 1, &self.frames[self.frames.len() - 1])
     }
 
     /// The pixel bytes this cursor holds, for cache accounting.
@@ -325,30 +298,6 @@ mod tests {
         let inside = CursorImages::new((3, 2), vec![solid(4, 3, 0, 0)]).unwrap();
         assert_eq!(inside.hotspot(), (3, 2));
         assert!(!inside.hotspot_was_clamped());
-    }
-
-    #[test]
-    fn an_animation_advances_by_frame_delay_and_loops() {
-        let frames = vec![solid(1, 1, 1, 10), solid(1, 1, 2, 30), solid(1, 1, 3, 0)];
-        let image = CursorImages::new((0, 0), frames).unwrap();
-        let index = |ms| image.frame_at(ms).0;
-        assert_eq!(index(0), 0);
-        assert_eq!(index(9), 0);
-        assert_eq!(index(10), 1);
-        assert_eq!(index(39), 1);
-        assert_eq!(index(40), 2);
-        assert_eq!(
-            index(41),
-            0,
-            "the zero-delay frame shows for one millisecond, then the loop restarts"
-        );
-        assert_eq!(index(10_000_000), index(10_000_000 % 41));
-    }
-
-    #[test]
-    fn a_static_cursor_is_always_its_one_frame() {
-        let image = CursorImages::new((0, 0), vec![solid(2, 2, 7, 0)]).unwrap();
-        assert_eq!(image.frame_at(123_456).0, 0);
     }
 
     #[test]
