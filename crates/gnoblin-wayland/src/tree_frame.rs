@@ -1128,6 +1128,10 @@ impl TreeFrame {
                                         | "grab"
                                         | "ungrab"
                                         | "unclaim"
+                                        | "send_key"
+                                        | "send_button"
+                                        | "send_motion"
+                                        | "send_axis"
                                 )
                         });
                     let (auths, calls): (Vec<TreeCall>, Vec<TreeCall>) = rest

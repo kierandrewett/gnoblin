@@ -22,8 +22,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gnoblin_input_eis::{Caps, Consent, Endpoint, Grant, Options, Quota, Region, Scope};
-use gnoblin_wayland::InputSink;
+use gnoblin_input_eis::{Caps, Consent, Endpoint, Grant, Options, PluginInput, Quota, Region, Scope};
+use gnoblin_wayland::{InputSink, SeatInjection, SeatInjector};
 
 /// The file name of the EIS socket, beside the IPC socket.
 const SOCKET_NAME: &str = "eis.sock";
@@ -123,6 +123,36 @@ impl EisGate {
             if let Some(endpoint) = &inner.endpoint {
                 endpoint.refuse();
             }
+        })
+    }
+
+    /// Injects one of the plugin's inputs (`Seat.send_key` and the other `send_*` calls) through the endpoint's own
+    /// context for the plugin: the rules an EI client's input meets apply to it, and its events take the seat's input
+    /// path as an EI client's do. Returns `false` when no endpoint is running, so the input went nowhere.
+    pub fn inject_plugin(&self, input: PluginInput) -> bool {
+        self.with(|inner| {
+            if let Some(endpoint) = &inner.endpoint {
+                endpoint.inject_plugin(input);
+            }
+        })
+    }
+
+    /// The seat's way to the endpoint for the plugin's input: each `send_*` call becomes one [`PluginInput`].
+    #[must_use]
+    pub fn seat_injector(&self) -> SeatInjector {
+        let gate = self.clone();
+        SeatInjector::new(move |injection| {
+            gate.inject_plugin(match injection {
+                SeatInjection::Key { key, pressed } => PluginInput::Key { key, pressed },
+                SeatInjection::Button { button, pressed } => PluginInput::Button { button, pressed },
+                // A distance in whole logical pixels is exact as an `f32`.
+                SeatInjection::Motion { dx, dy } => PluginInput::Motion {
+                    dx: dx as f32,
+                    dy: dy as f32,
+                },
+                SeatInjection::Axis { horizontal, vertical } => PluginInput::Axis { horizontal, vertical },
+                SeatInjection::Release => PluginInput::Release,
+            })
         })
     }
 

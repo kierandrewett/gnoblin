@@ -255,6 +255,7 @@ mod request_guard;
 mod request_tap;
 mod screen_switches;
 mod seat_grab;
+mod seat_inject;
 mod selection_bridge;
 mod server;
 mod session_lock;
@@ -309,6 +310,8 @@ pub use plugin_hooks::{
 };
 /// The protocols plugins serve.
 pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage};
+/// The plugin's `Seat.send_*` input and the way to the EIS endpoint that injects it.
+pub use seat_inject::{SeatInjection, SeatInjector};
 /// Server configuration, control handle, input sink, startup and loop errors.
 pub use server::{
     CAST_TIMEOUT, Config, ControlHandle, CursorSettings, DEFAULT_PRIVILEGED_SOCKET_NAME, DEFAULT_SOCKET_NAME,

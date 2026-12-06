@@ -38,6 +38,7 @@ use reis::handshake::EisHandshaker;
 use reis::request::{Connection, DeviceCapability, EisRequest, EisRequestConverter, Seat};
 use rustix::event::{PollFd, PollFlags, poll};
 
+use super::plugin::{PluginInput, PluginLink, plugin_input};
 use super::service::{
     Action, Caps, ContextId, ContextType, DeviceId, EiRequest, Ending, Grant, Quota, Region, Scope, Service, Violation,
 };
@@ -96,6 +97,8 @@ enum Request {
     Decide { scope: Scope, grant: Grant },
     /// End a consent scope and everything connected through it.
     Revoke { scope: Scope },
+    /// One input of the plugin's own context.
+    Plugin(PluginInput),
 }
 
 /// The channel between the caller and the endpoint's thread.
@@ -231,6 +234,12 @@ impl Endpoint {
         self.request(Request::Regions(regions));
     }
 
+    /// Injects one input of the plugin through the plugin's own context of the state machine, which applies to it the
+    /// rules it applies to every EI client ([`crate::plugin`]). [`PluginInput::Release`] releases what the plugin holds.
+    pub fn inject_plugin(&self, input: PluginInput) {
+        self.request(Request::Plugin(input));
+    }
+
     /// Stops the thread and waits for it, and removes the socket.
     pub fn stop(mut self) {
         self.stop_inner();
@@ -348,6 +357,8 @@ fn serve(listener: eis::Listener, mut service: Service, sink: Box<Sink>, shared:
     let mut sessions: BTreeMap<u64, Peer> = BTreeMap::new();
     // The one-shot sockets of the consent scopes that have not been connected to yet.
     let mut scoped: Vec<(Scope, eis::Listener)> = Vec::new();
+    // The plugin's context, opened by its first input.
+    let mut plugin: Option<PluginLink> = None;
     let mut next_session = 0;
     loop {
         if shared.stopped() {
@@ -367,7 +378,14 @@ fn serve(listener: eis::Listener, mut service: Service, sink: Box<Sink>, shared:
             match target {
                 PollTarget::Wake => {
                     drain(wake_read);
-                    answer(shared.take(), &mut service, &mut sessions, &mut scoped, &*sink);
+                    answer(
+                        shared.take(),
+                        &mut service,
+                        &mut sessions,
+                        &mut scoped,
+                        &mut plugin,
+                        &*sink,
+                    );
                 }
                 PollTarget::Listener => {
                     while let Ok(Some(socket)) = listener.accept() {
@@ -452,6 +470,9 @@ fn serve(listener: eis::Listener, mut service: Service, sink: Box<Sink>, shared:
             perform_all(session, actions, &*sink);
         }
     }
+    for event in plugin_input(&mut service, &mut plugin, PluginInput::Release) {
+        sink(event);
+    }
 }
 
 /// What the poll reported as ready.
@@ -531,6 +552,7 @@ fn answer(
     service: &mut Service,
     sessions: &mut BTreeMap<u64, Peer>,
     scoped: &mut Vec<(Scope, eis::Listener)>,
+    plugin: &mut Option<PluginLink>,
     sink: &Sink,
 ) {
     for request in requests {
@@ -559,6 +581,11 @@ fn answer(
                 // longer exists.
                 sessions.retain(|_, peer| !(peer.scope == Some(scope) && matches!(peer.state, Progress::Handshake(_))));
                 service.forget_scope(scope);
+            }
+            Request::Plugin(input) => {
+                for event in plugin_input(service, plugin, input) {
+                    sink(event);
+                }
             }
         }
     }

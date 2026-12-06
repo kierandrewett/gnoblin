@@ -739,6 +739,8 @@ pub struct State {
     pub(crate) hot_regions: crate::hot_region::HotRegions,
     /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
     pub(crate) touch_gestures: crate::touch_gesture::TouchGestures,
+    /// Where the plugin's `Seat.send_*` calls go (the composition root's EIS endpoint); [`None`] refuses them.
+    pub(crate) seat_injector: Option<crate::seat_inject::SeatInjector>,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1096,6 +1098,7 @@ impl State {
             linger_wake: crate::linger::LingerWake::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
             touch_gestures: crate::touch_gesture::TouchGestures::default(),
+            seat_injector: None,
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),

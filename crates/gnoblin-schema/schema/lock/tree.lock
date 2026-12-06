@@ -348,6 +348,10 @@ member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0
 member | seat.secure | property bool rw | 0.2.0
+member | seat.send_axis | method (horizontal:int, vertical:int) | 0.2.0
+member | seat.send_button | method (button:int, pressed:bool) | 0.2.0
+member | seat.send_key | method (key:int, pressed:bool) | 0.2.0
+member | seat.send_motion | method (dx:int, dy:int) | 0.2.0
 member | seat.shown_workspaces | property list<string> rw | 0.2.0
 member | seat.skipped | property list<string> ro | 0.2.0
 member | seat.tags | property list<string> rw | 0.2.0

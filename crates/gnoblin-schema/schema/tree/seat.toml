@@ -509,6 +509,73 @@ name = "id"
 type = "int"
 since = "0.2.0"
 
+# Press or release the key `key` (a Linux code, `KEY_A` is 30) as if a keyboard of the plugin's had. The input goes
+# through the session's EIS endpoint as the plugin's own EI context and meets the rules an EI client's input does: a
+# code Linux does not define, or a press of a key the plugin already holds, is refused (logged; the call has no answer),
+# and a release of a key it does not hold is dropped. It then reaches the seat as a device's input does: the lock gate,
+# input hooks, grabs, claims, bindings and the focused client. Nothing is sent while the session is not unlocked, so a
+# plugin cannot type into a lock screen. Only the plugin host may send, on the main seat. Every key and button the plugin
+# holds is released when it detaches.
+[[object.method]]
+name = "send_key"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "key"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "pressed"
+type = "bool"
+since = "0.2.0"
+
+# Press or release the pointer button `button` (a Linux code, `BTN_LEFT` is 272), as `send_key` sends a key.
+[[object.method]]
+name = "send_button"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "button"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "pressed"
+type = "bool"
+since = "0.2.0"
+
+# Move the pointer by `dx`, `dy` logical pixels, as a mouse of the plugin's would, under the rules of `send_key`.
+[[object.method]]
+name = "send_motion"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dx"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "dy"
+type = "int"
+since = "0.2.0"
+
+# Turn the wheel by `horizontal`, `vertical` in 1/120 of a step (120 is one notch down or right), under the rules of
+# `send_key`.
+[[object.method]]
+name = "send_axis"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "horizontal"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "vertical"
+type = "int"
+since = "0.2.0"
+
 # Claim every pointer button of the pointers that report the name `device` (a name from `Seat.device`, never empty):
 # a press of any button on those pointers (any evdev code, so a pad of side buttons is as claimable as the left button)
 # is withheld from clients, the claims, the bindings and the plugin's nodes, and the owner hears it as `pointer_button`

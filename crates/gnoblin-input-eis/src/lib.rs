@@ -106,6 +106,7 @@
 //! sequence always produces the same action sequence, and the real-client suite drives
 //! the same state machine over a real socket.
 
+pub mod plugin;
 pub mod server;
 pub mod service;
 
@@ -114,6 +115,7 @@ pub mod service;
 gnoblin_log::logger!(log = "input");
 
 pub use gnoblin_authority::Consent;
+pub use plugin::PluginInput;
 pub use server::{Endpoint, Options};
 pub use service::{
     Action, Caps, Context, ContextId, ContextType, DeviceId, EiDevice, EiRequest, Ending, Grant, Injection, Origin,

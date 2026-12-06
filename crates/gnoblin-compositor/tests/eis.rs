@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 use gnoblin_client::unix::UnixTransport;
 use gnoblin_client::{Client as IpcClient, ClientError, wire};
 use gnoblin_input_eis::Caps;
+use gnoblin_secret::SecretText;
+use gnoblin_tree_client::tree_mirror::TxOp;
 use support::Session;
 use support::ei::{EiClient, focused_client, frame, wait_for_key};
+use support::plugin::Plugin;
 
 /// How long a test waits for a state before failing.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -438,5 +441,53 @@ fn a_connection_that_is_not_the_owner_cannot_assert_the_users_consent() {
     remote.wait_for("the approved keyboard", |client| {
         client.capabilities == u64::from(Caps::KEYBOARD.bits())
     });
+    drop(session);
+}
+
+/// The plugin's `Seat.send_key` call on `seat`: `key` (a Linux code) went down or up.
+fn send_key(seat: u64, key: u32, pressed: bool) -> TxOp {
+    TxOp::Call {
+        node: seat,
+        method: "send_key".to_owned(),
+        args: [i64::from(key).to_le_bytes(), i64::from(pressed).to_le_bytes()].concat(),
+        token: 0,
+        text: SecretText::new(""),
+    }
+}
+
+#[test]
+fn a_plugins_send_key_types_into_the_focused_client_through_the_endpoint_and_nothing_while_locked() {
+    let session = Session::start();
+    let mut app = focused_client(&session);
+    let mut plugin = Plugin::socket(&session);
+    let seat = plugin.run(|driven| {
+        driven.attach();
+        driven.node_of("seat").expect("the seat")
+    });
+
+    // Each call is one request and its own frame on the plugin's EI context, so a press and its release in one
+    // transaction are two frames, not a repeated edge.
+    let typed = plugin.run(move |driven| driven.transact(&[send_key(seat, KEY_A, true), send_key(seat, KEY_A, false)]));
+    assert!(typed.applied, "{typed:?}");
+    wait_for_key(&mut app, KEY_A);
+
+    let _locker = support::lock::lock(&session);
+    let refused =
+        plugin.run(move |driven| driven.transact(&[send_key(seat, KEY_B, true), send_key(seat, KEY_B, false)]));
+    assert!(
+        refused.applied,
+        "the transaction lands; the seat refuses its input: {refused:?}"
+    );
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        app.roundtrip();
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        app.keys().iter().all(|&(key, _)| key != KEY_B),
+        "a plugin typed into a locked session: {:?}",
+        app.keys()
+    );
+    plugin.finish();
     drop(session);
 }

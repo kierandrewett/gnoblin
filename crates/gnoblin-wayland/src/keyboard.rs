@@ -584,6 +584,14 @@ impl State {
             .count();
         let released = calls.iter().filter(|call| call.method == "unclaim").count();
         for call in calls {
+            // The plugin's input goes through the EIS endpoint; a send call has no claim id.
+            if matches!(
+                call.method.as_str(),
+                "send_key" | "send_button" | "send_motion" | "send_axis"
+            ) {
+                self.send_seat_input(&call);
+                continue;
+            }
             let Some(&id) = call.args.first() else {
                 log::warn!(area = "claim", method = %call.method, "a seat claim call has no id");
                 continue;
@@ -696,9 +704,13 @@ impl State {
     /// Releases every claim the plugin that detached held: a claim outlives no connection, so a plugin that
     /// leaves, crashes or is restarted leaves its chords and gestures to the clients and the configured
     /// bindings again, and the plugin that replaces it claims afresh. `kept` names the seats that belong to
-    /// someone else (an observer's own), whose claims stay.
+    /// someone else (an observer's own), whose claims stay. Every key and button the plugin's `send_*` calls
+    /// hold is released with them.
     pub(crate) fn release_plugin_claims(&mut self, kept: &BTreeSet<NodeId>) {
         self.release_claims_where(|node| !kept.contains(&node));
+        if self.composer.main_seat_node().is_some_and(|seat| !kept.contains(&seat)) {
+            self.release_seat_input();
+        }
     }
 
     /// Drops the chord and gesture claims made on the seats `released` names.
