@@ -537,6 +537,34 @@ type = "object:property_bindings"
 since = "0.2.0"
 readonly = true
 
+# What kind of toplevel the window is: `normal`, `dialog` (it has a `parent_window`) or `modal` (a dialog that blocks its parent).
+[[object.property]]
+name = "kind"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# Whether the window belongs to an X11 client, served through Xwayland.
+[[object.property]]
+name = "xwayland"
+type = "bool"
+since = "0.2.0"
+readonly = true
+
+# The class part of an X11 window's `WM_CLASS` (`Firefox`); empty for a Wayland window.
+[[object.property]]
+name = "x11_class"
+type = "string"
+since = "0.2.0"
+readonly = true
+
+# The instance part of an X11 window's `WM_CLASS` (`Navigator`); empty for a Wayland window.
+[[object.property]]
+name = "x11_instance"
+type = "string"
+since = "0.2.0"
+readonly = true
+
 # Asks the client to close. The client is `alive` until the compositor destroys the window.
 [[object.method]]
 name = "close"

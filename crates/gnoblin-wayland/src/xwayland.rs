@@ -691,6 +691,11 @@ impl State {
                 self.windows
                     .insert(window, crate::state::WindowEntry::x11(surface.clone()));
                 self.composer.insert_window(window, geometry);
+                self.composer
+                    .set_window_x11(window, &surface.class(), &surface.instance());
+                if let Some(managed) = self.wm.window(window) {
+                    self.composer.set_window_kind(window, managed.kind.name());
+                }
                 self.apply_decoration(window);
             }
         }

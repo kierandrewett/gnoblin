@@ -31,7 +31,10 @@ use crate::generation::Kind;
 use crate::object::with_lib;
 use crate::state::{Id, Notice, State, Std};
 
-pub(crate) use clients::{client_floating, client_floating_bounds, set_client_floating, set_client_floating_bounds};
+pub(crate) use clients::{
+    client_floating, client_floating_bounds, client_keep_above, set_client_floating, set_client_floating_bounds,
+    set_client_keep_above,
+};
 pub(crate) use values::{NOTICE_HIDDEN, NOTICE_SHOWN};
 pub(crate) use workspaces::{
     client_frame_inset, client_output, client_workspace, find_workspaces, move_client, move_client_to_output,

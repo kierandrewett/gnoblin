@@ -26,6 +26,18 @@ pub enum WindowKind {
     Modal,
 }
 
+impl WindowKind {
+    /// The spelling a plugin reads in a window's `kind`: `normal`, `dialog` or `modal`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Dialog => "dialog",
+            Self::Modal => "modal",
+        }
+    }
+}
+
 /// The three state flags of a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowState {

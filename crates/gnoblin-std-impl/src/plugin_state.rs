@@ -106,6 +106,8 @@ struct Dirty {
 pub(crate) struct ClientProps {
     /// The plugin marked the client floating: a layout leaves it where it is.
     floating: bool,
+    /// The plugin keeps the client over the windows of its workspace that are not kept above: a raise of another puts it back on top.
+    keep_above: bool,
     /// The room the client's frame takes round its content.
     inset: Inset,
     /// The generation that set the inset, while it is not zero: the room is that plugin's frame, and goes when it retires
@@ -130,6 +132,11 @@ impl ClientProps {
     /// Whether the plugin floated the client.
     pub(crate) fn floating(&self) -> bool {
         self.floating
+    }
+
+    /// Whether the plugin keeps the client above the others of its workspace.
+    pub(crate) fn keep_above(&self) -> bool {
+        self.keep_above
     }
 
     /// The room the client's frame takes round its content.
@@ -178,6 +185,11 @@ impl ClientProps {
     pub(crate) fn set_floating(&mut self, floating: bool) {
         self.floating = floating;
         self.dirty.invalidate = true;
+    }
+
+    /// Keeps the client over the other windows of its workspace, or stops. The stack changes at the next raise.
+    pub(crate) fn set_keep_above(&mut self, keep_above: bool) {
+        self.keep_above = keep_above;
     }
 
     /// Sets the room the client's frame takes: four finite numbers of at least 0, as `owner`'s frame. A new inset lays the workspace out

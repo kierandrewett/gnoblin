@@ -1,5 +1,6 @@
 //! Bundled plugin `window-frames`: a titlebar and edge and corner resize handles on every window whose frame the compositor
-//! leaves to the plugin (`decoration` `server`).
+//! leaves to the plugin (`decoration` `server`), except a window whose node carries the tag `frameless` (the bundled
+//! `window-rules` sets it for a rule's `decoration "none"`): that one stays bare.
 //!
 //! Gnoblin draws no UI: this plugin renders its titlebar with iced (the tiny-skia renderer, on the CPU) and hands the pictures
 //! to the compositor as `buffer` nodes under the window. The bar is one buffer (its `label` is the window's title) whose
@@ -65,7 +66,7 @@ const BUTTON_COLOR: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
 const BUTTON_HOVER: Color = Color::from_rgba8(0xcd, 0xd6, 0xf4, 0.18);
 
 /// The window properties a frame follows.
-const FOLLOWED: [&str; 9] = [
+const FOLLOWED: [&str; 10] = [
     "title",
     "focused",
     "fullscreen",
@@ -75,7 +76,16 @@ const FOLLOWED: [&str; 9] = [
     "height",
     "decoration",
     "minimised",
+    "tags",
 ];
+
+/// The tag that asks for a window to have no frame.
+const FRAMELESS_TAG: &str = "frameless";
+
+/// Whether the window's node carries [`FRAMELESS_TAG`].
+fn frameless(window: &Window) -> bool {
+    matches!(window.get("tags"), Ok(gnoblin::host::Value::Texts(tags)) if tags.iter().any(|tag| tag == FRAMELESS_TAG))
+}
 
 /// The window buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,7 +324,7 @@ fn sync(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
         forget(shared, id);
         return Ok(());
     };
-    if !window.is_alive() || window.decoration()? != "server" {
+    if !window.is_alive() || window.decoration()? != "server" || frameless(&window) {
         if shared.borrow().frames.contains_key(&id) {
             forget(shared, id);
             write_inset(shared, id, 0.0)?;

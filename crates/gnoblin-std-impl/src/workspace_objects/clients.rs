@@ -372,6 +372,21 @@ pub(crate) fn set_client_floating_bounds(cx: &Cx<'_>, client: &Val, value: &Val)
     Ok(Val::None)
 }
 
+/// `client.keep_above`: whether the window stays over the windows of its workspace that are not kept above.
+pub(crate) fn client_keep_above(cx: &Cx<'_>, client: &Val) -> Res<Val> {
+    state_of(&augment_ref(cx, "keep_above", client)?).map(|state| Val::Bool(state.keep_above()))
+}
+
+/// `client.keep_above = value`: the stack follows at the next raise.
+pub(crate) fn set_client_keep_above(cx: &Cx<'_>, client: &Val, value: &Val) -> Res<Val> {
+    let above = value.bool()?;
+    write(&augment_ref(cx, "keep_above", client)?, |state| {
+        state.set_keep_above(above);
+        Ok(())
+    })?;
+    Ok(Val::None)
+}
+
 /// Implements the client classes.
 pub(super) fn register(builder: &mut Builder) {
     register_collection(builder);

@@ -34,6 +34,7 @@ member | client.geometry_changed | signal (client:object:client, geometry:object
 member | client.height | property double rw,animated | 0.2.0
 member | client.id | property string ro | 0.2.0
 member | client.kill | method () | 0.2.0
+member | client.kind | property string ro | 0.2.0
 member | client.lower | method () | 0.2.0
 member | client.maximised | property bool rw | 0.2.0
 member | client.minimised | property bool rw | 0.2.0
@@ -61,6 +62,9 @@ member | client.unresponsive | property bool ro | 0.2.0
 member | client.visible | property bool rw | 0.2.0
 member | client.width | property double rw,animated | 0.2.0
 member | client.x | property double rw,animated | 0.2.0
+member | client.x11_class | property string ro | 0.2.0
+member | client.x11_instance | property string ro | 0.2.0
+member | client.xwayland | property bool ro | 0.2.0
 member | client.y | property double rw,animated | 0.2.0
 member | client.z | property double rw,animated | 0.2.0
 member | gnoblin.appearance | property object:appearance ro,always | 0.2.0

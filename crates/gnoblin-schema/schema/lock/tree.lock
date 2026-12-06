@@ -454,6 +454,7 @@ member | window.id | property uint ro | 0.2.0
 member | window.input | property bool rw | 0.2.0
 member | window.input_mode | property string rw | 0.2.0
 member | window.kill | method () | 0.2.0
+member | window.kind | property string ro | 0.2.0
 member | window.maximised | property bool rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
@@ -475,6 +476,9 @@ member | window.unresponsive | property bool ro | 0.2.0
 member | window.visible | property bool rw | 0.2.0
 member | window.width | property double rw,animated | 0.2.0
 member | window.x | property double rw,animated | 0.2.0
+member | window.x11_class | property string ro | 0.2.0
+member | window.x11_instance | property string ro | 0.2.0
+member | window.xwayland | property bool ro | 0.2.0
 member | window.y | property double rw,animated | 0.2.0
 member | window.z | property double rw,animated | 0.2.0
 

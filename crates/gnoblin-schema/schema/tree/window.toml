@@ -256,3 +256,37 @@ type = "list<double>"
 since = "0.2.0"
 default = []
 readonly = true
+
+# What kind of toplevel the window is: `normal`, `dialog` (a window with a parent: `xdg_toplevel.set_parent`, or an X11
+# window's `WM_TRANSIENT_FOR`) or `modal` (a dialog that blocks its parent, `xdg_dialog_v1.set_modal`). The compositor
+# writes it when the window maps and when its parent or modal hint changes. Read-only.
+[[object.property]]
+name = "kind"
+type = "string"
+since = "0.2.0"
+default = "normal"
+readonly = true
+
+# Whether the window belongs to an X11 client, served through Xwayland. Read-only.
+[[object.property]]
+name = "xwayland"
+type = "bool"
+since = "0.2.0"
+default = false
+readonly = true
+
+# The class part of an X11 window's `WM_CLASS` (`Firefox`), empty for a Wayland window. Read-only.
+[[object.property]]
+name = "x11_class"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true
+
+# The instance part of an X11 window's `WM_CLASS` (`Navigator`), empty for a Wayland window. Read-only.
+[[object.property]]
+name = "x11_instance"
+type = "string"
+since = "0.2.0"
+default = ""
+readonly = true

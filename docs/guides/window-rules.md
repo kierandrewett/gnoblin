@@ -1,12 +1,135 @@
 # Window rules
 
-A window rule is code in a [plugin](/write-a-plugin) that runs for each window that matches.
-Gnoblin has no rule table, and `config.kdl` has no rules: you listen for new windows and decide in a closure what to do with
-each one.
+A window rule matches windows and says how they open and how they look. Write rules in the `window-rules` block of
+[config.kdl](/guides/configuration-files). The bundled `window-rules` plugin reads the block, and a saved change applies
+within a second. A plugin can also apply rules in its own code: see [Rules in a plugin](#rules-in-a-plugin).
 
-## Add a rule
+## Write a rule
 
-This maximises every editor window:
+This opens every Firefox picture-in-picture window small, in the top right corner, above the other windows:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+window-rules {
+    rule "picture-in-picture" {
+        match app-id="firefox" title="Picture-in-Picture"
+        size 480 270
+        position "70%" 40
+        keep-above true
+        sticky true
+    }
+}
+```
+
+Each `rule` has a name, in quotes, and a block. The name appears in the log and in error messages. Give each rule its own
+name: two `rule` blocks with one name are merged into one rule.
+
+A rule with no `match` matches every window. Rules apply in the order you write them, and for each setting a later rule
+replaces an earlier one. Write the rules for every window first and the rules for one app after them:
+
+```kdl
+window-rules {
+    rule "all" {
+        opacity 0.95
+    }
+    rule "video" {
+        match app-id="mpv"
+        opacity 1
+    }
+}
+```
+
+## Choose which windows
+
+`match` takes properties. A window matches when all of them hold:
+
+| Property         | Matches                                                                         |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `app-id`         | The app ID, exactly                                                             |
+| `title`          | The title, exactly                                                              |
+| `class`          | The class of an X11 window's `WM_CLASS` (`Firefox`); empty for a Wayland window |
+| `instance`       | The instance of an X11 window's `WM_CLASS` (`Navigator`)                        |
+| `parent-app-id`  | The app ID of the window that a dialog belongs to                               |
+| `type`           | `normal`, `dialog` or `modal`; `dialog` also matches modal dialogs              |
+| `xwayland`       | `true` for X11 windows, `false` for Wayland windows                             |
+| `workspace`      | The ID of the window's workspace                                                |
+| `output`         | The name of the output that shows the window's workspace (`DP-1`)               |
+
+To match a regular expression instead of exact text, add `-regex` to `app-id`, `title`, `class`, `instance` or
+`parent-app-id`. For example, `title-regex="^Picture"` matches any title that starts with `Picture`. A regular expression
+matches part of the text unless you anchor it with `^` and `$`.
+
+To list the app IDs, titles and other properties of open windows, run `gnoblinctl window list --json`.
+
+## When a rule applies
+
+Some settings apply when a window opens, and others apply while the window matches.
+
+- **When the window opens:** `float`, `size`, `position`, `centre`, `workspace`, `output`, `focus`, `fullscreen` and
+  `maximised` apply once, when the window first appears. They don't apply again later. If the title changes, or you move
+  the window, the rule doesn't move it back.
+- **While the window matches:** `opacity`, `corner-radius`, `background`, `border`, `shadow`, `keep-above`, `sticky`,
+  `decoration` and `idle-inhibit` follow the window. When its title or app ID changes so that the rule matches, the window
+  gets the setting. When it stops matching, the window loses it.
+
+When you save `config.kdl`, settings that apply while a window matches are applied again to every open window. Settings
+that apply when a window opens affect only windows opened after you save. To apply them again to the windows that are
+already open, add `reapply-on-reload true` to the rule.
+
+The `workspace` and `output` tests are checked when the window opens and when its title or app ID changes, not each time
+it moves to another workspace.
+
+## Settings
+
+Settings applied when the window opens:
+
+| Setting      | Accepted values                                          | Effect                                                       |
+| ------------ | -------------------------------------------------------- | ------------------------------------------------------------ |
+| `float`      | `true`, `false`                                          | `true` floats the window; `false` lets the layout tile it   |
+| `size`       | Two lengths: pixels (`640 360`) or percentages (`"50%"`) | The window's size, on its output's work area                 |
+| `position`   | Two lengths, from the work area's top-left corner        | Where the window's top-left corner goes                      |
+| `centre`     | `true`, `false`                                          | `true` puts the window in the middle of the work area        |
+| `workspace`  | A workspace ID                                           | Opens the window on that workspace                           |
+| `output`     | An output name                                           | Opens the window on the workspace that output shows          |
+| `focus`      | `true`, `false`                                          | `false` leaves the keyboard with the window that had it      |
+| `fullscreen` | `true`                                                   | Opens the window fullscreen                                  |
+| `maximised`  | `true`                                                   | Opens the window maximised                                   |
+
+`size`, `position` and `centre` float the window unless the rule says `float false`. A percentage of `size` or `position`
+is a share of the work area's width for the first value and of its height for the second. `centre true` takes precedence
+over `position`. A workspace or output that doesn't exist is reported in the log, and the window opens where it otherwise
+would.
+
+Settings applied while the window matches:
+
+| Setting         | Accepted values                                           | Effect                                                            |
+| --------------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
+| `opacity`       | A number from 0 to 1                                      | The window's opacity                                              |
+| `corner-radius` | Pixels                                                    | Rounds the window's corners                                       |
+| `background`    | A colour (`"#202020"`)                                    | Fills the window's background                                     |
+| `border`        | `width=2 colour="#3584e4"`                                | A border round the window                                         |
+| `shadow`        | `x=0 y=8 blur=24 spread=0 colour="#00000055"`             | A shadow under the window; `colour` is required, the others are 0 |
+| `keep-above`    | `true`, `false`                                           | Keeps the window above the other windows of its workspace         |
+| `sticky`        | `true`, `false`                                           | Shows the window on every workspace of its output                 |
+| `decoration`    | `"none"`, `"default"`                                     | `"none"` removes the frame: no titlebar and no resize handles     |
+| `idle-inhibit`  | `"open"`, `"focused"`, `"fullscreen"`                     | Keeps the session awake while the window is open, focused or fullscreen |
+
+The look settings go through the same [style](/guides/window-effects#choose-which-windows) that plugins use. A plugin that
+sets the style of one window overrides the rules for that window.
+
+A window with `decoration "none"` gets no frame from the bundled `window-frames` plugin, and the app is still told not to
+draw its own titlebar. A fullscreen window stays above a window that is kept above.
+
+## Mistakes
+
+A mistake in the block is written to the session's log with the file and line, for example
+`window-rules: ~/.config/gnoblin/config.kdl:6:17: expected a number from 0 to 1, got 3`. The rule with the mistake is left
+out, and the other rules still apply. To read the log, see [Logging](/guides/logging).
+
+## Rules in a plugin
+
+A plugin can apply rules in code: listen for new windows and decide what to do with each one. This maximises every editor
+window:
 
 ```rust
 use gnoblin::{Client, ClientCollection, Gnoblin};
@@ -25,57 +148,28 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-`on_added` runs when a window opens. It does not run for windows already open when the plugin loads, so a reload applies a rule only
-to windows opened after it. To react when a title or app ID changes after the window opens, listen for that change on the
-window itself.
+`on_added` runs when a window opens. It does not run for windows that were already open when the plugin loaded. To react
+when a title or app ID changes, use `on_title_changed` and `on_app_id_changed` on the collection.
 
-## Choose what to match
+A window's properties that a rule can test are on the [Client](/reference/core/client) page: `app_id`, `title`, `kind`,
+`xwayland`, `x11_class`, `x11_instance` and `parent_window`. The std library adds `workspace` and `output`.
 
-A rule is an `if` on a property of the window:
+What a plugin can do to a window:
 
-| Property | Read with          |
-| -------- | ------------------ |
-| App ID   | `client.app_id()?` |
-| Title    | `client.title()?`  |
+| Action                     | Call                                                                 |
+| -------------------------- | -------------------------------------------------------------------- |
+| Float, and place           | `client.set_floating(true)`, `client.set_floating_bounds_with(&rect)` |
+| Move to a workspace        | `client.move_to_workspace(&workspace)`                               |
+| Move to an output          | `client.move_to_output(&output)`                                     |
+| Maximise, fullscreen       | `WindowState::get(&objects)?.maximise(&client)`, `enter_fullscreen`  |
+| Keep above                 | `client.set_keep_above(true)`, then `WindowState::raise`             |
+| Hide from screen captures  | `client.set_secure(true)`                                            |
+| Change the look            | a [style on a selection](/guides/window-effects#choose-which-windows) |
 
-Use the app ID to match an application across all its windows. Use the title to target one document or page. A title
-changes as the document does, so a title match can stop matching later. To list the app IDs and titles of open windows, run
-`gnoblinctl window list --json`.
+For rules that change how a window looks, set a style on a selection and not a listener: a selection follows the windows
+that match it.
 
-The other properties of a window, and what each one accepts, are on the [Client](/reference/core/client) page.
-
-## Defaults first, then exceptions
-
-Code runs in the order you wrote it, and a later statement overrides an earlier one. Set the general rule first and the rule
-for one app after it. This sets a default opacity for every window and maximises only the editor:
-
-```rust
-use gnoblin::{Client, ClientCollection, Gnoblin};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let clients = g.clients()?;
-    clients.style()?.set_opacity(1.0)?;
-    clients
-        .on_added(|_, client: Client, _clients: ClientCollection| {
-            let _ = client.set_maximised(false);
-            if client.app_id().unwrap_or_default() == "org.gnome.TextEditor" {
-                let _ = client.set_maximised(true);
-            }
-        })?
-        .keep();
-    Ok(())
-}
-```
-
-The first statement and the first line of the listener apply to every window. The `if` changes only the editor. For rules
-that change how a window looks, set a [style on a selection](/guides/window-effects#choose-which-windows) and not a
-listener.
-
-## Send a window to a workspace
-
-Declare a workspace, then move a matching window to it. Look the workspace up by id and handle the case where it is missing:
+To send a window to a workspace, look the workspace up by ID and handle the case where it is missing:
 
 ```rust
 use gnoblin::{Client, ClientCollection, Gnoblin};
@@ -98,30 +192,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 }
 ```
 
-`by_id` returns nothing for a workspace you did not add, so check before you move a window to it. To
-route several apps to workspaces from one table, see [Named workspaces](/recipes/named-workspaces).
-
-## Float and secure windows
-
-A listener can mark a window floating, so a tiling layout leaves it where it is, and secure, so screen captures mask it:
-
-```rust
-use gnoblin::{Client, ClientCollection, Gnoblin};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    g.clients()?
-        .on_added(|_, client: Client, _clients: ClientCollection| {
-            if client.app_id().unwrap_or_default() == "org.example.Player" {
-                let _ = client.set_secure(true);
-                let _ = client.set_floating(true);
-            }
-        })?
-        .keep();
-    Ok(())
-}
-```
+To route several apps to workspaces from one table, see [Named workspaces](/recipes/named-workspaces).
 
 ## Focus and raise
 
@@ -132,16 +203,6 @@ a click does not move the focus.
 The policy follows the [window-management section](/guides/window-management#focus) of `config.kdl`: by default a click
 focuses and raises a window, and a window that a launcher started does not take focus from the one you are using.
 
-The [FocusPolicy](/reference/std/focus-policy) page lists the focus modes:
-
-- `click`: a click focuses a window.
-- `sloppy`: the window under the pointer takes focus.
-- `follow-mouse`: focus moves on entry only.
-
 A plugin that decides focus itself does not start the policy. Turn `window-state` off in `config.kdl` so that only your
 plugin moves the keyboard; that also stops `window-state` answering a window's requests to maximise, minimise, go
 fullscreen, close, move or resize.
-
-A window that draws its own titlebar handles titlebar clicks itself, and GTK apps usually do. On a titlebar Gnoblin draws,
-the clicks do what the [window-management section](/guides/window-management#titlebar-clicks) says: by default a double
-click toggles maximise and a right click opens the [window menu](/guides/window-menu).

@@ -216,6 +216,9 @@ pub(super) fn register(builder: &mut Builder) {
         ("title", "title"),
         ("decoration", "decoration"),
         ("decoration_wanted", "decoration_wanted"),
+        ("kind", "kind"),
+        ("x11_class", "x11_class"),
+        ("x11_instance", "x11_instance"),
     ] {
         class = text(class, name, key);
     }
@@ -223,6 +226,7 @@ pub(super) fn register(builder: &mut Builder) {
         ("focused", "focused"),
         ("unresponsive", "unresponsive"),
         ("from_launcher", "from_launcher"),
+        ("xwayland", "xwayland"),
     ] {
         class = flag(class, name, key);
     }

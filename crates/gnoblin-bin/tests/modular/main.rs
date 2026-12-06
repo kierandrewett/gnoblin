@@ -45,6 +45,7 @@ mod services_privacy;
 mod shader_filter;
 mod two_outputs;
 mod window_frames;
+mod window_rules;
 
 use std::fs;
 use std::path::{Path, PathBuf};
