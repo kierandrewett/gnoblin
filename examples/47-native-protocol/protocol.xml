@@ -6,7 +6,8 @@
 
   <interface name="example_counter_manager_v1" version="1">
     <description summary="makes counters">
-      The global a plugin serves. A client asks it for counters, each with its own total.
+      The global a plugin serves. A client asks it for counters, each with its own total. It has no destructor event: a client
+      that still holds it when the plugin stops is disconnected with a protocol error.
     </description>
 
     <request name="destroy" type="destructor">
@@ -18,11 +19,32 @@
       <arg name="id" type="new_id" interface="example_counter_v1"/>
       <arg name="start" type="int"/>
     </request>
+
+    <request name="identify">
+      <description summary="names the client's own objects back to it">
+        The compositor answers with the event identified, which names the same objects and the tree node each one is.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+      <arg name="output" type="object" interface="wl_output"/>
+      <arg name="seat" type="object" interface="wl_seat"/>
+    </request>
+
+    <event name="identified">
+      <description summary="the objects of identify, and their tree nodes as text">
+        An object that is no tree node (a surface of no window yet) is null.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" allow-null="true"/>
+      <arg name="toplevel" type="object" interface="xdg_toplevel" allow-null="true"/>
+      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
+      <arg name="seat" type="object" interface="wl_seat" allow-null="true"/>
+      <arg name="nodes" type="string"/>
+    </event>
   </interface>
 
   <interface name="example_counter_v1" version="1">
     <description summary="a total the compositor keeps">
-      The server sends the total once the counter is made, and again after each add.
+      The server sends the total once the counter is made, and again after each add and split.
     </description>
 
     <enum name="error">
@@ -38,9 +60,27 @@
       <description summary="the counter is done"/>
     </request>
 
+    <request name="split">
+      <description summary="halves the total">
+        The compositor makes a new counter that holds half of the total, rounded down, and announces it with the event split;
+        this counter keeps the rest. Each is sent its total.
+      </description>
+    </request>
+
     <event name="total">
       <description summary="the total now"/>
       <arg name="value" type="int"/>
+    </event>
+
+    <event name="split">
+      <description summary="the counter a split made"/>
+      <arg name="half" type="new_id" interface="example_counter_v1"/>
+    </event>
+
+    <event name="discarded" type="destructor">
+      <description summary="the compositor no longer keeps the counter">
+        The plugin that served the protocol stopped. The counter is gone.
+      </description>
     </event>
   </interface>
 </protocol>

@@ -183,6 +183,34 @@ const | ARG_OBJECT | u32 = 5 | 1.0
 const | ARG_NEW_ID | u32 = 6 | 1.0
 const | ARG_ARRAY | u32 = 7 | 1.0
 const | ARG_FD | u32 = 8 | 1.0
+const | ARG_NODE | u32 = 9 | 1.0
+const | INPUT_POINTER_SCROLL | u32 = 13 | 1.0
+const | INPUT_GESTURE_SWIPE | u32 = 14 | 1.0
+const | INPUT_GESTURE_PINCH | u32 = 15 | 1.0
+const | INPUT_GESTURE_HOLD | u32 = 16 | 1.0
+const | INPUT_DEVICE_ADDED | u32 = 17 | 1.0
+const | INPUT_DEVICE_REMOVED | u32 = 18 | 1.0
+const | GESTURE_BEGIN | u32 = 1 | 1.0
+const | GESTURE_UPDATE | u32 = 2 | 1.0
+const | GESTURE_END | u32 = 3 | 1.0
+const | GESTURE_CANCEL | u32 = 4 | 1.0
+const | SCROLL_SOURCE_WHEEL | u32 = 1 | 1.0
+const | SCROLL_SOURCE_FINGER | u32 = 2 | 1.0
+const | SCROLL_SOURCE_CONTINUOUS | u32 = 3 | 1.0
+const | SCROLL_SOURCE_WHEEL_TILT | u32 = 4 | 1.0
+const | SCROLL_HORIZONTAL | u32 = 1 | 1.0
+const | SCROLL_VERTICAL | u32 = 2 | 1.0
+const | SCROLL_STOP_HORIZONTAL | u32 = 4 | 1.0
+const | SCROLL_STOP_VERTICAL | u32 = 8 | 1.0
+const | SCROLL_STEPS_HORIZONTAL | u32 = 16 | 1.0
+const | SCROLL_STEPS_VERTICAL | u32 = 32 | 1.0
+const | DEVICE_CAP_KEYBOARD | u32 = 1 | 1.0
+const | DEVICE_CAP_POINTER | u32 = 2 | 1.0
+const | DEVICE_CAP_TOUCH | u32 = 4 | 1.0
+const | DEVICE_CAP_GESTURE | u32 = 8 | 1.0
+const | DEVICE_CAP_TABLET_TOOL | u32 = 16 | 1.0
+const | DEVICE_CAP_TABLET_PAD | u32 = 32 | 1.0
+const | DEVICE_CAP_SWITCH | u32 = 64 | 1.0
 
 alias | GnoblinCtx | u64 | 1.0
 alias | GnoblinReg | u64 | 1.0
@@ -625,7 +653,7 @@ field | GnoblinObjectApi.last_error_code | unsafe extern "C" fn(buf: *mut u8, ca
 field | GnoblinObjectApi.retain | unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32 @160 +8 | 1.0
 field | GnoblinObjectApi.last_failure | unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32 @168 +8 | 1.0
 
-struct | GnoblinInputEvent | size 72 align 8 extensible | 1.0
+struct | GnoblinInputEvent | size 120 align 8 extensible | 1.0
 
 field | GnoblinInputEvent.size | u32 @0 +4 | 1.0
 field | GnoblinInputEvent.kind | u32 @4 +4 | 1.0
@@ -638,6 +666,13 @@ field | GnoblinInputEvent.x | f64 @40 +8 | 1.0
 field | GnoblinInputEvent.y | f64 @48 +8 | 1.0
 field | GnoblinInputEvent.pressure | f64 @56 +8 | 1.0
 field | GnoblinInputEvent.tool | u64 @64 +8 | 1.0
+field | GnoblinInputEvent.source | u32 @72 +4 | 1.0
+field | GnoblinInputEvent.flags | u32 @76 +4 | 1.0
+field | GnoblinInputEvent.steps_x | i32 @80 +4 | 1.0
+field | GnoblinInputEvent.steps_y | i32 @84 +4 | 1.0
+field | GnoblinInputEvent.scale | f64 @88 +8 | 1.0
+field | GnoblinInputEvent.angle | f64 @96 +8 | 1.0
+field | GnoblinInputEvent.name | GnoblinStr @104 +16 | 1.0
 
 struct | GnoblinInputSink | size 24 align 8 extensible | 1.0
 
@@ -691,7 +726,7 @@ field | GnoblinProtocolMessage.request | GnoblinStr @56 +16 | 1.0
 field | GnoblinProtocolMessage.args | *const GnoblinProtocolArg @72 +8 | 1.0
 field | GnoblinProtocolMessage.n_args | usize @80 +8 | 1.0
 
-struct | GnoblinApi | size 576 align 8 extensible | 1.0
+struct | GnoblinApi | size 584 align 8 extensible | 1.0
 
 field | GnoblinApi.size | u32 @0 +4 | 1.0
 field | GnoblinApi.major | u32 @4 +4 | 1.0
@@ -767,3 +802,4 @@ field | GnoblinApi.hook_frame | unsafe extern "C" fn(ctx: GnoblinCtx, output: Gn
 field | GnoblinApi.protocol_serve | unsafe extern "C" fn(ctx: GnoblinCtx, xml: GnoblinStr, global: GnoblinStr, version: u32, cb: GnoblinProtocolFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg @552 +8 | 1.0
 field | GnoblinApi.protocol_send | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, opcode: u32, args: *const GnoblinProtocolArg, n_args: usize) -> i32 @560 +8 | 1.0
 field | GnoblinApi.protocol_post_error | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32 @568 +8 | 1.0
+field | GnoblinApi.protocol_create | unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, interface: GnoblinStr, out: *mut u64) -> i32 @576 +8 | 1.0

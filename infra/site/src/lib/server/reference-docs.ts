@@ -5,7 +5,7 @@ import path from "node:path";
 
 const DIR = path.resolve(__DOCS_DIR__, "../infra/site/reference-src");
 /** The pages, in the order the reference sidebar lists them (after Overview and Errors). */
-const NAMES = ["concepts", "dbus", "wayland-protocols"];
+const NAMES = ["concepts", "hooks", "dbus", "wayland-protocols"];
 
 export interface ReferenceDoc {
     name: string;

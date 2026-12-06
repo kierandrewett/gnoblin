@@ -92,8 +92,9 @@ abi_callbacks! {
 
     // ---- Synchronous plugin hooks (`hook_input`, `hook_hit_test`, `hook_frame`, `protocol_serve`) ----
 
-    /// An input filter hook (`hook_input`). Runs on the compositor thread, synchronously, for each keyboard, pointer, touch and tablet
-    /// event before the compositor routes it, in hook order. `event` is the event as the hooks before this one left it, and the hook may
+    /// An input filter hook (`hook_input`). Runs on the compositor thread, synchronously, for each keyboard, pointer (a virtual pointer's
+    /// scroll frames too), touch, touchpad gesture and tablet event, and each device that joins or leaves the seat, before the
+    /// compositor routes it, in hook order. `event` is the event as the hooks before this one left it, and the hook may
     /// change its fields in place (a changed `kind` makes it another event). `inject` pushes events that are routed right after this
     /// one, valid until the hook returns; they meet no filter hook. Returns `HOOK_PASS` to let the event go on to the next hook and then
     /// to the routing, `HOOK_DROP` to drop it (no later hook sees it), or `E_PANIC` when the SDK trampoline caught a panic (the event
@@ -488,12 +489,78 @@ abi_consts! {
     pub const ARG_STRING: u32 = 4;
     /// `GnoblinProtocolArg.kind`: `object` is an object handle (zero for null), `int` its protocol id and `bytes` its interface.
     pub const ARG_OBJECT: u32 = 5;
-    /// `GnoblinProtocolArg.kind`: a new object the request made; `object` is its handle, `int` its protocol id and `bytes` its interface.
+    /// `GnoblinProtocolArg.kind`: a new object: in a request the object the request made, with `object` its handle, `int` its protocol
+    /// id and `bytes` its interface; in `protocol_send` an object `protocol_create` made, `object` its handle.
     pub const ARG_NEW_ID: u32 = 6;
     /// `GnoblinProtocolArg.kind`: `bytes` is the array's bytes.
     pub const ARG_ARRAY: u32 = 7;
     /// `GnoblinProtocolArg.kind`: `fd` is a file descriptor, borrowed for the call (`dup` it to keep it).
     pub const ARG_FD: u32 = 8;
+    /// `GnoblinProtocolArg.kind`: an object of a protocol the compositor serves itself (`wl_surface`, `xdg_toplevel`, `wl_output`,
+    /// `wl_seat`), as the tree node it is: `object` is the node id (the window's node for a window's `wl_surface` or `xdg_toplevel`, the
+    /// screen node of a `wl_output`, the seat node of a `wl_seat`), zero for a null object or one that is no node (a surface of no
+    /// window). In a request `int` and `bytes` also give the object's protocol id and interface. In `protocol_send` the core
+    /// resolves the node to the receiving client's object of the interface the XML names for the argument.
+    pub const ARG_NODE: u32 = 9;
+    /// `GnoblinInputEvent.kind`: a scroll frame with a source, which a virtual pointer (`zwlr_virtual_pointer_v1`) sends: `x`
+    /// horizontal and `y` vertical in logical pixels, `source` a `SCROLL_SOURCE_*`, `flags` the `SCROLL_*` bits that say which axes
+    /// moved, stopped or counted steps, `steps_x` and `steps_y` the steps in 1/120 of a wheel step.
+    pub const INPUT_POINTER_SCROLL: u32 = 13;
+    /// `GnoblinInputEvent.kind`: a touchpad swipe sample: `code` the finger count, `state` a `GESTURE_*` phase, `x`, `y` the
+    /// movement since the last sample in device units.
+    pub const INPUT_GESTURE_SWIPE: u32 = 14;
+    /// `GnoblinInputEvent.kind`: a touchpad pinch sample: as `INPUT_GESTURE_SWIPE`, and `scale` the scale since the begin, `angle`
+    /// the rotation since the last sample in radians, clockwise positive.
+    pub const INPUT_GESTURE_PINCH: u32 = 15;
+    /// `GnoblinInputEvent.kind`: a touchpad hold: `code` the finger count, `state` a `GESTURE_*` phase.
+    pub const INPUT_GESTURE_HOLD: u32 = 16;
+    /// `GnoblinInputEvent.kind`: a device joined the seat: `device` its number, `name` its name, `code` its `DEVICE_CAP_*` bits. A
+    /// hook sees it and cannot drop or change it (the seat must know its devices), and a hook cannot inject one.
+    pub const INPUT_DEVICE_ADDED: u32 = 17;
+    /// `GnoblinInputEvent.kind`: the device `device` left the seat. As `INPUT_DEVICE_ADDED`, a hook cannot drop, change or inject it.
+    pub const INPUT_DEVICE_REMOVED: u32 = 18;
+    /// `GnoblinInputEvent.state` of a gesture: the gesture was recognised.
+    pub const GESTURE_BEGIN: u32 = 1;
+    /// `GnoblinInputEvent.state` of a gesture: the fingers moved.
+    pub const GESTURE_UPDATE: u32 = 2;
+    /// `GnoblinInputEvent.state` of a gesture: the gesture ended.
+    pub const GESTURE_END: u32 = 3;
+    /// `GnoblinInputEvent.state` of a gesture: the gesture was cancelled.
+    pub const GESTURE_CANCEL: u32 = 4;
+    /// `GnoblinInputEvent.source` of `INPUT_POINTER_SCROLL`: a wheel.
+    pub const SCROLL_SOURCE_WHEEL: u32 = 1;
+    /// `GnoblinInputEvent.source` of `INPUT_POINTER_SCROLL`: fingers on a touchpad.
+    pub const SCROLL_SOURCE_FINGER: u32 = 2;
+    /// `GnoblinInputEvent.source` of `INPUT_POINTER_SCROLL`: a continuous device (a trackpoint's scroll).
+    pub const SCROLL_SOURCE_CONTINUOUS: u32 = 3;
+    /// `GnoblinInputEvent.source` of `INPUT_POINTER_SCROLL`: a wheel tilted sideways.
+    pub const SCROLL_SOURCE_WHEEL_TILT: u32 = 4;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: the frame has a horizontal axis (`x`).
+    pub const SCROLL_HORIZONTAL: u32 = 1;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: the frame has a vertical axis (`y`).
+    pub const SCROLL_VERTICAL: u32 = 2;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: the horizontal axis stopped (a finger lifted).
+    pub const SCROLL_STOP_HORIZONTAL: u32 = 4;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: the vertical axis stopped.
+    pub const SCROLL_STOP_VERTICAL: u32 = 8;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: `steps_x` counts the horizontal wheel steps.
+    pub const SCROLL_STEPS_HORIZONTAL: u32 = 16;
+    /// `GnoblinInputEvent.flags` of `INPUT_POINTER_SCROLL`: `steps_y` counts the vertical wheel steps.
+    pub const SCROLL_STEPS_VERTICAL: u32 = 32;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device has keys.
+    pub const DEVICE_CAP_KEYBOARD: u32 = 1;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device is a pointer.
+    pub const DEVICE_CAP_POINTER: u32 = 2;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device has touch points.
+    pub const DEVICE_CAP_TOUCH: u32 = 4;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device makes touchpad gestures.
+    pub const DEVICE_CAP_GESTURE: u32 = 8;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device is a drawing tablet's tool.
+    pub const DEVICE_CAP_TABLET_TOOL: u32 = 16;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device is a drawing tablet's pad.
+    pub const DEVICE_CAP_TABLET_PAD: u32 = 32;
+    /// `GnoblinInputEvent.code` of `INPUT_DEVICE_ADDED`: the device is a switch (a laptop lid).
+    pub const DEVICE_CAP_SWITCH: u32 = 64;
 }
 
 abi_structs! {
@@ -1364,11 +1431,26 @@ abi_structs! {
         pub pressure: f64,
         /// A tablet tool's serial. Read only: a change is ignored.
         pub tool: u64,
+        /// `INPUT_POINTER_SCROLL`: the scroll's source, a `SCROLL_SOURCE_*`.
+        pub source: u32,
+        /// `INPUT_POINTER_SCROLL`: the `SCROLL_*` bits.
+        pub flags: u32,
+        /// `INPUT_POINTER_SCROLL`: the horizontal steps in 1/120 of a wheel step, when `flags` has `SCROLL_STEPS_HORIZONTAL`.
+        pub steps_x: i32,
+        /// `INPUT_POINTER_SCROLL`: the vertical steps in 1/120 of a wheel step, when `flags` has `SCROLL_STEPS_VERTICAL`.
+        pub steps_y: i32,
+        /// `INPUT_GESTURE_PINCH`: the scale since the gesture began; 1 for the other gestures.
+        pub scale: f64,
+        /// `INPUT_GESTURE_PINCH`: the rotation since the last sample in radians, clockwise positive.
+        pub angle: f64,
+        /// `INPUT_DEVICE_ADDED`: the device's name, lent for the call. Read only: a change is ignored.
+        pub name: GnoblinStr,
     }
 
     /// Where a filter hook injects events (`GnoblinInputHookFn`'s `inject`). `push` copies `event` (read up to its `size`) and
-    /// returns `E_OK`, or `E_TYPE` for an event the compositor cannot route (an unknown `kind`, a tablet event, which a hook cannot
-    /// make up, or a key or button `state` that is not 0 or 1). Valid only during the hook call that received it.
+    /// returns `E_OK`, or `E_TYPE` for an event the compositor cannot route (an unknown `kind`, a tablet event or a device joining or
+    /// leaving, which a hook cannot make up, or a key or button `state` that is not 0 or 1, or a gesture or touch `state` out of
+    /// range). Valid only during the hook call that received it.
     pub struct GnoblinInputSink {
         /// Size of this struct.
         pub size: u32,
@@ -1772,13 +1854,14 @@ abi_structs! {
         // crashes the compositor. Every call is timed, and one longer than its budget is logged with the plugin's name. A hook's
         // registration ends with its generation, or with `remove`; the removal waits for a call of it that is running on the
         // compositor thread to return, so `drop_user` never frees what a running hook uses. A staged generation's hooks run from
-        // its commit. On the compositor thread only `log`, `report_panic`, `post`, `protocol_send` and `protocol_post_error` may be
-        // called; the plugin-thread functions return `E_THREAD` there. ----
+        // its commit. On the compositor thread only `log`, `report_panic`, `post`, `protocol_send`, `protocol_post_error` and
+        // `protocol_create` may be called; the plugin-thread functions return `E_THREAD` there. ----
 
         /// Registers an input filter hook of the generation `ctx`: `cb(user, event, inject)` runs on the compositor thread for every
-        /// keyboard, pointer, touch and tablet event, before the compositor routes it (before the lock gate, grabs, claims and
-        /// clients), so it sees the keys of a lock screen's password too. Hooks run in ascending `priority`, then in the load order
-        /// of their plugins, then in registration order; each sees the event as the ones before it left it. Budget: 1 ms per call.
+        /// keyboard, pointer, touch, touchpad gesture and tablet event and every device joining or leaving the seat, before the
+        /// compositor routes it (before the lock gate, grabs, claims and clients), so it sees the keys of a lock screen's password
+        /// too. Hooks run in ascending `priority`, then in the load order of their plugins, then in registration order; each sees
+        /// the event as the ones before it left it. Budget: 1 ms per call.
         /// Returns a registration that ends with the generation or with `remove`, when `drop_user` runs once on the plugin thread;
         /// zero for a context that is not live (`user` is then not adopted). A table too short to hold this field (`table_has`)
         /// belongs to a core built before it. Plugin thread.
@@ -1797,25 +1880,45 @@ abi_structs! {
         pub hook_frame: unsafe extern "C" fn(ctx: GnoblinCtx, output: GnoblinStr, cb: GnoblinFrameHookFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Serves a Wayland protocol from the generation `ctx`: `xml` is the protocol's XML (as `wayland-scanner` reads it), and the
         /// interface named `global` is advertised as a global at `version` (at most the interface's own) while the generation
-        /// serves; its retirement removes the global. `cb(user, message)` runs on the compositor thread for each bind, request and
-        /// destroyed object of the protocol's interfaces; a request that is a destructor in the XML destroys its object after the
-        /// call. Objects a retired generation made stay with their clients, inert: their requests are dropped. Every global is
-        /// offered to every client. Two plugins that serve one global name: the earlier in load order advertises it, and the later
-        /// takes over when it ends. Budget: 2 ms per call. Returns a registration as `hook_input` does; zero with `E_ERR` for XML
-        /// the core cannot serve (the last error says why: no such interface, a request that makes an object of an interface the XML
-        /// does not declare, an event that makes an object), or for a context that is not live. Plugin thread.
+        /// serves. `cb(user, message)` runs on the compositor thread for each bind, request and destroyed object of the protocol's
+        /// interfaces; a request that is a destructor in the XML destroys its object after the call. An argument that is an object
+        /// of the compositor's own `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat` reaches the callback as `ARG_NODE`, the tree
+        /// node it is. Every global is offered to every client. Two plugins that serve one global name: the earlier in load order
+        /// advertises it, and the later takes over when it ends. Budget: 2 ms per call.
+        ///
+        /// The registration ends with the generation (a reload, the plugin switched off or stopped) or with `remove`: the global is
+        /// removed, and on the compositor's next turn every object of the protocol a client still holds is ended. An object whose
+        /// interface has a destructor event that takes no arguments (`<event type="destructor">`) is sent it, which destroys it on
+        /// both sides; a client that holds any other object of the protocol is then disconnected with the protocol error
+        /// `wl_display.error` `implementation` (3), whose message names the plugin and the interface. Requests that reach an object
+        /// between the end and that turn are dropped.
+        ///
+        /// Returns a registration as `hook_input` does; zero with `E_ERR` for XML the core cannot serve (the last error says why: no
+        /// such interface, a request that makes an object of an interface the XML does not declare or of its own interface, a
+        /// `new_id` that names no interface), or for a context that is not live. Plugin thread.
         pub protocol_serve: unsafe extern "C" fn(ctx: GnoblinCtx, xml: GnoblinStr, global: GnoblinStr, version: u32, cb: GnoblinProtocolFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
         /// Sends the event `opcode` (its position among the interface's events in the XML) on the object `object` of a protocol the
         /// generation `ctx` serves, with `args` (borrowed for the call: strings and arrays are copied and descriptors duplicated).
-        /// An object argument is a handle of the same client's object of one of the plugin's protocols, or zero for null where the
-        /// XML allows it. The event goes out in order with the others the plugin sent: at once when called from the protocol's
-        /// callback, otherwise on the compositor's next turn. `E_STALE` for an object that is gone, `E_TYPE` for an opcode, argument
-        /// count or argument kind the interface does not have, `E_REFUSED` for an object of another plugin's protocol, `E_RETIRED`
-        /// for a context that is not live. Any thread.
+        /// An `ARG_OBJECT` is a handle of the same client's object of one of the plugin's protocols, or zero for null where the XML
+        /// allows it. An `ARG_NEW_ID` is an object `protocol_create` made for this event, sent once. An `ARG_NODE` stands for an
+        /// argument the XML types `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat`: the core sends the receiving client's object
+        /// of that node (the window's surface or toplevel, the client's `wl_output` of the screen, its `wl_seat`) when the event goes
+        /// out; a node the client has no such object for drops the event with a warning that names the plugin and the argument. The
+        /// event goes out in order with the others the plugin sent: at once when called from the protocol's callback, otherwise on
+        /// the compositor's next turn. `E_STALE` for an object that is gone, `E_TYPE` for an opcode, argument count or argument kind
+        /// the interface does not have (an object of another interface, a new object of another client or one already sent),
+        /// `E_REFUSED` for an object of another plugin's protocol, `E_RETIRED` for a context that is not live. Any thread.
         pub protocol_send: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, opcode: u32, args: *const GnoblinProtocolArg, n_args: usize) -> i32,
         /// Posts the protocol error `code` with `message` on the object `object` of a protocol the generation `ctx` serves, which
         /// disconnects its client. Errors and ordering as `protocol_send`. Any thread.
         pub protocol_post_error: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, code: u32, message: GnoblinStr) -> i32,
+        /// Makes an object of the interface `interface` of the protocol that the object `object` belongs to, for `object`'s client at
+        /// `object`'s version, and writes its handle to `out`. The object exists for the client once an event names it as its
+        /// `ARG_NEW_ID` (`protocol_send` on `object` or another object of the same client); until then no event may be sent on it or
+        /// name it as `ARG_OBJECT`. One made and never sent is forgotten when the registration ends. `E_STALE` for an `object` that
+        /// is gone, `E_TYPE` for an interface the protocol's XML does not declare, `E_REFUSED` for an object of another plugin's
+        /// protocol, `E_RETIRED` for a context that is not live. Any thread.
+        pub protocol_create: unsafe extern "C" fn(ctx: GnoblinCtx, object: u64, interface: GnoblinStr, out: *mut u64) -> i32,
 
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]

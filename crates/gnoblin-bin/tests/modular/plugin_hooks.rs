@@ -6,12 +6,15 @@
 //! - Example 45's hit test answers for the top-left corner, and the corner fires once each time the pointer comes into it.
 //! - Example 46's frame hook asks for frames until it has measured its sample, and reports the timing of presented frames.
 //! - Example 47 serves a protocol from its XML: its client makes a counter, adds to it and reads the totals the plugin sends; an add
-//!   that overflows is the protocol's error; switching the plugin off removes the global.
+//!   that overflows is the protocol's error; a split makes a counter with an event; `identify` crosses a window's surface and
+//!   toplevel, an output and the seat as tree nodes and back to the client's own objects; switching the plugin off removes the
+//!   global, ends a held counter with its destructor event and disconnects a client that holds the manager.
 //!
 //! The ordering, dropping, injection, timing and removal rules of the hook table are tested in `gnoblin-wayland` (`plugin_hooks.rs`,
 //! `plugin_protocols.rs`) and the conversions of the ABI in `gnoblin-core-impl` (`hooks.rs`).
 
-use std::process::Command;
+use std::io::{BufRead as _, BufReader};
+use std::process::{Child, Command, Stdio};
 
 use crate::support::native_plugin::{
     Gnoblin, Home, KEY_A, Launch, Pointer, Typist, ctl, plugin_block, plugins, save_over, screen_size,
@@ -135,8 +138,44 @@ fn counter_client(session: &Gnoblin, args: &[&str]) -> (Option<i32>, String, Str
     )
 }
 
+/// Starts example 47's client with `args` and waits for it to print `holding`: the lines before it, and the child, whose standard
+/// output reads on from there.
+fn holding_client(session: &Gnoblin, args: &[&str]) -> (Child, BufReader<std::process::ChildStdout>) {
+    let mut child = Command::new(&plugins().counter_client)
+        .args(args)
+        .env("WAYLAND_DISPLAY", session.wayland())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the client runs");
+    let mut out = BufReader::new(child.stdout.take().expect("its output"));
+    let mut line = String::new();
+    while line.trim_end() != "holding" {
+        line.clear();
+        let read = out.read_line(&mut line).expect("the client's output");
+        assert_ne!(
+            read,
+            0,
+            "the client ended before it held its objects\n{}",
+            session.log_text()
+        );
+    }
+    (child, out)
+}
+
+/// What a child that was holding printed after `holding`, its exit code and its error output.
+fn finished(mut child: Child, mut out: BufReader<std::process::ChildStdout>) -> (Option<i32>, String, String) {
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut out, &mut rest).expect("the client's output");
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().expect("its errors"), &mut err)
+        .expect("the client's errors");
+    let status = child.wait().expect("the client ends");
+    (status.code(), rest, err)
+}
+
 #[test]
-fn example_47_serves_its_protocol_to_a_client_and_switching_it_off_removes_the_global() {
+fn example_47_serves_its_protocol_to_a_client_and_switching_it_off_ends_its_objects() {
     let built = plugins();
     let launch = Launch::compositor(&[]).with_plugin(&built.protocol);
     let mut session = Gnoblin::launch(Home::new(), launch);
@@ -163,9 +202,72 @@ fn example_47_serves_its_protocol_to_a_client_and_switching_it_off_removes_the_g
     assert_eq!(code, Some(1), "{out}{err}");
     assert!(err.contains("the total would leave the range of an int"), "{err}");
 
+    // A split makes the new counter with the event `split`, and the new counter's total follows it.
+    let (code, out, err) = counter_client(&session, &["split", "11"]);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (Some(0), "total 11\nsplit\nhalf total 5\ntotal 6\n", ""),
+        "{}",
+        session.log_text()
+    );
+
+    // The compositor's objects cross as tree nodes: the window's surface and toplevel are its node, the output its screen's and the
+    // seat the seat's, and each node the plugin names back reaches the client as its own object.
+    let (code, out, err) = counter_client(&session, &["identify"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}\n{}", session.log_text());
+    let nodes: Vec<(&str, u64)> = out
+        .lines()
+        .find_map(|line| line.strip_prefix("identified "))
+        .expect("the client prints the nodes")
+        .split(' ')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, node)| (name, node.parse().expect("a node id")))
+        .collect();
+    let node = |name: &str| {
+        nodes
+            .iter()
+            .find(|(given, _)| *given == name)
+            .map_or(0, |(_, node)| *node)
+    };
+    assert_ne!(node("surface"), 0, "{out}");
+    assert_eq!(
+        node("surface"),
+        node("toplevel"),
+        "a window's surface and toplevel are one node: {out}"
+    );
+    assert_ne!(node("output"), 0, "{out}");
+    assert_ne!(node("seat"), 0, "{out}");
+    assert_ne!(node("output"), node("seat"), "{out}");
+    assert!(
+        out.lines().any(|line| line == "same"),
+        "every object came back as the client's own: {out}"
+    );
+    session.wait_log("the plugin was told the nodes", |line| {
+        line.contains("protocol: client") && line.contains("identified")
+    });
+
+    // Switched off, the plugin's protocol ends: the global goes, a counter is sent its destructor event `discarded` and its client
+    // stays connected, and a client that holds the manager, which has no destructor event, is disconnected with an error that
+    // names the plugin.
+    let (counter, counter_out) = holding_client(&session, &["hold", "4"]);
+    let (manager, manager_out) = holding_client(&session, &["hold-manager"]);
     let config = session.home().config().join("config.kdl");
     save_over(&config, "native_protocol false\n");
     wait_plugin_state(&mut session, "native_protocol", "disabled");
+    let (code, out, err) = finished(counter, counter_out);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (Some(0), "discarded\nalive\n", ""),
+        "{}",
+        session.log_text()
+    );
+    let (code, out, err) = finished(manager, manager_out);
+    assert_eq!(code, Some(1), "{out}{err}");
+    assert!(
+        err.contains("the plugin native_protocol that served example_counter_manager_v1 stopped"),
+        "{err}\n{}",
+        session.log_text()
+    );
     let (code, _, err) = counter_client(&session, &["1"]);
     assert_eq!(code, Some(2), "the global is gone with the plugin: {err}");
     assert!(session.exited().is_none(), "{}", session.log_text());

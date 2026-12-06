@@ -1130,26 +1130,24 @@ impl State {
                 keycode,
                 pressed,
             };
-            let filtered = self
-                .plugin_hooks
-                .filter_input(event, crate::plugin_hooks::monotonic_us());
-            self.input_filtered = true;
+            let filtered = self.plugin_hooks.filter_input(
+                crate::plugin_hooks::HookedInput::Event(event),
+                crate::plugin_hooks::monotonic_us(),
+            );
             match filtered.event {
-                Some(InputEvent::Key {
+                Some(crate::plugin_hooks::HookedInput::Event(InputEvent::Key {
                     device,
                     keycode,
                     pressed,
-                }) if device == DeviceId::VIRTUAL => {
+                })) if device == DeviceId::VIRTUAL => {
                     let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+                    self.input_filtered = true;
                     self.deliver_virtual_key(keycode, state, serial, time);
+                    self.input_filtered = false;
                 }
-                Some(other) => gnoblin_backend::Host::input(self, other),
-                None => {}
+                other => self.route_filtered(other),
             }
-            for event in filtered.injected {
-                gnoblin_backend::Host::input(self, event);
-            }
-            self.input_filtered = false;
+            self.route_filtered(filtered.injected);
             return;
         }
         if self.active_modal().is_some()

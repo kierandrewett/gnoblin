@@ -211,12 +211,26 @@ change, so a block with `watch true` reloads it.
 Callbacks run on the plugin thread, a turn after the compositor decided. A hook runs inside the compositor, on its thread,
 before it decides:
 
-| Hook                      | Runs                                                               | Answers                                                                    |
-| ------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `g.host().input_filter`   | for each key, pointer, touch and tablet event, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
-| `g.host().hit_test`       | each time the compositor asks what is under the pointer            | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
-| `g.host().frame_hook`     | before each frame of an output and after it is presented           | `true` to draw the next frame too                                          |
-| `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol       | events through the `ProtocolSender`                                        |
+| Hook                      | Runs                                                                                  | Answers                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `g.host().input_filter`   | for each input event and each device joining or leaving the seat, before it is routed | `Verdict::Pass` or `Verdict::Drop`; may change the event and inject others |
+| `g.host().hit_test`       | each time the compositor asks what is under the pointer                               | `Hit::Default`, `Hit::Node(node)` or `Hit::Nothing`                        |
+| `g.host().frame_hook`     | before each frame of an output and after it is presented                              | `true` to draw the next frame too                                          |
+| `g.host().serve_protocol` | for each bind, request and destroyed object of your protocol                          | events and errors through the `ProtocolSender`                             |
+
+A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
+crashes hangs or crashes the session. Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames,
+protocols) is logged with your plugin's name. Keep a hook to arithmetic and table lookups, and post longer work to the
+plugin thread with `g.host().poster()`.
+
+A hook ends with your plugin's generation: turning the plugin off or reloading it removes it, after a call that is
+running returns.
+
+### Filter input
+
+An input filter sees every event before the lock screen, grabs, shortcuts and clients do, so it sees the keys of the
+lock screen's password too. Filters run in ascending priority, then in load order, and each sees the event as the ones
+before it left it.
 
 ```rust
 use gnoblin::hooks::{InputKind, Verdict};
@@ -234,16 +248,68 @@ fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
 }
 ```
 
-A hook blocks the compositor while it runs. A slow hook delays every frame and every key, and a hook that hangs or
-crashes hangs or crashes the session. Each call is timed, and one longer than 1 ms (input, hit tests) or 2 ms (frames,
-protocols) is logged with your plugin's name. Keep a hook to arithmetic and table lookups, and post longer work to the
-plugin thread with `g.host().poster()`. An input filter sees the keys of the lock screen's password too.
+The `kind` of an event says which fields mean something:
 
-Filters and hit tests run in ascending priority, then in load order. A hook ends with your plugin's generation: turning
-the plugin off or reloading it removes it, after a call that is running returns.
+| Kind                                          | Fields                                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `Key`, `PointerButton`                        | `code` (evdev), `state` 1 pressed or 0 released                                        |
+| `PointerMotion`, `PointerMotionRelative`      | `x`, `y`, and `output` for a position                                                  |
+| `PointerAxis`                                 | `x`, `y` in 1/120 of a wheel step                                                      |
+| `PointerScroll`                               | a virtual pointer's frame: `x`, `y` in pixels, `source`, `flags`, `steps_x`, `steps_y` |
+| `Touch`                                       | `code` the slot, `state` a `TouchState`, `x`, `y` on `output`                          |
+| `GestureSwipe`, `GesturePinch`, `GestureHold` | `code` the fingers, `state` a `GestureState`, `x`, `y`, a pinch's `scale` and `angle`  |
+| `TabletToolIn` to `TabletPad`                 | a drawing tablet's tool or pad                                                         |
+| `DeviceAdded`, `DeviceRemoved`                | `device`, and for an arrival `name` and `code` the `device_caps` bits                  |
+
+A filter may change the fields or the kind, drop the event, or inject events with `inject.inject(...)`: a key, a
+pointer event, a scroll frame, a touch point or a gesture sample. An injected event is routed after the one being
+filtered and meets no filter. A device joining or leaving is routed as it came whatever a filter does, because the seat
+must know its devices, and a filter cannot inject one or a tablet event.
+
+### Serve a protocol
 
 `serve_protocol` takes your protocol's XML and the interface to advertise as a global. Every client sees the global while
-your plugin runs; it goes when the plugin stops. An event that makes an object is not served.
+your plugin runs. The callback gets each bind, request and destroyed object, and answers through the `ProtocolSender`
+it is given, or one from `g.host().protocol_sender()` on another thread.
+
+- An event that makes an object takes `EventArg::NewId`. Make the object first with `sender.create(parent, interface)`,
+  for the client of `parent`; it exists for the client once that event is sent.
+- An argument of the compositor's own `wl_surface`, `xdg_toplevel`, `wl_output` or `wl_seat` crosses as its tree node.
+  A request gives you `Arg::Node`: the window's node for its surface or toplevel, the screen node of an output, the
+  seat node. An event takes `EventArg::Node`, and the compositor sends the receiving client's own object of that node.
+
+```rust
+use gnoblin::hooks::{EventArg, ProtocolEvent};
+
+const XML: &str = r#"<protocol name="example_notes_v1">
+  <interface name="example_notes_v1" version="1">
+    <request name="take"/>
+    <event name="note"><arg name="id" type="new_id" interface="example_note_v1"/></event>
+    <event name="finished" type="destructor"/>
+  </interface>
+  <interface name="example_note_v1" version="1">
+    <event name="finished" type="destructor"/>
+  </interface>
+</protocol>"#;
+
+#[gnoblin::main]
+fn main(g: &gnoblin::Gnoblin) -> gnoblin::Res<()> {
+    g.host().serve_protocol(XML, "example_notes_v1", 1, |sender, message| {
+        if let (ProtocolEvent::Request, "take", []) = (message.kind, message.request, message.args.as_slice()) {
+            // The note is the client's once the event `note` names it.
+            if let Ok(note) = sender.create(message.object, "example_note_v1") {
+                let _ = sender.send(message.object, 0, &[EventArg::NewId(note)]);
+            }
+        }
+    })?;
+    Ok(())
+}
+```
+
+When your plugin stops or reloads, its protocol ends. The global goes, and each object a client still holds is ended:
+one whose interface has a destructor event without arguments, as `finished` above, is sent it; a client that holds any
+other object of the protocol is disconnected with a protocol error that names your plugin. Give each interface such an
+event to let clients outlive your plugin.
 
 ## Examples
 

@@ -102,11 +102,15 @@ pub mod providers;
 /// The plugins' synchronous hooks and protocols, which the compositor thread runs (`gnoblin_wayland`'s `plugin_hooks`), and the
 /// input types a filter is given: what the core library registers a plugin's hooks with.
 pub mod plugin_hooks {
-    pub use gnoblin_backend::{InputEvent, TabletAxes, TabletEvent, TouchPhase};
+    pub use gnoblin_backend::{
+        DeviceCaps, DeviceInfo, DeviceKind, InputEvent, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample,
+        TabletAxes, TabletEvent, TouchPhase,
+    };
     pub use gnoblin_types::{DeviceId, OutputId, Point, PointF};
     pub use gnoblin_wayland::{
-        FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, InArg, InputFilter, OutArg, PluginHooks,
-        ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, Verdict,
+        AxisSource, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg, InputFilter,
+        OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis, ScrollFrame,
+        Verdict,
     };
 }
 mod renderer;

@@ -106,6 +106,8 @@ gnoblin-plugin-host = { path = "../gnoblin-plugin-host" }
 # session the way another process would.
 wayland-client.workspace = true
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+# A virtual pointer (`zwlr_virtual_pointer_v1`), whose scroll frames the plugin hooks test sends through the input filters.
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 # A real X11 client, to prove the session's X server accepts a connection.
 x11rb = "0.14.0"
 # The real command line client, called through its library entry point, so the

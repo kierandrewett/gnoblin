@@ -100,6 +100,7 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     protocol_serve: api_protocol_serve,
     protocol_send: api_protocol_send,
     protocol_post_error: api_protocol_post_error,
+    protocol_create: api_protocol_create,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -1017,6 +1018,27 @@ unsafe extern "C" fn api_protocol_post_error(ctx: GnoblinCtx, object: u64, code:
         // SAFETY: the table's contract passes `message` as readable text for the call.
         match unsafe { text(message.ptr, message.len, "protocol_post_error") } {
             Ok(message) => crate::hooks::protocol_post_error(ctx, object, code, message),
+            Err(code) => code,
+        }
+    })
+}
+
+unsafe extern "C" fn api_protocol_create(ctx: GnoblinCtx, object: u64, interface: GnoblinStr, out: *mut u64) -> i32 {
+    guard(abi::E_PANIC, "protocol_create", || {
+        if out.is_null() {
+            crate::guard::set_code_error(abi::E_ERR, "protocol_create: a null `out`");
+            return abi::E_ERR;
+        }
+        // SAFETY: the table's contract passes `interface` as readable text for the call.
+        match unsafe { text(interface.ptr, interface.len, "protocol_create") } {
+            Ok(interface) => match crate::hooks::protocol_create(ctx, object, interface) {
+                Ok(handle) => {
+                    // SAFETY: the table's contract: a non-null `out` is writable for the call.
+                    unsafe { out.write(handle) };
+                    abi::E_OK
+                }
+                Err(code) => code,
+            },
             Err(code) => code,
         }
     })

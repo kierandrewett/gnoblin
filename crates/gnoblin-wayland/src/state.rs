@@ -707,6 +707,9 @@ pub struct State {
     pub(crate) plugin_globals: HashMap<u64, wayland_backend::server::GlobalId>,
     /// Whether the event being routed came out of the input filters already, so the routing of it does not filter it again.
     pub(crate) input_filtered: bool,
+    /// The tree node of the main seat, which the composer made when the state was built: what a plugin's protocol names a
+    /// `wl_seat` by (`crate::plugin_protocols`).
+    pub(crate) seat_node: Option<NodeId>,
     /// What each output's frame hooks were told (`crate::plugin_frames`).
     pub(crate) plugin_frames: HashMap<OutputId, crate::plugin_frames::FrameClock>,
 
@@ -1062,6 +1065,7 @@ impl State {
             plugin_hooks: crate::PluginHooks::new(),
             plugin_globals: HashMap::new(),
             input_filtered: false,
+            seat_node: None,
             plugin_frames: HashMap::new(),
             composer: Composer::with_tree(tree.classes.clone()),
             tree: TreeFrame::with_hooks(tree),
@@ -1084,7 +1088,7 @@ impl State {
         };
 
         // The main seat is the compositor's own seat in the scene, named as the wl_seat is.
-        state.composer.add_main_seat(seat_name);
+        state.seat_node = state.composer.add_main_seat(seat_name);
         state.publish_seat_policy();
         // The session lock's node: a plugin that attaches while the session is locked reads its
         // state in the snapshot.
@@ -2349,9 +2353,17 @@ impl State {
     }
 
     /// A scroll frame a device sent that the backend's one scroll event cannot state (a
-    /// finger or continuous source, or a stop), taken through the same gates every input
-    /// event meets and then routed as a wheel is.
+    /// finger or continuous source, or a stop), taken through the plugins' input filters and the
+    /// same gates every input event meets, and then routed as a wheel is.
     pub(crate) fn input_scroll(&mut self, scroll: gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame) {
+        if !self.input_filtered {
+            let filtered = self.plugin_hooks.filter_input(
+                crate::plugin_hooks::HookedInput::Scroll(scroll),
+                crate::plugin_hooks::monotonic_us(),
+            );
+            self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
+            return;
+        }
         let time = InputTime::now();
         // The gates read the kind of event, not its amount, so an empty scroll stands for any.
         let probe = InputEvent::PointerAxis {
@@ -2363,6 +2375,19 @@ impl State {
             return;
         }
         self.route_scroll(scroll, time);
+    }
+
+    /// Routes what the plugins' input filters left of an event and what they injected, in order, none of which meets the filters
+    /// again.
+    pub(crate) fn route_filtered(&mut self, events: impl IntoIterator<Item = crate::plugin_hooks::HookedInput>) {
+        self.input_filtered = true;
+        for event in events {
+            match event {
+                crate::plugin_hooks::HookedInput::Event(event) => Host::input(self, event),
+                crate::plugin_hooks::HookedInput::Scroll(scroll) => self.input_scroll(scroll),
+            }
+        }
+        self.input_filtered = false;
     }
 
     /// Sends a scroll to what is under the pointer: a plugin node gets the pixel distance and no client does, and a
@@ -4998,14 +5023,11 @@ impl Host for State {
         // The plugins' input filters see the event before anything routes it, and what they inject is routed right after it. The
         // routing below runs once for the filtered event and once for each injected one, none of which meets the filters again.
         if !self.input_filtered {
-            let filtered = self
-                .plugin_hooks
-                .filter_input(event, crate::plugin_hooks::monotonic_us());
-            self.input_filtered = true;
-            for event in filtered.event.into_iter().chain(filtered.injected) {
-                Host::input(self, event);
-            }
-            self.input_filtered = false;
+            let filtered = self.plugin_hooks.filter_input(
+                crate::plugin_hooks::HookedInput::Event(event),
+                crate::plugin_hooks::monotonic_us(),
+            );
+            self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
             return;
         }
         if self.intercept_input(&event) {
@@ -5258,7 +5280,7 @@ impl State {
         let handle = self.display_handle.backend_handle();
         let hooks = self.plugin_hooks.clone();
         hooks.reconcile_globals(&handle, &mut self.plugin_globals);
-        hooks.drain_protocols(&handle);
+        hooks.drain_protocols(&handle, self);
     }
 }
 
