@@ -35,7 +35,7 @@ impl ClassInfo for Kinds {
             "ratio" | "frame_rate" => (ValueType::Double, false),
             "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
-            "reserve" => (ValueType::ListDouble, false),
+            "reserve" | "mesh" => (ValueType::ListDouble, false),
             "x" | "width" => {
                 return Some(PropertyInfo {
                     kind: ValueType::Double,
@@ -694,4 +694,32 @@ fn a_timed_write_of_a_surfaces_place_is_not_animated() {
         apply(&mut scene, timed(window, "x")).is_none(),
         "a window's x still animates"
     );
+}
+
+/// `mesh` takes `[columns, rows, dx, dy, ...]` and the scene holds it as the node's mesh; an empty list clears it; a list
+/// of the wrong shape is `bad-value` and leaves the mesh as it was.
+#[test]
+fn mesh_takes_a_grid_of_offsets_and_refuses_a_misshapen_list() {
+    let mut scene = scene();
+    let card = node(&mut scene, 0x41, "View");
+    let grid = vec![1.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 2.0, 4.0, 2.0];
+    assert!(apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(grid))).is_none());
+    let mesh = scene.mesh(card).expect("the node has a mesh");
+    assert_eq!((mesh.columns(), mesh.rows()), (1, 1));
+    assert_eq!(mesh.point(1, 1), [4.0, 2.0]);
+    for bad in [
+        vec![1.0],
+        vec![1.0, 1.0, 0.0, 0.0],
+        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+        vec![1.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        vec![1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ] {
+        assert_refused(
+            apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(bad.clone()))),
+            Code::BadValue,
+        );
+        assert!(scene.mesh(card).is_some(), "{bad:?} leaves the mesh");
+    }
+    assert!(apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(Vec::new()))).is_none());
+    assert!(scene.mesh(card).is_none(), "an empty list clears the mesh");
 }

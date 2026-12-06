@@ -379,6 +379,7 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
         let v = matrix.apply(point);
         [v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32]
     };
+    // The painter of a View draws at scale 1, so the layer's quad is `dst` and its shadows and borders lie against it.
     QuadPlacement {
         stencil,
         ..QuadPlacement::projected(
@@ -389,6 +390,7 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
             ],
             Depth::Off,
         )
+        .anchored(dst)
     }
 }
 

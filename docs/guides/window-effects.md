@@ -111,12 +111,64 @@ window with a shader is drawn without it. A property that no renderer draws is s
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
   Its blur spills past the layer's edge.
 - A per-corner radius is drawn as the largest of the four, and the style reports it as `not applied`.
-- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or program, and keeps its corner
-  radius.
+- A window holds at most 16 effects in all.
+- A window placed in 3D (a `z`, a tilt or a perspective) draws its shadows, background, borders and rounded corners on its
+  own plane on GLES and Vulkan. A filter, a shader and a program are not drawn on it, and its `skipped` list names them
+  `unsupported-effect-on-3d`. The software renderer draws a 3D window with none of its effects.
 - On Vulkan an outer shadow fades with the window's opacity, as in CSS.
 
 `style_warnings` lists what a limit of the renderer or the compositor changed for a window, in the form
 `not applied: style.<property>: <reason>`.
+
+## Bend a window with a mesh
+
+A window's `mesh` bends it: wobbly windows, a page curl, a ripple. The mesh is a grid of cells over the window, and an
+offset in logical pixels for each corner point of the grid. The window's content, titlebar, popups, shadow and border
+bend with it as one sheet. Write a new mesh each frame to animate it.
+
+This plugin bends the focused window's bottom edge 40 pixels to the right, and straightens it on `Super+B`:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // 1 column, 4 rows: the 2 x 5 grid points row by row, each moved by `[dx, dy]`.
+    let mut mesh = vec![1.0, 4.0];
+    for row in 0..=4 {
+        let dx = 40.0 * f64::from(row) / 4.0;
+        mesh.extend([dx, 0.0, dx, 0.0]);
+    }
+    for window in g.host().windows()? {
+        if window.is_focused()? {
+            window.set_mesh(&mesh)?;
+        }
+    }
+    // An empty list draws the window flat again.
+    g.host().bind("Super+b", |host| -> gnoblin::Result<()> {
+        for window in host.windows()? {
+            if window.is_focused()? {
+                window.set_mesh(&[])?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+```
+
+| `mesh`                         | Means                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `[]`                           | No mesh: the window is a plain rectangle (the default).                                   |
+| `[columns, rows, dx, dy, ...]` | 1 to 64 cells a side, then `(columns + 1) x (rows + 1)` offset pairs, row by row from the top-left. |
+
+- An offset is at most 16384 pixels either way. A list of the wrong shape is refused with `bad-value`.
+- A list holds at most 4096 numbers, so a mesh has at most about 44 x 44 cells. 8 x 8 is smooth for a wobble.
+- A point outside the window, such as a shadow's edge, moves as the nearest point of the window's edge.
+- Write a new list each frame to animate it. Where the window was and is bent is redrawn.
+- GLES and Vulkan draw a mesh. The software renderer draws the window flat and its `skipped` list names
+  `mesh: unsupported-by-renderer`. A blur filter's picture and a program's glass are drawn unbent.
+- A mesh on a window in 3D bends it on its plane.
 
 ## Write your own shader
 

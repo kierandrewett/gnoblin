@@ -20,6 +20,7 @@ member | buffer.id | property uint ro | 0.2.0
 member | buffer.input | property bool rw | 0.2.0
 member | buffer.input_mode | property string rw | 0.2.0
 member | buffer.label | property string rw | 0.2.0
+member | buffer.mesh | property list<double> rw | 0.2.0
 member | buffer.name | property string rw | 0.2.0
 member | buffer.opacity | property double rw,animated | 0.2.0
 member | buffer.parent | property object:node ro | 0.2.0
@@ -52,6 +53,7 @@ member | camera.input | property bool rw | 0.2.0
 member | camera.input_mode | property string rw | 0.2.0
 member | camera.ipd | property double rw | 0.2.0
 member | camera.layer_budget | property uint ro | 0.2.0
+member | camera.mesh | property list<double> rw | 0.2.0
 member | camera.metres | property double rw | 0.2.0
 member | camera.name | property string rw | 0.2.0
 member | camera.near | property double rw | 0.2.0
@@ -98,6 +100,7 @@ member | controller.height | property double rw,animated | 0.2.0
 member | controller.id | property uint ro | 0.2.0
 member | controller.input | property bool rw | 0.2.0
 member | controller.input_mode | property string rw | 0.2.0
+member | controller.mesh | property list<double> rw | 0.2.0
 member | controller.name | property string rw | 0.2.0
 member | controller.opacity | property double rw,animated | 0.2.0
 member | controller.parent | property object:node ro | 0.2.0
@@ -153,6 +156,7 @@ member | lock.id | property uint ro | 0.2.0
 member | lock.input | property bool rw | 0.2.0
 member | lock.input_mode | property string rw | 0.2.0
 member | lock.lock | method () | 0.2.0
+member | lock.mesh | property list<double> rw | 0.2.0
 member | lock.name | property string rw | 0.2.0
 member | lock.opacity | property double rw,animated | 0.2.0
 member | lock.parent | property object:node ro | 0.2.0
@@ -177,6 +181,7 @@ member | node.height | property double rw,animated | 0.2.0
 member | node.id | property uint ro | 0.2.0
 member | node.input | property bool rw | 0.2.0
 member | node.input_mode | property string rw | 0.2.0
+member | node.mesh | property list<double> rw | 0.2.0
 member | node.name | property string rw | 0.2.0
 member | node.opacity | property double rw,animated | 0.2.0
 member | node.parent | property object:node ro | 0.2.0
@@ -265,6 +270,7 @@ member | screen.identity | property string ro | 0.2.0
 member | screen.input | property bool rw | 0.2.0
 member | screen.input_mode | property string rw | 0.2.0
 member | screen.make | property string ro | 0.2.0
+member | screen.mesh | property list<double> rw | 0.2.0
 member | screen.mirror_of | property string ro | 0.2.0
 member | screen.mode | property string ro | 0.2.0
 member | screen.mode_changed | signal () | 0.2.0
@@ -329,6 +335,7 @@ member | seat.height | property double rw,animated | 0.2.0
 member | seat.id | property uint ro | 0.2.0
 member | seat.input | property bool rw | 0.2.0
 member | seat.input_mode | property string rw | 0.2.0
+member | seat.mesh | property list<double> rw | 0.2.0
 member | seat.name | property string ro | 0.2.0
 member | seat.observe | method (id:int, kinds:string) | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
@@ -380,6 +387,7 @@ member | surface.input_mode | property string rw | 0.2.0
 member | surface.layer | property string ro | 0.2.0
 member | surface.mapped | property bool ro | 0.2.0
 member | surface.margin | property list<double> ro | 0.2.0
+member | surface.mesh | property list<double> rw | 0.2.0
 member | surface.name | property string rw | 0.2.0
 member | surface.namespace | property string ro | 0.2.0
 member | surface.opacity | property double rw,animated | 0.2.0
@@ -419,6 +427,7 @@ member | tween.height | property double rw,animated | 0.2.0
 member | tween.id | property uint ro | 0.2.0
 member | tween.input | property bool rw | 0.2.0
 member | tween.input_mode | property string rw | 0.2.0
+member | tween.mesh | property list<double> rw | 0.2.0
 member | tween.name | property string rw | 0.2.0
 member | tween.opacity | property double rw,animated | 0.2.0
 member | tween.parent | property object:node ro | 0.2.0
@@ -447,6 +456,7 @@ member | view.height | property double rw,animated | 0.2.0
 member | view.id | property uint ro | 0.2.0
 member | view.input | property bool rw | 0.2.0
 member | view.input_mode | property string rw | 0.2.0
+member | view.mesh | property list<double> rw | 0.2.0
 member | view.name | property string rw | 0.2.0
 member | view.opacity | property double rw,animated | 0.2.0
 member | view.parent | property object:node ro | 0.2.0
@@ -489,6 +499,7 @@ member | window.kill | method () | 0.2.0
 member | window.kind | property string ro | 0.2.0
 member | window.linger_ms | property int rw | 0.2.0
 member | window.maximised | property bool rw | 0.2.0
+member | window.mesh | property list<double> rw | 0.2.0
 member | window.minimised | property bool rw | 0.2.0
 member | window.name | property string rw | 0.2.0
 member | window.opacity | property double rw,animated | 0.2.0

@@ -86,6 +86,7 @@ use crate::camera::{Camera, CameraError, Projection};
 use crate::damage::{Damage, OutputDamage, merge_rects};
 use crate::effect::{EffectError, Effects};
 use crate::matrix::Mat4;
+use crate::mesh::Mesh;
 use crate::scene_ids::{Actor, COMPOSITOR_ID_BASE, MAX_DEPTH, MAX_NODES};
 use crate::transaction::TreeValue;
 
@@ -223,6 +224,9 @@ pub struct Node {
     /// window geometry (a shadow, a bar the client draws outside the window). It is damaged with the node and is not
     /// hit; the hit extent says where a pointer reaches.
     draw_extent: Option<Rect>,
+    /// The grid of moved vertices the node and its subtree are drawn through, over the node's rectangle (the tree key
+    /// `mesh`). Its reach is part of what the node draws over, so a change of it damages where the bent node was and is.
+    mesh: Option<Mesh>,
     behind: bool,
     /// Whether the node is part of its window's frame: the shape rounded corners, a border and a frame shadow follow
     /// includes the node's rectangle. False for a layer over or under the window that is not.
@@ -674,6 +678,7 @@ impl Scene {
             input: spec.input,
             hit_extent: None,
             draw_extent: None,
+            mesh: None,
             behind: false,
             framed: true,
             band: Band::Normal,
@@ -1009,6 +1014,36 @@ impl Scene {
         }
         self.change(id, |node| node.visible = visible);
         Ok(())
+    }
+
+    /// Draws a node and its subtree through `mesh`, over the node's rectangle, or flat for `None`. Where the bent subtree was
+    /// and where it is now become damage.
+    pub fn set_mesh(&mut self, id: NodeId, mesh: Option<Mesh>) -> Result<(), SceneError> {
+        let node = self.nodes.get(&id).ok_or(SceneError::UnknownNode(id))?;
+        if node.mesh != mesh {
+            self.change(id, |node| node.mesh = mesh);
+        }
+        Ok(())
+    }
+
+    /// The node's own mesh, or `None` when it has none or is unknown.
+    #[must_use]
+    pub fn mesh(&self, id: NodeId) -> Option<&Mesh> {
+        self.nodes.get(&id)?.mesh.as_ref()
+    }
+
+    /// The nearest node at or above `id` that has a mesh, which bends `id` with it; `None` when no node does.
+    #[must_use]
+    pub fn bent_by(&self, id: NodeId) -> Option<NodeId> {
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            let node = self.nodes.get(&node_id)?;
+            if node.mesh.is_some() {
+                return Some(node_id);
+            }
+            current = node.parent;
+        }
+        None
     }
 
     /// Clip child hits to this node's rectangle, or lift the clip.
@@ -1733,8 +1768,18 @@ impl Scene {
     /// The local rectangle a node can draw into: its bounds and its effects' padding, and, for a window whose shadow
     /// follows its frame or that carries a border, the decoration children that lie outside it (a titlebar above the
     /// content), each with the same padding. The shadow and the border are drawn around that whole frame, so a
-    /// change to either has to repaint what they cover above the bar too.
+    /// change to either has to repaint what they cover above the bar too. A node bent by its own mesh or an
+    /// ancestor's ([`Scene::bent_by`]) can draw as far past that as the mesh moves a vertex.
     fn visual_area(&self, id: NodeId, node: &Node) -> RectF {
+        let area = self.flat_area(id, node);
+        match self.bend_reach(id) {
+            Some(reach) => reach.expand(area),
+            None => area,
+        }
+    }
+
+    /// [`Scene::visual_area`] before a mesh bends it.
+    fn flat_area(&self, id: NodeId, node: &Node) -> RectF {
         let own = node.visual_local();
         if !(node.effects.has_frame_shadow() || node.effects.has("border")) || self.class(id) != Some("window") {
             return own;
@@ -1750,6 +1795,28 @@ impl Scene {
                 let local = RectF::new(bounds.x + offset.x, bounds.y + offset.y, bounds.width, bounds.height);
                 area.union(padding.expand(local))
             })
+    }
+
+    /// How far the mesh that bends `id` ([`Scene::bent_by`]) moves a point past each side, in `id`'s own pixels: the
+    /// mesh's reach, grown where a node between them is scaled down, so the damage is never too small.
+    fn bend_reach(&self, id: NodeId) -> Option<crate::EffectExtent> {
+        let mut factor = 1.0_f64;
+        let mut current = id;
+        loop {
+            let node = self.nodes.get(&current)?;
+            if let Some(mesh) = &node.mesh {
+                let reach = mesh.reach();
+                return Some(crate::EffectExtent {
+                    left: reach.left * factor,
+                    top: reach.top * factor,
+                    right: reach.right * factor,
+                    bottom: reach.bottom * factor,
+                });
+            }
+            let scale = node.transform.base.scale;
+            factor = (factor / scale.x.abs().min(scale.y.abs()).max(1e-3)).min(1e3);
+            current = node.parent?;
+        }
     }
 
     /// The rectangle a node's subtree draws into, in the node's own plane and in whole pixels (rounded outward), or
@@ -2639,6 +2706,7 @@ mod tests {
                 input: true,
                 hit_extent: None,
                 draw_extent: None,
+                mesh: None,
                 behind: false,
                 framed: true,
                 band: Band::Normal,
@@ -2665,6 +2733,7 @@ mod tests {
                 input: true,
                 hit_extent: None,
                 draw_extent: None,
+                mesh: None,
                 behind: false,
                 framed: true,
                 band: Band::Normal,

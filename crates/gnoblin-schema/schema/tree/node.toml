@@ -193,18 +193,34 @@ default = []
 # active renderer draws no effect of that kind (an inset shadow is the kind `inset-shadow`; `seat.effect_kinds`
 # lists what is drawn: GLES draws every kind, the software renderer every kind but `shader`, and Vulkan every kind).
 # `unsupported-filter-blur`: the renderer draws a `filter`'s grade and not its blur, so a `filter` that blurs is drawn
-# graded only; no renderer does this today. `unsupported-effect-on-3d`:
-# a blur, shadow or border on a node whose placement carries depth (a rotation about x or y, a
-# `z`, or a perspective `Camera` above it) is not drawn, because the renderer has no depth
-# pass for backdrop and shadow passes. An effect with several reasons names all of them on one text,
-# joined by `, `. The compositor writes it when the node's placement, its `effects` or the
-# renderer changes; a client can read it and cannot set it.
+# graded only; no renderer does this today. `unsupported-effect-on-3d`: an effect on a node whose placement carries
+# depth (a rotation about x or y, a `z`, or a perspective `Camera` above it) that the renderer does not draw on the
+# node's plane: GLES and Vulkan draw a shadow, an inset shadow, a background and a border there and not a filter, a
+# shader or a program (they work on pictures of the flat output); the software renderer draws none of them. A `mesh`
+# the renderer does not draw is named as `mesh: unsupported-by-renderer`. An effect with several reasons names all of
+# them on one text, joined by `, `. The compositor writes it when the node's placement, its `effects` or the renderer
+# changes; a client can read it and cannot set it.
 [[object.property]]
 name = "skipped"
 type = "list<string>"
 since = "0.2.0"
 default = []
 readonly = true
+
+# The node and its subtree drawn through a grid whose vertices the plugin moves: `[columns, rows, dx, dy, dx, dy, ...]`,
+# `columns x rows` cells over the node's rectangle (1 to 64 each), then one offset in logical pixels for each of the
+# `(columns + 1) x (rows + 1)` grid points, row by row from the top-left. A point between grid points moves by the
+# bilinear mix of the four around it, and the window's content, its decoration children, its popups, its shadow and its
+# border all bend as one sheet. The pixels follow the moved vertices; nothing else of the node changes, and input still
+# lands on the unbent rectangle. An empty list (the default) draws the node flat. A list that is not two whole numbers
+# and then exactly that many offset pairs, or an offset past 16384 pixels either way, is refused `bad-value`. Write a
+# new list each frame to animate it (a wobble, a ripple): where the bent node was and is is damaged. GLES and Vulkan
+# draw it; the software renderer draws the node flat and names `mesh: unsupported-by-renderer` in `skipped`.
+[[object.property]]
+name = "mesh"
+type = "list<double>"
+since = "0.2.0"
+default = []
 
 # The node is gone: its subtree was destroyed with it. A client drops its view of the
 # object on this signal.

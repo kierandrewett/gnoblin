@@ -19,6 +19,8 @@ use std::sync::Arc;
 
 use gnoblin_types::{Color, RectF, Unsupported3d, Unsupported3dField, Vec3};
 
+use crate::mesh::Mesh;
+
 /// The largest number of passes a node may carry.
 ///
 /// Each pass is a render target tap, so an unbounded list is an unbounded frame
@@ -795,10 +797,13 @@ fn validate_filter(filter: &FilterParams) -> Result<(), EffectError> {
     Ok(())
 }
 
-/// An ordered effect chain.
+/// An ordered effect chain, and the mesh a layer of the frame is drawn through.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Effects {
     passes: Vec<Pass>,
+    /// The layer's grid of moved vertices over its own rectangle ([`crate::Mesh`]). Only a layer of the frame has one: the
+    /// composer resamples a node's mesh for each layer of its subtree.
+    mesh: Option<Mesh>,
 }
 
 impl Effects {
@@ -860,7 +865,20 @@ impl Effects {
                 })
                 .cloned()
                 .collect(),
+            mesh: self.mesh.clone(),
         }
+    }
+
+    /// The mesh the layer is drawn through, `None` for a plain rectangle.
+    #[must_use]
+    pub fn mesh(&self) -> Option<&Mesh> {
+        self.mesh.as_ref()
+    }
+
+    /// Draws the layer through `mesh`, over its own rectangle, or as a plain rectangle for `None`. A mesh that moves no
+    /// vertex is the plain rectangle.
+    pub fn set_mesh(&mut self, mesh: Option<Mesh>) {
+        self.mesh = mesh.filter(|mesh| !mesh.is_flat());
     }
 
     /// The layer's program, if it has one (a chain holds at most [`MAX_PROGRAMS`]).
@@ -884,13 +902,19 @@ impl Effects {
         self.passes.is_empty()
     }
 
-    /// The largest padding any pass needs, on each side.
+    /// The largest padding any pass needs, on each side, and the room the mesh moves the layer's edges into.
     #[must_use]
     pub fn padding(&self) -> EffectExtent {
-        self.passes
+        let passes = self
+            .passes
             .iter()
             .map(Pass::padding)
-            .fold(EffectExtent::ZERO, EffectExtent::max)
+            .fold(EffectExtent::ZERO, EffectExtent::max);
+        match &self.mesh {
+            // A shadow or a border moves with the edge it is drawn around, so the two add up.
+            Some(mesh) => passes.beside(mesh.reach()),
+            None => passes,
+        }
     }
 
     /// The node's local bounds expanded by the chain's padding.
@@ -924,7 +948,16 @@ impl Effects {
             .iter()
             .cloned()
             .partition(|pass| matches!(pass, Pass::Border(_)));
-        (Self { passes: rest }, Self { passes: borders })
+        (
+            Self {
+                passes: rest,
+                mesh: self.mesh.clone(),
+            },
+            Self {
+                passes: borders,
+                mesh: self.mesh.clone(),
+            },
+        )
     }
 }
 
@@ -963,6 +996,17 @@ impl EffectExtent {
             top: self.top.max(other.top),
             right: self.right.max(other.right),
             bottom: self.bottom.max(other.bottom),
+        }
+    }
+
+    /// The sum of two paddings, side by side.
+    #[must_use]
+    pub fn beside(self, other: Self) -> Self {
+        Self {
+            left: self.left + other.left,
+            top: self.top + other.top,
+            right: self.right + other.right,
+            bottom: self.bottom + other.bottom,
         }
     }
 
@@ -1016,6 +1060,8 @@ pub enum EffectError {
     /// A program's passes do not fit together: a pass reads one that does not run before it, or is drawn at a scale no target
     /// is made at. The text says which pass and why.
     BadProgram(String),
+    /// A mesh's sides and offsets do not fit together. The text says how.
+    BadMesh(String),
 }
 
 impl std::fmt::Display for EffectError {
@@ -1033,6 +1079,7 @@ impl std::fmt::Display for EffectError {
                 write!(formatter, "`{field}` must be between {min} and {max}")
             }
             Self::BadProgram(reason) => write!(formatter, "a program is refused: {reason}"),
+            Self::BadMesh(reason) => write!(formatter, "a mesh is refused: {reason}"),
         }
     }
 }

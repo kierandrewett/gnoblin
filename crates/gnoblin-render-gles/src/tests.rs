@@ -681,20 +681,15 @@ fn a_rotated_quad_under_perspective_lands_on_its_projected_corners() {
     );
 }
 
-/// A shadow or blur on a projected layer is refused rather than drawn in the flat plane, so the
-/// frame paints exactly the pixels it paints without the effects.
+/// A shadow and a border on a projected layer are drawn on its plane: the frame paints what the flat path paints for the
+/// same layer where the matrix puts it (the identity puts the layer's top-left at the output's origin).
 #[test]
-fn an_effect_on_a_projected_layer_draws_nothing_extra() {
+fn an_effect_on_a_projected_layer_is_drawn_on_its_plane() {
     let size = Size::new(32, 32);
     let Some(mut renderer) = gles(size) else {
         return;
     };
     let red = Color::from_rgba8(255, 0, 0, 255);
-    let plain = layered_frame(
-        Color::WHITE,
-        size,
-        vec![spatial_solid(Rect::new(8, 8, 16, 16), red, Mat4::IDENTITY, true)],
-    );
     let mut solid = spatial_solid(Rect::new(8, 8, 16, 16), red, Mat4::IDENTITY, true);
     let mut effects = Effects::new();
     effects
@@ -716,16 +711,24 @@ fn an_effect_on_a_projected_layer_draws_nothing_extra() {
             color: Color::BLACK,
         }))
         .expect("a border");
+    let mut flat = Solid::new(Rect::new(0, 0, 16, 16), red);
+    flat.effects = effects.clone();
     solid.effects = effects;
+    let plain = layered_frame(Color::WHITE, size, vec![flat]);
     let effectful = layered_frame(Color::WHITE, size, vec![solid]);
 
     renderer.draw(&plain, Scale::IDENTITY).expect("drawn");
     let expected = renderer.screenshot().expect("a readback");
+    assert_eq!(probe(&expected, 17, 8), [0, 0, 0, 255], "the flat border is drawn");
     renderer.draw(&effectful, Scale::IDENTITY).expect("drawn");
     let actual = renderer.screenshot().expect("a readback");
     for y in 0..32 {
         for x in 0..32 {
-            assert_eq!(probe(&actual, x, y), probe(&expected, x, y), "at {x},{y}");
+            let (got, want) = (probe(&actual, x, y), probe(&expected, x, y));
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3),
+                "at {x},{y}: projected {got:?}, flat {want:?}"
+            );
         }
     }
 }

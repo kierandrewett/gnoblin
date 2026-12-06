@@ -499,6 +499,8 @@ impl Server {
         state.composer.set_secure_treatment(backend.secure_treatment());
         // A node asks for effects the renderer may not draw: the composer names those in its `skipped` list.
         state.composer.set_effect_kinds(capabilities.draws.effect_kinds);
+        state.composer.set_spatial_effects(capabilities.draws.spatial_effects);
+        state.composer.set_meshes(capabilities.draws.meshes);
         // Whether the tree accepts a shader effect: the seat says so, so a plugin can adapt before it writes one.
         state.composer.set_user_shaders(config.user_shaders);
         // A renderer that finishes work after its draw (a shader pipeline built on a worker thread) wakes the loop through the

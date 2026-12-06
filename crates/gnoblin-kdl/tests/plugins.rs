@@ -346,19 +346,22 @@ fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
         );
     }
     // An opt-in bundled plugin is on with a section that does not say `enabled false`, and off without one.
-    assert_eq!(gnoblin_kdl::OPT_IN, ["visual-bell"]);
-    assert!(is_enabled(
-        "visual-bell",
-        Some(&section("visual-bell", None)),
-        gnoblin_kdl::BUNDLED
-    ));
-    assert!(is_enabled(
-        "visual-bell",
-        Some(&section("visual-bell", Some(true))),
-        gnoblin_kdl::BUNDLED
-    ));
+    assert_eq!(gnoblin_kdl::OPT_IN, ["visual-bell", "wobbly"]);
     let set = PluginSet::new(&[], gnoblin_kdl::BUNDLED);
-    assert!(!set.get("visual-bell").expect("visual-bell is in the set").enabled);
+    for name in gnoblin_kdl::OPT_IN {
+        assert!(
+            is_enabled(name, Some(&section(name, None)), gnoblin_kdl::BUNDLED),
+            "{name}"
+        );
+        assert!(
+            is_enabled(name, Some(&section(name, Some(true))), gnoblin_kdl::BUNDLED),
+            "{name}"
+        );
+        assert!(
+            !set.get(name).expect("an opt-in plugin is in the set").enabled,
+            "{name}"
+        );
+    }
     // Another plugin is on only with a section.
     assert!(!is_enabled("dwindle", None, gnoblin_kdl::BUNDLED));
     let (sections, errs) = sections_of("window-menu false\n", &[]);

@@ -353,19 +353,14 @@ fn radius_and_border_scale_with_a_fractional_output_scale() {
     assert_eq!(probe(&rounded, 30, 13), [0, 255, 0, 255], "and the top edge is whole");
 }
 
-/// A layer drawn through a model matrix is not on the flat plane its silhouette is stated in, so a border or a shadow
-/// on it is refused as a blur is: the frame paints what it paints without them.
+/// A layer drawn through a model matrix states its silhouette against its own rectangle, on its own plane: a border and
+/// a shadow that follows the frame are drawn there, as the flat path draws them for the same layer where the matrix
+/// puts it.
 #[test]
-fn a_border_and_a_frame_shadow_on_a_projected_layer_draw_nothing_extra() {
+fn a_border_and_a_frame_shadow_on_a_projected_layer_are_drawn_on_its_plane() {
     let size = Size::new(32, 32);
-    let plain = {
-        let solid = spatial_solid(Rect::new(8, 8, 16, 16), RED, Mat4::IDENTITY, true);
-        layered_frame(Color::WHITE, size, vec![solid])
-    };
-    let effectful = {
-        let mut solid = spatial_solid(Rect::new(8, 8, 16, 16), RED, Mat4::IDENTITY, true);
-        solid.silhouette = Some(Rect::new(4, 4, 24, 24));
-        solid.effects = chain(vec![
+    let effects = || {
+        chain(vec![
             stroke(2.0, 1.0, false, GREEN),
             Pass::Shadow(Shadow {
                 offset: Vec3::ZERO,
@@ -376,19 +371,40 @@ fn a_border_and_a_frame_shadow_on_a_projected_layer_draw_nothing_extra() {
                 frame: true,
                 inset: false,
             }),
-        ]);
+        ])
+    };
+    // The identity puts the layer's top-left at the output's origin: the flat layer there, its silhouette moved with it.
+    let flat = {
+        let mut solid = Solid::new(Rect::new(0, 0, 16, 16), RED);
+        solid.silhouette = Some(Rect::new(-4, -4, 24, 24));
+        solid.effects = effects();
+        layered_frame(Color::WHITE, size, vec![solid])
+    };
+    let projected = {
+        let mut solid = spatial_solid(Rect::new(8, 8, 16, 16), RED, Mat4::IDENTITY, true);
+        solid.silhouette = Some(Rect::new(4, 4, 24, 24));
+        solid.effects = effects();
         layered_frame(Color::WHITE, size, vec![solid])
     };
     let Some(mut renderer) = gles(size) else {
         return;
     };
-    renderer.draw(&plain, Scale::IDENTITY).expect("drawn");
+    renderer.draw(&flat, Scale::IDENTITY).expect("drawn");
     let expected = renderer.screenshot().expect("a readback");
-    renderer.draw(&effectful, Scale::IDENTITY).expect("drawn");
+    renderer.draw(&projected, Scale::IDENTITY).expect("drawn");
     let actual = renderer.screenshot().expect("a readback");
+    assert_ne!(
+        probe(&expected, 21, 8),
+        [255, 255, 255, 255],
+        "the border shows right of the silhouette's edge"
+    );
     for y in 0..32 {
         for x in 0..32 {
-            assert_eq!(probe(&actual, x, y), probe(&expected, x, y), "at {x},{y}");
+            let (got, want) = (probe(&actual, x, y), probe(&expected, x, y));
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3),
+                "at {x},{y}: projected {got:?}, flat {want:?}"
+            );
         }
     }
 }
