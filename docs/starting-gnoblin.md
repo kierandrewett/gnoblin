@@ -132,34 +132,67 @@ The **Outputs** menu shows the output as two lines, the same as `gnoblinctl outp
 [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers)). Under them it sets the size, the scale and
 the supersample factor, and adds or removes an output.
 
-**Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
-is see-through and takes no input, so you can still click and type in the session underneath it.
+**Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay over each window's picture, in the style of
+Minecraft's F3 debug screen. Each line of text sits on its own dark strip.
 
-It shows only what the devkit measured or the session reported. A value it does not know is left out. In full detail it
-shows:
+The overlay takes no input, so you can still click and type in the session underneath it. The session never gets
+Ctrl+Shift+F12, and the devkit remembers whether the overlay was shown for next time.
 
-- how many new frames arrived in the last second, next to the output's refresh rate. The session sends a frame only
-  when the picture changed, so a still desktop sends few;
-- while frames arrive at 10 or more a second: the frame time (mean, 95th percentile and longest), any frames the
-  window replaced before it showed them, and how long a frame took to show. When frames stop, the last numbers stay,
-  marked with how many seconds ago they were measured;
-- the session's own frame timing, from the last half second in which the output showed new frames: how long the
-  compositor took to draw a frame (mean and longest), the time between frames drawn one after another (mean and
-  longest), and how many frames were shown a refresh late out of all it presented. A still desktop keeps the last
-  figures;
-- a graph of the time between frames over the last 10 seconds, with a line at the refresh period;
-- the output's two lines;
-- what draws the output, in the driver's own words: the graphics API and its version and the device, such as
-  `OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, gfx1200, …)`, then the driver and its version, such as
-  `radeonsi  Mesa 25.1.3` (see [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
-- whether frames arrive as GPU buffers or shared memory;
-- the CPU the devkit, the compositor and the whole session use, as a percentage of one core.
+It shows only what the devkit measured or the session reported. A value it does not know is left out, and so is a line
+with nothing in it. Labels and units are grey and values are light.
 
-A 95th percentile frame time longer than one and a half refresh periods, and CPU use over 80 %, are shown in amber.
+The top left is about the session:
 
-**Stats layout** in the menu picks the corner and switches between this full view and a compact view (the new frames
-and the output's two lines). The session never gets Ctrl+Shift+F12. The devkit remembers the overlay's corner and
-detail for next time.
+- the devkit's version;
+- how many new frames arrived in the last second, then the mean time between them over the last two seconds (`60 fps
+  16.6 ms`). The session sends a frame only when the picture changed, so a still desktop sends few. The time is
+  measured only while frames arrive at 10 or more a second. When frames stop, it stays, marked with how many seconds
+  ago it was measured;
+- `draw`: how long the compositor took to draw a frame, from the last half second in which the output showed new
+  frames, and `show`: how long the devkit took to show a frame;
+- `missed`: how many frames the compositor showed a refresh late, out of all it presented;
+- the output's two lines (see [how a monitor's numbers read](/guides/monitors#read-a-monitor-s-numbers)).
+
+The top right is about the system:
+
+- `Renderer`, `GPU` and `Driver`: what draws the output, in the driver's own words (see
+  [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
+- `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
+- `Mem`: the memory the compositor and the devkit hold;
+- `Cast`: whether frames arrive as GPU buffers or shared memory.
+
+The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
+
+- A bar is green when its frame came within a quarter period of on time, yellow when it was a refresh late and red
+  when it was two or more late. A single frame varies around the refresh period, so a bar gets that quarter period of
+  room.
+- Gaps while the desktop was still are grey.
+- Lines mark the refresh rate and half of it, such as `60 FPS` at mid-height and `30 FPS` at the top.
+- The lowest, mean and highest times are written above the bars.
+
+The bottom right shows the compositor's CPU over the last minute, one bar a second, with lines at 50 % and 100 % of
+one core.
+
+A value is light while it is in its range, and yellow or red when it is out of it:
+
+| Value                | Yellow                                                 | Red                                     |
+| -------------------- | ------------------------------------------------------ | --------------------------------------- |
+| fps                  | below the refresh rate less one                        | below half the refresh rate             |
+| frame time (ms)      | over one refresh period                                | over two refresh periods                |
+| `draw`, `show` (ms)  | over half a refresh period                             | over one refresh period                 |
+| `missed`             | any                                                    | more than 1 in 100 of the frames shown  |
+| `Renderer`           | `software` when the devkit asked for a GPU renderer    |                                         |
+
+These ranges have exceptions:
+
+- The fps has no range while the desktop is still (fewer than 10 new frames a second). The session sends a frame only
+  when the picture changed, so a low count then is not a problem.
+- The frame time gets 1 % of room over one refresh period. A session that keeps pace has a mean of the period itself,
+  give or take the clocks' rounding.
+- Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
+- CPU has no range. The compositor runs plugins on threads of their own, so its share of one core is not the load of
+  the single thread that draws frames.
+- Mem, the GPU, the driver, the cast and the output's lines have no range.
 
 ### On hardware
 
