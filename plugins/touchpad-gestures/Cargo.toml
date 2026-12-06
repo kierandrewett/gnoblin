@@ -1,0 +1,21 @@
+[package]
+name = "gnoblin-plugin-touchpad-gestures"
+description = "Bundled plugin `touchpad-gestures`: the swipes and pinches of its config.kdl block, each running a command."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libtouchpad_gestures.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "touchpad_gestures"
+crate-type = ["cdylib"]
+
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin", default-features = false }
+# The gesture router: whether a finished swipe followed the path, or a pinch went the way, a gesture names.
+gnoblin-input = { path = "../../crates/gnoblin-input" }
+
+[lints]
+workspace = true

@@ -226,8 +226,6 @@ pub struct Config {
     /// ([`Backend::set_input_settings`]); a later commit hands it over again through
     /// [`ControlHandle::set_input_settings`]. [`None`] configures no device.
     pub input: Option<gnoblin_config::Input>,
-    /// The document's `touchpad-gestures`, in declaration order.
-    pub touchpad_gestures: Vec<gnoblin_config::Gesture>,
     /// A test seam: the process every window reports in place of its client's, so a test
     /// can name a process it chose. `None` reads each window's connection.
     pub window_process_override: Option<crate::WindowProcess>,
@@ -306,7 +304,6 @@ impl Default for Config {
             input_sources: None,
             keyboard: None,
             input: None,
-            touchpad_gestures: Vec::new(),
             titlebar_actions: TitlebarActions::default(),
             cursor: CursorSettings::default(),
             monitors: MonitorSettings::default(),
@@ -546,10 +543,6 @@ impl Server {
         }
         state.use_pipewire_socket(config.pipewire_socket);
         state.publish_seat_policy();
-        match crate::touchpad::TouchpadGestures::from_config(&config.touchpad_gestures) {
-            Ok(gestures) => state.touchpad_gestures = gestures,
-            Err(error) => log::error!(area = "touchpad", "touchpad gestures refused, none will run: {error}"),
-        }
 
         backend.register(&event_loop.handle()).map_err(StartupError::Io)?;
 
@@ -670,7 +663,6 @@ impl Server {
                             Command::KeyboardSettings(keyboard) => state.apply_keyboard_settings(&keyboard),
                             Command::CursorSettings(cursor) => state.apply_cursor_settings(&cursor),
                             Command::InputSources(sources) => state.apply_input_sources(&sources),
-                            Command::TouchpadGestures(gestures) => state.apply_touchpad_gestures(&gestures),
                             Command::Focus { window, reply } => {
                                 // The answer is sent after the publish, so a caller that
                                 // reads the observation on the strength of it sees what
@@ -1447,12 +1439,6 @@ impl ControlHandle {
         self.control.push(Command::InputSources(Box::new(sources)));
     }
 
-    /// Replaces the touchpad gesture bindings from the next loop turn, as a committed document
-    /// does. A table that cannot be built leaves the previous bindings in force.
-    pub fn set_touchpad_gestures(&self, gestures: Vec<gnoblin_config::Gesture>) {
-        self.control.push(Command::TouchpadGestures(gestures));
-    }
-
     /// Adds a key binding to the session's router.
     ///
     /// The chord is written the way the configuration writes it (`<Super>q`); a chord or
@@ -1702,8 +1688,6 @@ enum Command {
     Setting(Setting),
     /// The switchable layouts the configuration accepted, applied in place.
     InputSources(Box<gnoblin_config::InputSources>),
-    /// The touchpad gesture bindings the configuration accepted, replacing the table in force.
-    TouchpadGestures(Vec<gnoblin_config::Gesture>),
     /// A tick of the session clock, in milliseconds.
     Advance(u64),
     /// A chosen keyboard layout.

@@ -314,7 +314,6 @@ pub const RULES: &[ApplyRule] = &[
         StartProcess::Compositor,
         "the workspaces are published to the plugins when the compositor starts, and the workspaces plugin builds its desks from them once",
     ),
-    live("touchpad-gestures", "*"),
     unused("animations", "*", "nothing reads the animations section"),
     restart(
         "logging",

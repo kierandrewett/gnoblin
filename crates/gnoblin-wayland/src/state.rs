@@ -2957,24 +2957,6 @@ impl State {
         self.publish_seat_policy();
     }
 
-    /// Replaces the touchpad gesture bindings. A table that cannot be built keeps the bindings
-    /// in force, as a refused shortcut table does.
-    pub(crate) fn apply_touchpad_gestures(&mut self, gestures: &[gnoblin_config::Gesture]) {
-        match crate::touchpad::TouchpadGestures::from_config(gestures) {
-            Ok(mut next) => {
-                // Claims belong to the plugin that made them, not to the document.
-                std::mem::swap(next.claims_mut(), self.touchpad_gestures.claims_mut());
-                self.touchpad_gestures = next;
-            }
-            Err(error) => {
-                log::error!(
-                    area = "touchpad",
-                    "touchpad gestures refused, the previous ones stay: {error}"
-                );
-            }
-        }
-    }
-
     /// Advances the window animations by the real time one loop turn took.
     pub(crate) fn advance_motion(&mut self, elapsed_ms: u32) {
         self.composer.advance_motion_from_turn(elapsed_ms);
@@ -5101,9 +5083,8 @@ impl Host for State {
                 gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame::wheel(horizontal, vertical),
                 time,
             ),
-            // A gesture a plugin claimed goes to that plugin and to no client or binding; any other is
-            // routed to a configured binding and never to a client. While the session is locked it
-            // fires nothing: bindings do not run on the lock screen.
+            // A gesture a plugin claimed goes to that plugin and to no client; any other is dropped, and none reaches a
+            // client. While the session is locked no claim takes a gesture: the lock screen is the hard boundary.
             InputEvent::Touchpad(sample) => {
                 let lock = if self.lock.state() == LockState::Unlocked {
                     gnoblin_input::GestureLock::Unlocked
@@ -5111,12 +5092,10 @@ impl Host for State {
                     gnoblin_input::GestureLock::Locked
                 };
                 let device = self.keyboard_tables.router.device_name(sample.device);
-                match self.touchpad_gestures.route_from(self.clock, lock, device, sample) {
-                    crate::touchpad::TouchpadRoute::Fire(fire) => crate::touchpad::run(&fire),
-                    crate::touchpad::TouchpadRoute::Claimed(delivery) => {
-                        self.tree.gesture(NodeId::new(delivery.holder), delivery);
-                    }
-                    crate::touchpad::TouchpadRoute::Dropped => {}
+                if let crate::touchpad::TouchpadRoute::Claimed(delivery) =
+                    self.touchpad_gestures.route_from(self.clock, lock, device, sample)
+                {
+                    self.tree.gesture(NodeId::new(delivery.holder), delivery);
                 }
             }
             InputEvent::Touch {

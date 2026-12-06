@@ -272,24 +272,6 @@ variants = [
 ]
 
 [[enum]]
-name = "GestureKind"
-setting = "gesture"
-doc = "The shape of a touchpad gesture."
-variants = [
-    { spelling = "swipe", doc = "A swipe along a path." },
-    { spelling = "pinch", doc = "A pinch in or out." },
-]
-
-[[enum]]
-name = "GestureDirection"
-setting = "direction"
-doc = "The direction of a pinch gesture."
-variants = [
-    { spelling = "in", doc = "Fingers moving together." },
-    { spelling = "out", doc = "Fingers moving apart." },
-]
-
-[[enum]]
 name = "AutostartWhen"
 setting = "when"
 doc = "When an autostart entry starts."
@@ -1254,104 +1236,6 @@ doc = "The accelerator the tertiary button runs."
 since = "0.2.0"
 
 [[record]]
-name = "GesturePoint"
-doc = "One point of a swipe path, normalised to the range -1 to 1."
-
-[[record.field]]
-key = "x"
-kind = "float"
-min = -1.0
-max = 1.0
-required = "a number from -1 to 1"
-accepted = "a number from -1 to 1"
-doc = "Horizontal position, increasing to the right."
-since = "0.2.0"
-
-[[record.field]]
-key = "y"
-kind = "float"
-min = -1.0
-max = 1.0
-required = "a number from -1 to 1"
-accepted = "a number from -1 to 1"
-doc = "Vertical position, increasing downwards."
-since = "0.2.0"
-
-[[record]]
-name = "Gesture"
-doc = "One touchpad gesture binding."
-hook = "gesture"
-
-[[record.field]]
-key = "name"
-kind = "text"
-required = "a gesture name"
-accepted = "a unique name of 1 to 64 letters, digits, underscores or dashes"
-doc = "The unique name diagnostics use."
-since = "0.2.0"
-
-[[record.field]]
-key = "gesture"
-kind = "enum"
-enum = "GestureKind"
-required = "swipe or pinch"
-accepted = "one of swipe, pinch"
-doc = "Whether this is a swipe or a pinch."
-since = "0.2.0"
-
-[[record.field]]
-key = "fingers"
-kind = "int"
-min = 2
-max = 5
-required = "a finger count from 2 to 5"
-accepted = "an integer from 2 to 5 fingers"
-doc = "How many fingers the gesture needs."
-since = "0.2.0"
-
-[[record.field]]
-key = "direction"
-kind = "enum"
-enum = "GestureDirection"
-accepted = "one of in, out"
-doc = "The pinch direction; only for a pinch."
-since = "0.2.0"
-
-[[record.field]]
-key = "path"
-kind = "record-list"
-record = "GesturePoint"
-accepted = "a path of 2 to 16 points"
-doc = "The swipe path; only for a swipe."
-since = "0.2.0"
-
-[[record.field]]
-key = "command"
-kind = "text-list"
-first_nonempty = true
-accepted = "a nonempty argv array whose first entry names the program"
-doc = "The command to start."
-since = "0.2.0"
-
-[[record.field]]
-key = "threshold"
-kind = "float"
-min = 16.0
-max = 240.0
-accepted = "a swipe threshold from 16 to 240"
-doc = "The minimum movement before the path can match."
-since = "0.2.0"
-
-[[record.field]]
-key = "tolerance"
-kind = "float"
-min = 0.05
-max = 0.5
-accepted = "a tolerance from 0.05 to 0.5"
-doc = "How closely the movement must match the path."
-since = "0.2.0"
-
-[[record]]
 name = "AutostartEntry"
 doc = "One program Gnoblin starts with the session."
 
@@ -2227,19 +2111,6 @@ kind = "record-list"
 record = "Workspace"
 accepted = "a list of workspace tables"
 doc = "The declared workspaces."
-
-[[section]]
-key = "touchpad-gestures"
-type = "TouchpadGestures"
-doc = "The touchpad gesture bindings, in declaration order."
-hook = "gestures"
-
-[section.spread]
-field = "gestures"
-kind = "record-list"
-record = "Gesture"
-accepted = "a list of gesture tables"
-doc = "The gesture bindings."
 
 # --- Carried sections -------------------------------------------------------
 # Recognised so a typo is still a typo, but not interpreted here: the values are

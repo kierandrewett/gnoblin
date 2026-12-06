@@ -313,17 +313,6 @@ fn a_one_item_command_is_a_list_of_one() {
 }
 
 #[test]
-fn gestures_are_a_list_with_the_key_as_the_name_and_a_path_of_points() {
-    let config = config(
-        // The points of a path repeat, so each needs a key, and a node with a key is a block: `point 1 { x 0; y 0 }`.
-        "touchpad-gestures {\n    gesture \"three-right\" {\n        gesture \"swipe\"\n        fingers 3\n        path {\n            point 1 {\n                x 0\n                y 0\n            }\n            point 2 {\n                x 0.5\n                y 0\n            }\n        }\n        command \"foot\"\n    }\n}\n",
-    );
-    assert_eq!(config.touchpad_gestures.len(), 1);
-    assert_eq!(config.touchpad_gestures[0].name.as_deref(), Some("three-right"));
-    assert_eq!(config.touchpad_gestures[0].path.as_ref().map(Vec::len), Some(2));
-}
-
-#[test]
 fn a_collection_by_keyed_siblings_and_by_one_block_are_both_read() {
     let by_siblings = config("output \"DP-1\" {\n    scale 2\n}\noutput \"DP-2\" {\n    scale 1.5\n}\n");
     let by_block = config("output {\n    DP-1 {\n        scale 2\n    }\n    DP-2 {\n        scale 1.5\n    }\n}\n");

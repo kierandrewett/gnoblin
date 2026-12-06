@@ -83,6 +83,10 @@ const RETIRED_KEYS: &[(&str, &str)] = &[
         "shortcuts",
         "the key chords that run a command are the bundled plugin `shortcuts`, which reads its own `shortcuts { }` block; the core binds no key",
     ),
+    (
+        "touchpad-gestures",
+        "the swipes and pinches that run a command are the bundled plugin `touchpad-gestures`, which reads its own `touchpad-gestures { }` block; the core claims no gesture",
+    ),
 ];
 
 /// Top-level keys the rewrite added, which the C reference cannot list.

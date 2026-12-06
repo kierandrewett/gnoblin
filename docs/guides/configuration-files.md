@@ -291,4 +291,6 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `keyring`, `location` | Desktop services                                     | Next login | [Desktop services](/guides/desktop-services)                 |
 
 The visual bell of `compositor` applies at once. A top-level node that is none of the compositor's sections is a
-[plugin section](#plugin-sections).
+[plugin section](#plugin-sections). `shortcuts` and `touchpad-gestures` are the blocks of the bundled plugins of those
+names: the plugin reads its block and logs a mistake with its line, saving the block reloads the plugin, and
+`shortcuts false` or `touchpad-gestures false` turns it off.

@@ -44,6 +44,7 @@ mod services_notifications;
 mod services_privacy;
 mod shader_filter;
 mod shortcuts;
+mod touchpad_gestures;
 mod two_outputs;
 mod window_frames;
 

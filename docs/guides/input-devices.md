@@ -1,8 +1,8 @@
 # Input devices
 
 The `input` section of [config.kdl](/guides/configuration-files) sets up mice, touchpads, trackballs, pointing sticks and
-keyboards. `input-sources` lists your keyboard layouts, and `touchpad-gestures` runs commands from touchpad swipes and
-pinches. Saving the file applies all three at once.
+keyboards, and `input-sources` lists your keyboard layouts. Saving the file applies both at once. Touchpad swipes and
+pinches that run a command are the block of the bundled `touchpad-gestures` plugin.
 
 The hardware backend gives the settings to every device of a kind when the session starts, when you plug one in and after
 every reload. A [nested session](/starting-gnoblin#in-a-window) leaves its host's devices alone and applies none of them.
@@ -206,7 +206,8 @@ input-sources {
 
 ## Touchpad gestures
 
-`touchpad-gestures` runs a command when you swipe or pinch on the touchpad. Each gesture has a name of your choosing:
+The bundled `touchpad-gestures` plugin runs a command when you swipe or pinch on the touchpad. Its block in `config.kdl`
+lists the gestures, each with a name of your choosing:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -227,13 +228,8 @@ touchpad-gestures {
         }
         command "fuzzel"
     }
-    // A three-finger pinch in mutes the sound.
-    gesture "pinch-mute" {
-        gesture "pinch"
-        fingers 3
-        direction "in"
-        command "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"
-    }
+    // A three-finger pinch in mutes the sound. A key can also be a property of the gesture's line.
+    gesture "pinch-mute" gesture="pinch" fingers=3 direction="in" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 }
 ```
 
@@ -245,20 +241,29 @@ touchpad-gestures {
 | `path`      | A swipe's shape: 2 to 16 points (required for a swipe)            | none    |
 | `direction` | A pinch's direction: `in` or `out` (required for a pinch)         | none    |
 | `command`   | The program, then each argument as a separate string (required)   | none    |
-| `threshold` | For a swipe, `16` to `240`: how far the fingers move first        | `48`    |
+| `threshold` | How far the fingers move first: see below                         | below   |
 | `tolerance` | For a swipe, `0.05` to `0.5`: how closely it must follow the path | `0.22`  |
 
 - A path starts at `x 0` and `y 0`, and each point is from `-1` to `1`: `x` grows to the right and `y` grows downwards, so
   `y -0.6` is up. A path with a bend, such as down then right, matches only a swipe that bends the same way.
 - A pinch takes `direction`, and no `path` or `tolerance`. `in` is fingers moving together, and `out` is fingers moving
   apart.
-- When the fingers touch, Gnoblin reserves a gesture with that kind and finger count. It runs the command when they lift, if
-  the movement matched; a movement that does not match runs nothing.
-- Two gestures with the same kind, finger count and path, or the same pinch direction, are an error that names both.
+- `threshold` is `16` to `240` for a swipe, how far the fingers move first (`48`), and `0.05` to `0.5` for a pinch, how
+  much their spread changes (`0.12`).
+- `command` written as a child takes each argument as a separate string. Written as a property (`command="wpctl set-mute
+  …"`) it is one string split into words as a shell splits them: quotes keep spaces in one word, and no shell runs.
+- When the fingers touch, the plugin has the gesture with that kind and finger count, and no app sees it. It runs the
+  command when they lift, if the movement matched; a movement that does not match runs nothing.
+- Two gestures with the same kind and finger count would compete for one movement: the first is used, and the second is
+  left out.
 - Gestures run only while the session is unlocked.
+- A gesture with a mistake is logged with the file and line, and the others still work. `gnoblinctl config validate` does
+  not check the gestures: the plugin checks them when it reads its block. Saving the block reloads the plugin.
+- `touchpad-gestures false` turns every gesture off.
 
-The bundled `workspace-slide` plugin slides between workspaces with a three-finger swipe, so give your own gestures four
-fingers, or a pinch.
+Two plugins cannot have one gesture: the first to claim it keeps it, and the log says the other claim was refused. The
+bundled `workspace-slide` plugin starts before `touchpad-gestures` and takes the three-finger swipe, so give your own
+gestures four fingers, or a pinch.
 
 ## Devices in a plugin
 

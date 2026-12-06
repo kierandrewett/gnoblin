@@ -80,22 +80,6 @@ pub fn kitchen_sink() -> Value {
         ("keyring", table([("enabled", flag(true))])),
         ("protocols", table([("wlr-screencopy", flag(false))])),
         (
-            "touchpad-gestures",
-            list(vec![table([
-                ("name", text("next-workspace")),
-                ("gesture", text("swipe")),
-                ("fingers", int(3)),
-                (
-                    "path",
-                    list(vec![
-                        table([("x", number(0.0)), ("y", number(0.0))]),
-                        table([("x", number(1.0)), ("y", number(0.0))]),
-                    ]),
-                ),
-                ("command", list(vec![text("kgx")])),
-            ])]),
-        ),
-        (
             "window-management",
             table([("focus-mode", text("hover")), ("edge-tiling", flag(true))]),
         ),

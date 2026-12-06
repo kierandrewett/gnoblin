@@ -1892,6 +1892,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-touchpad-gestures"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-input",
+]
+
+[[package]]
 name = "gnoblin-plugin-window-frames"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2355,7 +2363,6 @@ dependencies = [
  "gnoblin-authority",
  "gnoblin-backend",
  "gnoblin-capture",
- "gnoblin-client",
  "gnoblin-config",
  "gnoblin-cursor",
  "gnoblin-input",

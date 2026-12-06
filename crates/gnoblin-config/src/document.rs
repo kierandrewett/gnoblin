@@ -21,13 +21,13 @@ use std::collections::BTreeMap;
 
 use crate::engine::{Parser, section_table, unknown_keys};
 use crate::generated::{
-    Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Gesture, Input, InputSources,
+    Appearance, Auth, Autostart, CaptureSettings, Compat, Compositor, Cursor, Dialogs, Input, InputSources,
     KeyringConfig, LayerShell, Location, Logging, Monitors, Notifications, Outputs, Protocols, VisualAccessibility,
     WindowManagement, Workspace, Xwayland, parse_appearance, parse_auth, parse_autostart, parse_capture_settings,
     parse_compat, parse_compositor, parse_cursor, parse_dialogs, parse_input, parse_input_sources,
     parse_keyring_config, parse_layer_shell, parse_location, parse_logging, parse_monitors, parse_notifications,
-    parse_outputs, parse_protocols, parse_touchpad_gestures, parse_visual_accessibility, parse_window_management,
-    parse_workspaces, parse_xwayland,
+    parse_outputs, parse_protocols, parse_visual_accessibility, parse_window_management, parse_workspaces,
+    parse_xwayland,
 };
 use crate::path::Path;
 use crate::problem::{Fault, Problem, Report};
@@ -85,8 +85,6 @@ pub struct Config {
     pub protocols: Option<Protocols>,
     /// `autostart`: the programs Gnoblin starts with the session, by name.
     pub autostart: Option<Autostart>,
-    /// `touchpad-gestures`: the gesture bindings, in declaration order.
-    pub touchpad_gestures: Vec<Gesture>,
     /// `window-management`: stacking, focus and placement policy.
     pub window_management: Option<WindowManagement>,
     /// `workspaces`: the declared workspaces, in declaration order.
@@ -173,10 +171,6 @@ impl Config {
                     .map(|table| parse_window_management(table, &root.key("window-management"), &mut out));
                 config.xwayland = section_table(entries, "xwayland", &root, &mut out)
                     .map(|table| parse_xwayland(table, &root.key("xwayland"), &mut out));
-                config.touchpad_gestures = match entries.get_mut("touchpad-gestures") {
-                    Some(value) => parse_touchpad_gestures(value, &root.key("touchpad-gestures"), &mut out).gestures,
-                    None => Vec::new(),
-                };
                 config.workspaces = match entries.get_mut("workspaces") {
                     Some(value) => parse_workspaces(value, &root.key("workspaces"), &mut out).workspaces,
                     None => Vec::new(),
@@ -236,7 +230,6 @@ impl Config {
             auth: None,
             protocols: None,
             autostart: None,
-            touchpad_gestures: Vec::new(),
             window_management: None,
             workspaces: Vec::new(),
             xwayland: None,

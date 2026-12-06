@@ -159,17 +159,15 @@ fn gnoblinctl_config_reload_lists_the_settings_that_were_not_applied() {
 }
 
 #[test]
-fn gestures_and_the_liveness_timeout_are_applied_so_a_commit_does_not_report_them() {
-    // The failure this prevents: these were read only when the compositor started, so a first
-    // commit that carried them had to say `restart required`. They are applied on commit now.
-    // (Shortcuts are the `shortcuts` plugin's now, and no section of the compositor's document.)
+fn the_liveness_timeout_is_applied_so_a_commit_does_not_report_it() {
+    // The failure this prevents: it was read only when the compositor started, so a first
+    // commit that carried it had to say `restart required`. It is applied on commit now.
+    // (Shortcuts and touchpad gestures are the `shortcuts` and `touchpad-gestures` plugins' now, and no section of the
+    // compositor's document.)
     let (_session, mut ends) = Session::start_privileged(&["plugin-host"]);
     let mut runtime = runtime(&mut ends);
     let committed = runtime
-        .commit_config_reporting(
-            br#"{"touchpad-gestures":[{"name":"g","gesture":"swipe","fingers":3,"path":[{"x":0,"y":0},{"x":1,"y":0}],"tolerance":0.5,"command":["true"]}],
-                 "window-management":{"check-alive-timeout":2000}}"#,
-        )
+        .commit_config_reporting(br#"{"window-management":{"check-alive-timeout":2000}}"#)
         .expect("the commit");
     assert!(committed.notices.is_empty(), "{:?}", committed.notices);
 }

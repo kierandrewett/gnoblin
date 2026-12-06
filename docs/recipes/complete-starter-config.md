@@ -118,7 +118,8 @@ input-sources {
     }
 }
 
-// A four-finger swipe up opens the launcher. The workspace-slide plugin keeps three-finger swipes for workspaces.
+// The touchpad-gestures plugin: a four-finger swipe up opens the launcher. The workspace-slide plugin keeps three-finger
+// swipes for workspaces.
 touchpad-gestures {
     gesture "four-up" {
         gesture "swipe"

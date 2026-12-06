@@ -1,14 +1,13 @@
 //! Which holder has claimed a touchpad gesture.
 //!
 //! A plugin claims one kind and finger count, such as a three-finger swipe. From the begin of a
-//! matching gesture to its end, every event of it goes to that holder and to nothing else: the
-//! configured bindings of [`GestureRouter`](crate::GestureRouter) never see it, and no client does.
-//! A gesture nobody claims is [`ClaimRoute::Unclaimed`], and the caller routes it as it always did.
+//! matching gesture to its end, every event of it goes to that holder and to nothing else, and no
+//! client sees it. A gesture nobody claims is [`ClaimRoute::Unclaimed`], and the caller drops it.
 //!
 //! The claim is decided at the begin and never re-decided, so a gesture cannot move to another
 //! holder half way through, and a claim made while a gesture is in flight applies to the next one.
 //! Three things end delivery early, and each leaves the rest of the gesture withheld rather than
-//! handed to a binding: the holder unclaiming or going away, and the session locking. A lock that
+//! handed to anyone else: the holder unclaiming or going away, and the session locking. A lock that
 //! comes up mid-gesture delivers one cancel to the holder and nothing after it, and a gesture that
 //! begins while the session is locked is never claimed.
 //!
