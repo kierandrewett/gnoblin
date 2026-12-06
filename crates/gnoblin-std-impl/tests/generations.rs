@@ -270,7 +270,7 @@ fn a_retiring_generation_hands_its_windows_to_its_successor_and_not_to_an_abando
     let session = Session::new();
     let old = host::open_generation("old").expect("a generation opens");
     session.open_desktop(old);
-    // The first workspace added replaces the internal `desktop` and takes the window; `away` is the one it is moved to.
+    // The first workspace added replaces the internal one and takes the window; `away` is the one it is moved to.
     let _home = session.workspace(old, "home");
     let away = session.workspace(old, "away");
     // SAFETY: plain values.
@@ -419,7 +419,7 @@ fn two_plugins_see_the_same_window_id_and_the_same_workspace_membership() {
         "both plugins have the window on the same workspace"
     );
 
-    // The first workspace added replaces the internal `desktop` and takes the window; `away` is the one it is moved to.
+    // The first workspace added replaces the internal one and takes the window; `away` is the one it is moved to.
     let _home = session.workspace(one, "home");
     let away = session.workspace(one, "away");
     // SAFETY: plain values.

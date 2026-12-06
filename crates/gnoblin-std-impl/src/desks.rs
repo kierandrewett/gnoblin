@@ -299,7 +299,7 @@ impl State {
     /// shows, one `connector:id` item each, to its `shown_workspaces`, and the id of the workspace the primary output shows to its
     /// `active_workspace`; the compositor serves the list and the active id to a client of `ext-workspace-v1`, and publishes all three
     /// as the `gnoblin.workspace` objects `gnoblinctl workspace list` shows. Each is written when it changes, and once a plugin uses
-    /// the workspace classes; a seat without the properties, or none, is left alone. The internal `desktop` is never written: while it
+    /// the workspace classes; a seat without the properties, or none, is left alone. The internal workspace is never written: while it
     /// is the only workspace the list is empty, no output shows one and the active id is empty.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {

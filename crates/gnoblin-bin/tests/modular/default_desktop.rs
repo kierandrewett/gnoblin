@@ -13,6 +13,8 @@ use crate::support::{Mapper, Window, scene, snapshot};
 use super::desktop_windows::{is_under, label_prop};
 use super::native_workspaces::Panel;
 
+/// The evdev code of the `1` key.
+const KEY_1: u32 = 2;
 /// The evdev code of the `2` key.
 const KEY_2: u32 = 3;
 
@@ -289,6 +291,47 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
     session.wait_for("Super+2 shows web", |_| panel.active() == ["web"]);
     assert_eq!(panel.workspaces(), ["main", "web", "code"]);
     assert_eq!(panel.names(), ["Main", "Web", "Code"]);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn a_declared_workspace_named_desktop_is_listed_and_takes_the_windows() {
+    // gnoblin-32it: std's internal placeholder had the id `desktop`, so the switcher found it, adopted it and it was never listed: the
+    // list was `web` alone. The placeholder's id is one config cannot name, and a declared `desktop` is an ordinary workspace.
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write(
+        "config/gnoblin/config.kdl",
+        "workspace-switcher {\n    workspace \"desktop\" { }\n    workspace \"web\" { }\n}\n",
+    );
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    for plugin in ["media-keys", "workspace-switcher"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("desktop and web are listed, desktop active", |_| {
+        panel.workspaces() == ["desktop", "web"] && panel.active() == ["desktop"]
+    });
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("plain", "Plain");
+    session.wait_for("the window is shown on desktop", |session| {
+        window_of(session, "plain").is_some() && !hidden(session, "plain")
+    });
+    // The window is on `desktop`: showing `web` hides it, showing `desktop` again brings it back.
+    let mut keys = Typist::connect(&session.wayland());
+    keys.super_plus(KEY_2);
+    session.wait_for("Super+2 shows web and hides the window", |session| {
+        panel.active() == ["web"] && hidden(session, "plain")
+    });
+    keys.super_plus(KEY_1);
+    session.wait_for("Super+1 shows desktop and the window", |session| {
+        panel.active() == ["desktop"] && !hidden(session, "plain")
+    });
+    assert_eq!(panel.workspaces(), ["desktop", "web"]);
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
