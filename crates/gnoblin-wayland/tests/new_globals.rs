@@ -36,7 +36,6 @@ use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::Headless;
 use gnoblin_wayland::{Config, ControlHandle, LoopError, Server, SessionSnapshot};
-use gnoblin_wayland::{NewWindowFocus, WmOptions};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface};
@@ -112,25 +111,21 @@ struct Session {
 
 impl Session {
     fn start() -> Self {
-        Self::start_with_wm(WmOptions::default())
+        Self::start_with(crate::stock::config())
     }
 
-    /// Starts a session where a new window takes focus, as `focus_new_windows = allow` does.
+    /// Starts a session where a new window takes focus, as a plugin's `focus-new-windows "allow"` does.
     fn start_allowing_focus() -> Self {
-        Self::start_with_wm(WmOptions {
-            new_window_focus: NewWindowFocus::Allow,
-            ..WmOptions::default()
-        })
+        Self::start_with(crate::stock::config_allowing_focus())
     }
 
-    fn start_with_wm(wm: WmOptions) -> Self {
+    fn start_with(stock: Config) -> Self {
         let backend = Headless::new();
         let directory = tempfile::tempdir().expect("a temporary directory");
         let socket = directory.path().join("wayland-0.sock");
         let config = Config {
             socket_path: Some(socket.clone()),
-            wm,
-            ..crate::stock::config()
+            ..stock
         };
         let server = Server::new(Box::new(backend), config).expect("the session starts");
         let handle = Handle {

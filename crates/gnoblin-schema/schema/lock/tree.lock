@@ -291,8 +291,6 @@ member | screen.x | property double rw,animated | 0.2.0
 member | screen.y | property double rw,animated | 0.2.0
 member | screen.z | property double rw,animated | 0.2.0
 member | seat.active_workspace | property string rw | 0.2.0
-member | seat.auto_raise | property bool ro | 0.2.0
-member | seat.auto_raise_delay | property int ro | 0.2.0
 member | seat.builtin_motion | property bool rw | 0.2.0
 member | seat.chord | signal (id:int, chord:string, state:string) | 0.2.0
 member | seat.claim | method (id:int, chord:string, grab:bool, device:string) | 0.2.0
@@ -310,15 +308,9 @@ member | seat.decorations_available | property bool rw | 0.2.0
 member | seat.desktop_workspaces | property list<string> rw | 0.2.0
 member | seat.destroyed | signal () | 0.2.0
 member | seat.device | property list<string> ro | 0.2.0
-member | seat.double_click | property string ro | 0.2.0
-member | seat.drag_constraint | property string ro | 0.2.0
-member | seat.edge_tiling | property bool ro | 0.2.0
 member | seat.effect_kinds | property list<string> ro | 0.2.0
 member | seat.effects | property list<object:effect> rw | 0.2.0
 member | seat.focus | property object:node rw | 0.2.0
-member | seat.focus_change_on_pointer_rest | property bool ro | 0.2.0
-member | seat.focus_mode | property string ro | 0.2.0
-member | seat.focus_new_windows | property string ro | 0.2.0
 member | seat.gesture | signal (id:int, kind:string, fingers:int, phase:string, dx:double, dy:double, scale:double, rotation:double) | 0.2.0
 member | seat.grab | method (id:int, node:int, scope:string) | 0.2.0
 member | seat.grabbed | property string ro | 0.2.0
@@ -326,7 +318,6 @@ member | seat.height | property double rw,animated | 0.2.0
 member | seat.id | property uint ro | 0.2.0
 member | seat.input | property bool rw | 0.2.0
 member | seat.input_mode | property string rw | 0.2.0
-member | seat.middle_click | property string ro | 0.2.0
 member | seat.name | property string ro | 0.2.0
 member | seat.opacity | property double rw,animated | 0.2.0
 member | seat.parent | property object:node ro | 0.2.0
@@ -334,9 +325,7 @@ member | seat.pointer_button | signal (claim:int, button:int, state:string, x:do
 member | seat.pointer_chord | signal (phase:string, claim:int, x:double, y:double, dx:double, dy:double, button:int, modifiers:string, time:int) | 0.2.0
 member | seat.pointer_x | property double ro | 0.2.0
 member | seat.pointer_y | property double ro | 0.2.0
-member | seat.raise_on_click | property bool ro | 0.2.0
 member | seat.reduced_motion | property bool ro | 0.2.0
-member | seat.right_click | property string ro | 0.2.0
 member | seat.rotation | property list<double> rw,animated | 0.2.0
 member | seat.scale | property list<double> rw,animated | 0.2.0
 member | seat.screen | property object:node ro | 0.2.0

@@ -53,7 +53,7 @@ use gnoblin_capture::{SessionId, Target};
 use gnoblin_config::Protocols;
 use gnoblin_output::LayoutError;
 use gnoblin_types::{ClientId, OutputId, Rect, WindowId};
-use gnoblin_wm_api::{WindowManager, WindowManagerFactory, WmOptions};
+use gnoblin_wm_api::{WindowManager, WindowManagerFactory};
 
 use crate::extension::{Extension, ExtensionError};
 use crate::frame::{FrameStats, Screenshots};
@@ -177,10 +177,6 @@ pub struct Config {
     pub fractional_scale: bool,
     /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin to build from.
     pub workspace_names: Vec<String>,
-    /// The options of the window manager's fallback, which decides focus and raising in a session no plugin holds. No
-    /// configuration document sets them: a session runs [`WmOptions::DEFAULT`], and a test chooses others. A plugin decides
-    /// with its own settings (std's `focus_policy.settings`, which the bundled `window-state` plugin sets from its block).
-    pub wm: WmOptions,
     /// How long a client may leave a ping unanswered before its windows are marked
     /// unresponsive. Zero disables the liveness pings. The default is the configuration observer's
     /// ([`gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS`]), so a session no observer configures and one whose
@@ -296,7 +292,6 @@ impl Default for Config {
             seat_name: "seat0".to_owned(),
             fractional_scale: true,
             workspace_names: Vec::new(),
-            wm: WmOptions::DEFAULT,
             check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
             gpu_memory_period: crate::gpu_memory::DEFAULT_PERIOD,
             frame_stats_period: crate::frame_stats::DEFAULT_PERIOD,
@@ -475,7 +470,6 @@ impl Server {
             display,
             &outputs,
             &config.seat_name,
-            config.wm,
             xwayland,
             config.observer,
             config.tree,

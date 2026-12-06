@@ -42,15 +42,23 @@ pub(super) const NO_PINGS: &str = "window-management {\n    check-alive-timeout 
 /// Starts the session with the bundled plugins and waits until it serves. The prefix is the session's install: keep it for the session's
 /// life, bound before the session so it is dropped after it.
 fn start() -> (Prefix, Gnoblin) {
+    start_with("")
+}
+
+/// [`start`], with `extra` appended to `config.kdl` (a `window-state` block, say). A bundled plugin that has a section loads after
+/// the bundled plugins that have none, so with `extra` the last plugin to run is `window-state`, not `media-keys`.
+fn start_with(extra: &str) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", NO_PINGS);
+    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{extra}"));
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    session.wait_log("the last bundled plugin runs", |line| {
-        line.contains("the plugin media-keys runs from ")
-    });
+    for plugin in ["media-keys", "window-state"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
     (prefix, session)
 }
 
@@ -218,6 +226,97 @@ fn a_click_on_the_titlebar_of_a_window_under_another_focuses_and_raises_it() {
         matches!((place("under"), place("top")), (Some((a, under)), Some((b, top))) if a == b && under > top)
     });
     assert!(!flag_of(&session.ipc(), "top", "focused"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Opens `under` and then `top` over it, waits until `top` has the keyboard, and clicks the part of `under` that `top` leaves exposed.
+/// Returns the two windows' clients and the pointer: a window closes when its client is dropped.
+fn click_the_window_under_another(session: &mut Gnoblin) -> (Mapper, Mapper, Pointer) {
+    let under_client = open(session, "under", (600, 450));
+    let top_client = open(session, "top", (600, 450));
+    wait_focused(session, "top");
+    session.wait_for("the window that opened last is on top", |session| {
+        draw_order(session).last().map(String::as_str) == Some("top")
+    });
+    let under = window_of(session, "under").expect("the lower window");
+    let top = window_of(session, "top").expect("the top window");
+    let (x, y) = (under.x + 20.0, under.y + 20.0);
+    assert!(
+        x < top.x - 8.0 || y < top.y - 40.0,
+        "the spot ({x}, {y}) of the lower window is clear of the top window's frame: {top:?}"
+    );
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(x as u32, y as u32);
+    pointer.click(BUTTON_LEFT);
+    (under_client, top_client, pointer)
+}
+
+#[test]
+fn with_window_state_a_new_window_takes_the_keyboard_and_a_click_focuses_and_raises_under_raise_on_click() {
+    // Click-to-focus and raise are window-state's focus policy, not the compositor's: the replacement of the wayland tests that set the
+    // compositor's own `focus_new_windows` and `raise_on_click`.
+    let (_prefix, mut session) =
+        start_with("window-state {\n    focus-new-windows \"allow\"\n    raise-on-click true\n}\n");
+    let _windows = click_the_window_under_another(&mut session);
+    wait_focused(&mut session, "under");
+    session.wait_for("the clicked window is raised", |session| {
+        draw_order(session).last().map(String::as_str) == Some("under")
+    });
+    assert!(!flag_of(&session.ipc(), "top", "focused"));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn with_raise_on_click_false_a_click_focuses_the_window_without_raising_it() {
+    let (_prefix, mut session) = start_with("window-state {\n    raise-on-click false\n}\n");
+    let _windows = click_the_window_under_another(&mut session);
+    wait_focused(&mut session, "under");
+    // A raise lands in the turn of the focus or the one after it.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+        draw_order(&session).last().map(String::as_str),
+        Some("top"),
+        "raise-on-click false, so the click did not raise the lower window"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn with_no_plugin_a_new_window_takes_no_keyboard_and_a_click_neither_focuses_nor_raises() {
+    // Gnoblin has no built-in focus or raise: with no plugin (a prefix with none installed) windows sit at the origin, unfocused, and a
+    // click is only the client's.
+    let prefix = Prefix::new();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", NO_PINGS);
+    let mut session = Gnoblin::launch(home, Launch::compositor(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    let mut big = Mapper::connect(&session.wayland());
+    let big_keys = big.keyboard();
+    big.map_window_sized("big", "big", 600, 450);
+    let mut small = Mapper::connect(&session.wayland());
+    let small_keys = small.keyboard();
+    small.map_window_sized("small", "small", 200, 150);
+    session.wait_for("both windows are mapped", |session| {
+        ["big", "small"]
+            .iter()
+            .all(|app| window_of(session, app).is_some_and(|window| window.width > 0.0))
+    });
+    let before = draw_order(&session);
+    // Both windows are at the origin: (500, 400) is on the big window only.
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(500, 400);
+    pointer.click(BUTTON_LEFT);
+    std::thread::sleep(Duration::from_millis(1500));
+    big.roundtrip();
+    small.roundtrip();
+    for (app, keys) in [("big", &big_keys), ("small", &small_keys)] {
+        assert!(!keys.holding(), "no plugin, so {app} was never given the keyboard");
+        assert!(
+            !flag_of(&session.ipc(), app, "focused"),
+            "no plugin, so {app} is not focused"
+        );
+    }
+    assert_eq!(draw_order(&session), before, "no plugin, so the click raised nothing");
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

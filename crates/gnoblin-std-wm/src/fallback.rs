@@ -34,6 +34,20 @@ use crate::cascade::cascade_position;
 pub struct Fallback {
     windows: BTreeMap<WindowId, Window>,
     outputs: Vec<OutputRecord>,
+    /// Every new window may take the focus, whatever policy the compositor asks with: the provider of a test that plays a
+    /// plugin with `focus-new-windows "allow"`.
+    allow_new_windows: bool,
+}
+
+impl Fallback {
+    /// A provider that lets every new window take the focus ([`NewWindowFocus::Allow`] whatever the compositor asks with).
+    #[must_use]
+    pub fn allowing_new_windows() -> Self {
+        Self {
+            allow_new_windows: true,
+            ..Self::default()
+        }
+    }
 }
 
 impl WindowManager for Fallback {
@@ -87,12 +101,16 @@ impl WindowManager for Fallback {
         effects
     }
 
-    /// Whether a window that has just mapped may take focus: any window under `Allow`; under `Prevent` only when
-    /// nothing is focused or it is a transient of the focused window.
+    /// Whether a window that has just mapped may take focus: any window under `Allow` or for a provider
+    /// [allowing new windows](Fallback::allowing_new_windows); under `Prevent` only when nothing is focused or it is a
+    /// transient of the focused window.
     fn may_take_focus(&self, id: WindowId, policy: NewWindowFocus, seat: Standing<'_>) -> bool {
         let Some(window) = self.windows.get(&id) else {
             return false;
         };
+        if self.allow_new_windows {
+            return true;
+        }
         match policy {
             NewWindowFocus::Allow => true,
             NewWindowFocus::Prevent => seat.focus.is_none() || window.transient_for == seat.focus,

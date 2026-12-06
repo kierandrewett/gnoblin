@@ -971,6 +971,32 @@ fn watch_in_a_plugin_section_is_a_removed_key_a_warning_and_dropped() {
 }
 
 #[test]
+fn a_window_management_key_that_moved_to_window_state_is_a_removed_key_a_warning_and_dropped() {
+    let document = document(
+        "window-management {\n    focus-mode \"hover\"\n    check-alive-timeout 8000\n    attach-modal-dialogs true\n}\n",
+    );
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["window-management"]),
+        &Value::table([("check-alive-timeout", Value::Integer(8000))]),
+        "the core key stays and the removed ones are dropped"
+    );
+    let found = warnings(&document);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found[0].starts_with(
+            "config.kdl:2:5: `focus-mode` is a removed key of `window-management`, and this line does nothing: it moved to \
+             the bundled `window-state` plugin's block, `window-state { focus-mode ... }`"
+        ),
+        "{found:?}"
+    );
+    assert!(
+        found[1].starts_with("config.kdl:4:5: `attach-modal-dialogs` is a removed key of `window-management`"),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_leaf_with_a_boolean_is_a_plugin_section_that_sets_enabled() {
     let document = document("overview false\nfirefox-rules true\ndwindle {\n    enabled false\n}\n");
     assert!(document.accepted().is_some(), "{:?}", document.messages());

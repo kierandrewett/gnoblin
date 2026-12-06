@@ -638,6 +638,66 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
+/// Keys a core section once had and no longer reads, with where the setting lives now (`None`: nowhere). A file that still
+/// writes one gets a warning naming the new place, and the line is dropped, so a config written for an older release keeps
+/// loading.
+const REMOVED_CORE_KEYS: &[(&str, &str, Option<&str>)] = &[
+    ("window-management", "focus-mode", Some("window-state")),
+    ("window-management", "focus-new-windows", Some("window-state")),
+    (
+        "window-management",
+        "focus-change-on-pointer-rest",
+        Some("window-state"),
+    ),
+    ("window-management", "raise-on-click", Some("window-state")),
+    ("window-management", "auto-raise", Some("window-state")),
+    ("window-management", "auto-raise-delay", Some("window-state")),
+    ("window-management", "edge-tiling", Some("window-state")),
+    ("window-management", "constrain-drag-to-work-area", Some("window-state")),
+    (
+        "window-management",
+        "action-double-click-titlebar",
+        Some("window-state"),
+    ),
+    (
+        "window-management",
+        "action-middle-click-titlebar",
+        Some("window-state"),
+    ),
+    ("window-management", "action-right-click-titlebar", Some("window-state")),
+    ("window-management", "attach-modal-dialogs", None),
+];
+
+/// `core` with every [removed key](REMOVED_CORE_KEYS) taken out of its section, and a warning for each.
+fn without_removed_keys(core: &[&Node], diagnostics: &mut Vec<Diagnostic>) -> Vec<Node> {
+    core.iter()
+        .map(|node| {
+            let mut own = (*node).clone();
+            if let Some(children) = &mut own.children {
+                children.retain(|child| {
+                    let Some((_, key, place)) = REMOVED_CORE_KEYS
+                        .iter()
+                        .find(|(section, key, _)| *section == node.name && *key == child.name)
+                    else {
+                        return true;
+                    };
+                    let section = &node.name;
+                    let message = match place {
+                        Some(plugin) => format!(
+                            "`{key}` is a removed key of `{section}`, and this line does nothing: it moved to the bundled \
+                             `{plugin}` plugin's block, `{plugin} {{ {key} ... }}`"
+                        ),
+                        None => format!("`{key}` is a removed key of `{section}`, and this line does nothing; delete the line"),
+                    };
+                    diagnostics.push(Diagnostic::warning(Some(child.span), message));
+                    false
+                });
+            }
+            own
+        })
+        .collect()
+}
+
 /// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
 /// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
 fn lower(loaded: &Loaded) -> Lowered {
@@ -662,6 +722,8 @@ fn lower(loaded: &Loaded) -> Lowered {
             _ => foreign.push(node),
         }
     }
+    let core = without_removed_keys(&core, &mut lowerer.diagnostics);
+    let core: Vec<&Node> = core.iter().collect();
     let mut document = BTreeMap::new();
     lowerer.children(&core, &[], &Path::root(), &mut document);
 

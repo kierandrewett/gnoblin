@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use gnoblin_backend::InputEvent;
 use gnoblin_backend::nested::{Nested, NestedConfig};
 use gnoblin_types::{DeviceId, OutputId, Point};
-use gnoblin_wayland::{Config, ControlHandle, NewWindowFocus, ObservedWindow, Server, SessionSnapshot, WmOptions};
+use gnoblin_wayland::{Config, ControlHandle, ObservedWindow, Server, SessionSnapshot};
 
 use nested_host::{BLACK_PIXEL, BTN_LEFT, HEADLESS_SCREEN, RED_PIXEL, Session as HostSession, window_owner};
 use session::{Client, TIMEOUT};
@@ -58,11 +58,7 @@ impl Level {
             let nested = Nested::connect(&NestedConfig::new(&parent)).expect("the session connects to its host");
             let config = Config {
                 socket_path: Some(socket.clone()),
-                wm: WmOptions {
-                    new_window_focus: NewWindowFocus::Allow,
-                    ..WmOptions::default()
-                },
-                ..crate::stock::config()
+                ..crate::stock::config_allowing_focus()
             };
             let server = Server::new(Box::new(nested), config).expect("the session starts");
             up.send(Self {

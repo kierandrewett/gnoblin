@@ -113,14 +113,13 @@ impl State {
         self.window_request_directly(window, request);
     }
 
-    /// Hands a click on a window's own titlebar to whoever decides it: the plugin as a `titlebar_*` request on the
-    /// window's node (std answers as `window_state.titlebar_*` says), or, with no plugin, the window manager's fallback
-    /// with the stock actions: a double click toggles maximised, a middle click lowers, and a right click has no menu
-    /// to open.
+    /// Hands a click on a window's own titlebar to the plugin, as a `titlebar_*` request on the window's node (std
+    /// answers as `window_state.titlebar_*` says). With no plugin nothing answers it: a titlebar click has no built-in
+    /// action.
     pub(crate) fn titlebar_gesture(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar {
-        let Some(flags) = self.window_flags(window) else {
+        if self.window_flags(window).is_none() {
             return Titlebar::Unavailable("the window is not managed");
-        };
+        }
         if self.decider(window) == Decider::Plugin
             && let Some(node) = self.composer.window_node(window)
         {
@@ -134,13 +133,7 @@ impl State {
             );
             return Titlebar::Performed;
         }
-        let request = match gesture {
-            TitlebarGesture::DoubleClick => WindowRequest::Maximise(!flags.maximised),
-            TitlebarGesture::MiddleClick => WindowRequest::Lower,
-            TitlebarGesture::RightClick => return Titlebar::Unavailable("no plugin answers the window menu"),
-        };
-        self.window_request_directly(window, request);
-        Titlebar::Performed
+        Titlebar::Unavailable("no plugin answers titlebar clicks")
     }
 
     /// Applies a request through the record, for a session with no plugin. A request that changes nothing

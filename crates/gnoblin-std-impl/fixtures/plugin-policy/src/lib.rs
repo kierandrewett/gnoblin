@@ -16,6 +16,7 @@
 //! | `Super+space` | floating |
 //! | `Super+g` | grid |
 //! | `Super+m` | the first window's size limits (150 by 120 to 500 by 400) |
+//! | `Super+e` | edge tiling on (`window_state.edge_tiling`; the plugin starts it off, as the recorded std did) |
 //! | `Super+F1` to `Super+F12` | the dwindle's actions |
 //! | `Super+Left`, `Super+Right`, `Super+Up`, `Super+Down` | strip focus, strip scroll, carousel rotation |
 
@@ -27,8 +28,8 @@ use gnoblin::std::prelude::*;
 use gnoblin::std::{
     ArcLayout, CarouselLayout, ClientState, DwindleDirection, DwindleForceSplit, DwindleLayout, DwindlePointer,
     DwindleSplit, DwindleSplitBias, FloatingLayout, GridLayout, Layout, MasterStackLayout, MasterStackOrientation,
-    MoveBinding, Objects, ResizeBinding, SizeLimit, SplitResizeBinding, StripLayout, SwapBinding, Workspace,
-    Workspaces,
+    MoveBinding, Objects, ResizeBinding, SizeLimit, SplitResizeBinding, StripLayout, SwapBinding, WindowState,
+    Workspace, Workspaces,
 };
 use gnoblin::{BindingEvent, BindingOptions, GestureBindingHandlers, Gnoblin, PointerDragBindingHandlers};
 
@@ -64,6 +65,7 @@ const CHORDS: &[&str] = &[
     "Super+Right",
     "Super+Up",
     "Super+Down",
+    "Super+e",
 ];
 
 /// The window the size limits are for: the first one.
@@ -335,6 +337,7 @@ impl ObjectsPlugin {
             "Super+Right" => strip.map_or(Ok(()), |s| done(s.focus_right())),
             "Super+Up" => strip.map_or(Ok(()), |s| done(s.scroll_to_with(300.0))),
             "Super+Down" => current.carousel.as_ref().map_or(Ok(()), |c| done(c.rotate(1))),
+            "Super+e" => done(WindowState::get(&self.objects)?.set_edge_tiling(true)),
             other => {
                 eprintln!("unknown chord {other}");
                 Ok(())
@@ -365,6 +368,8 @@ fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
         held: RefCell::new(DragBindings::default()),
     });
     plugin.bind(DragSet::Tiling)?;
+    // The fixtures were recorded with edge tiling off until a script turns it on (`chord Super+e`).
+    WindowState::get(&plugin.objects)?.set_edge_tiling(false)?;
     probes(g, &plugin.objects)?;
     for chord in CHORDS {
         let plugin = Rc::clone(&plugin);

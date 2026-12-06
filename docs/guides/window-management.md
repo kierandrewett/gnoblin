@@ -39,8 +39,8 @@ A value that is wrong is logged with its file and line, and that setting keeps i
 plugin is off: windows take no focus by policy, their requests are not answered, and the settings keep their defaults for
 the plugins that read them.
 
-These settings were keys of the `window-management` section before. Gnoblin now refuses them there as unknown keys: move
-them into the `window-state` block as they are.
+These settings were keys of the `window-management` section before. There they are now removed keys: each one is logged as
+a warning that names its new place, and the line does nothing. Move them into the `window-state` block as they are.
 
 ## Focus
 

@@ -477,7 +477,6 @@ mod tests {
 
     use gnoblin_lock::{Event as LockEvent, State as LockState};
     use gnoblin_types::ClientId;
-    use gnoblin_wm_api::WmOptions;
 
     use super::*;
 
@@ -490,7 +489,6 @@ mod tests {
             display,
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),
@@ -843,7 +841,6 @@ mod tests {
             display,
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),

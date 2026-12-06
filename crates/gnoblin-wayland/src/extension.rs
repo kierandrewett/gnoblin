@@ -138,7 +138,7 @@ pub enum Surface {
 ///
 /// What it does is the plugin's: the plugin hears it as the request `titlebar_double_click`,
 /// `titlebar_middle_click` or `titlebar_right_click` and answers as its settings say (std's
-/// `window_state.titlebar_*`). A session with no plugin gets the window manager's fallback.
+/// `window_state.titlebar_*`). In a session with no plugin nothing answers it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TitlebarGesture {
     DoubleClick,
@@ -149,9 +149,9 @@ pub enum TitlebarGesture {
 /// What a titlebar gesture did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Titlebar {
-    /// The gesture reached the plugin, or the window manager's fallback acted on it.
+    /// The gesture reached the plugin.
     Performed,
-    /// Nothing can act on it (the window is gone, or the fallback has no such action),
+    /// Nothing can act on it (the window is gone, or no plugin answers titlebar clicks),
     /// so the caller logs `reason` rather than pretending otherwise.
     Unavailable(&'static str),
 }
@@ -348,7 +348,6 @@ mod tests {
 
         use gnoblin_backend::headless::Headless;
         use gnoblin_config::Protocols;
-        use gnoblin_wm_api::WmOptions;
 
         let backend = Headless::new();
         let outputs = gnoblin_backend::Backend::<crate::State>::outputs(&backend).to_vec();
@@ -357,7 +356,6 @@ mod tests {
             display,
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),

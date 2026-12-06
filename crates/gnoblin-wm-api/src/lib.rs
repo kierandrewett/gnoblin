@@ -11,7 +11,7 @@
 //! - the trait, [`WindowManager`];
 //! - the records and vocabulary it speaks in: [`Window`], [`OutputRecord`], [`Open`], [`Standing`], [`WmEffect`] and
 //!   [`WmRefusal`];
-//! - the window management options a configuration document carries, [`WmOptions`] and its three choices;
+//! - [`NewWindowFocus`], the one policy choice a provider is asked about;
 //! - [`NullWm`], and the [`WindowManagerFactory`] a configuration names a provider with;
 //! - [`hand_over`], which teaches a new provider what the old one held when a session changes its provider.
 
@@ -26,7 +26,7 @@ pub use factory::WindowManagerFactory;
 pub use handover::{HeldRecord, dropped, hand_over};
 pub use manager::WindowManager;
 pub use null::NullWm;
-pub use policy::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
+pub use policy::NewWindowFocus;
 pub use window::{
     DEFAULT_SIZE, MAX_WINDOWS, Open, OutputRecord, Standing, Window, WindowKind, WindowState, WmEffect, WmRefusal,
 };

@@ -216,8 +216,6 @@ mod tests {
     use smithay::reexports::calloop::LoopHandle;
     use smithay::reexports::wayland_server::Display;
 
-    use gnoblin_wm_api::WmOptions;
-
     use super::ledger::test_support::clients;
     use super::*;
 
@@ -321,7 +319,6 @@ mod tests {
             Display::new().expect("a display"),
             &outputs,
             "seat0",
-            WmOptions::default(),
             None,
             None,
             crate::tree_frame::TreeHooks::default(),

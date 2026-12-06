@@ -709,17 +709,6 @@ object seat since 0.2.0 secret false
   property pointer_x type double since 0.2.0 secret false
   property pointer_y type double since 0.2.0 secret false
   property device type list<string> since 0.2.0 secret false
-  property edge_tiling type bool since 0.2.0 secret false
-  property drag_constraint type string since 0.2.0 secret false
-  property focus_mode type string since 0.2.0 secret false
-  property focus_new_windows type string since 0.2.0 secret false
-  property raise_on_click type bool since 0.2.0 secret false
-  property auto_raise type bool since 0.2.0 secret false
-  property auto_raise_delay type int since 0.2.0 secret false
-  property focus_change_on_pointer_rest type bool since 0.2.0 secret false
-  property double_click type string since 0.2.0 secret false
-  property middle_click type string since 0.2.0 secret false
-  property right_click type string since 0.2.0 secret false
   property workspaces type list<string> since 0.2.0 secret false
   property reduced_motion type bool since 0.2.0 secret false
   property effect_kinds type list<string> since 0.2.0 secret false
@@ -2639,58 +2628,36 @@ message Seat {
     double pointer_y = 24;
     // since 0.2.0; list
     repeated string device = 25;
-    // since 0.2.0
-    bool edge_tiling = 26;
-    // since 0.2.0
-    string drag_constraint = 27;
-    // since 0.2.0
-    string focus_mode = 28;
-    // since 0.2.0
-    string focus_new_windows = 29;
-    // since 0.2.0
-    bool raise_on_click = 30;
-    // since 0.2.0
-    bool auto_raise = 31;
-    // since 0.2.0
-    int64 auto_raise_delay = 32;
-    // since 0.2.0
-    bool focus_change_on_pointer_rest = 33;
-    // since 0.2.0
-    string double_click = 34;
-    // since 0.2.0
-    string middle_click = 35;
-    // since 0.2.0
-    string right_click = 36;
     // since 0.2.0; list
-    repeated string workspaces = 37;
+    repeated string workspaces = 26;
     // since 0.2.0
-    bool reduced_motion = 38;
+    bool reduced_motion = 27;
     // since 0.2.0; list
-    repeated string effect_kinds = 39;
+    repeated string effect_kinds = 28;
     // since 0.2.0
-    bool user_shaders = 40;
+    bool user_shaders = 29;
     // since 0.2.0
-    bool decorations_available = 41;
+    bool decorations_available = 30;
     // since 0.2.0
-    string active_workspace = 42;
+    string active_workspace = 31;
     // since 0.2.0
-    bool builtin_motion = 43;
+    bool builtin_motion = 32;
     // since 0.2.0
-    string grabbed = 44;
+    string grabbed = 33;
     // since 0.2.0
-    string cursor_shape = 45;
+    string cursor_shape = 34;
     // since 0.2.0
-    bytes cursor_image = 46;
+    bytes cursor_image = 35;
     // since 0.2.0
-    int64 cursor_hotspot_x = 47;
+    int64 cursor_hotspot_x = 36;
     // since 0.2.0
-    int64 cursor_hotspot_y = 48;
+    int64 cursor_hotspot_y = 37;
     // since 0.2.0
-    bool cursor_hidden = 49;
+    bool cursor_hidden = 38;
     // since 0.2.0; list
-    repeated string desktop_workspaces = 50;
+    repeated string desktop_workspaces = 39;
     // since 0.2.0; list
-    repeated string shown_workspaces = 51;
+    repeated string shown_workspaces = 40;
   }
 
   // Method `warp`, since 0.2.0.

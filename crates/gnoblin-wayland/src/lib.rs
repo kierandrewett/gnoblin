@@ -281,9 +281,8 @@ pub use gnoblin_lock::State as LockState;
 /// Output configuration types the output management protocol reports and asks for.
 pub use gnoblin_wayland_types::activation::ActivationDenial;
 pub use gnoblin_wayland_types::output::{HeadInfo, HeadRequest, ModeInfo, ModeRequest};
-/// The options of the window manager's fallback for a session no plugin holds, and the choices in them, which
-/// `gnoblin-wm-api` defines.
-pub use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WindowManagerFactory, WmOptions};
+/// What a session's window manager is made by, which `gnoblin-wm-api` defines.
+pub use gnoblin_wm_api::WindowManagerFactory;
 /// The memory budget: the bounds, the ledger that enforces them and what a reader sees of it.
 pub use gpu_memory::{
     ClientMemory, DEFAULT_BUDGET_BYTES, DEFAULT_CLIENT_BYTES, DEFAULT_CLIENT_SURFACES, Ledger, LedgerSnapshot,

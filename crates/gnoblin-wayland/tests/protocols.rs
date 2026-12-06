@@ -45,7 +45,6 @@ use gnoblin_backend::{InputEvent, TouchPhase};
 use gnoblin_lock::State as LockState;
 use gnoblin_types::{DeviceId, NodeId, Point};
 use gnoblin_wayland::{Config, ControlHandle, LoopError, Server, SessionSnapshot};
-use gnoblin_wayland::{NewWindowFocus, WmOptions};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
@@ -2335,11 +2334,7 @@ fn a_window_remembers_its_layout() {
             ]),
             per_window: Some(true),
         }),
-        wm: WmOptions {
-            new_window_focus: NewWindowFocus::Allow,
-            ..WmOptions::default()
-        },
-        ..crate::stock::config()
+        ..crate::stock::config_allowing_focus()
     };
     let session = Session::with_config(config);
     session.run(|session| {

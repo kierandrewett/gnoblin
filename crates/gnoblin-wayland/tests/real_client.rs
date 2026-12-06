@@ -34,7 +34,6 @@ use gnoblin_types::{DeviceId, Point, Rect, WindowId};
 use gnoblin_wayland::{
     Clock, Config, ControlHandle, LoopError, ManualClock, Modal, ModalEvent, Server, SessionSnapshot, SystemClock,
 };
-use gnoblin_wayland::{FocusMode, NewWindowFocus, WmOptions};
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
@@ -122,19 +121,10 @@ impl Session {
         )
     }
 
-    /// Creates a session where a new window takes focus, as `focus_new_windows = allow`
-    /// configures it. The default session refuses that, which is the documented default.
+    /// Creates a session where a new window takes focus, as a plugin's `focus-new-windows "allow"` does. The default
+    /// session asks the provider with `prevent`, the documented default.
     fn start_allowing_focus(backend: Headless) -> Self {
-        Self::start_configured(
-            backend,
-            Config {
-                wm: WmOptions {
-                    new_window_focus: NewWindowFocus::Allow,
-                    ..WmOptions::default()
-                },
-                ..crate::stock::config()
-            },
-        )
+        Self::start_configured(backend, crate::stock::config_allowing_focus())
     }
 
     /// Creates a session on the socket described by `config`, with a socket of its own.
@@ -557,25 +547,12 @@ fn headless_screen() -> (i32, i32) {
     )
 }
 
-/// A session that takes focus under `focus_mode`, on the system clock.
-fn focus_session(focus_mode: FocusMode) -> Session {
-    session_on(
-        WmOptions {
-            focus_mode,
-            ..WmOptions::default()
-        },
-        Arc::new(SystemClock),
-    )
-}
-
-/// A session with the given window manager options on the clock the caller chooses. A
-/// [`ManualClock`] moves only when its owner moves it, so a rest timer never expires during a
-/// client round trip that the test did not ask for.
-fn session_on(wm: WmOptions, clock: Arc<dyn Clock>) -> Session {
+/// A session on the clock the caller chooses. A [`ManualClock`] moves only when its owner moves it, so a rest timer never
+/// expires during a client round trip that the test did not ask for.
+fn session_on(clock: Arc<dyn Clock>) -> Session {
     Session::start_configured(
         Headless::new(),
         Config {
-            wm,
             clock,
             ..crate::stock::config()
         },
@@ -654,8 +631,8 @@ fn a_new_window_does_not_take_focus_under_the_default_policy() {
         let _alpha = first.map_window("org.gnoblin.Alpha", "Alpha");
         session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped && window.focused));
 
-        // `focus_new_windows` defaults to `prevent`: a window that maps on its own
-        // initiative is left unfocused, and the window that had focus keeps it.
+        // The provider is asked with `prevent`, the default: a window that maps on its own initiative is left
+        // unfocused, and the window that had focus keeps it.
         let mut second = Client::connect(session.socket());
         let _beta = second.map_window("org.gnoblin.Beta", "Beta");
         let observation = session.wait_for(|observation| {
@@ -1386,7 +1363,7 @@ fn assert_pointer_at(got: Option<(f64, f64)>, want: (f64, f64), what: &str) {
 // Windows cascade from (32, 32) under the stock window manager; `NullWm` puts them at the origin.
 #[test]
 fn overlapping_windows_at_equal_depth_go_to_the_last_drawn_and_a_raise_moves_the_winner() {
-    let session = session_on(WmOptions::default(), Arc::new(ManualClock::new()));
+    let session = session_on(Arc::new(ManualClock::new()));
     session.run(|session| {
         let mut client = Client::connect(session.socket());
         let _pair = map_pair(session, &mut client, OVERLAP_LOWER, OVERLAP_UPPER);
@@ -1581,8 +1558,8 @@ fn a_click_in_an_overlap_goes_to_the_topmost_window() {
 }
 
 #[test]
-fn click_mode_leaves_focus_where_the_pointer_passes() {
-    let session = focus_session(FocusMode::Click);
+fn a_pointer_that_passes_over_a_window_leaves_the_focus_where_it_is() {
+    let session = session_on(Arc::new(SystemClock));
     session.run(|session| {
         let mut client = Client::connect(session.socket());
         let (first, second) = map_pair(session, &mut client, PAIR_LEFT, PAIR_RIGHT);
@@ -1596,7 +1573,10 @@ fn click_mode_leaves_focus_where_the_pointer_passes() {
             client.state.pointer_enters > entered,
             "the pointer entered the second window"
         );
-        assert!(client.keyboard_is_on(&first), "click mode does not follow the pointer");
+        assert!(
+            client.keyboard_is_on(&first),
+            "the keyboard does not follow the pointer"
+        );
         assert!(
             !client.keyboard_is_on(&second),
             "the second window did not take the keyboard"
@@ -1621,8 +1601,8 @@ fn topmost(observation: &SessionSnapshot) -> Option<&str> {
 
 // Windows cascade from (32, 32) under the stock window manager; `NullWm` puts them at the origin.
 #[test]
-fn raise_on_click_raises_the_window_pressed_in_its_exposed_part() {
-    let session = session_on(WmOptions::default(), Arc::new(ManualClock::new()));
+fn a_click_raises_the_window_pressed_in_its_exposed_part() {
+    let session = session_on(Arc::new(ManualClock::new()));
     session.run(|session| {
         let mut client = Client::connect(session.socket());
         let _pair = map_pair(session, &mut client, OVERLAP_LOWER, OVERLAP_UPPER);
@@ -1644,28 +1624,6 @@ fn raise_on_click_raises_the_window_pressed_in_its_exposed_part() {
             Some("Left"),
             "the overlap press changed the stacking"
         );
-    });
-}
-
-#[test]
-fn raise_on_click_off_focuses_the_window_without_raising_it() {
-    let session = session_on(
-        WmOptions {
-            raise_on_click: false,
-            ..WmOptions::default()
-        },
-        Arc::new(ManualClock::new()),
-    );
-    session.run(|session| {
-        let mut client = Client::connect(session.socket());
-        let _pair = map_pair(session, &mut client, OVERLAP_LOWER, OVERLAP_UPPER);
-        session.wait_for(|observation| topmost(observation) == Some("Right"));
-        let before = session.windows().stacking().to_vec();
-
-        client.click(session, only_point_of(session, "Left"));
-        session.wait_for(|observation| observation.focused().is_some_and(|window| window.title == "Left"));
-        let after = session.windows().stacking().to_vec();
-        assert_eq!(after, before, "a press without raise_on_click changed the stacking");
     });
 }
 
