@@ -43,6 +43,13 @@ sample lets GBM pick a modifier the blit refuses, and the output then falls back
 at several times the CPU cost. A slot is written again only after the host released its `wl_buffer` and the buffer polls
 writable (`wait_for_readers`), because a host hands a buffer back once its reads are queued, not finished.
 
+A capture into a client's dmabuf, a screen cast's buffer included, takes the same blit when the device writes the
+buffer and the output is SDR; otherwise it is the linear CPU copy. A capture that leaves the cursor out adds three
+commands to the same submission: the pixels the frame saved before drawing the cursor are copied into an image of the
+target's format, which is kept and grown with the cursor, and that image is blitted over the cursor's rectangle in the
+buffer. Before this, such a capture read the frame back and wrote it through the mapping: a 2560x1440 cast of a
+session with a cursor spent 9 to 15 ms of each frame there.
+
 ### DRM scan-out
 
 `gnoblin-backend-drm` keeps its own GBM ring and flip state machine (not Smithay's `DrmCompositor`) for every renderer.

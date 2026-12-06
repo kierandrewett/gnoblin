@@ -380,7 +380,21 @@ impl Importer {
     ///
     /// The [`VulkanError`] of a pass that does not compile or a driver call that fails.
     pub(super) fn new(context: &Rc<VkContext>) -> Result<Option<Self>, VulkanError> {
-        if !NEEDED.iter().all(|name| context.has_extension(name)) {
+        let missing: Vec<_> = NEEDED
+            .iter()
+            .filter(|name| !context.has_extension(name))
+            .map(|name| name.to_string_lossy())
+            .collect();
+        if !missing.is_empty() {
+            let missing = missing.join(", ");
+            // A layer can hide them (RenderDoc's, with ENABLE_VULKAN_RENDERDOC_CAPTURE=1), and then every client buffer,
+            // capture and cast is copied on the CPU: say so once, where it is decided.
+            log::info!(
+                area = "render",
+                %missing,
+                "the Vulkan device imports and writes no dmabuf as an image (an extension is missing or hidden by a \
+                 layer), so client buffers and captures are copied through mappings"
+            );
             return Ok(None);
         }
         let support = ImportSupport::query(context);

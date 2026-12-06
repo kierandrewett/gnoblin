@@ -1120,7 +1120,9 @@ impl Vulkan {
             if let Some(rect) = planned.cursor_visible {
                 let bytes = rect.width as usize * rect.height as usize * texel_bytes(self.drawing.passes.format);
                 if saved.buffer.as_ref().is_none_or(|buffer| buffer.size() < bytes) {
-                    let bigger = VkBuffer::new(&context, bytes, vk::BufferUsageFlags::TRANSFER_DST, true)?;
+                    // A capture reads it back on the CPU, or copies it into an image to blit into a dmabuf.
+                    let usage = vk::BufferUsageFlags::TRANSFER_DST | vk::BufferUsageFlags::TRANSFER_SRC;
+                    let bigger = VkBuffer::new(&context, bytes, usage, true)?;
                     if let Some(old) = saved.buffer.replace(bigger) {
                         // A frame in flight may still copy into the old one.
                         device.retire.borrow_mut().push(context.timeline.submitted(), old);
