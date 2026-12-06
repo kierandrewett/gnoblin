@@ -433,6 +433,14 @@ impl NestedSession {
         x11_display_under(Path::new("/proc"), root)
     }
 
+    /// The process id of a session the devkit started (its guardian, the root of its processes); `None` for an attached
+    /// one, whose processes are not the devkit's to look at, and once it is stopped.
+    #[must_use]
+    pub fn pid(&self) -> Option<u32> {
+        let (number, _) = self.owned.as_ref()?;
+        Some(live().get(number)?.child.id())
+    }
+
     /// Runs `command_line` with `sh -c` in the session ([`Self::client_env`]); what it writes goes to the log, and its
     /// end is logged.
     ///
@@ -692,11 +700,15 @@ fn stop_child(mut child: Child, patience: Duration) {
     let _ = child.wait();
 }
 
-/// The display argument (`:N`) of an `Xwayland` process descended from `root`, read from `proc` (`/proc`, or a tree
-/// shaped like it in a test): each process's parent from `stat`, its name from `comm`, its arguments from `cmdline`.
-fn x11_display_under(proc: &Path, root: u32) -> Option<OsString> {
+/// The processes descended from `root`, read from `proc` (`/proc`, or a tree shaped like it in a test), each process's
+/// parent from its `stat`: `root`'s children first, then theirs. `root` itself is not one.
+#[must_use]
+pub fn descendants(proc: &Path, root: u32) -> Vec<u32> {
     let mut parents = Vec::new();
-    for entry in std::fs::read_dir(proc).ok()?.flatten() {
+    let Ok(entries) = std::fs::read_dir(proc) else {
+        return Vec::new();
+    };
+    for entry in entries.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
             continue;
         };
@@ -719,7 +731,14 @@ fn x11_display_under(proc: &Path, root: u32) -> Option<OsString> {
         index += 1;
         under.extend(parents.iter().filter(|(_, ppid)| *ppid == parent).map(|(pid, _)| *pid));
     }
-    under.iter().skip(1).find_map(|pid| {
+    under.remove(0);
+    under
+}
+
+/// The display argument (`:N`) of an `Xwayland` process descended from `root` ([`descendants`]): its name from `comm`,
+/// its arguments from `cmdline`.
+fn x11_display_under(proc: &Path, root: u32) -> Option<OsString> {
+    descendants(proc, root).iter().find_map(|pid| {
         let directory = proc.join(pid.to_string());
         let name = std::fs::read_to_string(directory.join("comm")).ok()?;
         if name.trim_end() != "Xwayland" {
