@@ -445,28 +445,6 @@ doc = "The scale of the dialog. A dialog is never drawn smaller than stock, so a
 since = "0.2.0"
 
 [[record]]
-name = "Workspace"
-doc = "One named workspace."
-hook = "workspace"
-
-[[record.field]]
-key = "id"
-kind = "text"
-nonempty = true
-required = "a workspace id"
-accepted = "a nonempty workspace id"
-doc = "The stable identifier rules and scripts use."
-since = "0.2.0"
-
-[[record.field]]
-key = "name"
-kind = "text"
-required = "a workspace name"
-accepted = "a nonempty name of at most 80 characters"
-doc = "The name shown to the user."
-since = "0.2.0"
-
-[[record]]
 name = "BounceKeys"
 doc = "Bounce Keys: ignore repeated presses of the same key."
 
@@ -2070,19 +2048,6 @@ accepted = "0, or a finite number from 0.5 through 2147483520"
 default = { int = 0 }
 doc = "The scale X11 apps are drawn at: 0 follows the monitors, any other value is used as it is."
 since = "0.2.0"
-
-[[section]]
-key = "workspaces"
-type = "Workspaces"
-doc = "The declared workspaces, in declaration order."
-hook = "workspaces"
-
-[section.spread]
-field = "workspaces"
-kind = "record-list"
-record = "Workspace"
-accepted = "a list of workspace tables"
-doc = "The declared workspaces."
 
 [[section]]
 key = "touchpad-gestures"

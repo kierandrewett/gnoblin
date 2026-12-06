@@ -102,7 +102,6 @@ that already applies; it never hides one that does not.
 | `xwayland.grab-access-rules`                     | live    | Same.                                                                                                         |
 | `xwayland.disable-extensions`                    | live    | Same.                                                                                                         |
 | `xwayland.scaling-factor`                        | live    | Same.                                                                                                         |
-| `workspaces.*`                                   | restart | See below.                                                                                                    |
 | `touchpad-gestures.*`                            | live    | `ControlHandle::set_touchpad_gestures`; a table that cannot be built keeps the previous one.                  |
 | `logging.console`                                | restart | See below.                                                                                                    |
 | `logging.level`                                  | restart | Same.                                                                                                         |
@@ -119,9 +118,6 @@ Each was looked at for a cheap, safe live path and does not have one.
 - `protocols.*`: removing a global later is possible, but advertising a removed one again needs the protocol's state
   made again, and clients that already hold the registry may never see it. Switching only off would make a reload
   half-live.
-- `workspaces.*`: workspace sets, the Super+N bindings and the slide gestures address workspaces by name or position. A
-  reload that renames, adds or removes one needs a diff that moves the windows of a removed workspace and re-validates
-  the sets; that is a plugin feature, not a reload.
 - `logging.*`: the log filter is installed before the subscriber exists, in each process that logs. Changing only the
   compositor's level live would leave the same setting half applied.
 - `keyring.enabled`, `notifications.server`, `location.*`, `compat.capture`: the services role and the compatibility

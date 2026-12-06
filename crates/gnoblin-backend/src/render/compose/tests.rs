@@ -1991,60 +1991,20 @@ fn the_main_seat_is_a_compositor_node_under_the_root() {
     )));
 }
 
-#[test]
-fn the_main_seat_publishes_its_workspaces_and_republishes_only_a_change() {
-    let mut composer = stock_composer();
-    let seat = composer.add_main_seat("seat0").expect("a seat node");
-    composer.with_scene(|scene| {
-        assert_eq!(scene.value(seat, "workspaces"), None, "the default is not stored yet");
-    });
-
-    let mut policy = MainSeatPolicy {
-        workspaces: vec!["1:Workspace 1".to_owned(), "2:Workspace 2".to_owned()],
-    };
-    composer.publish_main_seat_policy(&policy);
-    composer.with_scene(|scene| {
-        assert_eq!(
-            scene.value(seat, "workspaces"),
-            Some(&TreeValue::ListText(vec![
-                "1:Workspace 1".to_owned(),
-                "2:Workspace 2".to_owned()
-            ]))
-        );
-    });
-    composer.take_tree_changes();
-
-    composer.publish_main_seat_policy(&policy);
-    assert!(
-        composer.take_tree_changes().is_empty(),
-        "an unchanged policy is not republished"
-    );
-
-    policy.workspaces.push("3:Workspace 3".to_owned());
-    composer.publish_main_seat_policy(&policy);
-    let changes = composer.take_tree_changes();
-    assert_eq!(changes.len(), 1, "a reload publishes only the value it changed");
-    assert!(matches!(
-        &changes[0],
-        TreeChange::Set { node, key, value: TreeValue::ListText(list) } if *node == seat && key == "workspaces" && list.len() == 3
-    ));
-}
-
 /// The main seat carries the reduced-motion setting the composer honours, so the stock plugin
 /// reads the same answer the compositor applies. Only a change is published.
 #[test]
 fn the_main_seat_publishes_reduced_motion_and_republishes_it_when_it_changes() {
     let mut composer = stock_composer();
     let seat = composer.add_main_seat("seat0").expect("a seat node");
-    let policy = MainSeatPolicy { workspaces: Vec::new() };
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     composer.with_scene(|scene| {
         assert_eq!(scene.value(seat, "reduced_motion"), Some(&TreeValue::Bool(false)));
     });
     composer.take_tree_changes();
 
     composer.set_reduced_motion(true);
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     let changes = composer.take_tree_changes();
     assert_eq!(changes.len(), 1, "only the setting changed: {changes:?}");
     assert!(matches!(
@@ -2052,7 +2012,7 @@ fn the_main_seat_publishes_reduced_motion_and_republishes_it_when_it_changes() {
         TreeChange::Set { node, key, value: TreeValue::Bool(true) } if *node == seat && key == "reduced_motion"
     ));
 
-    composer.publish_main_seat_policy(&policy);
+    composer.publish_main_seat_motion();
     assert!(
         composer.take_tree_changes().is_empty(),
         "an unchanged setting is not republished"

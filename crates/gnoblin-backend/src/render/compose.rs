@@ -504,13 +504,6 @@ struct WindowNode {
     snapshot_key: Option<Arc<ContentKey>>,
 }
 
-/// What the main seat publishes of the session's configuration for a plugin to read. Focus, raising, titlebar clicks and drags
-/// are not here: std holds them and the bundled `window-state` plugin sets them from its block.
-pub struct MainSeatPolicy {
-    /// The declared workspaces, one `id:name` item each. Empty when the configuration declares none.
-    pub workspaces: Vec<String>,
-}
-
 /// What an output is, beyond its rectangle: the values the compositor publishes on the output's screen node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenInfo {
@@ -2258,19 +2251,13 @@ impl Composer {
         self.publish_seat_screen();
     }
 
-    /// Publishes what the main seat says of the session's configuration (the declared workspaces) and the reduced-motion
-    /// setting. Each key is published only when its value changes.
-    pub fn publish_main_seat_policy(&mut self, policy: &MainSeatPolicy) {
+    /// Publishes the reduced-motion setting on the main seat, only when its value changes.
+    pub fn publish_main_seat_motion(&mut self) {
         let Some(seat) = self.main_seat else {
             return;
         };
         let reduced_motion = self.reduced_motion;
-        for (key, value) in [
-            (member::seat::REDUCED_MOTION, TreeValue::Bool(reduced_motion)),
-            (member::seat::WORKSPACES, TreeValue::ListText(policy.workspaces.clone())),
-        ] {
-            self.write(seat, key, value);
-        }
+        self.write(seat, member::seat::REDUCED_MOTION, TreeValue::Bool(reduced_motion));
     }
 
     /// Publishes the input devices the main seat has, one `id:name:caps` item each in the order they

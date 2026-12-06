@@ -1,10 +1,9 @@
 //! `ext_workspace_manager_v1`: the workspace list a panel reads, from a real client.
 //!
 //! The scenarios are the failure modes listed at the top of `crates/protocols/ext-workspace-v1/src/lib.rs`. The compositor keeps
-//! no workspaces: the list is the seat's declared workspaces and the one the plugin wrote to `active_workspace`, so
-//! the tests that need a plugin use the stand-in of `tests/session/plugin.rs` to write it, and the ones that declare
-//! workspaces start the session with a configuration that does. Who may bind the manager is `tests/access.rs`: the
-//! manager is in its `PRIVILEGED` list.
+//! no workspaces: the list is the one the plugin wrote to the seat's `desktop_workspaces` and the one it wrote to
+//! `active_workspace`, so the tests use the stand-in of `tests/session/plugin.rs` to write them. Who may bind the manager is
+//! `tests/access.rs`: the manager is in its `PRIVILEGED` list.
 
 use gnoblin_wayland_testkit::session;
 
@@ -57,14 +56,17 @@ fn a_client_is_told_the_session_workspaces_when_it_binds() {
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
         let view = &client.state.workspace_view;
-        assert_eq!(
-            present(&client),
-            [("1".to_owned(), "1".to_owned(), ACTIVE)],
-            "a session that declares none has one workspace, and it is the one shown"
+        assert!(
+            present(&client).is_empty(),
+            "a session that declares none has no workspace, the compositor keeps none of its own: {:?}",
+            present(&client)
         );
-        assert_eq!(view.workspaces[0].1.capabilities, Some(0), "and no request is on offer");
-        assert_eq!(view.group_capabilities, Some(0));
-        assert_eq!(view.in_group.len(), 1, "the group holds the workspace");
+        assert_eq!(
+            view.group_capabilities,
+            Some(0),
+            "the group is there, with no request on offer"
+        );
+        assert!(view.in_group.is_empty(), "and holds no workspace");
         assert_eq!(view.outputs_entered, 1, "and the one output this client bound");
         assert_eq!(view.dones, 1, "everything arrived in one batch");
     });
@@ -73,10 +75,12 @@ fn a_client_is_told_the_session_workspaces_when_it_binds() {
 #[test]
 fn declared_workspaces_are_listed_with_their_names() {
     let (plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["code:Code", "web:Web", "plain"], hooks).run(move |session| {
+    Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
+        plugin.declare_workspaces(&["code:Code", "web:Web", "plain"]);
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
+        client.wait_until("the plugin's list", |app| app.workspace_view.present().len() == 3);
         assert_eq!(
             present(&client),
             [
@@ -93,8 +97,9 @@ fn declared_workspaces_are_listed_with_their_names() {
 #[test]
 fn the_plugins_active_workspace_is_the_active_one() {
     let (plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
+    Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
+        plugin.declare_workspaces(&["code:Code", "web:Web"]);
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
 
@@ -138,12 +143,15 @@ fn the_plugins_active_workspace_is_the_active_one() {
 }
 
 #[test]
-fn no_plugin_and_several_workspaces_means_none_active() {
-    // Declared workspaces and nobody to say which one is shown: the compositor does not know, so it says none.
-    let (_plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["a:A", "b:B"], hooks).run(|session| {
+fn several_workspaces_and_none_named_active_means_none_active() {
+    // The plugin names its workspaces and not which one is shown: the compositor does not know, so it says none.
+    let (plugin, hooks) = Plugin::new();
+    Session::start_with_plugin(hooks).run(move |session| {
+        plugin.attach();
+        plugin.declare_workspaces(&["a:A", "b:B"]);
         let mut client = Client::connect(session.privileged_socket());
         let _manager = bind(&mut client);
+        client.wait_until("the plugin's list", |app| app.workspace_view.present().len() == 2);
         assert!(
             present(&client).iter().all(|(_, _, state)| *state == 0),
             "{:?}",
@@ -155,8 +163,9 @@ fn no_plugin_and_several_workspaces_means_none_active() {
 #[test]
 fn a_late_client_is_told_the_same_state() {
     let (plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
+    Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
+        plugin.declare_workspaces(&["code:Code", "web:Web"]);
         plugin.declare_active_workspace("web");
         let mut early = Client::connect(session.privileged_socket());
         let _early = bind(&mut early);
@@ -176,8 +185,9 @@ fn a_late_client_is_told_the_same_state() {
 #[test]
 fn requests_without_capabilities_are_ignored() {
     let (plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
+    Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
+        plugin.declare_workspaces(&["code:Code", "web:Web"]);
         plugin.declare_active_workspace("code");
         let mut client = Client::connect(session.privileged_socket());
         let manager = bind(&mut client);
@@ -217,8 +227,9 @@ fn requests_without_capabilities_are_ignored() {
 #[test]
 fn a_stopped_manager_is_finished_and_forgotten() {
     let (plugin, hooks) = Plugin::new();
-    Session::start_declaring(&["code:Code", "web:Web"], hooks).run(move |session| {
+    Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
+        plugin.declare_workspaces(&["code:Code", "web:Web"]);
         let mut client = Client::connect(session.privileged_socket());
         let manager = bind(&mut client);
         manager.stop();

@@ -295,12 +295,6 @@ pub const RULES: &[ApplyRule] = &[
     live("xwayland", "grab-access-rules"),
     live("xwayland", "disable-extensions"),
     live("xwayland", "scaling-factor"),
-    restart(
-        "workspaces",
-        "*",
-        StartProcess::Compositor,
-        "the workspaces are published to the plugins when the compositor starts, and the workspaces plugin builds its desks from them once",
-    ),
     live("touchpad-gestures", "*"),
     restart(
         "logging",

@@ -32,7 +32,7 @@ const KEY_UP: u32 = 103;
 const KEY_RIGHT: u32 = 106;
 
 /// Three workspaces with names, as the human-input sessions declare them.
-pub(super) const DECLARED: &str = r#"workspaces {
+pub(super) const DECLARED: &str = r#"workspace-switcher {
     workspace "main" { name "Main" }
     workspace "web" { name "Web" }
     workspace "code" { name "Code" }
@@ -111,9 +111,12 @@ pub(super) fn start(extra: &str) -> TwoOutputs {
         .with_env("WAYLAND_DISPLAY", display.to_str().expect("a UTF-8 socket path"));
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
-    session.wait_log("the last bundled plugin runs", |line| {
-        line.contains("the plugin media-keys runs from ")
-    });
+    // A bundled plugin with a section loads after the ones without: with its block, `workspace-switcher` runs after `media-keys`.
+    for plugin in ["media-keys", "workspace-switcher"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
     let (w, h) = (f64::from(OUTPUT.0), f64::from(OUTPUT.1));
     session.wait_for("the two outputs are side by side", |session| {
         screens(session)

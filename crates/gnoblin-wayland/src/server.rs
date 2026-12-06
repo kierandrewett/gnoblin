@@ -175,8 +175,6 @@ pub struct Config {
     /// integer scale of `wl_output`, as Mutter does until fractional scaling is enabled, which is what a client of a
     /// session such as a nested one has to cope with. A test knob: the shipped session always offers it.
     pub fractional_scale: bool,
-    /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin to build from.
-    pub workspace_names: Vec<String>,
     /// How long a client may leave a ping unanswered before its windows are marked
     /// unresponsive. Zero disables the liveness pings. The default is the configuration observer's
     /// ([`gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS`]), so a session no observer configures and one whose
@@ -291,7 +289,6 @@ impl Default for Config {
             privileged_socket_path: None,
             seat_name: "seat0".to_owned(),
             fractional_scale: true,
-            workspace_names: Vec::new(),
             check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
             gpu_memory_period: crate::gpu_memory::DEFAULT_PERIOD,
             frame_stats_period: crate::frame_stats::DEFAULT_PERIOD,
@@ -438,7 +435,6 @@ impl Server {
         // `'static` and the display can stay in the state.
         let poll_fd = display.as_fd().try_clone_to_owned().map_err(StartupError::Io)?;
 
-        let workspace_names = config.workspace_names;
         let global_scale = config.monitors.global_scale;
         apply_global_scale(backend.as_mut(), None, global_scale, &|_| false);
         // The devices the backend has, and the ones that arrive, take the document's settings from the first turn.
@@ -539,12 +535,11 @@ impl Server {
         if let Some(sources) = &config.input_sources {
             state.apply_input_sources(sources);
         }
-        state.workspace_names = workspace_names;
         for setting in config.settings {
             state.setting_set(setting);
         }
         state.use_pipewire_socket(config.pipewire_socket);
-        state.publish_seat_policy();
+        state.publish_seat_motion();
         match crate::touchpad::TouchpadGestures::from_config(&config.touchpad_gestures) {
             Ok(gestures) => state.touchpad_gestures = gestures,
             Err(error) => log::error!(area = "touchpad", "touchpad gestures refused, none will run: {error}"),

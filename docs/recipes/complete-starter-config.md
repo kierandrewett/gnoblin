@@ -10,8 +10,8 @@ Fuzzel, brightnessctl) are examples too: replace each with one installed on your
 ```kdl
 // ~/.config/gnoblin/config.kdl
 
-// The workspaces of the workspace-switcher plugin. Super+1 shows the first, Super+2 the second, and so on. Read at the next login.
-workspaces {
+// The workspaces of the workspace-switcher plugin. Super+1 shows the first, Super+2 the second, and so on. Applied when saved.
+workspace-switcher {
     workspace "1" {
         name "Web"
     }

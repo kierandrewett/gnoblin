@@ -238,22 +238,33 @@ fn nan_and_infinity_are_errors_with_the_place_they_were_written() {
 // --- Collections the schema declares ---------------------------------------------------------------------------------
 
 #[test]
-fn workspaces_are_a_list_in_the_order_written_and_the_key_is_the_id() {
-    let config = config(
-        "workspaces {\n    workspace \"b\" {\n        name \"Second\"\n    }\n    workspace \"a\" {\n        name \"First\"\n    }\n}\n",
+fn the_workspaces_section_is_a_removed_section_a_warning_and_dropped() {
+    let document =
+        document("workspaces {\n    workspace \"a\" {\n        name \"A\"\n    }\n}\ncursor {\n    size 32\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    let found = warnings(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with(
+            "config.kdl:1:1: `workspaces` is a removed section, and it does nothing: it moved to the bundled \
+             `workspace-switcher` plugin's block, `workspace-switcher { workspace ... }`"
+        ),
+        "{found:?}"
     );
-    let ids: Vec<&str> = config
-        .workspaces
-        .iter()
-        .filter_map(|workspace| workspace.id.as_deref())
-        .collect();
-    assert_eq!(ids, vec!["b", "a"], "insertion order is kept, not sorted order");
-    assert_eq!(config.workspaces[1].name.as_deref(), Some("First"));
+    assert!(
+        document.plugins.iter().all(|section| section.name != "workspaces"),
+        "it is no plugin section either"
+    );
+    assert_eq!(
+        value_at(&document.value, &["cursor", "size"]),
+        &Value::Integer(32),
+        "the rest of the file applies"
+    );
 }
 
 #[test]
-fn a_key_and_an_id_that_both_name_a_workspace_are_an_error() {
-    let document = document("workspaces {\n    workspace \"a\" {\n        id \"b\"\n        name \"x\"\n    }\n}\n");
+fn a_key_and_an_id_that_both_name_an_input_source_are_an_error() {
+    let document = document("input-sources {\n    source \"a\" {\n        id \"b\"\n        type \"xkb\"\n    }\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
     // The message points at the `id` that names the entry a second time.
@@ -759,15 +770,15 @@ fn a_problem_in_an_entry_three_files_wrote_names_the_file_that_wrote_it() {
         ),
         (
             "a.kdl",
-            "workspaces {\n    workspace \"a\" {\n        name \"x\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        type \"xkb\"\n    }\n}\n",
         ),
         (
             "b.kdl",
-            "workspaces {\n    workspace \"a\" {\n        id \"b\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        id \"b\"\n    }\n}\n",
         ),
         (
             "c.kdl",
-            "workspaces {\n    workspace \"a\" {\n        name \"y\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        type \"ibus\"\n    }\n}\n",
         ),
     ]);
     let found = errors(&document);
@@ -1493,7 +1504,7 @@ fn an_argument_after_an_outputs_key_is_an_error_in_either_order_and_never_the_ke
 
 #[test]
 fn a_collection_written_with_properties_is_an_error_not_an_empty_collection() {
-    for field in ["output", "workspaces"] {
+    for field in ["output", "touchpad-gestures"] {
         let document = document(&format!("{field} x=1\n"));
         assert_eq!(
             errors(&document),
@@ -1546,8 +1557,8 @@ fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
             "a number with a fraction",
         ),
         (
-            "workspaces {\n    workspace true {\n    }\n}\n",
-            "config.kdl:2:15",
+            "touchpad-gestures {\n    gesture true {\n    }\n}\n",
+            "config.kdl:2:13",
             "a boolean",
         ),
     ] {
@@ -1555,7 +1566,7 @@ fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
         let field = if text.starts_with("output") {
             "output"
         } else {
-            "workspaces"
+            "touchpad-gestures"
         };
         assert_eq!(
             errors(&document),

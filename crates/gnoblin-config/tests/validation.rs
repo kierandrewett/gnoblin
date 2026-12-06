@@ -42,10 +42,6 @@ fn the_typed_values_are_available_without_reparsing() {
     let cursor = config.cursor.as_ref().expect("cursor");
     assert_eq!(cursor.theme.as_deref(), Some("default"));
     assert_eq!(cursor.size, Some(24));
-    let workspaces = &config.workspaces;
-    assert_eq!(workspaces.len(), 2);
-    assert_eq!(workspaces[0].id.as_deref(), Some("main"));
-    assert_eq!(workspaces[1].name.as_deref(), Some("Chat"));
     let protocols = config.protocols.as_ref().expect("protocols");
     assert_eq!(protocols.toggles.len(), 1);
     let gesture = &config.touchpad_gestures[0];
@@ -413,32 +409,6 @@ fn an_unknown_protocol_is_refused_with_the_protocol_list() {
     assert!(
         accepted.contains(&"wlr-screencopy"),
         "the hint spells the name in kebab-case"
-    );
-}
-
-#[test]
-fn a_workspace_id_must_be_unique() {
-    let document = table([(
-        "workspaces",
-        list(vec![
-            table([("id", text("main")), ("name", text("Main"))]),
-            table([("id", text("main")), ("name", text("Other"))]),
-        ]),
-    )]);
-    let problems = problems(document);
-    assert_eq!(problems[0].0, "workspaces[2].id");
-}
-
-#[test]
-fn a_workspace_entry_must_have_a_name() {
-    let document = table([("workspaces", list(vec![table([("id", text("main"))])]))]);
-    let problems = problems(document);
-    assert_eq!(problems[0].0, "workspaces[1].name");
-    assert_eq!(
-        problems[0].1,
-        Fault::Missing {
-            expected: "a workspace name"
-        }
     );
 }
 

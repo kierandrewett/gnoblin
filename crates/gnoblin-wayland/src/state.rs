@@ -63,9 +63,7 @@ use smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState;
 use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 
-use gnoblin_backend::render::compose::{
-    BellFlash, BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
-};
+use gnoblin_backend::render::compose::{BellFlash, BufferDamage, Composer, Content, ScreenInfo, Setting, TreeOwner};
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
 use gnoblin_config::{Protocol, Protocols};
 use gnoblin_input::Activity;
@@ -111,9 +109,9 @@ use gnoblin_wayland_types::window::WindowRequest;
 
 use crate::log;
 
-/// The one workspace the compositor keeps. The plugin owns the workspaces it arranges; this is the single implicit
-/// space the session's object graph publishes, so a control request that names it is a no-op and any other is unknown.
-pub(crate) const IMPLICIT_WORKSPACE: WorkspaceId = WorkspaceId::new(1);
+/// The number every `workspace` object's id counts up from: the first workspace the desktop names is 2. The compositor keeps no
+/// workspace of its own (1 was its implicit one, which is gone), so the ids of the desktop's workspaces stay as they were.
+const WORKSPACE_ID_FLOOR: u64 = 1;
 
 /// The Linux evdev code of the left button, which a touch stands for when the plugin is told of it.
 const BTN_LEFT: u32 = 0x110;
@@ -564,10 +562,8 @@ pub struct State {
     pub(crate) foreign_toplevels: ForeignToplevels,
     /// The activation tokens.
     pub(crate) activation: XdgActivationV1,
-    /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
-    pub(crate) workspace_names: Vec<String>,
     /// The identity the object graph gives each workspace the desktop has named, by the desktop's id for it, so one desktop
-    /// workspace keeps one `workspace` object across snapshots. They count up after [`IMPLICIT_WORKSPACE`] and are never given
+    /// workspace keeps one `workspace` object across snapshots. They count up after [`WORKSPACE_ID_FLOOR`] and are never given
     /// to another workspace: one the desktop drops gets its number back should it return.
     workspace_ids: BTreeMap<String, WorkspaceId>,
     /// The workspaces the last snapshot published, so a frame whose transactions changed what they are (the desktop's seat
@@ -1013,7 +1009,6 @@ impl State {
             layers: ZwlrLayerShellV1Layers::default(),
             foreign_toplevels: ForeignToplevels::default(),
             activation: XdgActivationV1::default(),
-            workspace_names: Vec::new(),
             workspace_ids: BTreeMap::new(),
             published_workspaces: Vec::new(),
             bells: 0,
@@ -1092,7 +1087,7 @@ impl State {
 
         // The main seat is the compositor's own seat in the scene, named as the wl_seat is.
         state.composer.add_main_seat(seat_name);
-        state.publish_seat_policy();
+        state.publish_seat_motion();
         // The session lock's node: a plugin that attaches while the session is locked reads its
         // state in the snapshot.
         state.composer.add_lock_node();
@@ -1168,12 +1163,11 @@ impl State {
         }
     }
 
-    /// Moves a window to a workspace for a control request (`window.set_workspace`). While no desktop names its workspaces the
-    /// compositor keeps one implicit workspace, and naming it changes nothing. One of the desktop's workspaces (the objects
-    /// `gnoblinctl workspace list` shows while it names them) is the desktop's to move the window to: the request reaches it as a
-    /// `workspace` request on the window's node, with the id the desktop knows the workspace by, and it moves the window as its
-    /// window menu's "Move to workspace" does. A transient is refused: it shares its parent's workspace. A workspace no longer
-    /// published is an unknown target.
+    /// Moves a window to a workspace for a control request (`window.set_workspace`). The workspaces are the desktop's (the objects
+    /// `gnoblinctl workspace list` shows while it names them): the request reaches the desktop as a `workspace` request on the
+    /// window's node, with the id the desktop knows the workspace by, and it moves the window as its window menu's "Move to
+    /// workspace" does. A transient is refused: it shares its parent's workspace. A workspace that is not published (none is
+    /// while the desktop names none) is an unknown target.
     fn move_to_workspace_by_command(
         &mut self,
         window: WindowId,
@@ -1183,9 +1177,6 @@ impl State {
         let Some(published) = self.published_workspaces.iter().find(|known| known.id == workspace) else {
             return Err(WindowChangeRefusal::UnknownTarget);
         };
-        if published.desktop_id.is_empty() {
-            return Ok(());
-        }
         if transient_for.is_some() {
             return Err(WindowChangeRefusal::TransientFollowsParent);
         }
@@ -2803,18 +2794,11 @@ impl State {
         }
     }
 
-    /// The workspaces the object graph publishes. While the desktop that holds the tree names its workspaces on the main seat
-    /// (`desktop_workspaces`), they are the desktop's, in its order: each with the output `shown_workspaces` says shows it, and
-    /// active as a client of `ext-workspace-v1` is told (`active_workspace`). While it names none, the one the compositor keeps.
+    /// The workspaces the object graph publishes: the ones the desktop that holds the tree names on the main seat
+    /// (`desktop_workspaces`), in its order, each with the output `shown_workspaces` says shows it, and active as a client of
+    /// `ext-workspace-v1` is told (`active_workspace`). While it names none there is none: the compositor keeps no workspace.
     fn observed_workspaces(&mut self) -> Vec<crate::observation::ObservedWorkspace> {
         let listed = self.composer.desktop_workspaces();
-        if listed.is_empty() {
-            return vec![crate::observation::ObservedWorkspace {
-                id: IMPLICIT_WORKSPACE,
-                active: true,
-                ..crate::observation::ObservedWorkspace::default()
-            }];
-        }
         let shown = self.composer.shown_workspaces();
         let output_of = |id: &str| {
             shown
@@ -2834,8 +2818,7 @@ impl State {
             if !seen.insert(listing.id.clone()) {
                 continue;
             }
-            let next = IMPLICIT_WORKSPACE
-                .get()
+            let next = WORKSPACE_ID_FLOOR
                 .saturating_add(1)
                 .saturating_add(u64::try_from(self.workspace_ids.len()).unwrap_or(u64::MAX));
             let id = *self
@@ -2926,20 +2909,16 @@ impl State {
         ))
     }
 
-    /// Publishes what the main seat says of the session's configuration (the declared workspaces) and the reduced-motion
-    /// setting. Startup, a workspace change and a reduced-motion change call this.
-    pub(crate) fn publish_seat_policy(&mut self) {
-        let policy = MainSeatPolicy {
-            workspaces: self.workspace_names.clone(),
-        };
-        self.composer.publish_main_seat_policy(&policy);
+    /// Publishes the reduced-motion setting on the main seat. Startup and a reduced-motion change call this.
+    pub(crate) fn publish_seat_motion(&mut self) {
+        self.composer.publish_main_seat_motion();
     }
 
     /// Sets whether property changes land at once, see [`Composer::set_reduced_motion`], and
     /// republishes the main seat's `reduced_motion` for the stock plugin to read.
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
         self.composer.set_reduced_motion(reduced);
-        self.publish_seat_policy();
+        self.publish_seat_motion();
     }
 
     /// Applies the accepted check-alive timeout: how long a client may leave a ping unanswered; zero stops the pings.

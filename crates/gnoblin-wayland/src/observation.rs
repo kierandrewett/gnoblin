@@ -114,9 +114,9 @@ impl Default for LockObservation {
 pub struct ObservedWorkspace {
     /// The workspace's policy identity.
     pub id: WorkspaceId,
-    /// The id the desktop knows it by (`main`), empty for the compositor's implicit workspace.
+    /// The id the desktop knows it by (`main`).
     pub desktop_id: String,
-    /// The name shown for it, empty for the implicit workspace.
+    /// The name shown for it.
     pub name: String,
     /// The connector of the output that shows it, empty when none does.
     pub output: String,

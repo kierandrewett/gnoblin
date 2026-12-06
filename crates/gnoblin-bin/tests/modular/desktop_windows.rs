@@ -7,6 +7,8 @@ use crate::support::{Mapper, Window, flag_of, scene, snapshot};
 use gnoblin_proto::tree::snapshot_node::Properties;
 use std::time::{Duration, Instant};
 
+use super::bundled_plugins::FOUR;
+
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
 const KEY_1: u32 = 2;
@@ -39,22 +41,22 @@ pub(super) const SCREEN: (u32, u32) = (1024, 768);
 /// plugin opens its not-responding alert, which takes the keyboard from the menu or the keyboard mode under test.
 pub(super) const NO_PINGS: &str = "window-management {\n    check-alive-timeout 0\n}\n";
 
-/// Starts the session with the bundled plugins and waits until it serves. The prefix is the session's install: keep it for the session's
-/// life, bound before the session so it is dropped after it.
+/// Starts the session with the bundled plugins and the workspaces `1` to `4`, and waits until it serves. The prefix is the session's
+/// install: keep it for the session's life, bound before the session so it is dropped after it.
 fn start() -> (Prefix, Gnoblin) {
     start_with("")
 }
 
 /// [`start`], with `extra` appended to `config.kdl` (a `window-state` block, say). A bundled plugin that has a section loads after
-/// the bundled plugins that have none, so with `extra` the last plugin to run is `window-state`, not `media-keys`.
+/// the bundled plugins that have none, so the last plugins to run are `workspace-switcher` and `window-state`, not `media-keys`.
 fn start_with(extra: &str) -> (Prefix, Gnoblin) {
     let prefix = Prefix::new();
     prefix.install_bundled();
     let home = Home::new();
-    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{extra}"));
+    home.write("config/gnoblin/config.kdl", &format!("{NO_PINGS}{FOUR}{extra}"));
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    for plugin in ["media-keys", "window-state"] {
+    for plugin in ["media-keys", "window-state", "workspace-switcher"] {
         session.wait_log(&format!("the plugin {plugin} runs"), |line| {
             line.contains(&format!("the plugin {plugin} runs from "))
         });

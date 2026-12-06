@@ -43,6 +43,24 @@ const MENU_ITEM: &str = "Always on top";
 /// How long a test waits to see that something does not happen.
 const QUIET: Duration = Duration::from_millis(1500);
 
+/// A `workspace-switcher` block declaring the workspaces `1` to `4`, named `Workspace 1` to `Workspace 4`: without one the session
+/// has no workspace.
+pub(super) const FOUR: &str = r#"workspace-switcher {
+    workspace "1" {
+        name "Workspace 1"
+    }
+    workspace "2" {
+        name "Workspace 2"
+    }
+    workspace "3" {
+        name "Workspace 3"
+    }
+    workspace "4" {
+        name "Workspace 4"
+    }
+}
+"#;
+
 /// Starts a session of the bundled plugins with `config` as its `config.kdl`, and waits until the last bundled plugin runs. The prefix
 /// is the session's install: keep it for the session's life, bound before the session so it is dropped after it.
 pub(super) fn start(config: &str) -> (Prefix, Gnoblin) {
@@ -166,7 +184,7 @@ fn a_plugin_that_cannot_load_is_failed_in_plugin_list_and_every_bundled_plugin_r
     let home_files = Home::new();
     let corrupt = home_files.write("plugins/libbroken.so", &"this is not a library\n".repeat(50));
     let config = format!(
-        "broken {{\n    path \"{}\"\n}}\ngone {{\n    path \"/nonexistent/libgone.so\"\n}}\n",
+        "broken {{\n    path \"{}\"\n}}\ngone {{\n    path \"/nonexistent/libgone.so\"\n}}\n{FOUR}",
         corrupt.display()
     );
     let (_prefix, mut session) = start(&config);
@@ -218,7 +236,7 @@ pub(super) fn super_drag(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut
 
 #[test]
 fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_keys_drags_and_swipes() {
-    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let (_prefix, mut session) = start(FOUR);
     let mut panel = Panel::connect(&session.wayland_privileged());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
         panel.workspaces() == ["1", "2", "3", "4"]
@@ -242,7 +260,12 @@ fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_ke
 
     // workspace-slide off: its three-finger swipe goes, and with it the one seat claim it stood on.
     let (_, released) = session.claims_applied();
-    configure(&mut session, "workspace-slide false\n", "workspace-slide", "disabled");
+    configure(
+        &mut session,
+        &format!("{FOUR}workspace-slide false\n"),
+        "workspace-slide",
+        "disabled",
+    );
     session.wait_for("the swipe's claim is released", |session| {
         session.claims_applied().1 == released + 1
     });
@@ -250,7 +273,7 @@ fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_ke
     // pointer-drags off: Super+drag moves nothing, and the window, the workspaces and the switcher's keys stay.
     configure(
         &mut session,
-        "workspace-slide false\npointer-drags false\n",
+        &format!("{FOUR}workspace-slide false\npointer-drags false\n"),
         "pointer-drags",
         "disabled",
     );
@@ -294,7 +317,7 @@ fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_ke
 
 #[test]
 fn workspace_switcher_turned_off_and_on_again_adopts_the_workspaces_it_made_and_makes_none_twice() {
-    let (_prefix, mut session) = start("// every bundled plugin is on\n");
+    let (_prefix, mut session) = start(FOUR);
     let mut panel = Panel::connect(&session.wayland_privileged());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
         panel.workspaces() == ["1", "2", "3", "4"]
@@ -313,12 +336,7 @@ fn workspace_switcher_turned_off_and_on_again_adopts_the_workspaces_it_made_and_
     assert_eq!(panel.workspaces(), ["1", "2", "3", "4"], "the workspaces stay");
 
     // On again: the workspaces 1 to 4 are there already, so it adopts them and makes none twice, and its keys work again.
-    configure(
-        &mut session,
-        "workspace-switcher true\n",
-        "workspace-switcher",
-        "running",
-    );
+    configure(&mut session, FOUR, "workspace-switcher", "running");
     let row = plugin_row(&session, "workspace-switcher").expect("the switcher's row");
     assert_eq!(row["error"], "", "{row}");
     assert_eq!(

@@ -53,15 +53,6 @@ type = "list<string>"
 since = "0.2.0"
 readonly = true
 
-# The workspaces the configuration declares, one `id:name` item each, in declaration order. An empty list means
-# none are declared and the desktop chooses its own (and names them in `desktop_workspaces`). Read-only: the configuration
-# sets it.
-[[object.property]]
-name = "workspaces"
-type = "list<string>"
-since = "0.2.0"
-readonly = true
-
 # Whether the user asked for reduced motion (`appearance.reduced-motion`). Read-only: the configuration sets
 # it. The stock plugin shortens its durations to zero while it is true, and the compositor lands any timed
 # `set` at once as a safety net, so no plugin can animate against the preference.
@@ -107,8 +98,8 @@ type = "bool"
 since = "0.2.0"
 default = false
 
-# The id of the workspace the plugin shows now, one of the ids listed in `desktop_workspaces` (or, while that lists
-# none, in `workspaces`; the part before the colon of an `id:name` item). The plugin writes it when it switches workspace.
+# The id of the workspace the plugin shows now, one of the ids listed in `desktop_workspaces` (the part before the colon of an
+# `id:name` item). The plugin writes it when it switches workspace.
 # The compositor serves it to a client of `ext-workspace-v1` as that workspace's `active` state: a client sees the
 # workspace named here active and no other. An empty value says the plugin has not named one: the compositor then reports
 # a session with exactly one workspace as active in it, and a session with several as having none active, because it
@@ -191,9 +182,8 @@ since = "0.2.0"
 default = false
 
 # The workspaces the running desktop has, one `id:name` item each, in its order. The desktop (the module that holds the
-# tree) writes it when its list changes; the configuration owns `workspaces`, so the two never overwrite each other. The
-# compositor serves this list to a client of `ext-workspace-v1`; while it is empty the client is told the workspaces the
-# configuration declares (`workspaces`) instead. It is read only while a module holds the tree, like `active_workspace`.
+# tree) writes it when its list changes. The compositor serves this list to a client of `ext-workspace-v1`. It is read only
+# while a module holds the tree, like `active_workspace`.
 [[object.property]]
 name = "desktop_workspaces"
 type = "list<string>"

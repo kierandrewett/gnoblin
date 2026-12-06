@@ -331,16 +331,6 @@ impl Session {
         Self::launch(Box::new(Headless::new()), config)
     }
 
-    /// Creates a plugined session whose configuration declares `workspaces`, one `id:name` item each.
-    pub fn start_declaring(workspaces: &[&str], tree: TreeHooks) -> Self {
-        let config = Config {
-            tree,
-            workspace_names: workspaces.iter().map(|item| (*item).to_owned()).collect(),
-            ..crate::stock::config()
-        };
-        Self::launch(Box::new(Headless::new()), config)
-    }
-
     /// Creates a session on a given headless backend (the software renderer or the GLES one), with a plugin's tree
     /// attached: the pixel tests run the same body on every renderer the machine offers.
     pub fn start_on(backend: Headless, tree: TreeHooks) -> Self {

@@ -226,8 +226,6 @@ pub mod seat {
         DEVICE = "device";
         /// Whether motion is reduced.
         REDUCED_MOTION = "reduced_motion";
-        /// The workspaces' names.
-        WORKSPACES = "workspaces";
         /// The effect kinds the renderer draws.
         EFFECT_KINDS = "effect_kinds";
         /// Whether the tree accepts a `shader` effect.

@@ -1,10 +1,10 @@
 //! The bundled plugins run for real: `gnoblin` with no plugin named and no `config.kdl`, installed in a prefix with the bundled
 //! plugins beside its core, started as the guardian on a headless backend with real Wayland clients.
 //!
-//! What is asserted is what the session holds: the stock `ext_workspace_manager_v1` client is told the four workspaces `1` to `4`,
-//! with `1` the one shown, a window that asks for server-side decorations gets a titlebar that draws its title, a maximise request is
-//! answered by filling the work area, `Super+2` shows workspace `2` and hides the window of the first, `Super+4` shows `4` and
-//! `Super+5`, past the last one, does nothing.
+//! What is asserted is what the session holds: with no `config.kdl` no workspace is declared, so the stock `ext_workspace_manager_v1`
+//! client is told of none and `Super+2` switches nothing; a window that asks for server-side decorations gets a titlebar that draws its
+//! title and a maximise request is answered by filling the work area. The workspaces a `workspace-switcher` block declares are listed
+//! in its order, and `workspace-switcher false` leaves the client with none.
 
 use crate::screen_of;
 use crate::support::native_plugin::{Gnoblin, Home, Launch, Prefix, Typist, wait_for_nodes};
@@ -13,10 +13,8 @@ use crate::support::{Mapper, Window, scene, snapshot};
 use super::desktop_windows::{is_under, label_prop};
 use super::native_workspaces::Panel;
 
-/// The evdev codes of the `2`, `4` and `5` keys.
+/// The evdev code of the `2` key.
 const KEY_2: u32 = 3;
-const KEY_4: u32 = 5;
-const KEY_5: u32 = 6;
 
 /// The window of `app` as the compositor holds it, when it holds one.
 fn window_of(session: &Gnoblin, app: &str) -> Option<Window> {
@@ -56,12 +54,9 @@ fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
         last.text
     );
 
-    // The four workspaces are listed, and the first of them is the one shown.
+    // No configuration declares a workspace, so there is none: the ext-workspace client is told of none (std's internal desk, where
+    // the windows go, is named nowhere).
     let mut panel = Panel::connect(&session.wayland_privileged());
-    session.wait_for("workspaces 1 to 4 are listed", |_| {
-        panel.workspaces() == ["1", "2", "3", "4"]
-    });
-    session.wait_for("workspace 1 is shown", |_| panel.active() == ["1"]);
 
     // A window that asks for server-side decorations gets the stock titlebar, which draws its title.
     let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
@@ -83,20 +78,16 @@ fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
         window_of(session, "framed").is_some_and(|window| window.width >= width * 0.9 && window.height >= height * 0.8)
     });
 
-    // Super+2 shows the second workspace, and the window of the first is hidden with it.
+    // Super+2 names no workspace: nothing switches and the window stays shown.
     let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_2);
-    session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
-    session.wait_for("the window of workspace 1 is hidden", |session| {
-        hidden(session, "framed")
-    });
-
-    // Four workspaces: Super+4 shows the fourth, and Super+5 is past the last one, so it does nothing.
-    keys.super_plus(KEY_4);
-    session.wait_for("Super+4 shows workspace 4", |_| panel.active() == ["4"]);
-    keys.super_plus(KEY_5);
     std::thread::sleep(std::time::Duration::from_millis(500));
-    assert_eq!(panel.active(), ["4"], "there is no fifth workspace");
+    assert!(
+        !hidden(&session, "framed"),
+        "Super+2 switched to a workspace no configuration declared"
+    );
+    assert!(panel.workspaces().is_empty(), "{:?}", panel.workspaces());
+    assert!(panel.active().is_empty(), "{:?}", panel.active());
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
@@ -265,7 +256,7 @@ fn an_autostart_program_gets_the_session_display_and_no_descriptor_of_the_sessio
 }
 
 /// A configuration that declares three workspaces with names.
-const DECLARED: &str = r#"workspaces {
+const DECLARED: &str = r#"workspace-switcher {
     workspace "main" { name "Main" }
     workspace "web" { name "Web" }
     workspace "code" { name "Code" }
@@ -281,10 +272,16 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
     home.write("config/gnoblin/config.kdl", DECLARED);
     let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    session.wait_log("the last bundled plugin runs", |line| {
-        line.contains("the plugin media-keys runs from ")
-    });
+    // A bundled plugin with a section loads after the ones without: with its block, `workspace-switcher` runs after `media-keys`.
+    for plugin in ["media-keys", "workspace-switcher"] {
+        session.wait_log(&format!("the plugin {plugin} runs"), |line| {
+            line.contains(&format!("the plugin {plugin} runs from "))
+        });
+    }
     let mut panel = Panel::connect(&session.wayland_privileged());
+    session.wait_for("the configuration's workspaces are listed", |_| {
+        panel.workspaces() == ["main", "web", "code"]
+    });
     // Super+2 shows the second declared workspace: the desktop's own list is the configuration's, not one the compositor serves while
     // the desktop names none.
     let mut keys = Typist::connect(&session.wayland());
@@ -292,6 +289,36 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
     session.wait_for("Super+2 shows web", |_| panel.active() == ["web"]);
     assert_eq!(panel.workspaces(), ["main", "web", "code"]);
     assert_eq!(panel.names(), ["Main", "Web", "Code"]);
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// With `workspace-switcher false` nothing declares a workspace: an ext-workspace client is told of none, though a window opens and
+/// is placed (std keeps its internal desk as the container, named nowhere).
+#[test]
+fn with_the_workspace_switcher_off_a_client_sees_no_workspace() {
+    let prefix = Prefix::new();
+    prefix.install_bundled();
+    let home = Home::new();
+    home.write("config/gnoblin/config.kdl", "workspace-switcher false\n");
+    let mut session = Gnoblin::launch(home, Launch::guardian(&[]).with_binary(prefix.binary()));
+    session.wait_serving();
+    session.wait_log("the plugin media-keys runs", |line| {
+        line.contains("the plugin media-keys runs from ")
+    });
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("plain", "Plain");
+    session.wait_for("the window is in the tree", |session| {
+        window_of(session, "plain").is_some()
+    });
+    let mut panel = Panel::connect(&session.wayland_privileged());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(panel.workspaces().is_empty(), "{:?}", panel.workspaces());
+    assert!(panel.active().is_empty(), "{:?}", panel.active());
+    assert!(
+        !session.log_text().contains("the plugin workspace-switcher runs"),
+        "{}",
+        session.log_text()
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 

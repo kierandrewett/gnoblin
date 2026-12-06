@@ -53,26 +53,24 @@ fn reversing_the_layers_changes_which_value_wins() {
 
 #[test]
 fn a_later_list_replaces_an_earlier_one_instead_of_appending() {
+    let source = |id: &str| table([("type", text("xkb")), ("id", text(id))]);
     let defaults = table([(
-        "workspaces",
-        list(vec![
-            table([("id", text("one")), ("name", text("One"))]),
-            table([("id", text("two")), ("name", text("Two"))]),
-        ]),
+        "input-sources",
+        table([("sources", list(vec![source("us"), source("de")]))]),
     )]);
-    let user = table([(
-        "workspaces",
-        list(vec![table([("id", text("three")), ("name", text("Three"))])]),
-    )]);
+    let user = table([("input-sources", table([("sources", list(vec![source("gb")]))]))]);
     let config = Config::from_value(merge_layers(vec![defaults, user])).expect("valid");
     let ids: Vec<&str> = config
-        .workspaces
+        .input_sources
+        .as_ref()
+        .and_then(|sources| sources.sources.as_ref())
+        .expect("the sources")
         .iter()
-        .map(|workspace| workspace.id.as_deref().unwrap_or_default())
+        .map(|source| source.id.as_deref().unwrap_or_default())
         .collect();
     assert_eq!(
         ids,
-        vec!["three"],
+        vec!["gb"],
         "a list is replaced whole, so order and length come from one file"
     );
 }

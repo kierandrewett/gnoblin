@@ -339,7 +339,6 @@ member | seat.user_shaders | property bool ro | 0.2.0
 member | seat.visible | property bool rw | 0.2.0
 member | seat.warp | method () | 0.2.0
 member | seat.width | property double rw,animated | 0.2.0
-member | seat.workspaces | property list<string> ro | 0.2.0
 member | seat.x | property double rw,animated | 0.2.0
 member | seat.y | property double rw,animated | 0.2.0
 member | seat.z | property double rw,animated | 0.2.0

@@ -273,7 +273,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | --------------------- | ---------------------------------------------------- | ---------- | ------------------------------------------------------------ |
 | `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
-| `workspaces`          | The workspaces `workspace-switcher` makes            | Next login | [Workspaces](/guides/workspaces)                             |
+| `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                             |
 | `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
 | `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows) |
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |

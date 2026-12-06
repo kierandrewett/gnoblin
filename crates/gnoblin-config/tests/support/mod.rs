@@ -97,13 +97,6 @@ pub fn kitchen_sink() -> Value {
         ),
         ("window-management", table([("check-alive-timeout", int(2000))])),
         (
-            "workspaces",
-            list(vec![
-                table([("id", text("main")), ("name", text("Main"))]),
-                table([("id", text("chat")), ("name", text("Chat"))]),
-            ]),
-        ),
-        (
             "xwayland",
             table([("allow-grabs", flag(false)), ("scaling-factor", int(0))]),
         ),

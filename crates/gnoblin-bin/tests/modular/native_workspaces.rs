@@ -356,8 +356,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
                     .any(|prop| prop.key == "active_workspace" && prop.value_text == "side")
         })
     });
-    // The session declares no workspaces, so the manager lists the one implicit workspace and it stays the active one whichever workspace
-    // the plugin shows: what the client is told follows the declarations, and the seat's property above is what the plugin wrote.
+    // Back on main: the stock client is told one active workspace, the one the plugin shows, as the seat's property above says.
     keys.super_plus(key(0));
     session.wait_log("main is shown again", |line| {
         line.contains("workspaces: show main: true")
