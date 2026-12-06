@@ -304,8 +304,9 @@ fn transitions_styles_and_the_scene_write_what_the_reference_holds() {
             .any(|line| line.contains("key=effects") && line.contains("kind: \"shadow\"")),
         "{style:#?}"
     );
+    // The backdrop's blur and grades are kept in the style but drawn by no effect: the compositor has no backdrop blur.
     assert!(
-        style
+        !style
             .iter()
             .any(|line| line.contains("key=effects") && line.contains("kind: \"blur\"")),
         "{style:#?}"

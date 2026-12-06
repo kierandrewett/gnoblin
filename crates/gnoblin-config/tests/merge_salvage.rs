@@ -14,14 +14,21 @@ use support::{flag, int, list, number, table, text};
 #[test]
 fn the_last_layer_wins_and_tables_merge_by_key() {
     let defaults = table([
-        ("compositor", table([("blur", text("auto")), ("debug", flag(false))])),
+        (
+            "compositor",
+            table([("renderer", text("auto")), ("debug", flag(false))]),
+        ),
         ("cursor", table([("size", int(24))])),
     ]);
-    let user = table([("compositor", table([("blur", text("off"))]))]);
+    let user = table([("compositor", table([("renderer", text("gles"))]))]);
     let merged = merge_layers(vec![defaults, user]);
     let config = Config::from_value(merged).expect("valid");
     let compositor = config.compositor.as_ref().expect("compositor");
-    assert_eq!(compositor.blur, Some(gnoblin_config::Blur::Off), "the last layer wins");
+    assert_eq!(
+        compositor.renderer,
+        Some(gnoblin_config::RendererChoice::Gles),
+        "the last layer wins"
+    );
     assert_eq!(compositor.debug, Some(false), "an earlier key survives the merge");
     assert_eq!(config.cursor.as_ref().expect("cursor").size, Some(24));
 }
@@ -114,7 +121,7 @@ fn salvage_keeps_the_sections_that_validate() {
 #[test]
 fn salvage_reports_every_section_it_drops() {
     let document = table([
-        ("compositor", table([("blur", text("maybe"))])),
+        ("compositor", table([("renderer", text("maybe"))])),
         ("cursor", table([("size", int(0))])),
         ("keyring", table([("enabled", flag(true))])),
     ]);
@@ -125,7 +132,7 @@ fn salvage_reports_every_section_it_drops() {
         .iter()
         .map(|problem| problem.path.to_string())
         .collect();
-    assert_eq!(paths, vec!["compositor.blur", "cursor.size"]);
+    assert_eq!(paths, vec!["compositor.renderer", "cursor.size"]);
     assert_eq!(salvaged.config.keyring.as_ref().expect("keyring").enabled, Some(true));
 }
 

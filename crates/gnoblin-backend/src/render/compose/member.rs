@@ -132,6 +132,8 @@ pub mod window {
         LINGER_MS = "linger_ms";
         /// Whether the client destroyed the window while its node lingers.
         CLOSED = "closed";
+        /// The region its client asked to have blurred behind it.
+        BLUR_REGION = "blur_region";
     }
 }
 

@@ -14,9 +14,12 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
+gnoblin-window-match = { path = "../../crates/gnoblin-window-match" }
 
 [dev-dependencies]
-# The parity tests draw the plugin's program and the renderers' own blur side by side.
+# The config tests read a config.kdl as the session does.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+# The golden tests draw the plugin's program on GLES and Vulkan; gpu_time measures what it costs there.
 gnoblin-render = { path = "../../crates/gnoblin-render" }
 gnoblin-render-frame = { path = "../../crates/gnoblin-render-frame" }
 gnoblin-render-gles = { path = "../../crates/gnoblin-render-gles" }

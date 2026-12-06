@@ -53,7 +53,9 @@
         "<Super>Button1",
         "<Super>Button3"
       ],
-      "diagnostics": [],
+      "diagnostics": [
+        "not applied: style.backdropFilter: the compositor draws no backdrop blur or grade, so a BlurFilter, SaturateFilter, BrightnessFilter or ContrastFilter in it is not drawn; a blur behind a window is a ProgramFilter (the bundled `blur` plugin draws one)"
+      ],
       "log": [
         {
           "label": "filter",
@@ -81,7 +83,7 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"shader\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
+                    "Properties { kind: \"shader\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
                   ]
                 },
                 "height": 300.0,
@@ -104,9 +106,8 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"#00000000\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"shader\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [] }",
-                    "Properties { kind: \"shader\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
+                    "Properties { kind: \"shader\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [] }",
+                    "Properties { kind: \"shader\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
                   ]
                 },
                 "height": 300.0,
@@ -127,7 +128,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shader\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
+                "Properties { kind: \"shader\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
               ]
             }
           },
@@ -137,9 +138,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shader\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [] }",
-                "Properties { kind: \"shader\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
+                "Properties { kind: \"shader\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [] }",
+                "Properties { kind: \"shader\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"fn effect(c: vec4<f32>, uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> { return c * p[0]; }\", params: [0.5, 2.0] }"
               ]
             }
           }

@@ -121,8 +121,8 @@ mod tests {
     #[test]
     fn a_setting_nothing_reads_is_reported_once_when_it_changes() {
         let mut applied = StartedDocuments::new(config("{}"));
-        let first = applied.notices(&config(r#"{"compositor":{"blur":"on"}}"#));
-        assert_eq!(texts(&first), ["compositor.blur: no effect, nothing reads it yet"]);
-        assert!(applied.notices(&config(r#"{"compositor":{"blur":"on"}}"#)).is_empty());
+        let first = applied.notices(&config(r#"{"compositor":{"debug":true}}"#));
+        assert_eq!(texts(&first), ["compositor.debug: no effect, nothing reads it yet"]);
+        assert!(applied.notices(&config(r#"{"compositor":{"debug":true}}"#)).is_empty());
     }
 }

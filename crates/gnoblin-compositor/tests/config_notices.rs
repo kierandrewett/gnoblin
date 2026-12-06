@@ -33,7 +33,7 @@ fn a_commit_names_what_the_running_compositor_cannot_apply_and_what_nothing_read
     let mut runtime = runtime(&mut ends);
 
     let first = runtime
-        .commit_config_reporting(br#"{"compositor":{"renderer":"software","blur":"on"},"keyring":{"enabled":false}}"#)
+        .commit_config_reporting(br#"{"compositor":{"renderer":"software","debug":true},"keyring":{"enabled":false}}"#)
         .expect("the first commit");
     let restart: Vec<&str> = first
         .notices
@@ -53,13 +53,13 @@ fn a_commit_names_what_the_running_compositor_cannot_apply_and_what_nothing_read
         .map(|notice| notice.text.as_str())
         .collect();
     assert_eq!(unused.len(), 1, "{:?}", first.notices);
-    assert!(unused[0].starts_with("compositor.blur: no effect"), "{unused:?}");
+    assert!(unused[0].starts_with("compositor.debug: no effect"), "{unused:?}");
 
     // The services role starts after this commit and reads what it saved, so the keyring
     // setting the first commit carried is not pending; the same document again changes
     // nothing, so the unused setting is not reported twice, but the renderer still waits.
     let again = runtime
-        .commit_config_reporting(br#"{"compositor":{"renderer":"software","blur":"on"},"keyring":{"enabled":false}}"#)
+        .commit_config_reporting(br#"{"compositor":{"renderer":"software","debug":true},"keyring":{"enabled":false}}"#)
         .expect("the same document again");
     assert_eq!(again.revision, first.revision + 1);
     assert_eq!(again.notices.len(), 1, "{:?}", again.notices);
@@ -71,7 +71,7 @@ fn a_commit_names_what_the_running_compositor_cannot_apply_and_what_nothing_read
 
     // A later change to a service's setting is the one that waits for that service to restart.
     let later = runtime
-        .commit_config_reporting(br#"{"compositor":{"renderer":"software","blur":"on"},"keyring":{"enabled":true}}"#)
+        .commit_config_reporting(br#"{"compositor":{"renderer":"software","debug":true},"keyring":{"enabled":true}}"#)
         .expect("a later commit");
     let texts: Vec<&str> = later.notices.iter().map(|notice| notice.text.as_str()).collect();
     assert!(

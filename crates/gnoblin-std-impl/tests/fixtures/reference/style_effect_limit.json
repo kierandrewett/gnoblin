@@ -64,7 +64,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -74,7 +74,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           }
@@ -85,7 +85,7 @@
       "actions": [
         {
           "action": "eval",
-          "js": "gnoblin.clients.style.shadows = new Array(8).fill({ blur: 2 }); gnoblin.clients.style.borders = new Array(8).fill({ width: 1 });\ngnoblin.clients.style.backdropFilter = [{ blur: 12 }];"
+          "js": "gnoblin.clients.style.shadows = new Array(8).fill({ blur: 2 }); gnoblin.clients.style.borders = new Array(8).fill({ width: 1 });\ngnoblin.clients.style.background = '#000';"
         }
       ],
       "claims_held": [
@@ -110,7 +110,7 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,

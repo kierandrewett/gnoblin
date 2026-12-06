@@ -13,8 +13,9 @@
 # later minor is released, a golden of that minor is added beside these with the same recipe, and these are kept.)
 #
 # The effects plugin is the exception to "built from the SDK of base": it is built in a detached worktree of base with
-# effects-sdk.patch applied, which takes only the shader fields (`source`, `params`, `n_params`) out of `GnoblinEffect` and the SDK
-# line that fills them, so the struct is the 152 bytes it was before it grew. It exists to show that a plugin built before a field
+# effects-sdk.patch applied, which takes the fields appended after `colour` (shader: `source`, `params`, `n_params`; program:
+# `program`, `n_program`, `pad`) out of `GnoblinEffect` and the SDK lines that fill them, so the struct is the 104 bytes it was
+# before it grew. It exists to show that a plugin built before a field
 # was appended to a struct passed as an array runs on the library that has the field (crates/gnoblin-core-abi/DESIGN.md). Its
 # source is the one in this directory; only the struct it was compiled with is the old one. The patched tree is never committed.
 #
@@ -44,7 +45,8 @@ if [ "$mode" = write ] && [ "${GNOBLIN_GOLDEN_OWNER:-}" != yes ]; then
     exit 1
 fi
 
-# The SDK the effects plugin is built against: base with effects-sdk.patch (GnoblinEffect without its shader fields, 152 bytes).
+# The SDK the effects plugin is built against: base with effects-sdk.patch (GnoblinEffect without its shader and program fields,
+# 104 bytes).
 effects_patch="$here/effects-sdk.patch"
 
 scratch="$(mktemp -d)"
@@ -122,7 +124,7 @@ catalog="$(sed -n 's/^pub(crate) const CATALOG_HASH: u64 = \(0x[0-9a-f]*\);$/\1/
     echo "toolchain $(rustc --version)"
     line_for core-only "$core"
     line_for std "$std"
-    echo "# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader fields (152 bytes)."
+    echo "# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader and program fields (104 bytes)."
     line_for core-only "$effects"
 } >"$here/golden.lock"
 echo "wrote golden.lock and bin/ (SDK sources of $base)" >&2

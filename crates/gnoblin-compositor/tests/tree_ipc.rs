@@ -360,11 +360,10 @@ fn a_tags_and_an_effects_set_travel_the_wire_and_come_back_in_the_change_batch()
         key: "effects".to_owned(),
         value_kind: "list_effect".to_owned(),
         value_effects: vec![effect::Properties {
-            kind: "blur".to_owned(),
-            downscale: 2,
-            passes: 3,
+            kind: "shadow".to_owned(),
+            offset_y: 4.0,
             blur_radius: 12.0,
-            tint: "#10203040".to_owned(),
+            colour: "#10203040".to_owned(),
             ..Default::default()
         }],
         ..Default::default()
@@ -388,9 +387,9 @@ fn a_tags_and_an_effects_set_travel_the_wire_and_come_back_in_the_change_batch()
         .expect("the effects set is published");
     assert_eq!(effects.value_kind, "list_effect");
     assert_eq!(effects.value_effects.len(), 1);
-    assert_eq!(effects.value_effects[0].kind, "blur");
-    assert_eq!(effects.value_effects[0].downscale, 2);
-    assert_eq!(effects.value_effects[0].passes, 3);
+    assert_eq!(effects.value_effects[0].kind, "shadow");
+    assert_eq!(effects.value_effects[0].offset_y, 4.0);
+    assert_eq!(effects.value_effects[0].colour, "#10203040");
     session.stop().expect("the session stops cleanly");
 }
 
@@ -736,14 +735,6 @@ fn a_shader_on_the_software_renderer_is_reported_skipped_by_the_renderer() {
         value_kind: "list_effect".to_owned(),
         value_effects: vec![
             effect::Properties {
-                kind: "blur".to_owned(),
-                downscale: 2,
-                passes: 3,
-                blur_radius: 12.0,
-                tint: "#10203040".to_owned(),
-                ..Default::default()
-            },
-            effect::Properties {
                 kind: "shadow".to_owned(),
                 offset_y: 4.0,
                 blur_radius: 12.0,
@@ -797,7 +788,7 @@ fn a_shader_on_the_software_renderer_is_reported_skipped_by_the_renderer() {
     assert_eq!(
         skipped.value_texts,
         vec!["shader: unsupported-by-renderer".to_owned()],
-        "the software renderer draws a blur, a shadow and a border but not a shader, and a node with a shader says so"
+        "the software renderer draws a shadow and a border but not a shader, and a node with a shader says so"
     );
     session.stop().expect("the session stops cleanly");
 }

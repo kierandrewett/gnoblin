@@ -2,13 +2,13 @@
 //!
 //! A renderer turns these numbers into GPU or CPU work and decides nothing about them: which filter a layer has and the
 //! grade it implies, where an outer shadow's quad is and how far it blurs, what an inset shadow's offset, spread and blur
-//! are, where a border's band of signed distance lies and how far its quad is grown, and how far a blur's taps reach. A
+//! are, where a border's band of signed distance lies and how far its quad is grown, and how far a filter blur's taps reach. A
 //! rounding or clamping rule changes here, once, and the GLES, Vulkan and software renderers change with it.
 //!
 //! Every function takes `factor`, the physical pixels to a logical one (the frame's scale), and answers in physical
 //! pixels.
 
-use gnoblin_render::{BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, Pass, ProgramPass, Shadow};
+use gnoblin_render::{Border, Effects, FilterParams, Pass, ProgramPass, Shadow};
 use gnoblin_types::{Rect, Size};
 
 use crate::shader::uniforms::ProgramBlock;
@@ -62,16 +62,6 @@ pub struct BlurReach {
 }
 
 impl BlurReach {
-    /// A backdrop blur: at least a pixel of radius, and `passes` horizontal and vertical sweeps, each reaching as far again.
-    #[must_use]
-    pub fn backdrop(blur: &BlurParams, factor: f32) -> Self {
-        let radius = (blur.radius * factor).clamp(1.0, MAX_RADIUS);
-        Self {
-            radius,
-            reach: blur.passes.clamp(1, MAX_BLUR_PASSES) * sweep_reach(radius),
-        }
-    }
-
     /// A filter's blur of the picture of everything the layer paints: one pass, and no reach when it does not blur.
     #[must_use]
     pub fn filter(filter: &FilterParams, factor: f32) -> Self {
@@ -380,19 +370,12 @@ mod tests {
     fn a_blur_reaches_four_taps_a_third_of_its_radius_apart_per_sweep() {
         // A radius of 6 spreads the taps 2 pixels, so a sweep reaches 4 * 2 + 1 = 9 (rounded up from 8.33).
         assert_eq!(sweep_reach(6.0), 9);
-        let blur = BlurParams {
-            radius: 3.0,
-            passes: 2,
-            ..BlurParams::default()
+        let filter = FilterParams {
+            blur: 3.0,
+            ..FilterParams::IDENTITY
         };
-        assert_eq!(BlurReach::backdrop(&blur, 2.0), BlurReach { radius: 6.0, reach: 18 });
-        // A backdrop blur has at least a pixel of radius; a filter that does not blur reaches nothing.
-        let none = BlurParams {
-            radius: 0.0,
-            passes: 1,
-            ..BlurParams::default()
-        };
-        assert_eq!(BlurReach::backdrop(&none, 1.0).radius, 1.0);
+        assert_eq!(BlurReach::filter(&filter, 2.0), BlurReach { radius: 6.0, reach: 9 });
+        // A filter that does not blur reaches nothing.
         assert_eq!(
             BlurReach::filter(&FilterParams::IDENTITY, 2.0),
             BlurReach { radius: 0.0, reach: 0 }

@@ -180,8 +180,6 @@ abi_consts! {
     pub const VALUE_TEXTS: u32 = 8;
     /// `GnoblinValue.kind`: a list of effects: `ptr` points at `len` `GnoblinEffect`s (a node's `effects`). Only a write carries it.
     pub const VALUE_EFFECTS: u32 = 9;
-    /// `GnoblinEffect.kind`: a backdrop blur.
-    pub const EFFECT_BLUR: u32 = 1;
     /// `GnoblinEffect.kind`: a drop shadow.
     pub const EFFECT_SHADOW: u32 = 2;
     /// `GnoblinEffect.kind`: a border stroke.
@@ -546,23 +544,18 @@ abi_structs! {
     pub struct GnoblinEffect {
         /// Size of this struct, set by the caller.
         pub size: u32,
-        /// `EFFECT_BLUR`, `EFFECT_SHADOW`, `EFFECT_BORDER`, `EFFECT_SHADER`, `EFFECT_BACKGROUND` or `EFFECT_FILTER`.
+        /// `EFFECT_SHADOW`, `EFFECT_BORDER`, `EFFECT_SHADER`, `EFFECT_BACKGROUND`, `EFFECT_FILTER` or `EFFECT_PROGRAM`. Kind 1,
+        /// the backdrop blur the compositor no longer draws, is refused.
         pub kind: u32,
-        /// Blur: the backdrop is sampled at `1 / downscale` of full resolution.
-        pub downscale: u32,
-        /// Blur: the number of passes.
-        pub passes: u32,
         /// Border: the stroke lies inside the silhouette when nonzero. Shadow: the shadow lies inside the node's shape.
         pub inset: u32,
         /// Shadow: the shadow follows the whole frame (titlebar included) when nonzero.
         pub frame: u32,
-        /// Blur: grain from 0 to 1.
-        pub noise: f64,
-        /// Blur and filter: brightness multiplier, 1 leaves it.
+        /// Filter: brightness multiplier, 1 leaves it.
         pub brightness: f64,
-        /// Blur and filter: contrast multiplier, 1 leaves it.
+        /// Filter: contrast multiplier, 1 leaves it.
         pub contrast: f64,
-        /// Blur and filter: saturation multiplier, 1 leaves it.
+        /// Filter: saturation multiplier, 1 leaves it.
         pub saturation: f64,
         /// Shadow: horizontal offset in logical pixels.
         pub offset_x: f64,
@@ -576,10 +569,6 @@ abi_structs! {
         pub width: f64,
         /// Border: distance of the stroke from the silhouette's edge.
         pub offset: f64,
-        /// Blur: the kernel name (`kawase`); empty reads as the compositor's default.
-        pub algorithm: GnoblinStr,
-        /// Blur: the tint as `#rrggbb` or `#rrggbbaa`; empty is none.
-        pub tint: GnoblinStr,
         /// Shadow, border and background: the colour as `#rrggbb` or `#rrggbbaa`.
         pub colour: GnoblinStr,
         /// Shader: the WGSL source, at most 16 KiB; empty for any other kind.

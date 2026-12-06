@@ -72,14 +72,15 @@ worst case is the bare client, which is never hidden by a reload.
 ## Effect programs
 
 `Pass::Program` (`src/effect.rs`) is the general effect a plugin writes: up to 20 passes of WGSL, each drawn into an offscreen
-picture, the last of which is the node's glass. The renderers' own looks (blur, and next shadows, borders and corners) move
-onto it, so a plugin has the control Wayfire's plugins have, without a plugin writing renderer code.
+picture, the last of which is the node's glass. The renderers' own looks move onto it: the built-in backdrop blur is gone
+and the bundled `blur` plugin draws it as a program; shadows, borders and corners are next. A plugin has the control
+Wayfire's plugins have, without a plugin writing renderer code.
 
 - **One language, WGSL.** naga reads WGSL natively and validates it fully, and the sandbox checks (`gnoblin-render-frame`
   `shader::user`, shared through `Contract`) walk naga's IR. naga writes GLSL ES 3.10 for GLES and SPIR-V for Vulkan, so a
   plugin ships one source. naga's GLSL front end is less complete, which is why the source is not GLSL. The software
   renderer draws no programs: it is the CPU path, and a program there is `unsupported-by-renderer`.
-- **The glass slot.** The last pass draws where a backdrop blur drew: below the node's background and content, in the
+- **The glass slot.** The last pass draws where the built-in backdrop blur drew: below the node's background and content, in the
   node's group, faded with the node and cut to its corners. A program therefore changes what is behind a node without
   taking over how the node itself is drawn, and the corner clip and opacity stay the compositor's.
 - **Two inputs a pass.** `first` and `second` cover a single-input chain (a blur) and a mix (a bloom over its source)
@@ -95,6 +96,6 @@ onto it, so a plugin has the control Wayfire's plugins have, without a plugin wr
   them. A pass's pictures are read only by later passes, and the last only by the frame: nothing a program computes is
   returned to the plugin, so a program cannot read another client's pixels out of the session.
 - **Where it is drawn.** GLES draws the passes as the layer is painted (`gnoblin-render-gles` `effects.rs`). Vulkan plans
-  them as images drawn before the frame, the way it drew a blur (`gnoblin-render-vulkan` `blur.rs`): the backdrop and
+  them as images drawn before the frame, as it draws a filter blur (`gnoblin-render-vulkan` `blur.rs`): the backdrop and
   the content into images of the area, each pass into an image of the area at its scale, and the last as the lead draw of
   the node's group.

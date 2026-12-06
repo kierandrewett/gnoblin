@@ -967,6 +967,26 @@ fn watch_in_a_plugin_section_is_a_removed_key_a_warning_and_dropped() {
     );
 }
 
+/// `compositor.blur` was a core setting nothing read; the blur behind windows is the `blur` plugin's. A file that still says
+/// it is accepted with a warning that names it and the plugin's section, and the rest of `compositor` is kept.
+#[test]
+fn compositor_blur_is_a_removed_setting_a_warning_that_names_the_blur_plugin_and_dropped() {
+    let document = document("compositor {\n    blur \"on\"\n    debug true\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["compositor"]),
+        &Value::table([("debug", Value::Bool(true))]),
+        "the section's other setting stays and `blur` is dropped"
+    );
+    let found = warnings(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("config.kdl:2:5: `compositor.blur` was removed, and this line does nothing: the blur behind windows is the bundled `blur` plugin's"),
+        "{found:?}"
+    );
+    assert!(found[0].contains("`blur { radius 12 }`"), "{found:?}");
+}
+
 #[test]
 fn a_leaf_with_a_boolean_is_a_plugin_section_that_sets_enabled() {
     let document = document("overview false\nfirefox-rules true\ndwindle {\n    enabled false\n}\n");
@@ -1199,7 +1219,7 @@ fn the_approved_sample_with_an_empty_drop_in_directory_is_the_main_file_alone() 
 
 #[test]
 fn salvage_keeps_the_sections_that_validate_when_one_does_not() {
-    let document = document("cursor {\n    size 24\n}\ncompositor {\n    blur \"bright\"\n}\n");
+    let document = document("cursor {\n    size 24\n}\ncompositor {\n    renderer \"bright\"\n}\n");
     assert!(document.config.as_ref().is_some_and(Result::is_err));
     let salvaged = document.salvage().expect("nothing blocked the lowering");
     assert_eq!(salvaged.config.cursor.as_ref().and_then(|cursor| cursor.size), Some(24));
@@ -1209,7 +1229,7 @@ fn salvage_keeps_the_sections_that_validate_when_one_does_not() {
     assert!(
         document
             .describe(&report.problems()[0])
-            .starts_with("config.kdl:5:10: compositor.blur")
+            .starts_with("config.kdl:5:14: compositor.renderer")
     );
 }
 

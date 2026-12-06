@@ -49,7 +49,7 @@
 //! | `scene` | The node tree, transforms, damage recording, hit testing |
 //! | `damage` | Per-output damage rectangles and the merge rule |
 //! | `tween` | Animation tracks and their terminal reports |
-//! | `effect` | Per-node visual effects (blur, shadow, border, background, filter, shader) |
+//! | `effect` | Per-node visual effects (shadow, border, background, filter, shader, program) |
 //! | `property` | Typed visual property values and their kinds |
 //! | `camera`, `matrix` | Perspective and orthographic projection, 4x4 matrices |
 //! | `easing` | Timing curves for tracks |
@@ -78,7 +78,7 @@
 //! 3. Damage misses a child of a transformed parent:
 //!    `scene::tests::damage_covers_a_child_of_a_transformed_parent`.
 //! 4. An effect pass with a value outside its range, or a shadow with a depth offset, is accepted:
-//!    `effect::tests::a_blur_refuses_an_out_of_range_value_by_name`,
+//!    `effect::tests::a_filter_is_validated_by_field_and_its_blur_pads_the_node`,
 //!    `effect::tests::a_3d_shadow_offset_is_refused_by_name`.
 //! 5. Retarget jumps the value: `tween::tests::retarget_never_jumps_the_value`.
 //! 6. A move leaves the old pixels behind:
@@ -165,12 +165,11 @@ pub use camera::{Camera, CameraError, Projection};
 
 /// Damage rectangles per output and the merge helper.
 pub use damage::{Damage, OutputDamage, merge_rects};
-/// Per-node visual effects (blur, shadow, border, background, filter, shader, program) and their limits.
+/// Per-node visual effects (shadow, border, background, filter, shader, program) and their limits.
 pub use effect::{
-    BlurParams, Border, EffectError, EffectExtent, Effects, FilterParams, MAX_BLUR_GRADE, MAX_BLUR_PASSES,
-    MAX_BLUR_RADIUS, MAX_PASSES, MAX_PROGRAM_PAD, MAX_PROGRAM_PASSES, MAX_PROGRAMS, MAX_SHADER_PARAMS,
-    MAX_SHADER_SOURCE_BYTES, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, MIN_BLUR_DOWNSCALE, PROGRAM_DOWNSCALES, Pass,
-    PassInput, Program, ProgramPass, ShaderKey, ShaderPass, Shadow,
+    Border, EffectError, EffectExtent, Effects, FilterParams, MAX_BLUR_RADIUS, MAX_GRADE, MAX_PASSES, MAX_PROGRAM_PAD,
+    MAX_PROGRAM_PASSES, MAX_PROGRAMS, MAX_SHADER_PARAMS, MAX_SHADER_SOURCE_BYTES, MAX_SHADERS, MAX_SINGLE, MAX_STACKED,
+    PROGRAM_DOWNSCALES, Pass, PassInput, Program, ProgramPass, ShaderKey, ShaderPass, Shadow,
 };
 /// Geometry and identity types re-exported from `gnoblin-types`.
 pub use gnoblin_types::{OutputId, PointF, Rect, RectF, Scale, Transform, Unsupported3d, Unsupported3dField, Vec3};

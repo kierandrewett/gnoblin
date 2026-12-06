@@ -238,11 +238,12 @@ type = "double"
 since = "0.2.0"
 optional = true
 
-# One entry of a `filter` or `backdrop_filter` list: what it does is its `kind`. Of a `backdrop_filter` a `blur` is the one the compositor
-# draws, and a `program` is only taken by a `backdrop_filter`. A script does not build this record: it builds one of the variants below, a
-# class of its own in each language (`BlurFilter`, `SaturateFilter`, `BrightnessFilter`, `ContrastFilter`, `ShaderFilter`,
-# `ProgramFilter`), and the list takes any of them. The record is what crosses the wire, so a variant carries its values in the fields
-# below: the `radius` of a blur and the `amount` of a grade are the `amount`.
+# One entry of a `filter` or `backdrop_filter` list: what it does is its `kind`. The compositor draws no backdrop blur or grade of its
+# own: of a `backdrop_filter` only a `shader` and a `program` are drawn (a blur behind a window is a `program`, as the bundled `blur`
+# plugin writes), and the others are said in the window's `unapplied`. A `program` is only taken by a `backdrop_filter`. A script does
+# not build this record: it builds one of the variants below, a class of its own in each language (`BlurFilter`, `SaturateFilter`,
+# `BrightnessFilter`, `ContrastFilter`, `ShaderFilter`, `ProgramFilter`), and the list takes any of them. The record is what crosses
+# the wire, so a variant carries its values in the fields below: the `radius` of a blur and the `amount` of a grade are the `amount`.
 [[object]]
 name = "filter"
 since = "0.2.0"
@@ -277,7 +278,8 @@ type = "object:program"
 since = "0.2.0"
 optional = true
 
-# A Gaussian-style blur. Of a `backdrop_filter` it blurs what is behind the window.
+# A Gaussian-style blur of the window's own picture. Of a `backdrop_filter` it is not drawn (said in `unapplied`); a blur behind the
+# window is a `program`.
 [[object.variant]]
 name = "blur_filter"
 tag = "blur"
@@ -906,7 +908,8 @@ name = "filter"
 type = "list<object:filter>"
 since = "0.2.0"
 
-# The filters of what is behind the window. A `blur` in it is the one the compositor draws. Writing the list sets it whole; at most 8.
+# The filters of what is behind the window. Only a `shader` and a `program` in it are drawn: the compositor draws no backdrop blur or
+# grade of its own, and the window's `unapplied` names the entries it left. Writing the list sets it whole; at most 8.
 [[object.property]]
 name = "backdrop_filter"
 type = "list<object:filter>"
@@ -1101,7 +1104,7 @@ name = "style_list"
 since = "0.2.0"
 example.rust = '''
 use gnoblin::Gnoblin;
-use gnoblin::std::{BlurFilter, Border, CornerRadius, Shadow};
+use gnoblin::std::{Border, CornerRadius, Shadow};
 use gnoblin::std::prelude::*;
 
 #[gnoblin::main]
@@ -1124,7 +1127,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         color: "#0006".to_owned(),
         ..Shadow::default()
     })?;
-    style.backdrop_filter_list()?.add(&BlurFilter { radius: 18.0 }.into())?;
     Ok(())
 }
 '''

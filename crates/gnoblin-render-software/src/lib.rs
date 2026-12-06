@@ -34,23 +34,22 @@
 //!   curve are put back as they were, weighted by the shader's own coverage (`raster::fade`). A layer that is one part of
 //!   a larger frame (a window's content under its titlebar) rounds to the frame's rectangle, its `silhouette`, and not
 //!   to its own.
-//! - **Shadows (outer and inset), borders, a background and the backdrop blur are computed on the CPU** (`layers.rs`, `raster.rs`, `blur.rs`). Pixman
-//!   has no soft mask and no blur, so the pixels a layer's effects change are read back, computed in memory with the
-//!   arithmetic of the GLES shaders and written over the damaged pixels. A shadow falls off by the shader's smoothstep
-//!   (an inset one by its reflection), a border's band is anti-aliased at both its edges and at a rounded corner, and
-//!   the blur is the shader's nine-tap Gaussian, swept `passes` times, then graded by `gnoblin_render_frame::grade`, the
-//!   function the GPU shaders are checked against, so the colours agree. A blur with a `downscale` is reduced and
-//!   swept as the GLES blur is: the region it reads (the layer grown by the sweeps' reach) halved through a bilinear tap
-//!   to `ceil(size * downscale)`, swept there and read back up through a bilinear tap (`blur.rs`). A `filter` grades
-//!   each piece of the layer as it is drawn, and one that blurs draws the pieces into a transparent picture of their own,
-//!   blurs and grades that and composes it over the frame, as the GLES renderer does (`layers.rs`, "The filter"). The
-//!   shared goldens (`tests/golden.rs`) hold all of it to the GPU pictures.
+//! - **Shadows (outer and inset), borders, a background and a filter's blur are computed on the CPU** (`layers.rs`,
+//!   `raster.rs`, `blur.rs`). Pixman has no soft mask and no blur, so the pixels a layer's effects change are read back,
+//!   computed in memory with the arithmetic of the GLES shaders and written over the damaged pixels. A shadow falls off
+//!   by the shader's smoothstep (an inset one by its reflection), and a border's band is anti-aliased at both its edges
+//!   and at a rounded corner. A `filter` grades each piece of the layer as it is drawn (`gnoblin_render_frame::grade`,
+//!   the function the GPU shaders are checked against, so the colours agree), and one that blurs draws the pieces into
+//!   a transparent picture of their own, blurs that with the shader's nine-tap Gaussian (`blur.rs`), grades it and
+//!   composes it over the frame, as the GLES renderer does (`layers.rs`, "The filter"). The shared goldens
+//!   (`tests/golden.rs`) hold all of it to the GPU pictures.
 //!
 //! What it does not draw, and why:
 //!
 //! - **A user shader.** It is WGSL, and running it needs the compiler and the GPU of the other renderers; there is no
 //!   CPU WGSL interpreter. A layer with a shader is drawn without it, the node's `skipped` list says
-//!   `shader: unsupported-by-renderer`, and the log says why once.
+//!   `shader: unsupported-by-renderer`, and the log says why once. An effect `program` (the `blur` plugin's) is WGSL
+//!   too: the layer is drawn without it and its `skipped` list says `program: unsupported-by-renderer`.
 //! - **Effects on a layer placed in depth** (a `model` matrix). The layer is drawn flat, as before, without its effects.
 //! - **Four different corner radii**, which the node cannot state yet.
 //!
@@ -138,15 +137,15 @@ pub struct Software {
 
 /// What the software renderer draws.
 ///
-/// A blur, a shadow (outer and inset), a border, a background and a filter (its grade and its blur), each computed on
-/// the CPU (the `layers` module): the blur is the GLES kernel, reduction and grade, the shadows' falloff and the
-/// border's edge are the shaders' own arithmetic, and a filter is drawn as GLES draws it. It has no WGSL interpreter, so
-/// a node's `shader` pass is named in its `skipped` list as `shader: unsupported-by-renderer` and the renderer logs why
-/// once. A View is drawn on the CPU: this renderer is that path's reference.
+/// A shadow (outer and inset), a border, a background and a filter (its grade and its blur), each computed on the CPU
+/// (the `layers` module): the shadows' falloff, the border's edge and the filter's blur are the shaders' own arithmetic,
+/// and a filter is drawn as GLES draws it. It has no WGSL interpreter, so a node's `shader` pass and its `program` are
+/// named in its `skipped` list as `shader: unsupported-by-renderer` and `program: unsupported-by-renderer`. A View is
+/// drawn on the CPU: this renderer is that path's reference.
 impl Software {
     /// What this renderer's code draws, on any machine: it needs no device.
     pub const DRAWS: Draws = Draws {
-        effect_kinds: &["blur", "shadow", "inset-shadow", "border", "background", "filter"],
+        effect_kinds: &["shadow", "inset-shadow", "border", "background", "filter"],
         views: false,
     };
 

@@ -487,6 +487,11 @@ struct WindowNode {
     appmenu: (String, String),
     /// The pair last published to the node.
     published_appmenu: (String, String),
+    /// The region the client asked to have blurred behind the window (`ext-background-effect-v1`), four numbers per
+    /// rectangle from the window geometry's top-left; empty for none, which is the schema's default.
+    blur_region: Vec<f64>,
+    /// The region last published to the node.
+    published_blur_region: Vec<f64>,
     /// The rectangle the window's node takes hits over beyond its own bounds, in surface-local pixels: the surface
     /// tree's, when a subsurface reaches past the root surface.
     hit_extent: Option<Rect>,
@@ -1200,6 +1205,8 @@ impl Composer {
                 published_decoration: (DecorationWanted::Unset, WindowDecoration::Client),
                 appmenu: (String::new(), String::new()),
                 published_appmenu: (String::new(), String::new()),
+                blur_region: Vec::new(),
+                published_blur_region: Vec::new(),
                 applied_size: None,
                 published_geometry: None,
                 hit_extent: None,
@@ -1475,6 +1482,33 @@ impl Composer {
         for (key, text) in changes {
             self.write(node, key, TreeValue::Text(text));
         }
+    }
+
+    /// Records the blur region a window's client committed (`x`, `y`, `width`, `height` per rectangle, from the window
+    /// geometry's top-left) and publishes it to the node's `blur_region` when it changed. Empty is no region, which is the
+    /// schema's default.
+    pub fn set_window_blur_region(&mut self, window: WindowId, region: Vec<f64>) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        entry.blur_region = region;
+        self.publish_blur_region(window);
+    }
+
+    /// Publishes a window's `blur_region` when it differs from what its node holds.
+    fn publish_blur_region(&mut self, window: WindowId) {
+        let Some(entry) = self.windows.get_mut(&window) else {
+            return;
+        };
+        let Some(node) = entry.node else {
+            return;
+        };
+        if entry.blur_region == entry.published_blur_region {
+            return;
+        }
+        entry.published_blur_region.clone_from(&entry.blur_region);
+        let region = entry.blur_region.clone();
+        self.write(node, member::window::BLUR_REGION, TreeValue::ListDouble(region));
     }
 
     /// Publishes a window's `decoration_wanted` and `decoration` when they differ from what its node holds.
@@ -3693,6 +3727,7 @@ impl Composer {
                         self.publish_relations(window);
                         self.publish_decoration(window);
                         self.publish_appmenu(window);
+                        self.publish_blur_region(window);
                         self.publish_dialogs_of(window);
                     }
                     Err(error) => {

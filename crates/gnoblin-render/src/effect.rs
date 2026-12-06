@@ -1,15 +1,15 @@
-//! Effects: an ordered list of named passes: blur, shadow, border, background, filter and the plugin's own shader.
+//! Effects: an ordered list of named passes: shadow, border, background, filter, the plugin's own shader and its program.
 //!
 //! The plan gives the renderer effects as GLES passes (Renderer card). This
 //! module is the scene-side description of those passes: a pass names what it
 //! is, carries the values the effect needs, and is validated where it enters
 //! the scene, so the renderer never has to guess. A shader the plugin wrote is a pass too
-//! ([`ShaderPass`]); the compositor ships blur, shadow (outer or inset), border, background and filter, and the tree
-//! refuses any other kind.
+//! ([`ShaderPass`]); the compositor ships shadow (outer or inset), border, background and filter, and the tree
+//! refuses any other kind. A blur behind a node is a plugin's [`Program`] (the bundled `blur` plugin draws one).
 //!
 //! Order is the pass order: a list is applied in the order it was pushed, which
-//! is what makes "blur then recolour" a different description from "recolour
-//! then blur".
+//! is what makes "grade then recolour" a different description from "recolour
+//! then grade".
 //!
 //! Shadow offsets are [`Vec3`] even though this build only accepts `z == 0`, for
 //! the same reason transforms are: a depth value is refused with the named
@@ -52,93 +52,16 @@ pub const MAX_SHADER_SOURCE_BYTES: usize = 16 * 1024;
 /// The most numbers a shader pass takes, read in the shader as `p[0..8]`.
 pub const MAX_SHADER_PARAMS: usize = 8;
 
-/// The largest blur radius a pass accepts, in logical pixels.
+/// The largest blur radius a shadow or a filter accepts, in logical pixels; also the bound of a border's width and offset and
+/// a shadow's spread.
 pub const MAX_BLUR_RADIUS: f32 = 100.0;
 
-/// The most blur passes one blur effect may run.
-pub const MAX_BLUR_PASSES: u32 = 8;
-
-/// The smallest fraction of full resolution a blur samples its backdrop at.
-pub const MIN_BLUR_DOWNSCALE: f32 = 0.125;
-
-/// The largest brightness, contrast or saturation multiplier a blur or a filter accepts.
+/// The largest brightness, contrast or saturation multiplier a filter accepts.
 ///
 /// The multipliers are plain gains: 1 leaves the picture unchanged, 0 removes the
 /// channel, and values above 1 boost it. The bound keeps a gain from blowing the
 /// picture out to white in one step.
-pub const MAX_BLUR_GRADE: f32 = 2.0;
-
-/// A blur pass over the node and how its blurred backdrop is graded.
-///
-/// Every value has a documented range. [`BlurParams::clamped`] brings any value into
-/// its range, and [`Pass::validate`] refuses a value outside it, so a caller that
-/// wants clamping rather than an error clamps first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BlurParams {
-    /// Radius in logical pixels, 0 to [`MAX_BLUR_RADIUS`].
-    pub radius: f32,
-    /// Blur passes, 1 to [`MAX_BLUR_PASSES`]. Each pass sweeps horizontally then
-    /// vertically, so more passes blur more at the same radius.
-    pub passes: u32,
-    /// Fraction of full resolution the backdrop is sampled at, from
-    /// [`MIN_BLUR_DOWNSCALE`] to 1. A smaller fraction is cheaper and blurrier.
-    pub downscale: f32,
-    /// A tint mixed over the blurred backdrop. Its alpha is the mix amount, so alpha 0
-    /// means no tint.
-    pub tint: Color,
-    /// Brightness gain, 0 to [`MAX_BLUR_GRADE`]; 1 is unchanged.
-    pub brightness: f32,
-    /// Contrast gain about mid grey, 0 to [`MAX_BLUR_GRADE`]; 1 is unchanged.
-    pub contrast: f32,
-    /// Saturation gain, 0 (grey) to [`MAX_BLUR_GRADE`]; 1 is unchanged.
-    pub saturation: f32,
-    /// Grain added after blurring, 0 to 1; 0 adds none.
-    pub noise: f32,
-}
-
-impl Default for BlurParams {
-    /// The schema's defaults: a 12 pixel radius, three passes at half resolution (the
-    /// schema's divisor 2), no tint, no grading and no grain.
-    fn default() -> Self {
-        Self {
-            radius: 12.0,
-            passes: 3,
-            downscale: 0.5,
-            tint: Color::TRANSPARENT,
-            brightness: 1.0,
-            contrast: 1.0,
-            saturation: 1.0,
-            noise: 0.0,
-        }
-    }
-}
-
-impl BlurParams {
-    /// These parameters with every value brought into its documented range.
-    ///
-    /// Out-of-range values clamp to the nearest bound. A non-finite value takes the
-    /// default for its field, because a NaN has no nearest bound. Clamping never fails.
-    #[must_use]
-    pub fn clamped(self) -> Self {
-        let default = Self::default();
-        let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
-        Self {
-            radius: finite(self.radius, default.radius).clamp(0.0, MAX_BLUR_RADIUS),
-            passes: self.passes.clamp(1, MAX_BLUR_PASSES),
-            downscale: finite(self.downscale, default.downscale).clamp(MIN_BLUR_DOWNSCALE, 1.0),
-            tint: Color {
-                r: finite(self.tint.r, 0.0).clamp(0.0, 1.0),
-                g: finite(self.tint.g, 0.0).clamp(0.0, 1.0),
-                b: finite(self.tint.b, 0.0).clamp(0.0, 1.0),
-                a: finite(self.tint.a, 0.0).clamp(0.0, 1.0),
-            },
-            brightness: finite(self.brightness, default.brightness).clamp(0.0, MAX_BLUR_GRADE),
-            contrast: finite(self.contrast, default.contrast).clamp(0.0, MAX_BLUR_GRADE),
-            saturation: finite(self.saturation, default.saturation).clamp(0.0, MAX_BLUR_GRADE),
-            noise: finite(self.noise, default.noise).clamp(0.0, 1.0),
-        }
-    }
-}
+pub const MAX_GRADE: f32 = 2.0;
 
 /// A shadow pass: a drop shadow drawn behind the node, or with `inset` a shadow cast inwards from its edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -198,14 +121,13 @@ pub struct Border {
 /// [`FilterParams::clamped`] brings any value into it and [`Pass::validate`] refuses one outside.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FilterParams {
-    /// Blur radius in logical pixels, 0 to [`MAX_BLUR_RADIUS`]; 0 does not blur. The radius means what a backdrop blur's does:
-    /// the Gaussian's sigma is half of it.
+    /// Blur radius in logical pixels, 0 to [`MAX_BLUR_RADIUS`]; 0 does not blur. The Gaussian's sigma is half of it.
     pub blur: f32,
-    /// Saturation gain, 0 (grey) to [`MAX_BLUR_GRADE`]; 1 is unchanged.
+    /// Saturation gain, 0 (grey) to [`MAX_GRADE`]; 1 is unchanged.
     pub saturate: f32,
-    /// Brightness gain, 0 to [`MAX_BLUR_GRADE`]; 1 is unchanged.
+    /// Brightness gain, 0 to [`MAX_GRADE`]; 1 is unchanged.
     pub brightness: f32,
-    /// Contrast gain about mid grey, 0 to [`MAX_BLUR_GRADE`]; 1 is unchanged.
+    /// Contrast gain about mid grey, 0 to [`MAX_GRADE`]; 1 is unchanged.
     pub contrast: f32,
 }
 
@@ -237,16 +159,16 @@ impl FilterParams {
         self.saturate != 1.0 || self.brightness != 1.0 || self.contrast != 1.0
     }
 
-    /// These parameters with every value brought into its documented range, as [`BlurParams::clamped`] does: a value
+    /// These parameters with every value brought into its documented range: a value
     /// out of range takes the nearest bound and a non-finite one takes the identity's.
     #[must_use]
     pub fn clamped(self) -> Self {
         let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
         Self {
             blur: finite(self.blur, Self::IDENTITY.blur).clamp(0.0, MAX_BLUR_RADIUS),
-            saturate: finite(self.saturate, Self::IDENTITY.saturate).clamp(0.0, MAX_BLUR_GRADE),
-            brightness: finite(self.brightness, Self::IDENTITY.brightness).clamp(0.0, MAX_BLUR_GRADE),
-            contrast: finite(self.contrast, Self::IDENTITY.contrast).clamp(0.0, MAX_BLUR_GRADE),
+            saturate: finite(self.saturate, Self::IDENTITY.saturate).clamp(0.0, MAX_GRADE),
+            brightness: finite(self.brightness, Self::IDENTITY.brightness).clamp(0.0, MAX_GRADE),
+            contrast: finite(self.contrast, Self::IDENTITY.contrast).clamp(0.0, MAX_GRADE),
         }
     }
 }
@@ -629,14 +551,12 @@ impl Program {
 /// One named pass in an effect chain.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pass {
-    /// A blur.
-    Blur(BlurParams),
     /// A drop shadow.
     Shadow(Shadow),
     /// A border.
     Border(Border),
-    /// One colour filling the node's rounded shape, below its content and above a backdrop blur. The colour has straight
-    /// alpha, so a translucent background tints whatever a blur shows under it.
+    /// One colour filling the node's rounded shape, below its content and above a program's glass. The colour has straight
+    /// alpha, so a translucent background tints whatever a backdrop program shows under it.
     Background {
         /// The fill, straight alpha.
         color: Color,
@@ -652,7 +572,6 @@ pub enum Pass {
 impl Pass {
     /// Every kind of pass, by [`Pass::name`]. A renderer that draws all of them reports exactly this list.
     pub const NAMES: &'static [&'static str] = &[
-        "blur",
         "shadow",
         "inset-shadow",
         "border",
@@ -667,7 +586,6 @@ impl Pass {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::Blur(_) => "blur",
             Self::Shadow(shadow) if shadow.inset => "inset-shadow",
             Self::Shadow(_) => "shadow",
             Self::Border(_) => "border",
@@ -684,7 +602,6 @@ impl Pass {
     /// pass it built earlier without reconstructing the chain.
     pub fn validate(&self) -> Result<(), EffectError> {
         match self {
-            Self::Blur(blur) => validate_blur_params(blur),
             Self::Shadow(shadow) => {
                 validate_blur(shadow.blur)?;
                 if !shadow.spread.is_finite() {
@@ -791,9 +708,9 @@ impl Pass {
                     bottom: (blur + shadow.offset.y).max(0.0),
                 }
             }
-            // An inset shadow, a background, a backdrop blur and a program's glass stay within the node's own shape. A
+            // An inset shadow, a background and a program's glass stay within the node's own shape. A
             // program *reads* around the node (`Program::pad`), which grows the damage, not what it draws.
-            Self::Blur(_) | Self::Background { .. } | Self::Shader(_) | Self::Program(_) => EffectExtent::ZERO,
+            Self::Background { .. } | Self::Shader(_) | Self::Program(_) => EffectExtent::ZERO,
             // A filter's blur spills past the edge. The Gaussian's sigma is half the radius, so three sigma is one and a
             // half radii; two is the conservative round-up.
             Self::Filter(filter) => {
@@ -864,9 +781,9 @@ fn validate_color(field: &'static str, color: Color) -> Result<(), EffectError> 
 fn validate_filter(filter: &FilterParams) -> Result<(), EffectError> {
     for (field, value, max) in [
         ("filter.blur", filter.blur, MAX_BLUR_RADIUS),
-        ("filter.saturate", filter.saturate, MAX_BLUR_GRADE),
-        ("filter.brightness", filter.brightness, MAX_BLUR_GRADE),
-        ("filter.contrast", filter.contrast, MAX_BLUR_GRADE),
+        ("filter.saturate", filter.saturate, MAX_GRADE),
+        ("filter.brightness", filter.brightness, MAX_GRADE),
+        ("filter.contrast", filter.contrast, MAX_GRADE),
     ] {
         if !value.is_finite() {
             return Err(EffectError::NonFinite { field });
@@ -874,47 +791,6 @@ fn validate_filter(filter: &FilterParams) -> Result<(), EffectError> {
         if !(0.0..=max).contains(&value) {
             return Err(EffectError::OutOfRange { field, min: 0.0, max });
         }
-    }
-    Ok(())
-}
-
-/// Checks every value of a blur pass before the pass is built.
-///
-/// Each value must be finite and inside its documented range; a refusal names the
-/// first field out of range. [`BlurParams::clamped`] is the lenient alternative.
-fn validate_blur_params(blur: &BlurParams) -> Result<(), EffectError> {
-    validate_blur(blur.radius)?;
-    if !(1..=MAX_BLUR_PASSES).contains(&blur.passes) {
-        return Err(EffectError::OutOfRange {
-            field: "blur.passes",
-            min: 1.0,
-            max: MAX_BLUR_PASSES as f32,
-        });
-    }
-    for (field, value, min, max) in [
-        ("blur.downscale", blur.downscale, MIN_BLUR_DOWNSCALE, 1.0),
-        ("blur.brightness", blur.brightness, 0.0, MAX_BLUR_GRADE),
-        ("blur.contrast", blur.contrast, 0.0, MAX_BLUR_GRADE),
-        ("blur.saturation", blur.saturation, 0.0, MAX_BLUR_GRADE),
-        ("blur.noise", blur.noise, 0.0, 1.0),
-    ] {
-        if !value.is_finite() {
-            return Err(EffectError::NonFinite { field });
-        }
-        if !(min..=max).contains(&value) {
-            return Err(EffectError::OutOfRange { field, min, max });
-        }
-    }
-    let tint = blur.tint;
-    if ![tint.r, tint.g, tint.b, tint.a].iter().all(|v| v.is_finite()) {
-        return Err(EffectError::NonFinite { field: "blur.tint" });
-    }
-    if !tint.is_in_unit_range() {
-        return Err(EffectError::OutOfRange {
-            field: "blur.tint",
-            min: 0.0,
-            max: 1.0,
-        });
     }
     Ok(())
 }
@@ -945,22 +821,19 @@ impl Effects {
         }
         pass.validate()?;
         let kind = pass.name();
-        let cap = match pass {
-            Pass::Border(_) | Pass::Shadow(_) => Some(MAX_STACKED),
-            Pass::Background { .. } | Pass::Filter(_) => Some(MAX_SINGLE),
-            Pass::Shader(_) => Some(MAX_SHADERS),
-            Pass::Program(_) => Some(MAX_PROGRAMS),
-            Pass::Blur(_) => None,
+        let max = match pass {
+            Pass::Border(_) | Pass::Shadow(_) => MAX_STACKED,
+            Pass::Background { .. } | Pass::Filter(_) => MAX_SINGLE,
+            Pass::Shader(_) => MAX_SHADERS,
+            Pass::Program(_) => MAX_PROGRAMS,
         };
-        if let Some(max) = cap {
-            let held = self.passes.iter().filter(|held| held.name() == kind).count();
-            if held >= max {
-                return Err(EffectError::TooManyOfKind {
-                    kind,
-                    max,
-                    got: held + 1,
-                });
-            }
+        let held = self.passes.iter().filter(|held| held.name() == kind).count();
+        if held >= max {
+            return Err(EffectError::TooManyOfKind {
+                kind,
+                max,
+                got: held + 1,
+            });
         }
         self.passes.push(pass);
         Ok(())
@@ -1210,79 +1083,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pass_cap_refuses_extra_passes_without_changing_the_chain() {
-        let mut effects = Effects::new();
-        let blur = Pass::Blur(BlurParams {
-            radius: 1.0,
-            ..BlurParams::default()
-        });
-        for _ in 0..MAX_PASSES {
-            effects.push(blur.clone()).expect("within cap");
-        }
-        assert!(matches!(effects.push(blur), Err(EffectError::TooManyPasses { .. })));
-        assert_eq!(effects.len(), MAX_PASSES);
-    }
-
-    #[test]
-    fn clamping_brings_every_blur_value_into_its_documented_range() {
-        let wild = BlurParams {
-            radius: 500.0,
-            passes: 0,
-            downscale: 0.0,
-            tint: Color {
-                r: 2.0,
-                g: -1.0,
-                b: 0.5,
-                a: 9.0,
-            },
-            brightness: 9.0,
-            contrast: -3.0,
-            saturation: 1.5,
-            noise: 4.0,
-        };
-        let clamped = wild.clamped();
-        assert_eq!(clamped.radius, MAX_BLUR_RADIUS);
-        assert_eq!(clamped.passes, 1);
-        assert_eq!(clamped.downscale, MIN_BLUR_DOWNSCALE);
-        assert_eq!(clamped.tint.r, 1.0);
-        assert_eq!(clamped.tint.g, 0.0);
-        assert_eq!(clamped.tint.b, 0.5);
-        assert_eq!(clamped.tint.a, 1.0);
-        assert_eq!(clamped.brightness, MAX_BLUR_GRADE);
-        assert_eq!(clamped.contrast, 0.0);
-        assert_eq!(clamped.saturation, 1.5);
-        assert_eq!(clamped.noise, 1.0);
-        // A clamped value is accepted by the pass validator.
-        assert!(Pass::Blur(clamped).validate().is_ok());
-    }
-
-    #[test]
-    fn clamping_replaces_a_non_finite_value_with_its_default() {
-        let broken = BlurParams {
-            radius: f32::NAN,
-            downscale: f32::INFINITY,
-            ..BlurParams::default()
-        };
-        assert_eq!(broken.clamped(), BlurParams::default());
-    }
-
-    #[test]
-    fn a_blur_refuses_an_out_of_range_value_by_name() {
-        let mut effects = Effects::new();
-        let error = effects
-            .push(Pass::Blur(BlurParams {
-                passes: 9,
-                ..BlurParams::default()
-            }))
-            .expect_err("must refuse");
-        assert!(matches!(
-            error,
-            EffectError::OutOfRange {
-                field: "blur.passes",
-                ..
-            }
-        ));
-        assert!(effects.is_empty());
+    fn every_kind_at_its_cap_fits_within_the_pass_cap() {
+        // Every kind has a cap of its own now that the uncapped backdrop blur is gone, so a list the kind caps let through
+        // is never over `MAX_PASSES`: three stacked kinds (shadow, inset shadow, border), the shaders, one program, one
+        // background and one filter.
+        let most = 3 * MAX_STACKED + MAX_SHADERS + MAX_PROGRAMS + 2 * MAX_SINGLE;
+        assert!(most <= MAX_PASSES, "{most} > {MAX_PASSES}");
     }
 
     #[test]
@@ -1393,7 +1199,6 @@ mod tests {
     #[test]
     fn every_pass_name_is_listed_in_names() {
         let names: Vec<&str> = [
-            Pass::Blur(BlurParams::default()),
             Pass::Border(border(1.0, 0.0, false)),
             Pass::Shadow(Shadow {
                 offset: Vec3::ZERO,
@@ -1620,7 +1425,7 @@ mod tests {
             (
                 "filter.brightness",
                 FilterParams {
-                    brightness: MAX_BLUR_GRADE + 0.5,
+                    brightness: MAX_GRADE + 0.5,
                     ..FilterParams::IDENTITY
                 },
             ),
@@ -1674,7 +1479,7 @@ mod tests {
             wild,
             FilterParams {
                 blur: 0.0,
-                saturate: MAX_BLUR_GRADE,
+                saturate: MAX_GRADE,
                 brightness: 0.0,
                 contrast: 1.0
             }
@@ -1789,7 +1594,7 @@ mod tests {
         ));
         assert_eq!(effects.len(), MAX_SHADERS);
         effects
-            .push(Pass::Blur(BlurParams::default()))
+            .push(Pass::Border(border(1.0, 0.0, false)))
             .expect("the cap counts shaders only");
     }
 }

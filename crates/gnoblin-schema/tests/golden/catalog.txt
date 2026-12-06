@@ -421,14 +421,9 @@ object controller since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
 object effect since 0.2.0 secret false
   property kind type string since 0.2.0 secret false
-  property downscale type uint since 0.2.0 secret false
-  property passes type uint since 0.2.0 secret false
-  property algorithm type string since 0.2.0 secret false
-  property noise type double since 0.2.0 secret false
   property brightness type double since 0.2.0 secret false
   property contrast type double since 0.2.0 secret false
   property saturation type double since 0.2.0 secret false
-  property tint type string since 0.2.0 secret false
   property offset_x type double since 0.2.0 secret false
   property offset_y type double since 0.2.0 secret false
   property blur_radius type double since 0.2.0 secret false
@@ -923,6 +918,7 @@ object window since 0.2.0 secret false
   property x11_instance type string since 0.2.0 secret false
   property linger_ms type int since 0.2.0 secret false
   property closed type bool since 0.2.0 secret false
+  property blur_region type list<double> since 0.2.0 secret false
   method focus since 0.2.0 secret false function false
   method close since 0.2.0 secret false function false
   method kill since 0.2.0 secret false function false
@@ -1989,47 +1985,37 @@ message Effect {
     // since 0.2.0
     string kind = 1;
     // since 0.2.0
-    uint64 downscale = 2;
+    double brightness = 2;
     // since 0.2.0
-    uint64 passes = 3;
+    double contrast = 3;
     // since 0.2.0
-    string algorithm = 4;
+    double saturation = 4;
     // since 0.2.0
-    double noise = 5;
+    double offset_x = 5;
     // since 0.2.0
-    double brightness = 6;
+    double offset_y = 6;
     // since 0.2.0
-    double contrast = 7;
+    double blur_radius = 7;
     // since 0.2.0
-    double saturation = 8;
+    double spread = 8;
     // since 0.2.0
-    string tint = 9;
+    string colour = 9;
     // since 0.2.0
-    double offset_x = 10;
+    double width = 10;
     // since 0.2.0
-    double offset_y = 11;
+    double offset = 11;
     // since 0.2.0
-    double blur_radius = 12;
+    bool inset = 12;
     // since 0.2.0
-    double spread = 13;
+    bool frame = 13;
     // since 0.2.0
-    string colour = 14;
-    // since 0.2.0
-    double width = 15;
-    // since 0.2.0
-    double offset = 16;
-    // since 0.2.0
-    bool inset = 17;
-    // since 0.2.0
-    bool frame = 18;
-    // since 0.2.0
-    string source = 19;
+    string source = 14;
     // since 0.2.0; list
-    repeated double params = 20;
+    repeated double params = 15;
     // since 0.2.0; list of record `effect_pass`: the properties of one value
-    repeated EffectPass.Properties program = 21;
+    repeated EffectPass.Properties program = 16;
     // since 0.2.0
-    double pad = 22;
+    double pad = 17;
   }
 }
 
@@ -3115,6 +3101,8 @@ message Window {
     int64 linger_ms = 45;
     // since 0.2.0
     bool closed = 46;
+    // since 0.2.0; list
+    repeated double blur_region = 47;
   }
 
   // Method `focus`, since 0.2.0.

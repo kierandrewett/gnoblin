@@ -4,10 +4,10 @@
 # A line is `plugin <kind> <path> <sha256> <bytes>`.
 core-abi 1.0
 std-abi 1.0
-base b8e7fe5e41ef4ddf6b88a58d9492f340b6f5a20a
-catalog 0x5e2610a14824ada9
+base b181592aad8bc001e7edf78d4c0136d5ffd2c8f3
+catalog 0x2a8b8b356e1703e7
 toolchain rustc 1.99.1 (58cf8f9c3 2026-10-13)
-plugin core-only bin/libgolden_core_plugin.so 7181514e1df5113d109770b2fcf77db5b782c8eb8241d9ab51172d3fd53ccedd 341288
-plugin std bin/libgolden_std_plugin.so dd286d649918f2b232ca781d04c60959616ed751ed3e74f8478f04a0e274d9fc 368656
-# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader fields (152 bytes).
-plugin core-only bin/libgolden_effects_plugin.so 7d504006d2d3e7d4fc87bff994ec18e37f9c0edaec9ee6764e10fd8207f23f0f 328728
+plugin core-only bin/libgolden_core_plugin.so 86cbafcf315ed5248af9c5c915650a65cd71107a88f6773c479929fba5906ace 343032
+plugin std bin/libgolden_std_plugin.so b1a1619f9c520a66d2d7cc06a10727a41faca920aec1d5b90e3775fc108be3bc 371904
+# The effects plugin links the SDK of base with effects-sdk.patch: GnoblinEffect before it grew its shader and program fields (104 bytes).
+plugin core-only bin/libgolden_effects_plugin.so 49b913270a5e1b7a0438ebb8004d034172f84ca7defd589fcf18186445710d6c 329624

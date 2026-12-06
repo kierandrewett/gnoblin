@@ -1,6 +1,6 @@
 # Window effects
 
-A window's opacity, corners, shadows, borders, blur and shaders come from its style. A
+A window's opacity, corners, shadows, borders, filters and shaders come from its style. A
 [plugin](/write-a-plugin) sets the style on every window, on a workspace, on the windows a
 query selects, or on one window. A property you do not set is inherited from the scope below.
 
@@ -36,7 +36,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 | `shadows`         | A list of shadows, at most 8              | none    | Shadows behind the window, or inside it.       |
 | `borders`         | A list of borders, at most 8              | none    | Strokes around the frame.                      |
 | `background`      | A colour, or empty text for none          | none    | Fills the window's shape below its content.    |
-| `backdrop_filter` | A list of filters, at most 8              | none    | Blurs and grades what is behind the window.    |
+| `backdrop_filter` | A list of filters, at most 8              | none    | Shaders and programs over what is behind it.   |
 | `filter`          | A list of filters, at most 8              | none    | Blurs, grades or shades the window's own look. |
 
 Each property has a getter and a `set_` method, such as `set_corner_radius(..)`. A colour is `#rgb`, `#rgba`, `#rrggbb` or
@@ -92,25 +92,12 @@ A list you read from a style is a copy. Change it and write it back, or edit it 
 
 The first change to a list a scope inherits gives that scope its own copy, and nobody else's list changes.
 
-### Frost a window
+### Blur what is behind a window
 
-A frosted window is a blur and a little saturation behind it:
-
-```rust
-use gnoblin::std::{BlurFilter, ClientStyle, SaturateFilter};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-    let style = ClientStyle::of_clients(&objects)?;
-    style.set_backdrop_filter(&[BlurFilter::default().into(), SaturateFilter::default().into()])?;
-    Ok(())
-}
-```
-
-A grade on the backdrop takes effect only with a blur behind the window. Translucent windows show the blur; an opaque
-window hides it.
+The compositor has no blur of its own behind a window. A `BlurFilter`, `SaturateFilter`, `BrightnessFilter` or
+`ContrastFilter` in a `backdrop_filter` is kept in the list but not drawn, and the window's `style_warnings` say so. A blur
+behind a window is an [effect program](#effect-programs), which is what the bundled `blur` plugin writes: see [Blur
+behind windows](#blur-behind-windows).
 
 ## What each renderer draws
 
@@ -122,7 +109,8 @@ window with a shader is drawn without it. A property that no renderer draws is s
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
   Its blur spills past the layer's edge.
 - A per-corner radius is drawn as the largest of the four, and the style reports it as `not applied`.
-- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or blur, and keeps its corner radius.
+- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or program, and keeps its corner
+  radius.
 - On Vulkan an outer shadow fades with the window's opacity, as in CSS.
 
 `style_warnings` lists what a limit of the renderer or the compositor changed for a window, in the form
@@ -131,8 +119,7 @@ window with a shader is drawn without it. A property that no renderer draws is s
 ## Write your own shader
 
 A shader is a small GPU program that decides the colour of each pixel of a window. A `ShaderFilter` in a style's `filter`
-or `backdrop_filter` list gives a window one. The shaders of `backdrop_filter` come first, after its blur, then those of
-`filter`.
+or `backdrop_filter` list gives a window one. The shaders of `backdrop_filter` come first, then those of `filter`.
 
 ```rust
 use gnoblin::std::{ClientStyle, Filter, ShaderFilter};
@@ -337,6 +324,55 @@ GLES and Vulkan draw programs. The software renderer does not, and names the eff
 in the window node's `skipped`. The slow-shader cut-off counts a program as one shader, the time of all its passes in a
 frame, and names one it switched off `program: over-budget`.
 
+## Blur behind windows
+
+The bundled `blur` plugin draws a blur behind the windows its block's rules name, as an effect program. With no `rule`
+in the block, no window is blurred whole; a window whose client asks for a blur region is blurred behind that region (see
+[Blur behind a panel or popup](#blur-behind-a-panel-or-popup)). A translucent window shows the blur; an opaque window
+hides it.
+
+```kdl
+blur {
+    radius 12
+    tint red=1.0 green=1.0 blue=1.0 alpha=0.1
+    rule "terminals" {
+        window app-id-regex="^(foot|org\\.gnome\\.Console)$" type="normal"
+        radius 8
+    }
+    rule "menus" {
+        window {
+            app-id "wofi"
+        }
+    }
+}
+```
+
+The settings of the block are the defaults:
+
+| Key         | Value                                                         | Default |
+| ----------- | ------------------------------------------------------------- | ------- |
+| `radius`    | The blur radius in logical pixels, 0 to 100; 0 blurs nothing  | 12      |
+| `passes`    | How many times the blur runs over the picture, 1 to 8         | 3       |
+| `downscale` | Blur at full resolution (1), or a half, quarter or eighth     | 2       |
+| `noise`     | Grain, 0 to 1                                                 | 0       |
+| `tint`      | `red`, `green`, `blue` and `alpha`, each 0 to 1, all needed   | none    |
+| `grade`     | `saturation`, `brightness` and `contrast`, each a gain 0 to 2 | 1 each  |
+
+`tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
+
+Each `rule "name" { … }` names windows with one `window`, which takes the tests of a
+[window rule's `match`](/guides/window-rules) in either form: `window app-id="foot"` or `window { app-id "foot" }`. A
+rule may also set any of the settings above; they replace the block's for its windows only. Give each rule its own name:
+rules of different names never replace one another. When several rules match a window, the last one written decides, and
+a rule with `radius 0` leaves its windows unblurred.
+
+A mistake is logged with its file and line. A setting with a mistake keeps the value it would have had, and a rule with
+no `window`, or a `window` with a mistake, is left out. A saved change applies at once to every open window. A window is
+matched again when its title or app id changes.
+
+The plugin gives each window it blurs one style selection with a `ProgramFilter` in its `backdrop_filter`. A plugin
+that sets the same window's `backdrop_filter` at a higher scope wins, as with any style.
+
 ## Blur behind a panel or popup
 
 A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`
@@ -346,11 +382,17 @@ capability. This is separate from the style.
 2. Set it as the effect's blur region.
 3. Commit the surface with the matching buffer.
 
-The compositor copies the region, keeps holes and disjoint rectangles, and clips it to the surface. A null or empty region
-removes it on the next commit.
+The compositor copies the region at the commit, takes out the subtracted rectangles, and clips it to the surface. A null or
+empty region removes it on the next commit.
 
-The protocol sends a shape and no strength. The compositor records the region and draws nothing for it itself: what a
-request looks like is up to the plugin that draws it.
+The window's node holds the region as `blur_region`: four numbers for each rectangle (`x`, `y`, `width` and `height`), in
+logical pixels from the window's top-left. The rectangles do not overlap. A region cut into more than 64 rectangles is
+given as the one rectangle that holds them all. The list is empty while the client asks for no blur.
+
+The protocol sends a shape and no strength, and the compositor draws nothing for it itself. The bundled `blur` plugin
+draws it with the look of its [block](#blur-behind-windows): behind the region's rectangles only, and nothing elsewhere.
+A window a rule names is blurred whole, with its rule's settings, whatever region it asks for. A region of more than 32
+rectangles is blurred behind the one rectangle that holds them all.
 
 ## Next: animations
 

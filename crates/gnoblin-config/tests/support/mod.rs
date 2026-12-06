@@ -45,7 +45,7 @@ pub fn kitchen_sink() -> Value {
         (
             "compositor",
             table([
-                ("blur", text("on")),
+                ("renderer", text("gles")),
                 ("debug", flag(false)),
                 ("locate-pointer", flag(true)),
             ]),

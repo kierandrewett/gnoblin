@@ -1,8 +1,8 @@
 --- a/crates/gnoblin-core/src/timed.rs
 +++ b/crates/gnoblin-core/src/timed.rs
-@@ -179,13 +179,6 @@
-             algorithm: text(&self.algorithm),
-             tint: text(&self.tint),
+@@ -226,20 +226,6 @@
+             width: self.width,
+             offset: self.offset,
              colour: text(&self.colour),
 -            source: text(&self.source),
 -            params: if self.params.is_empty() {
@@ -11,13 +11,19 @@
 -                self.params.as_ptr()
 -            },
 -            n_params: self.params.len(),
+-            program: if passes.is_empty() {
+-                core::ptr::null()
+-            } else {
+-                passes.as_ptr()
+-            },
+-            n_program: passes.len(),
+-            pad: self.pad,
          }
      }
  }
 --- a/crates/gnoblin-core-abi/src/types.rs
 +++ b/crates/gnoblin-core-abi/src/types.rs
-@@ -466,12 +466,6 @@
-         pub tint: GnoblinStr,
+@@ -572,18 +572,5 @@
          /// Shadow, border and background: the colour as `#rrggbb` or `#rrggbbaa`.
          pub colour: GnoblinStr,
 -        /// Shader: the WGSL source, at most 16 KiB; empty for any other kind.
@@ -26,6 +32,13 @@
 -        pub params: *const f64,
 -        /// Shader: how many numbers `params` points at, at most 8.
 -        pub n_params: usize,
+-        /// Program: the passes, `n_program` records laid out at the stride of the first one's `size`, as the effects are; null
+-        /// when `n_program` is zero. A plugin built before this field passes shorter effects, read as a program of no passes.
+-        pub program: *const GnoblinEffectPass,
+-        /// Program: how many passes `program` points at, at most 20.
+-        pub n_program: usize,
+-        /// Program: how far around the node the passes read, in logical pixels.
+-        pub pad: f64,
      }
  
-     /// How a timed write plays: the argument of `write_set_timed`. A struct that starts with `size` may grow.
+     /// One pass of a program effect: the `effect_pass` record of the schema. Text fields are borrowed for the call.

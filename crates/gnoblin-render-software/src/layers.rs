@@ -37,7 +37,7 @@ use smithay::backend::renderer::pixman::{PixmanRenderer, PixmanTarget, PixmanTex
 use smithay::backend::renderer::{Bind, Color32F, ExportMem, Frame, ImportMem, Renderer, Texture};
 use smithay::utils::{Physical, Rectangle, Size as PhysicalSize, Transform};
 
-use gnoblin_render::{BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, Pass, Shadow};
+use gnoblin_render::{Border, Effects, FilterParams, Pass, Shadow};
 use gnoblin_render_frame::effect::{self, BlurReach, MAX_RADIUS, casts_inset, casts_outer, grade_of};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::frame::Layer;
@@ -46,7 +46,7 @@ use gnoblin_render_frame::grade::{self, Grade};
 use gnoblin_render_frame::image::READBACK_FORMAT;
 use gnoblin_types::{Color, Scale};
 
-use crate::blur::Blur;
+use crate::blur::sweep_picture;
 use crate::raster::{self, Area, Patch, RoundedShape, ShadowCast, Stroke};
 use crate::{colour, failed, layer_damage, log, source, tinted};
 
@@ -293,8 +293,6 @@ fn paint_parts(
     let shape = RoundedShape::new(outline, radius);
 
     // A layer placed in depth is drawn flat here, without the effects: they are not drawn on a node in 3D.
-    let blurs = |pass: &&Pass| matches!(pass, Pass::Blur(held) if held.radius > 0.0);
-    let blurred = flat && effects.passes().iter().any(|pass| blurs(&pass));
     let Treatment { grade, picture } = treatment(effects, flat);
     if flat {
         warn_unsupported(effects);
@@ -303,17 +301,10 @@ fn paint_parts(
             shadows(canvas, effects, (dst, outline), radius, opacity, grade)?;
         }
     }
-    // A layer with a backdrop blur is a group: it is drawn at full strength and faded as one.
-    let group = blurred && opacity < 1.0;
-
-    // A filter's picture draws the layer's own pixels, so on the frame there is only the glass to draw.
-    if (!picture || blurred)
-        && let Some(need) = canvas.touched(dst)
-    {
-        // What the layer's square drawing must be faded back to: the whole of it for a group, else the corners.
-        let fixes: Vec<Area> = if group {
-            vec![need]
-        } else if radius > 0.0 {
+    // A filter's picture draws the layer's own pixels, so on the frame there is nothing more to draw.
+    if !picture && let Some(need) = canvas.touched(dst) {
+        // What the layer's square drawing must be faded back to: its corners.
+        let fixes: Vec<Area> = if radius > 0.0 {
             corner_squares(outline, radius)
                 .into_iter()
                 .filter_map(|square| canvas.touched(square.intersection(dst)?))
@@ -326,32 +317,17 @@ fn paint_parts(
             before.push(canvas.read(*rect)?);
         }
 
-        if blurred {
-            for pass in effects.passes() {
-                if let Pass::Blur(held) = pass
-                    && held.radius > 0.0
-                {
-                    blur_backdrop(canvas, held, need, dst)?;
-                }
-            }
+        if flat {
+            under_content(canvas, effects, (dst, need), radius, (tint, grade), opacity)?;
         }
-
-        if !picture {
-            // What of the layer's opacity each part of it is drawn with: none of it for a group, which fades as a whole.
-            let alpha = if group { 1.0 } else { opacity };
-            if flat {
-                under_content(canvas, effects, (dst, need), radius, (tint, grade), alpha)?;
-            }
-
-            layer_damage(canvas.damage, dst, clipped);
-            if !clipped.is_empty() {
-                draw_own_pixels(canvas, layer, texture, (dst, clipped), alpha, (tint, grade))?;
-            }
+        layer_damage(canvas.damage, dst, clipped);
+        if !clipped.is_empty() {
+            draw_own_pixels(canvas, layer, texture, (dst, clipped), opacity, (tint, grade))?;
         }
 
         for (rect, before) in fixes.iter().zip(&before) {
             let mut drawn = canvas.read(*rect)?;
-            raster::fade(&mut drawn, before, shape, if group { opacity } else { 1.0 });
+            raster::fade(&mut drawn, before, shape, 1.0);
             canvas.write(&drawn, *rect)?;
         }
     }
@@ -404,7 +380,7 @@ fn filter_picture(
         return Ok(());
     }
     let mut picture = draw_picture(canvas, parts, layer, texture, extent)?;
-    Blur::sweep_picture(&mut picture, radius);
+    sweep_picture(&mut picture, radius);
     picture.rect = extent;
     let mut frame = canvas.read(need)?;
     raster::compose(&mut frame, &picture, grade_of(filter), parts.tint, parts.opacity);
@@ -598,51 +574,6 @@ fn shadows(
     canvas.write(&patch, area)
 }
 
-/// Replaces the pixels behind the layer with their blur: the sweeps, then the grade, the tint and the grain.
-///
-/// At full resolution the blur reads the layer's damaged part grown by the reach of the kernel, so the pixels at the
-/// layer's edge are blurred with what lies beyond it, and writes only the layer's own damaged pixels. A blur with a
-/// `downscale` is a blur of the whole region the GLES renderer copies (the layer grown by every sweep's reach, clipped
-/// to the output), reduced and swept as that picture, and so reads all of it whatever the damage.
-fn blur_backdrop(
-    canvas: &mut LayerCanvas<'_, '_>,
-    held: &BlurParams,
-    need: Area,
-    dst: Area,
-) -> Result<(), RenderError> {
-    let radius = BlurReach::backdrop(held, canvas.scale.as_f64() as f32).radius;
-    let mut blur = Blur::new(
-        radius,
-        held.passes.clamp(1, MAX_BLUR_PASSES),
-        held.downscale,
-        Grade {
-            saturate: held.saturation,
-            brightness: held.brightness,
-            contrast: held.contrast,
-            noise: held.noise,
-        },
-        held.tint,
-    );
-    let bounds = canvas.bounds();
-    let whole = dst
-        .intersection(bounds)
-        .and_then(|rect| blur.region(rect, bounds))
-        .filter(|region| blur.reduces((region.size.w, region.size.h)));
-    let region = match whole {
-        Some(region) => region,
-        None => {
-            blur = blur.at_full_resolution();
-            let Some(region) = raster::grown(need, blur.margin()).intersection(bounds) else {
-                return Ok(());
-            };
-            region
-        }
-    };
-    let mut patch = canvas.read(region)?;
-    blur.run(&mut patch, need, (dst.loc.x, dst.loc.y));
-    canvas.write(&patch, need)
-}
-
 /// Draws the layer's borders over its pixels, a strip of the output at a time. `look` is the layer's tint and the grade
 /// each border's colour is drawn with.
 fn borders(
@@ -769,12 +700,6 @@ mod tests {
             frame,
             inset: false,
         })
-    }
-
-    fn glass(rect: Rect, blur: BlurParams) -> Solid {
-        let mut glass = Solid::new(rect, Color::TRANSPARENT);
-        glass.effects = chain(vec![Pass::Blur(blur)]);
-        glass
     }
 
     fn luma(pixel: [u8; 4]) -> u32 {
@@ -937,11 +862,8 @@ mod tests {
     }
 
     /// A shadow's darkness at the pixel beside a 32 pixel layer drawn at `opacity`, as a count of levels below white.
-    fn shadow_levels(opacity: f32, blurred: bool) -> u8 {
-        let mut effects = vec![soft_shadow(false)];
-        if blurred {
-            effects.push(Pass::Blur(BlurParams::default()));
-        }
+    fn shadow_levels(opacity: f32) -> u8 {
+        let effects = vec![soft_shadow(false)];
         let surface = Surface {
             source: SurfaceSource::Snapshot(Arc::new(
                 Image::new(Size::new(32, 32), 128, [200, 100, 50, 255].repeat(32 * 32)).expect("a packed image"),
@@ -974,20 +896,15 @@ mod tests {
             .expect("a pixel")[0]
     }
 
-    /// An outer shadow takes the layer's opacity, as CSS does, on the plain path and on the backdrop blur's.
+    /// An outer shadow takes the layer's opacity, as CSS does.
     #[test]
     fn a_shadow_takes_the_layers_opacity() {
-        for blurred in [false, true] {
-            let (whole, half) = (shadow_levels(1.0, blurred), shadow_levels(0.5, blurred));
-            assert!(
-                whole > 20,
-                "the shadow is drawn at full opacity (blurred: {blurred}): {whole}"
-            );
-            assert!(
-                (i32::from(whole) - 2 * i32::from(half)).abs() <= 2,
-                "half the opacity casts half the shadow (blurred: {blurred}): {whole} against {half}"
-            );
-        }
+        let (whole, half) = (shadow_levels(1.0), shadow_levels(0.5));
+        assert!(whole > 20, "the shadow is drawn at full opacity: {whole}");
+        assert!(
+            (i32::from(whole) - 2 * i32::from(half)).abs() <= 2,
+            "half the opacity casts half the shadow: {whole} against {half}"
+        );
     }
 
     #[test]
@@ -1037,122 +954,8 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn a_backdrop_blur_softens_what_is_behind_the_layer_and_only_there() {
-        let mut layers = split();
-        layers.push(glass(Rect::new(16, 16, 64, 64), BlurParams::default()));
-        let image = picture(Color::BLACK, layers);
-        let across: Vec<u8> = (40..56).map(|x| image.colour_at(x, 48).expect("a pixel")[0]).collect();
-        assert!(
-            across.windows(2).all(|pair| pair[0] <= pair[1]),
-            "the edge is a smooth ramp: {across:?}"
-        );
-        assert!(
-            across[7] > 40 && across[8] < 210,
-            "and it is soft where it was a step: {across:?}"
-        );
-        assert_eq!(
-            image.colour_at(8, 48),
-            Some([20, 20, 20, 255]),
-            "outside the layer the backdrop is as it was"
-        );
-        assert_eq!(image.colour_at(90, 48), Some([230, 230, 230, 255]), "on both sides");
-    }
-
-    #[test]
-    fn a_blurs_grade_and_tint_are_applied() {
-        let mut layers = vec![Solid::new(
-            Rect::new(0, 0, 96, 96),
-            Color::from_rgba8(200, 100, 50, 255),
-        )];
-        layers.push(glass(
-            Rect::new(16, 16, 64, 64),
-            BlurParams {
-                radius: 4.0,
-                passes: 1,
-                brightness: 0.5,
-                ..BlurParams::default()
-            },
-        ));
-        let image = picture(Color::BLACK, layers);
-        assert_eq!(image.colour_at(48, 48), Some([100, 50, 25, 255]), "half as bright");
-        assert_eq!(image.colour_at(4, 4), Some([200, 100, 50, 255]), "outside the glass");
-
-        let mut saturated = vec![Solid::new(
-            Rect::new(0, 0, 96, 96),
-            Color::from_rgba8(200, 100, 50, 255),
-        )];
-        saturated.push(glass(
-            Rect::new(16, 16, 64, 64),
-            BlurParams {
-                radius: 4.0,
-                passes: 1,
-                saturation: 0.0,
-                ..BlurParams::default()
-            },
-        ));
-        let grey = picture(Color::BLACK, saturated).colour_at(48, 48).expect("a pixel");
-        assert!(
-            grey[0] == grey[1] && grey[1] == grey[2],
-            "no saturation is grey: {grey:?}"
-        );
-    }
-
-    #[test]
-    fn a_blurs_corners_follow_the_radius() {
-        let mut layers = split();
-        let mut round = glass(Rect::new(16, 16, 64, 64), BlurParams::default());
-        round.corner_radius = 16.0;
-        layers.push(round);
-        let image = picture(Color::BLACK, layers);
-        assert_eq!(
-            image.colour_at(16, 16),
-            Some([20, 20, 20, 255]),
-            "the square corner of the glass shows the unblurred backdrop"
-        );
-        assert_ne!(image.colour_at(48, 48), Some([20, 20, 20, 255]));
-    }
-
-    /// A window over glass fades as one group: at opacity 0.5 its opaque pixels are half the window and half what was
-    /// behind it, and the blur does not show through them.
-    #[test]
-    fn a_translucent_layer_with_a_blur_fades_as_a_group() {
-        let behind = Color::from_rgba8(240, 240, 240, 255);
-        let mut frame = frame_of(Color::BLACK, vec![Solid::new(Rect::new(0, 0, 96, 96), behind)]);
-        // A surface carries the opacity; a solid does not, so the group is a snapshot layer.
-        let image =
-            Arc::new(Image::new(Size::new(64, 64), 256, [0, 0, 200, 255].repeat(64 * 64)).expect("a packed image"));
-        let surface = Surface {
-            source: SurfaceSource::Snapshot(image),
-            src: gnoblin_types::RectF {
-                x: 0.0,
-                y: 0.0,
-                width: 64.0,
-                height: 64.0,
-            },
-            dst: Rect::new(16, 16, 64, 64),
-            transform: Transform::Normal,
-            opacity: 0.5,
-            tint: Color::WHITE,
-            corner_radius: 0.0,
-            silhouette: None,
-            effects: chain(vec![Pass::Blur(BlurParams::default())]),
-            model: None,
-            secure: false,
-            content: None,
-        };
-        frame.push_layer(Layer::Surface(surface));
-        let mut software = Software::new(SIZE).expect("a software renderer");
-        software.draw(&frame, Scale::IDENTITY).expect("drawn");
-        let drawn = software.screenshot().expect("a readback");
-        // Half of (0, 0, 200) and half of the flat 240 grey behind it: the blur of a flat colour is itself.
-        assert_eq!(drawn.colour_at(48, 48), Some([120, 120, 220, 255]));
-        assert_eq!(drawn.colour_at(4, 4), Some([240, 240, 240, 255]));
-    }
-
     /// A frame redrawn over a small damage is the frame drawn whole: the pixels the damage does not cover are not
-    /// touched, and the ones it covers are not drawn on twice. (A backdrop blur reads what is already in the buffer around
-    /// its damage, so the compositor damages the whole of a blurred layer, as it does for the GLES renderer.)
+    /// touched, and the ones it covers are not drawn on twice.
     #[test]
     fn a_redraw_of_a_small_damage_leaves_the_picture_as_it_was() {
         let mut layers = split();
@@ -1169,30 +972,6 @@ mod tests {
         software.draw(&again, Scale::IDENTITY).expect("drawn");
         let second = software.screenshot().expect("a readback");
         assert_eq!(first, second, "a repaint of part of the frame gives the same picture");
-    }
-
-    #[test]
-    fn a_background_fills_under_the_content_and_over_a_blur() {
-        let mut layers = split();
-        let mut glass = glass(Rect::new(16, 16, 64, 64), BlurParams::default());
-        glass.effects = chain(vec![
-            Pass::Blur(BlurParams::default()),
-            Pass::Background {
-                color: Color::from_rgba8(255, 0, 0, 128),
-            },
-        ]);
-        layers.push(glass);
-        let image = picture(Color::BLACK, layers);
-        let inside = image.colour_at(48, 48).expect("a pixel");
-        assert!(
-            inside[0] > 120 && inside[1] < 120,
-            "a translucent red tints the blurred backdrop: {inside:?}"
-        );
-        assert_eq!(
-            image.colour_at(8, 48),
-            Some([20, 20, 20, 255]),
-            "outside the layer nothing changes"
-        );
     }
 
     #[test]

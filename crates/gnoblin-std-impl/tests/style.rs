@@ -841,7 +841,8 @@ fn effects_on_the_node() {
     r.step("one_shadow");
     global.set("shadows", list_of(vec![shadow(2.0); 8]));
     global.set("borders", list_of(vec![border(1.0); 8]));
-    global.set("backdrop_filter", list_of(vec![grade(BLUR, 12.0)]));
+    // The seventeenth effect was the backdrop blur, which is no effect any more; a background is one.
+    global.set("background", t("#000"));
     r.step("seventeen_effects");
     r.rig.tree("window", 3);
     r.rig.finish();

@@ -240,10 +240,10 @@ mod tests {
 
     #[test]
     fn an_infinite_float_is_reported_where_it_is() {
-        let value = Value::table([("compositor", Value::table([("blur", Value::Float(f64::INFINITY))]))]);
+        let value = Value::table([("compositor", Value::table([("renderer", Value::Float(f64::INFINITY))]))]);
         let problems = value.tree_problems();
         assert_eq!(problems.len(), 1);
-        assert_eq!(problems[0].path.to_string(), "compositor.blur");
+        assert_eq!(problems[0].path.to_string(), "compositor.renderer");
         assert_eq!(problems[0].fault, Fault::NotFinite);
     }
 

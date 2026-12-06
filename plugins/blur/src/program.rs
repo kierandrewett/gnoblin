@@ -204,6 +204,61 @@ pub fn plan(settings: &Settings) -> Option<Plan> {
     })
 }
 
+/// The most rectangles a masked resolve tests; a region of more is drawn as the one rectangle that holds them all.
+pub const MAX_MASK_RECTS: usize = 32;
+
+/// The resolve of a blur that is drawn only inside `rects`: each `[x, y, width, height]` in logical pixels from the window's
+/// top-left, as a window's `blur_region` gives them. It is [`RESOLVE`] behind a test of the pixel's place, and draws nothing
+/// outside the rectangles. More than [`MAX_MASK_RECTS`] are tested as the one rectangle that holds them all.
+#[must_use]
+pub fn masked_resolve(rects: &[[f64; 4]]) -> String {
+    let bounded;
+    let rects = if rects.len() > MAX_MASK_RECTS {
+        let left = rects.iter().map(|rect| rect[0]).fold(f64::INFINITY, f64::min);
+        let top = rects.iter().map(|rect| rect[1]).fold(f64::INFINITY, f64::min);
+        let right = rects
+            .iter()
+            .map(|rect| rect[0] + rect[2])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let bottom = rects
+            .iter()
+            .map(|rect| rect[1] + rect[3])
+            .fold(f64::NEG_INFINITY, f64::max);
+        bounded = [[left, top, right - left, bottom - top]];
+        &bounded[..]
+    } else {
+        rects
+    };
+    let corners: Vec<String> = rects
+        .iter()
+        .map(|[x, y, width, height]| format!("vec4<f32>({x:.3}, {y:.3}, {:.3}, {:.3})", x + width, y + height))
+        .collect();
+    let count = corners.len();
+    let resolve = RESOLVE.replacen("fn draw(", "fn resolve(", 1);
+    format!(
+        "{resolve}
+fn inside(uv: vec2<f32>) -> bool {{
+    let at = (uv - node_rect().xy) / logical_pixel();
+    var rects = array<vec4<f32>, {count}>({});
+    for (var i = 0; i < {count}; i++) {{
+        if (all(at >= rects[i].xy) && all(at < rects[i].zw)) {{
+            return true;
+        }}
+    }}
+    return false;
+}}
+
+fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {{
+    if (!inside(uv)) {{
+        return vec4<f32>(0.0);
+    }}
+    return resolve(uv, p, t);
+}}
+",
+        corners.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,5 +317,26 @@ mod tests {
             "a saturation that is not a number changes nothing"
         );
         assert_eq!(resolve.params[3], 1.0, "grain is at most 1");
+    }
+
+    #[test]
+    fn a_masked_resolve_tests_each_rectangle_and_more_than_the_most_as_one() {
+        let source = masked_resolve(&[[0.0, 10.0, 40.0, 20.0], [-10.0, 0.0, 5.5, 5.0]]);
+        assert!(source.contains("fn resolve(uv: vec2<f32>"), "{source}");
+        assert_eq!(source.matches("fn draw(").count(), 1, "{source}");
+        assert!(
+            source.contains(
+                "array<vec4<f32>, 2>(vec4<f32>(0.000, 10.000, 40.000, 30.000), vec4<f32>(-10.000, 0.000, -4.500, 5.000))"
+            ),
+            "{source}"
+        );
+        let comb: Vec<[f64; 4]> = (0..=MAX_MASK_RECTS)
+            .map(|at| [at as f64 * 2.0, 4.0, 1.0, 3.0])
+            .collect();
+        let source = masked_resolve(&comb);
+        assert!(
+            source.contains("array<vec4<f32>, 1>(vec4<f32>(0.000, 4.000, 65.000, 7.000))"),
+            "{source}"
+        );
     }
 }

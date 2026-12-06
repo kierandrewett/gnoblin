@@ -142,7 +142,7 @@ The order is fixed by kind. Within one kind, list order is paint order, later on
 `box-shadow`, where the first shadow is on top; the goldens depend on the current rule, so it stays.
 
 1. Outer shadows.
-2. Backdrop blur, with its grade, tint and grain, clipped to the layer's rounded shape.
+2. A program's glass (its last pass), clipped to the layer's rounded shape.
 3. Background.
 4. Inset shadows.
 5. Content: the client buffer, the solid colour, or the shader passes that replace it; then the filter grade.
@@ -157,7 +157,7 @@ The order is fixed by kind. Within one kind, list order is paint order, later on
 | Outer shadow  | silhouette or the layer           | full strength at the edge, fading outwards over `blur`; `spread` grows the shape |
 | Inset shadow  | inside the layer's rounded shape  | the outer falloff mirrored: full at the edge, fading inwards over `blur`         |
 | Border        | silhouette                        | a band of signed distance, inside or outside                                     |
-| Backdrop blur | the layer's rounded shape         | Gaussian of what is below, then saturate, brightness, contrast, tint, grain      |
+| Program glass | the layer's rounded shape         | the program's last pass, drawn from what is below and the passes before it       |
 | Background    | the layer's rounded shape         | one colour under the content                                                     |
 | Filter grade  | the layer's own pixels            | saturate, brightness, contrast of everything the layer paints                    |
 | Filter blur   | the layer's own pixels and margin | Gaussian of everything the layer paints, spilling past its edge                  |
@@ -171,12 +171,10 @@ brightness, contrast. No transfer function is applied, as browsers grade CSS fil
 its grade down to each layer as it passes opacity, with the same limit where translucent children overlap.
 
 Grain is a PCG hash of the pixel's physical position relative to the layer's top-left, so it moves with the window and
-is the same on every renderer and every frame. The backdrop blur's `downscale` reduces the region by successive
-halvings, blurs at `radius * downscale` and scales back up; the grade, tint and grain apply once, in the full-resolution
-write, because grain made at the small size would be stretched.
+is the same on every renderer and every frame.
 
 A filter blur draws the layer's pieces into a picture grown by the blur's reach, blurs it, and composes it unclipped, so
-it spills past the edge as in CSS. A backdrop blur on the same layer stays outside that picture.
+it spills past the edge as in CSS. A program's glass on the same layer stays outside that picture.
 
 A renderer that does not draw a kind names it in the node's `skipped` list as `unsupported-by-renderer`. One corner
 radius per node: four radii need a node schema change first.

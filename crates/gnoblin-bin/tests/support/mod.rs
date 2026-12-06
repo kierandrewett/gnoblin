@@ -21,9 +21,12 @@ use gnoblin_proto::{Envelope, Kind, Version, read_frame, write_frame};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_keyboard,
-    wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
+use wayland_protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1, ext_background_effect_surface_v1,
+};
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1};
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
@@ -631,6 +634,8 @@ pub struct Mapper {
     dialogs: Vec<xdg_dialog_v1::XdgDialogV1>,
     /// The `xdg_toplevel_icon_v1` objects the client made, kept as GTK 4 keeps its windows' icons, until the client goes.
     icons: Vec<xdg_toplevel_icon_v1::XdgToplevelIconV1>,
+    /// The `ext_background_effect_surface_v1` object of each window that asked for a blur region, by its number.
+    blur_effects: BTreeMap<usize, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     /// The data device manager and the seat's data device, once the client takes part in drag and drop.
     data: Option<(
         wl_data_device_manager::WlDataDeviceManager,
@@ -671,6 +676,7 @@ impl Mapper {
             outputs: Vec::new(),
             dialogs: Vec::new(),
             icons: Vec::new(),
+            blur_effects: BTreeMap::new(),
             data: None,
             sources: Vec::new(),
         }
@@ -729,6 +735,33 @@ impl Mapper {
             .expect("the session advertises xdg_wm_dialog_v1");
         let dialog = manager.get_xdg_dialog(&self.windows[window].2, &self.qh, ());
         self.dialogs.push(dialog);
+        self.roundtrip();
+    }
+
+    /// Asks for a blur behind the rectangles `rects` (`x`, `y`, `width`, `height` in surface coordinates) of window number
+    /// `window` with `ext-background-effect-v1`, and commits its surface; no rectangle unsets the region. The effect object is
+    /// made at the first call and kept until the client goes.
+    pub fn blur_region(&mut self, window: usize, rects: &[(i32, i32, i32, i32)]) {
+        if !self.blur_effects.contains_key(&window) {
+            let manager: ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1 = self
+                .globals
+                .bind(&self.qh, 1..=1, ())
+                .expect("the session advertises ext_background_effect_manager_v1");
+            let effect = manager.get_background_effect(&self.windows[window].0, &self.qh, ());
+            self.blur_effects.insert(window, effect);
+        }
+        let effect = &self.blur_effects[&window];
+        if rects.is_empty() {
+            effect.set_blur_region(None);
+        } else {
+            let region = self.compositor.create_region(&self.qh, ());
+            for &(x, y, width, height) in rects {
+                region.add(x, y, width, height);
+            }
+            effect.set_blur_region(Some(&region));
+            region.destroy();
+        }
+        self.windows[window].0.commit();
         self.roundtrip();
     }
 
@@ -1150,6 +1183,9 @@ ignore_events!(
     xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1,
     xdg_toplevel_icon_v1::XdgToplevelIconV1,
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+    wl_region::WlRegion,
+    ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
+    ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
 );
 
 impl Dispatch<wl_data_device::WlDataDevice, ()> for App {

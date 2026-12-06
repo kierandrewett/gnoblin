@@ -53,7 +53,9 @@
         "<Super>Button1",
         "<Super>Button3"
       ],
-      "diagnostics": [],
+      "diagnostics": [
+        "not applied: style.backdropFilter: the compositor draws no backdrop blur or grade, so a BlurFilter, SaturateFilter, BrightnessFilter or ContrastFilter in it is not drawn; a blur behind a window is a ProgramFilter (the bundled `blur` plugin draws one)"
+      ],
       "log": [],
       "step": "shadows_and_backdrop",
       "trees": [
@@ -68,10 +70,9 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"#00000000\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,
@@ -95,10 +96,9 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"#00000000\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,
@@ -119,10 +119,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -138,10 +137,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 8.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
               ]
             }
           }
@@ -163,7 +161,9 @@
       "log": [
         {
           "label": "warnings",
-          "value": []
+          "value": [
+            "not applied: style.backdropFilter: the compositor draws no backdrop blur or grade, so a BlurFilter, SaturateFilter, BrightnessFilter or ContrastFilter in it is not drawn; a blur behind a window is a ProgramFilter (the bundled `blur` plugin draws one)"
+          ]
         }
       ],
       "step": "warnings",
@@ -195,10 +195,9 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"#00000000\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 20.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 20.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,
@@ -219,10 +218,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.5, contrast: 1.0, saturation: 1.25, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 1.0, offset_y: 2.0, blur_radius: 20.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 4.0, spread: 0.0, colour: \"#ff000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 1.0, offset_y: 2.0, blur_radius: 20.0, spread: 3.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
               ]
             }
           }
@@ -321,9 +319,9 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"border\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"border\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"border\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
+                    "Properties { kind: \"border\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,
@@ -345,9 +343,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -363,9 +361,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -407,9 +405,9 @@
                 "decoration": "server",
                 "effects": {
                   "effects": [
-                    "Properties { kind: \"shadow\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                    "Properties { kind: \"border\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
-                    "Properties { kind: \"border\", downscale: 0, passes: 0, algorithm: \"\", noise: 0.0, brightness: 0.0, contrast: 0.0, saturation: 0.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
+                    "Properties { kind: \"shadow\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 8.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                    "Properties { kind: \"border\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#7c3aedff\", width: 2.0, offset: 3.0, inset: false, frame: false, source: \"\", params: [] }",
+                    "Properties { kind: \"border\", brightness: 0.0, contrast: 0.0, saturation: 0.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#ffffffff\", width: 1.0, offset: 0.0, inset: true, frame: false, source: \"\", params: [] }"
                   ]
                 },
                 "height": 300.0,
@@ -498,9 +496,7 @@
         "<Super>Button1",
         "<Super>Button3"
       ],
-      "diagnostics": [
-        "not applied: style.backdropFilter: the compositor blurs at a fixed radius of 12, so a BlurFilter's radius only switches the blur on"
-      ],
+      "diagnostics": [],
       "log": [],
       "step": "a_background_a_filter_and_a_blur_over_the_limit",
       "writes": [
@@ -511,10 +507,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"filter\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.1, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"filter\", brightness: 1.0, contrast: 1.1, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -530,10 +525,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"filter\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.1, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"filter\", brightness: 1.0, contrast: 1.1, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -565,7 +559,7 @@
             12,
             1,
             [
-              "not applied: style.backdropFilter: the compositor blurs at a fixed radius of 12, so a BlurFilter's radius only switches the blur on"
+              "not applied: style.backdropFilter: the compositor draws no backdrop blur or grade, so a BlurFilter, SaturateFilter, BrightnessFilter or ContrastFilter in it is not drawn; a blur behind a window is a ProgramFilter (the bundled `blur` plugin draws one)"
             ]
           ]
         }
@@ -631,10 +625,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"blur\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"filter\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.1, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#000000ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"filter\", brightness: 1.0, contrast: 1.1, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -759,7 +752,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -769,7 +762,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           },
@@ -779,7 +772,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"border\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
+                "Properties { kind: \"border\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#ffffffff\", width: 2.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }"
               ]
             }
           }

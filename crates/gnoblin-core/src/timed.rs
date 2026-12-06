@@ -2,7 +2,7 @@
 //!
 //! [`Node::set_animated`] plays a change over some seconds along a straight line. A [`Timing`] adds what a desktop library needs:
 //! the curve (a list of progress samples), a delay, and the `tween` node whose `progress`, `paused` and `reverse` drive the track
-//! ([`Node::set_timed`]). [`Effect`] is one entry of a node's `effects` list (a backdrop blur, a shadow, a border), written whole with
+//! ([`Node::set_timed`]). [`Effect`] is one entry of a node's `effects` list (a shadow, a border, a program), written whole with
 //! [`Node::set_effects`]; the list replaces the node's.
 #![allow(unsafe_code)]
 
@@ -43,15 +43,13 @@ impl Timing {
 /// The kind of an [`Effect`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectKind {
-    /// A blur of what is behind the node.
-    Blur,
     /// A shadow behind the node, or with [`Effect::inset`] inside its edge.
     Shadow,
     /// A stroke around the node.
     Border,
     /// A shader the plugin wrote, in WGSL.
     Shader,
-    /// One colour filling the node's rounded shape, below its content and above a backdrop blur.
+    /// One colour filling the node's rounded shape, below its content and above a program's glass.
     Background,
     /// A blur and a grade of everything the node paints, not of what is behind it.
     Filter,
@@ -122,22 +120,12 @@ fn text(text: &str) -> GnoblinStr {
 pub struct Effect {
     /// What the effect is.
     pub kind: EffectKind,
-    /// Blur: the backdrop is sampled at `1 / downscale` of full resolution.
-    pub downscale: u32,
-    /// Blur: the number of passes.
-    pub passes: u32,
-    /// Blur: the kernel name.
-    pub algorithm: String,
-    /// Blur: grain from 0 to 1.
-    pub noise: f64,
-    /// Blur and filter: brightness multiplier.
+    /// Filter: brightness multiplier.
     pub brightness: f64,
-    /// Blur and filter: contrast multiplier.
+    /// Filter: contrast multiplier.
     pub contrast: f64,
-    /// Blur and filter: saturation multiplier.
+    /// Filter: saturation multiplier.
     pub saturation: f64,
-    /// Blur: the tint, or empty for none.
-    pub tint: String,
     /// Shadow: horizontal offset in logical pixels.
     pub offset_x: f64,
     /// Shadow: vertical offset in logical pixels.
@@ -172,14 +160,9 @@ impl Effect {
     pub fn new(kind: EffectKind) -> Effect {
         Effect {
             kind,
-            downscale: 2,
-            passes: 3,
-            algorithm: "kawase".to_owned(),
-            noise: 0.0,
             brightness: 1.0,
             contrast: 1.0,
             saturation: 1.0,
-            tint: String::new(),
             offset_x: 0.0,
             offset_y: 0.0,
             blur_radius: if kind == EffectKind::Filter { 0.0 } else { 12.0 },
@@ -224,7 +207,6 @@ impl Effect {
         GnoblinEffect {
             size: size_of::<GnoblinEffect>() as u32,
             kind: match self.kind {
-                EffectKind::Blur => abi::EFFECT_BLUR,
                 EffectKind::Shadow => abi::EFFECT_SHADOW,
                 EffectKind::Border => abi::EFFECT_BORDER,
                 EffectKind::Shader => abi::EFFECT_SHADER,
@@ -232,11 +214,8 @@ impl Effect {
                 EffectKind::Filter => abi::EFFECT_FILTER,
                 EffectKind::Program => abi::EFFECT_PROGRAM,
             },
-            downscale: self.downscale,
-            passes: self.passes,
             inset: u32::from(self.inset),
             frame: u32::from(self.frame),
-            noise: self.noise,
             brightness: self.brightness,
             contrast: self.contrast,
             saturation: self.saturation,
@@ -246,8 +225,6 @@ impl Effect {
             spread: self.spread,
             width: self.width,
             offset: self.offset,
-            algorithm: text(&self.algorithm),
-            tint: text(&self.tint),
             colour: text(&self.colour),
             source: text(&self.source),
             params: if self.params.is_empty() {
