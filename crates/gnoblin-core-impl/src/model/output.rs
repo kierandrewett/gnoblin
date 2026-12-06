@@ -1,11 +1,13 @@
-//! `output`: a connected display, the compositor's `screen` node, as a handle.
+//! `output`: a connected display, the compositor's `screen` node, as a handle; and `output_transaction`, changes to several of them
+//! applied as one.
 //!
-//! Its `apply` sends one request to the compositor's output engine, and the answer a frame later settles the operation it returned and
-//! tells `applied` to the output's listeners.
+//! An `apply` sends one request to the compositor's output engine, and the answer a frame later settles the operation it returned and
+//! tells `applied` to the listeners of each output it changes. A transaction's `apply` is one `apply_together` call on the first output's
+//! screen node, which names the other screens in its text.
 
 use gnoblin_core_abi as abi;
 use gnoblin_object::server::{Builder, ClassBuilder, Cx};
-use gnoblin_object::{ErrorCode, Fail, Res, Val};
+use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
 
 use super::operation::OperationState;
 use super::values::{fields_of, record, rect, size};
@@ -110,30 +112,154 @@ fn is_mode(text: &str) -> bool {
     digits(width) && digits(height) && rate_ok
 }
 
-/// Sends a request to the output's engine and returns the operation its answer settles.
-fn send(cx: &Cx<'_>, state: &OutputNode, text: String, notice: Option<String>, target: &str) -> Res<Val> {
-    if !state.alive {
-        return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the output is gone")));
-    }
+/// Logs `notice` the first time this session has it.
+fn notice_once(cx: &Cx<'_>, notice: Option<String>) -> Res<()> {
     if let Some(notice) = notice {
         let fresh = with_world(cx, |world| world.noticed.insert(notice.clone()))?;
         if fresh {
             cx.log(abi::LOG_NOTICE, &notice);
         }
     }
+    Ok(())
+}
+
+/// Sends `method` with `text` to the screen node `node` and returns the operation (of class `class`, made of `operation`) its answer
+/// settles; the answer is told to the listeners of `outputs`.
+fn send_call(
+    cx: &Cx<'_>,
+    node: u64,
+    method: &str,
+    text: String,
+    target: &str,
+    outputs: Vec<Obj>,
+    (class, operation): (&str, OperationState),
+) -> Res<Val> {
     let token = session::with(|session| {
         session
             .tree()
             .map_err(detached)?
-            .call(state.node, "apply", Vec::new(), text)
+            .call(node, method, Vec::new(), text)
             .map_err(|error| write_fail(target, &error))
     })?;
-    let me = cx.me();
-    let operation = cx.spawn("output_operation", OperationState::for_output(me))?;
+    let operation = cx.spawn(class, operation)?;
     // The library holds the operation until the answer settles it, whatever the plugin does with the value it got.
     cx.hold(operation)?;
-    with_world(cx, |world| world.applications.insert(token, (me, Some(operation))))?;
+    with_world(cx, |world| world.applications.insert(token, (outputs, Some(operation))))?;
     handout(cx, operation)
+}
+
+/// Sends a request to the output's engine and returns the operation its answer settles.
+fn send(cx: &Cx<'_>, state: &OutputNode, text: String, notice: Option<String>, target: &str) -> Res<Val> {
+    if !state.alive {
+        return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the output is gone")));
+    }
+    notice_once(cx, notice)?;
+    let me = cx.me();
+    send_call(
+        cx,
+        state.node,
+        "apply",
+        text,
+        target,
+        vec![me],
+        ("output_operation", OperationState::for_output(me)),
+    )
+}
+
+/// An `output_transaction`: each output's change, with the output's screen node and request text, until `apply` sends them all.
+#[derive(Default)]
+struct Transaction {
+    changes: Vec<(Obj, u64, String)>,
+    sent: bool,
+}
+
+/// The refusal of a call on a transaction that was applied.
+fn applied_already(target: &str) -> Fail {
+    Fail::refused(
+        ErrorCode::InvalidArgument,
+        format!("{target}: the transaction was applied; make a new one"),
+    )
+}
+
+/// `output_transaction.add`: checks the output and its change, and keeps them.
+fn transaction_add(state: &mut Transaction, cx: &Cx<'_>, args: &[Val]) -> Res<Val> {
+    let target = "OutputTransaction.add";
+    if state.sent {
+        return Err(applied_already(target));
+    }
+    let output = args[0].object()?;
+    let (node, alive) = cx
+        .with_state::<OutputNode, _>(output, |other| (other.node, other.alive))
+        .map_err(|_| Fail::type_error(format!("{target}: the first argument is not an output")))?;
+    if !alive {
+        return Err(Fail::new(
+            abi::E_NO_SUCH_NODE,
+            format!("{target}: Output#{node} is gone"),
+        ));
+    }
+    if state.changes.iter().any(|(held, _, _)| *held == output) {
+        return Err(Fail::refused(
+            ErrorCode::InvalidArgument,
+            format!("{target}: Output#{node} is already in the transaction"),
+        ));
+    }
+    let (text, notice) = request(cx, &args[1], &format!("{target}: Output#{node}"))?;
+    notice_once(cx, notice)?;
+    state.changes.push((output, node, text));
+    Ok(Val::None)
+}
+
+/// `output_transaction.apply`: sends every change as one `apply_together` on the first output's screen node.
+fn transaction_apply(state: &mut Transaction, cx: &Cx<'_>) -> Res<Val> {
+    let target = "OutputTransaction.apply";
+    if state.sent {
+        return Err(applied_already(target));
+    }
+    let Some(((_, first, _), _)) = state.changes.split_first() else {
+        return Err(Fail::refused(
+            ErrorCode::InvalidArgument,
+            format!("{target}: the transaction has no change; give one with `add`"),
+        ));
+    };
+    let first = *first;
+    let mut text = String::new();
+    let mut outputs = Vec::new();
+    for (at, (output, node, lines)) in state.changes.iter().enumerate() {
+        let alive = cx
+            .with_state::<OutputNode, _>(*output, |other| other.alive)
+            .unwrap_or(false);
+        if !alive {
+            return Err(Fail::new(
+                abi::E_NO_SUCH_NODE,
+                format!("{target}: Output#{node} is gone"),
+            ));
+        }
+        outputs.push(*output);
+        if at > 0 {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str("screen=");
+            text.push_str(&node.to_string());
+        }
+        if !lines.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(lines);
+        }
+    }
+    let operation = send_call(
+        cx,
+        first,
+        "apply_together",
+        text,
+        target,
+        outputs,
+        ("operation", OperationState::for_outputs()),
+    )?;
+    state.sent = true;
+    Ok(operation)
 }
 
 fn text<'a>(class: Class<'a>, name: &'static str, key: &'static str) -> Class<'a> {
@@ -328,4 +454,9 @@ pub(super) fn register(builder: &mut Builder) {
             listener::remove(cx, &mut state.listeners, &args[0])?;
             Ok(Val::None)
         });
+    let _ = builder
+        .class::<Transaction>("output_transaction")
+        .ctor(|_, _| Ok(Transaction::default()))
+        .method("add", |state, cx, args| transaction_add(state, cx, args))
+        .method("apply", |state, cx, _| transaction_apply(state, cx));
 }

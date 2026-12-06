@@ -93,6 +93,11 @@ impl OperationState {
         OperationState::new(false, Some(output))
     }
 
+    /// The state of a plain `operation` that an answer about several outputs settles (an `output_transaction`'s `apply`).
+    pub(super) fn for_outputs() -> OperationState {
+        OperationState::new(false, None)
+    }
+
     /// How it ended; only for one that settled.
     fn outcome(&self) -> Settlement {
         match self.status {

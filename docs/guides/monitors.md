@@ -263,11 +263,12 @@ A setting you leave out keeps the monitor's value.
   matched by an `output` of its own. The first profile written that applies is used. With none, nothing changes.
 - **When.** The plugin chooses a profile when the session starts, when a monitor is plugged in or out, and when you save
   the block.
-- **How.** Each monitor is applied in turn with the output `apply` a plugin calls, the monitors the profile leaves on
-  first, so the session always has one on. Unlike the `output` sections, the monitors of a profile are not one
-  transaction: write positions that fit at each step, such as monitors that do not swap places.
-- **A refusal.** A setting the compositor refuses, such as a mode the monitor cannot drive, leaves that monitor as it
-  was, and the log names the profile, the connector and the reason.
+- **How.** All the monitors of the profile are applied as one transaction, an
+  [OutputTransaction](/reference/core/output-transaction). The layout is checked with every monitor's settings in place,
+  so monitors can swap places. The compositor sets up the monitors the profile leaves on first, so the session always has
+  one on.
+- **A refusal.** If the compositor refuses the profile, such as a mode a monitor cannot drive or two monitors that
+  overlap, no monitor changes, and the log names the profile, its connectors and the reason.
 
 A mistake in the block is logged with its file and line, and leaves its profile out.
 
@@ -520,7 +521,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/types/display#profile_settings),
 [OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and
 [DisplayManager](/reference/std/display-manager). To change a connected output once, without keeping a profile, call `apply`
-on the [Output](/reference/core/output).
+on the [Output](/reference/core/output). To change several at once, add each change to an
+[OutputTransaction](/reference/core/output-transaction) and apply it: the outputs change together or not at all.
 
 ## Next: input devices
 

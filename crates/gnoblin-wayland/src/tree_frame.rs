@@ -1266,10 +1266,12 @@ impl TreeFrame {
                         .into_iter()
                         .partition(|call| scene.class(call.node) == Some("view") && call.method == "capture");
                     self.view_captures.extend(captures);
-                    // An output `apply` is the compositor's to run and answer: the plugin is never handed it back.
-                    let (applies, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls
-                        .into_iter()
-                        .partition(|call| scene.class(call.node) == Some("screen") && call.method == "apply");
+                    // An output `apply` (or `apply_together`) is the compositor's to run and answer: the plugin is never
+                    // handed it back.
+                    let (applies, calls): (Vec<TreeCall>, Vec<TreeCall>) = calls.into_iter().partition(|call| {
+                        scene.class(call.node) == Some("screen")
+                            && matches!(call.method.as_str(), "apply" | "apply_together")
+                    });
                     self.output_calls.extend(applies);
                     self.authentications.extend(auths);
                     self.lock_calls.extend(locks);

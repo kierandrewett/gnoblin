@@ -6,10 +6,11 @@
 //! as many, and each one matched by an entry of its own. The first profile written that applies is the one used.
 //!
 //! The plugin chooses a profile when it starts, when a monitor is plugged in or out, and when the block is saved, and applies
-//! each of its monitors with `output.apply`: the ones it leaves on first, then the ones it switches off, so the session always
-//! has a monitor on. A monitor the compositor refuses a setting for (a mode it cannot drive, a layout with an overlap) keeps
-//! what it had, and the refusal is logged with the profile, the connector and the compositor's reason. A key an entry leaves out
-//! keeps the monitor's value. With no profile for the connected monitors nothing is changed, and the log says so.
+//! all of its monitors as one `output_transaction`: the layout is checked with every monitor's settings in place, so monitors can
+//! trade places, and the compositor drives the ones the profile leaves on before the ones it switches off. If the compositor
+//! refuses the arrangement (a mode it cannot drive, a layout with an overlap) every monitor keeps what it had, and the refusal is
+//! logged with the profile, its connectors and the compositor's reason. A key an entry leaves out keeps the monitor's value. With
+//! no profile for the connected monitors nothing is changed, and the log says so.
 //!
 //! A mistake in the block is logged with its file and line, and leaves its profile out.
 
@@ -20,7 +21,7 @@ use std::rc::Rc;
 
 use gnoblin::config::Block;
 use gnoblin::host::LogLevel;
-use gnoblin::{Gnoblin, Output, OutputConfig, OutputTransform};
+use gnoblin::{Gnoblin, Output, OutputConfig, OutputTransaction, OutputTransform};
 
 use config::{Facts, Profile, Settings};
 
@@ -133,21 +134,28 @@ fn settle(shared: &Shared, g: &Gnoblin) -> gnoblin::Result<()> {
         profile.name,
         connectors.join(", ")
     ));
-    // The monitors the profile leaves on go first, so the session is never left with none on.
+    // The monitors the profile leaves on go first, so the session is never left with none on while the compositor drives them.
     let mut order: Vec<(usize, usize)> = assigned.into_iter().enumerate().collect();
     order.sort_by_key(|(entry, _)| profile.outputs[*entry].settings.enabled == Some(false));
+    let transaction = OutputTransaction::new(&g.objects()?)?;
+    let mut changed = Vec::new();
     for (entry, at) in order {
         let config = output_config(&profile.outputs[entry].settings);
         if config == OutputConfig::default() {
             continue;
         }
-        let what = format!("output-profiles: profile {}: {}", profile.name, facts[at].connector);
-        outputs[at].apply(&config)?.catch(move |g, error, code| {
-            g.host()
-                .log_at(LogLevel::Warn, &format!("{what} was refused ({code}): {error}"));
-            Ok(())
-        })?;
+        transaction.add(&outputs[at], &config)?;
+        changed.push(facts[at].connector.clone());
     }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    let what = format!("output-profiles: profile {} ({})", profile.name, changed.join(", "));
+    transaction.apply()?.catch(move |g, error, code| {
+        g.host()
+            .log_at(LogLevel::Warn, &format!("{what} was refused ({code}): {error}"));
+        Ok(())
+    })?;
     Ok(())
 }
 

@@ -712,6 +712,8 @@ object screen since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
+  method apply_together since 0.2.0 secret false function false
+    param text type string since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
   signal mode_changed since 0.2.0 secret false
 object seat since 0.2.0 secret false
@@ -2695,6 +2697,12 @@ message Screen {
 
   // Method `apply`, since 0.2.0.
   message ApplyArgs {
+    // since 0.2.0
+    string text = 1;
+  }
+
+  // Method `apply_together`, since 0.2.0.
+  message ApplyTogetherArgs {
     // since 0.2.0
     string text = 1;
   }

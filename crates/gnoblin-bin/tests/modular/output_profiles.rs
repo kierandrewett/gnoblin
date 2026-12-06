@@ -147,6 +147,38 @@ fn a_saved_block_applies_at_once_and_with_no_profile_for_the_outputs_nothing_cha
 }
 
 #[test]
+fn a_profile_whose_layout_overlaps_is_refused_whole_and_the_arrangement_stays() {
+    // `two` puts the second output on top of the first: the compositor refuses the layout, and as the profile is one transaction
+    // the first output's own change (supersample 1) is refused with it.
+    let (_prefix, mut session) = start_with(
+        "    profile \"two\" {\n        output \"HEADLESS-1\" {\n            supersample 1\n        }\n        output \"HEADLESS-2\" {\n            position x=0 y=0\n            supersample 2\n        }\n    }\n    profile \"one\" {\n        output \"HEADLESS-1\" {\n            supersample 2\n        }\n    }\n",
+    );
+    let ipc = session.ipc();
+    session.wait_for("`one` applies", |_| supersample(&ipc, "HEADLESS-1") == Some(2.0));
+
+    let mut owner = owner(&ipc);
+    let added = owner
+        .output_add(800, 600, 100)
+        .expect("a headless session adds an output");
+    assert_eq!(added.connector, "HEADLESS-2");
+    session.wait_log("the overlapping profile is refused as a whole", |line| {
+        line.contains("output-profiles: profile two (HEADLESS-1, HEADLESS-2) was refused")
+    });
+    assert_eq!(
+        supersample(&ipc, "HEADLESS-1"),
+        Some(2.0),
+        "the first output keeps the factor of `one`: {}",
+        session.log_text()
+    );
+    assert_eq!(
+        supersample(&ipc, "HEADLESS-2"),
+        Some(1.0),
+        "the second output keeps the factor it came with"
+    );
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
 fn a_mistake_is_logged_at_its_line_and_leaves_its_profile_out() {
     let (_prefix, mut session) = start_with(
         "    profile \"bad\" {\n        output \"HEADLESS-1\" {\n            scale 9\n        }\n    }\n    profile \"one\" {\n        output \"HEADLESS-1\" {\n            supersample 2\n        }\n    }\n",
