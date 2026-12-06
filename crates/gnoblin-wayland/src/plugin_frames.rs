@@ -68,6 +68,10 @@ impl State {
             missed: clock.missed,
         };
         let redraw = self.plugin_hooks.frame(&info);
+        if redraw {
+            // Drawn now, whatever else changed; the draw's end wakes the loop for the next frame.
+            self.composer.damage_output(output);
+        }
         if let Some(clock) = self.plugin_frames.get_mut(&output) {
             clock.redraw |= redraw;
         }

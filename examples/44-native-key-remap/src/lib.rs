@@ -9,7 +9,7 @@
 //! A key is released as the key it was pressed as, so a table changed while a key is held never leaves a key stuck down.
 //!
 //! The filter runs inside the compositor's input path: it only reads two small tables under a lock the export holds for a moment.
-//! Every line it logs starts with `key-remap:`. Build it with `cargo build -p gnoblin-example-native-key-remap` and enable it with
+//! Every line it logs starts with `remap:`. Build it with `cargo build -p gnoblin-example-native-key-remap` and enable it with
 //! `native-key-remap { watch true }`.
 
 use std::collections::HashMap;
@@ -84,6 +84,8 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
         Ok(Val::Int(i64::from(to)))
     })?;
 
-    g.log(&format!("key-remap: running, key {CAPSLOCK} is key {ESCAPE}"));
+    g.log(&format!(
+        "remap: running, CapsLock ({CAPSLOCK}) types Escape ({ESCAPE})"
+    ));
     Ok(())
 }

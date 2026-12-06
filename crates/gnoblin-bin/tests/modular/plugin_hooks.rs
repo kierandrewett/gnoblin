@@ -34,7 +34,7 @@ fn example_44_remaps_a_key_before_another_plugins_chord_and_switching_it_off_tak
         .with_plugin(&built.input);
     let mut session = Gnoblin::launch(Home::new(), launch);
     session.wait_serving();
-    session.wait_log("the remapper runs", |line| line.contains("key-remap: running"));
+    session.wait_log("the remapper runs", |line| line.contains("remap: running"));
     session.wait_log("the chords are bound", |line| {
         line.contains("input: generation 1 is running")
     });
@@ -94,7 +94,8 @@ fn example_45_fires_the_hot_corner_once_each_time_the_pointer_comes_into_it() {
     session.wait_serving();
     session.wait_log("the hot corner runs", |line| line.contains("hot-corner: running"));
     let (width, height) = screen_size(&session.ipc());
-    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
+    // A virtual pointer is a privileged client's.
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
     for nth in 1..=2 {
         pointer.move_to(width as u32 / 2, height as u32 / 2);
         pointer.move_to(0, 0);
@@ -159,10 +160,11 @@ fn example_47_serves_its_protocol_to_a_client_and_switching_it_off_removes_the_g
         line.contains("protocol: client") && line.contains("made a counter at 10")
     });
 
-    // An add past the range of an int is the protocol's error, which ends the client's connection.
+    // An add past the range of an int is the protocol's error, which ends the client's connection. The first total arrives in the
+    // same read as the error, and a client library drops the events it had not dispatched when the error kills the connection,
+    // so only the exit and the error's words are certain.
     let (code, out, err) = counter_client(&session, &["2147483647", "1"]);
     assert_eq!(code, Some(1), "{out}{err}");
-    assert_eq!(out, "total 2147483647\n");
     assert!(err.contains("the total would leave the range of an int"), "{err}");
 
     let config = session.home().config().join("config.kdl");

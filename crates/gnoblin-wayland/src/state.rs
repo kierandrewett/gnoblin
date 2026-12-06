@@ -4917,11 +4917,12 @@ impl Host for State {
     }
 
     fn frame(&mut self, output: OutputId, frame: &mut OutputFrame) -> bool {
+        // The plugins' frame hooks run before the output's frame is composed; one that asks for frames damages the output, so
+        // this frame is drawn and the next one is due.
+        self.plugin_frame_before(output);
         // However the output is described below, the backend asked for its frame: the damage the iteration took for it
         // is spent here. An output nobody asks for keeps its damage for the iteration that does.
         self.composer.frame_asked(output);
-        // The plugins' frame hooks run before the output's frame is composed.
-        self.plugin_frame_before(output);
         // An output with no place of its own shows its source's picture or black; the scene knows nothing of it.
         if let Some(shadow) = self.output_policy.shadow(output) {
             return self.shadow_frame(shadow, frame);
