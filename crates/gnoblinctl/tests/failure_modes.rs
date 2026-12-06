@@ -278,6 +278,25 @@ fn one_output() -> (Graph, ObjectId) {
     output.insert("height".to_owned(), Value::Uint(533));
     output.insert("hdr".to_owned(), Value::Bool(false));
     output.insert("hdr_refused".to_owned(), Value::Text(String::new()));
+    for figure in [
+        "frame_draw_ms",
+        "frame_draw_max_ms",
+        "frame_interval_ms",
+        "frame_interval_max_ms",
+        "frame_missed_total",
+        "frame_presented_total",
+    ] {
+        output.insert(figure.to_owned(), Value::Double(0.0));
+    }
+    for value in [
+        "renderer_kind",
+        "renderer_api_version",
+        "renderer_device",
+        "renderer_driver",
+        "renderer_driver_info",
+    ] {
+        output.insert(value.to_owned(), Value::Text(String::new()));
+    }
     let id = graph
         .create(TypeKey::gnoblin("output"), output)
         .expect("output is in the schema");
