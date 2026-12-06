@@ -23,8 +23,10 @@
 //!   order, so a later sibling is on top of an earlier one.
 //! - A node draws the pixels its buffer supplies. A node with no buffer draws
 //!   nothing, but its children still draw.
-//! - An invisible node, a node whose composed opacity is zero, and a node whose
-//!   projection is not finite or not invertible take their whole subtree with them.
+//! - An invisible node below the root, a node whose composed opacity is zero, and a node whose
+//!   projection is not finite or not invertible take their whole subtree with them. The root itself
+//!   draws though it is invisible: hidden keeps a window out of its own place on screen (a window on a
+//!   workspace no output shows), not out of a View that shows it, which draws its last buffer.
 //! - A node's opacity is multiplied by the opacity of every node from the root down
 //!   to it, and blends its pixels over what is below, straight alpha.
 //! - A node under a clipping ancestor is drawn only where the pixel centre lies in
@@ -363,7 +365,7 @@ fn draw_node<'a>(
     clips: &mut Vec<Clipper>,
     pixels: &mut [u8],
 ) {
-    if ctx.scene.visible(id) != Some(true) {
+    if id != ctx.root && ctx.scene.visible(id) != Some(true) {
         return;
     }
     let Some(transform) = ctx.scene.transform(id) else {
@@ -596,11 +598,12 @@ fn invert3(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 /// node's own plane. `None` when nothing there takes the pointer, and for a picture that is blank.
 ///
 /// It is the inverse of the drawing rules, node for node and in the same order, so a pointer lands on what the
-/// picture shows under it: an invisible node, one outside a clipping ancestor, one behind the camera or beyond
-/// `near`..`far`, and a node whose plane cannot be inverted are never picked. Two rules are the scene's own pick and
-/// not the picture's: a node takes the pointer where `input` is set and the point is inside its rectangle or the
-/// rectangle it also takes hits over, so a node with no pixels of its own takes it as on the main screen; and opacity
-/// does not matter, as it does not on the main screen, so a window that is fading in is picked as it would be there.
+/// picture shows under it: an invisible node below the root, one outside a clipping ancestor, one behind the camera
+/// or beyond `near`..`far`, and a node whose plane cannot be inverted are never picked. Two rules are the scene's
+/// own pick and not the picture's: a node takes the pointer where `input` is set and the point is inside its
+/// rectangle or the rectangle it also takes hits over, so a node with no pixels of its own takes it as on the main
+/// screen; and opacity does not matter, as it does not on the main screen, so a window that is fading in is picked
+/// as it would be there.
 #[must_use]
 pub fn pick_view(
     scene: &Scene,
@@ -639,7 +642,7 @@ fn pick_node(
     accept: &dyn Fn(NodeId) -> bool,
     best: &mut Option<(NodeId, PointF)>,
 ) {
-    if ctx.scene.visible(id) != Some(true) {
+    if id != ctx.root && ctx.scene.visible(id) != Some(true) {
         return;
     }
     let Some(plane) = PlaneMap::new(ctx.scene, ctx.root, id, &ctx.eye, &ctx.rows) else {
@@ -976,6 +979,31 @@ mod tests {
             None,
             "nothing under the hidden node is drawn"
         );
+    }
+
+    /// A window on a workspace no output shows is hidden, and a View of it (an overview, a window switcher) still draws
+    /// it: the root is drawn though it is invisible. A hidden node below the root still takes its subtree with it.
+    #[test]
+    fn a_hidden_root_draws_and_a_hidden_node_below_it_does_not() {
+        const GREEN: [u8; 4] = [0, 255, 0, 255];
+        let mut scene = Scene::new();
+        let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
+        node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
+        node(&mut scene, 3, Some(1), Rect::new(100, 0, 100, 100));
+        scene.set_visible(root, false).expect("the root is hidden");
+        scene.set_visible(id(3), false).expect("a child is hidden");
+        let buffers = HashMap::from([
+            (root, solid(200, 200, RED)),
+            (id(2), solid(100, 100, BLUE)),
+            (id(3), solid(100, 100, GREEN)),
+        ]);
+
+        let image = render(&scene, root, &ortho_centred(200, 200), Size::new(200, 200), &buffers);
+
+        assert_eq!(pixel(&image, 150, 150), RED, "the hidden root draws its own buffer");
+        assert_eq!(pixel(&image, 50, 50), BLUE, "and its visible children");
+        assert_eq!(pixel(&image, 150, 50), RED, "but not a hidden node below it");
+        assert_eq!(bounding_box_of(&image, GREEN), None);
     }
 
     #[test]

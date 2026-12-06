@@ -354,47 +354,75 @@ fn an_invisible_node_and_a_node_of_no_opacity_take_their_subtrees_with_them() {
     });
 }
 
+/// Adds a 40 by 30 window whose buffer cycles red, green, blue and grey pixel by pixel, and the View of it at (10, 20),
+/// with the window's node hidden first when `hidden` is set, as the std library hides a window on a workspace no output
+/// shows.
+fn window_in_a_view(composer: &mut Composer, hidden: bool) {
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(0, 0, 40, 30));
+    let size = Size::new(40, 30);
+    composer.set_window_content(
+        window,
+        Some(Content {
+            src: RectF::new(0.0, 0.0, 40.0, 30.0),
+            size,
+            transform: Transform::Normal,
+        }),
+    );
+    let pixels = [RED, GREEN, BLUE, GREY]
+        .iter()
+        .cycle()
+        .take(40 * 30)
+        .flatten()
+        .copied()
+        .collect();
+    composer.set_window_source(
+        window,
+        Some(SurfaceSource::Snapshot(Arc::new(
+            Image::new(size, 40 * 4, pixels).expect("an image of the window's size"),
+        ))),
+    );
+    // The window's node exists from the next frame.
+    composer.begin_frame();
+    composer.end_frame();
+    let node = composer.window_node(window).expect("the window's node");
+    composer.with_scene(|scene| {
+        if hidden {
+            scene.set_visible(node, false).expect("the window is hidden");
+        }
+        scene
+            .insert(VIEW, NodeSpec::new(Rect::new(10, 20, 40, 30)))
+            .expect("the view");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(node)).expect("the view's source");
+    });
+}
+
 #[test]
 fn a_window_in_the_source_is_drawn_from_its_buffer() {
-    assert_parity("window", 0.0, |composer| {
-        let window = WindowId::new(1);
-        composer.insert_window(window, Rect::new(0, 0, 40, 30));
-        let size = Size::new(40, 30);
-        composer.set_window_content(
-            window,
-            Some(Content {
-                src: RectF::new(0.0, 0.0, 40.0, 30.0),
-                size,
-                transform: Transform::Normal,
-            }),
-        );
-        let pixels = [RED, GREEN, BLUE, GREY]
-            .iter()
-            .cycle()
-            .take(40 * 30)
-            .flatten()
-            .copied()
-            .collect();
-        composer.set_window_source(
-            window,
-            Some(SurfaceSource::Snapshot(Arc::new(
-                Image::new(size, 40 * 4, pixels).expect("an image of the window's size"),
-            ))),
-        );
-        // The window's node exists from the next frame.
-        composer.begin_frame();
-        composer.end_frame();
-        let node = composer.window_node(window).expect("the window's node");
-        composer.with_scene(|scene| {
-            scene
-                .insert(VIEW, NodeSpec::new(Rect::new(10, 20, 40, 30)))
-                .expect("the view");
-            scene
-                .set_class(VIEW, Some("view".to_owned()))
-                .expect("the view's class");
-            scene.set_source(VIEW, Some(node)).expect("the view's source");
-        });
-    });
+    assert_parity("window", 0.0, |composer| window_in_a_view(composer, false));
+}
+
+/// A window on a workspace no output shows is hidden; an overview or a window switcher that shows it in a View still
+/// draws its last buffer, on the CPU path and on every GPU renderer alike.
+#[test]
+fn a_hidden_window_in_a_view_is_drawn_from_its_last_buffer() {
+    let (mut cpu, _) = both(|composer| window_in_a_view(composer, true));
+    let node = cpu.0.window_node(WindowId::new(1)).expect("the window's node");
+    let hidden = cpu.0.with_scene(|scene| scene.visible(node));
+    assert_eq!(hidden, Some(false), "the window is still hidden in its own place");
+    let picture = cpu_picture(&cpu.0);
+    let shown = picture.colour_at(0, 0).expect("the picture's first pixel");
+    assert_eq!(shown, RED, "the View draws the hidden window's first pixel");
+    let visible = both(|composer| window_in_a_view(composer, false));
+    assert_eq!(
+        differing(&picture, &cpu_picture(&visible.0.0)),
+        0,
+        "the hidden window is drawn exactly as a shown one"
+    );
+    assert_parity("hidden window", 0.0, |composer| window_in_a_view(composer, true));
 }
 
 #[test]

@@ -80,6 +80,8 @@ pub const BUNDLED: &[&str] = &[
     "pointer-drags",
     "workspace-slide",
     "launcher",
+    "window-switcher",
+    "overview",
     "notification-toasts",
     "system-dialogs",
     "lock-screen",

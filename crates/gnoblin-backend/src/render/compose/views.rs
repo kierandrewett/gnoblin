@@ -447,9 +447,10 @@ impl Composer {
     /// draws it, and the same subtree again with the secure nodes replaced when there are any.
     ///
     /// The layers follow `render_view` rule for rule: a node draws before its children, a child that paints `behind`
-    /// before the node, an invisible node or one whose composed opacity is zero takes its subtree with it, a plane that
-    /// projects to nothing too, and a clipping ancestor keeps its children to its own rectangle as it projects. The
-    /// nodes that have pixels are the windows' surfaces and the canvases.
+    /// before the node, an invisible node below the source root or one whose composed opacity is zero takes its subtree
+    /// with it (the source root draws though it is hidden), a plane that projects to nothing too, and a clipping ancestor
+    /// keeps its children to its own rectangle as it projects. The nodes that have pixels are the windows' surfaces and
+    /// the canvases.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn view_scene(
         &self,
@@ -488,9 +489,11 @@ impl Composer {
         ViewScene::new(view.get(), revision, size, display, capture)
     }
 
-    /// The steps that draw `id` and its children into one eye: see [`Composer::view_scene`].
+    /// The steps that draw `id` and its children into one eye: see [`Composer::view_scene`]. The source root draws even
+    /// when it is hidden, as the CPU rig draws it (`gnoblin_render_software::view`): hidden keeps a window out of its own
+    /// place on screen, not out of a View that shows it.
     pub(super) fn emit_view_node(&self, emit: &ViewEmit<'_>, id: NodeId, parent_opacity: f64, ops: &mut Vec<ViewOp>) {
-        if self.scene.visible(id) != Some(true) {
+        if id != emit.root && self.scene.visible(id) != Some(true) {
             return;
         }
         let Some(transform) = self.scene.transform(id) else {

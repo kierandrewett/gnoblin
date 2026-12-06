@@ -621,7 +621,8 @@ since = "0.2.0"
 default = "stretch"
 
 # The client the view draws, by its node number (the `id` of the client), or 0 for none. Setting it ends a workspace mirror. A node that
-# is not a client is refused as a bad argument.
+# is not a client is refused as a bad argument. A client that is hidden (on a workspace no output shows, or minimised) is drawn all the
+# same, from its last committed buffer: a window switcher or an overview shows every window this way.
 [[object.property]]
 name = "source"
 type = "uint"
@@ -630,7 +631,8 @@ default = 0
 raises = ["not_found"]
 
 # The workspace the view mirrors, by its id, or empty for none. Setting it clears `source` and starts the mirror. An id that is not a
-# workspace raises `not_found`.
+# workspace raises `not_found`. A workspace no output shows is mirrored too: its windows are drawn though they are hidden, laid out over
+# the rectangle that holds them all.
 [[object.property]]
 name = "workspace"
 type = "string"

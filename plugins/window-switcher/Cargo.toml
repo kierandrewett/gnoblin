@@ -1,0 +1,31 @@
+[package]
+name = "gnoblin-plugin-window-switcher"
+description = "Bundled plugin `window-switcher`: Alt+Tab cycles through the windows in focus order with live thumbnails."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Cargo writes `libwindow_switcher.so`; `cargo xtask stage` and `cargo xtask dist` put it in `<libdir>/gnoblin/plugins/`.
+[lib]
+name = "window_switcher"
+crate-type = ["cdylib"]
+
+# Gnoblin draws no UI: the plugin renders its panel itself, with iced's tiny-skia renderer on the CPU, and hands the compositor
+# the pixels. The thumbnails are `view` nodes of the windows, which the compositor draws live.
+[dependencies]
+gnoblin = { path = "../../crates/gnoblin" }
+iced_core = "0.14"
+# `wayland`: softbuffer, which iced's tiny-skia renderer depends on, builds only with a window-system backend; the plugin never
+# opens a window, and the backend loads its library with dlopen only when one is made.
+iced_renderer = { version = "0.14", default-features = false, features = ["tiny-skia", "fira-sans", "wayland"] }
+iced_runtime = "0.14"
+iced_widget = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
+
+[lints]
+workspace = true

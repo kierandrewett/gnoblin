@@ -7,7 +7,11 @@ name = "view"
 since = "0.2.0"
 base = "node"
 
-# The captured subtree.
+# The captured subtree. It is drawn even while its root is hidden (`visible` false): hidden keeps a window out of its own
+# place on screen (the std library hides every window of a workspace no output shows), not out of a View, which draws the
+# window's last committed buffer. A hidden node below the root still takes its subtree with it. A window that a drawn View
+# shows is answered its frame callbacks, so its picture stays live; a minimised window is also told it is suspended, and a
+# client that stops drawing then leaves the View its last picture.
 [[object.property]]
 name = "source"
 type = "object:node"

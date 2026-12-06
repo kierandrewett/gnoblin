@@ -169,6 +169,8 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | --------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------- |
 | `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer  | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                 | `launcher`           |
+| `Alt+Tab`, `Alt+Shift+Tab`                                      | Switches windows, most recently used first                         | `window-switcher`    |
+| `Super`, tapped on its own                                      | Opens and closes the overview                                      | `overview`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
 | `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |
 | `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys            | `window-menu`        |
@@ -181,6 +183,10 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 `Super+1` to `Super+9` reach the workspaces that the `workspace-switcher` block of `config.kdl` declares, in the order it
 declares them. With no `workspace-switcher` block there are no workspaces, so these keys do nothing. A key past the last
 declared workspace also does nothing. [Workspaces](/guides/workspaces) shows how to declare them.
+
+The overview also opens when the pointer rests in the top-left corner and with a four-finger pinch in on the touchpad. A
+tap of `Super` does not take `Super` from your other chords: `Super` with another key or a click is that chord as before.
+[Window switcher and overview](/guides/window-switcher) sets the keys, the corner and the pinch.
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.

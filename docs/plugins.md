@@ -23,6 +23,8 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                         |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                       |
 | `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                       |
+| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                  |
+| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                              |
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                          |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                    |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                 |

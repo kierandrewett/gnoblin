@@ -1613,6 +1613,20 @@ impl Typist {
         self.key(KEY_LEFTMETA, false);
         self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
     }
+
+    /// Presses `Alt` and keeps it down: a key tapped now is tapped with `Alt`, as Alt+Tab is pressed again and again.
+    pub fn hold_alt(&mut self) {
+        self.key(KEY_LEFTALT, true);
+        self.keyboard.modifiers(MOD_ALT, 0, 0, 0);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Lets `Alt` go.
+    pub fn release_alt(&mut self) {
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTALT, false);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
 }
 
 /// A virtual pointer on the session's own socket, as a remote-control client moves and clicks the session's pointer: the one door into a

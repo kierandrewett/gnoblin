@@ -14,6 +14,7 @@ The [bundled plugins](plugins.md#bundled-plugins) run from the first login and g
 - Four workspaces, `1` to `4`.
 - A titlebar on every window, with minimise, maximise and close buttons.
 - A launcher that starts a program by name.
+- `Alt+Tab` to switch windows, and an overview of every workspace.
 - Volume and media keys, and a toast for each desktop notification.
 - The password and permission dialogs, and the lock screen.
 
@@ -33,6 +34,8 @@ The launcher runs the name as you typed it, with no arguments. To open your term
 | Keys                      | What they do                                    |
 | ------------------------- | ----------------------------------------------- |
 | `Super+space`             | Opens the launcher                              |
+| `Alt+Tab`                 | Switches to the window you used before          |
+| `Super`, tapped alone     | Opens the overview of every workspace           |
 | `Super+1` to `Super+4`    | Shows that workspace                            |
 | `Super` and a left drag   | Moves the window under the pointer              |
 | `Super` and a right drag  | Resizes the window under the pointer            |

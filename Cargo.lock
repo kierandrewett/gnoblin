@@ -1945,6 +1945,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-overview"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "iced_core",
+ "iced_renderer",
+ "iced_runtime",
+ "iced_widget",
+]
+
+[[package]]
 name = "gnoblin-plugin-pointer-drags"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2055,6 +2067,18 @@ version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
  "gnoblin-kdl",
+]
+
+[[package]]
+name = "gnoblin-plugin-window-switcher"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "iced_core",
+ "iced_renderer",
+ "iced_runtime",
+ "iced_widget",
 ]
 
 [[package]]
