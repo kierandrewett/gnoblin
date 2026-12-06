@@ -1,10 +1,8 @@
-Copyright © 2026 Working Directory Ltd. for Gnoblin's original code.
+Copyright © 2026 Working Directory Ltd.
 
-GNOME-derived portions are Copyright © their respective GNOME authors and
-contributors, as identified by upstream notices. Those notices and licence
-terms are preserved in their source files and submodules.
+Gnoblin's source files are licensed under GPL-2.0-or-later unless a file states otherwise.
 
-Gnoblin's own source files are licensed under GPL-2.0-or-later unless a file states otherwise.
+A few third-party files keep their own notices and licences, which are stated in those files.
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
