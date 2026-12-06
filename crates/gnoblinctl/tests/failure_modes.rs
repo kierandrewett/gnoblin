@@ -225,6 +225,9 @@ fn two_windows() -> (Graph, ObjectId, ObjectId) {
     session.insert("lock_revision".to_owned(), Value::Uint(0));
     session.insert("backend".to_owned(), Value::Text("headless".to_owned()));
     session.insert("config_file".to_owned(), Value::Text(String::new()));
+    session.insert("x11_display".to_owned(), Value::Text(String::new()));
+    session.insert("x11_pending".to_owned(), Value::Bool(false));
+    session.insert("keyring_enabled".to_owned(), Value::Bool(true));
     graph
         .create(TypeKey::gnoblin("session"), session)
         .expect("session is in the schema");

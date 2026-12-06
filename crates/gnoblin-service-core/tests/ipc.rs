@@ -79,6 +79,9 @@ fn a_client_learns_who_provides_each_slot() {
     properties.insert("lock_revision".to_owned(), Value::Uint(0));
     properties.insert("backend".to_owned(), Value::Text("headless".to_owned()));
     properties.insert("config_file".to_owned(), Value::Text(String::new()));
+    properties.insert("x11_display".to_owned(), Value::Text(String::new()));
+    properties.insert("x11_pending".to_owned(), Value::Bool(false));
+    properties.insert("keyring_enabled".to_owned(), Value::Bool(true));
     let session = server
         .create(TypeKey::gnoblin("session"), properties)
         .expect("the slot fields are the schema's");
