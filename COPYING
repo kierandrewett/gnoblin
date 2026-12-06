@@ -2,7 +2,9 @@ Copyright © 2026 Working Directory Ltd.
 
 Gnoblin's source files are licensed under GPL-2.0-or-later unless a file states otherwise.
 
-A few third-party files keep their own notices and licences, which are stated in those files.
+A few third-party files keep their own notices and licences, which are stated in those files. The D-Bus interface
+descriptions in crates/compat/*/interfaces/ are copied from Mutter and GNOME Shell (GPL-2.0-or-later) and are
+Copyright © their respective GNOME authors and contributors.
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
