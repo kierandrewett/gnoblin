@@ -17,7 +17,7 @@
 //!   for another reason (the *Size* menu, `gnoblinctl`), the window is resized to fit it.
 //!
 //! The menu ([`actions_menu_ui`]) is short and grouped by what people do: *Screenshot*, *Reload session* and *Run
-//! command…* (a small run dialog, also Ctrl+Shift+R); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
+//! command…* (a small run dialog); the *Outputs*, *Input*, *Plugins* and *Renderer* submenus, each
 //! with its state beside it; *Show log*, *Show stats* (also Ctrl+Shift+F12) and *Stats layout*; and a line for each
 //! state that is not the normal one. Its button stays pressed while it is open. The *Renderer* submenu starts a session
 //! the devkit started again with another renderer (a thread of its own stops it and starts the next at the outputs'
@@ -44,7 +44,7 @@ use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
 use crate::SessionPlan;
 use crate::egl::Egl;
-use crate::host::{HostFlags, HostInput, RUN_SHORTCUT, STATS_SHORTCUT};
+use crate::host::{HostFlags, HostInput, STATS_SHORTCUT};
 use crate::panel::{CastPath, HudView, StatsPanel};
 use crate::style::{self, Mark, Row, colour};
 use crate::texture::CastTexture;
@@ -134,7 +134,6 @@ mod label {
     pub const COMMAND_HINT: &str = "Command to run in the session";
     pub const RUN: &str = "Run";
     pub const RUN_COMMAND: &str = "Run command…";
-    pub const RUN_SHORTCUT: &str = "Ctrl+Shift+R";
     pub const RUN_TITLE: &str = "Run command";
     pub const RUN_NOTE: &str = "Runs with sh -c in the session; what it writes goes to the log";
     pub const PLUGINS: &str = "Plugins";
@@ -191,7 +190,6 @@ mod label {
         GRAB_ON,
         TOUCH_ON,
         RUN_COMMAND,
-        RUN_SHORTCUT,
         RUN_TITLE,
         RUN_NOTE,
         PLUGINS_ON,
@@ -349,7 +347,7 @@ enum RunOutcome {
     Close,
 }
 
-/// The run dialog (*Run command…*, Ctrl+Shift+R): a small fixed box centred under the title bar with its title and a
+/// The run dialog (*Run command…*): a small fixed box centred under the title bar with its title and a
 /// close glyph, the command field and *Run*, a note of what running does, and why the last command could not be run.
 /// Enter in the field runs the command; Escape closes the dialog. `focus` gives the field the keyboard (the dialog just
 /// opened).
@@ -474,7 +472,7 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     let renderer_enabled = model.choice.is_some() && !model.restarting;
     let screenshot = Row::new(label::SCREENSHOT);
     let reload = Row::new(label::RELOAD);
-    let run = Row::new(label::RUN_COMMAND).state(label::RUN_SHORTCUT, weak);
+    let run = Row::new(label::RUN_COMMAND);
     let outputs = Row::new(label::OUTPUTS).state(&outputs_state, weak).submenu();
     let input = match &input_state {
         Some(state) => Row::new(label::INPUT).state(state, weak),
@@ -1364,9 +1362,6 @@ impl Devkit {
         // The devkit's own shortcuts, from any output's window (the key reader keeps them from the session).
         if ui.input_mut(|input| input.consume_shortcut(&STATS_SHORTCUT)) {
             self.panel.toggle();
-        }
-        if ui.input_mut(|input| input.consume_shortcut(&RUN_SHORTCUT)) {
-            self.open_run(number);
         }
         let frame = resize_frame(ui);
         let subtitle = self
@@ -2669,7 +2664,6 @@ mod tests {
             [
                 label::SCREENSHOT,
                 label::RELOAD,
-                label::RUN_SHORTCUT,
                 label::RUN_COMMAND,
                 "1280 × 800 · 100 %",
                 label::OUTPUTS,

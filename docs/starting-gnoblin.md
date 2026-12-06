@@ -125,8 +125,8 @@ The devkit's own lines, such as the renderer that started or a cast's frame rate
 `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
 `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
-**Run command…** in the menu, or Ctrl+Shift+R, opens a small box. Type a command and press Enter to run it in the
-session. Its output goes to the log window. Escape closes the box.
+**Run command…** in the menu opens a small box. Type a command and press Enter to run it in the session. Its output
+goes to the log window. Escape closes the box.
 
 **Show stats** in the menu, or Ctrl+Shift+F12, shows a stats overlay in a corner of each window's picture. The overlay
 is see-through and takes no input, so you can still click and type in the session underneath it. In full detail it
@@ -139,8 +139,8 @@ shows:
 - the CPU the devkit, the compositor and the whole session use.
 
 Values that are bad, such as a frame rate below the refresh rate, are shown in amber. **Stats layout** in the menu picks
-the corner and switches between this full view and one compact line. The session never gets either shortcut. The devkit
-remembers the overlay's corner and detail for next time.
+the corner and switches between this full view and one compact line. The session never gets Ctrl+Shift+F12. The
+devkit remembers the overlay's corner and detail for next time.
 
 ### On hardware
 
