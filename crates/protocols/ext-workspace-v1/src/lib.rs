@@ -3,9 +3,8 @@
 //!
 //! A panel or an overview lists the session's workspaces and shows which one is active. This module serves that read
 //! side. The compositor keeps no workspaces of its own: the desktop arranges them (the workspaces the desktop has,
-//! `Seat.desktop_workspaces`, or while it names none the ones the configuration declares, `Seat.workspaces`, and the one
-//! the plugin shows, `Seat.active_workspace`), so what a client hears is what those properties say, and a session where
-//! neither lists any has the one implicit workspace, id `1`.
+//! `Seat.desktop_workspaces`, and the one the plugin shows, `Seat.active_workspace`), so what a client hears is what those
+//! properties say, and a session where the desktop lists none has no workspace.
 //!
 //! ## What a client sees
 //!
@@ -72,9 +71,6 @@ pub const PROTOCOL: ProtocolInfo = ProtocolInfo {
     privilege: Privilege::Roster(Global::Workspace),
 };
 
-/// The id of the workspace a session with none declared has.
-pub(crate) const IMPLICIT_ID: &str = "1";
-
 /// One workspace as a client is told it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceListing {
@@ -107,7 +103,7 @@ pub trait Host: Sized + 'static {
 
 /// The workspaces a session has, from its declared `id:name` items and the id the plugin named active.
 ///
-/// An item with no colon is an id that is also its name. No declared items is the one implicit workspace.
+/// An item with no colon is an id that is also its name. No declared items is no workspace.
 pub fn workspaces_of(declared: &[String], active: Option<&str>) -> Vec<WorkspaceListing> {
     let mut workspaces: Vec<WorkspaceListing> = declared
         .iter()
@@ -120,13 +116,6 @@ pub fn workspaces_of(declared: &[String], active: Option<&str>) -> Vec<Workspace
             }
         })
         .collect();
-    if workspaces.is_empty() {
-        workspaces.push(WorkspaceListing {
-            id: IMPLICIT_ID.to_owned(),
-            name: IMPLICIT_ID.to_owned(),
-            active: false,
-        });
-    }
     let named = active.and_then(|id| workspaces.iter().position(|workspace| workspace.id == id));
     match named {
         Some(index) => workspaces[index].active = true,
@@ -432,11 +421,9 @@ mod tests {
     }
 
     #[test]
-    fn none_declared_is_one_implicit_workspace_that_is_active() {
-        let list = workspaces_of(&[], None);
-        assert_eq!(list.len(), 1);
-        assert_eq!((list[0].id.as_str(), list[0].name.as_str()), ("1", "1"));
-        assert!(list[0].active);
+    fn none_declared_is_no_workspace() {
+        assert!(workspaces_of(&[], None).is_empty());
+        assert!(workspaces_of(&[], Some("main")).is_empty());
     }
 
     #[test]

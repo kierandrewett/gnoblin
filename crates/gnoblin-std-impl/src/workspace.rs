@@ -35,6 +35,10 @@ mod pass;
 pub(crate) use options::{Gaps, Spec};
 pub(crate) use pass::News;
 
+/// The id of the internal workspace (see [`State::ensure_default_workspace`]). The parentheses make it an id no `config.kdl` block
+/// can name (a declared id is letters, digits, dots, underscores and dashes), so a declared `desktop` is an ordinary workspace.
+pub(crate) const INTERNAL_ID: &str = "(desktop)";
+
 /// A workspace.
 pub(crate) struct Workspace {
     id: String,
@@ -49,6 +53,10 @@ pub(crate) struct Workspace {
     coll: Id,
     /// The library added this workspace for an output (the per-output policy), so it removes it when the output goes.
     auto: bool,
+    /// The library made the workspace itself as the place windows go while no plugin declares one: mechanism only. It is never
+    /// published (no `ext-workspace-v1` client, seat property or `gnoblinctl` names it), and the first workspace that is added
+    /// replaces it.
+    internal: bool,
     /// What the layout pass knows of the workspace.
     pass: pass::Pass,
 }
@@ -77,6 +85,7 @@ impl Workspace {
             clients: Vec::new(),
             coll,
             auto,
+            internal: false,
             pass: pass::Pass::new(gaps),
         }
     }
@@ -119,6 +128,11 @@ impl Workspace {
     /// Whether the library made the workspace for an output (the per-output policy).
     pub(crate) fn auto(&self) -> bool {
         self.auto
+    }
+
+    /// Whether the library made the workspace as the place windows go while no plugin declares one (never published).
+    pub(crate) fn internal(&self) -> bool {
+        self.internal
     }
 
     /// Gives the workspace another name. Nothing is laid out again: the name is not the layout's.
@@ -413,17 +427,19 @@ impl State {
         }
     }
 
-    /// A plugin that declared no workspace gets one floating `desktop`, so there is always somewhere for a window to go.
+    /// A plugin that declared no workspace gets one floating workspace, so there is always somewhere for a window to go. It is
+    /// internal: its id is [`INTERNAL_ID`], it is never published, and the first workspace added replaces it.
     pub(crate) fn ensure_default_workspace(&mut self) -> Res<()> {
         if !self.workspaces.is_empty() {
             return Ok(());
         }
-        let spec = Spec::new("desktop".to_owned())?;
+        let spec = Spec::new(INTERNAL_ID.to_owned())?;
         let workspace = self.new_workspace(spec, Self::default_layout(), false);
+        self.workspace_mut(workspace)?.internal = true;
         self.add_workspace(workspace)
     }
 
-    /// The desktop begins: a plugin that declared no workspace gets its floating `desktop`, the windows that wait for a workspace join
+    /// The desktop begins: a plugin that declared no workspace gets its internal workspace, the windows that wait for a workspace join
     /// one, and what a reload handed over (`carry`) is given back. It happens once, when the engine of a script plugin says its entry has
     /// loaded (the table's `begin_desktop`) or at the first turn, whichever comes first; a library that is not a desktop does nothing.
     /// A failure to make the default workspace is returned after the windows were given what workspaces there are.
@@ -440,13 +456,18 @@ impl State {
         made
     }
 
-    /// Adds a workspace to the list and gives it the windows that wait for one.
+    /// Adds a workspace to the list and gives it the windows that wait for one. The first one added that is not internal replaces the
+    /// internal workspace: its windows move to it, and it is shown where the internal one was.
     pub(crate) fn add_workspace(&mut self, workspace: Id) -> Res<()> {
         let id = self.workspace(workspace)?.id.clone();
+        let internal = self.workspace(workspace)?.internal;
         if self.workspace(workspace)?.attached {
             return Ok(());
         }
-        if self.workspace_with_id(&id).is_some() {
+        if self
+            .workspace_with_id(&id)
+            .is_some_and(|known| self.ws.get(&known).is_some_and(|ws| !ws.internal))
+        {
             return Err(Fail::busy(format!("there is already a workspace with id \"{id}\""))
                 .with_code(ErrorCode::AlreadyExists));
         }
@@ -457,6 +478,19 @@ impl State {
         let root = self.roots[(abi::STD_COLLECTION_WORKSPACES - 1) as usize];
         self.notify_one(abi::STD_EVENT_ADDED, workspace, root);
         self.recompute(abi::STD_COLLECTION_WORKSPACES, workspace);
+        // Before the desks are filled, so the new workspace takes the internal one's place (its output and its windows) rather
+        // than an output of its own.
+        if !internal {
+            let replaced: Vec<Id> = self
+                .workspaces
+                .iter()
+                .copied()
+                .filter(|one| self.ws.get(one).is_some_and(|ws| ws.internal))
+                .collect();
+            for one in replaced {
+                self.remove_workspace(one);
+            }
+        }
         self.ensure_desk();
         self.fill_desks();
         self.adopt_orphans();

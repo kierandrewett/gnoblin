@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-plugin-window-state"
-description = "Bundled plugin `window-state`: the answers to maximise, minimise, fullscreen, close, move and resize, and Super+Shift+H."
+description = "Bundled plugin `window-state`: the answers to maximise, minimise, fullscreen, close, move, resize and titlebar clicks, the focus, raise and drag settings of its block, and Super+Shift+H."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gnoblin = { path = "../../crates/gnoblin" }
+
+[dev-dependencies]
+# The unit tests read a `config.kdl` into the block the core would hand the plugin.
+gnoblin-kdl = { path = "../../crates/gnoblin-kdl" }
 
 [lints]
 workspace = true

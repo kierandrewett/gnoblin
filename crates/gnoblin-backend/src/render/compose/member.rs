@@ -236,32 +236,8 @@ pub mod seat {
         FOCUS = "focus";
         /// The input devices.
         DEVICE = "device";
-        /// Whether a window dropped on an edge tiles.
-        EDGE_TILING = "edge_tiling";
         /// Whether motion is reduced.
         REDUCED_MOTION = "reduced_motion";
-        /// Where a dragged window may go.
-        DRAG_CONSTRAINT = "drag_constraint";
-        /// How focus follows the pointer.
-        FOCUS_MODE = "focus_mode";
-        /// Whether a new window takes focus.
-        FOCUS_NEW_WINDOWS = "focus_new_windows";
-        /// Whether a click raises.
-        RAISE_ON_CLICK = "raise_on_click";
-        /// Whether hovering raises.
-        AUTO_RAISE = "auto_raise";
-        /// The hover before a raise, in milliseconds.
-        AUTO_RAISE_DELAY = "auto_raise_delay";
-        /// Whether focus waits for the pointer to rest.
-        FOCUS_CHANGE_ON_POINTER_REST = "focus_change_on_pointer_rest";
-        /// What a double click on a title bar does.
-        DOUBLE_CLICK = "double_click";
-        /// What a middle click on a title bar does.
-        MIDDLE_CLICK = "middle_click";
-        /// What a right click on a title bar does.
-        RIGHT_CLICK = "right_click";
-        /// The workspaces' names.
-        WORKSPACES = "workspaces";
         /// The effect kinds the renderer draws.
         EFFECT_KINDS = "effect_kinds";
         /// Whether the tree accepts a `shader` effect.

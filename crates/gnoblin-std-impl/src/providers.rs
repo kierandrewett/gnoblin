@@ -7,10 +7,10 @@
 //!
 //! - not the portal, polkit and keyring dialogs: the bundled `system-dialogs` plugin registers those (Gnoblin draws no UI);
 //! - the configuration observer, which turns the `window-management` and `accessibility` sections of the accepted document into
-//!   `setting_set` calls: the window management policy and titlebar gestures, the magnifier and colour filter. What the
-//!   document means is std's (`settings_of`); the keys, their kinds, defaults and encodings are the one table both std and the
-//!   compositor use, `gnoblin_config::observer`. The window motion (`motion.*`) is not std's: the bundled `window-fades` plugin
-//!   sets it, and without that plugin the compositor's fades and placement tween are instant (core's default).
+//!   `setting_set` calls: the check-alive timeout, the magnifier and colour filter. What the document means is std's
+//!   (`settings_of`); the keys, their kinds, defaults and encodings are the one table both std and the compositor use,
+//!   `gnoblin_config::observer`. The window motion (`motion.*`) is not std's: the bundled `window-fades` plugin sets it, and
+//!   without that plugin the compositor's fades and placement tween are instant (core's default).
 //!
 //! [`register_defaults`] is the one entry. It runs from `gnoblin_std_init` (the compositor process opening std for the stock
 //! session, on a context of the host's own that never retires) and from `open` (a plugin that uses std, on its own generation, so a
@@ -20,21 +20,16 @@
 
 use gnoblin_a11y::ColourFilter;
 use gnoblin_config::observer::{ColourMatrix, ObserverSettings, SettingGroup, SettingValue};
-use gnoblin_config::{ColourFilter as ConfigColourFilter, Config, FocusMode as ConfiguredFocusMode, FocusNewWindows};
+use gnoblin_config::{ColourFilter as ConfigColourFilter, Config};
 use gnoblin_core_abi::{self as abi, GnoblinApi, GnoblinCtx, GnoblinValue, PROVIDER_CONFIG};
 use gnoblin_provider_wire::{Exported, export_config};
-use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
 
 /// The zoom used when a document turns the magnifier on without naming a factor. It is the schema's own default, so the two
 /// never disagree.
 const DEFAULT_ZOOM: f64 = 2.0;
 
 /// The setting groups a document decides. The window motion is not one: the `window-fades` plugin sets it.
-const DOCUMENT_GROUPS: [SettingGroup; 3] = [
-    SettingGroup::WindowManagement,
-    SettingGroup::Zoom,
-    SettingGroup::ColourFilter,
-];
+const DOCUMENT_GROUPS: [SettingGroup; 3] = [SettingGroup::CheckAlive, SettingGroup::Zoom, SettingGroup::ColourFilter];
 
 /// The keys and values the observer sends for `config`: every key of the [document's groups](DOCUMENT_GROUPS), so a section the
 /// document leaves out puts its settings back to the defaults of the table.
@@ -52,39 +47,6 @@ fn document_settings(config: &Config) -> Vec<(&'static str, SettingValue)> {
 pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
     let table = ObserverSettings::DEFAULT;
     let wm = config.window_management.clone().unwrap_or_default();
-    let defaults = table.wm;
-    let options = WmOptions {
-        edge_tiling: wm.edge_tiling.unwrap_or(defaults.edge_tiling),
-        drag_constraint: wm
-            .constrain_drag_to_work_area
-            .map_or(defaults.drag_constraint, |constrain| {
-                if constrain {
-                    DragConstraint::WorkArea
-                } else {
-                    DragConstraint::MinimumStrip
-                }
-            }),
-        new_window_focus: wm
-            .focus_new_windows
-            .map_or(defaults.new_window_focus, |focus| match focus {
-                FocusNewWindows::Allow => NewWindowFocus::Allow,
-                FocusNewWindows::Prevent => NewWindowFocus::Prevent,
-            }),
-        focus_mode: wm.focus_mode.map_or(defaults.focus_mode, |mode| match mode {
-            ConfiguredFocusMode::Click => FocusMode::Click,
-            ConfiguredFocusMode::Hover => FocusMode::Hover,
-            ConfiguredFocusMode::HoverStrict => FocusMode::HoverStrict,
-        }),
-        focus_change_on_pointer_rest: wm
-            .focus_change_on_pointer_rest
-            .unwrap_or(defaults.focus_change_on_pointer_rest),
-        raise_on_click: wm.raise_on_click.unwrap_or(defaults.raise_on_click),
-        auto_raise: wm.auto_raise.unwrap_or(defaults.auto_raise),
-        auto_raise_delay: wm
-            .auto_raise_delay
-            .and_then(|ms| u64::try_from(ms).ok())
-            .unwrap_or(defaults.auto_raise_delay),
-    };
     let a11y = config.accessibility.clone().unwrap_or_default();
     let zoom = if a11y.magnifier.unwrap_or(false) {
         a11y.magnifier_zoom.unwrap_or(DEFAULT_ZOOM)
@@ -92,14 +54,10 @@ pub(crate) fn settings_of(config: &Config) -> ObserverSettings {
         1.0
     };
     ObserverSettings {
-        wm: options,
         check_alive_timeout_ms: wm
             .check_alive_timeout
             .and_then(|ms| u64::try_from(ms).ok())
             .unwrap_or(table.check_alive_timeout_ms),
-        titlebar_double_click: wm.action_double_click_titlebar.unwrap_or(table.titlebar_double_click),
-        titlebar_middle_click: wm.action_middle_click_titlebar.unwrap_or(table.titlebar_middle_click),
-        titlebar_right_click: wm.action_right_click_titlebar.unwrap_or(table.titlebar_right_click),
         zoom,
         colour_filter: a11y.colour_filter.and_then(colour_matrix),
         ..table
@@ -260,41 +218,18 @@ mod tests {
     #[test]
     fn an_empty_document_puts_every_setting_back_to_its_default() {
         let all = settings("{}");
-        // Edge snap is on by default (PluginDecisions 2026-12-03).
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(true));
-        assert_eq!(
-            value(&all, "wm.drag_constraint"),
-            SettingValue::Text("work_area".into())
-        );
-        assert_eq!(value(&all, "wm.new_window_focus"), SettingValue::Text("prevent".into()));
-        assert_eq!(value(&all, "wm.focus_mode"), SettingValue::Text("click".into()));
-        assert_eq!(value(&all, "wm.raise_on_click"), SettingValue::Bool(true));
-        assert_eq!(value(&all, "wm.auto_raise_delay"), SettingValue::Uint(500));
         assert_eq!(
             value(&all, "wm.check_alive_timeout"),
             SettingValue::Uint(CHECK_ALIVE_TIMEOUT_MS)
-        );
-        assert_eq!(
-            value(&all, "wm.titlebar.double_click"),
-            SettingValue::Text("toggle-maximize".into())
         );
         assert_eq!(value(&all, "a11y.zoom"), SettingValue::Double(1.0));
         assert_eq!(value(&all, "a11y.filter"), SettingValue::Bytes(Vec::new()));
     }
 
     #[test]
-    fn a_window_management_section_maps_each_leaf() {
-        let all = settings(
-            r#"{"window-management": {"edge-tiling": true, "constrain-drag-to-work-area": false, "focus-mode": "hover-strict", "check-alive-timeout": 1500, "focus-new-windows": "allow"}}"#,
-        );
-        assert_eq!(value(&all, "wm.edge_tiling"), SettingValue::Bool(true));
-        assert_eq!(
-            value(&all, "wm.drag_constraint"),
-            SettingValue::Text("minimum_strip".into())
-        );
-        assert_eq!(value(&all, "wm.focus_mode"), SettingValue::Text("hover-strict".into()));
+    fn a_window_management_section_sets_the_check_alive_timeout() {
+        let all = settings(r#"{"window-management": {"check-alive-timeout": 1500}}"#);
         assert_eq!(value(&all, "wm.check_alive_timeout"), SettingValue::Uint(1500));
-        assert_eq!(value(&all, "wm.new_window_focus"), SettingValue::Text("allow".into()));
     }
 
     #[test]

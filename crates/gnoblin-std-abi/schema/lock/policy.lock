@@ -14,7 +14,7 @@ augment | core.gnoblin | members added to a class of the core catalog | 0.2.0
 
 callback | gesture_run | (event:object:gesture_event) | 0.2.0
 
-enum | client_request_kind | values maximize unmaximize fullscreen unfullscreen minimize unminimize close raise lower activate move resize menu | 0.2.0
+enum | client_request_kind | values maximize unmaximize fullscreen unfullscreen minimize unminimize close raise lower activate move resize menu titlebar_double_click titlebar_middle_click titlebar_right_click | 0.2.0
 enum | focus_event_kind | values added enter motion leave press | 0.2.0
 enum | focus_mode | values click sloppy follow-mouse | 0.2.0
 enum | new_window_policy | values allow prevent | 0.2.0
@@ -22,6 +22,7 @@ enum | pinch_way | values in out | 0.2.0
 enum | reposition_mode | values move resize | 0.2.0
 enum | resize_grip | values quadrant nearest top_left top_right bottom_left bottom_right | 0.2.0
 enum | swipe_way | values left right up down | 0.2.0
+enum | titlebar_action | values toggle-maximize toggle-maximize-horizontally toggle-maximize-vertically minimize lower menu none | 0.2.0
 
 member | client_request.client | property string ro | 0.2.0
 member | client_request.handle | method () | 0.2.0
@@ -49,7 +50,7 @@ member | focus_policy.now | property callback:time_source rw | 0.2.0
 member | focus_policy.opens_focused | function (settings:object:focus_settings, from_launcher:bool) -> bool | 0.2.0
 member | focus_policy.rest_delay | property double ro | 0.2.0
 member | focus_policy.rest_focus | function (settings:object:focus_settings) -> bool | 0.2.0
-member | focus_policy.settings | property object:focus_settings ro | 0.2.0
+member | focus_policy.settings | property object:focus_settings rw | 0.2.0
 member | focus_policy.start | method () | 0.2.0
 member | focus_policy.started | property bool ro | 0.2.0
 member | focus_policy.stop | method () | 0.2.0
@@ -147,8 +148,10 @@ member | window_state.begin_frame_move | method (client:object:gnoblin.model.cli
 member | window_state.begin_frame_resize | method (client:object:gnoblin.model.client, x:double, y:double) -> bool | 0.2.0
 member | window_state.begin_move | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.begin_resize | method (client:object:gnoblin.model.client) -> bool | 0.2.0
+member | window_state.constrain_drag_to_work_area | property bool rw | 0.2.0
 member | window_state.drag_limit_ms | property double ro | 0.2.0
 member | window_state.dragging | property bool ro | 0.2.0
+member | window_state.edge_tiling | property bool rw | 0.2.0
 member | window_state.end_drag | method () | 0.2.0
 member | window_state.enter_fullscreen | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.keep | method (client:object:gnoblin.model.client, rects:object:kept_rects) | 0.2.0
@@ -164,6 +167,9 @@ member | window_state.remove_listener | method (listener:object:request_listener
 member | window_state.resize_corner_zone | property double ro | 0.2.0
 member | window_state.start | method () | 0.2.0
 member | window_state.started | property bool ro | 0.2.0
+member | window_state.titlebar_double_click | property enum:titlebar_action rw | 0.2.0
+member | window_state.titlebar_middle_click | property enum:titlebar_action rw | 0.2.0
+member | window_state.titlebar_right_click | property enum:titlebar_action rw | 0.2.0
 member | window_state.unmaximise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | window_state.unminimise | method (client:object:gnoblin.model.client) -> bool | 0.2.0
 member | workspace_slide_binding.commit | property double rw | 0.2.0

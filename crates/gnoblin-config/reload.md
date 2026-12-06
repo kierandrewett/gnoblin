@@ -37,85 +37,72 @@ that already applies; it never hides one that does not.
 
 ## The table
 
-| Setting                                          | Status  | Applied by, or why not                                                                                        |
-| ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- |
-| `compositor.debug`                               | unused  | Nothing reads it.                                                                                             |
-| `compositor.locate-pointer`                      | unused  | Nothing reads it.                                                                                             |
-| `compositor.locate-pointer-key`                  | unused  | Nothing reads it.                                                                                             |
-| `compositor.audible-bell`                        | unused  | Nothing reads it; the bell signal reaches the plugins, which decide the sound.                                |
-| `compositor.renderer`                            | restart | The backend builds its renderer once; a renderer cannot be swapped under live buffers and captures.           |
-| `compositor.user-shaders`                        | restart | The tree host is built with it once.                                                                          |
-| `compositor.gpu-memory-budget-mib`               | restart | The memory ledger is made when the server starts.                                                             |
-| `compositor.client-memory-limit-mib`             | restart | Same ledger, same moment.                                                                                     |
-| `compositor.client-surface-limit`                | restart | Same ledger, same moment.                                                                                     |
-| `compositor.backend`                             | restart | The backend is opened once and owns the outputs, input devices and seat; swapping it is a logout.             |
-| `compositor.nested-display`                      | restart | Read with `compositor.backend` when the host connection is made.                                              |
-| `compositor.nested-outputs`                      | restart | Read with `compositor.backend` when the host windows are opened.                                              |
-| `compositor.nested-width`                        | restart | The starting size of a nested output, read when its host window is opened.                                    |
-| `compositor.nested-height`                       | restart | The starting size of a nested output, read when its host window is opened.                                    |
-| `window-management.focus-mode`                   | live    | std's configuration observer sets the window management options.                                              |
-| `window-management.focus-new-windows`            | live    | Same.                                                                                                         |
-| `window-management.raise-on-click`               | live    | Same.                                                                                                         |
-| `window-management.auto-raise`                   | live    | Same.                                                                                                         |
-| `window-management.auto-raise-delay`             | live    | Same.                                                                                                         |
-| `window-management.focus-change-on-pointer-rest` | live    | Same.                                                                                                         |
-| `window-management.check-alive-timeout`          | live    | Same; zero stops the pings and clears every unresponsive mark.                                                |
-| `window-management.edge-tiling`                  | live    | Same.                                                                                                         |
-| `window-management.attach-modal-dialogs`         | unused  | Nothing reads it.                                                                                             |
-| `window-management.constrain-drag-to-work-area`  | live    | Same as `focus-mode`.                                                                                         |
-| `window-management.action-double-click-titlebar` | live    | std's configuration observer sets the titlebar gestures.                                                      |
-| `window-management.action-middle-click-titlebar` | live    | Same.                                                                                                         |
-| `window-management.action-right-click-titlebar`  | live    | Same.                                                                                                         |
-| `cursor.theme`                                   | live    | `ControlHandle::set_cursor_settings`; no `cursor` section restores the defaults. Also published to portals.   |
-| `cursor.size`                                    | live    | Same.                                                                                                         |
-| `cursor.providers`                               | live    | Same.                                                                                                         |
-| `appearance.color-scheme`                        | live    | Published in the `settings` object the Settings portal reads; the next consent dialog uses it.                |
-| `appearance.accent`                              | live    | Published in the `settings` object.                                                                           |
-| `appearance.reduced-motion`                      | live    | Published, and `ControlHandle::set_reduced_motion` stops animations in the loop.                              |
-| `appearance.high-contrast`                       | live    | Published in the `settings` object.                                                                           |
-| `dialogs.style`                                  | live    | The next dialog is drawn with it; a dialog already open keeps the look it opened with.                        |
-| `input.orientation-lock`                         | unused  | There is no accelerometer and no automatic rotation, so there is nothing for the lock to hold.                |
-| `input.mouse`                                    | live    | `Backend::set_input_settings`: DRM applies it through libinput; nested refuses (the host owns the devices).   |
-| `input.mouse.double-click-time`                  | unused  | The toolkits read it, not a device, and nothing publishes it to them.                                         |
-| `input.mouse.drag-threshold`                     | unused  | Same: a toolkit setting nothing publishes.                                                                    |
-| `input.mouse.accel-curve`                        | unused  | A custom acceleration curve needs libinput 1.23; the binding is built for 1.19.                               |
-| `input.touchpad`                                 | live    | As `input.mouse`, for every touchpad, including scroll speed and method. `click-method = none` is refused.    |
-| `input.touchpad.accel-curve`                     | unused  | As `input.mouse.accel-curve`.                                                                                 |
-| `input.touchpad.disable-while-typing-timeout`    | unused  | The timeout is a libinput 1.31 call; the binding is built for 1.19.                                           |
-| `input.trackball`                                | live    | As `input.mouse`, for every device udev tags `ID_INPUT_TRACKBALL`.                                            |
-| `input.pointing-stick`                           | live    | As `input.mouse`, for every device udev tags `ID_INPUT_POINTINGSTICK`.                                        |
-| `input.keyboard`                                 | live    | `ControlHandle::set_keyboard_settings`; clients see the new repeat and keymap.                                |
-| `input.tablets`                                  | unused  | libinput's tablet area is a 1.27 call, and mapping, output, aspect and pad buttons have no code behind them.  |
-| `input.styluses`                                 | unused  | Nothing remaps a stylus button: the buttons a tool reports reach clients as they are.                         |
-| `input-sources.sources`                          | live    | `ControlHandle::set_input_sources`. A document that drops the section keeps what the seat has.                |
-| `input-sources.per-window`                       | live    | Same.                                                                                                         |
-| `accessibility.magnifier`                        | live    | std's configuration observer sets the zoom; dropping the section turns the magnifier off.                     |
-| `accessibility.magnifier-zoom`                   | live    | Same.                                                                                                         |
-| `accessibility.colour-filter`                    | live    | std's configuration observer sets the colour filter.                                                          |
-| `protocols.*`                                    | restart | See below.                                                                                                    |
-| `layer-shell.preserve-active-window`             | unused  | Nothing reads it.                                                                                             |
-| `keyring.enabled`                                | restart | The services role decides once, from the first accepted document, whether it serves the Secret Service.       |
-| `notifications.server`                           | restart | The services role decides once when it claims `org.freedesktop.Notifications`: at start, on serve or never.   |
-| `auth.polkit-agent`                              | unused  | Nothing reads it; the services role serves the polkit agent whenever the system bus accepts it.               |
-| `location.enabled`                               | restart | The location agent reads its policy when the services role starts.                                            |
-| `location.max-accuracy`                          | restart | Same.                                                                                                         |
-| `compat.capture`                                 | restart | The compatibility host decides which adapters it advertises when it starts.                                   |
-| `capture.secure-treatment`                       | restart | The backend's renderer is built with it.                                                                      |
-| `monitors.privacy-screen`                        | unused  | The output schema has no member that carries it to hardware.                                                  |
-| `monitors.global-scale`                          | live    | `ControlHandle::set_monitors`; outputs are rescaled in place.                                                 |
-| `output.*`                                       | live    | Applied with the global scale in one request. A deleted section or key puts that setting back to its default. |
-| `plugin-sections.*`                              | unused  | The sections of `config.kdl` that belong to plugins are checked and kept whole; no plugin host reads them.    |
-| `xwayland.allow-grabs`                           | live    | The next X11 session is built and swapped in only when the settings differ; refused while X11 windows exist.  |
-| `xwayland.allow-byte-swapped-clients`            | live    | Same.                                                                                                         |
-| `xwayland.grab-access-rules`                     | live    | Same.                                                                                                         |
-| `xwayland.disable-extensions`                    | live    | Same.                                                                                                         |
-| `xwayland.scaling-factor`                        | live    | Same.                                                                                                         |
-| `workspaces.*`                                   | restart | See below.                                                                                                    |
-| `logging.console`                                | restart | See below.                                                                                                    |
-| `logging.level`                                  | restart | Same.                                                                                                         |
-| `logging.file`                                   | restart | Same.                                                                                                         |
-| `logging.dir`                                    | restart | Same.                                                                                                         |
-| `logging.max-size-mb`                            | restart | Same.                                                                                                         |
+| Setting                                       | Status  | Applied by, or why not                                                                                        |
+| --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `compositor.debug`                            | unused  | Nothing reads it.                                                                                             |
+| `compositor.locate-pointer`                   | unused  | Nothing reads it.                                                                                             |
+| `compositor.locate-pointer-key`               | unused  | Nothing reads it.                                                                                             |
+| `compositor.audible-bell`                     | unused  | Nothing reads it; the bell signal reaches the plugins, which decide the sound.                                |
+| `compositor.renderer`                         | restart | The backend builds its renderer once; a renderer cannot be swapped under live buffers and captures.           |
+| `compositor.user-shaders`                     | restart | The tree host is built with it once.                                                                          |
+| `compositor.gpu-memory-budget-mib`            | restart | The memory ledger is made when the server starts.                                                             |
+| `compositor.client-memory-limit-mib`          | restart | Same ledger, same moment.                                                                                     |
+| `compositor.client-surface-limit`             | restart | Same ledger, same moment.                                                                                     |
+| `compositor.backend`                          | restart | The backend is opened once and owns the outputs, input devices and seat; swapping it is a logout.             |
+| `compositor.nested-display`                   | restart | Read with `compositor.backend` when the host connection is made.                                              |
+| `compositor.nested-outputs`                   | restart | Read with `compositor.backend` when the host windows are opened.                                              |
+| `compositor.nested-width`                     | restart | The starting size of a nested output, read when its host window is opened.                                    |
+| `compositor.nested-height`                    | restart | The starting size of a nested output, read when its host window is opened.                                    |
+| `window-management.check-alive-timeout`       | live    | std's configuration observer sets it; zero stops the pings and clears every unresponsive mark.                |
+| `cursor.theme`                                | live    | `ControlHandle::set_cursor_settings`; no `cursor` section restores the defaults. Also published to portals.   |
+| `cursor.size`                                 | live    | Same.                                                                                                         |
+| `cursor.providers`                            | live    | Same.                                                                                                         |
+| `appearance.color-scheme`                     | live    | Published in the `settings` object the Settings portal reads; the next consent dialog uses it.                |
+| `appearance.accent`                           | live    | Published in the `settings` object.                                                                           |
+| `appearance.reduced-motion`                   | live    | Published, and `ControlHandle::set_reduced_motion` stops animations in the loop.                              |
+| `appearance.high-contrast`                    | live    | Published in the `settings` object.                                                                           |
+| `dialogs.style`                               | live    | The next dialog is drawn with it; a dialog already open keeps the look it opened with.                        |
+| `input.orientation-lock`                      | unused  | There is no accelerometer and no automatic rotation, so there is nothing for the lock to hold.                |
+| `input.mouse`                                 | live    | `Backend::set_input_settings`: DRM applies it through libinput; nested refuses (the host owns the devices).   |
+| `input.mouse.double-click-time`               | unused  | The toolkits read it, not a device, and nothing publishes it to them.                                         |
+| `input.mouse.drag-threshold`                  | unused  | Same: a toolkit setting nothing publishes.                                                                    |
+| `input.mouse.accel-curve`                     | unused  | A custom acceleration curve needs libinput 1.23; the binding is built for 1.19.                               |
+| `input.touchpad`                              | live    | As `input.mouse`, for every touchpad, including scroll speed and method. `click-method = none` is refused.    |
+| `input.touchpad.accel-curve`                  | unused  | As `input.mouse.accel-curve`.                                                                                 |
+| `input.touchpad.disable-while-typing-timeout` | unused  | The timeout is a libinput 1.31 call; the binding is built for 1.19.                                           |
+| `input.trackball`                             | live    | As `input.mouse`, for every device udev tags `ID_INPUT_TRACKBALL`.                                            |
+| `input.pointing-stick`                        | live    | As `input.mouse`, for every device udev tags `ID_INPUT_POINTINGSTICK`.                                        |
+| `input.keyboard`                              | live    | `ControlHandle::set_keyboard_settings`; clients see the new repeat and keymap.                                |
+| `input.tablets`                               | unused  | libinput's tablet area is a 1.27 call, and mapping, output, aspect and pad buttons have no code behind them.  |
+| `input.styluses`                              | unused  | Nothing remaps a stylus button: the buttons a tool reports reach clients as they are.                         |
+| `input-sources.sources`                       | live    | `ControlHandle::set_input_sources`. A document that drops the section keeps what the seat has.                |
+| `input-sources.per-window`                    | live    | Same.                                                                                                         |
+| `accessibility.magnifier`                     | live    | std's configuration observer sets the zoom; dropping the section turns the magnifier off.                     |
+| `accessibility.magnifier-zoom`                | live    | Same.                                                                                                         |
+| `accessibility.colour-filter`                 | live    | std's configuration observer sets the colour filter.                                                          |
+| `protocols.*`                                 | restart | See below.                                                                                                    |
+| `layer-shell.preserve-active-window`          | unused  | Nothing reads it.                                                                                             |
+| `keyring.enabled`                             | restart | The services role decides once, from the first accepted document, whether it serves the Secret Service.       |
+| `notifications.server`                        | restart | The services role decides once when it claims `org.freedesktop.Notifications`: at start, on serve or never.   |
+| `auth.polkit-agent`                           | unused  | Nothing reads it; the services role serves the polkit agent whenever the system bus accepts it.               |
+| `location.enabled`                            | restart | The location agent reads its policy when the services role starts.                                            |
+| `location.max-accuracy`                       | restart | Same.                                                                                                         |
+| `compat.capture`                              | restart | The compatibility host decides which adapters it advertises when it starts.                                   |
+| `capture.secure-treatment`                    | restart | The backend's renderer is built with it.                                                                      |
+| `monitors.privacy-screen`                     | unused  | The output schema has no member that carries it to hardware.                                                  |
+| `monitors.global-scale`                       | live    | `ControlHandle::set_monitors`; outputs are rescaled in place.                                                 |
+| `output.*`                                    | live    | Applied with the global scale in one request. A deleted section or key puts that setting back to its default. |
+| `plugin-sections.*`                           | unused  | The sections of `config.kdl` that belong to plugins are checked and kept whole; no plugin host reads them.    |
+| `xwayland.allow-grabs`                        | live    | The next X11 session is built and swapped in only when the settings differ; refused while X11 windows exist.  |
+| `xwayland.allow-byte-swapped-clients`         | live    | Same.                                                                                                         |
+| `xwayland.grab-access-rules`                  | live    | Same.                                                                                                         |
+| `xwayland.disable-extensions`                 | live    | Same.                                                                                                         |
+| `xwayland.scaling-factor`                     | live    | Same.                                                                                                         |
+| `logging.console`                             | restart | See below.                                                                                                    |
+| `logging.level`                               | restart | Same.                                                                                                         |
+| `logging.file`                                | restart | Same.                                                                                                         |
+| `logging.dir`                                 | restart | Same.                                                                                                         |
+| `logging.max-size-mb`                         | restart | Same.                                                                                                         |
 
 ## Why the remaining restart rows are not made live
 
@@ -126,9 +113,6 @@ Each was looked at for a cheap, safe live path and does not have one.
 - `protocols.*`: removing a global later is possible, but advertising a removed one again needs the protocol's state
   made again, and clients that already hold the registry may never see it. Switching only off would make a reload
   half-live.
-- `workspaces.*`: workspace sets, the Super+N bindings and the slide gestures address workspaces by name or position. A
-  reload that renames, adds or removes one needs a diff that moves the windows of a removed workspace and re-validates
-  the sets; that is a plugin feature, not a reload.
 - `logging.*`: the log filter is installed before the subscriber exists, in each process that logs. Changing only the
   compositor's level live would leave the same setting half applied.
 - `keyring.enabled`, `notifications.server`, `location.*`, `compat.capture`: the services role and the compatibility

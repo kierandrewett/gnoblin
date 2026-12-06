@@ -226,6 +226,9 @@ pub(crate) struct State {
     /// Workspaces whose windows stay drawn until a slide away from them ends.
     pub(crate) holding: HashMap<Id, u32>,
     pub(crate) policy: Policy,
+    /// The window management settings a plugin gave (`focus_policy.settings`, `window_state.edge_tiling` and the rest): one value that
+    /// every plugin's policy and titlebar reads.
+    pub(crate) wm: crate::policy::WmSettings,
     /// The window that last had the keyboard, kept while no window has it, until another window takes it.
     pub(crate) last_focus: Option<NodeId>,
     /// The id of the workspace this library last wrote to the seat's `active_workspace`, which the compositor serves to a client of

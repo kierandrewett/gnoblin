@@ -30,8 +30,9 @@ mod rig;
 
 use std::collections::HashSet;
 
-use gnoblin_core_abi::{E_NO_SUCH_NODE, E_TYPE, MEMBER_METHOD};
+use gnoblin_core_abi::{E_NO_SUCH_NODE, E_TYPE, GnoblinStr, MEMBER_METHOD};
 use gnoblin_object::{Fail, Val};
+use gnoblin_std_abi::GnoblinStdWorkspaceSpec;
 use gnoblin_testkit::oracle::{Value, json};
 use gnoblin_tree_client::tree_mirror::MirrorValue;
 use rig::{Rig, W, d, en, js, recorded, t};
@@ -256,6 +257,29 @@ impl Replay {
         }
     }
 
+    /// Declares and adds the floating workspace `id`, as the reference's TypeScript library made its default `desktop`. std's own
+    /// placeholder has an id no script names.
+    fn declare(&self, id: &str) {
+        let spec = GnoblinStdWorkspaceSpec {
+            size: std::mem::size_of::<GnoblinStdWorkspaceSpec>() as u32,
+            reserved: 0,
+            id: GnoblinStr::borrowed(id),
+            name: GnoblinStr::borrowed(""),
+            gap_inner: 0.0,
+            gap_outer: 0.0,
+            layout: std::ptr::null(),
+        };
+        let mut made = 0_u64;
+        // SAFETY: the table's functions take the generation's context, and the structs are live for the calls.
+        unsafe {
+            assert_eq!(
+                (self.rig.std.workspace_new)(self.rig.ctx, &raw const spec, &raw mut made),
+                0
+            );
+            assert_eq!((self.rig.std.workspace_add)(self.rig.ctx, made), 0);
+        }
+    }
+
     fn boot(&mut self) {
         self.settle();
         self.rig.step("boot");
@@ -311,6 +335,7 @@ impl Replay {
 #[test]
 fn cascade() {
     let mut r = Replay::new("style_cascade", 2);
+    r.declare("desktop");
     r.boot();
 
     let global = clients(&r.rig);
@@ -1175,7 +1200,7 @@ const SEAT: u64 = 21;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use gnoblin_core_abi::{E_REFUSED, GnoblinCtx, GnoblinStr};
+use gnoblin_core_abi::{E_REFUSED, GnoblinCtx};
 use gnoblin_object::client::Api;
 use gnoblin_std_abi as sabi;
 use rig::callback;

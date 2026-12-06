@@ -299,7 +299,8 @@ impl State {
     /// shows, one `connector:id` item each, to its `shown_workspaces`, and the id of the workspace the primary output shows to its
     /// `active_workspace`; the compositor serves the list and the active id to a client of `ext-workspace-v1`, and publishes all three
     /// as the `gnoblin.workspace` objects `gnoblinctl workspace list` shows. Each is written when it changes, and once a plugin uses
-    /// the workspace classes; a seat without the properties, or none, is left alone.
+    /// the workspace classes; a seat without the properties, or none, is left alone. The internal workspace is never written: while it
+    /// is the only workspace the list is empty, no output shows one and the active id is empty.
     pub(crate) fn publish_active_workspace(&mut self) {
         if !self.desktop || !self.publish_active {
             return;
@@ -311,6 +312,7 @@ impl State {
             .workspaces
             .iter()
             .filter_map(|handle| self.ws.get(handle))
+            .filter(|ws| !ws.internal())
             .map(|ws| {
                 let name = if ws.name().is_empty() { ws.id() } else { ws.name() };
                 format!("{}:{name}", ws.id())
@@ -328,7 +330,7 @@ impl State {
             .filter(|desk| !desk.parked && desk.spanned_by.is_none())
             .filter_map(|desk| {
                 let output = desk.output?;
-                let ws = self.ws.get(&desk.shown?)?;
+                let ws = self.ws.get(&desk.shown?).filter(|ws| !ws.internal())?;
                 Some(format!("{}:{}", nodes::text(&self.g, output, "connector"), ws.id()))
             })
             .collect();
@@ -337,8 +339,16 @@ impl State {
         {
             self.shown_written = Some(shown);
         }
-        let Some(id) = self.primary_workspace_id() else {
+        let Some(shown) = self
+            .primary_desk()
+            .and_then(|desk| self.desk(self.effective_desk(desk))?.shown)
+        else {
             return;
+        };
+        let id = match self.ws.get(&shown) {
+            Some(ws) if !ws.internal() => ws.id().to_owned(),
+            Some(_) => String::new(),
+            None => return,
         };
         if self.active_written.as_deref() == Some(id.as_str()) {
             return;

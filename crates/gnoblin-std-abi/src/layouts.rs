@@ -726,9 +726,10 @@ macro_rules! binding_options {
 const MOVE: BindingKindDesc = BindingKindDesc {
     id: STD_BINDING_MOVE,
     name: "move",
-    doc: "Drags the window under the pointer with it. The window's frame is held inside the work area as the seat's \
-          `drag_constraint` says, the rectangle it floats at is remembered, and a drop on a screen edge snaps the window \
-          there when the seat's `edge_tiling` is on. A window that is fullscreen or maximised declines.",
+    doc: "Drags the window under the pointer with it. The window's frame is held inside the work area as \
+          `window_state.constrain_drag_to_work_area` says, the rectangle it floats at is remembered, and a drop on a screen \
+          edge snaps the window there when `window_state.edge_tiling` is on. A window that is fullscreen or maximised \
+          declines.",
     options: binding_options!(
         "Super+Button1",
         option(

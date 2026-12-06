@@ -53,10 +53,10 @@
 //! * a list of tables is a [`Value::List`] of the items in the order they were written;
 //! * a table of tables is a [`Value::Map`] by key.
 //!
-//! The items of a collection are written as the children of a block of its name (`workspaces { workspace "1" { … } }`), as
+//! The items of a collection are written as the children of a block of its name (`input-sources { source "us" { … } }`), as
 //! keyed blocks of its name (`output "DP-2" { … }`), or as keyed blocks of its singular name (`source "gb" { … }` in
 //! `input-sources`). The key of an item is its first argument, a string or a whole number, or for a table its node name, and
-//! it fills the item's key field (`id` of a workspace and of an input source, `name` of a gesture, `button` of a pad button).
+//! it fills the item's key field (`id` of an input source, `name` of a gesture, `button` of a pad button).
 //!
 //! The forms are one: [`read`] gives the merge in `gnoblin-kdl` the schema's collections, so the merge, which applies every
 //! node in the order it is written (an include's nodes where the include line is), merges an item with the item of the same
@@ -653,6 +653,10 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
+/// Core sections that are gone, with the bundled plugin whose block holds what they held and the node that block takes. A file
+/// that still writes one gets a warning naming the new place, and the section is dropped.
+const REMOVED_CORE_SECTIONS: &[(&str, &str, &str)] = &[("workspaces", "workspace-switcher", "workspace")];
+
 /// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
 /// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
 fn lower(loaded: &Loaded) -> Lowered {
@@ -664,6 +668,17 @@ fn lower(loaded: &Loaded) -> Lowered {
         plugin_mode: false,
     };
     for node in &loaded.nodes {
+        if let Some((_, plugin, item)) = REMOVED_CORE_SECTIONS.iter().find(|(name, _, _)| *name == node.name) {
+            lowerer.diagnostics.push(Diagnostic::warning(
+                Some(node.span),
+                format!(
+                    "`{name}` is a removed section, and it does nothing: it moved to the bundled `{plugin}` plugin's block, \
+                     `{plugin} {{ {item} ... }}`",
+                    name = node.name
+                ),
+            ));
+            continue;
+        }
         match node.name.as_str() {
             "plugins" => lowerer.error(
                 node.span,
@@ -691,6 +706,7 @@ fn lower(loaded: &Loaded) -> Lowered {
     // lowered without a schema.
     let mut not_plugins: Vec<&str> = TOP_LEVEL_KEYS.to_vec();
     not_plugins.extend(["plugins", "plugin-sections"]);
+    not_plugins.extend(REMOVED_CORE_SECTIONS.iter().map(|(name, _, _)| *name));
     let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &loaded.sources, &mut lowerer.diagnostics);
     lowerer.plugin_mode = true;
     let root = Path::root().key("plugin-sections");
@@ -806,7 +822,30 @@ pub const REMOVED_CORE_KEYS: &[(&str, &str, Instead)] = &[
             first_value(line).unwrap_or_else(|| "\"fullscreen-flash\"".to_owned())
         )
     }),
+    ("window-management", "focus-mode", to_window_state),
+    ("window-management", "focus-new-windows", to_window_state),
+    ("window-management", "focus-change-on-pointer-rest", to_window_state),
+    ("window-management", "raise-on-click", to_window_state),
+    ("window-management", "auto-raise", to_window_state),
+    ("window-management", "auto-raise-delay", to_window_state),
+    ("window-management", "edge-tiling", to_window_state),
+    ("window-management", "constrain-drag-to-work-area", to_window_state),
+    ("window-management", "action-double-click-titlebar", to_window_state),
+    ("window-management", "action-middle-click-titlebar", to_window_state),
+    ("window-management", "action-right-click-titlebar", to_window_state),
+    ("window-management", "attach-modal-dialogs", |_| {
+        "it never had an effect, and no plugin reads it".to_owned()
+    }),
 ];
+
+/// What to write instead of a `window-management` key that moved to the bundled `window-state` plugin's block.
+fn to_window_state(line: &Node) -> String {
+    format!(
+        "`{key}` is the bundled `window-state` plugin's setting now: write `window-state {{ {key} {value} }}` at the top level",
+        key = line.name,
+        value = first_value(line).unwrap_or_else(|| "...".to_owned())
+    )
+}
 
 /// The first argument of `line`, written as KDL.
 fn first_value(line: &Node) -> Option<String> {

@@ -50,6 +50,7 @@ impl ClassInfo for WindowTable {
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,
             ("surface", "reserve") => ValueType::ListDouble,
+            ("seat", "desktop_workspaces") => ValueType::ListText,
             ("node" | "window" | "view" | "buffer", "input_mode")
             | ("node" | "window" | "view" | "surface" | "buffer", "band")
             | ("window", "frame_policy")
@@ -263,6 +264,15 @@ impl Plugin {
     pub fn declare_active_workspace(&self, id: &str) {
         let seat = wait("the main seat's node", || self.seat_node());
         self.write(seat, &[("active_workspace", TreeValue::Text(id.to_owned()))]);
+    }
+
+    /// Names the desktop's workspaces, as a plugin that makes workspaces does: writes the seat's `desktop_workspaces`, one
+    /// `id:name` item each.
+    #[track_caller]
+    pub fn declare_workspaces(&self, items: &[&str]) {
+        let seat = wait("the main seat's node", || self.seat_node());
+        let items = items.iter().map(|item| (*item).to_owned()).collect();
+        self.write(seat, &[("desktop_workspaces", TreeValue::ListText(items))]);
     }
 
     /// Waits until the compositor last published `decorations_available` as `available` on the seat.

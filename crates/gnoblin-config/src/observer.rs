@@ -17,16 +17,12 @@
 //! 1. **A key the compositor does not have.** [`key`] answers [`None`], which the compositor refuses as
 //!    [`SettingError::UnknownKey`]; a key std sends is a row of [`KEYS`], so std cannot send one.
 //! 2. **A value of the wrong kind.** [`SettingError::WrongType`] names the kind the key takes.
-//! 3. **A value of the right kind the key cannot hold** (a name that is no focus mode, a colour matrix that is not 80
-//!    bytes, a non-finite zoom). [`SettingError::Refused`] says why, and the settings are left as they were.
+//! 3. **A value of the right kind the key cannot hold** (a colour matrix that is not 80 bytes, a non-finite zoom).
+//!    [`SettingError::Refused`] says why, and the settings are left as they were.
 //!
 //! The round trip of every row is `every_key_reads_back_what_it_wrote`.
 
 use std::borrow::Cow;
-
-use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WmOptions};
-
-use crate::TitlebarAction;
 
 /// How long a client may take to answer a ping before the compositor offers to close it, in milliseconds, when nothing
 /// says otherwise. It is the configuration reference's own default for `window-management.check-alive-timeout`.
@@ -110,12 +106,12 @@ impl std::fmt::Display for SettingError {
 
 impl std::error::Error for SettingError {}
 
-/// Which part of the compositor a key drives. The window management keys are applied as one set; every other group is
-/// one compositor setting.
+/// Which part of the compositor a key drives: each group is one compositor setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingGroup {
-    /// The window management options, the titlebar gestures and the check-alive timeout.
-    WindowManagement,
+    /// The check-alive timeout. Focus, raising, titlebar clicks and drags are no compositor setting: std holds them and the
+    /// bundled `window-state` plugin sets them from its block.
+    CheckAlive,
     /// The magnifier's factor.
     Zoom,
     /// The colour filter every output is drawn through.
@@ -127,16 +123,8 @@ pub enum SettingGroup {
 /// Every setting an observer sets, typed: what the keys of [`KEYS`] say together.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObserverSettings {
-    /// `wm.edge_tiling` to `wm.auto_raise_delay`.
-    pub wm: WmOptions,
     /// `wm.check_alive_timeout`, in milliseconds; zero stops the pings.
     pub check_alive_timeout_ms: u64,
-    /// `wm.titlebar.double_click`.
-    pub titlebar_double_click: TitlebarAction,
-    /// `wm.titlebar.middle_click`.
-    pub titlebar_middle_click: TitlebarAction,
-    /// `wm.titlebar.right_click`.
-    pub titlebar_right_click: TitlebarAction,
     /// `a11y.zoom`: the magnifier's factor; at most 1 is no magnifier.
     pub zoom: f64,
     /// `a11y.filter`: the colour transform, or [`None`] for colours left alone.
@@ -150,14 +138,10 @@ pub struct ObserverSettings {
 }
 
 impl ObserverSettings {
-    /// What the compositor has before an observer sets anything: the configuration reference's window management,
-    /// titlebar and check-alive defaults, no magnifier, no colour filter and instant motion.
+    /// What the compositor has before an observer sets anything: the configuration reference's check-alive default, no
+    /// magnifier, no colour filter and instant motion.
     pub const DEFAULT: Self = Self {
-        wm: WmOptions::DEFAULT,
         check_alive_timeout_ms: CHECK_ALIVE_TIMEOUT_MS,
-        titlebar_double_click: TitlebarAction::ToggleMaximize,
-        titlebar_middle_click: TitlebarAction::Lower,
-        titlebar_right_click: TitlebarAction::Menu,
         zoom: 1.0,
         colour_filter: None,
         map_fade_ms: 0,
@@ -247,95 +231,11 @@ pub fn key(name: &str) -> Option<&'static SettingKey> {
 /// Every key an observer sets, in the order std sends them.
 pub static KEYS: &[SettingKey] = &[
     SettingKey {
-        name: "wm.edge_tiling",
-        kind: SettingValueKind::Bool,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| SettingValue::Bool(settings.wm.edge_tiling),
-        decode: |settings, value| boolean(value).map(|on| settings.wm.edge_tiling = on),
-    },
-    SettingKey {
-        name: "wm.drag_constraint",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.wm.drag_constraint.name()),
-        decode: |settings, value| {
-            named(value, DragConstraint::from_name, "drag constraint").map(|named| settings.wm.drag_constraint = named)
-        },
-    },
-    SettingKey {
-        name: "wm.new_window_focus",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.wm.new_window_focus.name()),
-        decode: |settings, value| {
-            named(value, NewWindowFocus::from_name, "new window focus")
-                .map(|named| settings.wm.new_window_focus = named)
-        },
-    },
-    SettingKey {
-        name: "wm.focus_mode",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.wm.focus_mode.name()),
-        decode: |settings, value| {
-            named(value, FocusMode::from_name, "focus mode").map(|named| settings.wm.focus_mode = named)
-        },
-    },
-    SettingKey {
-        name: "wm.focus_change_on_pointer_rest",
-        kind: SettingValueKind::Bool,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| SettingValue::Bool(settings.wm.focus_change_on_pointer_rest),
-        decode: |settings, value| boolean(value).map(|on| settings.wm.focus_change_on_pointer_rest = on),
-    },
-    SettingKey {
-        name: "wm.raise_on_click",
-        kind: SettingValueKind::Bool,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| SettingValue::Bool(settings.wm.raise_on_click),
-        decode: |settings, value| boolean(value).map(|on| settings.wm.raise_on_click = on),
-    },
-    SettingKey {
-        name: "wm.auto_raise",
-        kind: SettingValueKind::Bool,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| SettingValue::Bool(settings.wm.auto_raise),
-        decode: |settings, value| boolean(value).map(|on| settings.wm.auto_raise = on),
-    },
-    SettingKey {
-        name: "wm.auto_raise_delay",
-        kind: SettingValueKind::Uint,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| SettingValue::Uint(settings.wm.auto_raise_delay),
-        decode: |settings, value| unsigned(value).map(|ms| settings.wm.auto_raise_delay = ms),
-    },
-    SettingKey {
         name: "wm.check_alive_timeout",
         kind: SettingValueKind::Uint,
-        group: SettingGroup::WindowManagement,
+        group: SettingGroup::CheckAlive,
         encode: |settings| SettingValue::Uint(settings.check_alive_timeout_ms),
         decode: |settings, value| unsigned(value).map(|ms| settings.check_alive_timeout_ms = ms),
-    },
-    SettingKey {
-        name: "wm.titlebar.double_click",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.titlebar_double_click.as_str()),
-        decode: |settings, value| titlebar_action(value).map(|action| settings.titlebar_double_click = action),
-    },
-    SettingKey {
-        name: "wm.titlebar.middle_click",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.titlebar_middle_click.as_str()),
-        decode: |settings, value| titlebar_action(value).map(|action| settings.titlebar_middle_click = action),
-    },
-    SettingKey {
-        name: "wm.titlebar.right_click",
-        kind: SettingValueKind::Text,
-        group: SettingGroup::WindowManagement,
-        encode: |settings| text_of(settings.titlebar_right_click.as_str()),
-        decode: |settings, value| titlebar_action(value).map(|action| settings.titlebar_right_click = action),
     },
     SettingKey {
         name: "a11y.zoom",
@@ -425,25 +325,6 @@ pub fn decode_colour_matrix(bytes: &[u8]) -> Result<Option<ColourMatrix>, Settin
     }
 }
 
-/// A name as text that lives as long as the program.
-const fn text_of(name: &'static str) -> SettingValue {
-    SettingValue::Text(Cow::Borrowed(name))
-}
-
-fn boolean(value: &SettingValue) -> Result<bool, SettingError> {
-    match value {
-        SettingValue::Bool(flag) => Ok(*flag),
-        _ => Err(SettingError::WrongType("a boolean")),
-    }
-}
-
-fn text(value: &SettingValue) -> Result<&str, SettingError> {
-    match value {
-        SettingValue::Text(text) => Ok(text),
-        _ => Err(SettingError::WrongType("text")),
-    }
-}
-
 fn unsigned(value: &SettingValue) -> Result<u64, SettingError> {
     match value {
         SettingValue::Uint(number) => Ok(*number),
@@ -463,15 +344,6 @@ fn number(value: &SettingValue) -> Result<f64, SettingError> {
     }
 }
 
-fn named<T>(value: &SettingValue, parse: impl Fn(&str) -> Option<T>, what: &str) -> Result<T, SettingError> {
-    let name = text(value)?;
-    parse(name).ok_or_else(|| SettingError::Refused(format!("`{name}` is not a {what}")))
-}
-
-fn titlebar_action(value: &SettingValue) -> Result<TitlebarAction, SettingError> {
-    named(value, TitlebarAction::parse, "titlebar action")
-}
-
 fn motion_ms(value: &SettingValue) -> Result<u32, SettingError> {
     u32::try_from(unsigned(value)?)
         .map_err(|_| SettingError::Refused("a motion length is a number of milliseconds a u32 holds".to_owned()))
@@ -488,20 +360,7 @@ mod tests {
             *cell = index as f32 - 7.5;
         }
         ObserverSettings {
-            wm: WmOptions {
-                edge_tiling: false,
-                drag_constraint: DragConstraint::MinimumStrip,
-                new_window_focus: NewWindowFocus::Allow,
-                focus_mode: FocusMode::HoverStrict,
-                focus_change_on_pointer_rest: true,
-                raise_on_click: false,
-                auto_raise: true,
-                auto_raise_delay: 750,
-            },
             check_alive_timeout_ms: 1500,
-            titlebar_double_click: TitlebarAction::Minimize,
-            titlebar_middle_click: TitlebarAction::Menu,
-            titlebar_right_click: TitlebarAction::Lower,
             zoom: 3.5,
             colour_filter: Some(matrix),
             map_fade_ms: 120,
@@ -557,15 +416,9 @@ mod tests {
         );
         assert_eq!(
             settings
-                .set("wm.edge_tiling", &SettingValue::Uint(1))
+                .set("wm.check_alive_timeout", &SettingValue::Bool(true))
                 .map(|row| row.name),
-            Err(SettingError::WrongType("a boolean"))
-        );
-        assert_eq!(
-            settings
-                .set("wm.focus_mode", &SettingValue::Text("sloppy".into()))
-                .map(|row| row.name),
-            Err(SettingError::Refused("`sloppy` is not a focus mode".to_owned()))
+            Err(SettingError::WrongType("an unsigned integer"))
         );
         assert_eq!(
             settings
@@ -618,12 +471,12 @@ mod tests {
             .set("a11y.zoom", &SettingValue::Int(2))
             .expect("an integer zoom");
         settings
-            .set("wm.auto_raise_delay", &SettingValue::Int(300))
-            .expect("a non-negative integer delay");
-        assert_eq!((settings.zoom, settings.wm.auto_raise_delay), (2.0, 300));
+            .set("wm.check_alive_timeout", &SettingValue::Int(300))
+            .expect("a non-negative integer timeout");
+        assert_eq!((settings.zoom, settings.check_alive_timeout_ms), (2.0, 300));
         assert_eq!(
             settings
-                .set("wm.auto_raise_delay", &SettingValue::Int(-1))
+                .set("wm.check_alive_timeout", &SettingValue::Int(-1))
                 .map(|row| row.name),
             Err(SettingError::Refused("the setting is not negative".to_owned()))
         );

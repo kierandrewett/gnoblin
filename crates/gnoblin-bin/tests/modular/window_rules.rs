@@ -10,7 +10,7 @@ use gnoblin_proto::tree::snapshot_node::Properties;
 use crate::support::native_plugin::{Gnoblin, Pointer, Prefix, Typist, save_over};
 use crate::support::{Mapper, snapshot};
 
-use super::bundled_plugins::{start, super_drag};
+use super::bundled_plugins::{FOUR, start, super_drag};
 use super::desktop_windows::{
     NO_PINGS, SCREEN, choose, open, open_menu, rect_of, titlebar_of, wait_focused, window_of,
 };
@@ -80,15 +80,18 @@ fn config_of(session: &Gnoblin) -> std::path::PathBuf {
 /// Saves `rules` as the block and waits until the plugin read it again.
 fn save_rules(session: &mut Gnoblin, rules: &str) {
     let reads = session.log_text().matches("window-rules: read again").count();
-    save_over(&config_of(session), &format!("{NO_PINGS}window-rules {{\n{rules}}}\n"));
+    save_over(
+        &config_of(session),
+        &format!("{FOUR}{NO_PINGS}window-rules {{\n{rules}}}\n"),
+    );
     session.wait_for("window-rules read the block again", |session| {
         session.log_text().matches("window-rules: read again").count() > reads
     });
 }
 
-/// Starts the bundled plugins with `rules` as the `window-rules` block.
+/// Starts the bundled plugins with `rules` as the `window-rules` block and the workspaces `1` to `4`.
 fn start_with(rules: &str) -> (Prefix, Gnoblin) {
-    let (prefix, mut session) = start(&format!("{NO_PINGS}window-rules {{\n{rules}}}\n"));
+    let (prefix, mut session) = start(&format!("{FOUR}{NO_PINGS}window-rules {{\n{rules}}}\n"));
     session.wait_log("window-rules read its block", |line| {
         line.contains("window-rules: rules in force:")
     });

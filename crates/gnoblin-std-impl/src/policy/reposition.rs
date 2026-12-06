@@ -12,7 +12,6 @@ use std::rc::Rc;
 use gnoblin_core::host::{NodeId, Rect};
 use gnoblin_object::server::{Builder, Cx};
 use gnoblin_object::{ErrorCode, Fail, Obj, Res, Val};
-use gnoblin_std_abi::{STD_CONSTRAINT_MINIMUM_STRIP, STD_CONSTRAINT_WORK_AREA};
 
 use super::drags::work_area;
 use super::stack::{self, alive, rect_val};
@@ -84,14 +83,9 @@ fn current(rt: &Runtime) -> Option<RepositionGrab> {
     rt.policy.borrow().reposition.current
 }
 
-/// The seat's `drag_constraint` as the rule's constraint.
+/// `window_state.constrain_drag_to_work_area` as the rule's constraint.
 fn constraint(rt: &Runtime) -> u32 {
-    let rule = nodes::seat(&rt.g).and_then(|seat| seat.get_text("drag_constraint").ok());
-    if rule.as_deref() == Some("minimum_strip") {
-        STD_CONSTRAINT_MINIMUM_STRIP
-    } else {
-        STD_CONSTRAINT_WORK_AREA
-    }
+    super::requests::drag_rules(rt).0
 }
 
 /// Makes the node that holds the keyboard while the mode runs: 1x1 at the top of the tree, secure when the window is. The windows that

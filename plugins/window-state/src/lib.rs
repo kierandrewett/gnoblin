@@ -1,15 +1,27 @@
 //! Bundled plugin `window-state`: std's `WindowState` answers what a window asks for (maximise, minimise, fullscreen, close,
-//! move, resize), std's `FocusPolicy` moves the keyboard (a new window takes the focus, a click gives it, as the `window-management`
-//! focus settings say), and Super+Shift+H brings back the newest minimised window.
+//! move, resize, a click on its own titlebar), std's `FocusPolicy` moves the keyboard (a new window takes the focus, a click gives
+//! it), and Super+Shift+H brings back the newest minimised window.
+//!
+//! Its block of `config.kdl` holds the window management settings: focus (`focus-mode`, `focus-new-windows`,
+//! `focus-change-on-pointer-rest`), raising (`raise-on-click`, `auto-raise`, `auto-raise-delay`), titlebar clicks
+//! (`action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`) and drags (`edge-tiling`,
+//! `constrain-drag-to-work-area`). The plugin gives them to std (`FocusPolicy.settings` and the `WindowState` properties), where
+//! every plugin reads the same values: the titlebars `window-frames` draws, the drags of `pointer-drags`. A saved change applies at
+//! once (`on_config`); a key with a mistake is logged with its file and line and keeps its default.
 //!
 //! A minimised window is hidden completely; with no taskbar, Super+Shift+H is the way back. Pressed again, it brings back the next
 //! one.
 //!
-//! To learn from: starting std's window policies (`WindowState`, `FocusPolicy`) and adding one key of its own.
+//! To learn from: starting std's window policies (`WindowState`, `FocusPolicy`), reading a block of `config.kdl` and adding one key
+//! of its own.
 //!
 //! Turn it off with `window-state false` in `config.kdl`: windows then take no focus by policy and their requests are not answered.
 
+mod settings;
+
 use gnoblin::Gnoblin;
+use gnoblin::config::Block;
+use gnoblin::host::LogLevel;
 use gnoblin::std::prelude::*;
 use gnoblin::std::{FocusPolicy, WindowState};
 
@@ -18,9 +30,15 @@ const RESTORE_KEY: &str = "Super+Shift+H";
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    configure(g, &g.config()?)?;
     let objects = g.objects()?.std()?;
     WindowState::get(&objects)?.start()?;
     FocusPolicy::get(&objects)?.start()?;
+    g.on_config(|g, block| {
+        if let Err(error) = configure(g, block) {
+            g.host().log_at(LogLevel::Warn, &format!("window-state: {error}"));
+        }
+    })?;
 
     g.input()?.primary()?.bind_with(
         RESTORE_KEY,
@@ -39,5 +57,22 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         }),
         None,
     )?;
+    Ok(())
+}
+
+/// Gives std the settings `block` says; each mistake is logged with its place.
+fn configure(g: &Gnoblin, block: &Block) -> gnoblin::Result<()> {
+    let (settings, problems) = settings::read(block);
+    for problem in &problems {
+        g.report_config(problem);
+    }
+    let objects = g.objects()?.std()?;
+    FocusPolicy::get(&objects)?.set_settings(&settings.focus)?;
+    let state = WindowState::get(&objects)?;
+    state.set_edge_tiling(settings.edge_tiling)?;
+    state.set_constrain_drag_to_work_area(settings.constrain_drag)?;
+    state.set_titlebar_double_click(settings.double_click)?;
+    state.set_titlebar_middle_click(settings.middle_click)?;
+    state.set_titlebar_right_click(settings.right_click)?;
     Ok(())
 }

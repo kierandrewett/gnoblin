@@ -63,11 +63,9 @@ use smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState;
 use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 
-use gnoblin_backend::render::compose::{
-    BufferDamage, Composer, Content, Landing, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
-};
+use gnoblin_backend::render::compose::{BufferDamage, Composer, Content, Landing, ScreenInfo, Setting, TreeOwner};
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
-use gnoblin_config::{Protocol, Protocols, TitlebarAction};
+use gnoblin_config::{Protocol, Protocols};
 use gnoblin_input::Activity;
 use gnoblin_lock::{Embargo, Lock, State as LockState};
 use gnoblin_render::transaction::PointerInput;
@@ -75,9 +73,9 @@ use gnoblin_render::{Band, Mat4};
 use gnoblin_render_frame::frame::{ColourMatrix, Layer, OutputFrame, View};
 use gnoblin_types::{NodeId, OutputId, PointF, Rect, RectF, Size, Tick, WindowId, WorkspaceId};
 use gnoblin_wayland_types::decoration::DecorationWanted;
-use gnoblin_wm_api::{Open, Standing, WindowKind, WindowManager, WindowState, WmEffect, WmOptions, WmRefusal};
+use gnoblin_wm_api::{NewWindowFocus, Open, Standing, WindowKind, WindowManager, WindowState, WmEffect, WmRefusal};
 
-use crate::extension::{Extension, TitlebarActions};
+use crate::extension::Extension;
 use crate::frame_policy::{CallbackPacer, Pacing};
 use crate::keyboard::KeyboardTables;
 use crate::layer_draw::Over;
@@ -111,9 +109,9 @@ use gnoblin_wayland_types::window::WindowRequest;
 
 use crate::log;
 
-/// The one workspace the compositor keeps. The plugin owns the workspaces it arranges; this is the single implicit
-/// space the session's object graph publishes, so a control request that names it is a no-op and any other is unknown.
-pub(crate) const IMPLICIT_WORKSPACE: WorkspaceId = WorkspaceId::new(1);
+/// The number every `workspace` object's id counts up from: the first workspace the desktop names is 2. The compositor keeps no
+/// workspace of its own (1 was its implicit one, which is gone), so the ids of the desktop's workspaces stay as they were.
+const WORKSPACE_ID_FLOOR: u64 = 1;
 
 /// The Linux evdev code of the left button, which a touch stands for when the plugin is told of it.
 const BTN_LEFT: u32 = 0x110;
@@ -564,15 +562,8 @@ pub struct State {
     pub(crate) foreign_toplevels: ForeignToplevels,
     /// The activation tokens.
     pub(crate) activation: XdgActivationV1,
-    /// The titlebar actions the configuration declares, for the redirects that map a
-    /// gesture to one. It is a copy of three configured values rather than a handle on
-    /// the configuration, because a protocol handler must not re-read a document on
-    /// the session's own turn.
-    pub(crate) titlebar_actions: TitlebarActions,
-    /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
-    pub(crate) workspace_names: Vec<String>,
     /// The identity the object graph gives each workspace the desktop has named, by the desktop's id for it, so one desktop
-    /// workspace keeps one `workspace` object across snapshots. They count up after [`IMPLICIT_WORKSPACE`] and are never given
+    /// workspace keeps one `workspace` object across snapshots. They count up after [`WORKSPACE_ID_FLOOR`] and are never given
     /// to another workspace: one the desktop drops gets its number back should it return.
     workspace_ids: BTreeMap<String, WorkspaceId>,
     /// The workspaces the last snapshot published, so a frame whose transactions changed what they are (the desktop's seat
@@ -664,8 +655,6 @@ pub struct State {
     /// Crate-visible because every protocol module turns a request into a call on it; while a plugin holds
     /// the tree the record is kept current and its decisions are not applied.
     pub(crate) wm: Box<dyn WindowManager>,
-    /// The window management options, published on the main seat where the plugin reads them.
-    pub(crate) options: WmOptions,
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
     pub(crate) focus: Option<WindowId>,
@@ -795,8 +784,8 @@ impl State {
     ///
     /// [`StartupError::Keyboard`] when xkbcommon cannot build a keymap — a machine
     /// with no XKB data cannot run a seat with a keyboard.
-    // Eight arguments, because a session is assembled from eight independent answers:
-    // the display, its outputs, the seat, the policy options, the workspaces, Xwayland,
+    // Seven arguments, because a session is assembled from seven independent answers:
+    // the display, its outputs, the seat, the workspaces, Xwayland,
     // the observer and the protocol configuration. A struct would only move the list.
     /// Builds the state for one session and creates every protocol global it advertises,
     /// after which the session's seat, outputs and window manager are wired to it.
@@ -805,12 +794,10 @@ impl State {
         display: Display<State>,
         backend_outputs: &[gnoblin_backend::Output],
         seat_name: &str,
-        options: WmOptions,
         xwayland: Option<crate::xwayland::XwaylandSession>,
         observer: Option<Arc<dyn Observer>>,
         tree: TreeHooks,
         protocols: &Protocols,
-        titlebar_actions: TitlebarActions,
         cursor: crate::server::CursorSettings,
         extensions: &[Arc<dyn Extension>],
         lock_auth: crate::lock_auth::LockAuth,
@@ -1035,8 +1022,6 @@ impl State {
             layers: ZwlrLayerShellV1Layers::default(),
             foreign_toplevels: ForeignToplevels::default(),
             activation: XdgActivationV1::default(),
-            titlebar_actions,
-            workspace_names: Vec::new(),
             workspace_ids: BTreeMap::new(),
             published_workspaces: Vec::new(),
             bells: 0,
@@ -1070,7 +1055,6 @@ impl State {
             liveness: crate::liveness::Liveness::new(std::time::Duration::from_secs(5)),
             window_process_override: None,
             wm,
-            options,
             focus: None,
             windows: BTreeMap::new(),
             outputs: Vec::new(),
@@ -1122,7 +1106,7 @@ impl State {
 
         // The main seat is the compositor's own seat in the scene, named as the wl_seat is.
         state.seat_node = state.composer.add_main_seat(seat_name);
-        state.publish_seat_policy();
+        state.publish_seat_motion();
         // The session lock's node: a plugin that attaches while the session is locked reads its
         // state in the snapshot.
         state.composer.add_lock_node();
@@ -1198,12 +1182,11 @@ impl State {
         }
     }
 
-    /// Moves a window to a workspace for a control request (`window.set_workspace`). While no desktop names its workspaces the
-    /// compositor keeps one implicit workspace, and naming it changes nothing. One of the desktop's workspaces (the objects
-    /// `gnoblinctl workspace list` shows while it names them) is the desktop's to move the window to: the request reaches it as a
-    /// `workspace` request on the window's node, with the id the desktop knows the workspace by, and it moves the window as its
-    /// window menu's "Move to workspace" does. A transient is refused: it shares its parent's workspace. A workspace no longer
-    /// published is an unknown target.
+    /// Moves a window to a workspace for a control request (`window.set_workspace`). The workspaces are the desktop's (the objects
+    /// `gnoblinctl workspace list` shows while it names them): the request reaches the desktop as a `workspace` request on the
+    /// window's node, with the id the desktop knows the workspace by, and it moves the window as its window menu's "Move to
+    /// workspace" does. A transient is refused: it shares its parent's workspace. A workspace that is not published (none is
+    /// while the desktop names none) is an unknown target.
     fn move_to_workspace_by_command(
         &mut self,
         window: WindowId,
@@ -1213,9 +1196,6 @@ impl State {
         let Some(published) = self.published_workspaces.iter().find(|known| known.id == workspace) else {
             return Err(WindowChangeRefusal::UnknownTarget);
         };
-        if published.desktop_id.is_empty() {
-            return Ok(());
-        }
         if transient_for.is_some() {
             return Err(WindowChangeRefusal::TransientFollowsParent);
         }
@@ -2765,11 +2745,13 @@ impl State {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
-            // A new window takes focus only as `window_management.focus_new_windows` allows. With no plugin the
-            // record decides; a plugin decides in its own `Window:on_ready`.
-            let policy = self.options.new_window_focus;
+            // Whether a new window takes the focus is the window-manager provider's answer, asked with the default policy
+            // (`prevent`: it takes the focus when nothing has it or it is a dialog of the focused window). With no plugin
+            // the provider is `NullWm`, which focuses nothing. A plugin that holds the tree decides in its own
+            // `Window:on_ready` (std's focus policy, `window-state { focus-new-windows }`) and the provider's effects are
+            // not applied.
             let effects = self.with_seat(|wm, seat| {
-                if wm.may_take_focus(window, policy, seat) {
+                if wm.may_take_focus(window, NewWindowFocus::Prevent, seat) {
                     wm.activate(window, true, seat)
                 } else {
                     Vec::new()
@@ -2864,18 +2846,11 @@ impl State {
         }
     }
 
-    /// The workspaces the object graph publishes. While the desktop that holds the tree names its workspaces on the main seat
-    /// (`desktop_workspaces`), they are the desktop's, in its order: each with the output `shown_workspaces` says shows it, and
-    /// active as a client of `ext-workspace-v1` is told (`active_workspace`). While it names none, the one the compositor keeps.
+    /// The workspaces the object graph publishes: the ones the desktop that holds the tree names on the main seat
+    /// (`desktop_workspaces`), in its order, each with the output `shown_workspaces` says shows it, and active as a client of
+    /// `ext-workspace-v1` is told (`active_workspace`). While it names none there is none: the compositor keeps no workspace.
     fn observed_workspaces(&mut self) -> Vec<crate::observation::ObservedWorkspace> {
         let listed = self.composer.desktop_workspaces();
-        if listed.is_empty() {
-            return vec![crate::observation::ObservedWorkspace {
-                id: IMPLICIT_WORKSPACE,
-                active: true,
-                ..crate::observation::ObservedWorkspace::default()
-            }];
-        }
         let shown = self.composer.shown_workspaces();
         let output_of = |id: &str| {
             shown
@@ -2895,8 +2870,7 @@ impl State {
             if !seen.insert(listing.id.clone()) {
                 continue;
             }
-            let next = IMPLICIT_WORKSPACE
-                .get()
+            let next = WORKSPACE_ID_FLOOR
                 .saturating_add(1)
                 .saturating_add(u64::try_from(self.workspace_ids.len()).unwrap_or(u64::MAX));
             let id = *self
@@ -2989,60 +2963,21 @@ impl State {
         ))
     }
 
-    /// Publishes the window management policy on the main seat, where the stock plugin reads
-    /// it. Startup and every reload call this, so the plugin always reads the live config.
-    pub(crate) fn publish_seat_policy(&mut self) {
-        let options = self.options;
-        let titlebar = self.titlebar_actions;
-        let policy = MainSeatPolicy {
-            edge_tiling: options.edge_tiling,
-            drag_constraint: options.drag_constraint.name(),
-            focus_mode: options.focus_mode.name(),
-            focus_new_windows: options.new_window_focus.name(),
-            raise_on_click: options.raise_on_click,
-            auto_raise: options.auto_raise,
-            auto_raise_delay: i64::try_from(options.auto_raise_delay).unwrap_or(i64::MAX),
-            focus_change_on_pointer_rest: options.focus_change_on_pointer_rest,
-            double_click: Self::titlebar_action_name(titlebar.double_click),
-            middle_click: Self::titlebar_action_name(titlebar.middle_click),
-            right_click: Self::titlebar_action_name(titlebar.right_click),
-            workspaces: self.workspace_names.clone(),
-        };
-        self.composer.publish_main_seat_policy(&policy);
-    }
-
-    /// The spelling the stock plugin matches on for a titlebar gesture.
-    fn titlebar_action_name(action: TitlebarAction) -> &'static str {
-        match action {
-            TitlebarAction::ToggleMaximize => "toggle-maximize",
-            TitlebarAction::ToggleMaximizeHorizontally => "toggle-maximize-horizontally",
-            TitlebarAction::ToggleMaximizeVertically => "toggle-maximize-vertically",
-            TitlebarAction::Minimize => "minimize",
-            TitlebarAction::Lower => "lower",
-            TitlebarAction::Menu => "menu",
-            TitlebarAction::None => "none",
-        }
+    /// Publishes the reduced-motion setting on the main seat. Startup and a reduced-motion change call this.
+    pub(crate) fn publish_seat_motion(&mut self) {
+        self.composer.publish_main_seat_motion();
     }
 
     /// Sets whether property changes land at once, see [`Composer::set_reduced_motion`], and
     /// republishes the main seat's `reduced_motion` for the stock plugin to read.
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
         self.composer.set_reduced_motion(reduced);
-        self.publish_seat_policy();
+        self.publish_seat_motion();
     }
 
-    /// Applies the accepted window management options and titlebar gestures, then republishes
-    /// the seat policy the stock plugin reads.
-    pub(crate) fn apply_window_management(
-        &mut self,
-        options: WmOptions,
-        titlebar: TitlebarActions,
-        check_alive_timeout: std::time::Duration,
-    ) {
-        self.options = options;
-        self.titlebar_actions = titlebar;
+    /// Applies the accepted check-alive timeout: how long a client may leave a ping unanswered; zero stops the pings.
+    pub(crate) fn set_check_alive_timeout(&mut self, check_alive_timeout: std::time::Duration) {
         self.liveness.set_timeout(check_alive_timeout);
-        self.publish_seat_policy();
     }
 
     /// Advances the window animations by the real time one loop turn took.
@@ -4186,14 +4121,16 @@ impl State {
                 .is_some_and(|local| (local.x - picked.x).abs() < 0.5 && (local.y - picked.y).abs() < 0.5)
     }
 
-    /// Activates the window under the pointer, as the fallback does for a press when no plugin host holds the tree.
+    /// Activates the window under the pointer, as the provider decides for a press when no plugin host holds the tree.
     fn activate_under_pointer(&mut self) {
         self.activate_at(self.pointer_position);
     }
 
-    /// Focuses the window under a point, and raises it when `raise_on_click` asks. A pointer press and a touch down
-    /// are the same request. While the plugin host holds the tree the press is an edge on the window's node instead
-    /// (a touch is a left press and release there), and the plugin decides.
+    /// A press on the window under a point. A pointer press and a touch down are the same request. While the plugin host
+    /// holds the tree the press is an edge on the window's node (a touch is a left press and release there), and the
+    /// plugin decides whether it focuses or raises the window (std's focus policy, `window-state { raise-on-click }`).
+    /// Otherwise the window-manager provider decides: with no plugin that is `NullWm`, for which a press focuses and
+    /// raises nothing.
     pub(crate) fn activate_at(&mut self, position: SmithayPoint<f64, Logical>) {
         if self.composer.holder_attached() {
             let on_window = self
@@ -4212,8 +4149,7 @@ impl State {
         let Some(window) = self.window_of(&surface) else {
             return;
         };
-        let raise = self.options.raise_on_click;
-        let effects = self.with_seat(|wm, seat| wm.activate(window, raise, seat));
+        let effects = self.with_seat(|wm, seat| wm.activate(window, true, seat));
         self.apply(effects);
         self.publish();
     }

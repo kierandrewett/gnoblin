@@ -32,3 +32,12 @@ pub fn config() -> Config {
         ..Config::default()
     }
 }
+
+/// [`config`] with the stock window manager letting every new window take the focus, as a plugin with
+/// `window-state { focus-new-windows "allow" }` does. The compositor asks the provider with the default, `prevent`.
+pub fn config_allowing_focus() -> Config {
+    Config {
+        window_manager: Some(gnoblin_std_wm::factory_allowing_new_windows()),
+        ..config()
+    }
+}

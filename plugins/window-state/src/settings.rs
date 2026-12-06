@@ -1,0 +1,270 @@
+//! The plugin's block of `config.kdl` (`g.config()`, `g.on_config`), read into std's window management settings: the focus
+//! settings (`focus_policy.settings`), the drag rules and the titlebar clicks (`window_state`). A key the block leaves out has its
+//! documented default (`docs/guides/window-management.md`), and so does a key with a mistake, which is reported with its place.
+
+use gnoblin::config::{Block, Node, Problem};
+use gnoblin::std::{FocusMode, FocusSettings, NewWindowPolicy, TitlebarAction};
+
+/// Every key of the block.
+pub(crate) const KEYS: &[&str] = &[
+    "focus-mode",
+    "focus-new-windows",
+    "focus-change-on-pointer-rest",
+    "raise-on-click",
+    "auto-raise",
+    "auto-raise-delay",
+    "action-double-click-titlebar",
+    "action-middle-click-titlebar",
+    "action-right-click-titlebar",
+    "edge-tiling",
+    "constrain-drag-to-work-area",
+];
+
+/// The longest `auto-raise-delay`, in milliseconds.
+const MAX_AUTO_RAISE_DELAY: i64 = 10_000;
+
+/// The words of `focus-mode`, in the order of [`focus_mode`].
+const FOCUS_MODES: [&str; 3] = ["click", "hover", "hover-strict"];
+
+/// The words of a titlebar action, in the order of [`titlebar_action`].
+const TITLEBAR_ACTIONS: [&str; 7] = [
+    "toggle-maximize",
+    "toggle-maximize-horizontally",
+    "toggle-maximize-vertically",
+    "minimize",
+    "lower",
+    "menu",
+    "none",
+];
+
+/// What the block says.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Settings {
+    /// `focus-mode`, `focus-new-windows`, `focus-change-on-pointer-rest`, `raise-on-click`, `auto-raise` and `auto-raise-delay`.
+    pub(crate) focus: FocusSettings,
+    /// `edge-tiling`.
+    pub(crate) edge_tiling: bool,
+    /// `constrain-drag-to-work-area`.
+    pub(crate) constrain_drag: bool,
+    /// `action-double-click-titlebar`.
+    pub(crate) double_click: TitlebarAction,
+    /// `action-middle-click-titlebar`.
+    pub(crate) middle_click: TitlebarAction,
+    /// `action-right-click-titlebar`.
+    pub(crate) right_click: TitlebarAction,
+}
+
+impl Default for Settings {
+    /// The documented defaults.
+    fn default() -> Settings {
+        Settings {
+            focus: FocusSettings {
+                mode: FocusMode::Click,
+                new_windows: NewWindowPolicy::Prevent,
+                raise_on_click: true,
+                auto_raise: false,
+                auto_raise_delay: 500.0,
+                change_on_pointer_rest: false,
+            },
+            edge_tiling: true,
+            constrain_drag: true,
+            double_click: TitlebarAction::ToggleMaximize,
+            middle_click: TitlebarAction::Lower,
+            right_click: TitlebarAction::Menu,
+        }
+    }
+}
+
+/// The settings `block` says, and a problem for each mistake in it. A key written twice takes the last value.
+pub(crate) fn read(block: &Block) -> (Settings, Vec<Problem>) {
+    let mut problems = block.unknown(KEYS);
+    let mut settings = Settings::default();
+    for node in block.nodes() {
+        if let Err(problem) = apply(&mut settings, node) {
+            problems.push(problem);
+        }
+    }
+    (settings, problems)
+}
+
+/// Sets what the key `node` says. An unknown key is left alone: [`read`] reports it.
+fn apply(settings: &mut Settings, node: &Node) -> Result<(), Problem> {
+    match node.name() {
+        "focus-mode" => settings.focus.mode = focus_mode(choice(node, &FOCUS_MODES)?),
+        "focus-new-windows" => {
+            settings.focus.new_windows = if choice(node, &["allow", "prevent"])? == 0 {
+                NewWindowPolicy::Allow
+            } else {
+                NewWindowPolicy::Prevent
+            };
+        }
+        "focus-change-on-pointer-rest" => settings.focus.change_on_pointer_rest = node.bool()?,
+        "raise-on-click" => settings.focus.raise_on_click = node.bool()?,
+        "auto-raise" => settings.focus.auto_raise = node.bool()?,
+        "auto-raise-delay" => {
+            let delay = node.int()?;
+            if !(0..=MAX_AUTO_RAISE_DELAY).contains(&delay) {
+                return Err(node.problem(format!(
+                    "`auto-raise-delay` takes a number of milliseconds from 0 to {MAX_AUTO_RAISE_DELAY}, got {delay}"
+                )));
+            }
+            settings.focus.auto_raise_delay = delay as f64;
+        }
+        "action-double-click-titlebar" => settings.double_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
+        "action-middle-click-titlebar" => settings.middle_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
+        "action-right-click-titlebar" => settings.right_click = titlebar_action(choice(node, &TITLEBAR_ACTIONS)?),
+        "edge-tiling" => settings.edge_tiling = node.bool()?,
+        "constrain-drag-to-work-area" => settings.constrain_drag = node.bool()?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The place in `words` of the one string `node` holds.
+fn choice(node: &Node, words: &[&str]) -> Result<usize, Problem> {
+    let word = node.string()?;
+    words.iter().position(|known| *known == word).ok_or_else(|| {
+        node.problem(format!(
+            "`{}` takes one of {}, got \"{word}\"",
+            node.name(),
+            words.join(", ")
+        ))
+    })
+}
+
+/// The library's focus mode for a word of [`FOCUS_MODES`]: `hover` is std's `sloppy` and `hover-strict` its `follow-mouse`.
+fn focus_mode(index: usize) -> FocusMode {
+    match index {
+        0 => FocusMode::Click,
+        1 => FocusMode::Sloppy,
+        _ => FocusMode::FollowMouse,
+    }
+}
+
+/// The action for a word of [`TITLEBAR_ACTIONS`].
+fn titlebar_action(index: usize) -> TitlebarAction {
+    match index {
+        0 => TitlebarAction::ToggleMaximize,
+        1 => TitlebarAction::ToggleMaximizeHorizontally,
+        2 => TitlebarAction::ToggleMaximizeVertically,
+        3 => TitlebarAction::Minimize,
+        4 => TitlebarAction::Lower,
+        5 => TitlebarAction::Menu,
+        _ => TitlebarAction::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gnoblin_kdl::{Options, load, read_sections};
+
+    use super::*;
+
+    /// The settings and mistakes of a `config.kdl` holding `text`, as the core hands the block to the plugin.
+    fn read_text(text: &str) -> (Settings, Vec<String>) {
+        let dir = std::env::temp_dir().join(format!("window-state-{}-{}", std::process::id(), text.len()));
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let path = dir.join("config.kdl");
+        std::fs::write(&path, text).expect("the file");
+        let loaded = load(&path, &Options::default());
+        let mut found = Vec::new();
+        let sections = read_sections(&loaded.nodes, &[], &loaded.sources, &mut found);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(found.is_empty(), "the section reads: {found:?}");
+        let block = sections
+            .iter()
+            .find(|section| section.name == "window-state")
+            .map(|section| Block::from_records(&section.block).expect("the records"))
+            .unwrap_or_default();
+        let (settings, problems) = read(&block);
+        (settings, problems.iter().map(ToString::to_string).collect())
+    }
+
+    #[test]
+    fn no_block_is_the_documented_defaults() {
+        let (settings, problems) = read_text("window-state true\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(settings, Settings::default());
+        assert_eq!(settings.focus.mode, FocusMode::Click);
+        assert!(settings.edge_tiling && settings.constrain_drag);
+        assert_eq!(settings.right_click, TitlebarAction::Menu);
+    }
+
+    #[test]
+    fn every_key_is_read() {
+        let (settings, problems) = read_text(
+            r#"window-state {
+    focus-mode "hover-strict"
+    focus-new-windows "allow"
+    focus-change-on-pointer-rest true
+    raise-on-click false
+    auto-raise true
+    auto-raise-delay 250
+    action-double-click-titlebar "minimize"
+    action-middle-click-titlebar "none"
+    action-right-click-titlebar "toggle-maximize-vertically"
+    edge-tiling false
+    constrain-drag-to-work-area false
+}
+"#,
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            settings,
+            Settings {
+                focus: FocusSettings {
+                    mode: FocusMode::FollowMouse,
+                    new_windows: NewWindowPolicy::Allow,
+                    raise_on_click: false,
+                    auto_raise: true,
+                    auto_raise_delay: 250.0,
+                    change_on_pointer_rest: true,
+                },
+                edge_tiling: false,
+                constrain_drag: false,
+                double_click: TitlebarAction::Minimize,
+                middle_click: TitlebarAction::None,
+                right_click: TitlebarAction::ToggleMaximizeVertically,
+            }
+        );
+    }
+
+    #[test]
+    fn hover_is_the_librarys_sloppy_focus() {
+        let (settings, _) = read_text("window-state {\n    focus-mode \"hover\"\n}\n");
+        assert_eq!(settings.focus.mode, FocusMode::Sloppy);
+    }
+
+    #[test]
+    fn a_mistake_is_reported_at_its_line_and_that_key_keeps_its_default() {
+        let (settings, problems) = read_text(
+            "window-state {\n    focus-mode \"sloppy\"\n    edge-tiling \"yes\"\n    auto-raise-delay 20000\n    raise-on-click false\n    snap true\n}\n",
+        );
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(
+            problems.iter().any(|problem| problem.contains("config.kdl:2")
+                && problem.contains("`focus-mode` takes one of click, hover, hover-strict, got \"sloppy\"")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|problem| problem.contains("config.kdl:3")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("config.kdl:4") && problem.contains("from 0 to 10000, got 20000")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("config.kdl:6") && problem.contains("snap")),
+            "{problems:?}"
+        );
+        assert_eq!(settings.focus.mode, FocusMode::Click);
+        assert!(settings.edge_tiling);
+        assert!((settings.focus.auto_raise_delay - 500.0).abs() < f64::EPSILON);
+        assert!(!settings.focus.raise_on_click, "the keys without a mistake still apply");
+    }
+}

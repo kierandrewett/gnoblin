@@ -1130,7 +1130,10 @@ fn the_context_reads_the_seat_and_finds_the_window_under_a_point() {
     let focused = rig.object(input, "focused_client");
     assert_eq!(rig.prop(focused, "id").text().expect("text"), "3");
     let settings = rig.prop(input, "settings");
-    assert_eq!(settings.record().expect("settings")[1].text().expect("text"), "click");
+    // The seat's settings are reduced_motion and builtin_motion: focus_mode left them for std's focus policy.
+    let settings = settings.record().expect("settings");
+    assert_eq!(settings.len(), 2, "{settings:?}");
+    assert!(settings[1].bool().expect("builtin_motion"));
     assert!(rig.prop(input, "builtin_motion").bool().expect("a flag"));
     rig.set(input, "builtin_motion", &Val::Bool(false)).expect("written");
     rig.settle();

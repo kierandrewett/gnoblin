@@ -26,7 +26,6 @@ use gnoblin_backend::headless::Headless;
 use gnoblin_config::Protocols;
 use gnoblin_types::{DeviceId, OutputId, Point};
 use gnoblin_wayland::{Config, ControlHandle, Ledger, LoopError, MemoryLimits, Server, SessionSnapshot, TreeHooks};
-use gnoblin_wayland::{NewWindowFocus, WmOptions};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
@@ -228,35 +227,28 @@ impl Session {
         Self::start_with(Protocols::default())
     }
 
-    /// Creates a session where a new window takes focus, as `focus_new_windows = allow`
-    /// configures it. The default session refuses that, which is the documented default.
+    /// Creates a session where a new window takes focus, as a plugin's `focus-new-windows "allow"` does. The default
+    /// session asks the provider with `prevent`, the documented default.
     pub fn start_allowing_focus() -> Self {
-        let wm = WmOptions {
-            new_window_focus: NewWindowFocus::Allow,
-            ..WmOptions::default()
-        };
-        Self::create(Box::new(Headless::new()), Protocols::default(), wm)
+        Self::launch(Box::new(Headless::new()), crate::stock::config_allowing_focus())
     }
 
     /// Creates a session whose outputs a test can hotplug.
     pub fn start_detached() -> (Self, gnoblin_backend::headless::HeadlessHandle) {
         let backend = Headless::new();
         let outputs = backend.handle();
-        (
-            Self::create(Box::new(backend), Protocols::default(), WmOptions::default()),
-            outputs,
-        )
+        (Self::create(Box::new(backend), Protocols::default()), outputs)
     }
 
     /// Creates a session with a specific protocol configuration.
     pub fn start_with(protocols: Protocols) -> Self {
-        Self::create(Box::new(Headless::new()), protocols, WmOptions::default())
+        Self::create(Box::new(Headless::new()), protocols)
     }
 
     /// Creates a session on `backend`, for a test of how the session meets a backend whose behaviour the headless one
     /// does not have (one that reports presentation at a page flip, say).
     pub fn start_with_backend(backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>) -> Self {
-        Self::create(backend, Protocols::default(), WmOptions::default())
+        Self::create(backend, Protocols::default())
     }
 
     /// Creates a session that enforces `limits` on what its clients and the session may hold.
@@ -264,7 +256,6 @@ impl Session {
         Self::create_configured(
             Box::new(Headless::new()),
             Protocols::default(),
-            WmOptions::default(),
             TreeHooks::default(),
             limits,
         )
@@ -273,12 +264,7 @@ impl Session {
     /// Creates a session with a plugin's tree attached: the hooks' queue is the plugin's way in and its publish hook
     /// the plugin's eyes, as the compositor wires them for a connected plugin.
     pub fn start_with_plugin(tree: TreeHooks) -> Self {
-        Self::create_with(
-            Box::new(Headless::new()),
-            Protocols::default(),
-            WmOptions::default(),
-            tree,
-        )
+        Self::create_with(Box::new(Headless::new()), Protocols::default(), tree)
     }
 
     /// [`Session::start_with_plugin_detached`] with the memory bounds a test chose.
@@ -289,13 +275,7 @@ impl Session {
         let backend = Headless::new();
         let outputs = backend.handle();
         (
-            Self::create_configured(
-                Box::new(backend),
-                Protocols::default(),
-                WmOptions::default(),
-                tree,
-                limits,
-            ),
+            Self::create_configured(Box::new(backend), Protocols::default(), tree, limits),
             outputs,
         )
     }
@@ -305,41 +285,34 @@ impl Session {
         let backend = Headless::new();
         let outputs = backend.handle();
         (
-            Self::create_with(Box::new(backend), Protocols::default(), WmOptions::default(), tree),
+            Self::create_with(Box::new(backend), Protocols::default(), tree),
             outputs,
         )
     }
 
     /// Builds the session, its sockets and the handle a worker thread uses.
-    fn create(
-        backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
-        protocols: Protocols,
-        wm: WmOptions,
-    ) -> Self {
-        Self::create_with(backend, protocols, wm, TreeHooks::default())
+    fn create(backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>, protocols: Protocols) -> Self {
+        Self::create_with(backend, protocols, TreeHooks::default())
     }
 
     /// Builds the session with the tree hooks a plugin uses.
     fn create_with(
         backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
         protocols: Protocols,
-        wm: WmOptions,
         tree: TreeHooks,
     ) -> Self {
-        Self::create_configured(backend, protocols, wm, tree, MemoryLimits::default())
+        Self::create_configured(backend, protocols, tree, MemoryLimits::default())
     }
 
     /// Builds the session with the tree hooks a plugin uses and the memory bounds a test chose.
     fn create_configured(
         backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
         protocols: Protocols,
-        wm: WmOptions,
         tree: TreeHooks,
         limits: MemoryLimits,
     ) -> Self {
         let config = Config {
             protocols,
-            wm,
             tree,
             gpu_limits: limits,
             ..crate::stock::config()
@@ -358,20 +331,10 @@ impl Session {
         Self::launch(Box::new(Headless::new()), config)
     }
 
-    /// Creates a plugined session whose configuration declares `workspaces`, one `id:name` item each.
-    pub fn start_declaring(workspaces: &[&str], tree: TreeHooks) -> Self {
-        let config = Config {
-            tree,
-            workspace_names: workspaces.iter().map(|item| (*item).to_owned()).collect(),
-            ..crate::stock::config()
-        };
-        Self::launch(Box::new(Headless::new()), config)
-    }
-
     /// Creates a session on a given headless backend (the software renderer or the GLES one), with a plugin's tree
     /// attached: the pixel tests run the same body on every renderer the machine offers.
     pub fn start_on(backend: Headless, tree: TreeHooks) -> Self {
-        Self::create_with(Box::new(backend), Protocols::default(), WmOptions::default(), tree)
+        Self::create_with(Box::new(backend), Protocols::default(), tree)
     }
 
     /// Creates a session on any backend, with a plugin's tree attached: a test that wraps the headless backend to see
@@ -380,7 +343,7 @@ impl Session {
         backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>,
         tree: TreeHooks,
     ) -> Self {
-        Self::create_with(backend, Protocols::default(), WmOptions::default(), tree)
+        Self::create_with(backend, Protocols::default(), tree)
     }
 
     /// The session's control handle, for what a test sets before the session runs: a pixel test that reads what a

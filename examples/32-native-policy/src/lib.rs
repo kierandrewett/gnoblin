@@ -3,8 +3,8 @@
 //! The policy is what the desktop does with focus, with the requests a window makes of the plugin, and with the pointer and the touchpad. Each
 //! part is a service that does nothing before `start`, so a plugin with a policy of its own starts none of them. This plugin starts:
 //!
-//! - `FocusPolicy`: a click focuses and raises a window, and a new window takes focus (the seat's `focus_mode` and its other keys decide the
-//!   rest);
+//! - `FocusPolicy`: a click focuses and raises a window, and a new window takes focus (std's `FocusPolicy.settings`, which the bundled
+//!   `window-state` plugin sets from its block, decide the rest);
 //! - `WindowState`: the stock answers to a window's request to maximise, minimise, go fullscreen, close or move. A listener of this plugin hears
 //!   each request first, logs it, and answers `fullscreen` itself by refusing it: the stock answer does not run for a request a listener took;
 //! - `Repositioning`: the window menu's Move and Resize move a window with the arrow keys;

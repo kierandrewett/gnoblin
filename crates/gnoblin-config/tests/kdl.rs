@@ -262,22 +262,33 @@ fn nan_and_infinity_are_errors_with_the_place_they_were_written() {
 // --- Collections the schema declares ---------------------------------------------------------------------------------
 
 #[test]
-fn workspaces_are_a_list_in_the_order_written_and_the_key_is_the_id() {
-    let config = config(
-        "workspaces {\n    workspace \"b\" {\n        name \"Second\"\n    }\n    workspace \"a\" {\n        name \"First\"\n    }\n}\n",
+fn the_workspaces_section_is_a_removed_section_a_warning_and_dropped() {
+    let document =
+        document("workspaces {\n    workspace \"a\" {\n        name \"A\"\n    }\n}\ncursor {\n    size 32\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    let found = warnings(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with(
+            "config.kdl:1:1: `workspaces` is a removed section, and it does nothing: it moved to the bundled \
+             `workspace-switcher` plugin's block, `workspace-switcher { workspace ... }`"
+        ),
+        "{found:?}"
     );
-    let ids: Vec<&str> = config
-        .workspaces
-        .iter()
-        .filter_map(|workspace| workspace.id.as_deref())
-        .collect();
-    assert_eq!(ids, vec!["b", "a"], "insertion order is kept, not sorted order");
-    assert_eq!(config.workspaces[1].name.as_deref(), Some("First"));
+    assert!(
+        document.plugins.iter().all(|section| section.name != "workspaces"),
+        "it is no plugin section either"
+    );
+    assert_eq!(
+        value_at(&document.value, &["cursor", "size"]),
+        &Value::Integer(32),
+        "the rest of the file applies"
+    );
 }
 
 #[test]
-fn a_key_and_an_id_that_both_name_a_workspace_are_an_error() {
-    let document = document("workspaces {\n    workspace \"a\" {\n        id \"b\"\n        name \"x\"\n    }\n}\n");
+fn a_key_and_an_id_that_both_name_an_input_source_are_an_error() {
+    let document = document("input-sources {\n    source \"a\" {\n        id \"b\"\n        type \"xkb\"\n    }\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
     // The message points at the `id` that names the entry a second time.
@@ -775,15 +786,15 @@ fn a_problem_in_an_entry_three_files_wrote_names_the_file_that_wrote_it() {
         ),
         (
             "a.kdl",
-            "workspaces {\n    workspace \"a\" {\n        name \"x\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        type \"xkb\"\n    }\n}\n",
         ),
         (
             "b.kdl",
-            "workspaces {\n    workspace \"a\" {\n        id \"b\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        id \"b\"\n    }\n}\n",
         ),
         (
             "c.kdl",
-            "workspaces {\n    workspace \"a\" {\n        name \"y\"\n    }\n}\n",
+            "input-sources {\n    source \"a\" {\n        type \"ibus\"\n    }\n}\n",
         ),
     ]);
     let found = errors(&document);
@@ -825,12 +836,15 @@ fn a_file_that_cannot_be_read_gives_no_document_and_the_message_names_it() {
 
 #[test]
 fn an_old_spelling_is_an_error_at_the_place_it_was_written() {
-    let document = document("window-management {\n    focus-mode \"sloppy\"\n}\n");
+    let document = document("input {\n    touchpad {\n        tap-button-map \"lrm\"\n    }\n}\n");
     assert!(document.has_errors());
     let found = document.messages();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("error: config.kdl:2:16: "), "{found:?}");
-    assert!(found[0].contains("one of click, hover, hover-strict"), "{found:?}");
+    assert!(found[0].starts_with("error: config.kdl:3:24: "), "{found:?}");
+    assert!(
+        found[0].contains("one of default, left-right-middle, left-middle-right"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1049,6 +1063,34 @@ fn a_plugin_section_of_properties_is_the_block_of_those_keys() {
 }
 
 #[test]
+fn a_window_management_key_that_moved_to_window_state_is_a_removed_key_a_warning_and_dropped() {
+    let document = document(
+        "window-management {\n    focus-mode \"hover\"\n    check-alive-timeout 8000\n    attach-modal-dialogs true\n}\n",
+    );
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["window-management"]),
+        &Value::table([("check-alive-timeout", Value::Integer(8000))]),
+        "the core key stays and the removed ones are dropped"
+    );
+    let found = warnings(&document);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(
+        found[0],
+        "config.kdl:2:5: `window-management.focus-mode` is a removed key, and this line does nothing: `focus-mode` is the \
+         bundled `window-state` plugin's setting now: write `window-state { focus-mode \"hover\" }` at the top level; then \
+         delete this line",
+        "{found:?}"
+    );
+    assert_eq!(
+        found[1],
+        "config.kdl:4:5: `window-management.attach-modal-dialogs` is a removed key, and this line does nothing: it never had \
+         an effect, and no plugin reads it; then delete this line",
+        "{found:?}"
+    );
+}
+
+#[test]
 fn a_leaf_with_a_boolean_is_a_plugin_section_that_sets_enabled() {
     let document = document("overview false\nfirefox-rules true\ndwindle {\n    enabled false\n}\n");
     assert!(document.accepted().is_some(), "{:?}", document.messages());
@@ -1222,8 +1264,8 @@ fn the_approved_sample_is_accepted_and_merges_the_drop_in_into_the_output() {
         &Value::Bool(true)
     );
     assert_eq!(
-        value_at(config.document(), &["window-management", "focus-mode"]),
-        &Value::string("hover")
+        value_at(config.document(), &["window-management", "check-alive-timeout"]),
+        &Value::Integer(8000)
     );
 }
 
@@ -1545,7 +1587,7 @@ fn an_argument_after_an_outputs_key_is_an_error_in_either_order_and_never_the_ke
 
 #[test]
 fn a_collection_written_with_properties_is_an_error_not_an_empty_collection() {
-    for field in ["output", "workspaces"] {
+    for field in ["output", "touchpad-gestures"] {
         let document = document(&format!("{field} x=1\n"));
         assert_eq!(
             errors(&document),
@@ -1598,8 +1640,8 @@ fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
             "a number with a fraction",
         ),
         (
-            "workspaces {\n    workspace true {\n    }\n}\n",
-            "config.kdl:2:15",
+            "touchpad-gestures {\n    gesture true {\n    }\n}\n",
+            "config.kdl:2:13",
             "a boolean",
         ),
     ] {
@@ -1607,7 +1649,7 @@ fn a_value_that_is_no_key_is_refused_as_the_key_of_an_entry() {
         let field = if text.starts_with("output") {
             "output"
         } else {
-            "workspaces"
+            "touchpad-gestures"
         };
         assert_eq!(
             errors(&document),

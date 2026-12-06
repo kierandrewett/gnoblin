@@ -7,7 +7,8 @@ The locker is a separate client that owns the appearance and the password check.
 swaylock, gtklock and waylock connect to that protocol.
 
 When no locker draws the lock, the bundled [lock-screen plugin](#the-lock-screen-plugin) does. Gnoblin binds no lock key,
-sets no timeout and starts no locker: a shortcut, a plugin or an idle daemon decides when to lock.
+sets no timeout and starts no locker until you ask: a shortcut, the bundled
+[idle plugin](#lock-and-blank-after-a-time-without-input), another plugin or an idle daemon decides when to lock.
 
 ## Lock the session
 
@@ -63,6 +64,33 @@ prove the session is locked: the call reports only whether a client received it.
   `org.freedesktop.ScreenSaver.ActiveChanged` on `/org/freedesktop/ScreenSaver` for changes of that boolean, and read
   `GetActive` for the initial value. Watch the session's `lock_state_changed` signal with `gnoblinctl session watch` when
   you need the individual states.
+
+## Lock and blank after a time without input
+
+The bundled `idle` plugin locks the session, and switches the monitors off, once you have not used the keyboard, mouse or
+touchpad for the time its block says:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+idle {
+    lock-after 300
+    blank-after 600
+}
+```
+
+| Setting       | Accepted values                  | Default |
+| ------------- | -------------------------------- | ------- |
+| `lock-after`  | Seconds, above 0 and up to 86400 | never   |
+| `blank-after` | Seconds, above 0 and up to 86400 | never   |
+
+- `lock-after` asks for the lock the way `gnoblinctl lock` does, so the lock-screen plugin or your own locker draws it.
+- `blank-after` switches every monitor's panel off. The next key press or pointer move lights them again. The windows stay
+  where they are.
+- An app that holds the session awake, such as a video player, holds both timers off. So does a window rule's
+  `idle-inhibit`.
+- With no `idle` block, or a block with neither setting, nothing is timed.
+- Saving the file applies the block at once, and the timers count from the save. A wrong value is logged with its file and
+  line, and leaves that timer off.
 
 ## Use another locker
 

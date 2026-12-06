@@ -38,7 +38,7 @@ use gnoblin_compat_wayland_gtk_shell1::names::{gtk_shell1, gtk_surface1};
 use gnoblin_compat_wayland_gtk_shell1::{Admission, PLUGIN_VERSION, Redirect};
 use gnoblin_types::WindowId;
 use gnoblin_wayland::{
-    Activation, Dispatch2, GlobalDispatch2, Shell1Host, Surface, Titlebar, TitlebarActions, delegate_dispatch2,
+    Activation, Dispatch2, GlobalDispatch2, Shell1Host, Surface, Titlebar, TitlebarGesture, delegate_dispatch2,
 };
 use wayland_server::protocol::wl_compositor;
 use wayland_server::protocol::wl_surface::{self, WlSurface};
@@ -76,7 +76,6 @@ struct Recorded {
 #[derive(Debug, Default)]
 struct Host {
     recorded: Arc<Mutex<Recorded>>,
-    actions: TitlebarActions,
     /// Every window this host calls managed.
     windows: BTreeMap<u64, WindowId>,
 }
@@ -95,10 +94,6 @@ impl Shell1Host for Host {
         }
     }
 
-    fn titlebar_actions(&self) -> TitlebarActions {
-        self.actions
-    }
-
     fn set_app_id(&mut self, surface: &WlSurface, app_id: &str) -> Surface {
         let Surface::Window(window) = self.surface(surface) else {
             return Surface::Gone;
@@ -107,7 +102,7 @@ impl Shell1Host for Host {
         Surface::Window(window)
     }
 
-    fn titlebar(&mut self, _window: WindowId, _action: gnoblin_config::TitlebarAction) -> Titlebar {
+    fn titlebar(&mut self, _window: WindowId, _gesture: TitlebarGesture) -> Titlebar {
         Titlebar::Performed
     }
 
@@ -251,7 +246,6 @@ fn session(mode: Mode) -> (Display<Host>, Host, UnixStream, Arc<Mutex<Recorded>>
     let recorded = Arc::new(Mutex::new(Recorded::default()));
     let host = Host {
         recorded: Arc::clone(&recorded),
-        actions: TitlebarActions::default(),
         windows: BTreeMap::new(),
     };
 

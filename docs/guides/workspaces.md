@@ -1,52 +1,72 @@
 # Workspaces
 
-The bundled `workspace-switcher` [plugin](/plugins#bundled-plugins) makes the workspaces that the `workspaces` section of
-[config.kdl](/guides/configuration-files) declares, in the order it declares them. With no `workspaces` section it makes
-four, `1` to `4`.
+The bundled `workspace-switcher` [plugin](/plugins#bundled-plugins) makes the workspaces that its block of
+[config.kdl](/guides/configuration-files) declares, in the order it declares them. There are no default workspaces.
+
+With no `workspace` in the block, or with the plugin off, there is no workspace: none is listed to a panel or to
+`gnoblinctl workspace list`, and `Super+1` to `Super+9` switch nothing. Windows still open and are placed as usual.
 
 ## Declare the workspaces
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
-workspaces {
+workspace-switcher {
     workspace "web" {
         name "Web"
     }
     workspace "code" {
         name "Code"
+        layout "master-stack"
+        inner-gap 12
+        outer-gap 8
     }
     workspace "chat" {
         name "Chat"
+        output "DP-2"
     }
 }
 ```
 
 Each `workspace` node is one workspace:
 
-| Setting | Accepted values                                          | Default |
-| ------- | -------------------------------------------------------- | ------- |
-| id      | The key after `workspace`: a non-empty string (required) | none    |
-| `name`  | The name shown for it: 1 to 80 characters (required)     | none    |
+| Setting     | Accepted values                                                                 | Default      |
+| ----------- | ------------------------------------------------------------------------------- | ------------ |
+| id          | The key after `workspace`: 1 to 64 letters, digits, dots, underscores or dashes | none         |
+| `name`      | The name shown for it: 1 to 80 characters                                       | the id       |
+| `layout`    | `floating`, `strip`, `master-stack`, `grid`, `monocle`, `dwindle`               | `floating`   |
+| `inner-gap` | Pixels between windows, 0 to 1000                                               | the layout's |
+| `outer-gap` | Pixels at the screen edge, 0 to 1000                                            | the layout's |
+| `output`    | The connector of the monitor that shows the workspace when the plugin starts    | none         |
 
-- The id is what rules, scripts and `gnoblinctl workspace list` use to name the workspace. Writing one id twice is an
-  error that `gnoblinctl config validate` names.
-- A `workspaces` section with no `workspace` in it is an error: leave the section out to get the four stock workspaces.
-- The section is read when the session starts. Log out and back in after a change.
-- Each workspace `workspace-switcher` makes is floating: windows stay where they are put.
+- The id is what rules, scripts and `gnoblinctl workspace list` use to name the workspace. The id starts with a letter or
+  a digit.
+- Write each workspace with braces, even with nothing in them: `workspace "chat" { }`. Without braces, a second
+  `workspace` replaces the one before it, so only the last is made, and a warning with its line says so.
+- A mistake is logged with its file and line. A wrong value keeps that setting's default, a `workspace` with no valid id
+  is left out, and an id written twice keeps the first one.
+- Saving the file applies the block at once: a workspace new to the block is made, and each one it declares gets the
+  name, layout and gaps it says. A workspace you remove from the block stays, with its windows.
+- When the plugin starts, a workspace that already has one of the ids (another plugin made it, or the session kept it
+  while the plugin was off) is used as it is.
+- A connector that is not connected when the plugin starts is logged, and the workspace is shown where it would be with
+  no `output`.
+
+The core `workspaces` section of earlier versions is a removed section: it is logged as a warning that names the
+`workspace-switcher` block, and does nothing. Move its `workspace` nodes into the block as they are.
 
 ## Switch workspaces
 
-| Input                                   | What it does                                                                  |
-| --------------------------------------- | ----------------------------------------------------------------------------- |
-| `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order `config.kdl` declares them |
-| A three-finger swipe                    | Slides to the next or the previous workspace                                  |
-| The window menu's **Move to workspace** | Moves the window to another workspace                                         |
+| Input                                   | What it does                                                               |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| `Super+1` to `Super+9`                  | Shows the workspace at that position, in the order the block declares them |
+| A three-finger swipe                    | Slides to the next or the previous workspace                               |
+| The window menu's **Move to workspace** | Moves the window to another workspace                                      |
 
 The `workspace-switcher` plugin binds the keys and the `workspace-slide` plugin the swipe. Turn either off with
 `workspace-switcher false` or `workspace-slide false` in `config.kdl`.
 
-A key past the last workspace does nothing, so with three workspaces `Super+4` to `Super+9` are free for
-[shortcuts](/guides/shortcuts) of your own.
+A key past the last declared workspace does nothing, so with three workspaces `Super+4` to `Super+9` are free for
+[shortcuts](/guides/shortcuts) of your own. A workspace you remove from the block stays, but no key reaches it.
 
 Switching shows the new workspace with a slide of a quarter of a second, and hides the other workspace's windows completely:
 nothing of them is drawn and they take no pointer input until you come back.
@@ -58,6 +78,10 @@ monitor, it stays there and the keyboard moves to that monitor. Nothing swaps, s
 keyboard moves because the bundled `window-state` plugin runs the focus policy; without it, the keyboard stays where it is.
 
 ## Workspaces in a plugin
+
+Until a plugin adds a workspace, the std library keeps one internal workspace, `desktop`, so a window has somewhere to
+go. It is never listed: a panel, `gnoblinctl` and the seat's workspace properties do not show it. The first workspace a
+plugin adds replaces it and takes its windows.
 
 A [plugin](/write-a-plugin) declares its own workspaces in code, each with a layout. This
 adds a workspace `dev` that tiles its windows in a master and a stack, with a 12 pixel gap between them and an 8 pixel gap

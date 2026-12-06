@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use gnoblin_backend::nested::{Nested, NestedConfig};
 use gnoblin_backend::{Backend, SelectionTarget};
-use gnoblin_wayland::{Config, NewWindowFocus, Server, WmOptions};
+use gnoblin_wayland::{Config, Server};
 use wayland_client::protocol::{wl_data_device_manager, wl_data_source};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_device_manager_v1;
 
@@ -51,11 +51,7 @@ fn start_session(host: &nested_host::Handle) -> Hosted {
         let nested = Nested::connect(&NestedConfig::new(&host_socket)).expect("the session connects to the host");
         let config = Config {
             socket_path: Some(socket.clone()),
-            wm: WmOptions {
-                new_window_focus: NewWindowFocus::Allow,
-                ..WmOptions::default()
-            },
-            ..crate::stock::config()
+            ..crate::stock::config_allowing_focus()
         };
         let server = Server::new(Box::new(nested), config).expect("the session starts");
         up.send(Hosted {

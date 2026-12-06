@@ -10,7 +10,7 @@
 //!   (a keysym name, an output connector, a chord);
 //! * rules between settings of one table (an action and a command are
 //!   exclusive, a spacer does not open or close a side);
-//! * rules over a list (workspace ids are unique, a pad button appears once).
+//! * rules over a list (a pad button appears once).
 //!
 //! Every hook reports through the same [`Parser`] as the generated code, so a
 //! problem found here has the same path and the same accepted-values shape.
@@ -20,8 +20,7 @@ use std::collections::BTreeMap;
 use crate::appearance::Accent;
 use crate::engine::Parser;
 use crate::generated::{
-    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Output, PadButton, PadButtonAction, Tablet,
-    Workspace, Workspaces, Xwayland,
+    AccelCurve, Appearance, Compositor, DialogsFont, DialogsStyle, Output, PadButton, PadButtonAction, Tablet, Xwayland,
 };
 use crate::model::Inherit;
 use crate::path::Path;
@@ -129,77 +128,6 @@ pub(crate) fn xwayland(section: &mut Xwayland, _map: &BTreeMap<String, Value>, p
         return false;
     }
     true
-}
-
-/// `workspaces`: ids are unique, and the list is not empty.
-pub(crate) fn workspaces(section: &mut Workspaces, _value: &Value, path: &Path, out: &mut Parser) -> bool {
-    // The section path *is* the list path for a section whose value is a list.
-    let list_path = path.clone();
-    if section.workspaces.is_empty() {
-        out.problem(
-            &list_path,
-            Fault::UnsupportedValue {
-                expected: "at least one workspace; omit the list to start with four".to_owned(),
-            },
-        );
-        return false;
-    }
-    let mut seen: Vec<String> = Vec::new();
-    for (index, workspace) in section.workspaces.iter().enumerate() {
-        let Some(id) = workspace.id.as_deref() else {
-            continue;
-        };
-        if seen.iter().any(|previous| previous == id) {
-            out.problem(
-                &list_path.entry(index).key("id"),
-                Fault::UnsupportedValue {
-                    expected: "an id no other workspace uses".to_owned(),
-                },
-            );
-        }
-        seen.push(id.to_owned());
-    }
-    true
-}
-
-/// `workspace`: the id and name rules.
-pub(crate) fn workspace(
-    section: &mut Workspace,
-    _map: &BTreeMap<String, Value>,
-    path: &Path,
-    out: &mut Parser,
-) -> bool {
-    let mut valid = true;
-    let id_shaped = {
-        let id = section.id.as_deref().unwrap_or_default();
-        let mut characters = id.chars();
-        characters.next().is_some_and(|first| first.is_ascii_alphanumeric())
-            && id.len() <= 64
-            && characters.all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
-    };
-    if !id_shaped {
-        out.problem(
-            &path.key("id"),
-            Fault::UnsupportedValue {
-                expected:
-                    "an id of 1 to 64 letters, digits, dots, underscores or dashes, starting with a letter or digit"
-                        .to_owned(),
-            },
-        );
-        valid = false;
-    }
-    let name = section.name.as_deref().unwrap_or_default();
-    let length = name.chars().count();
-    if name.is_empty() || length > 80 {
-        out.problem(
-            &path.key("name"),
-            Fault::UnsupportedValue {
-                expected: "a nonempty name of at most 80 characters".to_owned(),
-            },
-        );
-        valid = false;
-    }
-    valid
 }
 
 /// `accel-curve`: a positive step and at least two non-negative points.

@@ -16,11 +16,11 @@
 //!
 //! # The three rules the mapping keeps
 //!
-//! - **A gesture becomes the configured action, not a built-in one.** `titlebar_gesture`
-//!   names `double_click`, `right_click` or `middle_click`, and the action is the one
-//!   `window_management.action_*_click_titlebar` declares, which is the same setting a
-//!   Gnoblin-drawn titlebar reads. An unknown gesture is the protocol's own error
-//!   (`invalid_gesture`), posted to that client.
+//! - **A gesture is handed on, not turned into a built-in action.** `titlebar_gesture`
+//!   names `double_click`, `right_click` or `middle_click`, and the session hands that
+//!   gesture to the plugin, which does what its settings say (std's
+//!   `window_state.titlebar_*`, the same settings a plugin-drawn titlebar reads). An
+//!   unknown gesture is the protocol's own error (`invalid_gesture`), posted to that client.
 //! - **Presentation is activation, and an app id is never activation.**
 //!   `present` and `request_focus` go through the session's activation authority, and
 //!   the only trusted context `gtk_shell1` can offer is "the user is already working in
@@ -77,8 +77,8 @@ mod protocol;
 pub use compat::{Admission, Call, MATRIX, NAME};
 /// The redirect a session is given, and the `gtk_shell1` version this adapter serves.
 pub use global::{PLUGIN_VERSION, Redirect};
-/// The titlebar gestures, the requests they arrive as, and the resolution to a configured action.
-pub use mapping::{Gesture, Requested, action_for, resolve};
+/// The titlebar gestures, the requests they arrive as, and the gesture the session is handed.
+pub use mapping::{Gesture, Requested, resolve};
 
 gnoblin_log::logger!(log = "compat-gtk-shell");
 

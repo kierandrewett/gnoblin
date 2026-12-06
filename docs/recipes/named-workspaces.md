@@ -92,7 +92,7 @@ Adding a workspace whose id is already in the list is refused, so keep the ids u
 are the only ones, so declare at least one. `Super+1` to `Super+4` show the four workspaces, and `Super+Shift+w`
 moves the focused window to `write` without showing it.
 
-The `workspace-switcher` plugin has named workspaces too, with no code: see the `workspaces` section in
+The `workspace-switcher` plugin has named workspaces too, with no code: see its block in
 [Workspaces](/guides/workspaces#declare-the-workspaces).
 
 `client.move_to_workspace(&write)` moves the window and answers whether it moved. It does not move a fullscreen client or a

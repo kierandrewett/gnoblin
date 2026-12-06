@@ -3,9 +3,9 @@
 //!
 //! The decisions are pure functions of the settings and one event (`focus_decision` and its predicates), so they need no desktop. The
 //! wiring turns what the compositor says of a window (it opened, the pointer entered, moved over, left or pressed it) into those events,
-//! does what the decision says, and keeps the two timers: a pointer that rests, and a delayed raise. The settings are the seat's
-//! (`focus_mode`, `focus_new_windows`, `raise_on_click`, `auto_raise`, `auto_raise_delay`, `focus_change_on_pointer_rest`) and are read on
-//! every event; the seat's words for the modes translate: `click` is click, `hover` is sloppy and `hover-strict` is follow-mouse.
+//! does what the decision says, and keeps the two timers: a pointer that rests, and a delayed raise. The settings are the ones a plugin set
+//! (`focus_policy.settings`; the bundled `window-state` plugin sets them from its block of `config.kdl`), one value for the session in the
+//! library's state, read on every event.
 //!
 //! Nothing here runs before `focus_policy.start`. The library starts it when it becomes a generation's desktop (`events::open`), because a plugin
 //! that holds the tree is the one that decides focus and a desktop with no focused window cannot receive a key; a plugin with a focus policy of its
@@ -20,7 +20,7 @@ use gnoblin_object::{Closure, Fail, Res, Val};
 
 use super::stack;
 use crate::nodes;
-use crate::object::record::{enumeration, look, record};
+use crate::object::record::{edit, enumeration, look, record};
 use crate::runtime::{Runtime, runtime_of};
 
 /// How long a pointer must rest over a window before `change_on_pointer_rest` focuses it, in milliseconds.
@@ -101,42 +101,6 @@ impl Settings {
             Val::Double(self.auto_raise_delay),
             Val::Bool(self.change_on_pointer_rest),
         ])
-    }
-
-    /// The settings the seat publishes. A tree with no seat, and a key the seat does not publish, have the documented defaults.
-    ///
-    /// # Errors
-    ///
-    /// The seat's `focus_mode` is a word the library does not know.
-    pub(crate) fn of_seat(rt: &Runtime) -> Result<Settings, String> {
-        let defaults = Settings::default();
-        let Some(seat) = nodes::seat(&rt.g) else {
-            return Ok(defaults);
-        };
-        let mode = match seat.get_text("focus_mode").as_deref() {
-            Err(_) | Ok("click") => MODE_CLICK,
-            Ok("hover") => MODE_SLOPPY,
-            Ok("hover-strict") => MODE_FOLLOW_MOUSE,
-            Ok(other) => {
-                return Err(format!(
-                    "the seat's focus_mode must be click, hover or hover-strict, got {other}"
-                ));
-            }
-        };
-        let new_windows = match seat.get_text("focus_new_windows").as_deref() {
-            Ok("allow") => NEW_WINDOWS_ALLOW,
-            _ => defaults.new_windows,
-        };
-        Ok(Settings {
-            mode,
-            new_windows,
-            raise_on_click: seat.get_bool("raise_on_click").unwrap_or(defaults.raise_on_click),
-            auto_raise: seat.get_bool("auto_raise").unwrap_or(defaults.auto_raise),
-            auto_raise_delay: seat.get_f64("auto_raise_delay").unwrap_or(defaults.auto_raise_delay),
-            change_on_pointer_rest: seat
-                .get_bool("focus_change_on_pointer_rest")
-                .unwrap_or(defaults.change_on_pointer_rest),
-        })
     }
 
     fn opens_focused(&self, from_launcher: bool) -> bool {
@@ -289,15 +253,10 @@ fn clock(rt: &Runtime) -> f64 {
     rt.clock_ms(source.as_ref(), "the focus policy's clock")
 }
 
-/// The settings now, or none when the seat's are not ones the library knows (that is reported).
+/// The settings now: the ones a plugin set (`focus_policy.settings`), or the documented defaults. Always some; the callers keep their
+/// early return for a policy that stopped meanwhile.
 fn settings(rt: &Runtime) -> Option<Settings> {
-    match Settings::of_seat(rt) {
-        Ok(settings) => Some(settings),
-        Err(message) => {
-            rt.warn(&message);
-            None
-        }
-    }
+    Some(super::wm_settings(rt.ctx).focus)
 }
 
 /// Starts the policy, once.
@@ -610,9 +569,22 @@ pub(super) fn register(builder: &mut Builder) {
             Ok(Val::Bool(Settings::read(&args[0])?.leave_clears()))
         })
         .get("started", |_, cx| Ok(Val::Bool(started(&*runtime_of(cx)?))))
-        .get("settings", |_, cx| {
-            let rt = runtime_of(cx)?;
-            Settings::of_seat(&rt).map(Settings::to_val).map_err(Fail::type_error)
+        .get("settings", |_, cx| Ok(super::wm_settings(cx.ctx()).focus.to_val()))
+        .set("settings", |_, cx, value| {
+            let settings = Settings::read(&value)?;
+            if ![MODE_CLICK, MODE_SLOPPY, MODE_FOLLOW_MOUSE].contains(&settings.mode)
+                || !(NEW_WINDOWS_ALLOW..=NEW_WINDOWS_PREVENT).contains(&settings.new_windows)
+                || !settings.auto_raise_delay.is_finite()
+                || settings.auto_raise_delay < 0.0
+            {
+                return Err(Fail::type_error(
+                    "focus settings take a known mode and new-window policy and an auto-raise delay of at least 0 ms",
+                ));
+            }
+            edit(cx.ctx(), |st| {
+                st.wm.focus = settings;
+                Ok(())
+            })
         })
         .get("rest_delay", |_, _| Ok(Val::Double(REST_DELAY)))
         .get("now", |_, cx| {

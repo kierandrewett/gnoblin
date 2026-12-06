@@ -135,19 +135,23 @@ press, run `wev` or `xev` and read the `sym` it prints.
 The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot use one of their chords: see
 [When a shortcut is refused](#when-a-shortcut-is-refused). Turning a plugin off frees its keys.
 
-| Chord                                                           | What it does                                                          | Plugin               |
-| --------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------- |
-| `Super+1` to `Super+9`                                          | Shows the workspace at that position on the monitor under the pointer | `workspace-switcher` |
-| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace              | `workspace-switcher` |
-| `Super+space`                                                   | Opens the launcher                                                    | `launcher`           |
-| `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused                 | `window-state`       |
-| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window    | `window-menu`        |
-| `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys               | `window-menu`        |
-| `Super` and a left drag                                         | Moves the window under the pointer                                    | `pointer-drags`      |
-| `Super` and a right drag                                        | Resizes it from the nearest corner                                    | `pointer-drags`      |
-| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                        | `media-keys`         |
-| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                     | `media-keys`         |
-| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                             | `media-keys`         |
+| Chord                                                           | What it does                                                       | Plugin               |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------- |
+| `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer  | `workspace-switcher` |
+| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace           | `workspace-switcher` |
+| `Super+space`                                                   | Opens the launcher                                                 | `launcher`           |
+| `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
+| `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |
+| `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys            | `window-menu`        |
+| `Super` and a left drag                                         | Moves the window under the pointer                                 | `pointer-drags`      |
+| `Super` and a right drag                                        | Resizes it from the nearest corner                                 | `pointer-drags`      |
+| `XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute` | Change the volume with `wpctl`                                     | `media-keys`         |
+| `XF86AudioMicMute`                                              | Mutes the microphone with `wpctl`                                  | `media-keys`         |
+| `XF86AudioPlay`, `XF86AudioNext`, `XF86AudioPrev`               | Control the media player with `playerctl`                          | `media-keys`         |
+
+`Super+1` to `Super+9` reach the workspaces that the `workspace-switcher` block of `config.kdl` declares, in the order it
+declares them. With no `workspace-switcher` block there are no workspaces, so these keys do nothing. A key past the last
+declared workspace also does nothing. [Workspaces](/guides/workspaces) shows how to declare them.
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.

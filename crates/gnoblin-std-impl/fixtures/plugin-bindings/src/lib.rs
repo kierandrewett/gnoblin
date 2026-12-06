@@ -2,12 +2,14 @@
 //! and `Super+Button2` is a drag binding of the plugin's own that raises the window it landed on and counts what it was told.
 
 use gnoblin::std::prelude::*;
-use gnoblin::std::{MoveBinding, ResizeBinding, ResizeGrip};
+use gnoblin::std::{MoveBinding, ResizeBinding, ResizeGrip, WindowState};
 use gnoblin::{BindingEvent, BindingOptions, BindingPhase, Gnoblin};
 
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::std::Result<()> {
     let objects = g.objects()?.std()?;
+    // The move test drags past the screen's edges to see the window held in: edge tiling, on by default, would tile it.
+    WindowState::get(&objects)?.set_edge_tiling(false)?;
     let moving = MoveBinding::new(&objects)?;
     moving.install()?;
     std::mem::forget(moving);

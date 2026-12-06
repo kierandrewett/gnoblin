@@ -378,6 +378,16 @@ fn check_schema(schema: &Schema, errors: &mut Vec<String>) {
         if decl.spread.is_some() && !decl.field.is_empty() {
             errors.push(format!("section `{}` has both a spread and fields", decl.key));
         }
+        if decl
+            .spread
+            .as_ref()
+            .is_some_and(|spread| spread.kind() == Kind::RecordList)
+        {
+            errors.push(format!(
+                "section `{}` spreads a record list; a section is a table, so give it a list field instead",
+                decl.key
+            ));
+        }
         check_table(decl, &schema_enums, &enums, &record_names, &seen_records, errors);
     }
 }
@@ -1224,22 +1234,10 @@ fn render_table(text: &mut String, decl: &TableDecl, is_record: bool) {
     } else {
         name.to_owned()
     };
-    // A section whose value is a list of records is handed its own value rather
-    // than a table of settings.
-    let list_section = !is_record
-        && decl
-            .spread
-            .as_ref()
-            .is_some_and(|spread| spread.kind() == Kind::RecordList);
-    let first = if list_section {
-        "value: &mut Value"
-    } else {
-        "map: &mut BTreeMap<String, Value>"
-    };
     let _ = writeln!(text, "/// Parse `{}` into a [`{name}`].", decl.rust_name());
     let _ = writeln!(
         text,
-        "pub(crate) fn parse_{}({first}, path: &Path, out: &mut Parser) -> {returns} {{",
+        "pub(crate) fn parse_{}(map: &mut BTreeMap<String, Value>, path: &Path, out: &mut Parser) -> {returns} {{",
         snake(name)
     );
     // Required fields are read first so a missing one is reported once and the
@@ -1259,11 +1257,6 @@ fn render_table(text: &mut String, decl: &TableDecl, is_record: bool) {
     if let Some(spread) = &decl.spread {
         let call = match spread.kind() {
             Kind::EnumBoolMap => "enum_bool_map(map, path, out)".to_owned(),
-            Kind::RecordList => format!(
-                "section_records(value, path, out, \"{}\", parse_{})",
-                esc(&spread.accepted),
-                snake(&spread.record.clone().unwrap_or_default())
-            ),
             Kind::RecordMap => format!(
                 "section_record_map(map, path, out, \"{}\", {}, parse_{})",
                 esc(&spread.accepted),
@@ -1289,8 +1282,7 @@ fn render_table(text: &mut String, decl: &TableDecl, is_record: bool) {
             let _ = writeln!(text, "        return None;");
             let _ = writeln!(text, "    }}");
         } else {
-            let looked_at = if list_section { "value" } else { "map" };
-            let _ = writeln!(text, "    let _ = hooks::{hook}(&mut section, {looked_at}, path, out);");
+            let _ = writeln!(text, "    let _ = hooks::{hook}(&mut section, map, path, out);");
         }
     }
     if decl.spread.is_none() {

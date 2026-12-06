@@ -27,7 +27,6 @@ use gnoblin_compat_core::{CallerContext, Gate, LockState, Mode};
 
 use gnoblin_wayland::{
     Activation, Dispatch2, Extension, ExtensionError, GlobalDispatch2, Shell1Host, State, Surface, Titlebar,
-    TitlebarActions,
 };
 use wayland_backend::protocol::WEnum;
 use wayland_server::protocol::wl_surface::WlSurface;
@@ -332,7 +331,6 @@ pub fn handle_surface_request<H: Shell1Host>(
             if !admit(&data.admission, Call::TitlebarGesture) {
                 return;
             }
-            let actions: TitlebarActions = Shell1Host::titlebar_actions(state);
             // A gesture the protocol does not define keeps its number for the error, and
             // a defined one is its own discriminant: the generated enum and the mapping's
             // numbers are the protocol's, not two tables.
@@ -340,7 +338,7 @@ pub fn handle_surface_request<H: Shell1Host>(
                 WEnum::Value(gesture) => gesture as u32,
                 WEnum::Unknown(raw) => raw,
             };
-            match (crate::mapping::resolve(raw, &actions), state.surface(data.surface())) {
+            match (crate::mapping::resolve(raw), state.surface(data.surface())) {
                 (Err(UnknownGesture { raw }), _) => {
                     // The protocol's own answer: the client sent a number its own enum
                     // does not define, so no action runs and the error names it.
@@ -349,12 +347,12 @@ pub fn handle_surface_request<H: Shell1Host>(
                         format!("the gesture {raw} is not one this protocol defines"),
                     );
                 }
-                (Ok(action), Surface::Window(window)) => match Shell1Host::titlebar(state, window, action) {
+                (Ok(gesture), Surface::Window(window)) => match Shell1Host::titlebar(state, window, gesture) {
                     Titlebar::Performed => {
-                        log::debug!(%window, %action, "a titlebar action")
+                        log::debug!(%window, "a titlebar gesture: {gesture:?}")
                     }
                     Titlebar::Unavailable(reason) => {
-                        log::debug!(%window, %action, reason, "an action the engine lacks")
+                        log::debug!(%window, reason, "a titlebar gesture nothing acts on: {gesture:?}")
                     }
                 },
                 (Ok(_), Surface::Gone) => {
