@@ -1537,6 +1537,29 @@ abi_structs! {
         /// (`table_has`) belongs to a core built before it, which has no exports. Plugin thread.
         pub export_register: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, invoke: GnoblinInvokeFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
 
+        /// The plugin's own block of `config.kdl` for the generation `ctx`: every key of the plugin's section that is not the
+        /// host's (`enabled`, `path`), with the place each is written at. `out` receives UTF-8 text in the
+        /// records `gnoblin_kdl::plugins` describes ("A plugin's block"), empty when the section has no keys of the plugin's (no
+        /// section, `name true`, or a bundled plugin the user did not configure); free it with `buf_free`. The block is the one of
+        /// the configuration the host applied last, so a callback of `on_config` reads the new one. `E_STALE` or `E_RETIRED` for a
+        /// context that is not live. A table too short to hold this field (`table_has`) belongs to a core built before it, whose
+        /// plugins read no block. Plugin thread.
+        pub config_block: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32,
+        /// Registers `cb`, which runs on the plugin thread with `user` when a reload of the configuration changed the plugin's own
+        /// keys (`config_block` then has the new block): their values, or which there are, not only where they are written. A
+        /// plugin whose serving generation has no such registration is reloaded instead, so its entry function reads the new block.
+        /// Returns a registration that ends with the generation, or with `remove`, when `drop_user` runs once; zero for a context
+        /// that is not live (`user` is then not adopted). A table too short to hold this field (`table_has`) belongs to a core
+        /// built before it. Plugin thread.
+        pub on_config: unsafe extern "C" fn(ctx: GnoblinCtx, cb: GnoblinShutdownFn, user: *mut c_void, drop_user: Option<GnoblinDropFn>) -> GnoblinReg,
+        /// Calls the export that holds `name` in the session's table of exports (`export_register`) now, on the plugin thread,
+        /// with `n_args` arguments at `args` (booleans, integers, doubles and text), as a `call` bind does, and returns when it
+        /// has run. `out` receives its answer in words (text as it is, a number or a boolean as written, nothing as empty), UTF-8;
+        /// free it with `buf_free`. `E_ERR` with the last error saying why when no plugin exports the name, an argument is of
+        /// another kind, or the export failed (its words, with its plugin named); `E_STALE` or `E_RETIRED` for a context that is
+        /// not live. A table too short to hold this field (`table_has`) belongs to a core built before it. Plugin thread.
+        pub export_call: unsafe extern "C" fn(ctx: GnoblinCtx, name: GnoblinStr, args: *const GnoblinValue, n_args: usize, out: *mut GnoblinBuf) -> i32,
+
         /// ABI 1.1 (test builds only): milliseconds since the core started.
         #[cfg(feature = "next-minor")]
         pub uptime_ms: unsafe extern "C" fn() -> u64,

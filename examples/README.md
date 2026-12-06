@@ -26,7 +26,6 @@ source:
     minimal-core-plugin {
         // A relative path is read from the directory the session starts in.
         path "target/debug/libminimal_core_plugin.so"
-        watch true
     }
     ```
 
@@ -36,8 +35,8 @@ source:
     GNOBLIN_BACKEND=nested gnoblin --config example.kdl
     ```
 
-With `watch true`, each `cargo build` of the example reloads it in the running session. `gnoblinctl plugin list` shows it,
-and `gnoblinctl log --plugin minimal-core-plugin` shows its log lines.
+Gnoblin watches the file of every plugin that is on, so each `cargo build` of the example reloads it in the running
+session. `gnoblinctl plugin list` shows it, and `gnoblinctl log --plugin minimal-core-plugin` shows its log lines.
 
 Some examples do the job of a bundled plugin, such as switching workspaces or serving notifications. The tables below
 name that plugin: turn it off in `example.kdl` while you try the example, for instance with `workspace-switcher false`.
@@ -69,6 +68,7 @@ These use only `libgnoblin-core`: windows, input, programs and the session. Thei
 | [`39-native-errors`](39-native-errors/src/lib.rs)             | The code and target of a refused call                           | Close a window; read the `errors:` lines                        |
 | [`08-no-workspaces`](08-no-workspaces/src/lib.rs)             | A tiler with no workspaces: it writes each window's rectangle   | Open windows; `Super+m` makes one the master                    |
 | [`10-hot-reload`](10-hot-reload/src/lib.rs)                   | What survives a reload: kept state, nodes found by name, timers | Edit `STEP` and rebuild while it runs                           |
+| [`44-native-config`](44-native-config/src/lib.rs)             | A plugin's own block: settings with their places, heard live    | A `native-config { greeting "hi" }` block; read `config:` lines |
 
 ## The std library
 

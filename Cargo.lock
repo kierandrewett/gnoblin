@@ -1375,6 +1375,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-example-native-config"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
 name = "gnoblin-example-native-displays"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -1834,6 +1841,13 @@ dependencies = [
 
 [[package]]
 name = "gnoblin-plugin-pointer-drags"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+]
+
+[[package]]
+name = "gnoblin-plugin-shortcuts"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",

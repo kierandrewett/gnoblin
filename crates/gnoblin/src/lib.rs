@@ -23,7 +23,7 @@
 //! ```
 //!
 //! Build it with `cargo build`, link `target/debug/libmyplugin.so` into `~/.config/gnoblin/plugins/`, and turn it on with
-//! `myplugin { watch true }` in `config.kdl`: saving the file loads it, and each build after that reloads it. The build needs a
+//! `myplugin true` in `config.kdl`: saving the file loads it, and each build after that reloads it. The build needs a
 //! C compiler (the link stub of each library) and `panic = "unwind"`, which is Cargo's default.
 //!
 //! This crate holds safe wrappers over the installed `libgnoblin-core`, `libgnoblin-std` and `libgnoblin-services`, and never a

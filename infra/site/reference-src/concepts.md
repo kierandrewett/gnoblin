@@ -123,6 +123,19 @@ Every time is in milliseconds: durations, delays, timeouts and the clocks. The o
 
 A call returns a `Result`. A subscription returns a `Listener` that stops listening when it is dropped; call `keep()` to hold it for as long as the plugin runs.
 
+## Settings
+
+A plugin's settings are the keys of its own block in `config.kdl`. The root has four calls for them, outside the classes of this reference:
+
+| Call                      | What it does                                                                                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config()`                | The block as the user wrote it: a `config::Block` of `config::Node`s, each with its arguments, properties, children and `place()` (file and line). The host's keys (`enabled`, `path`) are left out. |
+| `on_config(f)`            | Runs `f` with the new block when a save of `config.kdl` changes the plugin's keys. A plugin with no such callback is reloaded instead.                                                               |
+| `report_config(problem)`  | Logs a wrong setting as a warning, `FILE:LINE: message`. A node's typed readers (`bool`, `int`, `float`, `string`, `strings`) and `unknown(keys)` return these problems.                             |
+| `call_export(name, args)` | Calls the export that holds `name` now and returns its answer in words, as `gnoblinctl plugin call` prints it.                                                                                       |
+
+`gnoblinctl config validate` checks the host's keys of a plugin's block, not the plugin's own: a plugin checks its settings when it reads them.
+
 ## Versions
 
 Every entry in the reference says which version of the API added it.

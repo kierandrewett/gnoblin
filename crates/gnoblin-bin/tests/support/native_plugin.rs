@@ -112,6 +112,8 @@ pub struct Plugins {
     pub settings: PathBuf,
     /// Example 39: the code and target of a refused call: `already_exists`, `not_found`, and a bad argument that has no code.
     pub errors: PathBuf,
+    /// Example 44: reads its own block of `config.kdl`, reports a wrong key at its line, hears an edit and calls an export.
+    pub config: PathBuf,
     /// Example 28: key chords on the seat's input context of the core, in generation 1.
     pub input: PathBuf,
     /// Example 30: a pointer drag, a click and a swipe on the seat's input context of the core, in generation 1.
@@ -166,6 +168,8 @@ fn build_plugins() -> Result<Plugins, String> {
             "gnoblin-fixture-plugin-settings",
             "-p",
             "gnoblin-example-native-errors",
+            "-p",
+            "gnoblin-example-native-config",
         ])
         .env("CARGO_TARGET_DIR", &target)
         .output()
@@ -191,6 +195,7 @@ fn build_plugins() -> Result<Plugins, String> {
         root: debug.join("libnative_root.so"),
         settings: debug.join("libplugin_settings.so"),
         errors: debug.join("libnative_errors.so"),
+        config: debug.join("libnative_config.so"),
     })
 }
 
@@ -861,17 +866,10 @@ impl Launch {
     }
 
     /// Adds a block for the plugin file `plugin` to the home's `config.kdl`, named after the file (`libminimal.so` is `minimal`),
-    /// with its `path`.
+    /// with its `path`. The file is watched, as every enabled plugin's is: a rebuild of it reloads the plugin.
     #[must_use]
     pub fn with_plugin(mut self, plugin: impl AsRef<Path>) -> Self {
-        self.plugins.push(PluginBlock::new(plugin.as_ref(), false));
-        self
-    }
-
-    /// [`Launch::with_plugin`], with `watch true`: a rebuild of the file reloads the plugin.
-    #[must_use]
-    pub fn with_watched_plugin(mut self, plugin: impl AsRef<Path>) -> Self {
-        self.plugins.push(PluginBlock::new(plugin.as_ref(), true));
+        self.plugins.push(PluginBlock::new(plugin.as_ref()));
         self
     }
 
@@ -888,30 +886,27 @@ impl Launch {
     }
 }
 
-/// One plugin's block in `config.kdl`: `name { path "..." }`, with `watch true` when it is watched.
+/// One plugin's block in `config.kdl`: `name { path "..." }`.
 #[derive(Clone, Debug)]
 pub struct PluginBlock {
     /// The plugin's name: its file's, without `lib` and the extension.
     pub name: String,
     /// The plugin file.
     pub path: PathBuf,
-    /// Whether a rebuild of the file reloads it.
-    pub watch: bool,
 }
 
 impl PluginBlock {
     /// The block of the plugin file `path`, named after the file.
-    pub fn new(path: &Path, watch: bool) -> Self {
+    pub fn new(path: &Path) -> Self {
         Self {
             name: plugin_name(path),
             path: path.to_path_buf(),
-            watch,
         }
     }
 
     /// The block as `config.kdl` text.
     pub fn kdl(&self) -> String {
-        plugin_block(&self.name, &self.path, self.watch)
+        plugin_block(&self.name, &self.path)
     }
 }
 
@@ -923,11 +918,10 @@ pub fn plugin_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The `config.kdl` block of the plugin `name` at `path`: `name { path "..." }`, and `watch true` when `watch`.
-pub fn plugin_block(name: &str, path: &Path, watch: bool) -> String {
+/// The `config.kdl` block of the plugin `name` at `path`: `name { path "..." }`.
+pub fn plugin_block(name: &str, path: &Path) -> String {
     let quoted = path.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
-    let watch = if watch { "    watch true\n" } else { "" };
-    format!("{name} {{\n    path \"{quoted}\"\n{watch}}}\n")
+    format!("{name} {{\n    path \"{quoted}\"\n}}\n")
 }
 
 /// A running `gnoblin`, its log and the directories it owns. Killed on drop.
@@ -947,7 +941,7 @@ impl Gnoblin {
             Start::Compositor => Launch::compositor(&[]),
             Start::Guardian => Launch::guardian(&[]),
         };
-        launch.plugins.push(PluginBlock::new(plugin, false));
+        launch.plugins.push(PluginBlock::new(plugin));
         launch.env = extra
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))

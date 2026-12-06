@@ -2066,7 +2066,7 @@ fn a_popup_that_is_not_reactive_is_not_configured_when_its_window_moves() {
     });
 }
 
-/// A document's `shortcuts` or `touchpad-gestures`, as the compositor holds them after a commit.
+/// A document's `touchpad-gestures`, as the compositor holds them after a commit.
 fn accepted_config(json: &str) -> gnoblin_config::Config {
     gnoblin_config::Config::from_json_bytes(json.as_bytes()).expect("the test document is valid")
 }
@@ -2078,96 +2078,6 @@ fn wait_for_file(path: &Path, what: &str) {
         assert!(Instant::now() < deadline, "{what}: {} never appeared", path.display());
         thread::sleep(Duration::from_millis(5));
     }
-}
-
-/// Presses and releases Ctrl+Alt+T, the chord the shortcut tests bind.
-fn press_ctrl_alt_t(handle: &Handle) {
-    const CTRL: u32 = 29;
-    const ALT: u32 = 56;
-    const T: u32 = 20;
-    for (keycode, pressed) in [
-        (CTRL, true),
-        (ALT, true),
-        (T, true),
-        (T, false),
-        (ALT, false),
-        (CTRL, false),
-    ] {
-        handle.control.inject_input(InputEvent::Key {
-            device: DeviceId::VIRTUAL,
-            keycode,
-            pressed,
-        });
-    }
-}
-
-#[test]
-fn a_committed_shortcut_table_takes_effect_in_a_running_session_and_its_removal_ends_it() {
-    // The failure this prevents: shortcuts were read once at start, so a reload left the old
-    // table in force and the first login after installing Gnoblin had none at all.
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let marker = directory.path().join("shortcut-ran");
-    let session = Session::start(Headless::new());
-    session.run(move |session| {
-        press_ctrl_alt_t(session);
-        thread::sleep(Duration::from_millis(300));
-        assert!(!marker.exists(), "no shortcut is bound before the document says so");
-
-        let json = format!(
-            r#"{{"shortcuts":{{"touch":{{"binding":"<Control><Alt>t","command":["touch","{}"]}}}}}}"#,
-            marker.display()
-        );
-        session
-            .control
-            .set_shortcuts(accepted_config(&json).shortcuts.expect("the shortcuts"));
-        press_ctrl_alt_t(session);
-        wait_for_file(&marker, "the committed shortcut runs");
-
-        // A document with no `shortcuts` section ends the shortcut.
-        std::fs::remove_file(&marker).expect("the marker is removed");
-        session.control.set_shortcuts(gnoblin_config::Shortcuts::default());
-        press_ctrl_alt_t(session);
-        thread::sleep(Duration::from_millis(500));
-        assert!(!marker.exists(), "the removed shortcut still ran");
-    });
-}
-
-#[test]
-fn a_shift_letter_shortcut_fires_whichever_case_the_letter_is_written_in() {
-    // The failure this prevents: `Super+Shift+e` was bound to the keysym `e`, while the key under Shift is `E`, so the shortcut
-    // never fired and the key typed an `E` into the focused window; only `Super+Shift+E` worked.
-    const SUPER: u32 = 125;
-    const SHIFT: u32 = 42;
-    const E: u32 = 18;
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let session = Session::start(Headless::new());
-    session.run(move |session| {
-        for (spelling, name) in [("Super+Shift+e", "small"), ("Super+Shift+E", "capital")] {
-            let marker = directory.path().join(name);
-            let json = format!(
-                r#"{{"shortcuts":{{"editor":{{"binding":"{spelling}","command":["touch","{}"]}}}}}}"#,
-                marker.display()
-            );
-            session
-                .control
-                .set_shortcuts(accepted_config(&json).shortcuts.expect("the shortcuts"));
-            for (keycode, pressed) in [
-                (SUPER, true),
-                (SHIFT, true),
-                (E, true),
-                (E, false),
-                (SHIFT, false),
-                (SUPER, false),
-            ] {
-                session.control.inject_input(InputEvent::Key {
-                    device: DeviceId::VIRTUAL,
-                    keycode,
-                    pressed,
-                });
-            }
-            wait_for_file(&marker, &format!("{spelling} runs on Super+Shift+E"));
-        }
-    });
 }
 
 #[test]

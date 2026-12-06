@@ -275,11 +275,10 @@ fn input_sources_are_written_as_source_nodes_and_the_key_is_the_id() {
 
 #[test]
 fn a_record_map_takes_entries_by_key_or_by_node_name() {
-    let config = config(
-        "shortcuts {\n    terminal {\n        binding \"<Super>Return\"\n        command \"foot\"\n    }\n    shortcut \"files\" {\n        binding \"<Super>e\"\n        command \"nautilus\"\n    }\n}\n",
-    );
-    let names: Vec<&String> = config.shortcuts.as_ref().expect("shortcuts").shortcuts.keys().collect();
-    assert_eq!(names, vec!["files", "terminal"]);
+    let config =
+        config("output {\n    DP-1 {\n        scale 2\n    }\n    output \"DP-2\" {\n        scale 1.5\n    }\n}\n");
+    let names: Vec<&String> = config.output.as_ref().expect("outputs").output.keys().collect();
+    assert_eq!(names, vec!["DP-1", "DP-2"]);
 }
 
 #[test]
@@ -325,12 +324,11 @@ fn a_map_entry_with_no_key_is_an_error() {
 
 #[test]
 fn an_entry_written_twice_in_one_collection_is_an_error() {
-    let document = document(
-        "shortcuts {\n    a {\n        command \"x\"\n        binding \"<Super>a\"\n    }\n    shortcut \"a\" {\n        command \"y\"\n        binding \"<Super>b\"\n    }\n}\n",
-    );
+    let document =
+        document("output {\n    DP-1 {\n        scale 2\n    }\n    output \"DP-1\" {\n        scale 1.5\n    }\n}\n");
     let found = errors(&document);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("`a` is written twice in `shortcuts`"), "{found:?}");
+    assert!(found[0].contains("`DP-1` is written twice in `output`"), "{found:?}");
 }
 
 #[test]
@@ -925,7 +923,7 @@ fn a_boolean_that_also_takes_inherit_keeps_that_word_and_names_all_three_when_it
 #[test]
 fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() {
     let document = document(
-        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    watch true\n}\nclock-sync {\n    server \"pool.ntp.org\"\n    utc true\n}\ncursor {\n    size 24\n}\n",
+        "dwindle {\n    ratio 0.6\n}\nfocus-dim {\n    opacity 0.8\n    exclude \"mpv\"\n    enabled true\n}\nclock-sync {\n    server \"pool.ntp.org\"\n    utc true\n}\ncursor {\n    size 24\n}\n",
     );
     assert!(document.accepted().is_some(), "{:?}", document.messages());
     assert_eq!(
@@ -938,7 +936,7 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
         "a plugin's schema is the plugin's: the core lowers a one-argument leaf to the scalar"
     );
     assert_eq!(
-        value_at(&document.value, &["plugin-sections", "focus-dim", "watch"]),
+        value_at(&document.value, &["plugin-sections", "focus-dim", "enabled"]),
         &Value::Bool(true),
         "a reserved key is a boolean"
     );
@@ -948,6 +946,25 @@ fn a_plugin_section_is_kept_in_the_document_and_does_not_fail_core_validation() 
         "a plugin's own bare boolean is a boolean"
     );
     assert_eq!(warnings(&document), Vec::<String>::new());
+}
+
+/// `watch` was a host key of a plugin section; every enabled plugin's file is watched now. A file that still says it is accepted
+/// with a warning that names the key and its place, and the key is in neither the host's keys nor the plugin's.
+#[test]
+fn watch_in_a_plugin_section_is_a_removed_key_a_warning_and_dropped() {
+    let document = document("focus-dim {\n    opacity 0.8\n    watch true\n}\n");
+    assert!(document.accepted().is_some(), "{:?}", document.messages());
+    assert_eq!(
+        value_at(&document.value, &["plugin-sections", "focus-dim"]),
+        &Value::table([("opacity", Value::Float(0.8))]),
+        "the plugin's own key stays and `watch` is dropped"
+    );
+    let found = warnings(&document);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("config.kdl:3:5: `watch` is a removed key of the plugin section `focus-dim`"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1034,7 +1051,7 @@ fn plugins_is_not_a_section() {
 #[test]
 fn plugin_sections_are_stored_and_come_back_from_the_last_good_store() {
     let document = document(
-        "mine {\n    rule \"a\" {\n        x 1\n    }\n    watch true\n}\noverview false\ncursor {\n    size 30\n}\n",
+        "mine {\n    rule \"a\" {\n        x 1\n    }\n    isolate false\n}\noverview false\ncursor {\n    size 30\n}\n",
     );
     let config = document.accepted().expect("an accepted document").clone();
     let state = tempfile::tempdir().expect("a state directory");
@@ -1135,22 +1152,15 @@ fn the_approved_sample_has_four_plugin_sections_and_the_load_keys_are_typed() {
     let plugins: Vec<_> = document
         .plugins
         .iter()
-        .map(|section| {
-            (
-                section.name.as_str(),
-                section.enabled,
-                section.path.as_deref(),
-                section.watch,
-            )
-        })
+        .map(|section| (section.name.as_str(), section.enabled, section.path.as_deref()))
         .collect();
     assert_eq!(
         plugins,
         vec![
-            ("myplugin", None, Some("~/.local/lib/gnoblin/myplugin.so"), None),
-            ("overview", Some(false), None, None),
-            ("dwindle", None, None, None),
-            ("firefox-rules", None, None, Some(true)),
+            ("myplugin", None, Some("~/.local/lib/gnoblin/myplugin.so")),
+            ("overview", Some(false), None),
+            ("dwindle", None, None),
+            ("firefox-rules", Some(true), None),
         ]
     );
     assert_eq!(
@@ -1162,8 +1172,8 @@ fn the_approved_sample_has_four_plugin_sections_and_the_load_keys_are_typed() {
         &Value::Float(0.6)
     );
     assert_eq!(
-        value_at(&document.value, &["plugin-sections", "firefox-rules", "watch"]),
-        &Value::Bool(true)
+        value_at(&document.value, &["plugin-sections", "firefox-rules"]),
+        &Value::table([("enabled", Value::Bool(true))])
     );
     assert_eq!(
         value_at(&document.value, &["plugin-sections", "myplugin", "path"]),
@@ -1536,11 +1546,8 @@ fn a_table_entry_named_in_its_block_takes_no_second_key() {
         vec!["config.kdl:2:10: `DP-1` and \"x\" both name this entry of `output`; write one"]
     );
     // The collection's own name, or its singular, has its key as the argument.
-    let config = config(
-        "output {\n    output \"DP-1\" {\n        scale 2\n    }\n}\nshortcuts {\n    shortcut \"files\" {\n        binding \"<Super>e\"\n        command \"nautilus\"\n    }\n}\n",
-    );
+    let config = config("output {\n    output \"DP-1\" {\n        scale 2\n    }\n}\n");
     assert_eq!(config.output.expect("outputs").output["DP-1"].scale, Some(2.0));
-    assert!(config.shortcuts.expect("shortcuts").shortcuts.contains_key("files"));
 }
 
 #[test]

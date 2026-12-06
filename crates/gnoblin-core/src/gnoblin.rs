@@ -351,6 +351,127 @@ impl Host {
         Ok(Subscription { g: self.clone(), reg })
     }
 
+    /// Whether the installed core has the table function whose field is `field_end` bytes from the start of the table.
+    fn table_has(&self, field_end: usize) -> bool {
+        abi::table_has(self.shared.api.size, field_end)
+    }
+
+    /// The refusal of a call the installed core is too old for.
+    fn too_old(what: &str) -> CoreError {
+        CoreError::new(
+            ErrorKind::Unsupported,
+            format!("{what}: the installed core was built before it"),
+        )
+    }
+
+    /// This plugin's own block of `config.kdl`: the keys of its section that are not the host's, as written, each with its place.
+    /// Empty when there are none (`name true`, no section, a bundled plugin the user did not configure). See [`crate::config`].
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates plugin blocks (`Unsupported`), or the generation has retired.
+    pub fn config(&self) -> Result<crate::config::Block> {
+        let end = core::mem::offset_of!(GnoblinApi, config_block) + size_of::<usize>();
+        if !self.table_has(end) {
+            return Err(Self::too_old("config"));
+        }
+        let mut buf = GnoblinBuf {
+            ptr: core::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        // SAFETY: `config_block` fills `buf`, a live local.
+        check(unsafe { (self.api().config_block)(self.ctx(), &mut buf) })?;
+        let text = if buf.ptr.is_null() {
+            String::new()
+        } else {
+            // SAFETY: the core lent `len` bytes at `ptr`.
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(buf.ptr, buf.len) }).into_owned()
+        };
+        // SAFETY: `buf` is a buffer the core lent, freed once.
+        let _ = unsafe { (self.api().buf_free)(&mut buf) };
+        crate::config::Block::decode(&text)
+            .map_err(|why| CoreError::new(ErrorKind::Abi, format!("the core's block cannot be read: {why}")))
+    }
+
+    /// Runs `f` with the new block each time an edit of `config.kdl` changes this plugin's keys (their values, or which there
+    /// are; not only where they are written). A plugin with no such callback is reloaded instead. Plugin thread.
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates plugin blocks (`Unsupported`), or the generation has retired.
+    pub fn on_config<F>(&self, f: F) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &crate::config::Block) + 'static,
+    {
+        let end = core::mem::offset_of!(GnoblinApi, on_config) + size_of::<usize>();
+        if !self.table_has(end) {
+            return Err(Self::too_old("on_config"));
+        }
+        let slot = Box::into_raw(Box::new(Slot { f, g: self.clone() }));
+        // SAFETY: `slot` is a leaked `Box<Slot<F>>`; the core hands it back to `config_tramp::<F>` on the plugin thread and to
+        // `drop_slot::<Slot<F>>` exactly once. On failure the core has not adopted it and `adopt` reclaims it.
+        let reg =
+            unsafe { (self.api().on_config)(self.ctx(), config_tramp::<F>, slot.cast(), Some(drop_slot::<Slot<F>>)) };
+        self.adopt(reg, slot)
+    }
+
+    /// Logs `problem` (a wrong setting of this plugin's block) as a warning: `FILE:LINE: message`.
+    pub fn report_config(&self, problem: &crate::config::Problem) {
+        self.log_at(LogLevel::Warn, &problem.to_string());
+    }
+
+    /// Calls the export that holds `name` in the session's table of exports (another plugin's, made with [`Host::export`]) with
+    /// `args`, now, and returns its answer in words, as `gnoblinctl plugin call` prints it. Plugin thread.
+    ///
+    /// # Errors
+    ///
+    /// No plugin exports `name`, the export failed (its words, with its plugin named), the installed core predates the call
+    /// (`Unsupported`), or the generation has retired.
+    pub fn call_export(&self, name: &str, args: &[Val]) -> Result<String> {
+        let end = core::mem::offset_of!(GnoblinApi, export_call) + size_of::<usize>();
+        if !self.table_has(end) {
+            return Err(Self::too_old("call_export"));
+        }
+        let arena = gnoblin_object::wire::Arena::new();
+        let raws: Vec<abi::GnoblinValue> = args
+            .iter()
+            .map(|arg| gnoblin_object::wire::to_raw(arg, &arena))
+            .collect();
+        let mut buf = GnoblinBuf {
+            ptr: core::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        // SAFETY: `name` and `raws` (with what they point at, in `args` and `arena`) are borrowed for the call; `buf` is a live
+        // local the core fills.
+        let rc = unsafe {
+            (self.api().export_call)(
+                self.ctx(),
+                abi::GnoblinStr::borrowed(name),
+                raws.as_ptr(),
+                raws.len(),
+                &mut buf,
+            )
+        };
+        arena.finish(false);
+        if rc != abi::E_OK {
+            return Err(CoreError::new(
+                ErrorKind::Failed,
+                last_text_or(&format!("the call of {name} failed")),
+            ));
+        }
+        let answer = if buf.ptr.is_null() {
+            String::new()
+        } else {
+            // SAFETY: the core lent `len` bytes at `ptr`.
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(buf.ptr, buf.len) }).into_owned()
+        };
+        // SAFETY: `buf` is a buffer the core lent, freed once.
+        let _ = unsafe { (self.api().buf_free)(&mut buf) };
+        Ok(answer)
+    }
+
     /// Looks a class up by name (`window`, or `namespace.object` for a class outside the tree). The answer is remembered.
     pub fn class(&self, name: &str) -> Result<Class> {
         if let Some(class) = self.shared.classes.borrow().get(name) {
@@ -655,6 +776,23 @@ unsafe extern "C" fn shutdown_tramp<F: FnOnce(&Host) + 'static>(user: *mut c_voi
         // A panic in a shutdown hook has been reported by the panic hook; nothing is left to do with it.
         let g = &slot.g;
         let _ = catch_unwind(AssertUnwindSafe(|| hook(g)));
+    }
+}
+
+unsafe extern "C" fn config_tramp<F: FnMut(&Host, &crate::config::Block) + 'static>(user: *mut c_void) {
+    CALLS.fetch_add(1, Ordering::Relaxed);
+    // SAFETY: as for `event_tramp`: the leaked `Box<Slot<F>>` of `on_config`.
+    let slot = unsafe { &mut *user.cast::<Slot<F>>() };
+    let g = &slot.g;
+    match g.config() {
+        Ok(block) => {
+            // A panic in the callback has been reported by the panic hook; nothing is left to do with it.
+            let _ = catch_unwind(AssertUnwindSafe(|| (slot.f)(g, &block)));
+        }
+        Err(error) => g.log_at(
+            LogLevel::Warn,
+            &format!("on_config: the new block cannot be read: {error}"),
+        ),
     }
 }
 

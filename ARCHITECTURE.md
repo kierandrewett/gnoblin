@@ -216,8 +216,9 @@ change, not a patch.
 
 - **Discovery and startup.** The plugin host reads `config.kdl` for the plugin set and finds each enabled plugin's
   file with the lookup crate. A plugin that does not load is `failed` or `missing` and the rest run. Every plugin runs
-  in the compositor process. `config.kdl` is the only control: an edit applies live, `watch true` reloads a plugin when
-  its file changes, and `gnoblinctl plugin list`, `plugin call` and `log --plugin` only read or call.
+  in the compositor process. `config.kdl` is the only control: an edit applies live, every enabled plugin's file is
+  watched and a changed file reloads that plugin, and `gnoblinctl plugin list`, `plugin call` and `log --plugin` only read
+  or call.
 - **Providers.** A provider is a slot the compositor drives through a vtable (`gnoblin-core-abi`), registered with
   `provider_register`: the window manager, the dialog UI and the configuration observer. `gnoblin-provider-wire` knows
   both ends of each vtable. Std registers the configuration observer and motion defaults. Plugins register the rest:

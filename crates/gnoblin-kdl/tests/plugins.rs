@@ -19,7 +19,7 @@ fn sections_of(main: &str, files: &[(&str, &str)]) -> (Vec<PluginSection>, Vec<S
     let loaded = home.load();
     assert_eq!(errors(&loaded), Vec::<String>::new(), "the files load");
     let mut found = Vec::new();
-    let sections = read_sections(&loaded.nodes, CORE, &mut found);
+    let sections = read_sections(&loaded.nodes, CORE, &loaded.sources, &mut found);
     let rendered = found.iter().map(|found| found.render(&loaded.sources)).collect();
     (sections, rendered)
 }
@@ -31,7 +31,7 @@ fn names(sections: &[PluginSection]) -> Vec<&str> {
 #[test]
 fn every_block_that_is_not_a_core_section_is_a_plugin_section_in_the_order_written() {
     let (sections, errs) = sections_of(
-        "dwindle {\n    ratio 0.6\n}\ninput {\n    keyboard {\n        delay 250\n    }\n}\nfirefox-rules {\n    watch true\n}\noutput \"DP-2\" {\n    scale 1\n}\n",
+        "dwindle {\n    ratio 0.6\n}\ninput {\n    keyboard {\n        delay 250\n    }\n}\nfirefox-rules {\n    strict true\n}\noutput \"DP-2\" {\n    scale 1\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
@@ -39,16 +39,93 @@ fn every_block_that_is_not_a_core_section_is_a_plugin_section_in_the_order_writt
 }
 
 #[test]
-fn the_three_reserved_keys_are_the_hosts_and_every_other_key_is_the_plugins() {
+fn the_two_reserved_keys_are_the_hosts_and_every_other_key_is_the_plugins() {
     let (sections, errs) = sections_of(
-        "my-tiler {\n    enabled true\n    path \"~/dev/my-tiler/libmy_tiler.so\"\n    watch false\n    ratio 0.6\n    gap 4\n    mode {\n        x 1\n    }\n}\n",
+        "my-tiler {\n    enabled true\n    path \"~/dev/my-tiler/libmy_tiler.so\"\n    ratio 0.6\n    gap 4\n    mode {\n        x 1\n    }\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
     let section = &sections[0];
     assert_eq!(section.enabled, Some(true));
     assert_eq!(section.path.as_deref(), Some("~/dev/my-tiler/libmy_tiler.so"));
-    assert_eq!(section.watch, Some(false));
+}
+
+/// `watch` was a host key; every enabled plugin's file is watched now. A section that still writes it, with any value, reads as
+/// before with a warning that names the key, so the file keeps working and the user learns the line does nothing.
+#[test]
+fn watch_is_a_removed_key_a_warning_names_it_and_the_section_still_reads() {
+    let (sections, errs) = sections_of(
+        "my-tiler {\n    path \"/t.so\"\n    watch true\n}\nclock {\n    watch \"yes\"\n}\n",
+        &[],
+    );
+    assert_eq!(names(&sections), vec!["my-tiler", "clock"], "{errs:?}");
+    assert_eq!(sections[0].path.as_deref(), Some("/t.so"));
+    assert_eq!(errs.len(), 2, "{errs:?}");
+    for (err, (line, name)) in errs.iter().zip([(3, "my-tiler"), (6, "clock")]) {
+        assert!(
+            err.contains(&format!("config.kdl:{line}:5:"))
+                && err.contains(&format!("`watch` is a removed key of the plugin section `{name}`"))
+                && err.contains("every enabled plugin's file is watched"),
+            "{err}"
+        );
+    }
+    let set = PluginSet::new(&sections, &[]);
+    assert!(set.get("my-tiler").expect("my-tiler").enabled);
+}
+
+/// The plugin's own keys are part of its entry, without where they are written: editing one is an edit of the entry (so a failed
+/// plugin loads again), and a line added above the block is not.
+#[test]
+fn an_edit_of_a_plugins_own_keys_is_an_edit_of_its_entry_and_a_move_is_not() {
+    let entry = |main: &str| {
+        let (sections, _) = sections_of(main, &[]);
+        PluginSet::new(&sections, &[]).get("clock").expect("clock").clone()
+    };
+    let first = entry("clock {\n    format \"%H:%M\"\n    seconds true\n}\n");
+    assert_eq!(
+        entry("other true\n\nclock {\n    format \"%H:%M\"\n    seconds true\n}\n"),
+        first,
+        "the same settings written lower down"
+    );
+    assert_ne!(
+        entry("clock {\n    format \"%H:%M\"\n    seconds false\n}\n"),
+        first,
+        "a changed value"
+    );
+    assert_ne!(entry("clock {\n    format \"%H:%M\"\n}\n"), first, "a removed key");
+    assert_eq!(
+        entry("clock {\n    format \"%H:%M\"\n    seconds true\n    watch true\n}\n"),
+        first,
+        "a removed host key is no setting of the plugin"
+    );
+}
+
+#[test]
+fn a_plugins_block_is_its_own_keys_with_their_places_and_values_as_written() {
+    let main = "include \"more.kdl\"\n\nclock {\n    enabled true\n    format \"%H:%M\\tsharp\"\n    (u8)size 5 big=#true scale=0.5\n    zone #null {\n        name \"Europe/London\"\n    }\n}\n";
+    let (sections, errs) = sections_of(main, &[("more.kdl", "other true\n")]);
+    assert_eq!(errs, Vec::<String>::new());
+    let clock = sections.iter().find(|section| section.name == "clock").expect("clock");
+    assert_eq!(
+        clock.block,
+        "N\t0\tformat\t\t0\n@\t5\tconfig.kdl\nA\t\ts%H:%M\\tsharp\n\
+         N\t0\tsize\tu8\t0\n@\t6\tconfig.kdl\nA\t\ti5\nP\tbig\t\tbtrue\nP\tscale\t\tf0.5\n\
+         N\t0\tzone\t\t1\n@\t7\tconfig.kdl\nA\t\tn\n\
+         N\t1\tname\t\t0\n@\t8\tconfig.kdl\nA\t\tsEurope/London\n",
+        "the host's `enabled` is left out, and each node says where it is written"
+    );
+    let without_places: String = clock
+        .block
+        .lines()
+        .filter(|line| !line.starts_with('@'))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(
+        clock.settings, without_places,
+        "the settings are the block without its places"
+    );
+    let short = sections.iter().find(|section| section.name == "other").expect("other");
+    assert_eq!(short.block, "", "`name true` has no keys of its own");
 }
 
 #[test]
@@ -57,7 +134,6 @@ fn a_section_that_sets_no_reserved_key_sets_none_of_them() {
     assert_eq!(errs, Vec::<String>::new());
     assert_eq!(sections[0].enabled, None);
     assert_eq!(sections[0].path, None);
-    assert_eq!(sections[0].watch, None);
 }
 
 #[test]
@@ -72,24 +148,20 @@ fn a_leaf_with_one_boolean_is_the_enabled_shorthand() {
 
 #[test]
 fn bare_and_hash_booleans_are_both_booleans_in_every_reserved_flag() {
-    let (sections, errs) = sections_of(
-        "a {\n    enabled true\n    watch false\n}\nb {\n    enabled #false\n    watch #true\n}\n",
-        &[],
-    );
+    let (sections, errs) = sections_of("a {\n    enabled true\n}\nb {\n    enabled #false\n}\n", &[]);
     assert_eq!(errs, Vec::<String>::new());
-    assert_eq!((sections[0].enabled, sections[0].watch), (Some(true), Some(false)));
-    assert_eq!((sections[1].enabled, sections[1].watch), (Some(false), Some(true)));
+    assert_eq!(sections[0].enabled, Some(true));
+    assert_eq!(sections[1].enabled, Some(false));
 }
 
 #[test]
 fn a_word_that_is_not_true_or_false_is_refused_with_its_place_and_what_is_accepted() {
-    let (sections, errs) = sections_of("p {\n    enabled \"yes\"\n    watch 1\n}\nq on\n", &[]);
+    let (sections, errs) = sections_of("p {\n    enabled \"yes\"\n}\nq on\n", &[]);
     assert_eq!(
         errs,
         vec![
             "config.kdl:2:13: expected true or false, not \"yes\"",
-            "config.kdl:3:11: expected true or false, not 1",
-            "config.kdl:5:3: expected true or false, not \"on\"",
+            "config.kdl:4:3: expected true or false, not \"on\"",
         ]
     );
     assert!(sections.is_empty(), "a section with a problem is left out");
@@ -97,11 +169,8 @@ fn a_word_that_is_not_true_or_false_is_refused_with_its_place_and_what_is_accept
 
 #[test]
 fn a_reserved_key_takes_one_value_and_nothing_else() {
-    let (_, errs) = sections_of(
-        "p {\n    enabled\n    path \"a\" \"b\"\n    watch true extra=1\n}\n",
-        &[],
-    );
-    assert_eq!(errs.len(), 3, "{errs:?}");
+    let (_, errs) = sections_of("p {\n    enabled\n    path \"a\" \"b\"\n}\n", &[]);
+    assert_eq!(errs.len(), 2, "{errs:?}");
     assert!(
         errs[0].starts_with("config.kdl:2:5: `enabled` takes one value and nothing else"),
         "{errs:?}"
@@ -110,20 +179,16 @@ fn a_reserved_key_takes_one_value_and_nothing_else() {
         errs[1].starts_with("config.kdl:3:5: `path` takes one value"),
         "{errs:?}"
     );
-    assert!(
-        errs[2].starts_with("config.kdl:4:5: `watch` takes one value"),
-        "{errs:?}"
-    );
 }
 
 #[test]
 fn path_is_a_non_empty_string() {
-    let (_, errs) = sections_of("p {\n    path \"\"\n    watch true\n}\nq {\n    path 3\n}\n", &[]);
+    let (_, errs) = sections_of("p {\n    path \"\"\n}\nq {\n    path 3\n}\n", &[]);
     assert_eq!(
         errs,
         vec![
             "config.kdl:2:10: `path` must be a non-empty string",
-            "config.kdl:6:10: `path` must be a non-empty string",
+            "config.kdl:5:10: `path` must be a non-empty string",
         ]
     );
 }
@@ -164,7 +229,7 @@ fn a_plugin_name_has_letters_digits_dashes_and_underscores() {
 #[test]
 fn sections_merge_across_files_like_any_block_and_a_later_shorthand_sets_enabled_on_the_block() {
     let (sections, errs) = sections_of(
-        "dwindle {\n    ratio 0.6\n    path \"/a.so\"\n}\noverview {\n    watch true\n}\ninclude \"drop.kdl\"\n",
+        "dwindle {\n    ratio 0.6\n    path \"/a.so\"\n}\noverview {\n    path \"/o.so\"\n}\ninclude \"drop.kdl\"\n",
         &[("drop.kdl", "dwindle {\n    enabled false\n}\noverview false\n")],
     );
     assert_eq!(errs, Vec::<String>::new());
@@ -177,8 +242,8 @@ fn sections_merge_across_files_like_any_block_and_a_later_shorthand_sets_enabled
     );
     assert_eq!(sections[1].enabled, Some(false));
     assert_eq!(
-        sections[1].watch,
-        Some(true),
+        sections[1].path.as_deref(),
+        Some("/o.so"),
         "the shorthand sets `enabled` and keeps the block's other keys"
     );
 }
@@ -203,7 +268,8 @@ fn section(name: &str, enabled: Option<bool>) -> PluginSection {
         span: loaded.nodes[0].span,
         enabled,
         path: None,
-        watch: None,
+        settings: String::new(),
+        block: String::new(),
     }
 }
 
@@ -276,12 +342,12 @@ fn every_bundled_plugin_is_on_without_a_section_and_off_with_name_false() {
 
 #[test]
 fn a_bare_or_hash_boolean_casts_and_a_quoted_one_is_refused_with_how_to_write_it() {
-    let (sections, errs) = sections_of("p {\n    enabled false\n    watch #true\n}\nq false\n", &[]);
+    let (sections, errs) = sections_of("p {\n    enabled #false\n}\nq false\n", &[]);
     assert_eq!(errs, Vec::<String>::new());
-    assert_eq!((sections[0].enabled, sections[0].watch), (Some(false), Some(true)));
+    assert_eq!(sections[0].enabled, Some(false));
     assert_eq!(sections[1].enabled, Some(false));
     let (sections, errs) = sections_of(
-        "p {\n    enabled \"true\"\n}\nq \"false\"\nr {\n    watch \"yes\"\n}\n",
+        "p {\n    enabled \"true\"\n}\nq \"false\"\nr {\n    enabled \"yes\"\n}\n",
         &[],
     );
     assert!(sections.is_empty());
@@ -290,7 +356,7 @@ fn a_bare_or_hash_boolean_casts_and_a_quoted_one_is_refused_with_how_to_write_it
         vec![
             "config.kdl:2:13: expected true or false; \"true\" in quotes is a string, write true",
             "config.kdl:4:3: expected true or false; \"false\" in quotes is a string, write false",
-            "config.kdl:6:11: expected true or false, not \"yes\"",
+            "config.kdl:6:13: expected true or false, not \"yes\"",
         ]
     );
 }
@@ -343,8 +409,8 @@ fn a_section_keeps_the_place_it_was_first_written_at_across_includes() {
     let bundled = ["workspaces"];
     assert_eq!(
         set_of(
-            "b true\ninclude \"drop.kdl\"\na {\n    watch true\n}\n",
-            &[("drop.kdl", "a true\nb {\n    watch true\n}\n")],
+            "b true\ninclude \"drop.kdl\"\na {\n    path \"/a.so\"\n}\n",
+            &[("drop.kdl", "a true\nb {\n    path \"/b.so\"\n}\n")],
             &bundled
         ),
         on(&[("workspaces", true), ("b", true), ("a", true)]),
@@ -374,7 +440,7 @@ fn a_bundled_plugin_is_on_by_default_and_off_with_its_leaf_or_enabled_false() {
 fn a_leaf_and_a_block_of_one_plugin_merge_into_one_entry_whichever_comes_first() {
     let bundled = ["window-menu"];
     let (sections, errs) = sections_of(
-        "window-menu {\n    watch true\n}\nwindow-menu false\nmy-tiler false\nmy-tiler {\n    path \"/t.so\"\n}\n",
+        "window-menu {\n    path \"/m.so\"\n}\nwindow-menu false\nmy-tiler false\nmy-tiler {\n    path \"/t.so\"\n}\n",
         &[],
     );
     assert_eq!(errs, Vec::<String>::new());
@@ -382,8 +448,8 @@ fn a_leaf_and_a_block_of_one_plugin_merge_into_one_entry_whichever_comes_first()
     assert_eq!(set.plugins().len(), 2, "one entry per name: {set:?}");
     let menu = set.get("window-menu").expect("the bundled plugin");
     assert!(
-        !menu.enabled && menu.watch,
-        "the leaf sets enabled and keeps the block's watch"
+        !menu.enabled && menu.path.as_deref() == Some("/m.so"),
+        "the leaf sets enabled and keeps the block's path"
     );
     let tiler = set.get("my-tiler").expect("the third-party plugin");
     assert!(!tiler.enabled, "the block keeps the leaf's enabled false");
@@ -394,7 +460,7 @@ fn a_leaf_and_a_block_of_one_plugin_merge_into_one_entry_whichever_comes_first()
 fn a_plugin_that_is_not_bundled_is_on_with_a_section_and_off_with_enabled_false() {
     assert_eq!(
         set_of(
-            "focus-dim {\n    strength 0.4\n}\nnight-tint {\n    enabled false\n    watch true\n}\nclock true\n",
+            "focus-dim {\n    strength 0.4\n}\nnight-tint {\n    enabled false\n    strength 0.2\n}\nclock true\n",
             &[],
             &[]
         ),
@@ -403,14 +469,9 @@ fn a_plugin_that_is_not_bundled_is_on_with_a_section_and_off_with_enabled_false(
 }
 
 #[test]
-fn the_load_keys_are_carried_into_the_set_and_unset_flags_are_false() {
-    let (sections, _) = sections_of(
-        "a {\n    path \"/a.so\"\n    watch true\n}\nb {\n    ratio 0.6\n}\n",
-        &[],
-    );
+fn the_load_keys_are_carried_into_the_set() {
+    let (sections, _) = sections_of("a {\n    path \"/a.so\"\n}\nb {\n    ratio 0.6\n}\n", &[]);
     let set = PluginSet::new(&sections, &[]);
-    let a = set.get("a").expect("a");
-    assert_eq!((a.path.as_deref(), a.watch), (Some("/a.so"), true));
-    let b = set.get("b").expect("b");
-    assert_eq!((b.path.as_deref(), b.watch), (None, false));
+    assert_eq!(set.get("a").expect("a").path.as_deref(), Some("/a.so"));
+    assert_eq!(set.get("b").expect("b").path, None);
 }

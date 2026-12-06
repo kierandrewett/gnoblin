@@ -14,8 +14,8 @@ A recipe that does the job of a bundled plugin says which one to turn off.
 
 ## As plugins
 
-Each is the `src/lib.rs` of a plugin that runs beside the bundled plugins. Give it a block in `config.kdl` with its `path`
-and `watch true`, and it reloads each time you rebuild it.
+Each is the `src/lib.rs` of a plugin that runs beside the bundled plugins. Give it a block in `config.kdl` with its `path`,
+and it reloads each time you rebuild it: Gnoblin watches the file of every plugin that is on.
 
 - [Named workspaces](/recipes/named-workspaces): declare stable workspace IDs, route editor windows, and bind keys that show a
   workspace or move a window.

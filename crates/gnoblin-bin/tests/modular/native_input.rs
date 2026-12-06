@@ -129,24 +129,24 @@ fn example_28_a_rust_plugin_binds_chords_and_a_reload_hands_one_to_the_next_gene
     assert!(plugins().input.exists(), "the example builds with the other plugins");
     let home = Home::new();
     let live = home.copy(&built.v1, "live/libnative_input.so");
-    let launch = Launch::compositor(&[]).with_watched_plugin(&live);
+    let launch = Launch::compositor(&[]).with_plugin(&live);
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     assert_the_chords_are_handed_over(&mut session, || swap_in(&built.v2, &live));
 }
 
-/// The developer's loop: the build's library is symlinked into the user's plugin folder and its block says only `watch true`.
-/// The plugin is found by its name through the link (`libnative_input.so` is `native-input`), and a rebuild, which replaces the
-/// file the link points at and not the link, reloads it.
+/// The developer's loop: the build's library is symlinked into the user's plugin folder and `config.kdl` turns it on with its name
+/// alone, no other key. The plugin is found by its name through the link (`libnative_input.so` is `native-input`), and a rebuild,
+/// which replaces the file the link points at and not the link, reloads it: every enabled plugin's file is watched.
 #[test]
-fn example_28_symlinked_into_the_plugin_folder_and_watched_reloads_when_the_links_target_is_rebuilt() {
+fn example_28_symlinked_into_the_plugin_folder_reloads_when_the_links_target_is_rebuilt() {
     let built = input_generations();
     let home = Home::new();
     let target = home.copy(&built.v1, "project/target/debug/libnative_input.so");
     let link = home.user_plugins().join("libnative_input.so");
     fs::create_dir_all(home.user_plugins()).expect("the plugin folder");
     std::os::unix::fs::symlink(&target, &link).expect("the link into the plugin folder");
-    home.write("config/gnoblin/config.kdl", "native-input {\n    watch true\n}\n");
+    home.write("config/gnoblin/config.kdl", "native-input true\n");
     let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
     session.wait_serving();
     let row = wait_plugin_state(&mut session, "native-input", "running");

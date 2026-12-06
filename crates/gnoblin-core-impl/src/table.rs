@@ -94,6 +94,9 @@ pub(crate) static API: GnoblinApi = GnoblinApi {
     operation_begin: api_operation_begin,
     operation_finish: api_operation_finish,
     export_register: api_export_register,
+    config_block: api_config_block,
+    on_config: api_on_config,
+    export_call: api_export_call,
     #[cfg(feature = "next-minor")]
     uptime_ms: api_uptime_ms,
 };
@@ -928,6 +931,82 @@ unsafe extern "C" fn api_export_register(
             Err(_) => return 0,
         };
         crate::plugin_exports::register(ctx, name, invoke, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_config_block(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32 {
+    guard(abi::E_PANIC, "config_block", || {
+        match crate::plugin_config::block(ctx) {
+            // SAFETY: the table's contract passes `out` as a writable buffer.
+            Ok(block) => unsafe { put(out, memory::lend_bytes(block.into_bytes()), "config_block") },
+            Err(code) => code,
+        }
+    })
+}
+
+unsafe extern "C" fn api_on_config(
+    ctx: GnoblinCtx,
+    cb: GnoblinShutdownFn,
+    user: *mut c_void,
+    drop_user: Option<GnoblinDropFn>,
+) -> GnoblinReg {
+    guard(0, "on_config", || {
+        crate::plugin_config::register(ctx, cb, user, drop_user)
+    })
+}
+
+unsafe extern "C" fn api_export_call(
+    ctx: GnoblinCtx,
+    name: GnoblinStr,
+    args: *const GnoblinValue,
+    n_args: usize,
+    out: *mut GnoblinBuf,
+) -> i32 {
+    const WHAT: &str = "export_call";
+    guard(abi::E_PANIC, WHAT, || {
+        if let Err(code) = registry::check_ctx(ctx, WHAT, true) {
+            return code;
+        }
+        // SAFETY: the table's contract passes `name` as readable text for the call.
+        let name = match unsafe { text(name.ptr, name.len, WHAT) } {
+            Ok(name) => name,
+            Err(code) => return code,
+        };
+        if n_args > 0 && args.is_null() {
+            set_code_error(
+                abi::E_ERR,
+                format!("{WHAT}: a null argument array with {n_args} arguments"),
+            );
+            return abi::E_ERR;
+        }
+        let raws: &[GnoblinValue] = if n_args == 0 {
+            &[]
+        } else {
+            // SAFETY: the table's contract passes `args` as `n_args` readable values for the call.
+            unsafe { slice::from_raw_parts(args, n_args) }
+        };
+        let mut values = Vec::with_capacity(raws.len());
+        for (at, raw) in raws.iter().enumerate() {
+            // SAFETY: each value is the caller's, readable for the call; it is copied here.
+            match unsafe { gnoblin_object::wire::from_raw(raw, false) } {
+                Ok(value) => values.push(value),
+                Err(fail) => {
+                    set_code_error(
+                        abi::E_ERR,
+                        format!("{WHAT}: argument {at} of {name}: {}", fail.full_text()),
+                    );
+                    return abi::E_ERR;
+                }
+            }
+        }
+        match crate::plugin_exports::call_values(name, &values) {
+            // SAFETY: the table's contract passes `out` as a writable buffer.
+            Ok(answer) => unsafe { put(out, memory::lend_bytes(answer.into_bytes()), WHAT) },
+            Err(words) => {
+                set_code_error(abi::E_ERR, format!("{WHAT}: {words}"));
+                abi::E_ERR
+            }
+        }
     })
 }
 

@@ -21,6 +21,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                        |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password  |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)               |
+| `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export  |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
 
 More about what some of them do:
@@ -54,11 +55,14 @@ workspaces stay. Delete the line, or write `true`, to turn the plugin back on.
 
 A block named after a plugin configures it. These keys belong to Gnoblin; any other key in the block is left to the plugin.
 
-| Key       | Accepted values                                     | Default | Effect                                   |
-| --------- | --------------------------------------------------- | ------- | ---------------------------------------- |
-| `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off             |
-| `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching     |
-| `watch`   | `true`, `false`                                     | `false` | Reloads the plugin when its file changes |
+| Key       | Accepted values                                     | Default | Effect                               |
+| --------- | --------------------------------------------------- | ------- | ------------------------------------ |
+| `enabled` | `true`, `false`                                     | `true`  | `false` turns the plugin off         |
+| `path`    | A path to a `.so` file; `~/` is your home directory | none    | Loads this file instead of searching |
+
+Gnoblin watches the file of every plugin that is on, a bundled plugin's too. When the file changes, because you rebuilt it or a
+package update replaced it, the plugin reloads; no key asks for that. `watch` was such a key and is gone: a block that still
+has it loads as before, and `gnoblinctl config validate` shows a warning that names the line, which does nothing.
 
 A relative `path` is read from the directory the session started in. Write an absolute path or one that starts with `~/`.
 
@@ -171,9 +175,9 @@ fails leaves the running generation serving, and the plugin's row keeps the reas
 
 A plugin reloads when:
 
+- Its file changes, such as when you rebuild it or install a new version.
 - You change its `path` in `config.kdl`.
-- It was `failed` or `degraded` and you edit its block in `config.kdl`.
-- Its block has `watch true` and its file changes, such as when you install a new version.
+- It was `failed`, `stopped` or `degraded` and you edit its block in `config.kdl`, its own settings included.
 
 The other plugins are not touched.
 
@@ -217,7 +221,7 @@ All plugins share one thread, so a plugin that takes too long to answer delays t
 marks it `degraded`; its keys and frames go to the next plugin, and the others keep running.
 
 A degraded plugin starts again by itself after a few seconds, or at once when you save `config.kdl`. One that keeps being
-slow is `failed` and stays stopped until you edit its block.
+slow is `failed` and stays stopped until you edit its block or replace its file.
 
 A plugin that never answers holds every plugin, and nothing in the session can unlock a locked screen until it does. End
 the session from another virtual terminal or over SSH; see

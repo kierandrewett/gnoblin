@@ -345,7 +345,6 @@ pub const RULES: &[ApplyRule] = &[
         "the log sinks are opened when the process starts",
     ),
     live("autostart", "*"),
-    live("shortcuts", "*"),
 ];
 
 /// The rule for `section.key`.

@@ -205,6 +205,45 @@ impl Gnoblin {
         host.export(export.name, move |args| run(root, args))
     }
 
+    /// This plugin's own block of `config.kdl`: the keys of its section that are not the host's, as the user wrote them, each with
+    /// its place. See [`crate::config`].
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates plugin blocks, or the generation has retired.
+    pub fn config(&self) -> Result<crate::config::Block> {
+        Self::running().config()
+    }
+
+    /// Runs `f` with the root of this generation and the new block each time an edit of `config.kdl` changes this plugin's keys.
+    /// A plugin with no such callback is reloaded instead, so its entry function reads the new block.
+    ///
+    /// # Errors
+    ///
+    /// The installed core predates plugin blocks, or the generation has retired.
+    pub fn on_config<F>(&self, mut f: F) -> Result<crate::host::Subscription>
+    where
+        F: FnMut(&Gnoblin, &crate::config::Block) + 'static,
+    {
+        let host = Self::running();
+        let root = root_of(host.ctx())?;
+        host.on_config(move |_, block| f(root, block))
+    }
+
+    /// Logs `problem` (a wrong setting of this plugin's block) as a warning: `FILE:LINE: message`.
+    pub fn report_config(&self, problem: &crate::config::Problem) {
+        Self::running().report_config(problem);
+    }
+
+    /// Calls the export that holds `name` (another plugin's [`Export`]) with `args`, now, and returns its answer in words.
+    ///
+    /// # Errors
+    ///
+    /// No plugin exports `name`, the export failed, or the generation has retired.
+    pub fn call_export(&self, name: &str, args: &[gnoblin_object::Val]) -> Result<String> {
+        Self::running().call_export(name, args)
+    }
+
     /// The host layer of the running generation, for the language runtimes and the libraries built on this crate.
     #[doc(hidden)]
     pub fn host(&self) -> &'static Host {

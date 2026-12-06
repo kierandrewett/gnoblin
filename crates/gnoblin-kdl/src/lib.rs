@@ -21,7 +21,7 @@
 //! `false` that is a whole argument or property value is accepted: before parsing, it is put in quotes (`flags`) and the tree
 //! records that it was bare ([`Scalar::Bare`]); a quoted `"true"` is a string and is never cast. Wherever a boolean is
 //! expected, [`Scalar::flag`] accepts `#true`, `#false` and the bare words and refuses anything else. The casting points are
-//! every boolean of a core section (the schema's), the reserved keys of a plugin section (`enabled`, `watch`) and
+//! every boolean of a core section (the schema's), the reserved flag of a plugin section (`enabled`) and
 //! `include`'s `optional`. A setting a plugin owns is a boolean for the typed `Config` of the plugin host (phase 2), which
 //! checks it against the type the plugin declares. Strings, raw strings, comments, node names and property
 //! names are never rewritten, and every span points at the file as written.
@@ -40,5 +40,7 @@ pub use ast::{Arg, Node, Prop, Scalar};
 pub use diagnostic::{Diagnostic, Severity};
 pub use load::{Loaded, MAX_INCLUDE_DEPTH, Options, WatchSet, lexically, load, load_opened, open};
 pub use merge::{Collection, Collections, no_collections};
-pub use plugins::{BUNDLED, PluginEntry, PluginSection, PluginSet, RESERVED_KEYS, is_enabled, read_sections};
+pub use plugins::{
+    BUNDLED, PluginEntry, PluginSection, PluginSet, REMOVED_KEYS, RESERVED_KEYS, is_enabled, read_sections,
+};
 pub use source::{FileId, Position, Sources, Span};

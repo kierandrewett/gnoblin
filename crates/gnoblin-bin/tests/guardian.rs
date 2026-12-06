@@ -113,7 +113,7 @@ impl Session {
         let bus = Bus::start();
         // The session's configuration is a file of its own, given with `--config`: one block, the plugin's.
         let config = directory.path().join("session.kdl");
-        let text = format!("{}\n{more}", plugin_block(&plugin_name(plugin), plugin, false));
+        let text = format!("{}\n{more}", plugin_block(&plugin_name(plugin), plugin));
         std::fs::write(&config, text).expect("the session's configuration");
         let mut command = Command::new(BIN);
         command

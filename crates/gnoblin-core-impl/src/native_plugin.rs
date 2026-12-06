@@ -12,7 +12,8 @@
 //!    the plugins load one at a time, each into a generation chain of its own;
 //! 4. the guardian is told the host is ready;
 //! 5. the thread turns the one dispatch loop that serves every plugin. Between turns it serves each plugin's reload requests (its own,
-//!    and its `watch true` watcher's), retires each plugin the callback budget degraded and starts it again after its back-off
+//!    and its file watcher's: every enabled plugin's file is watched, a bundled one's too, and a changed file reloads the plugin),
+//!    retires each plugin the callback budget degraded and starts it again after its back-off
 //!    ([`crate::budget`]), and applies an edit of the configuration live: a plugin switched off retires, one switched on loads, a
 //!    changed `path` reloads, a failed plugin whose block changed loads again, and a degraded plugin loads again whatever changed. The
 //!    compositor's own watch says when ([`PluginControl::config_read`]): it follows every file the configuration reads (the main file,
@@ -398,12 +399,15 @@ impl HostThread {
         let order: Vec<PluginId> = set.plugins().iter().map(|entry| self.id_of(&entry.name)).collect();
         host::set_plugin_order(&order);
         for (entry, &id) in set.plugins().iter().zip(&order) {
+            // The block a generation of the plugin reads from now on, the one that starts below included.
+            crate::plugin_config::set_block(id, &entry.block);
             let slot = match old.iter().position(|slot| slot.entry.name == entry.name) {
                 Some(at) => {
                     let mut slot = old.remove(at);
                     let edited = slot.entry != *entry;
+                    let keys_changed = slot.entry.settings != entry.settings;
                     slot.entry = entry.clone();
-                    self.update(&mut slot, edited);
+                    self.update(&mut slot, edited, keys_changed);
                     if slot.state == PluginState::Degraded {
                         let name = slot.entry.name.clone();
                         log::info!(
@@ -425,7 +429,7 @@ impl HostThread {
                         error: None,
                         watching: None,
                     };
-                    self.update(&mut slot, true);
+                    self.update(&mut slot, true, false);
                     slot
                 }
             };
@@ -433,8 +437,9 @@ impl HostThread {
         }
     }
 
-    /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new).
-    fn update(&self, slot: &mut PluginSlot, edited: bool) {
+    /// Brings one plugin in line with its entry. `edited`: its entry changed (or it is new). `keys_changed`: the plugin's own keys
+    /// changed, which a running plugin hears through its `on_config` callbacks, or by a reload when it has none.
+    fn update(&self, slot: &mut PluginSlot, edited: bool, keys_changed: bool) {
         let name = slot.entry.name.clone();
         if !slot.entry.enabled {
             if slot.state != PluginState::Disabled {
@@ -471,6 +476,19 @@ impl HostThread {
                 if moved {
                     plugin.set_path(&found.path);
                     plugin.controller().request(host::ReloadTrigger::Config);
+                } else if keys_changed {
+                    if crate::plugin_config::changed(slot.id) {
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} was told its keys in config.kdl changed"
+                        );
+                    } else {
+                        log::info!(
+                            plugin = name.as_str(),
+                            "the plugin {name} reloads: its keys in config.kdl changed and it has no on_config callback"
+                        );
+                        plugin.controller().request(host::ReloadTrigger::Config);
+                    }
                 }
             }
             Some(plugin) if edited || moved => {
@@ -484,27 +502,14 @@ impl HostThread {
                 start(slot);
             }
         }
-        if slot.entry.watch && (slot.watching.is_none() || moved) {
-            log::info!(
-                plugin = name.as_str(),
-                "watching {} for a rebuild",
-                found.path.display()
-            );
+        // Every enabled plugin's file is watched, a bundled one's too: a rebuild, or a package update that replaces it, reloads it.
+        if slot.watching.is_none() || moved {
+            log::info!(plugin = name.as_str(), "watching {} for a change", found.path.display());
             let controller = host::plugin_controller(slot.id);
             slot.watching = Watching::start(
                 &found.path.display().to_string(),
                 std::slice::from_ref(&found.path),
                 controller,
-            );
-        } else if !slot.entry.watch
-            && let Some(watching) = slot.watching.take()
-        {
-            // Dropping it ends the watcher thread; the line says the watch is over, so a rebuild from here on reloads nothing.
-            drop(watching);
-            log::info!(
-                plugin = name.as_str(),
-                "no longer watching {} for a rebuild",
-                found.path.display()
             );
         }
     }
@@ -635,12 +640,12 @@ impl HostThread {
                 slot.state = PluginState::Failed;
                 slot.error = Some(format!(
                     "{why}; it was degraded three times within 30 s and was not restarted: edit its block in config.kdl, or \
-                     rebuild it with `watch true`, to try again"
+                     replace its file (rebuild it), to try again"
                 ));
                 log::error!(
                     plugin = name,
                     "the plugin {name} was degraded three times within 30 s and is not restarted ({removed} registrations \
-                     removed): {why}; edit its block in config.kdl, or rebuild it with `watch true`, to try again; the others run"
+                     removed): {why}; edit its block in config.kdl, or replace its file (rebuild it), to try again; the others run"
                 );
             }
         }

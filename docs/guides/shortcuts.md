@@ -1,7 +1,24 @@
 # Shortcuts
 
-The `shortcuts` section of [config.kdl](/guides/configuration-files) binds a key chord to a command, or to a function a
-plugin exports. Each entry has a name of your choosing, the chord, and the command or the call:
+The bundled `shortcuts` plugin binds a key chord to a command, or to a function a plugin exports. Its block in
+[config.kdl](/guides/configuration-files) has one entry per shortcut: a name of your choosing, the chord, and the command
+or the call. Write the settings of an entry on its line, as properties:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    terminal binding="Super+Return" command="foot"
+    brighter binding="XF86MonBrightnessUp" command="brightnessctl set 5%+"
+    lock binding="Super+Escape" command="swaylock" trigger="release"
+    screenshot binding="Print" command="grim" enable=#false
+}
+```
+
+A `command` property is one string, split into words the way a shell splits them: quotes keep a space inside one word, as
+in `command="foot -T 'my terminal'"`, but no shell runs, so `$HOME` and `~` are not expanded.
+
+Or write each setting as a child of the entry. Then each string of `command` is one argument, exactly as written. One
+entry can mix the two forms, but a setting written twice is a mistake the log names with its line:
 
 ```kdl
 // ~/.config/gnoblin/config.kdl
@@ -56,7 +73,15 @@ The name of an entry is 1 to 64 letters, digits, underscores or dashes. It ident
 | `trigger` | `press` runs the command when the chord goes down, `release` when it is let go                  | `press` |
 | `enable`  | `true` binds the chord, `false` keeps the entry in the file unbound                             | `true`  |
 
-An entry has exactly one of `command` and `call`. `gnoblinctl config validate` names an entry with neither, or with both.
+An entry has exactly one of `command` and `call`. An entry can also be written `shortcut "name" { … }`.
+
+The plugin checks its block when it loads, and logs each entry with a mistake with its file and line, such as an entry
+with neither `command` nor `call`, with both, or with an unknown key. That entry is left out, and the others are bound.
+`gnoblinctl config validate` does not check the entries: read the log after you save.
+
+`shortcuts false` turns the plugin off, and then no shortcut of the block is bound. The names `enabled`, `path`,
+`command` and `isolate` belong to the plugin host at the top of the block, so a shortcut cannot have one of them as its
+name.
 
 ## Call a plugin's function
 
@@ -129,9 +154,8 @@ them to `brightnessctl`.
 
 ## When a shortcut is refused
 
-A chord is bound once. The section is applied as one set: when one entry has a chord that does not parse, or a chord that
-another entry or a plugin already binds, the whole section is refused. The shortcuts that worked before stay
-bound, and the log names the entry and the reason:
+A chord is bound once. An entry whose chord does not parse, or that another entry or a plugin already binds, is not bound,
+and the log names it and the reason. The other entries are bound:
 
 ```sh
 gnoblinctl log --level WARN --since 10m

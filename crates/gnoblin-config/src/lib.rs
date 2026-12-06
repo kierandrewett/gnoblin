@@ -109,10 +109,9 @@ pub use generated::{
     ENUM_SPECS, FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint, Handedness, Input,
     InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy,
     LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton, PadButtonAction,
-    PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, Shortcut, ShortcutTrigger, Shortcuts, SlowKeys,
-    StickyKeys, Stylus, StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction,
-    ToggleKeys, Touchpad, Trackball, VisualAccessibility, VisualBellType, WindowManagement, Workspace, Xwayland,
-    XwaylandExtension,
+    PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus, StylusAction,
+    StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball,
+    VisualAccessibility, VisualBellType, WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};

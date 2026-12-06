@@ -6,9 +6,9 @@
 //! session's: a client's connection and surface survive, the new behaviour is in force, nothing is made twice, and a replacement that
 //! cannot take over leaves the running plugin serving.
 //!
-//! `config.kdl` is the only control, and three doors reach the reload, each used here: the file watcher (`watch true`, a rebuilt
-//! library), an edit of the block (`path` pointed at another file), and the plugin itself (`request_reload`, the chord of example
-//! 10).
+//! `config.kdl` is the only control, and three doors reach the reload, each used here: the file watcher (every enabled plugin's file
+//! is watched, so a rebuilt library reloads with no key asking for it), an edit of the block (`path` pointed at another file), and
+//! the plugin itself (`request_reload`, the chord of example 10).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,9 +35,9 @@ fn swap_in_bytes(bytes: &[u8], live: &Path) {
     fs::rename(&part, live).expect("the replacement takes the name");
 }
 
-/// The plugin's block: its file and whether it is watched.
-fn block(path: &Path, watch: bool) -> String {
-    format!("{NAME} {{\n    path \"{}\"\n    watch {watch}\n}}\n", path.display())
+/// The plugin's block: its file.
+fn block(path: &Path) -> String {
+    format!("{NAME} {{\n    path \"{}\"\n}}\n", path.display())
 }
 
 /// The nodes of `class` named `name` in the tree: (id, x, y, z).
@@ -130,12 +130,12 @@ fn runs(n: u32) -> String {
     format!("generation {n} is running")
 }
 
-/// Starts the compositor with the plugin's block in `config.kdl`, watched or not, and places two windows with its first generation.
-fn running(watch: bool) -> Running {
+/// Starts the compositor with the plugin's block in `config.kdl` and places two windows with its first generation.
+fn running() -> Running {
     let hot = hot();
     let home = Home::new();
     let live = home.copy(&hot.v1, "live/libhot_reload.so");
-    let config = home.write("config/gnoblin/config.kdl", &block(&live, watch));
+    let config = home.write("config/gnoblin/config.kdl", &block(&live));
     let mut session = Gnoblin::launch(home, Launch::compositor(&[]));
     session.wait_serving();
     let started = session.wait_log("the first generation serves", |line| {
@@ -167,7 +167,7 @@ fn running(watch: bool) -> Running {
 #[test]
 fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_made_twice() {
     let hot = hot();
-    let mut run = running(true);
+    let mut run = running();
     let before = named(&run.session, "buffer", "reload-badge");
     assert_eq!(before.len(), 1, "the first generation made the badge once: {before:?}");
     assert!(
@@ -229,7 +229,7 @@ fn example_10_a_rebuilt_library_reloads_with_the_clients_connected_and_nothing_m
 
     // The second door: the block's `path` pointed at another build of the same code.
     let other = run.copy(&hot.v2, "other/libhot_reload.so");
-    save_over(&run.config, &block(&other, true));
+    save_over(&run.config, &block(&other));
     let third = run.first + 2;
     wait_reloaded(&mut run.session, "the edited block reloaded the plugin", third);
     run.client.roundtrip();
@@ -287,7 +287,7 @@ fn count_a_press(session: &mut Gnoblin, typist: &mut Typist, wanted: f64) {
 /// with `Retired` and what it posted never runs), and the Wayland client is connected throughout.
 #[test]
 fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_call_a_retired_generation() {
-    let mut run = running(false);
+    let mut run = running();
     let before = named(&run.session, "buffer", "reload-badge");
     assert_eq!(before.len(), 1, "the first generation made the badge once: {before:?}");
     let badge = before[0].0;
@@ -298,7 +298,7 @@ fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_c
 
     // The first reload, of a rebuilt library (80 pixel cascade) the block now points at.
     let second = run.copy(&hot().v2, "b/libhot_reload.so");
-    save_over(&run.config, &block(&second, false));
+    save_over(&run.config, &block(&second));
     wait_reloaded(&mut run.session, "the first edit reloaded the plugin", run.first + 1);
     run.client.roundtrip();
     run.client.map_window("third", "Third");
@@ -311,7 +311,7 @@ fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_c
 
     // The second reload, of the same build at another path.
     let third = run.copy(&hot().v2, "c/libhot_reload.so");
-    save_over(&run.config, &block(&third, false));
+    save_over(&run.config, &block(&third));
     let serving = run.first + 2;
     wait_reloaded(&mut run.session, "the second edit reloaded the plugin", serving);
     run.client.roundtrip();
@@ -362,37 +362,24 @@ fn example_10_two_reloads_by_config_kdl_keep_state_and_node_identity_and_never_c
 
 #[test]
 fn example_10_the_plugin_asks_for_its_own_reload_with_a_chord() {
-    let mut run = running(false);
-    // Rebuilt and not watched: nothing reloads until somebody asks, and here the plugin does, as a developer binds a key to.
-    swap_in(&hot().v2, &run.live);
-    std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(
-        count(&run.session, |line| line
-            .contains(&format!("the plugin {NAME} reloaded"))),
-        0,
-        "no `watch true`, no reload"
-    );
+    let mut run = running();
+    // Nothing changed on disk: the plugin asks for its reload itself, as a developer binds a key to.
     let mut typist = Typist::connect(&run.session.wayland());
     typist.super_plus(KEY_R);
     wait_reloaded(&mut run.session, "the chord reloaded the plugin", run.first + 1);
     run.client.roundtrip();
 }
 
+/// Kieran, 2026-12-06: plugins are always watched. A block with no key but `path` has its file watched from the start, and each
+/// replacement of the file reloads the plugin; a block that still says `watch false` is accepted (the warning that names the
+/// removed key is `gnoblinctl config validate`'s, held by `gnoblinctl`'s `config_validate` test) and turns nothing off.
 #[test]
-fn watch_true_written_to_the_block_watches_the_library_from_then_on() {
+fn a_plugin_with_no_watch_key_reloads_when_its_file_is_replaced_and_watch_false_turns_nothing_off() {
     let hot = hot();
-    let mut run = running(false);
-    // The developer's loop is switched on by the block, live: from the save on, each rebuild reloads.
-    save_over(&run.config, &block(&run.live, true));
-    let wanted = format!("watching {} for a rebuild", run.live.display());
+    let mut run = running();
+    let wanted = format!("watching {} for a change", run.live.display());
     run.session
         .wait_log("the host watches the library", |line| line.contains(&wanted));
-    assert_eq!(
-        count(&run.session, |line| line
-            .contains(&format!("the plugin {NAME} reloaded"))),
-        0,
-        "switching the watch on reloads nothing by itself"
-    );
     swap_in(&hot.v2, &run.live);
     wait_reloaded(&mut run.session, "the rebuild reloaded the plugin", run.first + 1);
     run.client.roundtrip();
@@ -404,17 +391,17 @@ fn watch_true_written_to_the_block_watches_the_library_from_then_on() {
         |window| at(window, 2, 80.0),
     );
 
-    // And `watch false` stops it: the next rebuild does nothing.
-    save_over(&run.config, &block(&run.live, false));
-    run.session.wait_log("the host stopped watching the library", |line| {
-        line.contains(&format!("no longer watching {} for a rebuild", run.live.display()))
-    });
+    // `watch false` is a removed key: the save is read (the host applies a save within its debounce), and the next rebuild
+    // reloads all the same.
+    save_over(
+        &run.config,
+        &format!("{NAME} {{\n    path \"{}\"\n    watch false\n}}\n", run.live.display()),
+    );
+    std::thread::sleep(Duration::from_millis(1500));
     swap_in(&hot.v1, &run.live);
-    std::thread::sleep(Duration::from_millis(1000));
-    assert_eq!(
-        count(&run.session, |line| line
-            .contains(&format!("the plugin {NAME} reloaded"))),
-        1,
+    wait_reloaded(&mut run.session, "the next rebuild reloaded the plugin", run.first + 2);
+    assert!(
+        count(&run.session, |line| line.contains("no longer watching")) == 0,
         "{}",
         run.session.log_text()
     );
@@ -423,7 +410,7 @@ fn watch_true_written_to_the_block_watches_the_library_from_then_on() {
 #[test]
 fn example_18_replacements_that_cannot_take_over_leave_the_running_plugin_serving_and_a_good_one_works_after() {
     let hot = hot();
-    let mut run = running(true);
+    let mut run = running();
     let failed = |session: &Gnoblin| count(session, did_not_reload);
     let still = format!("still running generation {}", run.first);
     let reasons = |session: &Gnoblin, needle: &str| {
@@ -555,7 +542,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
     // or a destructor behind, as a retired one may). Past it a reload is refused with a text that says what to do, and nothing else
     // changes: the running generation serves, the client stays connected.
     let hot = hot();
-    let mut run = running(true);
+    let mut run = running();
     let last = run.first + 30;
     for generation in run.first + 1..=last {
         swap_in(&hot.v1, &run.live);
@@ -632,7 +619,7 @@ fn the_retired_libraries_are_bounded_at_32_and_the_reload_past_the_limit_is_refu
 fn example_18_a_library_with_no_plugin_entry_is_refused_by_reason_and_the_first_generation_keeps_serving() {
     // The staged std library is a real library that exports no `gnoplugin_entry_v1`: the loader refuses it by name.
     let not_a_plugin = PathBuf::from(staged_library_path()).join("libgnoblin-std.so.1");
-    let mut run = running(true);
+    let mut run = running();
     swap_in(&not_a_plugin, &run.live);
     wait_count(&mut run.session, "the missing entry is reported", 1, |line| {
         did_not_reload(line) && line.contains("not a gnoblin plugin") && line.contains("gnoplugin_entry_v1")
@@ -667,7 +654,7 @@ fn major_plugin() -> Result<PathBuf, String> {
 #[test]
 fn example_18_a_plugin_built_for_another_abi_major_is_refused_by_reason_and_the_first_generation_keeps_serving() {
     let major = major_plugin().expect("the ABI 2.0 plugin fixture builds");
-    let mut run = running(true);
+    let mut run = running();
     swap_in(&major, &run.live);
     wait_count(&mut run.session, "the ABI major is reported", 1, |line| {
         did_not_reload(line) && line.contains("incompatible ABI") && line.contains("built for gnoblin ABI 2.")

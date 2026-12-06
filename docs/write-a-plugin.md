@@ -86,13 +86,12 @@ bundled plugins take.
     ln -s ~/dev/myplugin/target/debug/libmyplugin.so ~/.config/gnoblin/plugins/
     ```
 
-3. Turn the plugin on in `config.kdl`. `watch true` reloads it each time the library changes:
+3. Turn the plugin on in `config.kdl` with its name. Gnoblin watches the file of every plugin that is on, and follows the
+   symlink to the file Cargo writes, so each build reloads it:
 
     ```kdl
     // ~/.config/gnoblin/config.kdl
-    myplugin {
-        watch true
-    }
+    myplugin true
     ```
 
 Saving `config.kdl` loads the plugin. Press `Super+T` to start a terminal. Check that it runs:
@@ -130,7 +129,6 @@ the plugin:
 include "~/.config/gnoblin/config.kdl"
 myplugin {
     path "~/dev/myplugin/target/debug/libmyplugin.so"
-    watch true
 }
 ```
 
@@ -220,6 +218,68 @@ gnoblin = { path = "../../src/gnoblin/crates/gnoblin", features = ["services"] }
 
 [Services library](/services/overview) shows how every service works, and each service has a page of its own.
 
+## Read your settings
+
+Your plugin's settings are the keys of its own block in `config.kdl`, written the way the user writes any section:
+
+```kdl
+myplugin {
+    greeting "hello"
+    count 3
+}
+```
+
+`g.config()` gives the block as the user wrote it: each key with its arguments, properties, children and the line it is on.
+The host's keys `enabled` and `path` are not in it, so do not use those names for settings of your own.
+
+```rust
+use gnoblin::Gnoblin;
+use gnoblin::config::Block;
+
+fn apply(g: &Gnoblin, block: &Block) {
+    for problem in block.unknown(&["greeting", "count"]) {
+        g.report_config(&problem);
+    }
+    if let Some(key) = block.get("greeting") {
+        match key.string() {
+            Ok(greeting) => g.log(greeting),
+            Err(problem) => g.report_config(&problem),
+        }
+    }
+}
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    apply(g, &g.config()?);
+    g.on_config(apply)?;
+    Ok(())
+}
+```
+
+Each key has typed readers that take one value (`bool`, `int`, `float`, `string`) or a list of strings (`strings`, for a
+command and its arguments). A reader returns a problem when the key has another kind of value. `report_config` logs a
+problem as a warning, with the file and line in front:
+
+```text
+config.kdl:3: `count` takes a whole number, not a string
+```
+
+An entry of a list, such as one shortcut, can take its settings as properties (`terminal binding="Super+Return"`) or as
+children, mixed in one entry. `entry.key("binding")` reads one setting from either form, and returns a problem when it is
+written twice. Its `words()` reads a command: a property string is split into words the way a shell splits them, without
+running one, and the strings of a child are taken as written. `entry.unknown_keys(&[...])` reports properties and children
+with a name you do not read.
+
+Check your settings when you read them, and keep going with the ones that are right. `gnoblinctl config validate` checks
+the host's keys of a block, and not yours. It cannot load your plugin to ask it.
+
+When the user saves `config.kdl` with different settings for your plugin, the `on_config` callback runs with the new block.
+Your plugin keeps running. A plugin with no `on_config` callback is reloaded instead, and its `main` reads the new block.
+A line that only moves your block, such as a comment added above it, changes nothing.
+
+Example 44 (`examples/44-native-config`) reads its settings this way and calls another plugin's export with
+`g.call_export`.
+
 ## Export a function
 
 An export is a function that other programs call by name, with `gnoblinctl plugin call` or a `call` shortcut in
@@ -293,7 +353,7 @@ Every plugin's callbacks run on one thread, so a slow callback delays every plug
 3. A degraded plugin starts again after 1 second, then 2 seconds, then at most 4 seconds. Saving `config.kdl` starts it
    at once.
 4. A plugin degraded three times within 30 seconds is `failed`. It stays stopped until you edit its block in `config.kdl`
-   or rebuild it with `watch true`.
+   or rebuild it.
 
 A `main` that runs longer than 5 seconds does not take over a reload, and the running generation keeps serving.
 

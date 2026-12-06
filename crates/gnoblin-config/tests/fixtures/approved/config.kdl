@@ -26,6 +26,4 @@ overview false
 dwindle {
     ratio 0.6
 }
-firefox-rules {
-    watch true
-}
+firefox-rules true

@@ -13,8 +13,9 @@
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
 //!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was.
 //! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
-//!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the three keys that
-//!   are the host's (`enabled`, `path`, `watch`); every other key is the plugin's. The section is kept,
+//!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the two keys that
+//!   are the host's (`enabled`, `path`); every other key is the plugin's, except `watch`, a removed key that is a warning and
+//!   is dropped (every enabled plugin's file is watched). The section is kept,
 //!   lowered without a schema, in the document's `plugin-sections` table, and a plugin reads the one with its own name. A
 //!   name that is close to a core section (or to a bundled plugin) but is neither is a warning with a suggestion, as that is
 //!   a typing mistake; any other name may be an installed plugin and is accepted.
@@ -26,8 +27,8 @@
 //! accepted, and any other value, a quoted `"true"` included, is an error that says `expected true or false`. A setting that
 //! also takes `"inherit"` keeps that word. A boolean setting written with no value is an error too. Everywhere else a boolean
 //! stays a boolean, whichever way it was written: a string setting given `true` or `#true` is refused as not a string, and a
-//! setting a plugin owns (a plugin section's keys other than `enabled` and `watch`) is a boolean for the typed `Config` of the
-//! plugin host (phase 2), which checks it against the type the plugin declares. Write `"true"` in quotes for the string.
+//! setting a plugin owns (a plugin section's keys other than `enabled`) is a boolean for the typed `Config` of the plugin host
+//! (phase 2), which checks it against the type the plugin declares. Write `"true"` in quotes for the string.
 //!
 //! # Lowering
 //!
@@ -72,7 +73,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path as FilePath;
 
 use gnoblin_kdl::{
-    BUNDLED, Collection, Diagnostic, Loaded, Node, Options, PluginSection, RESERVED_KEYS, Scalar, Severity, Span,
+    BUNDLED, Collection, Diagnostic, Loaded, Node, Options, PluginSection, REMOVED_KEYS, RESERVED_KEYS, Scalar,
+    Severity, Span,
 };
 
 use crate::document::{Config, Salvaged, TOP_LEVEL_KEYS, salvage};
@@ -667,7 +669,7 @@ fn lower(loaded: &Loaded) -> Lowered {
     // lowered without a schema.
     let mut not_plugins: Vec<&str> = TOP_LEVEL_KEYS.to_vec();
     not_plugins.extend(["plugins", "plugin-sections"]);
-    let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &mut lowerer.diagnostics);
+    let plugins = gnoblin_kdl::read_sections(&loaded.nodes, &not_plugins, &loaded.sources, &mut lowerer.diagnostics);
     lowerer.plugin_mode = true;
     let root = Path::root().key("plugin-sections");
     let mut sections = BTreeMap::new();
@@ -693,7 +695,10 @@ fn lower(loaded: &Loaded) -> Lowered {
                 own.children = Some(
                     children
                         .iter()
-                        .filter(|child| !RESERVED_KEYS.contains(&child.name.as_str()))
+                        .filter(|child| {
+                            let key = child.name.as_str();
+                            !RESERVED_KEYS.contains(&key) && !REMOVED_KEYS.contains(&key)
+                        })
                         .cloned()
                         .collect(),
                 );
@@ -742,10 +747,8 @@ fn lower(loaded: &Loaded) -> Lowered {
 
 /// The host's keys of a plugin section, as the document keeps them beside the plugin's own.
 fn insert_reserved(map: &mut BTreeMap<String, Value>, section: &PluginSection) {
-    for (key, flag) in [("enabled", section.enabled), ("watch", section.watch)] {
-        if let Some(flag) = flag {
-            map.insert(key.to_owned(), Value::Bool(flag));
-        }
+    if let Some(flag) = section.enabled {
+        map.insert("enabled".to_owned(), Value::Bool(flag));
     }
     if let Some(path) = &section.path {
         map.insert("path".to_owned(), Value::string(path.clone()));

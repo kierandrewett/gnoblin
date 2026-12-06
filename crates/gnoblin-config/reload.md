@@ -40,7 +40,6 @@ that already applies; it never hides one that does not.
 | Setting                                          | Status  | Applied by, or why not                                                                                        |
 | ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `autostart.*`                                    | live    | The guardian starts new entries, keeps unchanged ones and asks removed ones to exit (`reconcile_autostart`).  |
-| `shortcuts.*`                                    | live    | `ControlHandle::set_shortcuts`; a refused table keeps the previous one, and plugins' seat claims survive.     |
 | `compositor.debug`                               | unused  | Nothing reads it.                                                                                             |
 | `compositor.locate-pointer`                      | unused  | Nothing reads it.                                                                                             |
 | `compositor.locate-pointer-key`                  | unused  | Nothing reads it.                                                                                             |

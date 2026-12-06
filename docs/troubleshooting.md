@@ -102,8 +102,8 @@ A plugin that fails to load is `failed`, and the other plugins keep running. Not
 
 - `gnoblinctl plugin list` shows the plugin as `failed`, with the reason at the end of its row.
 - The log has `the plugin NAME did not start, the others run:` and the same reason.
-- A failed plugin loads again when you edit and save its block in `config.kdl`, or, with `watch true`, when its file
-  changes.
+- A failed plugin loads again when you edit and save its block in `config.kdl`, or when its file changes, such as when you
+  rebuild it.
 
 A reload that fails changes nothing: the running generation, its windows, keys and timers carry on, and the next change
 tries again. Anything the failed plugin did outside Gnoblin, such as starting a program or writing a file, is not undone.

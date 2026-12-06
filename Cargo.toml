@@ -129,6 +129,7 @@ members = [
     "examples/37-native-std-root",
     "examples/38-native-options",
     "examples/39-native-errors",
+    "examples/44-native-config",
     "examples/32-native-policy",
     "examples/40-services-battery",
     "examples/41-services-audio",

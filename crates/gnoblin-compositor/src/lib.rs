@@ -443,29 +443,9 @@ impl Compositor {
             ),
             config.output_tap.as_ref(),
         )?;
-        // A `call` shortcut reaches the plugin host's exports; the loop queues the call and never waits for it.
-        let export_calls = config
-            .plugin_host
-            .as_ref()
-            .and_then(inproc_plugin::InProcPluginSpec::control)
-            .map(|control| {
-                gnoblin_wayland::ExportCalls::new(move |shortcut, export, args| {
-                    let (shortcut, export_name) = (shortcut.to_owned(), export.to_owned());
-                    control.call(
-                    export.to_owned(),
-                    args.to_vec(),
-                    Box::new(move |outcome| {
-                        if let Err(reason) = outcome {
-                            log::warn!(%shortcut, export = %export_name, %reason, "the shortcut's call ran nothing");
-                        }
-                    }),
-                );
-                })
-            });
         let wayland = gnoblin_wayland::Config {
             observer: Some(observer),
             tree: tree.hooks(),
-            export_calls,
             ..config.wayland
         };
         // The guardian's report goes out once the server is ready, and the X11 factory reports the

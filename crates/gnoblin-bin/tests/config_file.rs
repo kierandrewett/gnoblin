@@ -48,14 +48,11 @@ fn a_session_started_with_a_config_file_runs_its_plugins_and_applies_its_edits_a
     // `$XDG_CONFIG_HOME`'s config.kdl names the tiler and a cursor size: neither is this session's.
     let xdg = home.write(
         "config/gnoblin/config.kdl",
-        &format!("{}cursor {{\n    size 20\n}}\n", plugin_block("tiler", &tiler, false)),
+        &format!("{}cursor {{\n    size 20\n}}\n", plugin_block("tiler", &tiler)),
     );
     let dev = home.write(
         "project/dev.kdl",
-        &format!(
-            "{}cursor {{\n    size 40\n}}\n",
-            plugin_block("minimal", &minimal, false)
-        ),
+        &format!("{}cursor {{\n    size 40\n}}\n", plugin_block("minimal", &minimal)),
     );
     // FILE is relative to the working directory.
     let project = dev.parent().expect("the project directory").to_path_buf();
@@ -87,7 +84,7 @@ fn a_session_started_with_a_config_file_runs_its_plugins_and_applies_its_edits_a
     // An edit of config.kdl is not this session's: give its watchers time to see it, then edit FILE.
     fs::write(
         &xdg,
-        format!("{}cursor {{\n    size 24\n}}\n", plugin_block("arrange", &tiler, false)),
+        format!("{}cursor {{\n    size 24\n}}\n", plugin_block("arrange", &tiler)),
     )
     .expect("an edit of config.kdl");
     std::thread::sleep(Duration::from_millis(1500));
@@ -122,10 +119,7 @@ fn a_session_started_with_a_config_file_runs_its_plugins_and_applies_its_edits_a
 fn the_includes_of_a_config_file_are_found_beside_it() {
     let home = Home::new();
     let minimal = home.copy(&plugins().minimal, "elsewhere/libminimal.so");
-    home.write(
-        "project/conf.d/10-plugins.kdl",
-        &plugin_block("minimal", &minimal, false),
-    );
+    home.write("project/conf.d/10-plugins.kdl", &plugin_block("minimal", &minimal));
     home.write("project/conf.d/20-cursor.kdl", "cursor {\n    size 36\n}\n");
     let dev = home.write("project/dev.kdl", "include \"conf.d/*.kdl\"\n");
     // An absolute FILE, and a working directory that is not FILE's: the includes are FILE's directory's.
@@ -152,10 +146,7 @@ fn a_config_file_that_is_not_there_yet_applies_when_it_is_written() {
 
     fs::write(
         &dev,
-        format!(
-            "{}cursor {{\n    size 30\n}}\n",
-            plugin_block("minimal", &minimal, false)
-        ),
+        format!("{}cursor {{\n    size 30\n}}\n", plugin_block("minimal", &minimal)),
     )
     .expect("FILE, written while the session runs");
     wait_plugin_state(&mut session, "minimal", "running");
@@ -189,15 +180,12 @@ fn a_plugin_enabled_in_an_included_file_loads_live() {
     // An edit of the included config.kdl.
     save_over(
         &user,
-        &format!(
-            "{}cursor {{\n    size 20\n}}\n",
-            plugin_block("minimal", &minimal, false)
-        ),
+        &format!("{}cursor {{\n    size 20\n}}\n", plugin_block("minimal", &minimal)),
     );
     wait_plugin_state(&mut session, "minimal", "running");
 
     // A new file the glob matches.
-    fs::write(&drop_in, plugin_block("tiler", &tiler, false)).expect("a new drop-in file");
+    fs::write(&drop_in, plugin_block("tiler", &tiler)).expect("a new drop-in file");
     wait_plugin_state(&mut session, "tiler", "running");
 
     // Switched off in the included file, and the drop-in removed. The compositor applies the same edit (a new cursor size).

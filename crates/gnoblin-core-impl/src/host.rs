@@ -103,6 +103,7 @@ pub fn reset_session() {
     crate::budget::reset();
     crate::document::reset();
     crate::plugin_exports::reset();
+    crate::plugin_config::reset();
 }
 
 /// What the callback budget has seen of `plugin`: the limits, its strikes, whether it is degraded, and what of it ran past its limit
@@ -235,7 +236,7 @@ pub fn reload_controller() -> ReloadController {
     plugin_controller(0)
 }
 
-/// The reload controller of plugin `plugin`: what its `request_reload`, its `watch true` watcher and a `config.kdl` change go through.
+/// The reload controller of plugin `plugin`: what its `request_reload`, its file watcher and a `config.kdl` change go through.
 /// One per plugin, made on first use; clones share it.
 pub fn plugin_controller(plugin: PluginId) -> ReloadController {
     static CONTROLLERS: LazyLock<Mutex<std::collections::HashMap<PluginId, ReloadController>>> =

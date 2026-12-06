@@ -45,6 +45,7 @@ compile_error!(
 );
 
 mod callback;
+pub mod config;
 mod error;
 mod events;
 // Written by `gnoblin-sdkgen` from `build.rs` into `OUT_DIR` (nothing of it is committed): the schema's names, the typed node

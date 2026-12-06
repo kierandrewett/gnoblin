@@ -110,15 +110,17 @@ fn typing_at_the_lock_reaches_nothing(session: &Gnoblin, typist: &mut Typist, ma
     );
 }
 
-/// Edits the fixture's block in `config.kdl` the way an editor saves it: the block now also says `watch true`.
+/// Edits the fixture's block in `config.kdl` the way an editor saves it: the block now also has a setting of the plugin's own, which
+/// is an edit of the block like any other.
 fn edit_the_block(session: &Gnoblin) {
     let config = session.home().config().join("config.kdl");
     let text = fs::read_to_string(&config).expect("config.kdl");
     let fault = &plugins().fault;
     let name = plugin_name(fault);
-    let before = plugin_block(&name, fault, false);
+    let before = plugin_block(&name, fault);
     assert!(text.contains(&before), "config.kdl has the fixture's block: {text}");
-    save_over(&config, &text.replace(&before, &plugin_block(&name, fault, true)));
+    let after = before.replacen('\n', "\n    edited true\n", 1);
+    save_over(&config, &text.replace(&before, &after));
 }
 
 /// Waits until the session is locked and the plugin's screen is up under the lock node, engaged.

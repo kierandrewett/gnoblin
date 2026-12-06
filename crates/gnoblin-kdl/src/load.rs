@@ -451,7 +451,7 @@ impl Loader<'_> {
         };
         let directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut out = Vec::with_capacity(nodes.len());
-        reject_block_shapes(&nodes, &mut self.diagnostics);
+        reject_block_shapes(&nodes, self.options.core, &mut self.diagnostics);
         for node in nodes {
             if node.name == "include" && node.ty.is_none() {
                 self.includes.push(node.span);
@@ -783,7 +783,11 @@ fn canonicalise_node(node: &mut Node, diagnostics: &mut Vec<Diagnostic>) {
 
 /// Refuses what a node with a block cannot have, at any depth: a property (a block's settings are its children, so there is
 /// one way to write each thing) and an argument after its key. Each error points at the first thing refused.
-fn reject_block_shapes(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
+///
+/// Inside a plugin's section (a top-level node not in `core`, when the caller names the core sections), an entry may take its
+/// keys as properties as well as children (`terminal binding="Super+Return" { trigger "release" }`): the plugin reads either
+/// form (Kieran, 2026-12-06). The section's own node is still checked here, and by `plugins::read_sections`.
+fn reject_block_shapes(nodes: &[Node], core: &[&str], diagnostics: &mut Vec<Diagnostic>) {
     for node in nodes {
         if node.children.is_some() {
             if let Some(prop) = node.props.first() {
@@ -799,6 +803,9 @@ fn reject_block_shapes(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
                 ));
             }
         }
-        reject_block_shapes(node.kids(), diagnostics);
+        let plugin_section = !core.is_empty() && !core.contains(&node.name.as_str()) && node.name != "include";
+        if !plugin_section {
+            reject_block_shapes(node.kids(), &[], diagnostics);
+        }
     }
 }

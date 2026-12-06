@@ -412,7 +412,6 @@ fn validate_in(
                     "bundled": plugin.bundled,
                     "configured": plugin.configured,
                     "path": plugin.path,
-                    "watch": plugin.watch,
                 })
             })
             .collect();
@@ -443,7 +442,7 @@ fn validate_in(
 }
 
 /// One plugin of the set as `config validate` prints it: `plugin NAME: on|off`, then what it is and its load keys, in load
-/// order (`plugin my-tiler: on, path ~/t.so, watch`).
+/// order (`plugin my-tiler: on, path ~/t.so`).
 fn plugin_line(plugin: &gnoblin_kdl::PluginEntry) -> String {
     let mut parts = vec![if plugin.enabled { "on" } else { "off" }.to_owned()];
     if plugin.bundled {
@@ -451,9 +450,6 @@ fn plugin_line(plugin: &gnoblin_kdl::PluginEntry) -> String {
     }
     if let Some(path) = &plugin.path {
         parts.push(format!("path {path}"));
-    }
-    if plugin.watch {
-        parts.push("watch".to_owned());
     }
     format!("plugin {}: {}", plugin.name, parts.join(", "))
 }
