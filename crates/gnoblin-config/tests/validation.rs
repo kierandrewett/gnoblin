@@ -7,7 +7,7 @@
 
 mod support;
 
-use gnoblin_config::{Blur, Config, Fault, Inherit, MAX_DEPTH, Value};
+use gnoblin_config::{Config, Fault, Inherit, MAX_DEPTH, RendererChoice, Value};
 
 use support::{flag, int, kitchen_sink, list, number, table, text};
 
@@ -37,7 +37,7 @@ fn a_complete_document_is_accepted() {
 fn the_typed_values_are_available_without_reparsing() {
     let config = Config::from_value(kitchen_sink()).expect("valid");
     let compositor = config.compositor.as_ref().expect("compositor");
-    assert_eq!(compositor.blur, Some(Blur::On));
+    assert_eq!(compositor.renderer, Some(RendererChoice::Gles));
     assert_eq!(compositor.debug, Some(false));
     let cursor = config.cursor.as_ref().expect("cursor");
     assert_eq!(cursor.theme.as_deref(), Some("default"));
@@ -66,7 +66,7 @@ fn an_unknown_key_names_its_section_and_the_accepted_keys() {
     assert_eq!(problems[0].0, "compositor.debug2");
     let accepted = accepted_keys(&problems[0]).expect("an unknown key reports what is accepted");
     assert!(accepted.contains(&"debug"));
-    assert!(accepted.contains(&"blur"));
+    assert!(accepted.contains(&"renderer"));
 }
 
 #[test]

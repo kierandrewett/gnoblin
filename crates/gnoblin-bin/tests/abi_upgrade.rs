@@ -423,16 +423,16 @@ fn run_core_golden(install: &Install) -> String {
 }
 
 /// Runs the effects golden plugin in `install` and returns the line it logged about versions. The plugin was built before `GnoblinEffect`
-/// grew the shader fields, so each record it passes is 152 bytes; it writes four in one array to every window and logs what the
-/// compositor made of the list. A core that read the array at its own, larger, struct size would refuse the list (the second record
-/// would start inside the first), and the plugin would log the refusal instead.
+/// grew the shader and program fields, so each record it passes is 104 bytes; it writes four in one array to every window and logs
+/// what the compositor made of the list. A core that read the array at its own, larger, struct size would refuse the list (the
+/// second record would start inside the first), and the plugin would log the refusal instead.
 #[track_caller]
 fn run_effects_golden(install: &Install) -> String {
     let mut session = install.start(&golden().effects);
     let line = wait_running(&mut session, "golden-effects-plugin");
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("dressed", "Dressed");
-    // The software renderer draws a blur, a shadow and a border, so nothing is skipped and the node's `skipped` list stays
+    // The software renderer draws shadows and borders, so nothing is skipped and the node's `skipped` list stays
     // empty: the proof that the compositor read all four records, in order, is that it took the list. A core that read the
     // array at the wrong stride would find a garbage kind in the second record and refuse the list, and the plugin would log
     // the refusal instead of the write.
@@ -661,7 +661,7 @@ fn example_twelve_golden_plugins_built_for_abi_1_0_run_unchanged_on_libraries_of
         "the plugin shows the marker of the new core and the new std: {line}"
     );
 
-    // The golden effects plugin, built before `GnoblinEffect` grew: its array of 152-byte records reads on the new core as well.
+    // The golden effects plugin, built before `GnoblinEffect` grew: its array of 104-byte records reads on the new core as well.
     let line = run_effects_golden(&next);
     assert!(
         line.contains("golden-effects-plugin: built for ABI 1.0; installed core ABI 1.1.1"),

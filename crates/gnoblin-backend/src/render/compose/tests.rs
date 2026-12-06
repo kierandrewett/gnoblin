@@ -3907,12 +3907,12 @@ fn a_nodes_effects_list_is_the_effect_chain_of_its_layer() {
         "no effects list, no passes"
     );
     for node in [canvas, NodeId::new(1)] {
-        composer.with_scene(|scene| scene.set_effects(node, blur_and_shadow()).expect("the effects"));
+        composer.with_scene(|scene| scene.set_effects(node, border_and_shadow()).expect("the effects"));
     }
     let drawn = chains(&mut composer);
     assert_eq!(drawn.len(), 2, "the canvas and the View each draw one layer");
     assert!(
-        drawn.iter().all(|chain| *chain == blur_and_shadow()),
+        drawn.iter().all(|chain| *chain == border_and_shadow()),
         "each layer carries its node's list, in order: {drawn:?}"
     );
     for node in [canvas, NodeId::new(1)] {
@@ -4016,17 +4016,18 @@ fn queued_skipped(composer: &mut Composer, node: NodeId) -> Option<Vec<String>> 
 
 #[test]
 fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_flat() {
-    use gnoblin_render::{BlurParams, Shadow};
+    use gnoblin_render::{Border, Shadow};
     let (mut composer, _output) = screen();
     let node = NodeId::new(0x4000);
     let mut chain = Effects::new();
     chain
-        .push(Pass::Blur(BlurParams {
-            radius: 4.0,
-            passes: 2,
-            ..BlurParams::default()
+        .push(Pass::Border(Border {
+            width: 2.0,
+            offset: 0.0,
+            inset: false,
+            color: Color::BLACK,
         }))
-        .expect("a blur");
+        .expect("a border");
     chain
         .push(Pass::Shadow(Shadow {
             offset: Vec3::new(0.0, 4.0, 0.0),
@@ -4056,7 +4057,7 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
     });
     composer.publish_skipped_effects();
     let want = vec![
-        "blur: unsupported-effect-on-3d".to_owned(),
+        "border: unsupported-effect-on-3d".to_owned(),
         "shadow: unsupported-effect-on-3d".to_owned(),
     ];
     assert_eq!(queued_skipped(&mut composer, node), Some(want.clone()));
@@ -4086,17 +4087,18 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
     );
 }
 
-/// A blur and a shadow, in that order.
-fn blur_and_shadow() -> Effects {
-    use gnoblin_render::{BlurParams, Shadow};
+/// A border and a shadow, in that order.
+fn border_and_shadow() -> Effects {
+    use gnoblin_render::{Border, Shadow};
     let mut chain = Effects::new();
     chain
-        .push(Pass::Blur(BlurParams {
-            radius: 4.0,
-            passes: 2,
-            ..BlurParams::default()
+        .push(Pass::Border(Border {
+            width: 2.0,
+            offset: 0.0,
+            inset: false,
+            color: Color::BLACK,
         }))
-        .expect("a blur");
+        .expect("a border");
     chain
         .push(Pass::Shadow(Shadow {
             offset: Vec3::new(0.0, 4.0, 0.0),
@@ -4119,7 +4121,7 @@ fn an_effect_the_renderer_cannot_draw_is_reported_skipped_by_kind() {
         scene
             .insert(node, NodeSpec::new(Rect::new(0, 0, 100, 100)))
             .expect("the node");
-        scene.set_effects(node, blur_and_shadow()).expect("the effects");
+        scene.set_effects(node, border_and_shadow()).expect("the effects");
     });
     composer.take_tree_changes();
 
@@ -4127,8 +4129,8 @@ fn an_effect_the_renderer_cannot_draw_is_reported_skipped_by_kind() {
     composer.publish_skipped_effects();
     assert_eq!(
         queued_skipped(&mut composer, node),
-        Some(vec!["blur: unsupported-by-renderer".to_owned()]),
-        "a renderer that draws shadows only skips the blur"
+        Some(vec!["border: unsupported-by-renderer".to_owned()]),
+        "a renderer that draws shadows only skips the border"
     );
 
     composer.set_effect_kinds(&[]);
@@ -4136,7 +4138,7 @@ fn an_effect_the_renderer_cannot_draw_is_reported_skipped_by_kind() {
     assert_eq!(
         queued_skipped(&mut composer, node),
         Some(vec![
-            "blur: unsupported-by-renderer".to_owned(),
+            "border: unsupported-by-renderer".to_owned(),
             "shadow: unsupported-by-renderer".to_owned(),
         ]),
         "a renderer that draws none skips both, in list order"
@@ -4324,7 +4326,7 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
         scene
             .insert(node, NodeSpec::new(Rect::new(0, 0, 100, 100)))
             .expect("the node");
-        scene.set_effects(node, blur_and_shadow()).expect("the effects");
+        scene.set_effects(node, border_and_shadow()).expect("the effects");
         scene
             .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
             .expect("a tilt");
@@ -4336,7 +4338,7 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
     assert_eq!(
         queued_skipped(&mut composer, node),
         Some(vec![
-            "blur: unsupported-by-renderer, unsupported-effect-on-3d".to_owned(),
+            "border: unsupported-by-renderer, unsupported-effect-on-3d".to_owned(),
             "shadow: unsupported-effect-on-3d".to_owned(),
         ])
     );
@@ -4376,7 +4378,7 @@ fn a_shader_pass_on_the_software_renderer_is_accepted_and_listed_skipped() {
         scene
             .insert(node, NodeSpec::new(Rect::new(0, 0, 100, 100)))
             .expect("the node");
-        let mut chain = blur_and_shadow();
+        let mut chain = border_and_shadow();
         chain
             .push(Pass::Shader(ShaderPass::new("fn effect() {}", &[], true)))
             .expect("a shader");
@@ -5236,23 +5238,21 @@ fn presentation_is_stamped_only_on_a_window_the_plugin_asked_about_and_only_when
     );
 }
 
-/// A blur reads pixels around its damage, and only the backdrop may fill them, so the frame damages a blurred layer whole
-/// whenever the damage reaches it or the margin its blur reads (`OutputFrame::expand_damage_for_blur`).
+/// A program that blurs reads pixels around its damage, and only the backdrop may fill them, so the frame damages such a
+/// layer whole whenever the damage reaches it or the margin it reads (`OutputFrame::expand_damage_for_blur`).
 #[test]
 fn damage_near_a_blurred_layer_becomes_the_whole_layer() {
+    use gnoblin_render::{PassInput, Program, ProgramPass};
     let (mut composer, output) = screen();
     let glass = NodeId::new(2);
     let glass_rect = Rect::new(100, 100, 40, 50);
     add_canvas(&mut composer, glass, None, glass_rect, Some(fill_list(40.0, 50.0, 77)));
     composer.with_scene(|scene| {
         let mut chain = Effects::new();
+        let pass = ProgramPass::new("fn draw() {}", PassInput::Backdrop, None, 2, &[]);
         chain
-            .push(Pass::Blur(gnoblin_render::BlurParams {
-                radius: 8.0,
-                passes: 2,
-                ..gnoblin_render::BlurParams::default()
-            }))
-            .expect("a blur");
+            .push(Pass::Program(Program::new(vec![pass], 32.0)))
+            .expect("a program");
         scene.set_effects(glass, chain).expect("the effects");
     });
     damage_of(&mut composer, output);

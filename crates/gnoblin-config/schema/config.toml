@@ -27,16 +27,6 @@ format = 1
 # `setting` is the document key the value is ordinarily written under.
 
 [[enum]]
-name = "Blur"
-setting = "blur"
-doc = "Background blur policy."
-variants = [
-    { spelling = "auto", doc = "Blur when hardware accelerated rendering is available." },
-    { spelling = "on", doc = "Always blur." },
-    { spelling = "off", doc = "Never blur." },
-]
-
-[[enum]]
 name = "RendererChoice"
 setting = "renderer"
 doc = "Which renderer draws the compositor's frames."
@@ -1561,15 +1551,6 @@ enum = "VisualBellType"
 accepted = "one of fullscreen-flash, frame-flash"
 default = { enum = "fullscreen-flash" }
 doc = "Which part of the screen the visual bell flashes."
-since = "0.2.0"
-
-[[section.field]]
-key = "blur"
-kind = "enum"
-enum = "Blur"
-accepted = "one of auto, on, off"
-default = { enum = "auto" }
-doc = "Background blur policy."
 since = "0.2.0"
 
 [[section.field]]

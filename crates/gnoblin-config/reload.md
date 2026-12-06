@@ -46,7 +46,6 @@ that already applies; it never hides one that does not.
 | `compositor.visual-bell`                         | live    | std's configuration observer sets the bell flash.                                                             |
 | `compositor.audible-bell`                        | unused  | Nothing reads it; the bell signal reaches the plugins, which decide the sound.                                |
 | `compositor.visual-bell-type`                    | live    | Same as `visual-bell`.                                                                                        |
-| `compositor.blur`                                | unused  | Nothing reads it; `ext-background-effect-v1` blur is drawn from the client's own region.                      |
 | `compositor.renderer`                            | restart | The backend builds its renderer once; a renderer cannot be swapped under live buffers and captures.           |
 | `compositor.user-shaders`                        | restart | The tree host is built with it once.                                                                          |
 | `compositor.gpu-memory-budget-mib`               | restart | The memory ledger is made when the server starts.                                                             |

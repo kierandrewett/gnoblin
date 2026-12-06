@@ -2021,7 +2021,7 @@ mod tests {
             },
             ConfigNotice {
                 kind: NoticeKind::NoEffect,
-                text: "compositor.blur: no effect".to_owned(),
+                text: "compositor.debug: no effect".to_owned(),
             },
         ];
         let payload = committed_payload(4, &notices);

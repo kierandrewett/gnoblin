@@ -57,18 +57,18 @@ mod tests {
         let lower = table([
             (
                 "compositor",
-                table([("debug", Value::Bool(false)), ("blur", Value::string("off"))]),
+                table([("debug", Value::Bool(false)), ("renderer", Value::string("gles"))]),
             ),
             ("cursor", table([("size", Value::Integer(24))])),
         ]);
-        let higher = table([("compositor", table([("blur", Value::string("on"))]))]);
+        let higher = table([("compositor", table([("renderer", Value::string("vulkan"))]))]);
         let merged = merge(lower, higher);
         let compositor = merged
             .as_table()
             .and_then(|root| root.get("compositor"))
             .and_then(Value::as_table)
             .expect("compositor");
-        assert_eq!(compositor.get("blur"), Some(&Value::string("on")));
+        assert_eq!(compositor.get("renderer"), Some(&Value::string("vulkan")));
         assert_eq!(compositor.get("debug"), Some(&Value::Bool(false)));
         assert!(merged.as_table().expect("root").contains_key("cursor"));
     }

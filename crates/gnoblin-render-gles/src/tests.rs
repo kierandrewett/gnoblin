@@ -9,22 +9,10 @@
 //! [`gnoblin_render_frame::error::RenderError::Unavailable`] rather than failing the run.
 
 use super::*;
-use gnoblin_render::{BlurParams, Effects, Mat4, Shadow, Vec3};
+use gnoblin_render::{Border, Effects, Mat4, Shadow, Vec3};
 use gnoblin_render_frame::frame::{Model, Solid};
-use gnoblin_render_frame::golden::{edge_backdrop, reference_blur};
 use gnoblin_render_software::Software;
 use gnoblin_types::Point;
-
-/// A blur with the given radius and one pass, which is one horizontal and one vertical sweep.
-/// The reference formulas in these tests describe that single sweep, so the schema's default
-/// of three passes is pinned off here and tested where a pass count is the point.
-fn blur(radius: f32) -> BlurParams {
-    BlurParams {
-        radius,
-        passes: 1,
-        ..BlurParams::default()
-    }
-}
 
 /// A renderer, or a printed reason when this machine cannot make a GLES context.
 pub(super) fn gles(physical: Size) -> Option<Gles> {
@@ -354,136 +342,6 @@ fn a_shadow_does_not_leave_the_damage() {
         probe(&image, 30, 12),
         [255, 255, 255, 255],
         "the damaged half was repainted, background and all"
-    );
-}
-
-/// The sharp black and white edge of the blur tests, with a layer of `blur` over it, read back
-/// from a fresh renderer. `None` where this machine has no GLES context.
-fn blurred_edge(blur: BlurParams) -> Option<Image> {
-    let size = Size::new(64, 64);
-    let mut renderer = gles(size)?;
-    let mut frame = OutputFrame::new();
-    frame.set_background(Color::BLACK);
-    frame.push_damage(Rect::new(0, 0, 64, 64));
-    // A sharp black and white edge, then a layer whose only content is the blur of what is
-    // behind it.
-    frame.push_layer(Layer::Solid(Solid::new(
-        Rect::new(0, 0, 32, 64),
-        Color::from_rgba8(0, 0, 0, 255),
-    )));
-    frame.push_layer(Layer::Solid(Solid::new(
-        Rect::new(32, 0, 32, 64),
-        Color::from_rgba8(255, 255, 255, 255),
-    )));
-    let mut glass = Solid::new(Rect::new(0, 0, 64, 64), Color::TRANSPARENT);
-    let mut effects = Effects::new();
-    effects.push(Pass::Blur(blur)).expect("a blur");
-    glass.effects = effects;
-    frame.push_layer(Layer::Solid(glass));
-    renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    Some(renderer.screenshot().expect("a readback"))
-}
-
-#[test]
-fn a_blur_blurs_a_sharp_edge_behind_the_layer() {
-    let Some(image) = blurred_edge(blur(12.0)) else {
-        return;
-    };
-    let edge = u32::from(probe(&image, 32, 32)[0]);
-    let close = u32::from(probe(&image, 28, 32)[0]);
-    let far = u32::from(probe(&image, 12, 32)[0]);
-    let beyond = u32::from(probe(&image, 52, 32)[0]);
-    assert!(
-        (60..=195).contains(&edge),
-        "the sharp edge is a gradient at its middle: {edge}"
-    );
-    assert!(
-        close > 4 && close < edge,
-        "four pixels to the black side is a ramp, not a step: {close} next to {edge}"
-    );
-    assert!(far <= 4, "the far side of the blur is still black: {far}");
-    assert!(beyond >= 251, "and the white side is still white: {beyond}");
-}
-
-/// Each pass is a further sweep over the last, so more passes spread the same edge wider: a
-/// point eight pixels into the black side is lighter after four passes than after one.
-#[test]
-fn more_blur_passes_spread_the_edge_further() {
-    let (Some(one), Some(four)) = (
-        blurred_edge(BlurParams {
-            radius: 12.0,
-            passes: 1,
-            ..BlurParams::default()
-        }),
-        blurred_edge(BlurParams {
-            radius: 12.0,
-            passes: 4,
-            ..BlurParams::default()
-        }),
-    ) else {
-        return;
-    };
-    let near_one = u32::from(probe(&one, 24, 32)[0]);
-    let near_four = u32::from(probe(&four, 24, 32)[0]);
-    assert!(
-        near_four > near_one + 4,
-        "four passes reach further from the edge than one: {near_four} against {near_one}"
-    );
-}
-
-/// The tint is mixed over the blurred backdrop after the last sweep. A half red tint over the
-/// white side keeps the red and takes half of the green and blue away.
-#[test]
-fn a_blur_tint_grades_the_blurred_backdrop() {
-    let Some(image) = blurred_edge(BlurParams {
-        radius: 12.0,
-        tint: Color::from_rgba8(255, 0, 0, 128),
-        ..BlurParams::default()
-    }) else {
-        return;
-    };
-    let [red, green, blue, _] = probe(&image, 52, 32);
-    assert!(red >= 240, "the red tint keeps the red of the white side: {red}");
-    assert!((110..=145).contains(&green), "half of the green is mixed away: {green}");
-    assert!(
-        green.abs_diff(blue) <= 4,
-        "green and blue take the same share: {green} against {blue}"
-    );
-}
-
-#[test]
-fn a_blur_at_the_edge_repeats_the_edge() {
-    let size = Size::new(64, 64);
-    let Some(mut renderer) = gles(size) else {
-        return;
-    };
-    let mut frame = OutputFrame::new();
-    // A red background under a white rectangle: the blur samples past the output's left edge,
-    // where the only defined colour is the frame's own.
-    frame.set_background(Color::from_rgba8(255, 0, 0, 255));
-    frame.push_damage(Rect::new(0, 0, 64, 64));
-    frame.push_layer(Layer::Solid(Solid::new(
-        Rect::new(0, 0, 32, 64),
-        Color::from_rgba8(255, 255, 255, 255),
-    )));
-    let mut glass = Solid::new(Rect::new(0, 0, 16, 64), Color::TRANSPARENT);
-    let mut effects = Effects::new();
-    effects.push(Pass::Blur(blur(10.0))).expect("a blur");
-    glass.effects = effects;
-    frame.push_layer(Layer::Solid(glass));
-    renderer.draw(&frame, Scale::IDENTITY).expect("drawn");
-    let image = renderer.screenshot().expect("a readback");
-
-    let [red, green, blue, alpha] = probe(&image, 0, 32);
-    assert_eq!(alpha, 255);
-    assert!(
-        green >= 90 && blue >= 90,
-        "the edge pixel is a blend of the boundary's white and the background's red, not the \
-         scratch target's clearing colour: {red} {green} {blue}"
-    );
-    assert!(
-        red == 255,
-        "and the background's red channel is what the edge repeats: {red} {green} {blue}"
     );
 }
 
@@ -850,7 +708,14 @@ fn an_effect_on_a_projected_layer_draws_nothing_extra() {
             inset: false,
         }))
         .expect("a shadow");
-    effects.push(Pass::Blur(blur(6.0))).expect("a blur");
+    effects
+        .push(Pass::Border(Border {
+            width: 2.0,
+            offset: 0.0,
+            inset: false,
+            color: Color::BLACK,
+        }))
+        .expect("a border");
     solid.effects = effects;
     let effectful = layered_frame(Color::WHITE, size, vec![solid]);
 
@@ -863,179 +728,6 @@ fn an_effect_on_a_projected_layer_draws_nothing_extra() {
             assert_eq!(probe(&actual, x, y), probe(&expected, x, y), "at {x},{y}");
         }
     }
-}
-
-/// The glass tests' node colour: a straight (200, 100, 50) at `alpha`.
-const GLASS_RGB: [f32; 3] = [200.0, 100.0, 50.0];
-
-/// Levels of 8-bit error the glass tests allow: two blur passes and the blend each round.
-const GLASS_TOLERANCE: f32 = 2.0;
-
-/// The frame's colour at (x, 32) under isolated-group compositing, in 0..1 per channel:
-/// `out = (1 - g) * D + g * (P + (1 - a) * B)` with `P` premultiplied, `B` the backdrop blurred as the renderer blurs it
-/// over `quad` at `downscale` ([`glass_blur`]).
-fn glass_expected(opacity: f32, alpha: u8, x: i32, quad: Rect, downscale: f32) -> [f32; 3] {
-    let a = f32::from(alpha) / 255.0;
-    let d = edge_backdrop(x);
-    let b = glass_blur(x, quad, downscale);
-    GLASS_RGB.map(|channel| {
-        let p = channel / 255.0 * a;
-        (1.0 - opacity) * d + opacity * (p + (1.0 - a) * b)
-    })
-}
-
-/// The glass tests' blur radius, in physical pixels.
-const GLASS_RADIUS: f32 = 9.0;
-
-/// The edge backdrop at (x, 32) after the backdrop blur of a node over `quad` (one pass of [`GLASS_RADIUS`]), in 0..1.
-///
-/// At full resolution that is `reference_blur`. At `downscale` below one it is what the reduced path computes, stated
-/// exactly: the copied region (the quad grown by the sweep's reach, inside the 64-pixel output) read at
-/// `ceil(width * downscale)` texels through one bilinear tap each, the nine taps of `blur.wgsl` at the scaled step through
-/// bilinear taps of that, and the result read back up at the pixel through a bilinear tap. Every tap clamps at its
-/// picture's edge. The backdrop is the same down a column, so the vertical sweep leaves it as it is. Comparing the reduced
-/// path with the full-resolution model is what made this test fail on radeonsi (233 against a model of 230.6): radeonsi
-/// drew the reduced path's exact 233.0, and llvmpipe draws within the tolerance of both models there, which is why the
-/// wrong model went unnoticed on the box.
-fn glass_blur(x: i32, quad: Rect, downscale: f32) -> f32 {
-    if downscale >= 1.0 {
-        return reference_blur(edge_backdrop, x, 3);
-    }
-    let reach = gnoblin_render_frame::effect::sweep_reach(GLASS_RADIUS) as i32;
-    let left = (quad.x - reach).max(0);
-    let width = (quad.x + quad.width as i32 + reach).min(64) - left;
-    let small = (width as f32 * downscale).ceil() as usize;
-    // A bilinear tap of `texels` at `at` texels from its left edge, clamped at both ends.
-    let tap = |texels: &[f32], at: f32| {
-        let centre = at - 0.5;
-        let below = centre.floor();
-        let fraction = centre - below;
-        let texel = |index: f32| texels[(index.max(0.0) as usize).min(texels.len() - 1)];
-        texel(below) * (1.0 - fraction) + texel(below + 1.0) * fraction
-    };
-    let region: Vec<f32> = (0..width).map(|index| edge_backdrop(left + index)).collect();
-    let stretch = width as f32 / small as f32;
-    let reduced: Vec<f32> = (0..small)
-        .map(|index| tap(&region, (index as f32 + 0.5) * stretch))
-        .collect();
-    let step = GLASS_RADIUS / 3.0 * downscale;
-    let weights: Vec<f32> = (-4..=4_i32)
-        .map(|index| (-0.5 * (index * index) as f32 / 2.25).exp())
-        .collect();
-    let total: f32 = weights.iter().sum();
-    let blurred: Vec<f32> = (0..small)
-        .map(|index| {
-            let centre = index as f32 + 0.5;
-            (-4..=4_i32)
-                .zip(&weights)
-                .map(|(tap_index, weight)| weight * tap(&reduced, centre + step * tap_index as f32))
-                .sum::<f32>()
-                / total
-        })
-        .collect();
-    tap(&blurred, (x - left) as f32 / stretch + 0.5 / stretch)
-}
-
-/// Renders the edge backdrop with a blurred node over `quad` at group `opacity`, its backdrop sampled at `downscale`, and
-/// returns the readback.
-fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8, downscale: f32) -> Option<Image> {
-    let size = Size::new(64, 64);
-    let mut renderer = gles(size)?;
-    let mut frame = OutputFrame::new();
-    frame.set_background(Color::BLACK);
-    frame.push_layer(Layer::Solid(Solid::new(Rect::new(32, 0, 32, 64), Color::WHITE)));
-    let mut effects = Effects::new();
-    effects
-        .push(Pass::Blur(BlurParams {
-            downscale,
-            ..blur(GLASS_RADIUS)
-        }))
-        .expect("a blur");
-    let glass = LayerParts {
-        quad,
-        radius: 0.0,
-        silhouette: None,
-        effects: &effects,
-        colour: Some(Color::from_rgba8(200, 100, 50, alpha)),
-        tint: Color::WHITE,
-        opacity,
-        src: TextureMap::WHOLE,
-        backdrop: None,
-        program_backdrop: None,
-    };
-    renderer
-        .paint(&frame, Scale::IDENTITY, &[Rect::new(0, 0, 64, 64)], Some(&glass))
-        .expect("drawn");
-    Some(renderer.screenshot().expect("a readback"))
-}
-
-/// Asserts the probe at (x, 32) matches the isolated-group formula to `GLASS_TOLERANCE`.
-fn assert_glass_pixel(image: &Image, x: i32, opacity: f32, alpha: u8, quad: Rect, downscale: f32) {
-    let expected = glass_expected(opacity, alpha, x, quad, downscale);
-    let got = probe(image, x, 32);
-    for channel in 0..3 {
-        let want = expected[channel] * 255.0;
-        assert!(
-            (f32::from(got[channel]) - want).abs() <= GLASS_TOLERANCE,
-            "g {opacity}, a {alpha}, x {x}, downscale {downscale}, channel {channel}: got {}, want {want:.1}",
-            got[channel]
-        );
-    }
-}
-
-#[test]
-fn the_reduced_blur_model_differs_from_the_full_one_where_the_test_probes() {
-    // The two models are not interchangeable at the probe next to the edge: one of them must be the one checked.
-    let quad = Rect::new(16, 0, 32, 64);
-    let (full, reduced) = (glass_blur(40, quad, 1.0), glass_blur(40, quad, 0.5));
-    assert!((full - 0.9563).abs() < 1e-3, "{full}");
-    assert!((reduced - 0.9699).abs() < 1e-3, "{reduced}");
-}
-
-#[test]
-fn a_blurred_node_composites_as_one_isolated_group() {
-    let quad = Rect::new(16, 0, 32, 64);
-    // Translucent glass fully blurred behind; opaque glass at half opacity; a transparent
-    // cut-out at half opacity, which is the blur alone; and a layer at zero opacity, which is
-    // the backdrop alone. Each at full resolution and at the default half.
-    for downscale in [1.0, 0.5] {
-        for (opacity, alpha) in [(1.0, 77), (0.5, 255), (0.5, 0), (0.0, 77)] {
-            let Some(image) = glass_over_edge(quad, opacity, alpha, downscale) else {
-                return;
-            };
-            for x in [24, 40] {
-                assert_glass_pixel(&image, x, opacity, alpha, quad, downscale);
-            }
-        }
-    }
-}
-
-#[test]
-fn a_blur_reaches_nothing_outside_its_node() {
-    // A probe just left of the edge is black in the backdrop, but its blur is not: the taps
-    // reach the white side. Outside the node it must stay the backdrop's black.
-    assert!(reference_blur(edge_backdrop, 28, 3) * 255.0 > 15.0);
-    let Some(image) = glass_over_edge(Rect::new(40, 0, 8, 64), 1.0, 255, BlurParams::default().downscale) else {
-        return;
-    };
-    let [red, _, _, _] = probe(&image, 28, 32);
-    assert!(red <= 2, "outside the node the backdrop is untouched: {red}");
-}
-
-#[test]
-fn a_blurred_node_fades_monotonically_with_group_opacity() {
-    let quad = Rect::new(16, 0, 32, 64);
-    let mut reds = Vec::new();
-    for opacity in [1.0, 0.75, 0.5, 0.25, 0.0] {
-        let Some(image) = glass_over_edge(quad, opacity, 77, BlurParams::default().downscale) else {
-            return;
-        };
-        reds.push(probe(&image, 40, 32)[0]);
-    }
-    assert!(
-        reds.windows(2).all(|pair| pair[1] > pair[0]),
-        "the white side rises as the group fades to the backdrop: {reds:?}"
-    );
 }
 
 #[test]

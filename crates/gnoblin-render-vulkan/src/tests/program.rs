@@ -317,3 +317,71 @@ fn the_cost_of_a_program_is_reported_under_its_key() {
     );
     clean(&vulkan);
 }
+
+/// The program the pool tests draw: a half-size copy of the backdrop, inverted back at full size.
+fn reduced_invert() -> Program {
+    Program::new(
+        vec![
+            program_pass(COPY, PassInput::Backdrop, 2, &[]),
+            program_pass(INVERT, PassInput::Pass(0), 1, &[]),
+        ],
+        4.0,
+    )
+}
+
+#[test]
+fn a_steady_program_makes_no_images() {
+    let size = Size::new(64, 64);
+    let Some(mut vulkan) = renderer(size) else { return };
+    let mut layers = red_over_blue();
+    layers.push(glass(Rect::new(8, 8, 48, 48), Color::TRANSPARENT, reduced_invert()));
+    let frame = frame_of(size, layers);
+    render(&mut vulkan, &frame);
+    let made = vulkan.blur_images.made();
+    assert!(made > 0, "the first frames made images for the program's passes");
+    for _ in 0..3 {
+        vulkan.draw(&frame, Scale::IDENTITY).expect("a steady frame");
+    }
+    assert_eq!(
+        vulkan.blur_images.made(),
+        made,
+        "a steady frame asks the pool for the images it already has"
+    );
+    assert!(vulkan.footprint().scratch > 0, "the pool's images are counted");
+    assert_eq!(
+        vulkan.footprint().releasable,
+        vulkan.footprint().scratch,
+        "and can be given back"
+    );
+    clean(&vulkan);
+}
+
+#[test]
+fn a_program_nobody_damaged_costs_nothing() {
+    let size = Size::new(64, 64);
+    let Some(mut vulkan) = renderer(size) else { return };
+    let glass_at = Rect::new(40, 40, 20, 20);
+    let mut layers = red_over_blue();
+    layers.push(glass(glass_at, Color::TRANSPARENT, reduced_invert()));
+    render(&mut vulkan, &frame_of(size, layers));
+    assert!(
+        vulkan.blur_images.len() > 0,
+        "the first frames made images for the program"
+    );
+    // The next frame damages a corner nowhere near the program's layer, or what it reads.
+    let mut corner = OutputFrame::new();
+    corner.set_background(Color::BLACK);
+    corner.push_damage(Rect::new(0, 0, 8, 8));
+    for layer in red_over_blue() {
+        corner.push_layer(layer);
+    }
+    corner.push_layer(glass(glass_at, Color::TRANSPARENT, reduced_invert()));
+    let before = vulkan.blur_images.made();
+    vulkan.draw(&corner, Scale::IDENTITY).expect("the second frame");
+    assert_eq!(
+        vulkan.blur_images.made(),
+        before,
+        "no image was made for a program nobody reads"
+    );
+    clean(&vulkan);
+}

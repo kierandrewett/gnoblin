@@ -19,11 +19,11 @@
 //!   source rectangle and scaled with linear filtering. The pixels are premultiplied, as the
 //!   protocol says a shm buffer's are, and are blended with `ONE, ONE_MINUS_SRC_ALPHA`.
 //! - **Opacity** and **tint** per layer, in the same shader the GLES renderer runs.
-//! - **Effects**: outer and inset shadows, a background, borders, the backdrop blur, a filter's grade and its blur, in the
-//!   paint order of `DESIGN.md` ("Paint order of one layer") and with the same shaders as GLES. A solid colour is graded
-//!   on the CPU by [`grade::apply`](gnoblin_render_frame::grade::apply) and a layer's pixels in the fragment stage. A
-//!   blur is drawn into images before the frame (`blur.rs`), from the layers below, so a partial redraw blurs what a full
-//!   one does.
+//! - **Effects**: outer and inset shadows, a background, borders, a filter's grade and its blur, and a plugin's effect
+//!   program, in the paint order of `DESIGN.md` ("Paint order of one layer") and with the same shaders as GLES. A solid
+//!   colour is graded on the CPU by [`grade::apply`](gnoblin_render_frame::grade::apply) and a layer's pixels in the
+//!   fragment stage. A program's passes are drawn into images before the frame (`blur.rs`), from the layers below, so a
+//!   partial redraw draws what a full one does.
 //! - **The portal overlay and the cursor**, nearest-sampled, with the pixels under each saved
 //!   so a capture can leave the overlay (always) and the cursor (when asked) out.
 //! - **Output scale**: a frame's rectangles are logical and the target is physical, converted
@@ -589,15 +589,14 @@ pub struct Vulkan {
 /// The renderer of one output, under the name the design uses for it.
 pub type VulkanOutput = Vulkan;
 
-/// What the Vulkan renderer draws: a blur, a shadow, a border, a background, an inset shadow and a filter (its grade and
-/// its blur) with the same shaders as GLES, the blur into images drawn before the frame, a plugin's shader, a plugin's effect
-/// program (its passes into images drawn before the frame, as a blur's), and a View's subtree into an image when the device
-/// has a depth-stencil format to draw it with.
+/// What the Vulkan renderer draws: a shadow, a border, a background, an inset shadow and a filter (its grade and its blur)
+/// with the same shaders as GLES, a filter's blur into images drawn before the frame, a plugin's shader, a plugin's effect
+/// program (its passes into images drawn before the frame, as a filter's blur), and a View's subtree into an image when
+/// the device has a depth-stencil format to draw it with.
 impl Vulkan {
     /// What this renderer's code draws on a device that has a depth-stencil format.
     pub const DRAWS: Draws = Draws {
         effect_kinds: &[
-            "blur",
             "shadow",
             "border",
             "background",

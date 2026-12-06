@@ -821,8 +821,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -832,8 +832,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -843,8 +843,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"background\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"background\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 12.0, spread: 0.0, colour: \"#112233ff\", width: 0.0, offset: 0.0, inset: false, frame: false, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           }
@@ -901,8 +901,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 4.0, blur_radius: 40.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 4.0, blur_radius: 40.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 10.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -912,9 +912,9 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 4.0, blur_radius: 20.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 30.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 1.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 4.0, blur_radius: 20.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 30.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -924,8 +924,8 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 4.0, blur_radius: 20.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 30.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 4.0, blur_radius: 20.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }",
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 30.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           }
@@ -1009,7 +1009,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 2.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -1019,7 +1019,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 16.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 16.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           },
@@ -1029,7 +1029,7 @@
             "op": "set",
             "value": {
               "effects": [
-                "Properties { kind: \"shadow\", downscale: 2, passes: 3, algorithm: \"kawase\", noise: 0.0, brightness: 1.0, contrast: 1.0, saturation: 1.0, tint: \"\", offset_x: 0.0, offset_y: 0.0, blur_radius: 16.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
+                "Properties { kind: \"shadow\", brightness: 1.0, contrast: 1.0, saturation: 1.0, offset_x: 0.0, offset_y: 0.0, blur_radius: 16.0, spread: 0.0, colour: \"#00000080\", width: 0.0, offset: 0.0, inset: false, frame: true, source: \"\", params: [] }"
               ]
             }
           }

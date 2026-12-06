@@ -236,9 +236,6 @@ pub(crate) struct Mapping {
     pub(crate) unapplied: Vec<String>,
 }
 
-/// The compositor's fixed backdrop blur radius.
-const BACKDROP_BLUR_RADIUS: f64 = 12.0;
-
 /// The largest blur a `filter` effect takes, in logical pixels (`gnoblin-render`'s `MAX_BLUR_RADIUS`).
 const MAX_FILTER_BLUR: f64 = 100.0;
 
@@ -671,73 +668,26 @@ fn wire_colour(text: &str) -> String {
 
 /// What a resolved style becomes on the node: a node `corner_radius`, and the `effects` list in paint order. Outer `shadows` are
 /// `shadow` effects that follow the window's whole frame, inset `shadows` are `shadow` effects with `inset` that follow its own
-/// shape, `borders` are `border` effects and the `backdropFilter` is one backdrop blur whose saturation, brightness and contrast are
-/// the products of the chain's. A `ShaderFilter` of either filter list is one `shader` effect (the `backdropFilter`'s first), placed
-/// after the blur: it is written only while `user_shaders` (the seat's capability) is on, and at most [`MAX_SHADERS`] of them. The
-/// `backdropFilter`'s first `ProgramFilter` is one `program` effect after the shaders, under the same switch; a window draws one, so
-/// a later one is said in `unapplied`. The `background` is one `background` effect. The `filter`'s other elements are one `filter`
-/// effect: its blurs add as Gaussians do (the root of the sum of their squares) and its saturation, brightness and contrast are the
-/// products of the chain's, as for the backdrop. Whether the renderer draws a kind is the compositor's to say (the node's `skipped`),
-/// not the style's.
+/// shape and `borders` are `border` effects. The compositor draws no backdrop blur or grade of its own, so a `BlurFilter`,
+/// `SaturateFilter`, `BrightnessFilter` or `ContrastFilter` in the `backdropFilter` is said in `unapplied`; a blur behind a window
+/// is a `ProgramFilter`. A `ShaderFilter` of either filter list is one `shader` effect (the `backdropFilter`'s first): it is
+/// written only while `user_shaders` (the seat's capability) is on, and at most [`MAX_SHADERS`] of them. The `backdropFilter`'s
+/// first `ProgramFilter` is one `program` effect after the shaders, under the same switch; a window draws one, so a later one is
+/// said in `unapplied`. The `background` is one `background` effect. The `filter`'s other elements are one `filter` effect: its
+/// blurs add as Gaussians do (the root of the sum of their squares) and its saturation, brightness and contrast are the products
+/// of the chain's. Whether the renderer draws a kind is the compositor's to say (the node's `skipped`), not the style's.
 pub(crate) fn map_style(computed: &Computed, user_shaders: bool) -> Mapping {
     let mut effects = Vec::new();
     let mut unapplied = Vec::new();
     let backdrop = computed.list(ListProp::BackdropFilter);
-    let blurs: Vec<f64> = backdrop
-        .iter()
-        .filter_map(|entry| {
-            if let Entry::Blur(radius) = entry {
-                Some(*radius)
-            } else {
-                None
-            }
-        })
-        .collect();
-    let grade =
-        |pick: fn(&Entry) -> Option<f64>| backdrop.iter().filter_map(pick).fold(1.0, |acc, amount| acc * amount);
-    let saturation = grade(|entry| {
-        if let Entry::Saturate(amount) = entry {
-            Some(*amount)
-        } else {
-            None
-        }
-    });
-    let brightness = grade(|entry| {
-        if let Entry::Brightness(amount) = entry {
-            Some(*amount)
-        } else {
-            None
-        }
-    });
-    let contrast = grade(|entry| {
-        if let Entry::Contrast(amount) = entry {
-            Some(*amount)
-        } else {
-            None
-        }
-    });
-    if blurs.iter().any(|radius| *radius > 0.0) {
-        if blurs
-            .iter()
-            .any(|radius| *radius > 0.0 && *radius != BACKDROP_BLUR_RADIUS)
-        {
-            unapplied.push(format!(
-                "backdropFilter: the compositor blurs at a fixed radius of {BACKDROP_BLUR_RADIUS}, so a BlurFilter's radius only switches the blur on"
-            ));
-        }
-        if [saturation, brightness, contrast].iter().any(|n| *n > MAX_GRADE) {
-            unapplied.push(format!(
-                "backdropFilter: a combined saturate, brightness or contrast above {MAX_GRADE} is drawn as {MAX_GRADE}"
-            ));
-        }
-        let mut blur = Effect::new(EffectKind::Blur);
-        blur.saturation = saturation.min(MAX_GRADE);
-        blur.brightness = brightness.min(MAX_GRADE);
-        blur.contrast = contrast.min(MAX_GRADE);
-        effects.push(blur);
-    } else if [saturation, brightness, contrast].iter().any(|n| *n != 1.0) {
+    if backdrop.iter().any(|entry| {
+        matches!(
+            entry,
+            Entry::Blur(_) | Entry::Saturate(_) | Entry::Brightness(_) | Entry::Contrast(_)
+        )
+    }) {
         unapplied.push(
-            "backdropFilter: saturate, brightness and contrast are drawn with the backdrop blur, and there is none in the chain"
+            "backdropFilter: the compositor draws no backdrop blur or grade, so a BlurFilter, SaturateFilter, BrightnessFilter or ContrastFilter in it is not drawn; a blur behind a window is a ProgramFilter (the bundled `blur` plugin draws one)"
                 .to_owned(),
         );
     }
@@ -946,12 +896,23 @@ mod tests {
     }
 
     #[test]
-    fn a_shader_filter_is_one_shader_effect_after_the_blur_and_before_the_shadows() {
+    fn a_backdrop_blur_or_grade_is_not_drawn_and_the_style_says_what_replaces_it() {
+        let computed = style_with(&[(ListProp::BackdropFilter, vec![Entry::Blur(12.0), Entry::Saturate(1.5)])]);
+        let mapping = map_style(&computed, true);
+        assert!(mapping.effects.is_empty(), "nothing is written: {:?}", mapping.effects);
+        assert_eq!(mapping.unapplied.len(), 1, "{:?}", mapping.unapplied);
+        assert!(
+            mapping.unapplied[0].starts_with("backdropFilter: the compositor draws no backdrop blur or grade")
+                && mapping.unapplied[0].contains("ProgramFilter"),
+            "{}",
+            mapping.unapplied[0]
+        );
+    }
+
+    #[test]
+    fn a_shader_filter_is_one_shader_effect_before_the_shadows() {
         let computed = style_with(&[
-            (
-                ListProp::BackdropFilter,
-                vec![Entry::Blur(12.0), shader("back", &[1.0])],
-            ),
+            (ListProp::BackdropFilter, vec![shader("back", &[1.0])]),
             (ListProp::Filter, vec![shader("content", &[0.5, 2.0])]),
             (
                 ListProp::Shadows,
@@ -969,14 +930,13 @@ mod tests {
         assert_eq!(
             kinds(&mapping),
             [
-                (EffectKind::Blur, String::new()),
                 (EffectKind::Shader, "back".to_owned()),
                 (EffectKind::Shader, "content".to_owned()),
                 (EffectKind::Shadow, String::new()),
             ],
             "the backdrop's shaders come first, then the content's, and the style's other effects keep their places"
         );
-        assert_eq!(mapping.effects[2].params, [0.5, 2.0]);
+        assert_eq!(mapping.effects[1].params, [0.5, 2.0]);
         assert!(
             mapping.unapplied.is_empty(),
             "a shader filter alone leaves nothing unapplied: {:?}",
@@ -987,15 +947,11 @@ mod tests {
     #[test]
     fn with_user_shaders_off_a_shader_filter_is_not_written_and_each_list_that_holds_one_says_why() {
         let computed = style_with(&[
-            (ListProp::BackdropFilter, vec![Entry::Blur(12.0), shader("back", &[])]),
+            (ListProp::BackdropFilter, vec![shader("back", &[])]),
             (ListProp::Filter, vec![shader("content", &[])]),
         ]);
         let mapping = map_style(&computed, false);
-        assert_eq!(
-            kinds(&mapping),
-            [(EffectKind::Blur, String::new())],
-            "the blur is written, the shaders are not"
-        );
+        assert!(mapping.effects.is_empty(), "the shaders are not written");
         assert_eq!(mapping.unapplied.len(), 2, "{:?}", mapping.unapplied);
         for (note, list) in mapping.unapplied.iter().zip(["backdropFilter", "filter"]) {
             assert!(
@@ -1032,15 +988,15 @@ mod tests {
     fn a_program_filter_is_one_program_effect_with_its_passes_and_pad_and_a_second_one_is_said() {
         let computed = style_with(&[(
             ListProp::BackdropFilter,
-            vec![Entry::Blur(12.0), program("glass", 17.0), program("other", 3.0)],
+            vec![program("glass", 17.0), program("other", 3.0)],
         )]);
         let mapping = map_style(&computed, true);
         assert_eq!(
             mapping.effects.iter().map(|effect| effect.kind).collect::<Vec<_>>(),
-            [EffectKind::Blur, EffectKind::Program],
-            "the blur, then the first program"
+            [EffectKind::Program],
+            "the first program"
         );
-        let written = &mapping.effects[1];
+        let written = &mapping.effects[0];
         assert_eq!(written.pad, 17.0);
         assert_eq!(written.program.len(), 2);
         assert_eq!(written.program[0].source, "glass-reduce");
@@ -1257,7 +1213,6 @@ mod tests {
     #[test]
     fn the_background_and_the_filter_sit_after_the_shaders_and_before_the_shadows() {
         let mut computed = style_with(&[
-            (ListProp::BackdropFilter, vec![Entry::Blur(12.0)]),
             (ListProp::Filter, vec![shader("content", &[]), Entry::Saturate(0.5)]),
             (
                 ListProp::Shadows,
@@ -1269,7 +1224,6 @@ mod tests {
         assert_eq!(
             kinds(&mapping).iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
             [
-                EffectKind::Blur,
                 EffectKind::Shader,
                 EffectKind::Background,
                 EffectKind::Filter,

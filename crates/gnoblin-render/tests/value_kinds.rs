@@ -8,7 +8,7 @@ use gnoblin_render::transaction::{
     ClassInfo, Code, MAX_EFFECTS, MAX_LIST, MAX_TEXT_BYTES, PropertyInfo, TreeOp, TreeRefusal, TreeTransaction,
     TreeValue, ValueType, validate_and_apply,
 };
-use gnoblin_render::{BlurParams, Effects, Pass, Shadow};
+use gnoblin_render::{Border, Effects, FilterParams, Pass, Shadow};
 use gnoblin_render::{NodeSpec, Scene};
 use gnoblin_types::{Color, NodeId, Rect, Vec3};
 
@@ -311,37 +311,55 @@ fn list_double_refuses_a_text_value() {
     );
 }
 
+/// A border, which a node holds eight of.
+fn border() -> Pass {
+    Pass::Border(Border {
+        width: 2.0,
+        offset: 0.0,
+        inset: false,
+        color: Color::BLACK,
+    })
+}
+
+/// A shadow, outer or `inset`; a node holds eight of each.
+fn shadow(inset: bool) -> Pass {
+    Pass::Shadow(Shadow {
+        offset: Vec3::new(0.0, 4.0, 0.0),
+        blur: 12.0,
+        spread: 0.0,
+        opacity: 1.0,
+        color: Color::BLACK,
+        frame: false,
+        inset,
+    })
+}
+
+/// `len` passes that every kind's own cap lets through, up to 24: borders, then shadows, then inset shadows.
+fn passes(len: usize) -> Vec<Pass> {
+    (0..len)
+        .map(|index| match index / 8 {
+            0 => border(),
+            1 => shadow(false),
+            _ => shadow(true),
+        })
+        .collect()
+}
+
 #[test]
 fn effects_at_the_cap_are_accepted() {
     let mut scene = scene();
     let win = node(&mut scene, 0x100, "Window");
-    let blur = Pass::Blur(BlurParams {
-        radius: 4.0,
-        passes: 2,
-        ..BlurParams::default()
-    });
-    assert!(
-        apply(
-            &mut scene,
-            set(win, "effects", TreeValue::Effects(vec![blur; MAX_EFFECTS]))
-        )
-        .is_none()
-    );
+    assert!(apply(&mut scene, set(win, "effects", TreeValue::Effects(passes(MAX_EFFECTS)))).is_none());
 }
 
 #[test]
 fn effects_over_the_cap_are_too_large() {
     let mut scene = scene();
     let win = node(&mut scene, 0x100, "Window");
-    let blur = Pass::Blur(BlurParams {
-        radius: 4.0,
-        passes: 2,
-        ..BlurParams::default()
-    });
     assert_refused(
         apply(
             &mut scene,
-            set(win, "effects", TreeValue::Effects(vec![blur; MAX_EFFECTS + 1])),
+            set(win, "effects", TreeValue::Effects(passes(MAX_EFFECTS + 1))),
         ),
         Code::TooLarge,
     );
@@ -351,11 +369,7 @@ fn effects_over_the_cap_are_too_large() {
 fn an_accepted_effects_list_is_the_nodes_effect_chain() {
     let mut scene = scene();
     let win = node(&mut scene, 0x100, "Window");
-    let blur = Pass::Blur(BlurParams {
-        radius: 4.0,
-        passes: 2,
-        ..BlurParams::default()
-    });
+    let blur = border();
     let shadow = Pass::Shadow(Shadow {
         offset: Vec3::new(0.0, 4.0, 0.0),
         blur: 12.0,
@@ -396,15 +410,11 @@ fn an_accepted_effects_list_is_the_nodes_effect_chain() {
 fn a_refused_effects_list_leaves_the_chain_alone() {
     let mut scene = scene();
     let win = node(&mut scene, 0x100, "Window");
-    let blur = Pass::Blur(BlurParams {
-        radius: 4.0,
-        passes: 2,
-        ..BlurParams::default()
-    });
+    let blur = border();
     assert!(apply(&mut scene, set(win, "effects", TreeValue::Effects(vec![blur.clone()]))).is_none());
-    let too_blurry = Pass::Blur(BlurParams {
-        passes: 9,
-        ..BlurParams::default()
+    let too_blurry = Pass::Filter(FilterParams {
+        saturate: 3.0,
+        ..FilterParams::IDENTITY
     });
     assert_refused(
         apply(

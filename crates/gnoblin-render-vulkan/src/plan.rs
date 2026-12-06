@@ -432,10 +432,9 @@ pub(super) enum Pieces {
     Picture,
 }
 
-/// Whether an effect chain has a backdrop blur, a filter that blurs, or a program: what draws through `blur.rs`'s images.
+/// Whether an effect chain has a filter that blurs or a program: what draws through `blur.rs`'s images.
 pub(super) fn has_blur(effects: &Effects) -> bool {
     effects.passes().iter().any(|pass| match pass {
-        Pass::Blur(blur) => blur.radius > 0.0,
         Pass::Filter(filter) => filter.blur > 0.0,
         Pass::Program(_) => true,
         _ => false,
@@ -1177,13 +1176,6 @@ pub(super) fn layer_shape(layer: &Layer, index: usize, scale: Scale, sizes: &Tex
         painted,
         factor: parts.factor,
     })
-}
-
-/// The parts of `outer` that `inner` does not cover, as rectangles that do not overlap.
-pub(super) fn around(outer: Rect, inner: Rect) -> Vec<Rect> {
-    let mut parts = Vec::new();
-    subtract(outer, inner, &mut parts);
-    parts
 }
 
 /// A logical rectangle of the frame as physical pixels of the output, by the rule every renderer shares.

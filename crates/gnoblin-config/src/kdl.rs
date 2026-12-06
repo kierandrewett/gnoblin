@@ -11,7 +11,9 @@
 //! Every top-level node is an `include` (gone by now), a core section, or a section that belongs to a plugin.
 //!
 //! * A core section is a key of [`TOP_LEVEL_KEYS`]. It is lowered with the schema's help and validated by
-//!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was.
+//!   [`Config::from_value`]; a misspelt key inside one is an error, as it always was. A setting the core no longer has
+//!   ([`REMOVED_SETTINGS`]) is a warning that says what replaced it, and the line is dropped, so a file that still writes
+//!   it loads.
 //! * Any other node is a plugin section, named after its plugin: a block, or a leaf with one boolean (`overview false` is
 //!   `overview { enabled false }`; a core section has no such shorthand). `gnoblin-kdl` reads and checks the two keys that
 //!   are the host's (`enabled`, `path`); every other key is the plugin's, except `watch`, a removed key that is a warning and
@@ -68,6 +70,7 @@
 //!
 //! The span table is keyed by [`Path`], not by dotted text, because a key may hold a dot (`org.gnome.Loupe`, `DP-1.1`).
 
+use std::borrow::Cow;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path as FilePath;
@@ -638,6 +641,66 @@ fn distance(left: &str, right: &str) -> usize {
     row[right.len()]
 }
 
+/// A setting of a core section the core no longer has, and what took its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RemovedSetting {
+    /// The core section it was a key of.
+    section: &'static str,
+    /// Its key.
+    key: &'static str,
+    /// What to write instead, as the warning says it.
+    instead: &'static str,
+}
+
+/// The settings of core sections that were removed. A file that still writes one gets a warning naming it and what replaced
+/// it, and the line is dropped, so the rest of its section loads.
+pub(crate) const REMOVED_SETTINGS: &[RemovedSetting] = &[RemovedSetting {
+    section: "compositor",
+    key: "blur",
+    instead: "the blur behind windows is the bundled `blur` plugin's, set in a section of its own name (`blur { radius 12 }`, \
+              or `blur false` for none)",
+}];
+
+/// `node`, a core section, without the [removed](REMOVED_SETTINGS) settings it writes, each one a warning; `node` itself
+/// when it writes none.
+fn without_removed<'n>(node: &'n Node, diagnostics: &mut Vec<Diagnostic>) -> Cow<'n, Node> {
+    let removed = |child: &Node| {
+        REMOVED_SETTINGS
+            .iter()
+            .find(|setting| setting.section == node.name && setting.key == child.name)
+    };
+    let Some(children) = &node.children else {
+        return Cow::Borrowed(node);
+    };
+    let mut dropped = false;
+    for child in children {
+        if let Some(setting) = removed(child) {
+            dropped = true;
+            diagnostics.push(Diagnostic::warning(
+                Some(child.span),
+                format!(
+                    "`{section}.{key}` was removed, and this line does nothing: {instead}; delete the line",
+                    section = setting.section,
+                    key = setting.key,
+                    instead = setting.instead,
+                ),
+            ));
+        }
+    }
+    if !dropped {
+        return Cow::Borrowed(node);
+    }
+    let mut kept = node.clone();
+    kept.children = Some(
+        children
+            .iter()
+            .filter(|child| removed(child).is_none())
+            .cloned()
+            .collect(),
+    );
+    Cow::Owned(kept)
+}
+
 /// Lowers the merged tree of `loaded`, which [`read`] merged with the schema's collections and core sections: there is no other
 /// way in, so no tree is lowered without the merge of a collection's entries and its check for an entry written twice.
 fn lower(loaded: &Loaded) -> Lowered {
@@ -662,6 +725,11 @@ fn lower(loaded: &Loaded) -> Lowered {
             _ => foreign.push(node),
         }
     }
+    let cleaned: Vec<Cow<'_, Node>> = core
+        .iter()
+        .map(|node| without_removed(node, &mut lowerer.diagnostics))
+        .collect();
+    let core: Vec<&Node> = cleaned.iter().map(Cow::as_ref).collect();
     let mut document = BTreeMap::new();
     lowerer.children(&core, &[], &Path::root(), &mut document);
 

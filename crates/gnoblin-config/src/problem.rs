@@ -185,7 +185,7 @@ mod tests {
         Problem::new(
             path,
             Fault::UnknownKey {
-                accepted: &["debug", "blur"],
+                accepted: &["debug", "renderer"],
             },
         )
     }
@@ -195,7 +195,7 @@ mod tests {
         let problem = unknown(Path::root().key("compositor").key("debug2"));
         assert_eq!(
             problem.to_string(),
-            "compositor.debug2: unknown setting; accepted: debug, blur"
+            "compositor.debug2: unknown setting; accepted: debug, renderer"
         );
     }
 

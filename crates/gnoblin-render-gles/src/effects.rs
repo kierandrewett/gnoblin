@@ -1,12 +1,14 @@
-//! The effects of one layer: outer and inset shadows, the backdrop blur, the background, the filter, the layer's own
+//! The effects of one layer: outer and inset shadows, the program's glass, the background, the filter, the layer's own
 //! pixels and the borders, in the order "Paint order of one layer" in `crates/gnoblin-render-vulkan/DESIGN.md` fixes.
 //!
 //! The order is by kind, whatever order the effects are listed in; within a kind the list order is the paint order.
 //!
 //! 1. Outer shadows, on the frame, at the layer's opacity as well as their own.
-//! 2. Backdrop blur, into a group the layer's own paint joins.
+//! 2. The program's glass, into a group the layer's own paint joins.
 //! 3. Backgrounds, then 4. inset shadows, then 5. the layer's pixels, in that group (or on the frame).
 //! 6. Borders, on the frame: a border reaches outside the layer, past the group's corner clip.
+//!
+//! The compositor draws no backdrop blur of its own: a blur behind a layer is a plugin's program.
 //!
 //! # The filter
 //!
@@ -14,27 +16,14 @@
 //!
 //! - A grade alone grades each piece as it is drawn. A solid colour is graded on the CPU by [`grade::apply`], exactly, and
 //!   the layer's pixels in the surface pass by `gnoblin_grade`; a plugin's shader pass grades its own result.
-//! - A blur draws the pieces into a *picture* of
-//!   their own at the layer's painted extent grown by the blur's reach, blurs the picture with the same sweeps as the
-//!   backdrop blur, and composes it over the frame with the layer's tint and opacity, graded as one. It is not clipped by
-//!   the corner radius, so it spills past the edge. A layer that also has a backdrop blur draws that glass first, outside
-//!   the picture, so the filter does not blur the glass.
-//!
-//! # The backdrop blur's downscale and grain
-//!
-//! `downscale` d reduces the copied region to `ceil(size * d)` by successive halvings through a bilinear tap (each halving
-//! averages 2x2 texels exactly), blurs that at radius `radius * d`, and scales it back up with linear filtering when it
-//! is written into the group. The grade, tint and grain belong to that last write, at full resolution: grain made at the
-//! small size would be stretched into blobs. At d = 1 the last vertical sweep is that write.
-//!
-//! Grain is counted from the layer's own top-left corner, so it moves with the layer. The write that carries it is made
-//! over the layer's rectangle; the margin around it, which only a stacked blur reads, is written without grain.
+//! - A blur draws the pieces into a *picture* of their own at the layer's painted extent grown by the blur's reach, blurs the
+//!   picture with horizontal and vertical sweeps of the separable Gaussian, and composes it over the frame with the layer's
+//!   tint and opacity, graded as one. It is not clipped by the corner radius, so it spills past the edge. A layer that also
+//!   has a program draws that glass first, outside the picture, so the filter does not blur the glass.
 
 use std::time::Instant;
 
-use gnoblin_render::{
-    BlurParams, Effects, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, PassInput, Program, ShaderPass,
-};
+use gnoblin_render::{Effects, FilterParams, Pass, PassInput, Program, ShaderPass};
 use gnoblin_render_frame::effect::{
     self, BlurReach, BorderRing, InsetShadow, OuterShadow, ProgramArea, casts_inset, casts_outer, grade_of,
 };
@@ -99,75 +88,6 @@ fn sweep(
     device.blend_premultiplied()?;
     drawn?;
     device.end()
-}
-
-/// The last write of a backdrop blur: what is blurred, graded, tinted and given grain, written into the group.
-struct Resolve<'b> {
-    /// The blurred picture.
-    source: Texture,
-    /// Where the source's first texel sits in output pixels, and how many output pixels it spans.
-    origin: (i32, i32),
-    span: Size,
-    /// One more tap along the source, in its texture units: the last vertical sweep, or none.
-    step: [f32; 2],
-    /// The rectangle the blur keeps.
-    region: Rect,
-    /// The layer's own rectangle, which carries the grain.
-    dst: Rect,
-    /// What the write may touch.
-    write: Rect,
-    blur: &'b BlurParams,
-}
-
-impl Resolve<'_> {
-    fn run(
-        &self,
-        device: &mut GlContext,
-        passes: &Passes,
-        bytes: &mut Vec<u8>,
-        into: &Framebuffer,
-    ) -> Result<(), RenderError> {
-        device.begin(into)?;
-        device.blend_replace()?;
-        device.scissor(Some(self.write));
-        // The margin around the layer is only read by a stacked blur, so it has no grain; the layer's own rectangle is
-        // written again, over it, with the grain counted from its top-left.
-        let drawn = self.draw(device, passes, bytes, self.region, 0.0).and_then(|()| {
-            if self.blur.noise > 0.0 {
-                self.draw(device, passes, bytes, self.dst, self.blur.noise)
-            } else {
-                Ok(())
-            }
-        });
-        device.blend_premultiplied()?;
-        drawn
-    }
-
-    fn draw(
-        &self,
-        device: &mut GlContext,
-        passes: &Passes,
-        bytes: &mut Vec<u8>,
-        quad: Rect,
-        noise: f32,
-    ) -> Result<(), RenderError> {
-        let relative = Rect::new(quad.x - self.origin.0, quad.y - self.origin.1, quad.width, quad.height);
-        let mut uniforms = Uniforms::surface(quad, flipped_mapping(relative, self.span), self.blur.tint, 1.0, 0.0);
-        uniforms.params = [self.step[0], self.step[1], 0.0, 0.0];
-        uniforms.grade = [self.blur.saturation, self.blur.brightness, self.blur.contrast, noise];
-        passes.blur.pack(&uniforms, bytes);
-        device.draw(&passes.blur, bytes, quad, Some(self.source), QuadPlacement::FLAT)
-    }
-}
-
-/// The size one halving of `size` reaches towards `goal`: half, rounded up, but not below the goal.
-fn halved(size: u32, goal: u32) -> u32 {
-    if size > goal { size.div_ceil(2).max(goal) } else { size }
-}
-
-/// `size * downscale`, rounded up, at least a pixel and at most the size itself.
-fn scaled(size: u32, downscale: f32) -> u32 {
-    ((size as f32 * downscale).ceil() as u32).clamp(1, size.max(1))
 }
 
 impl Painter<'_> {
@@ -337,78 +257,6 @@ impl Painter<'_> {
                 },
             )
         }
-    }
-
-    /// Blurs the pixels behind a layer into the layer's group, and reports whether it did.
-    ///
-    /// The first blur of a layer copies the frame's backdrop into the group. A later blur reads what the group already
-    /// holds, so stacked blurs compound in order. The backdrop is what was drawn before the layer, not what it covers.
-    ///
-    /// One pass is a horizontal sweep of the separable Gaussian in [`gnoblin_render_frame::shader::sources::BLUR`] into
-    /// the second scratch target, then a vertical sweep back. `blur.passes` such passes run in turn, so each sweep reads
-    /// what the one before wrote. The grade (saturation, brightness, contrast, then the tint mixed over the result) and
-    /// the grain belong to the last write only, so repeated passes do not compound them: see the module docs for how
-    /// `blur.downscale` changes where that write happens.
-    ///
-    /// The copied region is the layer's rectangle grown by the kernel's reach, so the taps near the layer's edge read
-    /// blurred pixels rather than the scratch target's clearing colour. Each pass spreads the taps by one reach, so the
-    /// margin grows with the pass count; the group keeps that whole region, so that ring is the only price of it.
-    pub(crate) fn blur(&mut self, dst: Rect, blur: BlurParams, grouped: bool) -> Result<bool, RenderError> {
-        let BlurReach { radius, reach } = BlurReach::backdrop(&blur, self.scale.as_f64() as f32);
-        let output = Rect::from_size(self.physical);
-        let Some(rect) = dst.intersection(output) else {
-            return Ok(false);
-        };
-        let sweeps = blur.passes.clamp(1, MAX_BLUR_PASSES);
-        let region = Rect::new(
-            rect.x.saturating_sub(reach as i32),
-            rect.y.saturating_sub(reach as i32),
-            rect.width + 2 * reach,
-            rect.height + 2 * reach,
-        )
-        .intersection(output)
-        .unwrap_or(rect);
-        self.ensure_scratch()?;
-        let downscale = blur.downscale.clamp(MIN_BLUR_DOWNSCALE, 1.0);
-        let small = Size::new(scaled(region.width, downscale), scaled(region.height, downscale));
-        let Self {
-            device,
-            target,
-            scratch,
-            passes,
-            bytes,
-            physical,
-            background,
-            clip,
-            ..
-        } = self;
-        let Some([first, second]) = scratch.as_mut() else {
-            return Ok(false);
-        };
-        if !grouped {
-            // The scratch target starts as the frame's background everywhere the copy does not reach, so a blur that
-            // samples past the output repeats a colour the frame defined.
-            device.clear(first, *background);
-            device.copy(target, first, region)?;
-        }
-        let job = BackdropBlur {
-            region,
-            dst,
-            // Only the last write is scissored to the damage, which the frame expects.
-            write: region.intersection(*clip).unwrap_or(region),
-            radius,
-            sweeps,
-            blur: &blur,
-        };
-        let done = if small.width == region.width && small.height == region.height {
-            job.full(device, passes, bytes, first, second, *physical)
-        } else {
-            job.reduced(device, passes, bytes, first, *physical, small, downscale)
-        };
-        // Back to the damage scissor, which the rest of this rectangle's passes expect.
-        device.scissor(Some(*clip));
-        done?;
-        Ok(true)
     }
 
     /// Draws a layer whose filter blurs as a picture: the pieces of the layer into a target
@@ -829,135 +677,5 @@ impl Painter<'_> {
         );
         shaders.clock.end(device, started, key, Instant::now());
         drawn
-    }
-}
-
-/// One backdrop blur: the region it keeps and how it is swept.
-struct BackdropBlur<'b> {
-    /// The layer's rectangle grown by the kernel's reach and clipped to the output.
-    region: Rect,
-    /// The layer's own rectangle.
-    dst: Rect,
-    /// What the last write may touch.
-    write: Rect,
-    /// The blur radius in physical pixels at full resolution.
-    radius: f32,
-    sweeps: u32,
-    blur: &'b BlurParams,
-}
-
-impl BackdropBlur<'_> {
-    /// At full resolution: horizontal and vertical sweeps in the scratch targets over the region, the last vertical sweep
-    /// being the write that grades.
-    fn full(
-        &self,
-        device: &mut GlContext,
-        passes: &Passes,
-        bytes: &mut Vec<u8>,
-        first: &Framebuffer,
-        second: &Framebuffer,
-        physical: Size,
-    ) -> Result<(), RenderError> {
-        let step = (self.radius / 3.0).max(0.5);
-        for sweep_index in 0..self.sweeps {
-            sweep(device, passes, bytes, first, second, self.region, [step, 0.0])?;
-            if sweep_index + 1 < self.sweeps {
-                sweep(device, passes, bytes, second, first, self.region, [0.0, step])?;
-            }
-        }
-        Resolve {
-            source: second.texture(),
-            origin: (0, 0),
-            span: physical,
-            step: [0.0, step / physical.height as f32],
-            region: self.region,
-            dst: self.dst,
-            write: self.write,
-            blur: self.blur,
-        }
-        .run(device, passes, bytes, first)
-    }
-
-    /// At a fraction of the resolution: the region is halved down to `small` through bilinear taps, blurred there at the
-    /// radius scaled by `downscale`, and written back up into the group through the grade.
-    #[allow(clippy::too_many_arguments)]
-    fn reduced(
-        &self,
-        device: &mut GlContext,
-        passes: &Passes,
-        bytes: &mut Vec<u8>,
-        first: &Framebuffer,
-        physical: Size,
-        small: Size,
-        downscale: f32,
-    ) -> Result<(), RenderError> {
-        let mut leased: Vec<Framebuffer> = Vec::new();
-        let done = self.reduce_and_blur(device, passes, bytes, first, physical, small, downscale, &mut leased);
-        for target in leased {
-            device.give_back(target);
-        }
-        done
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn reduce_and_blur(
-        &self,
-        device: &mut GlContext,
-        passes: &Passes,
-        bytes: &mut Vec<u8>,
-        first: &Framebuffer,
-        physical: Size,
-        small: Size,
-        downscale: f32,
-        leased: &mut Vec<Framebuffer>,
-    ) -> Result<(), RenderError> {
-        let mut size = Size::new(self.region.width, self.region.height);
-        let mut source = first.texture();
-        let mut mapping = flipped_mapping(self.region, physical);
-        while size != small {
-            let next = Size::new(halved(size.width, small.width), halved(size.height, small.height));
-            leased.push(device.lease(next)?);
-            let Some(picture) = leased.last() else {
-                return Err(RenderError::Failed);
-            };
-            let area = Rect::from_size(next);
-            let uniforms = Uniforms::surface(area, mapping, Color::WHITE, 1.0, 0.0);
-            device.begin(picture)?;
-            device.blend_replace()?;
-            passes.surface.pack(&uniforms, bytes);
-            let drawn = device.draw(&passes.surface, bytes, area, Some(source), QuadPlacement::FLAT);
-            device.blend_premultiplied()?;
-            drawn?;
-            source = picture.texture();
-            mapping = flipped_mapping(area, next);
-            size = next;
-        }
-        leased.push(device.lease(small)?);
-        let (Some(second), Some(reduced)) = (leased.pop(), leased.last()) else {
-            return Err(RenderError::Failed);
-        };
-        let area = Rect::from_size(small);
-        // The same tap step as at full resolution, in the reduced picture's own pixels: the blur's width in the output
-        // does not depend on `downscale`.
-        let step = (self.radius / 3.0).max(0.5) * downscale;
-        let swept = (0..self.sweeps).try_for_each(|_| {
-            sweep(device, passes, bytes, reduced, &second, area, [step, 0.0])?;
-            sweep(device, passes, bytes, &second, reduced, area, [0.0, step])
-        });
-        let written = swept.and_then(|()| {
-            Resolve {
-                source: reduced.texture(),
-                origin: (self.region.x, self.region.y),
-                span: Size::new(self.region.width, self.region.height),
-                step: [0.0, 0.0],
-                region: self.region,
-                dst: self.dst,
-                write: self.write,
-                blur: self.blur,
-            }
-            .run(device, passes, bytes, first)
-        });
-        leased.push(second);
-        written
     }
 }

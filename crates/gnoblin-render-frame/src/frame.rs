@@ -752,18 +752,16 @@ impl OutputFrame {
         }
     }
 
-    /// Grows the damage so that a layer with a backdrop blur or a program is redrawn whole whenever anything near it is.
+    /// Grows the damage so that a layer with a program is redrawn whole whenever anything near it is.
     ///
-    /// A blur reads the pixels behind its layer, and a renderer redraws only the damage, so the pixels it reads outside the
-    /// damage are the ones the last frame left there: the layer's own blurred output, not the backdrop. Blurring those again
-    /// seams the picture along the damage's edge. A blurred layer is therefore damaged in full when the damage reaches the
-    /// layer or the margin its blur reads around it, and since that can bring another blurred layer into reach, it repeats
+    /// A program that reads the backdrop (a blur) reads the pixels behind its layer, and a renderer redraws only the damage, so
+    /// the pixels it reads outside the damage are the ones the last frame left there: the layer's own output, not the backdrop.
+    /// Blurring those again seams the picture along the damage's edge. Such a layer is therefore damaged in full when the damage
+    /// reaches the layer or the margin it reads around it, and since that can bring another such layer into reach, it repeats
     /// until none is left. The damage may be larger than what changed and never smaller.
     ///
-    /// The margin is stated in the frame's logical pixels and is generous: the passes of a blur each reach a third of a
-    /// radius four times over, and a downscaled blur reads a whole block more. A program reads as far as its `pad` says, and an
-    /// eighth-size pass a block of eight pixels more: everything its glass shows depends on that margin, so a change there
-    /// redraws the layer.
+    /// A program reads as far as its `pad` says, and an eighth-size pass a block of eight pixels more: everything its glass
+    /// shows depends on that margin, so a change there redraws the layer.
     pub fn expand_damage_for_blur(&mut self) {
         let blurred: Vec<(Rect, i32)> = self
             .layers
@@ -778,9 +776,6 @@ impl OutputFrame {
                     .passes()
                     .iter()
                     .filter_map(|pass| match pass {
-                        Pass::Blur(blur) if blur.radius > 0.0 => {
-                            Some((blur.passes as f32 * (blur.radius * 4.0 / 3.0 + 3.0) + 16.0).ceil() as i32)
-                        }
                         Pass::Program(program) => Some(program.pad().ceil() as i32 + PROGRAM_BLOCK_MARGIN),
                         _ => None,
                     })
@@ -1097,17 +1092,15 @@ mod tests {
         assert!(frame.layers().is_empty(), "nothing to draw, nothing described");
     }
 
-    fn glass(rect: Rect, radius: f32) -> Layer {
-        use gnoblin_render::BlurParams;
+    /// A layer whose program blurs what is behind it, reading 32 logical pixels around it.
+    fn glass(rect: Rect) -> Layer {
+        use gnoblin_render::{PassInput, Program, ProgramPass};
         let mut solid = Solid::new(rect, Color::TRANSPARENT);
+        let pass = ProgramPass::new("fn draw() {}", PassInput::Backdrop, None, 2, &[]);
         solid
             .effects
-            .push(Pass::Blur(BlurParams {
-                radius,
-                passes: 2,
-                ..BlurParams::default()
-            }))
-            .expect("a blur");
+            .push(Pass::Program(Program::new(vec![pass], 32.0)))
+            .expect("a program");
         Layer::Solid(solid)
     }
 
@@ -1115,7 +1108,7 @@ mod tests {
     fn damage_that_touches_a_blurred_layer_grows_to_the_whole_layer() {
         let glass_rect = Rect::new(100, 100, 200, 120);
         let mut frame = OutputFrame::new();
-        frame.push_layer(glass(glass_rect, 8.0));
+        frame.push_layer(glass(glass_rect));
         frame.push_damage(Rect::new(150, 150, 4, 4));
         frame.expand_damage_for_blur();
         assert!(
@@ -1125,7 +1118,7 @@ mod tests {
         );
         // Damage outside the layer but inside what its blur reads is just as stale.
         let mut near = OutputFrame::new();
-        near.push_layer(glass(glass_rect, 8.0));
+        near.push_layer(glass(glass_rect));
         near.push_damage(Rect::new(90, 150, 4, 4));
         near.expand_damage_for_blur();
         assert!(near.damage().iter().any(|damaged| glass_rect.is_inside(*damaged)));
@@ -1134,12 +1127,12 @@ mod tests {
     #[test]
     fn damage_out_of_reach_of_a_blurred_layer_is_left_alone() {
         let mut frame = OutputFrame::new();
-        frame.push_layer(glass(Rect::new(100, 100, 200, 120), 8.0));
+        frame.push_layer(glass(Rect::new(100, 100, 200, 120)));
         frame.push_damage(Rect::new(600, 500, 4, 4));
         frame.expand_damage_for_blur();
         assert_eq!(frame.damage(), &[Rect::new(600, 500, 4, 4)]);
         let mut none = OutputFrame::new();
-        none.push_layer(glass(Rect::new(100, 100, 200, 120), 8.0));
+        none.push_layer(glass(Rect::new(100, 100, 200, 120)));
         none.expand_damage_for_blur();
         assert!(none.damage().is_empty(), "no damage stays none");
     }
@@ -1148,8 +1141,8 @@ mod tests {
     fn a_layer_the_growth_brings_into_reach_of_another_grows_too() {
         let (first, second) = (Rect::new(100, 100, 100, 100), Rect::new(230, 100, 100, 100));
         let mut frame = OutputFrame::new();
-        frame.push_layer(glass(first, 8.0));
-        frame.push_layer(glass(second, 8.0));
+        frame.push_layer(glass(first));
+        frame.push_layer(glass(second));
         frame.push_damage(Rect::new(110, 110, 2, 2));
         frame.expand_damage_for_blur();
         assert!(

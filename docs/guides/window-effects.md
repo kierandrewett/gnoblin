@@ -1,6 +1,6 @@
 # Window effects
 
-A window's opacity, corners, shadows, borders, blur and shaders come from its style. A
+A window's opacity, corners, shadows, borders, filters and shaders come from its style. A
 [plugin](/write-a-plugin) sets the style on every window, on a workspace, on the windows a
 query selects, or on one window. A property you do not set is inherited from the scope below.
 
@@ -36,7 +36,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 | `shadows`         | A list of shadows, at most 8              | none    | Shadows behind the window, or inside it.       |
 | `borders`         | A list of borders, at most 8              | none    | Strokes around the frame.                      |
 | `background`      | A colour, or empty text for none          | none    | Fills the window's shape below its content.    |
-| `backdrop_filter` | A list of filters, at most 8              | none    | Blurs and grades what is behind the window.    |
+| `backdrop_filter` | A list of filters, at most 8              | none    | Shaders and programs over what is behind it.   |
 | `filter`          | A list of filters, at most 8              | none    | Blurs, grades or shades the window's own look. |
 
 Each property has a getter and a `set_` method, such as `set_corner_radius(..)`. A colour is `#rgb`, `#rgba`, `#rrggbb` or
@@ -92,25 +92,12 @@ A list you read from a style is a copy. Change it and write it back, or edit it 
 
 The first change to a list a scope inherits gives that scope its own copy, and nobody else's list changes.
 
-### Frost a window
+### Blur what is behind a window
 
-A frosted window is a blur and a little saturation behind it:
-
-```rust
-use gnoblin::std::{BlurFilter, ClientStyle, SaturateFilter};
-use gnoblin::std::prelude::*;
-
-#[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Result<()> {
-    let objects = g.objects()?.std()?;
-    let style = ClientStyle::of_clients(&objects)?;
-    style.set_backdrop_filter(&[BlurFilter::default().into(), SaturateFilter::default().into()])?;
-    Ok(())
-}
-```
-
-A grade on the backdrop takes effect only with a blur behind the window. Translucent windows show the blur; an opaque
-window hides it.
+The compositor has no blur of its own behind a window. A `BlurFilter`, `SaturateFilter`, `BrightnessFilter` or
+`ContrastFilter` in a `backdrop_filter` is kept in the list but not drawn, and the window's `style_warnings` say so. A blur
+behind a window is an [effect program](#effect-programs), which is what the bundled `blur` plugin writes: see [Blur
+behind windows](#blur-behind-windows).
 
 ## What each renderer draws
 
@@ -122,7 +109,8 @@ window with a shader is drawn without it. A property that no renderer draws is s
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
   Its blur spills past the layer's edge.
 - A per-corner radius is drawn as the largest of the four, and the style reports it as `not applied`.
-- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or blur, and keeps its corner radius.
+- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or program, and keeps its corner
+  radius.
 - On Vulkan an outer shadow fades with the window's opacity, as in CSS.
 
 `style_warnings` lists what a limit of the renderer or the compositor changed for a window, in the form
@@ -131,8 +119,7 @@ window with a shader is drawn without it. A property that no renderer draws is s
 ## Write your own shader
 
 A shader is a small GPU program that decides the colour of each pixel of a window. A `ShaderFilter` in a style's `filter`
-or `backdrop_filter` list gives a window one. The shaders of `backdrop_filter` come first, after its blur, then those of
-`filter`.
+or `backdrop_filter` list gives a window one. The shaders of `backdrop_filter` come first, then those of `filter`.
 
 ```rust
 use gnoblin::std::{ClientStyle, Filter, ShaderFilter};

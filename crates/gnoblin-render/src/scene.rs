@@ -2070,7 +2070,7 @@ fn child_index(index: Option<usize>, len: usize) -> Result<usize, SceneError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effect::{BlurParams, Border, Pass, Shadow};
+    use crate::effect::{Border, Pass, Shadow};
 
     fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
         Rect::new(x, y, width, height)
@@ -2730,16 +2730,15 @@ mod tests {
     }
 
     #[test]
-    fn a_blur_pass_does_not_extend_the_bounds() {
+    fn a_background_pass_does_not_extend_the_bounds() {
         let mut scene = Scene::new();
         let node = NodeId::new(1);
         let mut spec = NodeSpec::new(rect(30, 40, 100, 100));
         spec.effects
-            .push(Pass::Blur(BlurParams {
-                radius: 24.0,
-                ..BlurParams::default()
-            }))
-            .expect("blur");
+            .push(Pass::Background {
+                color: gnoblin_types::Color::new(0.0, 0.0, 0.0, 0.5),
+            })
+            .expect("background");
         scene.insert(node, spec).expect("node");
         assert_eq!(scene.absolute_bounds(node), Some(rect(30, 40, 100, 100)));
     }

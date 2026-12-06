@@ -5,10 +5,11 @@
 //! echoes the passes the scene kept. The `window.add_effect` call and the window's `effect`
 //! objects this replaced are gone.
 //!
-//! `blur`, `shadow` (outer, or inset with `inset`), `border`, `background`, `filter`, `shader` and `program` exist. Any other
+//! `shadow` (outer, or inset with `inset`), `border`, `background`, `filter`, `shader` and `program` exist. Any other
 //! kind is an error with a reason, as is a `shader` or a `program` while the `compositor.user-shaders` setting is off or when
 //! a source does not validate, and the caller refuses the whole list rather than draw part of it. A value outside the
-//! renderer's documented range is refused by [`Pass::validate`], and its text is the reason.
+//! renderer's documented range is refused by [`Pass::validate`], and its text is the reason. A `blur` is refused with a reason
+//! that names its replacement: the compositor draws no backdrop blur of its own, a plugin draws one as a `program`.
 //!
 //! A shader's or a program pass's source is checked by a [`ShaderCheck`] the caller passes: the compositor's compiles the
 //! source with the renderers' validator and asks the frame-cost watchdog, which this crate cannot name. [`UserShadersOff`] is
@@ -18,8 +19,8 @@ use gnoblin_proto::tree::{effect, effect_pass};
 use gnoblin_types::{Color, Vec3};
 
 use crate::{
-    BlurParams, Border, FilterParams, MAX_PROGRAM_PASSES, MAX_SHADER_PARAMS, Pass, PassInput, Program, ProgramPass,
-    ShaderKey, ShaderPass, Shadow,
+    Border, FilterParams, MAX_PROGRAM_PASSES, MAX_SHADER_PARAMS, Pass, PassInput, Program, ProgramPass, ShaderKey,
+    ShaderPass, Shadow,
 };
 
 /// What a write of a `shader` or `program` entry is checked against besides its params, in this order: whether the session
@@ -75,12 +76,6 @@ impl ShaderCheck for UserShadersOff {
     }
 }
 
-/// The blur radius, in logical pixels, every blur effect draws with.
-///
-/// The `effect` record has no radius property, so the compositor fixes one. It sits inside the
-/// renderer's accepted range and is the single value to change if the record gains a radius.
-const BLUR_RADIUS: f32 = 12.0;
-
 /// The render pass one wire entry draws as.
 ///
 /// `shaders` says whether a `shader` entry is accepted (the `compositor.user-shaders` setting), which sources are refused
@@ -93,7 +88,10 @@ const BLUR_RADIUS: f32 = 12.0;
 /// or `#rrggbbaa`, or a value the renderer's range check rejects.
 pub fn pass_from_wire(entry: &effect::Properties, shaders: &dyn ShaderCheck) -> Result<Pass, String> {
     match entry.kind.as_str() {
-        "blur" => blur_pass(entry),
+        "blur" => Err(
+            "the compositor draws no `blur` effect: a blur behind a node is a `program` (the bundled `blur` plugin draws one)"
+                .to_owned(),
+        ),
         "shadow" => shadow_pass(entry),
         "border" => border_pass(entry),
         "background" => background_pass(entry),
@@ -104,22 +102,10 @@ pub fn pass_from_wire(entry: &effect::Properties, shaders: &dyn ShaderCheck) -> 
     }
 }
 
-/// The wire entry a render pass echoes as. A blur's colour is the tint and a shadow's is its
-/// colour; each channel is quantised to eight bits, the form the compositor accepts.
+/// The wire entry a render pass echoes as. A shadow's colour is quantised to eight bits a channel, the form the compositor
+/// accepts.
 pub fn wire_from_pass(pass: &Pass) -> effect::Properties {
     match pass {
-        Pass::Blur(blur) => effect::Properties {
-            kind: "blur".to_owned(),
-            downscale: u64::from(blur.downscale.recip().round().clamp(1.0, f32::MAX) as u32),
-            passes: u64::from(blur.passes),
-            blur_radius: f64::from(blur.radius),
-            brightness: f64::from(blur.brightness),
-            contrast: f64::from(blur.contrast),
-            saturation: f64::from(blur.saturation),
-            noise: f64::from(blur.noise),
-            tint: hex_colour(blur.tint),
-            ..effect::Properties::default()
-        },
         Pass::Shadow(shadow) => effect::Properties {
             kind: "shadow".to_owned(),
             offset_x: shadow.offset.x,
@@ -256,31 +242,6 @@ fn shader_pass(entry: &effect::Properties, shaders: &dyn ShaderCheck) -> Result<
     Ok(pass)
 }
 
-/// The blur pass an entry asks for, validated against the renderer's ranges.
-///
-/// `downscale` on the wire is the divisor (`1 / downscale` of full resolution), so the pass's
-/// fraction is its reciprocal. A divisor of zero gives a non-finite fraction and is refused by
-/// the range check rather than here.
-fn blur_pass(entry: &effect::Properties) -> Result<Pass, String> {
-    let tint = if entry.tint.is_empty() {
-        Color::TRANSPARENT
-    } else {
-        parse_colour(&entry.tint)?
-    };
-    let pass = Pass::Blur(BlurParams {
-        radius: BLUR_RADIUS,
-        passes: u32::try_from(entry.passes).unwrap_or(u32::MAX),
-        downscale: 1.0 / u32::try_from(entry.downscale).unwrap_or(u32::MAX) as f32,
-        tint,
-        brightness: entry.brightness as f32,
-        contrast: entry.contrast as f32,
-        saturation: entry.saturation as f32,
-        noise: entry.noise as f32,
-    });
-    pass.validate().map_err(|error| error.to_string())?;
-    Ok(pass)
-}
-
 /// The shadow pass an entry asks for, validated against the renderer's ranges.
 fn shadow_pass(entry: &effect::Properties) -> Result<Pass, String> {
     let pass = Pass::Shadow(Shadow {
@@ -383,9 +344,6 @@ mod tests {
     fn entry(kind: &str) -> effect::Properties {
         effect::Properties {
             kind: kind.to_owned(),
-            downscale: 2,
-            passes: 3,
-            algorithm: "kawase".to_owned(),
             brightness: 1.0,
             contrast: 1.0,
             saturation: 1.0,
@@ -532,28 +490,13 @@ mod tests {
     }
 
     #[test]
-    fn blur_and_shadow_map_to_their_passes() {
-        assert_eq!(pass(&entry("blur")).map(|pass| pass.name()), Ok("blur"));
+    fn a_shadow_maps_to_its_pass_and_a_blur_names_its_replacement() {
         assert_eq!(pass(&entry("shadow")).map(|pass| pass.name()), Ok("shadow"));
-    }
-
-    #[test]
-    fn blur_carries_the_wire_values_into_the_pass() {
-        let mut blur = entry("blur");
-        blur.downscale = 4;
-        blur.passes = 5;
-        blur.tint = "#ff000080".to_owned();
-        blur.brightness = 1.5;
-        blur.noise = 0.25;
-        let Ok(Pass::Blur(params)) = pass(&blur) else {
-            panic!("a valid blur maps to a blur pass");
-        };
-        assert_eq!(params.radius, BLUR_RADIUS);
-        assert_eq!(params.passes, 5);
-        assert_eq!(params.downscale, 0.25);
-        assert_eq!(params.tint, Color::from_rgba8(255, 0, 0, 128));
-        assert_eq!(params.brightness, 1.5);
-        assert_eq!(params.noise, 0.25);
+        let reason = pass(&entry("blur")).expect_err("the compositor draws no blur");
+        assert!(
+            reason.contains("`program`") && reason.contains("`blur` plugin"),
+            "{reason}"
+        );
     }
 
     #[test]
@@ -568,18 +511,10 @@ mod tests {
 
     #[test]
     fn out_of_range_values_are_refused_with_the_renderers_reason() {
-        let mut blur = entry("blur");
-        blur.passes = 0;
-        let reason = pass(&blur).expect_err("zero passes is refused");
-        assert!(reason.contains("blur.passes"), "{reason}");
-
-        let mut zero = entry("blur");
-        zero.downscale = 0;
-        assert!(pass(&zero).is_err(), "a zero divisor is not a fraction");
-
-        let mut tinted = entry("blur");
-        tinted.tint = "red".to_owned();
-        assert!(pass(&tinted).is_err_and(|reason| reason.contains("colour")));
+        let mut filter = entry("filter");
+        filter.saturation = 3.0;
+        let reason = pass(&filter).expect_err("a saturation over 2 is refused");
+        assert!(reason.contains("filter.saturate"), "{reason}");
     }
 
     #[test]
@@ -601,16 +536,6 @@ mod tests {
 
     #[test]
     fn a_pass_echoes_as_the_entry_that_makes_it() {
-        let mut blur = entry("blur");
-        blur.tint = "#10203040".to_owned();
-        blur.passes = 2;
-        let held = pass(&blur).expect("a blur");
-        let echoed = wire_from_pass(&held);
-        assert_eq!(echoed.kind, "blur");
-        assert_eq!((echoed.downscale, echoed.passes), (2, 2));
-        assert_eq!(echoed.tint, "#10203040");
-        assert_eq!(pass(&echoed), Ok(held), "the echo sets back to the same pass");
-
         let mut shadow = entry("shadow");
         shadow.offset_y = 6.0;
         let held = pass(&shadow).expect("a shadow");

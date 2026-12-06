@@ -229,7 +229,7 @@ pub enum TreeValue {
     /// A list of strings.
     ListText(Vec<String>),
     /// A list of effect passes, at most [`MAX_EFFECTS`] long. The compositor has checked a shader pass's source
-    /// before it gets here; any other kind than blur, shadow, border and shader is refused earlier still.
+    /// before it gets here; any other kind than shadow, border, background, filter, shader and program is refused earlier still.
     Effects(Vec<Pass>),
     /// A node reference, or `None` for nil.
     Node(Option<NodeId>),
@@ -254,7 +254,7 @@ pub enum ValueType {
     ListDouble,
     /// A list of at most [`MAX_LIST`] strings, each at most [`MAX_TEXT_BYTES`] bytes.
     ListText,
-    /// A list of at most [`MAX_EFFECTS`] blur, shadow, border or shader passes, each with finite,
+    /// A list of at most [`MAX_EFFECTS`] shadow, border, background, filter, shader or program passes, each with finite,
     /// in-range values.
     Effects,
     /// A reference to a live node whose class is this class or derives from it, or nil.
@@ -1163,20 +1163,6 @@ fn check_effect_pass(pass: &Pass) -> Result<(), Code> {
 /// Whether any number in a pass is NaN or infinite.
 fn pass_has_non_finite(pass: &Pass) -> bool {
     match pass {
-        Pass::Blur(blur) => [
-            blur.radius,
-            blur.downscale,
-            blur.brightness,
-            blur.contrast,
-            blur.saturation,
-            blur.noise,
-            blur.tint.r,
-            blur.tint.g,
-            blur.tint.b,
-            blur.tint.a,
-        ]
-        .iter()
-        .any(|value| !value.is_finite()),
         Pass::Shadow(shadow) => [
             shadow.offset.x,
             shadow.offset.y,

@@ -1,7 +1,7 @@
 //! Golden pixels for what a node's `effects` list and its colour properties draw, shared by every renderer.
 //!
 //! Each case below is one small fixed scene. A renderer draws it and [`check`] compares every pixel with a picture
-//! checked in under `tests/golden/`, so a change to a blur kernel, a shadow falloff, a tint or the group-opacity rule
+//! checked in under `tests/golden/`, so a change to a filter's blur, a shadow falloff, a tint or the group-opacity rule
 //! shows as a diff in a file, not as a probe that happens to still hold. The two GPU renderers draw the same cases
 //! against the same files: a case one of them draws differently is a disagreement settled by the design
 //! (`crates/gnoblin-render-vulkan/DESIGN.md`, "Effects"), not by whichever picture is newer.
@@ -18,17 +18,16 @@
 //! under a tint, a shadow darker than the backdrop). They run on every picture, including the one a renderer is about to
 //! write, so a wrong golden written by the first renderer to draw a case is caught.
 //!
-//! The software renderer computes blur, shadow, border and background on the CPU, so a case marked `software` is checked
+//! The software renderer computes shadow, border, background and filter on the CPU, so a case marked `software` is checked
 //! against its picture as well. A case it draws differently, or not at all, is marked `false` with the reason beside it.
 //!
 //! The reference models the renderers' own tests share live here too, so a renderer is checked against one model and not
-//! a copy: [`reference_blur`] over [`edge_backdrop`] for the backdrop blur, and [`grade_palette`], [`PARITY_GRADES`] and
-//! [`graded_levels`] for the shader grade against [`grade::apply`].
+//! a copy: [`grade_palette`], [`PARITY_GRADES`] and [`graded_levels`] for the shader grade against [`grade::apply`].
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
-use gnoblin_render::{BlurParams, Border, Effects, FilterParams, Pass, Shadow, Vec3};
+use gnoblin_render::{Border, Effects, FilterParams, Pass, Shadow, Vec3};
 use gnoblin_types::{Color, Rect, RectF, Size};
 use smithay::utils::Transform;
 
@@ -128,22 +127,6 @@ fn shadow() -> Pass {
     })
 }
 
-fn blur() -> Pass {
-    Pass::Blur(BlurParams {
-        radius: 4.0,
-        passes: 2,
-        tint: Color::from_rgba8(255, 255, 255, 40),
-        ..BlurParams::default()
-    })
-}
-
-/// A glass layer: no colour of its own, so what it shows is the blur of what is behind it.
-fn glass() -> Layer {
-    let mut glass = Solid::new(Rect::new(6, 5, 20, 13), Color::TRANSPARENT);
-    glass.effects = one(blur());
-    Layer::Solid(glass)
-}
-
 /// The outside border of the border and filter cases: opaque green.
 fn green() -> Color {
     Color::from_rgba8(0, 200, 0, 255)
@@ -165,11 +148,6 @@ fn clear(dst: Rect, radius: f32, effects: Effects) -> Layer {
     layer.corner_radius = radius;
     layer.effects = effects;
     Layer::Solid(layer)
-}
-
-/// A glass layer over `dst` that blurs with `params` and draws nothing of its own.
-fn glass_of(dst: Rect, params: BlurParams) -> Layer {
-    clear(dst, 0.0, one(Pass::Blur(params)))
 }
 
 /// An inset shadow: the colour falls from the hole's edge inwards over `blur`.
@@ -233,7 +211,7 @@ pub struct Case {
 }
 
 /// The scenes every renderer is held to.
-pub const CASES: [Case; 15] = [
+pub const CASES: [Case; 12] = [
     Case {
         name: "shadow",
         layers: || vec![window(one(shadow()), Color::WHITE, 1.0)],
@@ -248,26 +226,6 @@ pub const CASES: [Case; 15] = [
                 "a shadow darkens the backdrop under the window: {under:?}"
             );
             assert_eq!(rgb(image, 30, 1), PALE, "and leaves the corner alone");
-        },
-    },
-    Case {
-        name: "blur",
-        layers: || vec![glass(), window(Effects::new(), Color::WHITE, 1.0)],
-        software: true,
-        tolerance: BLUR_TOLERANCE,
-        probes: |image| {
-            assert_eq!(rgb(image, 12, 10), ORANGE, "the window is over its glass");
-            // Below the window, across the blue/pale edge: the blur softens it.
-            let blue_side = rgb(image, 15, 17);
-            let pale_side = rgb(image, 16, 17);
-            assert!(
-                blue_side[0] > BLUE[0] + 20,
-                "blue is blurred towards pale: {blue_side:?}"
-            );
-            assert!(
-                pale_side[0] < PALE[0] - 20,
-                "pale is blurred towards blue: {pale_side:?}"
-            );
         },
     },
     Case {
@@ -306,11 +264,10 @@ pub const CASES: [Case; 15] = [
         layers: || {
             let mut chain = Effects::new();
             chain.push(shadow()).expect("a shadow");
-            chain.push(blur()).expect("a blur");
             vec![window(chain, TINT, 0.6)]
         },
         software: true,
-        tolerance: BLUR_TOLERANCE,
+        tolerance: SHAPE_TOLERANCE,
         probes: |image| {
             let window_pixel = rgb(image, 12, 10);
             assert_ne!(
@@ -358,18 +315,10 @@ pub const CASES: [Case; 15] = [
     Case {
         name: "corners",
         layers: || {
-            // Shadow, glass, a half-opaque background and a border on one layer with a radius of 4. The glass is a flat white
-            // (a blur tinted all the way), so the corner it must not reach is plain to see.
+            // A half-opaque background and a border on one layer with a radius of 4, over the backdrop's blue/pale edge. The
+            // case had a shadow under an opaque white glass (a blur tinted all the way) that hid it inside the window; with no
+            // glass the shadow would show through the background, so the shadow's own cases (`shadow`, `stack`) keep it.
             let mut chain = Effects::new();
-            chain.push(shadow()).expect("a shadow");
-            chain
-                .push(Pass::Blur(BlurParams {
-                    radius: 4.0,
-                    passes: 2,
-                    tint: Color::WHITE,
-                    ..BlurParams::default()
-                }))
-                .expect("a blur");
             chain
                 .push(Pass::Background {
                     color: Color::from_rgba8(200, 40, 40, 128),
@@ -378,41 +327,37 @@ pub const CASES: [Case; 15] = [
             chain.push(border(1.0, 0.0, false, green())).expect("a border");
             vec![clear(WINDOW, 4.0, chain)]
         },
-        // The software renderer draws this blur too, but not these pixels: it composes the layer's passes as one group and cuts
-        // the group by the rounded edge once, where the GPU renderers blend each pass with the edge's coverage. The eight
-        // anti-aliased pixels of the four arcs differ by up to 14 levels (tolerance 4); every other pixel is within 3.
+        // The software renderer composes the layer's passes as one group and cuts the group by the rounded edge once, where the
+        // GPU renderers blend each pass with the edge's coverage, so the anti-aliased pixels of the four arcs differ.
         software: false,
-        tolerance: BLUR_TOLERANCE,
+        tolerance: SHAPE_TOLERANCE,
         probes: |image| {
-            // The background at 128 of 255 over the white glass.
+            // The background at 128 of 255 over the backdrop: pale right of the edge, blue left of it.
             let share = 128.0 / 255.0;
-            let fill = [200.0, 40.0, 40.0].map(|channel| 255.0 * (1.0 - share) + channel * share);
-            let fill = rounded(fill);
+            let over = |plain: [u8; 3]| {
+                let fill = [200.0, 40.0, 40.0];
+                rounded([0, 1, 2].map(|i| f32::from(plain[i]) * (1.0 - share) + fill[i] * share))
+            };
             assert_close(
                 rgb(image, 16, 10),
-                fill,
-                BLUR_TOLERANCE,
-                "the background is over the glass",
+                over(PALE),
+                SHAPE_TOLERANCE,
+                "the background is over the backdrop",
             );
             assert_close(
                 rgb(image, 12, 7),
-                fill,
-                BLUR_TOLERANCE,
+                over(BLUE),
+                SHAPE_TOLERANCE,
                 "up to the straight part of its edge",
             );
-            for (x, y) in [(8, 7), (23, 15)] {
+            for (x, y, plain) in [(8, 7, BLUE), (23, 15, PALE)] {
                 let corner = rgb(image, x, y);
-                assert_ne!(
-                    corner,
-                    [255, 255, 255],
-                    "the glass does not reach the corner ({x}, {y}) the radius cut away"
-                );
                 assert!(
                     corner
                         .iter()
-                        .zip(fill)
-                        .any(|(got, plain)| got.abs_diff(plain) > BLUR_TOLERANCE),
-                    "nor does the background: {corner:?}"
+                        .zip(over(plain))
+                        .any(|(got, fill)| got.abs_diff(fill) > SHAPE_TOLERANCE),
+                    "the background does not reach the corner ({x}, {y}) the radius cut away: {corner:?}"
                 );
             }
             assert_eq!(
@@ -520,74 +465,6 @@ pub const CASES: [Case; 15] = [
         },
     },
     Case {
-        name: "blur_downscale",
-        layers: || {
-            // Two glasses across the backdrop's edge, one blurring at half the resolution and one at a quarter.
-            let blur = |downscale: f32| BlurParams {
-                radius: 4.0,
-                passes: 2,
-                downscale,
-                ..BlurParams::default()
-            };
-            vec![
-                glass_of(Rect::new(8, 1, 16, 10), blur(0.5)),
-                glass_of(Rect::new(8, 13, 16, 10), blur(0.25)),
-            ]
-        },
-        software: true,
-        tolerance: BLUR_TOLERANCE,
-        probes: |image| {
-            for y in [5, 17] {
-                let blue_side = rgb(image, 15, y);
-                let pale_side = rgb(image, 16, y);
-                assert!(
-                    blue_side[0] > BLUE[0] + 20,
-                    "row {y}: blue is blurred towards pale: {blue_side:?}"
-                );
-                assert!(
-                    pale_side[0] < PALE[0] - 20,
-                    "row {y}: pale is blurred towards blue: {pale_side:?}"
-                );
-                assert_close(rgb(image, 8, y), BLUE, 12, "the glass's far edge keeps its backdrop");
-                assert_close(rgb(image, 23, y), PALE, 12, "and so does its other side");
-            }
-            assert_eq!(rgb(image, 15, 11), BLUE, "the gap between the glasses is not blurred");
-            assert_eq!(rgb(image, 16, 12), PALE, "on either side of the edge");
-        },
-    },
-    Case {
-        name: "backdrop_grade",
-        layers: || {
-            let grade = BlurParams {
-                radius: 4.0,
-                passes: 2,
-                saturation: 0.0,
-                noise: 0.5,
-                ..BlurParams::default()
-            };
-            vec![glass_of(Rect::new(6, 5, 20, 13), grade)]
-        },
-        software: true,
-        tolerance: BLUR_TOLERANCE,
-        probes: |image| {
-            // No saturation takes the backdrop to its luma grey; grain adds the same amount to every channel.
-            for x in 20..25 {
-                let pixel = rgb(image, x, 10);
-                assert!(
-                    pixel.iter().all(|channel| channel.abs_diff(pixel[0]) <= 1),
-                    "x {x}: the backdrop is grey: {pixel:?}"
-                );
-            }
-            let row: Vec<u8> = (19..26).map(|x| rgb(image, x, 11)[0]).collect();
-            assert!(
-                row.windows(2).any(|pair| pair[0] != pair[1]),
-                "grain makes a flat backdrop uneven: {row:?}"
-            );
-            assert_eq!(rgb(image, 30, 1), PALE, "outside the glass nothing is graded");
-            assert_eq!(rgb(image, 3, 3), BLUE, "on either side");
-        },
-    },
-    Case {
         name: "filter_blur",
         layers: || {
             let filter = Pass::Filter(FilterParams {
@@ -619,8 +496,8 @@ pub const CASES: [Case; 15] = [
     Case {
         name: "shadow_opacity",
         layers: || {
-            // Two half-opaque windows with the same shadow: one over the blue half, one over the pale half and with
-            // glass. The layer's opacity fades its shadow too, whether or not the layer is a group.
+            // Two half-opaque windows with the same shadow: one over the blue half, one over the pale half and with a
+            // filter, which draws the layer as a group. The layer's opacity fades its shadow too, whether or not it is one.
             let shadow = || {
                 Pass::Shadow(Shadow {
                     offset: Vec3::new(0.0, 3.0, 0.0),
@@ -632,16 +509,21 @@ pub const CASES: [Case; 15] = [
                     inset: false,
                 })
             };
-            let mut with_glass = Effects::new();
-            with_glass.push(shadow()).expect("a shadow");
-            with_glass.push(blur()).expect("a blur");
+            let mut with_filter = Effects::new();
+            with_filter.push(shadow()).expect("a shadow");
+            with_filter
+                .push(Pass::Filter(FilterParams {
+                    saturate: 0.5,
+                    ..FilterParams::IDENTITY
+                }))
+                .expect("a filter");
             vec![
                 window_at(Rect::new(3, 5, 10, 8), one(shadow()), Color::WHITE, 0.5),
-                window_at(Rect::new(19, 5, 10, 8), with_glass, Color::WHITE, 0.5),
+                window_at(Rect::new(19, 5, 10, 8), with_filter, Color::WHITE, 0.5),
             ]
         },
         software: true,
-        tolerance: BLUR_TOLERANCE,
+        tolerance: SHAPE_TOLERANCE,
         probes: |image| {
             // Below each window the shadow lies fully over the backdrop, at its alpha (160 of 255) times the opacity.
             let fade = 1.0 - 160.0 / 255.0 * 0.5;
@@ -656,7 +538,7 @@ pub const CASES: [Case; 15] = [
                 rgb(image, 24, 14),
                 under(PALE),
                 SHAPE_TOLERANCE,
-                "and so is the shadow of the glass one",
+                "and so is the shadow of the filtered one",
             );
             let window_pixel = rgb(image, 8, 9);
             let want = rounded(over(floats(ORANGE), 0.5, floats(under(BLUE))));
@@ -1050,27 +932,6 @@ pub fn check_cases(who: &str, cases: &[Case], mut draw: impl FnMut(&OutputFrame)
         };
         check(case, who, &image);
     }
-}
-
-/// The blur of `backdrop` at `x` as `blur.wgsl` computes it: nine taps `step` pixels apart with a Gaussian of sigma 1.5
-/// taps, normalised. It is the model a renderer's backdrop blur is checked against; the backdrop is constant down a
-/// column, so the vertical sweep leaves it as it is.
-#[must_use]
-pub fn reference_blur(backdrop: fn(i32) -> f32, x: i32, step: i32) -> f32 {
-    let mut total = 0.0;
-    let mut weights = 0.0;
-    for index in -4..=4 {
-        let weight = (-0.5 * (index * index) as f32 / 2.25).exp();
-        total += weight * backdrop(x + index * step);
-        weights += weight;
-    }
-    total / weights
-}
-
-/// The blur tests' backdrop, one channel in 0..1: black left of x = 32, white from there on.
-#[must_use]
-pub fn edge_backdrop(x: i32) -> f32 {
-    if x >= 32 { 1.0 } else { 0.0 }
 }
 
 /// 256 straight colours, one pixel each on a 16 by 16 grid, that a renderer's colour grade is checked on.

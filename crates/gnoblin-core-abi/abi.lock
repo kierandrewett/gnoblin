@@ -49,7 +49,6 @@ const | VALUE_NODE | u32 = 6 | 1.0
 const | VALUE_LIST | u32 = 7 | 1.0
 const | VALUE_TEXTS | u32 = 8 | 1.0
 const | VALUE_EFFECTS | u32 = 9 | 1.0
-const | EFFECT_BLUR | u32 = 1 | 1.0
 const | EFFECT_SHADOW | u32 = 2 | 1.0
 const | EFFECT_BORDER | u32 = 3 | 1.0
 const | EFFECT_SHADER | u32 = 4 | 1.0
@@ -235,33 +234,28 @@ field | GnoblinValue.bits | u64 @16 +8 | 1.0
 field | GnoblinValue.ptr | *const c_void @24 +8 | 1.0
 field | GnoblinValue.len | usize @32 +8 | 1.0
 
-struct | GnoblinEffect | size 208 align 8 extensible | 1.0
+struct | GnoblinEffect | size 160 align 8 extensible | 1.0
 
 field | GnoblinEffect.size | u32 @0 +4 | 1.0
 field | GnoblinEffect.kind | u32 @4 +4 | 1.0
-field | GnoblinEffect.downscale | u32 @8 +4 | 1.0
-field | GnoblinEffect.passes | u32 @12 +4 | 1.0
-field | GnoblinEffect.inset | u32 @16 +4 | 1.0
-field | GnoblinEffect.frame | u32 @20 +4 | 1.0
-field | GnoblinEffect.noise | f64 @24 +8 | 1.0
-field | GnoblinEffect.brightness | f64 @32 +8 | 1.0
-field | GnoblinEffect.contrast | f64 @40 +8 | 1.0
-field | GnoblinEffect.saturation | f64 @48 +8 | 1.0
-field | GnoblinEffect.offset_x | f64 @56 +8 | 1.0
-field | GnoblinEffect.offset_y | f64 @64 +8 | 1.0
-field | GnoblinEffect.blur_radius | f64 @72 +8 | 1.0
-field | GnoblinEffect.spread | f64 @80 +8 | 1.0
-field | GnoblinEffect.width | f64 @88 +8 | 1.0
-field | GnoblinEffect.offset | f64 @96 +8 | 1.0
-field | GnoblinEffect.algorithm | GnoblinStr @104 +16 | 1.0
-field | GnoblinEffect.tint | GnoblinStr @120 +16 | 1.0
-field | GnoblinEffect.colour | GnoblinStr @136 +16 | 1.0
-field | GnoblinEffect.source | GnoblinStr @152 +16 | 1.0
-field | GnoblinEffect.params | *const f64 @168 +8 | 1.0
-field | GnoblinEffect.n_params | usize @176 +8 | 1.0
-field | GnoblinEffect.program | *const GnoblinEffectPass @184 +8 | 1.0
-field | GnoblinEffect.n_program | usize @192 +8 | 1.0
-field | GnoblinEffect.pad | f64 @200 +8 | 1.0
+field | GnoblinEffect.inset | u32 @8 +4 | 1.0
+field | GnoblinEffect.frame | u32 @12 +4 | 1.0
+field | GnoblinEffect.brightness | f64 @16 +8 | 1.0
+field | GnoblinEffect.contrast | f64 @24 +8 | 1.0
+field | GnoblinEffect.saturation | f64 @32 +8 | 1.0
+field | GnoblinEffect.offset_x | f64 @40 +8 | 1.0
+field | GnoblinEffect.offset_y | f64 @48 +8 | 1.0
+field | GnoblinEffect.blur_radius | f64 @56 +8 | 1.0
+field | GnoblinEffect.spread | f64 @64 +8 | 1.0
+field | GnoblinEffect.width | f64 @72 +8 | 1.0
+field | GnoblinEffect.offset | f64 @80 +8 | 1.0
+field | GnoblinEffect.colour | GnoblinStr @88 +16 | 1.0
+field | GnoblinEffect.source | GnoblinStr @104 +16 | 1.0
+field | GnoblinEffect.params | *const f64 @120 +8 | 1.0
+field | GnoblinEffect.n_params | usize @128 +8 | 1.0
+field | GnoblinEffect.program | *const GnoblinEffectPass @136 +8 | 1.0
+field | GnoblinEffect.n_program | usize @144 +8 | 1.0
+field | GnoblinEffect.pad | f64 @152 +8 | 1.0
 
 struct | GnoblinEffectPass | size 72 align 8 extensible | 1.0
 

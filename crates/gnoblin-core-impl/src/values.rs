@@ -595,7 +595,13 @@ pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<M
                 .iter()
                 .map(|item| {
                     let kind = match item.kind {
-                        abi::EFFECT_BLUR => "blur",
+                        1 => {
+                            return Err(ValueError::Type(
+                                "1, the backdrop blur, is not an effect kind any more: a blur behind a node is a program \
+                                 (`EFFECT_PROGRAM`, which the bundled `blur` plugin draws)"
+                                    .to_owned(),
+                            ));
+                        }
                         abi::EFFECT_SHADOW => "shadow",
                         abi::EFFECT_BORDER => "border",
                         abi::EFFECT_SHADER => "shader",
@@ -631,14 +637,9 @@ pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<M
                     };
                     Ok(effect::Properties {
                         kind: kind.to_owned(),
-                        downscale: u64::from(item.downscale),
-                        passes: u64::from(item.passes),
-                        algorithm: text(&item.algorithm)?,
-                        noise: item.noise,
                         brightness: item.brightness,
                         contrast: item.contrast,
                         saturation: item.saturation,
-                        tint: text(&item.tint)?,
                         offset_x: item.offset_x,
                         offset_y: item.offset_y,
                         blur_radius: item.blur_radius,
@@ -800,29 +801,27 @@ mod tests {
         raw
     }
 
-    /// The `GnoblinEffect` of a plugin built before the shader fields: 152 bytes, every field up to `colour`.
+    /// The `GnoblinEffect` of a plugin built before the shader fields: 104 bytes, every field up to `colour`.
     #[repr(C)]
     struct FirstEffect {
         size: u32,
         kind: u32,
-        downscale: u32,
-        passes: u32,
         inset: u32,
         frame: u32,
-        numbers: [f64; 10],
-        texts: [GnoblinStr; 3],
+        /// brightness, contrast, saturation, offset_x, offset_y, blur_radius, spread, width, offset.
+        numbers: [f64; 9],
+        /// colour.
+        texts: [GnoblinStr; 1],
     }
 
     fn first_effect(kind: u32) -> FirstEffect {
         FirstEffect {
             size: size_of::<FirstEffect>() as u32,
             kind,
-            downscale: 0,
-            passes: 0,
             inset: 0,
             frame: 0,
-            numbers: [0.0; 10],
-            texts: [GnoblinStr::EMPTY; 3],
+            numbers: [0.0; 9],
+            texts: [GnoblinStr::EMPTY; 1],
         }
     }
 
@@ -837,35 +836,28 @@ mod tests {
     #[test]
     fn the_first_effect_layout_is_what_the_shader_fields_were_appended_to() {
         assert_eq!(size_of::<FirstEffect>(), EFFECT_FIRST_SIZE);
-        assert_eq!(EFFECT_FIRST_SIZE, 152);
+        assert_eq!(EFFECT_FIRST_SIZE, 104);
         assert!(size_of::<abi::GnoblinEffect>() > EFFECT_FIRST_SIZE);
     }
 
     #[test]
     fn an_array_of_effects_built_before_the_shader_fields_reads_at_its_own_stride() {
-        // Two records, each 152 bytes: reading the second at the core's larger size would start in the middle of the first.
-        let mut blur = first_effect(abi::EFFECT_BLUR);
-        blur.downscale = 4;
-        blur.passes = 3;
-        blur.numbers[3] = 1.25;
-        blur.texts[1] = GnoblinStr::borrowed("#102030");
+        // Two records, each 104 bytes: reading the second at the core's larger size would start in the middle of the first.
+        let mut filter = first_effect(abi::EFFECT_FILTER);
+        filter.numbers[2] = 1.25;
         let mut border = first_effect(abi::EFFECT_BORDER);
         border.inset = 1;
-        border.numbers[8] = 2.5;
-        border.texts[2] = GnoblinStr::borrowed("#ff0000");
-        let records = [blur, border];
-        // SAFETY: `records` is a live array of two 152-byte records whose text borrows are static.
+        border.numbers[7] = 2.5;
+        border.texts[0] = GnoblinStr::borrowed("#ff0000");
+        let records = [filter, border];
+        // SAFETY: `records` is a live array of two 104-byte records whose text borrows are static.
         let read = unsafe { read_value(&effects_value(records.as_ptr().cast(), 2), abi::VALUE_EFFECTS) };
         let Ok(MirrorValue::Effects(effects)) = read else {
             panic!("the array did not read: {read:?}");
         };
         assert_eq!(effects.len(), 2);
-        assert_eq!(
-            (effects[0].kind.as_str(), effects[0].downscale, effects[0].passes),
-            ("blur", 4, 3)
-        );
+        assert_eq!(effects[0].kind, "filter");
         assert!((effects[0].saturation - 1.25).abs() < f64::EPSILON);
-        assert_eq!(effects[0].tint, "#102030");
         assert_eq!((effects[1].kind.as_str(), effects[1].inset), ("border", true));
         assert!((effects[1].width - 2.5).abs() < f64::EPSILON);
         assert_eq!(effects[1].colour, "#ff0000");
@@ -879,17 +871,17 @@ mod tests {
     #[test]
     fn a_background_a_filter_and_an_inset_shadow_read_as_their_wire_kinds() {
         let mut background = first_effect(abi::EFFECT_BACKGROUND);
-        background.texts[2] = GnoblinStr::borrowed("#10203080");
+        background.texts[0] = GnoblinStr::borrowed("#10203080");
         let mut filter = first_effect(abi::EFFECT_FILTER);
-        filter.numbers[1] = 1.25;
-        filter.numbers[2] = 1.5;
-        filter.numbers[3] = 0.5;
-        filter.numbers[6] = 4.0;
+        filter.numbers[0] = 1.25;
+        filter.numbers[1] = 1.5;
+        filter.numbers[2] = 0.5;
+        filter.numbers[5] = 4.0;
         let mut shadow = first_effect(abi::EFFECT_SHADOW);
         shadow.inset = 1;
-        shadow.numbers[7] = 3.0;
+        shadow.numbers[6] = 3.0;
         let records = [background, filter, shadow];
-        // SAFETY: `records` is a live array of three 152-byte records whose text borrows are static.
+        // SAFETY: `records` is a live array of three 104-byte records whose text borrows are static.
         let read = unsafe { read_value(&effects_value(records.as_ptr().cast(), 3), abi::VALUE_EFFECTS) };
         let Ok(MirrorValue::Effects(effects)) = read else {
             panic!("the array did not read: {read:?}");
@@ -909,11 +901,13 @@ mod tests {
             (4.0, 0.5, 1.25, 1.5)
         );
         assert_eq!((effects[2].inset, effects[2].spread), (true, 3.0));
-        // 7 is `EFFECT_PROGRAM`; 8 is the first number no kind has.
-        let unknown = first_effect(8);
-        // SAFETY: a live array of one record.
-        let read = unsafe { read_value(&effects_value((&raw const unknown).cast(), 1), abi::VALUE_EFFECTS) };
-        assert!(matches!(read, Err(ValueError::Type(_))), "{read:?}");
+        // 7 is `EFFECT_PROGRAM`; 8 is the first number no kind has, and 1, the backdrop blur, is no kind any more.
+        for gone in [8, 1] {
+            let unknown = first_effect(gone);
+            // SAFETY: a live array of one record.
+            let read = unsafe { read_value(&effects_value((&raw const unknown).cast(), 1), abi::VALUE_EFFECTS) };
+            assert!(matches!(read, Err(ValueError::Type(_))), "{gone}: {read:?}");
+        }
     }
 
     #[test]
@@ -926,18 +920,18 @@ mod tests {
         shader.source = GnoblinStr::borrowed("fn effect() {}");
         shader.params = params.as_ptr();
         shader.n_params = params.len();
-        let mut blur = shader;
-        blur.kind = abi::EFFECT_BLUR;
-        blur.source = GnoblinStr::EMPTY;
-        blur.params = core::ptr::null();
-        blur.n_params = 0;
-        let records = [blur, shader];
+        let mut border = shader;
+        border.kind = abi::EFFECT_BORDER;
+        border.source = GnoblinStr::EMPTY;
+        border.params = core::ptr::null();
+        border.n_params = 0;
+        let records = [border, shader];
         // SAFETY: a live array of two current records.
         let read = unsafe { read_value(&effects_value(records.as_ptr().cast(), 2), abi::VALUE_EFFECTS) };
         let Ok(MirrorValue::Effects(effects)) = read else {
             panic!("the array did not read: {read:?}");
         };
-        assert_eq!(effects[0].kind, "blur");
+        assert_eq!(effects[0].kind, "border");
         assert_eq!(effects[1].kind, "shader");
         assert_eq!(effects[1].source, "fn effect() {}");
         assert_eq!(effects[1].params, [0.5, 2.0]);
@@ -975,13 +969,13 @@ mod tests {
 
     #[test]
     fn an_effect_array_with_a_size_that_cannot_be_a_record_is_malformed() {
-        let mut small = first_effect(abi::EFFECT_BLUR);
-        small.size = 100;
-        let mut odd = first_effect(abi::EFFECT_BLUR);
-        odd.size = 156;
-        let mut second = first_effect(abi::EFFECT_BLUR);
-        second.size = 160;
-        let mixed = [first_effect(abi::EFFECT_BLUR), second];
+        let mut small = first_effect(abi::EFFECT_BORDER);
+        small.size = 96;
+        let mut odd = first_effect(abi::EFFECT_BORDER);
+        odd.size = 108;
+        let mut second = first_effect(abi::EFFECT_BORDER);
+        second.size = 112;
+        let mixed = [first_effect(abi::EFFECT_BORDER), second];
         for (name, ptr, len) in [
             ("a record below the first size", (&raw const small).cast::<u8>(), 1),
             (

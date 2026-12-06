@@ -103,15 +103,15 @@ pub use autostart::{enabled_autostart, keyring_conflict};
 pub use document::{CARRIED_SECTIONS, Config, Salvaged, TOP_LEVEL_KEYS, salvage};
 /// Generated enums and settings, all from `schema/config.toml`.
 pub use generated::{
-    AccelProfile, Accessibility, Appearance, Auth, Autostart, AutostartEntry, AutostartWhen, BackendChoice, Blur,
-    BounceKeys, CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture,
-    Compositor, Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle,
-    ENUM_SPECS, FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint, Handedness, Input,
-    InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy,
-    LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton, PadButtonAction,
-    PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus, StylusAction,
-    StylusEraserMode, Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball,
-    VisualAccessibility, VisualBellType, WindowManagement, Workspace, Xwayland, XwaylandExtension,
+    AccelProfile, Accessibility, Appearance, Auth, Autostart, AutostartEntry, AutostartWhen, BackendChoice, BounceKeys,
+    CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture, Compositor,
+    Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle, ENUM_SPECS,
+    FocusMode, FocusNewWindows, Gesture, GestureDirection, GestureKind, GesturePoint, Handedness, Input, InputSource,
+    InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy, LogConsole,
+    Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton, PadButtonAction, PointingStick,
+    Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus, StylusAction, StylusEraserMode,
+    Tablet, TabletMapping, TapButtonMap, TitlebarAction, ToggleKeys, Touchpad, Trackball, VisualAccessibility,
+    VisualBellType, WindowManagement, Workspace, Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};

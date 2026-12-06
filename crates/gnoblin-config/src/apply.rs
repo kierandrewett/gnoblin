@@ -118,7 +118,6 @@ pub const RULES: &[ApplyRule] = &[
     live("compositor", "visual-bell"),
     unused("compositor", "audible-bell", "nothing reads it yet"),
     live("compositor", "visual-bell-type"),
-    unused("compositor", "blur", "nothing reads it yet"),
     restart(
         "compositor",
         "renderer",
@@ -574,10 +573,10 @@ mod tests {
     #[test]
     fn an_unused_setting_is_reported_when_it_changes() {
         let before = config("{}");
-        let after = config(r#"{"compositor":{"blur":"on"}}"#);
+        let after = config(r#"{"compositor":{"debug":true}}"#);
         let reported = no_effect(&before, &after);
         assert_eq!(reported.len(), 1);
-        assert_eq!(reported[0].setting, "compositor.blur");
+        assert_eq!(reported[0].setting, "compositor.debug");
         assert_eq!(reported[0].kind, UnappliedKind::Ignored);
         assert!(no_effect(&after, &after).is_empty());
     }

@@ -50,20 +50,19 @@
 //! | surface | [`shaders::SURFACE`]   | a client buffer, tinted and corner-clipped    |
 //! | shadow  | [`shaders::SHADOW`]    | a [`Pass::Shadow`], behind its layer          |
 //! | inset shadow | [`shaders::INSET_SHADOW`] | a [`Pass::Shadow`] with `inset`, inside its layer |
-//! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over the backdrop, or over a filtered layer's picture |
+//! | blur    | [`shaders::BLUR`]      | one axis of a Gaussian over a filtered layer's picture |
 //! | downsample | [`shaders::DOWNSAMPLE`] | a supersampled target, averaged to the mode |
 //! | yuv     | [`shaders::YUV`]       | a client's NV12 or P010 buffer, converted once per commit into an RGBA picture (`dmabuf.rs`) |
 //! | shader  | a plugin's source        | a [`Pass::Shader`], in place of the layer's pixels |
 //!
-//! A layer's effects (shadows, backdrop blur, background, inset shadows, filter and borders) are drawn in a fixed order by
-//! kind, whatever order they are listed in; [`effects`] has the order and the rules of the filter's picture and the
-//! blur's downscale and grain.
+//! A layer's effects (shadows, a program's glass, background, inset shadows, filter and borders) are drawn in a fixed
+//! order by kind, whatever order they are listed in; [`effects`] has the order and the rules of the filter's picture.
 //!
 //! # Where the pixels go
 //!
 //! The target is an `RGBA8` texture. The vertex stage maps pixel `y` downwards while clip
-//! space is upwards, so row 0 of the target is the output's top row; a pass that samples the
-//! target (the blur) therefore states its source with a negative v scale
+//! space is upwards, so row 0 of the target is the output's top row; a pass that samples a
+//! picture of the target (a program's pass) therefore states its source with a negative v scale
 //! ([`flipped_mapping`]). `glReadPixels` counts from the *bottom* of a framebuffer, so
 //! [`Gles::screenshot`] reverses the rows it gets. That flip is where a readback can come out
 //! upside down, and `tests::a_readback_is_top_left_first` is what catches it. A scan-out buffer
@@ -89,10 +88,10 @@
 //! 3. **A shadow leaks outside the damage.** Every pass is scissored to the damage it is
 //!    allowed to touch, so a shadow whose padding reaches beyond it leaves those pixels
 //!    alone: `tests::a_shadow_does_not_leave_the_damage`.
-//! 4. **A blur samples outside the output and reads garbage.** The scratch copy is cleared
-//!    to the frame's background, the copy is clamped to the output and the texture clamps at
-//!    its edge, so a blur at the boundary repeats the boundary pixel:
-//!    `tests::a_blur_at_the_edge_repeats_the_edge`.
+//! 4. **A program reads an earlier frame's pixels, or its layer's own shadow, as its backdrop.** The backdrop is copied
+//!    out of the target only where every damage rectangle the layer is drawn in covers the program's area, and before
+//!    the layer draws anything of its own; otherwise the layers below are drawn again:
+//!    `program_tests::a_programs_backdrop_is_copied_from_the_frame_where_the_damage_covers_it_and_equals_the_layers_below_drawn_again`.
 //! 5. **GL state leaks from one frame into the next.** Every frame begins from the state
 //!    [`GlContext::begin`] sets and every pass resets what it changes:
 //!    `tests::a_frame_does_not_inherit_the_last_frames_state`.
@@ -306,13 +305,12 @@ pub struct ScanBuffer {
     _texture: GlesTexture,
 }
 
-/// What the GLES renderer draws: every effect kind (a blur, a shadow, an inset shadow, a border, a background, a filter,
-/// a shader and a program), and a View's subtree into a texture.
+/// What the GLES renderer draws: every effect kind (a shadow, an inset shadow, a border, a background, a filter, a shader
+/// and a program), and a View's subtree into a texture.
 impl Gles {
     /// What this renderer's code draws. Every GLES 3 context it is made on draws all of it.
     pub const DRAWS: Draws = Draws {
         effect_kinds: &[
-            "blur",
             "shadow",
             "inset-shadow",
             "border",
@@ -1524,10 +1522,9 @@ impl Painter<'_> {
 
     /// Draws a layer: its shadow, its backdrop effect, then its own pixels.
     ///
-    /// A layer with a blur is drawn as a group. The blur and the layer's pixels are composed at
-    /// full opacity inside the group, and the finished group is faded over the frame by the
-    /// layer's opacity, so the blur fades with the layer as a browser's `backdrop-filter` does
-    /// under `opacity`.
+    /// A layer with a program is drawn as a group. The program's glass and the layer's pixels are composed at full
+    /// opacity inside the group, and the finished group is faded over the frame by the layer's opacity, so the glass
+    /// fades with the layer as a browser's `backdrop-filter` does under `opacity`.
     fn layer(
         &mut self,
         layer: &Layer,
@@ -1597,7 +1594,7 @@ impl Painter<'_> {
         )
     }
 
-    /// Draws one layer's parts: its shadows, its blur group, then its own pixels, in the order `effects.rs` states.
+    /// Draws one layer's parts: its shadows, its program's group, then its own pixels, in the order `effects.rs` states.
     fn draw_parts(
         &mut self,
         parts: &LayerParts<'_>,
@@ -1652,7 +1649,7 @@ impl Painter<'_> {
         if !flat {
             if !effects.passes().is_empty() {
                 log::warn!(
-                    "unsupported-effect-on-3d: a shadow, blur, border, background, filter or shader on a transformed layer is not drawn"
+                    "unsupported-effect-on-3d: a shadow, border, background, filter, shader or program on a transformed layer is not drawn"
                 );
             }
             return self.content(&paint, opacity, false);
@@ -1660,17 +1657,10 @@ impl Painter<'_> {
         if !picture {
             self.shadows(&paint, opacity)?;
         }
-        let mut grouped = false;
-        for pass in effects.passes() {
-            if let Pass::Blur(blur) = pass
-                && blur.radius > 0.0
-            {
-                grouped |= self.blur(quad, *blur, grouped)?;
-            }
-        }
-        if let Some(program) = effects.program() {
-            grouped |= self.program(&paint, program, program_backdrop)?;
-        }
+        let grouped = match effects.program() {
+            Some(program) => self.program(&paint, program, program_backdrop)?,
+            None => false,
+        };
         if picture {
             // The glass is drawn first, outside the picture, so the filter does not blur it.
             if grouped {
@@ -1691,7 +1681,7 @@ impl Painter<'_> {
             (Ok(()), Some(factor)) => self.fade_group(quad, factor, radius, rounded_to)?,
             (drawn, _) => drawn?,
         }
-        // A border is a stroke over everything else, outside the group the blur's corner clip cuts.
+        // A border is a stroke over everything else, outside the group the glass's corner clip cuts.
         self.borders(&paint, opacity)
     }
 
@@ -1891,7 +1881,7 @@ impl Painter<'_> {
         device.draw(&passes.surface, bytes, quad, Some(texture), QuadPlacement::FLAT)
     }
 
-    /// Starts the layer's group: the layer's own pixels are drawn over the blur it holds.
+    /// Starts the layer's group: the layer's own pixels are drawn over the program's glass it holds.
     fn enter_group(&mut self) -> Result<(), RenderError> {
         let Self {
             device, scratch, clip, ..
@@ -1905,7 +1895,7 @@ impl Painter<'_> {
     }
 
     /// Composes the finished group over the frame at the layer's opacity, `group * opacity +
-    /// frame * (1 - opacity)`, so the blur and the layer's pixels fade together.
+    /// frame * (1 - opacity)`, so the glass and the layer's pixels fade together.
     fn fade_group(
         &mut self,
         dst: Rect,
@@ -1931,8 +1921,8 @@ impl Painter<'_> {
         };
         device.begin(target)?;
         device.scissor(Some(*clip));
-        // The group holds a blurred backdrop that fills its whole quad, so the corner is cut here, from the
-        // layer's own radius and silhouette, rather than leaving the blur square behind a rounded window. The group
+        // The group holds the program's glass, which fills its whole quad, so the corner is cut here, from the
+        // layer's own radius and silhouette, rather than leaving the glass square behind a rounded window. The group
         // goes over the frame like any premultiplied pass, at the layer's opacity and the corner's coverage, so where the
         // corner cuts it the frame shows as it was: a blend that ignored the coverage would darken or clear it.
         let mut uniforms = Uniforms::surface(rect, flipped_mapping(rect, *physical), Color::WHITE, opacity, radius);
@@ -2032,7 +2022,7 @@ struct Shaded {
     backdrop: Option<Texture>,
     /// The filter's grade, which the last pass puts on its result.
     grade: Grade,
-    /// Whether the layer is drawn into its blur group, which the last pass binds.
+    /// Whether the layer is drawn into its program's group, which the last pass binds.
     grouped: bool,
 }
 

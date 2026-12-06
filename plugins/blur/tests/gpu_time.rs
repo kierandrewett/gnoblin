@@ -1,5 +1,5 @@
-//! What the plugin's blur costs the GPU against the blur the renderers drew themselves (`Pass::Blur`), on GLES and on Vulkan.
-//! It is a measurement, not a check, so it is ignored by default; run it on a machine with a real GPU, in release:
+//! What the plugin's blur costs the GPU, on GLES and on Vulkan. It is a measurement, not a check, so it is ignored by
+//! default; run it on a machine with a real GPU, in release:
 //!
 //! ```text
 //! cargo test --release -p gnoblin-plugin-blur --test gpu_time -- --ignored --nocapture
@@ -7,9 +7,9 @@
 //!
 //! Each case draws a 1920 by 1080 output with a 1280 by 800 translucent window over stripes that move one pixel a frame (so no
 //! renderer can keep an old picture), [`FRAMES`] frames after [`WARM_UP`], and reads every frame back so the time is the GPU's
-//! work done. It prints, per renderer and per case, the median time of a frame with no blur, with the built-in blur, with the
-//! plugin's program and with the program masked to a region of two rectangles, the extra each costs over no blur, and the
-//! renderer's own timer of the program's passes (`ShaderTimings`: GPU timer queries where the driver has them).
+//! work done. It prints, per renderer and per case, the median time of a frame with no blur, with the plugin's program and
+//! with the program masked to a region of two rectangles, the extra each costs over no blur, and the renderer's own timer of
+//! the program's passes (`ShaderTimings`: GPU timer queries where the driver has them).
 
 #[path = "../src/program.rs"]
 #[allow(dead_code)]
@@ -17,7 +17,7 @@ mod program;
 
 use std::time::{Duration, Instant};
 
-use gnoblin_render::{BlurParams, Effects, Pass, PassInput, Program, ProgramPass};
+use gnoblin_render::{Effects, Pass, PassInput, Program, ProgramPass};
 use gnoblin_render_frame::frame::{Layer, OutputFrame, Solid};
 use gnoblin_render_frame::shader::ShaderReport;
 use gnoblin_types::{Color, Rect, Scale, Size};
@@ -38,24 +38,6 @@ const FRAMES: usize = 200;
 
 /// The region of the masked case, from the window's top-left: a bar along its top and a panel on its left.
 const REGION: [[f64; 4]; 2] = [[0.0, 0.0, 1280.0, 48.0], [0.0, 48.0, 320.0, 752.0]];
-
-fn built_in(settings: &Settings) -> Pass {
-    Pass::Blur(BlurParams {
-        radius: settings.radius as f32,
-        passes: settings.passes,
-        downscale: 1.0 / settings.downscale as f32,
-        tint: Color::new(
-            settings.tint[0] as f32,
-            settings.tint[1] as f32,
-            settings.tint[2] as f32,
-            settings.tint[3] as f32,
-        ),
-        brightness: settings.brightness as f32,
-        contrast: settings.contrast as f32,
-        saturation: settings.saturation as f32,
-        noise: settings.noise as f32,
-    })
-}
 
 /// The plugin's program; `resolve`, when given, is the source of its last pass instead of the plan's.
 fn programmed(settings: &Settings, resolve: Option<&str>) -> Pass {
@@ -199,17 +181,15 @@ fn table(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> ShaderReport) {
         ms(bare.frame)
     );
     println!(
-        "{renderer}: {:<38} {:>10} {:>10} {:>10} {:>13} {:>13}",
-        "case", "built-in", "program", "masked", "program-pass", "masked-pass"
+        "{renderer}: {:<38} {:>10} {:>10} {:>13} {:>13}",
+        "case", "program", "masked", "program-pass", "masked-pass"
     );
     for (case, settings) in cases() {
-        let built = measure(Some(&built_in(&settings)), &mut draw);
         let whole = measure(Some(&programmed(&settings, None)), &mut draw);
         let masked = measure(Some(&programmed(&settings, Some(&region))), &mut draw);
         let extra = |cost: &Cost| ms(cost.frame.saturating_sub(bare.frame));
         println!(
-            "{renderer}: {case:<38} {:>7.3} ms {:>7.3} ms {:>7.3} ms {:>10.3} ms {:>10.3} ms",
-            extra(&built),
+            "{renderer}: {case:<38} {:>7.3} ms {:>7.3} ms {:>10.3} ms {:>10.3} ms",
             extra(&whole),
             extra(&masked),
             ms(whole.passes),
@@ -220,7 +200,7 @@ fn table(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> ShaderReport) {
 
 #[test]
 #[ignore = "a measurement for a machine with a real GPU: run with --ignored --nocapture, in release"]
-fn gpu_time_of_the_plugins_blur_and_the_built_in_blur_on_gles() {
+fn gpu_time_of_the_plugins_blur_on_gles() {
     let mut renderer = match gnoblin_render_gles::Gles::new(SIZE) {
         Ok(renderer) => renderer,
         Err(error) => {
@@ -238,7 +218,7 @@ fn gpu_time_of_the_plugins_blur_and_the_built_in_blur_on_gles() {
 
 #[test]
 #[ignore = "a measurement for a machine with a real GPU: run with --ignored --nocapture, in release"]
-fn gpu_time_of_the_plugins_blur_and_the_built_in_blur_on_vulkan() {
+fn gpu_time_of_the_plugins_blur_on_vulkan() {
     use gnoblin_render_vulkan::{Vulkan, VulkanError};
     let mut renderer = match Vulkan::new(SIZE) {
         Ok(renderer) => renderer,

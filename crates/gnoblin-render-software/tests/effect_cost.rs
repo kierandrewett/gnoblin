@@ -1,8 +1,8 @@
-//! What a frame with a blurred, shadowed window costs on the CPU path.
+//! What a frame with a shadowed, bordered window costs on the CPU path.
 //!
-//! The software renderer draws a backdrop blur, a soft shadow and an anti-aliased border by computing the pixels in
-//! memory (`src/layers.rs`), which is the most expensive thing it does. This file measures one 1920 by 1080 frame with
-//! one blurred window, whole and with a small damage, so a change that makes the blur slower shows as a number. It is
+//! The software renderer draws a soft shadow and an anti-aliased border by computing the pixels in memory
+//! (`src/layers.rs`), which is the most expensive thing it does. This file measures one 1920 by 1080 frame with one such
+//! window, whole and with a small damage, so a change that makes the effects slower shows as a number. It is
 //! a measurement, not a check, so it is ignored by default:
 //!
 //! ```text
@@ -16,7 +16,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gnoblin_render::{BlurParams, Border, Effects, Pass, Shadow};
+use gnoblin_render::{Border, Effects, Pass, Shadow};
 use gnoblin_render_frame::frame::{Layer, OutputFrame, Solid, Surface, SurfaceSource};
 use gnoblin_render_frame::image::Image;
 use gnoblin_render_software::Software;
@@ -71,16 +71,6 @@ fn window(effects: Effects, opacity: f32) -> Layer {
     })
 }
 
-/// A glass layer over the window's place: no colour of its own, so it shows its backdrop blurred.
-fn glass(blur: BlurParams) -> Layer {
-    let mut effects = Effects::new();
-    effects.push(Pass::Blur(blur)).expect("a blur");
-    let mut glass = Solid::new(WINDOW, Color::TRANSPARENT);
-    glass.corner_radius = 12.0;
-    glass.effects = effects;
-    Layer::Solid(glass)
-}
-
 fn effects() -> Effects {
     let mut effects = Effects::new();
     effects
@@ -105,14 +95,11 @@ fn effects() -> Effects {
     effects
 }
 
-fn frame(blurred: bool, damage: Rect, opacity: f32, effects: Effects) -> OutputFrame {
+fn frame(damage: Rect, opacity: f32, effects: Effects) -> OutputFrame {
     let mut frame = OutputFrame::new();
     frame.set_background(Color::BLACK);
     frame.push_damage(damage);
     backdrop(&mut frame);
-    if blurred {
-        frame.push_layer(glass(BlurParams::default()));
-    }
     frame.push_layer(window(effects, opacity));
     frame
 }
@@ -134,9 +121,9 @@ fn median(mut times: Vec<Duration>) -> f64 {
     times[times.len() / 2].as_secs_f64() * 1000.0
 }
 
-fn measure(label: &str, blurred: bool, damage: Rect, opacity: f32, effects: Effects) {
+fn measure(label: &str, damage: Rect, opacity: f32, effects: Effects) {
     let mut software = Software::new(OUTPUT).expect("a software renderer");
-    let frame = frame(blurred, damage, opacity, effects);
+    let frame = frame(damage, opacity, effects);
     let mut times = Vec::new();
     for run in 0..WARM_UP + RUNS {
         let started = cpu_time();
@@ -150,11 +137,11 @@ fn measure(label: &str, blurred: bool, damage: Rect, opacity: f32, effects: Effe
 
 #[test]
 #[ignore = "a measurement: run with --ignored in release"]
-fn the_cost_of_one_frame_with_a_blurred_window() {
+fn the_cost_of_one_frame_with_a_shadowed_window() {
     let whole = Rect::new(0, 0, OUTPUT.width, OUTPUT.height);
     let small = Rect::new(800, 400, 240, 48);
     println!("1920x1080, a 1200x700 window with radius 12, a shadow and a border");
-    measure("window only, whole screen damaged", false, whole, 1.0, Effects::new());
+    measure("window only, whole screen damaged", whole, 1.0, Effects::new());
     let mut shadow_only = Effects::new();
     let mut border_only = Effects::new();
     for pass in effects().passes() {
@@ -163,28 +150,9 @@ fn the_cost_of_one_frame_with_a_blurred_window() {
             _ => border_only.push(pass.clone()).expect("a pass"),
         }
     }
-    measure("window and a shadow, whole screen", false, whole, 1.0, shadow_only);
-    measure("window and a border, whole screen", false, whole, 1.0, border_only);
-    measure(
-        "window and shadow and border, whole screen",
-        false,
-        whole,
-        1.0,
-        effects(),
-    );
-    measure(
-        "... and a backdrop blur (radius 12, 3 passes)",
-        true,
-        whole,
-        1.0,
-        effects(),
-    );
-    measure(
-        "... with the window at opacity 0.8 (a group)",
-        true,
-        whole,
-        0.8,
-        effects(),
-    );
-    measure("... with a 240x48 damage", true, small, 1.0, effects());
+    measure("window and a shadow, whole screen", whole, 1.0, shadow_only);
+    measure("window and a border, whole screen", whole, 1.0, border_only);
+    measure("window and shadow and border, whole screen", whole, 1.0, effects());
+    measure("... with the window at opacity 0.8", whole, 0.8, effects());
+    measure("... with a 240x48 damage", small, 1.0, effects());
 }
