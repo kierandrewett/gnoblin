@@ -10,7 +10,8 @@ Gnoblin is a Wayland compositor that does not decide what the desktop looks like
 module written in Rust that the compositor loads into its own process, and it may use as much or as little of Gnoblin's
 desktop library as it wants. Many plugins run at once on one plugin host, each from its own block of `config.kdl`. The
 desktop a user sees is the bundled plugins (`workspace-switcher`, `window-frames`, `window-menu`, `window-state`,
-`alerts`, `pointer-drags`, `workspace-slide`, `launcher`, `notification-toasts` and `media-keys`, in that load order), each
+`alerts`, `pointer-drags`, `workspace-slide`, `launcher`, `notification-toasts`, `system-dialogs`, `lock-screen`, `blur`
+and `media-keys`, in that load order), each
 on by default and off with `NAME false`, plus any plugin the user adds.
 
 Three layers, the dependency arrow always pointing down; the services library sits beside std, on the core alone:

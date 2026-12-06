@@ -21,6 +21,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                        |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password  |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)               |
+| `blur`                | Draws a blur behind windows as an [effect program](/guides/window-effects#effect-programs); none by default |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                 |
 
 More about what some of them do:

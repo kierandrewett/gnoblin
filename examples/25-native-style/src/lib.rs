@@ -97,6 +97,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 }
             )
         }
+        Filter::Program(program) => format!("program {} passes, pad {}", program.passes.len(), program.pad),
     };
     let borders: Vec<String> = style
         .borders()?

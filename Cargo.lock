@@ -1791,6 +1791,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-blur"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-render",
+ "gnoblin-render-frame",
+ "gnoblin-render-gles",
+ "gnoblin-render-vulkan",
+ "gnoblin-types",
+]
+
+[[package]]
 name = "gnoblin-plugin-host"
 version = "0.2.0-alpha.0"
 dependencies = [

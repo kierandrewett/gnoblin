@@ -12,6 +12,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod blur_plugin;
 mod bundled_clients;
 mod bundled_plugins;
 mod default_desktop;
