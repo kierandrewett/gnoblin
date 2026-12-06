@@ -38,6 +38,7 @@ mod dmabuf;
 mod effects;
 mod import;
 mod parallel;
+mod program;
 mod scanout;
 mod shader;
 mod views;

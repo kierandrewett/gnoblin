@@ -34,16 +34,22 @@
 
 use std::collections::BTreeSet;
 
-use gnoblin_render::{BlurParams, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass};
-use gnoblin_render_frame::effect::BlurReach;
-use gnoblin_render_frame::frame::{Layer, OutputFrame};
+use gnoblin_render::{BlurParams, FilterParams, MAX_BLUR_PASSES, MIN_BLUR_DOWNSCALE, Pass, PassInput, Program};
+use gnoblin_render_frame::effect::{BlurReach, ProgramArea};
+use gnoblin_render_frame::frame::{BackdropInput, Layer, OutputFrame};
 use gnoblin_render_frame::shader::uniforms::Uniforms;
 use gnoblin_types::{Color, Rect, Scale, Size};
 
 use super::plan::{
     FramePlan, PassKind, Pieces, PlanTarget, QuadDraw, Shaders, TextureSizes, TextureSlot, around, damage_of,
-    image_plan, layer_shape, plan_into_damage, plan_pieces,
+    image_plan, layer_shape, plan_content, plan_into_damage, plan_pieces,
 };
+
+/// The code of a program left out because its backdrop cannot be built: GLES reports the same.
+const BACKDROP_UNAVAILABLE: &str = "backdrop-unavailable";
+
+/// The code of a program left out because its pictures are larger than the device makes.
+const IMAGE_FAILED: &str = "image-failed";
 
 /// A layer's glass: the group image of the part of the layer that is on the output.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -153,8 +159,8 @@ pub(super) struct Inputs<'a> {
     pub reads: &'a [Rect],
 }
 
-/// A layer with a blur, as the planner measures it.
-struct MeasuredLayer {
+/// A layer with a blur or a program, as the planner measures it.
+struct MeasuredLayer<'a> {
     index: usize,
     quad: Rect,
     /// The part of `quad` that is on the output.
@@ -162,8 +168,20 @@ struct MeasuredLayer {
     blurs: Vec<BlurParams>,
     /// The filter, when it blurs.
     filter: Option<FilterParams>,
+    /// The program, when the layer has one whose every pass has a pipeline this frame. It draws the glass in place of the
+    /// backdrop blurs, as on GLES, where the program's last pass replaces what the blurs wrote.
+    program: Option<ProgramUse<'a>>,
     painted: Rect,
     factor: f32,
+}
+
+/// A layer's program and what its passes read.
+struct ProgramUse<'a> {
+    program: &'a Program,
+    /// Where its pictures lie on the output.
+    area: ProgramArea,
+    /// The layers below, secure ones black, over the area: its `backdrop` input, when a pass reads it.
+    backdrop: Option<BackdropInput>,
 }
 
 /// `rect` grown by `by` on every side.
@@ -202,12 +220,7 @@ fn sweep(from: u32, size: Size, step: [f32; 2]) -> QuadDraw {
     let area = Rect::new(0, 0, size.width, size.height);
     let mut uniforms = Uniforms::surface(area, [0.0, 0.0, 1.0, 1.0], Color::TRANSPARENT, 1.0, 0.0);
     uniforms.params = [step[0] / size.width as f32, step[1] / size.height as f32, 0.0, 0.0];
-    QuadDraw {
-        kind: PassKind::Blur,
-        slot: Some(TextureSlot::Image(from)),
-        quad: area,
-        uniforms,
-    }
+    QuadDraw::plain(PassKind::Blur, Some(TextureSlot::Image(from)), area, uniforms)
 }
 
 /// The planner's state: the jobs so far and the images they use.
@@ -260,12 +273,12 @@ impl Planner<'_> {
                 index,
                 image,
                 next,
-                &[QuadDraw {
-                    kind: PassKind::Surface,
-                    slot: Some(TextureSlot::Image(held)),
-                    quad: area,
+                &[QuadDraw::plain(
+                    PassKind::Surface,
+                    Some(TextureSlot::Image(held)),
+                    area,
                     uniforms,
-                }],
+                )],
             );
             self.images.release(held);
             held = image;
@@ -287,7 +300,7 @@ impl Planner<'_> {
     fn glass(
         &mut self,
         shaders: &Shaders,
-        layer: &MeasuredLayer,
+        layer: &MeasuredLayer<'_>,
         visible: Rect,
         region: Rect,
         pieces: Pieces,
@@ -331,12 +344,7 @@ impl Planner<'_> {
                 let mut uniforms = Uniforms::surface(quad, crop(quad, region), tint, 1.0, 0.0);
                 uniforms.params = [vertical[0], vertical[1], 0.0, 0.0];
                 uniforms.grade = [grade[0], grade[1], grade[2], noise];
-                QuadDraw {
-                    kind: PassKind::Blur,
-                    slot: Some(TextureSlot::Image(swept)),
-                    quad,
-                    uniforms,
-                }
+                QuadDraw::plain(PassKind::Blur, Some(TextureSlot::Image(swept)), quad, uniforms)
             };
             if at == last {
                 // The layer's own rectangle carries the grain, counted from its top-left corner.
@@ -401,7 +409,13 @@ impl Planner<'_> {
     }
 
     /// The picture of a layer: its pieces, blurred, in an image of `extent`. Returns the picture.
-    fn picture(&mut self, shaders: &Shaders, layer: &MeasuredLayer, extent: Rect, filter: FilterParams) -> BlurPicture {
+    fn picture(
+        &mut self,
+        shaders: &Shaders,
+        layer: &MeasuredLayer<'_>,
+        extent: Rect,
+        filter: FilterParams,
+    ) -> BlurPicture {
         let inputs = self.inputs;
         let index = layer.index;
         let size = Size::new(extent.width, extent.height);
@@ -431,13 +445,155 @@ impl Planner<'_> {
         self.images.release(second);
         BlurPicture { image, extent, filter }
     }
+
+    /// The glass of a layer with a program: its inputs drawn into pictures of the program's area, every pass but the last into
+    /// a picture of the area at the pass's scale, and the last over the layer's visible rectangle into its group, where its
+    /// background and content then go. Returns the group, or `None` when a pass reads an input the program does not have.
+    fn program(
+        &mut self,
+        shaders: &Shaders,
+        layer: &MeasuredLayer<'_>,
+        visible: Rect,
+        pieces: Pieces,
+    ) -> Option<Glass> {
+        let inputs = self.inputs;
+        let index = layer.index;
+        let used = layer.program.as_ref()?;
+        let (program, area) = (used.program, &used.area);
+        let whole = area.size(1);
+        // Every input covers the whole area, so `uv` over the area is the texture coordinate.
+        let full = [0.0, 0.0, 1.0, 1.0];
+        let mut held: Vec<u32> = Vec::new();
+        let backdrop = match &used.backdrop {
+            Some(input) => {
+                let image = self.images.temporary(whole);
+                let plan = plan_into_damage(
+                    &input.frame,
+                    inputs.scale,
+                    inputs.physical,
+                    PlanTarget {
+                        origin: (area.area.x, area.area.y),
+                        size: whole,
+                    },
+                    inputs.sizes,
+                    shaders,
+                    vec![area.area],
+                );
+                self.jobs.push(BlurJob {
+                    index,
+                    image,
+                    size: whole,
+                    background: Some(input.frame.background()),
+                    plan,
+                });
+                held.push(image);
+                Some(image)
+            }
+            None => None,
+        };
+        let content = program.reads(PassInput::Content).then(|| {
+            let image = self.images.temporary(whole);
+            let plan = plan_content(
+                &inputs.frame.layers()[index],
+                index,
+                inputs.scale,
+                inputs.sizes,
+                area.area,
+            );
+            self.jobs.push(BlurJob {
+                index,
+                image,
+                size: whole,
+                background: None,
+                plan,
+            });
+            held.push(image);
+            image
+        });
+        let mut pictures: Vec<(u32, Size)> = Vec::with_capacity(program.passes().len());
+        let last = program.passes().len().checked_sub(1)?;
+        let mut glass = None;
+        for (at, pass) in program.passes().iter().enumerate() {
+            let bind = |input: PassInput| match input {
+                PassInput::Backdrop => backdrop.map(|image| (image, whole)),
+                PassInput::Content => content.map(|image| (image, whole)),
+                PassInput::Pass(earlier) => pictures.get(usize::from(earlier)).copied(),
+            };
+            let first = bind(pass.first())?;
+            let second = match pass.second() {
+                Some(input) => Some(bind(input)?),
+                None => None,
+            };
+            let kind = PassKind::Program {
+                pass: pass.key(),
+                program: program.key(),
+            };
+            let draw = |quad: Rect, target: Size, covered: Rect| QuadDraw {
+                kind,
+                slot: Some(TextureSlot::Image(first.0)),
+                // A pass with one input binds it at set 2 too, so a source that calls `second` never reads an unbound set.
+                second: Some(TextureSlot::Image(second.unwrap_or(first).0)),
+                quad,
+                uniforms: Uniforms::surface(quad, full, Color::WHITE, 1.0, 0.0),
+                block: Some(area.block(
+                    pass,
+                    shaders.time,
+                    first.1,
+                    second.map(|(_, size)| size),
+                    target,
+                    covered,
+                    full,
+                )),
+            };
+            if at == last {
+                // The last pass draws the layer's own rectangle into its group, whose content follows.
+                let size = Size::new(visible.width, visible.height);
+                let group = self.images.kept(size);
+                let lead = [draw(visible, whole, visible)];
+                let plan = plan_pieces(
+                    &inputs.frame.layers()[index],
+                    index,
+                    inputs.scale,
+                    inputs.sizes,
+                    shaders,
+                    visible,
+                    pieces,
+                    &lead,
+                );
+                self.jobs.push(BlurJob {
+                    index,
+                    image: group,
+                    size,
+                    background: None,
+                    plan,
+                });
+                glass = Some(Glass {
+                    image: group,
+                    rect: visible,
+                });
+            } else {
+                let size = area.size(pass.downscale());
+                let image = self.images.temporary(size);
+                let quad = Rect::new(0, 0, size.width, size.height);
+                self.job(index, image, size, &[draw(quad, size, area.area)]);
+                held.push(image);
+                pictures.push((image, size));
+            }
+        }
+        // Nothing reads the inputs and the pictures past the last pass.
+        for image in held {
+            self.images.release(image);
+        }
+        glass
+    }
 }
 
-/// The layers of the frame with a blur, measured.
-fn measure(inputs: &Inputs<'_>) -> Vec<MeasuredLayer> {
+/// The layers of the frame with a blur or a drawable program (one in `programs`), measured.
+fn measure<'a>(inputs: &Inputs<'a>, programs: &BTreeSet<usize>) -> Vec<MeasuredLayer<'a>> {
+    let frame: &'a OutputFrame = inputs.frame;
     let output = Rect::new(0, 0, inputs.physical.width, inputs.physical.height);
     let mut found = Vec::new();
-    for (index, layer) in inputs.frame.layers().iter().enumerate() {
+    for (index, layer) in frame.layers().iter().enumerate() {
         let effects = match layer {
             Layer::Solid(solid) => &solid.effects,
             Layer::Surface(surface) => &surface.effects,
@@ -455,18 +611,39 @@ fn measure(inputs: &Inputs<'_>) -> Vec<MeasuredLayer> {
             Pass::Filter(filter) if filter.blur > 0.0 => Some(*filter),
             _ => None,
         });
-        if blurs.is_empty() && filter.is_none() {
+        let program = effects.program().filter(|_| programs.contains(&index));
+        if blurs.is_empty() && filter.is_none() && program.is_none() {
             continue;
         }
         let Some(shape) = layer_shape(layer, index, inputs.scale, inputs.sizes) else {
             continue;
         };
+        let program = program.and_then(|program| {
+            let area = ProgramArea::of(shape.quad, program.pad(), shape.factor, inputs.physical)?;
+            let backdrop = if program.reads(PassInput::Backdrop) {
+                let Some(input) = frame.program_input(index) else {
+                    frame
+                        .shader_timings()
+                        .record_refused(program.key(), BACKDROP_UNAVAILABLE);
+                    return None;
+                };
+                Some(input)
+            } else {
+                None
+            };
+            Some(ProgramUse {
+                program,
+                area,
+                backdrop,
+            })
+        });
         found.push(MeasuredLayer {
             index,
             quad: shape.quad,
             visible: shape.quad.intersection(output),
             blurs,
             filter,
+            program,
             painted: shape.painted,
             factor: shape.factor,
         });
@@ -474,8 +651,12 @@ fn measure(inputs: &Inputs<'_>) -> Vec<MeasuredLayer> {
     found
 }
 
-/// The region a layer's backdrop blur reads: its visible rectangle grown by every blur's reach, clipped to the output.
-fn region_of(layer: &MeasuredLayer, visible: Rect, output: Rect) -> Rect {
+/// The region a layer's glass reads: a program's area, or its visible rectangle grown by every blur's reach, clipped to the
+/// output.
+fn region_of(layer: &MeasuredLayer<'_>, visible: Rect, output: Rect) -> Rect {
+    if let Some(used) = &layer.program {
+        return used.area.area;
+    }
     let reach: u32 = layer
         .blurs
         .iter()
@@ -485,7 +666,7 @@ fn region_of(layer: &MeasuredLayer, visible: Rect, output: Rect) -> Rect {
 }
 
 /// The rectangle of a layer's picture: what it paints grown by the blur's reach, kept to what can reach the output.
-fn extent_of(layer: &MeasuredLayer, filter: &FilterParams, output: Rect) -> Option<Rect> {
+fn extent_of(layer: &MeasuredLayer<'_>, filter: &FilterParams, output: Rect) -> Option<Rect> {
     let reach = BlurReach::filter(filter, layer.factor).reach;
     // Only what can reach the output matters: the blur spills `reach` pixels in.
     let seen = grown(output, reach);
@@ -493,9 +674,9 @@ fn extent_of(layer: &MeasuredLayer, filter: &FilterParams, output: Rect) -> Opti
     Some(grown(painted, reach))
 }
 
-/// Plans the blurs of `inputs.frame` and records in `shaders` what each layer with a blur draws from.
+/// Plans the blurs and programs of `inputs.frame` and records in `shaders` what each layer with one draws from.
 pub(super) fn plan(inputs: &Inputs<'_>, shaders: &mut Shaders) -> BlurPlan {
-    let layers = measure(inputs);
+    let layers = measure(inputs, &shaders.programs);
     if layers.is_empty() {
         return BlurPlan::default();
     }
@@ -510,9 +691,18 @@ pub(super) fn plan(inputs: &Inputs<'_>, shaders: &mut Shaders) -> BlurPlan {
         .map(|layer| {
             let glass = layer
                 .visible
-                .filter(|_| !layer.blurs.is_empty())
-                .map(|visible| (visible, region_of(layer, visible, output)))
-                .filter(|(_, region)| region.width <= inputs.limit && region.height <= inputs.limit);
+                .filter(|_| !layer.blurs.is_empty() || layer.program.is_some())
+                .map(|visible| (visible, region_of(layer, visible, output)));
+            let fits = |rect: Rect| rect.width <= inputs.limit && rect.height <= inputs.limit;
+            if let (Some(used), Some((_, region))) = (&layer.program, glass)
+                && !fits(region)
+            {
+                inputs
+                    .frame
+                    .shader_timings()
+                    .record_refused(used.program.key(), IMAGE_FAILED);
+            }
+            let glass = glass.filter(|(_, region)| fits(*region));
             let picture = layer
                 .filter
                 .and_then(|filter| extent_of(layer, &filter, output).map(|extent| (extent, filter)))
@@ -558,15 +748,22 @@ pub(super) fn plan(inputs: &Inputs<'_>, shaders: &mut Shaders) -> BlurPlan {
             let picture = want
                 .picture
                 .map(|(extent, filter)| planner.picture(shaders, layer, extent, filter));
-            let glass = want.glass.map(|(visible, region)| {
-                let pieces = if picture.is_some() {
-                    Pieces::Glass
-                } else {
-                    Pieces::Group
-                };
-                planner.glass(shaders, layer, visible, region, pieces)
-            });
-            BlurState::Drawn { glass, picture }
+            let pieces = if picture.is_some() {
+                Pieces::Glass
+            } else {
+                Pieces::Group
+            };
+            let glass = match want.glass {
+                Some((visible, _)) if layer.program.is_some() => planner.program(shaders, layer, visible, pieces),
+                Some((visible, region)) => Some(planner.glass(shaders, layer, visible, region, pieces)),
+                None => None,
+            };
+            if want.glass.is_some() && glass.is_none() && picture.is_none() {
+                // A program none of whose glass could be planned: the layer is drawn as if it had none.
+                BlurState::Unavailable
+            } else {
+                BlurState::Drawn { glass, picture }
+            }
         };
         shaders.blurs.insert(layer.index, state);
     }
