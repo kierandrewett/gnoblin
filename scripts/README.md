@@ -1,51 +1,39 @@
 # Scripts
 
-The Rust build needs no script: `cargo xtask` and `just` do the work (see `justfile` and `contributing/source-development.md`). The
-scripts here are the tools CI, the parity and conformance harnesses, and the issue and documentation checks call. This page
-says what each is for, so you can tell before you run it.
+The Rust build needs no script: `cargo xtask` and `just` do the work (see `justfile` and CONTRIBUTING.md). These are the
+tools CI, the conformance checks and the pre-commit hooks call.
 
-## Build inputs
+## CI
 
-| Script                           | What it does                                                                                                                | Run by                                                           |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `ci-install-system-libraries.sh` | Install the system packages the Rust workspaces need, on a hosted runner or in a Debian, Fedora, Arch or openSUSE container | `rust.yml`, `matrix.yml`, `wlcs.yml`, `parity-reference.sh`, you |
-| `native-probe.sh`                | Probe one target image for the native libraries the workspace needs, and store the report                                   | by hand (`cargo xtask native-probe` documents it)                |
-| `oci-rootfs.py`                  | Unpack a container image from its registry into a plain directory, with no container runtime                                | `native-probe.sh`                                                |
-| `probe-rpm-target.py`            | Record the library floor of a distribution image                                                                            | `rpm-target-probes.yml`                                          |
-| `check-packaging-targets.py`     | Validate the package target list in `packaging/targets.json`                                                                | `packaging-targets.yml`                                          |
-| `pkgrepo/`                       | Build, sign and upload the RPM, APT, pacman and Alpine repositories (`pkgrepo/README.md`)                                   | `package-repository.yml`                                         |
+| Script                           | What it does                                                                     | Run by                             |
+| -------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------- |
+| `ci-install-system-libraries.sh` | Install the system packages the workspaces need, on a runner or in a container   | the workflows, `ci/distro-test.sh` |
+| `ci/free-disk-space.sh`          | Remove the toolchains a hosted runner carries and no job uses                    | `rust.yml`, `matrix.yml`           |
+| `ci/distro-test.sh`              | Run `just` recipes in a container of one distribution, as an ordinary user       | `matrix.yml` `distro`              |
+| `ci/vm/run.sh`                   | Boot a distribution's cloud image under KVM and check Gnoblin on its DRM backend | `matrix.yml` `drm-vm`, `gpu-vm`    |
+| `ci/vm/guest-session.sh`         | Start Gnoblin on the DRM backend inside the guest, with one client               | `ci/vm/run.sh`                     |
+| `ci/vm/input-check.sh`           | Send real input to the guest and check what a client receives                    | `ci/vm/run.sh`                     |
+| `ci/vm/vulkan-check.sh`          | Check the Vulkan renderer on the guest's card and on `vkms`                      | `ci/vm/run.sh`                     |
+| `ci/vm/qmp.py`                   | Capture the guest's display and send it keys and pointer events through QMP      | the `ci/vm` checks                 |
+| `ci/vm/pixels.py`                | Read the colours of a capture                                                    | `ci/vm/vulkan-check.sh`            |
+| `pkgrepo/`                       | Build, sign and upload the RPM, APT, pacman and Alpine repositories              | `package-repository.yml`           |
 
-## CI matrix
+## Conformance
 
-| Script                   | What it does                                                                                                     | Run by                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `ci/free-disk-space.sh`  | Remove the toolchains a hosted runner carries and no job uses; does nothing anywhere else                        | `rust.yml`, `matrix.yml`             |
-| `ci/distro-test.sh`      | Run `just` recipes in a container of one distribution, as an ordinary user                                       | `matrix.yml` `distro`, you           |
-| `ci/vm/run.sh`           | Boot a distribution's cloud image under KVM and check the installed gnoblin on its DRM backend with real clients | `matrix.yml` `drm-vm`, `gpu-vm`, you |
-| `ci/vm/guest-session.sh` | Start gnoblin on the DRM backend through seatd inside the guest, with one client                                 | `ci/vm/run.sh`                       |
-| `ci/vm/qmp.py`           | Capture the guest's display and send it keys, pointer motion and clicks through QEMU's QMP socket                | `ci/vm/run.sh`                       |
+| Script                     | What it does                                                                  | Run by     |
+| -------------------------- | ----------------------------------------------------------------------------- | ---------- |
+| `wlcs.sh`, `wlcs-run.py`   | Build Canonical's Wayland Conformance Suite and run it against the compositor | `wlcs.yml` |
+| `real-host-conformance.sh` | Run the nested backend against a real host compositor, Sway or Weston         | by hand    |
 
-## Conformance and parity
+## Quality and issues
 
-| Script                                                                                                          | What it does                                                                                 | Run by                                   |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `wlcs.sh`, `wlcs-run.py`                                                                                        | Build Canonical's Wayland Conformance Suite and run the core subset against the compositor   | `wlcs.yml`                               |
-| `parity-reference.sh`                                                                                           | Build Mutter 51 and the Mutter-based Gnoblin, and run the parity scenarios against all three | `parity-reference.yml`                   |
-| `parity-mutter51`, `parity-mutter-gnoblin`, `parity-gnoblinctl`, `parity-launcher-lib.sh`, `parity-proc-shim.c` | Launch the reference sessions the parity runner drives                                       | `gnoblin-parity`                         |
-| `reference-session-record.sh`, `reference-session-sessions.py`                                                  | Record what a stock Mutter 51 session puts on the bus and its Wayland socket                 | by hand                                  |
-| `reference-session-matrix.py`                                                                                   | Compare the recorded reference session with the adapters' support matrices                   | `tests/reference-session-matrix.test.py` |
-| `contract-record.py`                                                                                            | Record what a live Mutter-based session answers on its control socket                        | by hand                                  |
-| `real-host-conformance.sh`                                                                                      | Run the nested backend against a real host compositor, Sway or Weston                        | by hand                                  |
-| `xr-smoke.sh`                                                                                                   | Whole-stack XR smoke test with a simulated headset                                           | by hand                                  |
+| Script              | What it does                                                                          | Run by          |
+| ------------------- | ------------------------------------------------------------------------------------- | --------------- |
+| `quality.sh`        | Run every pre-commit hook (`quality.sh lint`) or the formatters (`quality.sh format`) | you             |
+| `markdown-style.py` | Review the prose of `docs/` pages (`markdown-style.md` has the rules)                 | pre-commit      |
+| `gnoblin-issues`    | Sync Beads issues with GitHub                                                         | you, pre-commit |
 
-## Quality, issues and documentation
+`just script-tests` runs `tests/check-fast.sh`: syntax checks of these scripts and the tests of `pkgrepo`.
 
-| Script                          | What it does                                                    |
-| ------------------------------- | --------------------------------------------------------------- |
-| `quality.sh`                    | Lint and format (`./scripts/quality.sh lint`)                   |
-| `markdown-style.py`             | The Markdown review that the pre-commit hook runs               |
-| `gnoblin-issues`                | Sync Beads issues with GitHub                                   |
-| `gnoblin-incident-resources.py` | Record bounded DRM ownership observations during a GPU incident |
-
-`just script-tests` runs `tests/check-fast.sh`: syntax checks of these scripts and the tests of `pkgrepo`,
-`probe-rpm-target.py`, `reference-session-matrix.py`, `gnoblin-incident-resources.py` and `contract-record.py`.
+`quality.sh lint` runs the Beads sync and the Jev review too. `SKIP=beads-github-sync,markdown-jev-review` leaves them
+out; CONTRIBUTING.md, "Lint and format", has the commands.

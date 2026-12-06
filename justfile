@@ -183,6 +183,12 @@ dist prefix="/usr/local" destdir="":
     cargo build --release --manifest-path {{devkit_manifest}} --target-dir "${CARGO_TARGET_DIR:-target}"
     cargo xtask dist install --prefix "{{prefix}}" --destdir "{{destdir}}"
 
+# Build the workspace and install the debug build, with the bundled plugins, into target/prefix, so a nested session runs
+# the default desktop: `GNOBLIN_BACKEND=nested target/prefix/bin/gnoblin`. Run it again after each build.
+dev-install:
+    cargo build --workspace
+    cargo xtask dist install --prefix "{{justfile_directory()}}/target/prefix" --profile debug
+
 # Make the build tree runnable: build gnoblin-core-impl and name it libgnoblin-core.so.1 beside target/debug/gnoblin, which
 # records that name and finds it through its $ORIGIN run path. `cargo build --workspace` does the same; this is the way to
 # run what `cargo build -p gnoblin-bin` built. `just stage --release` for the release tree. See xtask/src/stage.rs.

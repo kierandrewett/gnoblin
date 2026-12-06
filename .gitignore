@@ -24,6 +24,8 @@ infra/site/.svelte-kit/
 # Tool caches and local agent state
 .ruff_cache/
 .omp/
+# A contributor's local session configuration (`gnoblin --config ./dev.kdl`)
+/dev.kdl
 
 # Cargo build output, of the root workspace and of the devkit's own workspace when it is built without `--target-dir`
 /target/

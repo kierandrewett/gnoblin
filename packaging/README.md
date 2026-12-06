@@ -1,22 +1,17 @@
 # Packaging
 
-The files a distribution package of Gnoblin puts into the system, and the list of distributions Gnoblin targets.
-`cargo xtask dist install` copies the installed files into the install prefix (see `xtask/src/dist.rs` for the table and
-`contributing/install-layout.md` for the result).
+The system files a Gnoblin install puts beside the binaries. `cargo xtask dist install` copies them into the prefix:
+`xtask/src/dist.rs` has the table, and CONTRIBUTING.md, "Install layout", shows the result. The install writes the
+prefix into the `Exec` line of both `.desktop` files.
 
-- `session/gnoblin.desktop` registers Gnoblin as a Wayland session. The installer writes the selected prefix into its `Exec`
-  entry.
-- `session/org.gnoblin.Session.desktop` is the hidden application entry of a nested session's windows (`gnoblin-devkit`'s
-  and a nested `gnoblin`'s), whose app id is `org.gnoblin.Session`: GNOME groups the windows under it. The installer writes
-  the selected prefix into its `Exec` entry.
+- `session/gnoblin.desktop` registers Gnoblin as a Wayland session.
+- `session/org.gnoblin.Session.desktop` is the hidden application entry for the windows of a nested session, whose app
+  id is `org.gnoblin.Session`. The host desktop groups those windows under it.
 - `session/systemd-user/gnoblin-session.target` groups Gnoblin's user services.
-- `pam.d/gnoblin-lock` is the PAM service the session lock checks passwords through. It includes the system `login` stack
-  for `auth` and `account`, and the install puts it at `lib/pam.d/gnoblin-lock`.
-- `gnoblin-portals.conf` selects the Gnoblin backend when installed and uses another available backend as fallback. It is
-  installed as the desktop-specific portal default.
-- `geoclue/50-gnoblin.conf` is a GeoClue drop-in that adds Gnoblin's location agent to GeoClue's whitelist. It is not
-  installed: copy it to `/etc/geoclue/conf.d/` (see `docs/guides/desktop-services.md`).
-- `targets.json` is the list of distributions and releases Gnoblin targets, with the evidence that exists for each.
-  `scripts/check-packaging-targets.py` validates it, and `cargo xtask native-probe` reads it.
+- `pam.d/gnoblin-lock` is the PAM service the session lock checks passwords with. It uses the system `login` stack for
+  `auth` and `account`.
+- `gnoblin-portals.conf` selects the Gnoblin portal backend, with any other installed backend as the fallback.
+- `geoclue/50-gnoblin.conf` adds Gnoblin's location agent to the GeoClue whitelist. The install does not copy it,
+  because its path belongs to the distribution: copy it to `/etc/geoclue/conf.d/`.
 
-The package repositories are built by `scripts/pkgrepo` (see `scripts/pkgrepo/DESIGN.md`).
+`scripts/pkgrepo` builds the package repositories.
