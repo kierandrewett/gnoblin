@@ -314,6 +314,10 @@ abi_consts! {
     /// `bottom-right`, `top`, `bottom`, `left` or `right`), told as a chord's `press` once the pointer has rested there for
     /// `fingers` milliseconds and its `release` when the pointer leaves.
     pub const CLAIM_REGION: u32 = 6;
+    /// `GnoblinClaim.kind`: a touchscreen gesture of `fingers` touch points (`subject`: `swipe` or `pinch`, or for a swipe
+    /// from one edge of the screen the edge, a line feed and `swipe`: `left\nswipe`), told as a gesture's steps. Every
+    /// client's touch points are cancelled when the claim takes the gesture.
+    pub const CLAIM_TOUCH_GESTURE: u32 = 7;
 
     /// `GnoblinClaim.flags`: a chord claim withholds the key from clients and the seat's key state ("grab" in the schema).
     pub const CLAIM_FLAG_GRAB: u32 = 1;
@@ -767,7 +771,8 @@ abi_structs! {
     pub struct GnoblinClaim {
         /// Size of this struct, set by the caller.
         pub size: u32,
-        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER`, `CLAIM_GRAB` or `CLAIM_REGION`.
+        /// `CLAIM_CHORD`, `CLAIM_GESTURE`, `CLAIM_DEVICE`, `CLAIM_POINTER`, `CLAIM_GRAB`, `CLAIM_REGION` or
+        /// `CLAIM_TOUCH_GESTURE`.
         pub kind: u32,
         /// `CLAIM_FLAG_*` flags.
         pub flags: u32,
@@ -776,8 +781,8 @@ abi_structs! {
         /// A gesture's finger count (2 to 5), or a region's dwell in milliseconds (0 to 10000).
         pub fingers: i64,
         /// The chord (`Super+Return`, or one ending in `Button1` for a pointer chord), the gesture kind (`swipe`, `pinch`
-        /// or `hold`), a grab's scope (`pointer`, `keyboard` or `both`), or a region (`top-left`). Empty for a device or
-        /// pointer claim.
+        /// or `hold`), a grab's scope (`pointer`, `keyboard` or `both`), a region (`top-left`), or a touchscreen gesture
+        /// (`swipe`, `pinch`, or an edge, a line feed and `swipe`). Empty for a device or pointer claim.
         pub subject: GnoblinStr,
         /// The device a claim is scoped to (a name from the seat's `device`), empty for every device. Required for
         /// `CLAIM_DEVICE` and `CLAIM_POINTER`.

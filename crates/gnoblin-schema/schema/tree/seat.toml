@@ -394,6 +394,43 @@ name = "device"
 type = "string"
 since = "0.2.0"
 
+# Claim a touchscreen gesture for this seat: a gesture of `kind` (`swipe` or `pinch`) made with `fingers` touch points
+# (2 to 5) on any touchscreen, and, when `edge` is not empty (`left`, `right`, `top` or `bottom`, a swipe only), only a
+# swipe whose points started within 48 logical pixels of that border of the output the first point went down on.
+# Touch points reach their clients as usual until the compositor recognises a gesture a claim takes: then every
+# client's touch points are cancelled (`wl_touch.cancel`), the owner hears the gesture on `gesture` from its begin to
+# its end or cancel, and no client hears a touch point again until every point of that stream has lifted. A gesture
+# no claim takes leaves the points with their clients. A claim for an edge takes a swipe from that edge before a claim
+# for anywhere does. Nothing is recognised while no touchscreen gesture is claimed, and a gesture that began while the
+# session was locked, or before the claim, is not the claim's. `id` is allocated by the plugin, per connection, never
+# reused, and shares its number space with `claim`: `unclaim` removes it, and a claim of an id already held replaces
+# it. One holder per kind, finger count and `edge`: a second claim of the same gesture is refused and logged, as is a
+# kind, edge or count the seat does not know. Only the owner may claim. The claim goes with the plugin that made it.
+# On the call the text is `kind`, or, when `edge` is not empty, `edge`, a line feed and `kind`.
+[[object.method]]
+name = "claim_touch_gesture"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "id"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "kind"
+type = "string"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "fingers"
+type = "int"
+since = "0.2.0"
+
+[[object.method.param]]
+name = "edge"
+type = "string"
+since = "0.2.0"
+
 # Make the devices that report the name `device` (a name from `Seat.device`) binding-only: their keys never reach a
 # client, the seat's key state or the plugin's text input, and fire only chords claimed for them or for every device.
 # A chord that matches no claim is dropped. The device's own modifiers and keysyms are what a chord matches, since
@@ -539,10 +576,11 @@ type = "string"
 since = "0.2.0"
 
 # A claimed gesture advanced: `phase` is `begin`, `update`, `end` or `cancel`. `dx` and `dy` are the
-# centroid's movement since the begin, in touchpad units (x to the right, y downward); `scale` is the
-# mean distance of the contacts from their centroid relative to the begin (1 is unchanged, above 1 a
-# spread); `rotation` is the contacts' rotation since the begin in radians, clockwise positive. A swipe
-# reports a scale of 1 and a rotation of 0. A hold (fingers resting without moving) has no `update`: its
+# centroid's movement since the begin, in touchpad units for a touchpad and in logical pixels for a
+# touchscreen (x to the right, y downward); `scale` is the mean distance of the contacts from their
+# centroid relative to the begin (1 is unchanged, above 1 a spread); `rotation` is the contacts'
+# rotation since the begin in radians, clockwise positive. A touchpad swipe reports a scale of 1 and a
+# rotation of 0. A hold (fingers resting without moving) has no `update`: its
 # `begin` comes once the fingers rest, then `end` when they lift, or `cancel` when they start to move,
 # with no movement, a scale of 1 and a rotation of 0. `cancel` also follows a lift that libinput
 # cancelled and a lock that came up mid-gesture, and ends the gesture without an `end`.

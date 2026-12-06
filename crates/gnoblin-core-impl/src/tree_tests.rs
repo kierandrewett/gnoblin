@@ -817,6 +817,63 @@ fn a_region_claim_is_a_claim_region_call_and_hears_the_chord_signal() {
 }
 
 #[test]
+fn a_touchscreen_gesture_claim_is_a_claim_touch_gesture_call_and_hears_the_gesture_signal() {
+    let _serial = serial();
+    let rig = rig();
+    let ctx = rig.ctx();
+    let seen = Seen::new(ctx);
+    let spec = claim_spec(abi::CLAIM_TOUCH_GESTURE, "left\nswipe", "", 2, 0);
+    // SAFETY: as above.
+    let reg = unsafe {
+        (api().claim)(
+            ctx,
+            SEAT,
+            &raw const spec,
+            Some(see_claim),
+            seen.user(),
+            Some(drop_seen),
+        )
+    };
+    assert_ne!(reg, 0, "{}", last_error());
+    rig.dispatch();
+    assert_eq!(rig.comp.claimed(), ["left|swipe"], "the claim is a call on the seat");
+    let id = rig.comp.claim_id("left\nswipe");
+    assert_eq!(
+        rig.comp.borrow().claim_calls.last(),
+        Some(&("claim_touch_gesture".to_owned(), id, 2, "left\nswipe".to_owned())),
+        "the finger count is the call's second argument and the edge goes before the kind"
+    );
+    rig.comp.gesture(id, "swipe", 2, "begin", (0.0, 0.0), 1.0, 0.0);
+    rig.comp.gesture(id, "swipe", 2, "update", (60.0, 0.0), 1.0, 0.0);
+    assert_eq!(rig.dispatch(), 2);
+    let lines = seen.lines();
+    assert!(
+        lines[0].starts_with(&format!("claim kind=2 id={id} state=begin text=swipe dx=0"))
+            && lines[1].starts_with(&format!("claim kind=2 id={id} state=update text=swipe dx=60")),
+        "{lines:?}"
+    );
+
+    // A kind the touchscreen has no name for, an edge for a pinch, an unknown edge, a device scope and a finger count out
+    // of range are refused, with nothing sent.
+    for spec in [
+        claim_spec(abi::CLAIM_TOUCH_GESTURE, "hold", "", 2, 0),
+        claim_spec(abi::CLAIM_TOUCH_GESTURE, "left\npinch", "", 2, 0),
+        claim_spec(abi::CLAIM_TOUCH_GESTURE, "middle\nswipe", "", 2, 0),
+        claim_spec(abi::CLAIM_TOUCH_GESTURE, "swipe", "touch0", 2, 0),
+        claim_spec(abi::CLAIM_TOUCH_GESTURE, "swipe", "", 1, 0),
+    ] {
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { (api().claim)(ctx, SEAT, &raw const spec, None, core::ptr::null_mut(), None) },
+            0
+        );
+    }
+    assert!(last_error().contains("takes 2 to 5 fingers"), "{}", last_error());
+    rig.dispatch();
+    assert_eq!(rig.comp.claimed(), ["left|swipe"]);
+}
+
+#[test]
 fn a_claim_dies_with_its_generation_and_a_reload_hands_the_chord_over() {
     let _serial = serial();
     let rig = rig();

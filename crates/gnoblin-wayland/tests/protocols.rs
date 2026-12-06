@@ -2706,6 +2706,7 @@ impl gnoblin_render::transaction::ClassInfo for ClaimClasses {
                 method,
                 "claim"
                     | "claim_gesture"
+                    | "claim_touch_gesture"
                     | "claim_device"
                     | "claim_pointer"
                     | "claim_region"
@@ -3884,6 +3885,135 @@ fn a_claimed_hold_reaches_the_plugin_as_a_begin_and_its_end_or_cancel() {
                 .all(|(_, delivery)| (delivery.dx, delivery.dy, delivery.scale) == (0.0, 0.0, 1.0)),
             "a hold does not move: {heard:?}"
         );
+    });
+}
+
+/// The plugin creates its seat and claims the touchscreen gestures `claims` (an id and the call's text: `swipe`, or
+/// `left`, a line feed and `swipe`) of two points.
+fn claim_touch_on_plugin(queue: &gnoblin_wayland::TreeQueue, base: &mut u64, claims: &[(i64, &str)]) {
+    use gnoblin_render::transaction::{TreeOp, TreeTransaction};
+    let mut ops = vec![TreeOp::New {
+        class: "seat".to_owned(),
+        id: CLAIM_SEAT,
+    }];
+    for (token, (id, text)) in (1..).zip(claims) {
+        ops.push(TreeOp::TreeCall {
+            node: CLAIM_SEAT,
+            method: "claim_touch_gesture".to_owned(),
+            args: vec![*id, 2],
+            token,
+            text: SecretText::new(*text),
+        });
+    }
+    assert!(
+        apply_on_plugin(queue, base, TreeTransaction::new(ops)),
+        "the plugin's touch gesture claims apply"
+    );
+}
+
+/// Two touch points, `from` and 100 pixels below it, go down, move right 30 pixels at a time for `steps` frames, and lift.
+fn two_finger_swipe(session: &Handle, from: Point, steps: i32) {
+    let (top, bottom) = (from, Point::new(from.x, from.y + 100));
+    session.touch(0, top, TouchPhase::Down);
+    session.touch(1, bottom, TouchPhase::Down);
+    for step in 1..=steps {
+        session.touch(0, Point::new(top.x + 30 * step, top.y), TouchPhase::Motion);
+        session.touch(1, Point::new(bottom.x + 30 * step, bottom.y), TouchPhase::Motion);
+    }
+    let end = 30 * steps;
+    session.touch(0, Point::new(top.x + end, top.y), TouchPhase::Up);
+    session.touch(1, Point::new(bottom.x + end, bottom.y), TouchPhase::Up);
+}
+
+#[test]
+fn a_claimed_touchscreen_swipe_takes_the_points_from_the_client_and_reaches_the_plugin() {
+    use gnoblin_input::GesturePhase::{Begin, End, Update};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut client = Client::app(session.socket());
+        let _window = client.map_window("org.gnoblin.Swiped");
+        let geometry = session.focused_window();
+        client.touch_device();
+        claim_touch_on_plugin(&queue, &mut 0, &[(1, "swipe")]);
+
+        // A frame closes when a point moves again. The client hears the moves to 30 and 60; the frame at 60, closed when the
+        // first point moves to 90, has moved the centroid 60 > 48, so the swipe begins, the client's points are cancelled
+        // and the move to 90 is withheld; the frames at 90 and 120 are updates, and the first lift ends the swipe.
+        let at = centre(geometry);
+        two_finger_swipe(session, Point::new(at.x, at.y - 50), 4);
+        let heard = settled_gestures(&batches, 4);
+        let phases: Vec<_> = heard
+            .iter()
+            .map(|(node, delivery)| (*node, delivery.id, delivery.fingers, delivery.phase, delivery.dx))
+            .collect();
+        assert_eq!(
+            phases,
+            [
+                (CLAIM_SEAT, 1, 2, Begin, 0.0),
+                (CLAIM_SEAT, 1, 2, Update, 30.0),
+                (CLAIM_SEAT, 1, 2, Update, 60.0),
+                (CLAIM_SEAT, 1, 2, End, 60.0)
+            ],
+            "the plugin hears the swipe from its begin, in logical pixels"
+        );
+        let state = client.wait_for(|state| state.touch_cancels == 1);
+        assert_eq!(state.touch_downs.len(), 2, "the points went down on the client");
+        // Before the cancel the seat moves each point to where the client last saw it, so the client hears the frame at 60
+        // a second time; nothing past it reaches the client.
+        assert!(state.touch_motions.len() >= 4, "{:?}", state.touch_motions);
+        let (before, at_cancel) = state.touch_motions.split_at(4);
+        let mut at_cancel = at_cancel.to_vec();
+        at_cancel.sort_by_key(|motion| motion.0);
+        assert_eq!(
+            at_cancel,
+            before[2..],
+            "the client hears the two frames before the swipe began, then only where the points were at the cancel: {:?}",
+            state.touch_motions
+        );
+        assert!(
+            state.touch_ups.is_empty(),
+            "the lifts were the plugin's: {:?}",
+            state.touch_ups
+        );
+
+        // Once every point has lifted, the next touch is the client's again.
+        session.touch(0, at, TouchPhase::Down);
+        let state = client.wait_for(|state| state.touch_downs.len() == 3);
+        assert_eq!(state.touch_cancels, 1);
+    });
+}
+
+#[test]
+fn a_touchscreen_swipe_claimed_from_an_edge_takes_only_a_swipe_that_starts_there() {
+    use gnoblin_input::GesturePhase::{Begin, End, Update};
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let mut client = Client::app(session.socket());
+        let _window = client.map_window("org.gnoblin.EdgeSwiped");
+        let geometry = session.focused_window();
+        client.touch_device();
+        claim_touch_on_plugin(&queue, &mut 0, &[(2, "left\nswipe")]);
+
+        // A swipe in the middle of the window is not from the left edge: the client keeps its points to the lifts.
+        let at = centre(geometry);
+        two_finger_swipe(session, Point::new(at.x, at.y - 50), 4);
+        let state = client.wait_for(|state| state.touch_ups.len() == 2);
+        assert_eq!(state.touch_cancels, 0, "nothing took the swipe");
+        assert_eq!(state.touch_motions.len(), 8);
+        assert!(gesture_events(&batches).is_empty(), "the plugin hears nothing of it");
+
+        // Points that go down 10 pixels from the output's left border start an edge swipe.
+        two_finger_swipe(session, Point::new(10, 200), 4);
+        let heard = settled_gestures(&batches, 4);
+        let phases: Vec<_> = heard
+            .iter()
+            .map(|(_, delivery)| (delivery.id, delivery.phase))
+            .collect();
+        assert_eq!(phases, [(2, Begin), (2, Update), (2, Update), (2, End)]);
     });
 }
 

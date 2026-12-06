@@ -111,6 +111,19 @@ pub enum GestureKind {
     Hold,
 }
 
+/// The border of the screen a touchscreen swipe starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenEdge {
+    /// The left border.
+    Left,
+    /// The right border.
+    Right,
+    /// The top border.
+    Top,
+    /// The bottom border.
+    Bottom,
+}
+
 /// One step of a claimed touchpad gesture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GestureEvent {
@@ -359,7 +372,7 @@ impl Host {
     }
 
     /// Claims every touchpad gesture of `kind` with `fingers` contacts (2 to 5) and calls `f` for each step.
-    pub fn bind_gesture<F, R>(&self, kind: GestureKind, fingers: u8, mut f: F) -> Result<Subscription>
+    pub fn bind_gesture<F, R>(&self, kind: GestureKind, fingers: u8, f: F) -> Result<Subscription>
     where
         F: FnMut(&Host, &GestureEvent) -> R + 'static,
         R: CallbackResult,
@@ -370,8 +383,62 @@ impl Host {
             GestureKind::Hold => "hold",
         };
         let spec = Self::claim_spec(abi::CLAIM_GESTURE, 0, i64::from(fingers), name, "", 0);
+        self.claim_gesture_steps(&spec, "bind_gesture", f)
+    }
+
+    /// Claims every touchscreen gesture of `kind` (a swipe or a pinch; a touchscreen has no hold) made with `fingers` touch
+    /// points (2 to 5), and with `edge` only a swipe that starts at that border of the screen, and calls `f` for each step.
+    /// The clients that had the touch points lose them when the gesture begins; its movement is in logical pixels.
+    ///
+    /// ```no_run
+    /// # fn plugin(g: &gnoblin_core::host::Host) -> gnoblin_core::host::Result<()> {
+    /// use gnoblin_core::host::{GestureKind, ScreenEdge};
+    /// g.bind_touch_gesture(GestureKind::Swipe, 2, Some(ScreenEdge::Left), |_, step| {
+    ///     println!("{:?} {}", step.phase, step.dx);
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn bind_touch_gesture<F, R>(
+        &self,
+        kind: GestureKind,
+        fingers: u8,
+        edge: Option<ScreenEdge>,
+        f: F,
+    ) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &GestureEvent) -> R + 'static,
+        R: CallbackResult,
+    {
+        let name = match kind {
+            GestureKind::Swipe => "swipe",
+            GestureKind::Pinch => "pinch",
+            GestureKind::Hold => "hold",
+        };
+        let subject = match edge {
+            None => name.to_owned(),
+            Some(edge) => {
+                let edge = match edge {
+                    ScreenEdge::Left => "left",
+                    ScreenEdge::Right => "right",
+                    ScreenEdge::Top => "top",
+                    ScreenEdge::Bottom => "bottom",
+                };
+                format!("{edge}\n{name}")
+            }
+        };
+        let spec = Self::claim_spec(abi::CLAIM_TOUCH_GESTURE, 0, i64::from(fingers), &subject, "", 0);
+        self.claim_gesture_steps(&spec, "bind_touch_gesture", f)
+    }
+
+    /// Makes the gesture claim `spec` and calls `f` with each step of a gesture it takes.
+    fn claim_gesture_steps<F, R>(&self, spec: &GnoblinClaim, what: &'static str, mut f: F) -> Result<Subscription>
+    where
+        F: FnMut(&Host, &GestureEvent) -> R + 'static,
+        R: CallbackResult,
+    {
         self.claim_raw(
-            &spec,
+            spec,
             Some(move |g: &Host, raw: &RawClaim<'_>| {
                 if raw.kind != abi::CLAIM_EVENT_GESTURE {
                     return;
@@ -388,7 +455,7 @@ impl Host {
                         rotation: raw.rotation,
                     },
                 )
-                .settle(g, "bind_gesture");
+                .settle(g, what);
             }),
         )
     }

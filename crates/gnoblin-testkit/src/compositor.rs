@@ -585,7 +585,13 @@ impl Compositor {
         let id = call.args.first().copied();
         if matches!(
             method,
-            "claim" | "claim_gesture" | "claim_device" | "claim_pointer" | "claim_region" | "grab"
+            "claim"
+                | "claim_gesture"
+                | "claim_touch_gesture"
+                | "claim_device"
+                | "claim_pointer"
+                | "claim_region"
+                | "grab"
         ) && let Some(id) = id
         {
             let text = call.text.expose().to_owned();
@@ -598,7 +604,7 @@ impl Compositor {
                         && other.method == method
                         && other.text == text
                         && other.seat == node
-                        && (method != "claim_gesture" || other.second == second)
+                        && (!matches!(method, "claim_gesture" | "claim_touch_gesture") || other.second == second)
                 });
             if held {
                 self.refused_claims.push((method.to_owned(), text));

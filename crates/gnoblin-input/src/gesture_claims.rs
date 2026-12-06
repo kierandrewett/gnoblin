@@ -1,9 +1,10 @@
-//! Which holder has claimed a touchpad gesture.
+//! Which holder has claimed a touchpad or touchscreen gesture.
 //!
 //! A plugin claims one kind and finger count, such as a three-finger swipe. From the begin of a
 //! matching gesture to its end, every event of it goes to that holder and to nothing else: the
 //! configured bindings of [`GestureRouter`](crate::GestureRouter) never see it, and no client does.
 //! A gesture nobody claims is [`ClaimRoute::Unclaimed`], and the caller routes it as it always did.
+//! A touchscreen claim may also name the edge its swipe starts at ([`GestureClaims::claim_touch`]).
 //!
 //! The claim is decided at the begin and never re-decided, so a gesture cannot move to another
 //! holder half way through, and a claim made while a gesture is in flight applies to the next one.
@@ -20,6 +21,7 @@ use std::fmt;
 use crate::device::DeviceSelector;
 use crate::gesture::{GestureEvent, GestureKind, GesturePhase};
 use crate::gesture_router::GestureLock;
+use gnoblin_types::Edge;
 
 /// The fewest fingers a claim names, as the configured bindings.
 pub const MIN_CLAIM_FINGERS: u8 = 2;
@@ -43,6 +45,8 @@ pub struct GestureClaim {
     pub fingers: u8,
     /// The device the claim takes the gesture from, or `None` for every device.
     pub device: Option<DeviceSelector>,
+    /// The edge a touchscreen swipe must start at to be this claim's, or `None` for wherever it starts.
+    pub edge: Option<Edge>,
 }
 
 /// One event of a claimed gesture, for its holder.
@@ -199,6 +203,39 @@ impl GestureClaims {
         fingers: i64,
         device: Option<DeviceSelector>,
     ) -> Result<(), GestureClaimError> {
+        self.insert(holder, id, kind, fingers, device, None)
+    }
+
+    /// Takes a touchscreen gesture for `holder` under `id`: a swipe or pinch of `fingers` contacts, and, for a swipe
+    /// with `edge`, only one whose contacts started at that edge of the screen.
+    ///
+    /// A gesture is owned once per edge: one holder can take the two-finger swipe from the left edge and another
+    /// the same swipe from anywhere else, and a swipe that starts at the left edge goes to the first.
+    ///
+    /// # Errors
+    ///
+    /// [`GestureClaimError::Fingers`] for a count outside the accepted range, and [`GestureClaimError::Taken`]
+    /// when another claim takes the same kind and count from the same edge.
+    pub fn claim_touch(
+        &mut self,
+        holder: Holder,
+        id: i64,
+        kind: GestureKind,
+        fingers: i64,
+        edge: Option<Edge>,
+    ) -> Result<(), GestureClaimError> {
+        self.insert(holder, id, kind, fingers, None, edge)
+    }
+
+    fn insert(
+        &mut self,
+        holder: Holder,
+        id: i64,
+        kind: GestureKind,
+        fingers: i64,
+        device: Option<DeviceSelector>,
+        edge: Option<Edge>,
+    ) -> Result<(), GestureClaimError> {
         let fingers = u8::try_from(fingers)
             .ok()
             .filter(|count| (MIN_CLAIM_FINGERS..=MAX_CLAIM_FINGERS).contains(count))
@@ -207,6 +244,7 @@ impl GestureClaims {
             claim.kind == kind
                 && claim.fingers == fingers
                 && claim.device == device
+                && claim.edge == edge
                 && (claim.holder, claim.id) != (holder, id)
         }) {
             return Err(GestureClaimError::Taken {
@@ -221,6 +259,7 @@ impl GestureClaims {
             kind,
             fingers,
             device,
+            edge,
         });
         Ok(())
     }
@@ -277,26 +316,41 @@ impl GestureClaims {
     /// read from the begin's sample alone.
     pub fn observe_from(&mut self, event: &GestureEvent, context: GestureLock, device: Option<&str>) -> ClaimRoute {
         match *event {
-            GestureEvent::Begin { kind, fingers, .. } => {
+            GestureEvent::Begin {
+                kind, fingers, edge, ..
+            } => {
                 // A begin starts afresh: a gesture whose end was lost does not leak into it.
                 self.flight = None;
                 if context == GestureLock::Locked {
                     return ClaimRoute::Unclaimed;
                 }
-                let matching = |claim: &&GestureClaim| claim.kind == kind && claim.fingers == fingers;
-                let Some(claim) = self
-                    .claims
-                    .iter()
-                    .filter(matching)
-                    .find(|claim| {
-                        claim
-                            .device
-                            .as_ref()
-                            .zip(device)
-                            .is_some_and(|(selector, name)| selector.matches(name))
-                    })
-                    .or_else(|| self.claims.iter().filter(matching).find(|claim| claim.device.is_none()))
-                else {
+                let takes = |claim: &&GestureClaim| {
+                    claim.kind == kind
+                        && claim.fingers == fingers
+                        && claim.edge.is_none_or(|wanted| edge == Some(wanted))
+                };
+                let for_device = |claim: &&GestureClaim| {
+                    claim
+                        .device
+                        .as_ref()
+                        .zip(device)
+                        .is_some_and(|(selector, name)| selector.matches(name))
+                };
+                // A claim for the device comes before one for every device, and within each a claim for the
+                // gesture's edge before one for anywhere.
+                let Some(claim) = [true, false].into_iter().find_map(|scoped| {
+                    let tier = |claim: &&GestureClaim| {
+                        if scoped {
+                            for_device(claim)
+                        } else {
+                            claim.device.is_none()
+                        }
+                    };
+                    let candidates = || self.claims.iter().filter(takes).filter(tier);
+                    candidates()
+                        .find(|claim| claim.edge.is_some())
+                        .or_else(|| candidates().find(|claim| claim.edge.is_none()))
+                }) else {
                     return ClaimRoute::Unclaimed;
                 };
                 let flight = Flight {
@@ -633,6 +687,7 @@ mod tests {
                 kind: GestureKind::Swipe,
                 fingers: 4,
                 device: None,
+                edge: None,
             }]
         );
         assert_eq!(
@@ -661,5 +716,36 @@ mod tests {
         claims.observe(&update(GestureKind::Swipe, 3, 50.0, 0.0, 1.0, 0.0), unlocked);
         let fresh = delivered(claims.observe(&begin(GestureKind::Swipe, 3), unlocked));
         assert_eq!((fresh.dx, fresh.dy), (0.0, 0.0), "the new gesture starts from nothing");
+    }
+
+    #[test]
+    fn a_claim_for_an_edge_takes_only_a_swipe_from_that_edge_and_before_a_claim_for_anywhere() {
+        let mut claims = GestureClaims::new();
+        claims
+            .claim_touch(PLUGIN, 1, GestureKind::Swipe, 2, None)
+            .expect("a swipe from anywhere");
+        claims
+            .claim_touch(PLUGIN, 2, GestureKind::Swipe, 2, Some(Edge::Left))
+            .expect("a swipe from the left edge is another gesture");
+        assert_eq!(
+            claims.claim_touch(8, 3, GestureKind::Swipe, 2, Some(Edge::Left)),
+            Err(GestureClaimError::Taken { holder: PLUGIN, id: 2 })
+        );
+        let from = |edge| GestureEvent::Begin {
+            tick: Tick::new(1),
+            kind: GestureKind::Swipe,
+            fingers: 2,
+            edge,
+        };
+        let unlocked = GestureLock::Unlocked;
+        assert_eq!(delivered(claims.observe(&from(Some(Edge::Left)), unlocked)).id, 2);
+        assert_eq!(delivered(claims.observe(&from(Some(Edge::Right)), unlocked)).id, 1);
+        assert_eq!(delivered(claims.observe(&from(None), unlocked)).id, 1);
+        claims.unclaim(PLUGIN, 1);
+        assert_eq!(
+            claims.observe(&from(Some(Edge::Top)), unlocked),
+            ClaimRoute::Unclaimed,
+            "a swipe from another edge is not the left edge's"
+        );
     }
 }

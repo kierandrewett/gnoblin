@@ -305,6 +305,7 @@ member | seat.claim_device | method (id:int, device:string) | 0.2.0
 member | seat.claim_gesture | method (id:int, kind:string, fingers:int, device:string) | 0.2.0
 member | seat.claim_pointer | method (id:int, device:string) | 0.2.0
 member | seat.claim_region | method (id:int, region:string, dwell_ms:int) | 0.2.0
+member | seat.claim_touch_gesture | method (id:int, kind:string, fingers:int, edge:string) | 0.2.0
 member | seat.clip | property bool rw | 0.2.0
 member | seat.corner_radius | property double rw,animated | 0.2.0
 member | seat.cursor_hidden | property bool rw | 0.2.0

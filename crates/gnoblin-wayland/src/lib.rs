@@ -263,6 +263,7 @@ mod state;
 mod subsurface_position;
 mod surface_override;
 mod surface_tree;
+mod touch_gesture;
 mod touchpad;
 mod tree_frame;
 mod view_capture;

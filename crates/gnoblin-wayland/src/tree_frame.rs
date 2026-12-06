@@ -1045,6 +1045,7 @@ impl TreeFrame {
                                     call.method.as_str(),
                                     "claim"
                                         | "claim_gesture"
+                                        | "claim_touch_gesture"
                                         | "claim_device"
                                         | "claim_pointer"
                                         | "claim_region"

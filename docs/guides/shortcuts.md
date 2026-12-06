@@ -246,6 +246,17 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
 the pointer and the window under it behave as usual. Nothing fires while the session is locked.
 
+### Touchscreen gestures
+
+`bind_touch_gesture` runs a closure for each step of a swipe or pinch made with two to five fingers on a touchscreen.
+Give it an edge to take only a swipe that starts within 48 pixels of that border of the monitor, such as a two-finger
+swipe in from the left edge.
+
+The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
+the app's touches are cancelled, and it hears nothing more until every finger has lifted. `dx` and `dy` are in logical
+pixels from where the gesture began. A swipe or pinch no plugin takes stays with the app, and nothing is recognised while
+the session is locked.
+
 ### Minimise and restore
 
 `set_maximised`, `set_minimised` and `set_fullscreen` ask the compositor for the change. This binds Super+Down to restore a

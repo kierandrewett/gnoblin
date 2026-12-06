@@ -211,6 +211,39 @@ fn claim_call(
             }
             Ok(("claim_region", Some(spec.fingers), subject.to_owned()))
         }
+        abi::CLAIM_TOUCH_GESTURE => {
+            let known = match subject.split_once('\n') {
+                None => matches!(subject, "swipe" | "pinch"),
+                Some(("left" | "right" | "top" | "bottom", kind)) => kind == "swipe",
+                Some(_) => false,
+            };
+            if !known {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a touchscreen gesture is `swipe` or `pinch`, or an edge (`left`, `right`, `top` or `bottom`), a \
+                         line feed and `swipe`, not `{}`",
+                        subject.escape_debug()
+                    ),
+                ));
+            }
+            if !device.is_empty() {
+                return Err((
+                    abi::E_ERR,
+                    format!("{what}: a touchscreen gesture claim is for every touchscreen, not one device"),
+                ));
+            }
+            if !(2..=5).contains(&spec.fingers) {
+                return Err((
+                    abi::E_ERR,
+                    format!(
+                        "{what}: a touchscreen gesture takes 2 to 5 fingers, not {}",
+                        spec.fingers
+                    ),
+                ));
+            }
+            Ok(("claim_touch_gesture", Some(spec.fingers), subject.to_owned()))
+        }
         other => Err((abi::E_UNSUPPORTED, format!("{what}: {other} is not a claim kind"))),
     }
 }

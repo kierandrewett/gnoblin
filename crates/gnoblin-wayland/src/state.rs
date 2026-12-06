@@ -737,6 +737,8 @@ pub struct State {
     pub(crate) linger_wake: crate::linger::LingerWake,
     /// The corners and edges the plugin claimed, and the timer that ends a dwell: see [`crate::hot_region`].
     pub(crate) hot_regions: crate::hot_region::HotRegions,
+    /// The touchscreen gestures the plugin claimed and the touch stream being recognised: see [`crate::touch_gesture`].
+    pub(crate) touch_gestures: crate::touch_gesture::TouchGestures,
     /// What a renderer's worker thread calls to wake the event loop when it asks for another frame
     /// ([`gnoblin_render_frame::redraw::RedrawSignal`]). The session sets it once; every turn installs it on each output's target.
     pub(crate) redraw_waker: Option<gnoblin_render_frame::redraw::Waker>,
@@ -1093,6 +1095,7 @@ impl State {
             shader_wake: crate::shader_wake::ShaderWake::default(),
             linger_wake: crate::linger::LingerWake::default(),
             hot_regions: crate::hot_region::HotRegions::default(),
+            touch_gestures: crate::touch_gesture::TouchGestures::default(),
             lock: Lock::new(),
             lock_embargo: Embargo::RELEASED,
             lock_tables: ExtSessionLockV1Tables::default(),
@@ -4317,7 +4320,7 @@ impl State {
     /// Smithay's cancel acts only on a pending frame, and a frame opens with an event, so
     /// each point first gets a motion to the location it was last seen at. That repeats a
     /// position the client already has, and the cancel that follows ends the points.
-    fn cancel_touches(&mut self) {
+    pub(crate) fn cancel_touches(&mut self) {
         if self.touch_points.is_empty() {
             return;
         }
@@ -5278,10 +5281,12 @@ impl Host for State {
                 let Some(entry) = self.outputs.iter().find(|entry| entry.backend == output) else {
                     return;
                 };
-                let location = SmithayPoint::from((
-                    f64::from(position.x + entry.rect.x),
-                    f64::from(position.y + entry.rect.y),
-                ));
+                let rect = entry.rect;
+                let location = SmithayPoint::from((f64::from(position.x + rect.x), f64::from(position.y + rect.y)));
+                // A touchscreen gesture a plugin claimed takes the points from its begin until the last one lifts.
+                if self.route_touch_gesture(rect, slot, (location.x, location.y), phase) {
+                    return;
+                }
                 self.touch_input(slot, location, phase, time);
             }
             // A device joining or leaving changes no focus or pointer state; the seat records it, tells the

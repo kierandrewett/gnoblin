@@ -103,6 +103,7 @@ const | CLAIM_DEVICE | u32 = 3 | 1.0
 const | CLAIM_POINTER | u32 = 4 | 1.0
 const | CLAIM_GRAB | u32 = 5 | 1.0
 const | CLAIM_REGION | u32 = 6 | 1.0
+const | CLAIM_TOUCH_GESTURE | u32 = 7 | 1.0
 const | CLAIM_FLAG_GRAB | u32 = 1 | 1.0
 const | CLAIM_EVENT_CHORD | u32 = 1 | 1.0
 const | CLAIM_EVENT_GESTURE | u32 = 2 | 1.0
