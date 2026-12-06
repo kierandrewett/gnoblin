@@ -2,10 +2,10 @@
 //!
 //! The tree socket carries the `tree` namespace only. A slot is claimed, and a request offered to it is
 //! claimed, answered or declined, on the `gnoblin` namespace of the owner socket.
-//! The plugin VM therefore holds a second owner
-//! connection, a [`SlotLink`], beside its tree link. A script runtime drives it through five calls
+//! The core therefore holds a second owner
+//! connection, a [`SlotLink`], beside its tree link. It drives it through five calls
 //! (`claim_slot`, `release_slot`, `claim_request`, `answer`, `decline`) and receives what the compositor
-//! sends as [`SlotEvent`]s. Each runtime wraps those in its own vocabulary.
+//! sends as [`SlotEvent`]s.
 //!
 //! An answer may be a passphrase. It crosses this module as bytes that are wiped after the send, are never
 //! logged, and are never part of an error this module builds.

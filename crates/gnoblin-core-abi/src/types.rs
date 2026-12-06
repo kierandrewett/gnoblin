@@ -1400,22 +1400,17 @@ abi_structs! {
         /// `MEMBER_ANIMATED`. Writes are queued like `write_set`'s. Plugin thread.
         pub write_set_timed: unsafe extern "C" fn(ctx: GnoblinCtx, node: GnoblinNode, prop: u32, value: *const GnoblinValue, timing: *const GnoblinTiming) -> i32,
 
-        // ---- the relayed link: a runtime that keeps its own mirror drives the compositor's link as bytes ---------------
+        // ---- unused slots: kept so every later field keeps its offset ---------------------------------------------------
 
-        /// Opens the compositor's link for a runtime that keeps its own mirror and replaces `tree_attach` for this plugin:
-        /// `mode` is `ATTACH_HOLDER` or `ATTACH_OBSERVER`. The core does not attach; the runtime does, through
-        /// `tree_link_attach`. A plugin that attached with `tree_attach` gets `E_BUSY`. Plugin thread.
+        /// Unused; always returns `E_UNSUPPORTED`.
         pub tree_link_open: unsafe extern "C" fn(ctx: GnoblinCtx, mode: u32) -> i32,
-        /// Sends the attach request over the opened link, with the protocol `version`. Plugin thread.
+        /// Unused; always returns `E_UNSUPPORTED`.
         pub tree_link_attach: unsafe extern "C" fn(ctx: GnoblinCtx, version: u64) -> i32,
-        /// Sends one transaction over the opened link: `bytes` is a `gnoblin_tree_client::relay` encoding. Plugin thread.
+        /// Unused; always returns `E_UNSUPPORTED`.
         pub tree_link_send: unsafe extern "C" fn(ctx: GnoblinCtx, bytes: *const u8, len: usize) -> i32,
-        /// Takes everything that arrived on the opened link since the last call, as one `gnoblin_tree_client::relay`
-        /// encoding in `out` (free it with `buf_free`); an empty batch is a valid encoding. It never waits. A failed link is
-        /// `E_ERR` with the reason. Plugin thread.
+        /// Unused; always returns `E_UNSUPPORTED`.
         pub tree_link_recv: unsafe extern "C" fn(ctx: GnoblinCtx, out: *mut GnoblinBuf) -> i32,
-        /// A descriptor that turns readable when the link has something to take, duplicated for the caller, who closes it;
-        /// negative when the link has none (and the caller polls). Plugin thread.
+        /// Unused; always returns -1.
         pub tree_link_fd: unsafe extern "C" fn(ctx: GnoblinCtx) -> i32,
 
         // ---- listing the compositor's nodes by class ------------------------------------------------------------------

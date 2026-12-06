@@ -4,8 +4,7 @@
 //! [`TreeSession`] is what `gnoblin-core-impl` holds for a native plugin (the mirror and the builder
 //! live in the core, once, so no language runtime carries a mirror of its own that could drift). It does three things:
 //!
-//! - **Attach** ([`boot_mirror`]): ask for the tree, wait for the whole snapshot, build the mirror from it. The JavaScript plugin
-//!   boots through the same function.
+//! - **Attach** ([`boot_mirror`]): ask for the tree, wait for the whole snapshot, build the mirror from it.
 //! - **Pump** ([`TreeSession::pump`]): read what the compositor sent, apply the change batches to the mirror, hand the
 //!   gate its replies, and return what happened in the order it arrived: the node events, the answers, the input signals. A
 //!   whole batch is applied before the caller sees any of its events, so a callback reads the tree as the batch left it.
@@ -296,15 +295,6 @@ impl TreeSession {
         true
     }
 
-    /// Moves this session's node ids and call tokens up to ranges of their own, for a plugin that has a second maker of nodes on
-    /// the same link (a language runtime with a mirror of its own, relayed through the core): that maker counts from one, so this
-    /// side counts from `ids` and `tokens` and the two never give the compositor the same id or token. Never moves a counter
-    /// back.
-    pub fn share_ids(&mut self, ids: u64, tokens: u64) {
-        self.counter = self.counter.max(ids);
-        self.tokens = self.tokens.max(tokens);
-    }
-
     // ---- reads: the tree as this tick sees it --------------------------------------------------------------------
 
     /// Whether `node` is in the tree as this tick sees it.
@@ -312,8 +302,8 @@ impl TreeSession {
         self.tick.node(&self.mirror, node).is_some()
     }
 
-    /// The schema class of `node` (`window`, the name the catalog knows), as this tick sees it. The mirror spells a class the
-    /// way the JavaScript plugin does (`Window`); a native plugin and the catalog use the schema's own lowercase name.
+    /// The schema class of `node` (`window`, the name the catalog knows), as this tick sees it. The mirror spells a class
+    /// capitalised (`Window`); a native plugin and the catalog use the schema's own lowercase name.
     pub fn class_of(&self, node: NodeId) -> Option<String> {
         self.tick
             .node(&self.mirror, node)

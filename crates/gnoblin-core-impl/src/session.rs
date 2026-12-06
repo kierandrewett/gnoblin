@@ -12,7 +12,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +25,6 @@ use gnoblin_tree_client::tree_mirror::{LinkError, MirrorValue, NodeId, TreeIncom
 
 use crate::catalog;
 use crate::events::{AnswerNotice, ClaimNotice, ExitNotice, NodeNotice, PluginEvent, SignalDelivery};
-use crate::hub::{Hub, HubLink, SharedHub};
 use crate::log;
 use crate::slots::{SlotConnection, SlotLinkProvider, SlotTimings};
 use crate::values::OwnedValue;
@@ -54,12 +52,6 @@ pub trait TreeLinkProvider {
     /// The compositor cannot be reached.
     fn open(&self, mode: AttachMode) -> Result<Box<dyn TreeLink>, LinkError>;
 }
-
-/// Where the core's own node ids, call tokens and claim ids start when a runtime with an engine of its own shares the link: the
-/// engine counts from one, so the two never meet.
-const RELAY_IDS: u64 = 1 << 31;
-const RELAY_TOKENS: u64 = 1 << 40;
-const RELAY_CLAIMS: i64 = 1 << 40;
 
 /// The most state a plugin may keep across reloads, per the ABI.
 const STATE_LIMIT: usize = abi::STATE_MAX_BYTES as usize;
@@ -130,11 +122,6 @@ struct EffectsWrites {
 pub(crate) struct Session {
     provider: Option<Box<dyn TreeLinkProvider>>,
     tree: Option<TreeSession>,
-    /// The one holder of the compositor's link, once the plugin attached or a runtime opened its view. The tree session reads and
-    /// writes through it, and a runtime that keeps a mirror of its own (`tree_link_open`) is a second reader of the same link.
-    hub: Option<SharedHub>,
-    /// Events a pump made before the plugin's listeners could be told (the view's attach pumps), delivered by the next one.
-    stashed: Vec<PluginEvent>,
     processes: Processes,
     claims: BTreeMap<i64, ClaimRecord>,
     next_claim: i64,
@@ -178,8 +165,6 @@ impl Default for Session {
         Self {
             provider: None,
             tree: None,
-            hub: None,
-            stashed: Vec::new(),
             processes: Processes::default(),
             claims: BTreeMap::new(),
             next_claim: 0,
@@ -368,7 +353,7 @@ impl Session {
     }
 
     /// The descriptor the tree link becomes readable on, when the plugin attached and the link has one (an in-memory link has
-    /// none). The relayed link is not here: its runtime reads it itself.
+    /// none).
     pub(crate) fn link_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         self.tree.as_ref().and_then(TreeSession::wait_fd)
     }
@@ -380,89 +365,27 @@ impl Session {
     ///
     /// The ABI code and text: no provider, the link would not open, the compositor refused, or the snapshot did not arrive.
     pub(crate) fn attach(&mut self, mode: AttachMode) -> Result<(), (i32, String)> {
-        self.attach_as("tree_attach", mode)
-    }
-
-    fn attach_as(&mut self, what: &str, mode: AttachMode) -> Result<(), (i32, String)> {
         if self.tree.is_some() {
             return Ok(());
         }
         let Some(provider) = self.provider.as_ref() else {
             return Err((
                 abi::E_ERR,
-                format!("{what}: this core has no link to a compositor (the host gave it none)"),
+                "tree_attach: this core has no link to a compositor (the host gave it none)".to_owned(),
             ));
         };
-        let link = provider.open(mode).map_err(|error| link_failure(what, &error.0))?;
-        let hub = Hub::new(link);
-        let tree = TreeSession::attach(
-            Box::new(HubLink::new(Rc::clone(&hub))),
-            gnoblin_tree_client::session::BOOT_WAIT,
-        )
-        .map_err(|error| match error {
-            SessionError::NoAttach | SessionError::IncompleteSnapshot => (abi::E_TIMEOUT, format!("{what}: {error}")),
-            SessionError::Link(text) => link_failure(what, &text),
-            SessionError::Mirror(_) => (abi::E_ERR, format!("{what}: {error}")),
+        let link = provider
+            .open(mode)
+            .map_err(|error| link_failure("tree_attach", &error.0))?;
+        let tree = TreeSession::attach(link, gnoblin_tree_client::session::BOOT_WAIT).map_err(|error| match error {
+            SessionError::NoAttach | SessionError::IncompleteSnapshot => {
+                (abi::E_TIMEOUT, format!("tree_attach: {error}"))
+            }
+            SessionError::Link(text) => link_failure("tree_attach", &text),
+            SessionError::Mirror(_) => (abi::E_ERR, format!("tree_attach: {error}")),
         })?;
         self.tree = Some(tree);
-        self.hub = Some(hub);
         Ok(())
-    }
-
-    /// Opens the view of the tree a runtime that keeps a mirror of its own uses instead of the node functions
-    /// (`tree_link_open`). The core attaches as for `tree_attach` if it has not (the std library and the runtime's engine share
-    /// the tree this session holds), and moves its own node ids, call tokens and claim ids to ranges the engine does not count
-    /// in. A second open in the same instance (a reload's generation) finds the view the first one made.
-    ///
-    /// # Errors
-    ///
-    /// The ABI code and text: there is no provider, the link would not open, or the snapshot did not arrive.
-    pub(crate) fn open_relayed(&mut self, mode: AttachMode) -> Result<(), (i32, String)> {
-        self.attach_as("tree_link_open", mode)?;
-        if let Some(tree) = self.tree.as_mut() {
-            tree.share_ids(RELAY_IDS, RELAY_TOKENS);
-        }
-        self.next_claim = self.next_claim.max(RELAY_CLAIMS);
-        Ok(())
-    }
-
-    /// The view's attach request: the runtime's engine boots from the core's mirror.
-    ///
-    /// # Errors
-    ///
-    /// The ABI code and text: the runtime has not opened the link.
-    pub(crate) fn attach_view(&mut self) -> Result<(), (i32, String)> {
-        // What the compositor sent with the snapshot (and what has arrived since) is applied to the core's mirror first, so the
-        // snapshot the engine boots from is the mirror as the next message continues it. The events that makes are the core's
-        // listeners' and wait for the next pump.
-        let events = self
-            .pump()
-            .map_err(|text| (abi::E_ERR, format!("tree_link_attach: {text}")))?;
-        self.stashed.extend(events);
-        let (Some(tree), Some(hub)) = (self.tree.as_ref(), self.hub.as_ref()) else {
-            return Err((
-                abi::E_ERR,
-                "the runtime has not opened the link: call tree_link_open first".to_owned(),
-            ));
-        };
-        hub.borrow_mut().attach_view(tree.mirror());
-        Ok(())
-    }
-
-    /// The hub, when the plugin is attached.
-    pub(crate) fn hub(&self) -> Option<SharedHub> {
-        self.hub.as_ref().map(Rc::clone)
-    }
-
-    /// The hub the view reads and writes through.
-    pub(crate) fn view(&self) -> Result<SharedHub, (i32, String)> {
-        match self.hub.as_ref() {
-            Some(hub) if hub.borrow().has_view() => Ok(Rc::clone(hub)),
-            _ => Err((
-                abi::E_ERR,
-                "the runtime has not attached its view: call tree_link_attach first".to_owned(),
-            )),
-        }
     }
 
     /// The tree, when the plugin has attached.
@@ -505,13 +428,12 @@ impl Session {
     ///
     /// The link failed or a change batch was missed: the tree is dropped (the plugin must attach again) and the reason returned.
     pub(crate) fn pump(&mut self) -> Result<Vec<PluginEvent>, String> {
-        let mut events = std::mem::take(&mut self.stashed);
+        let mut events = Vec::new();
         if let Some(tree) = self.tree.as_mut() {
             let pumped = match tree.pump() {
                 Ok(pumped) => pumped,
                 Err(error) => {
                     self.tree = None;
-                    self.hub = None;
                     self.claims.clear();
                     self.flush_waiters.clear();
                     return Err(error.to_string());
@@ -559,7 +481,6 @@ impl Session {
             Ok(sent) => Ok(sent),
             Err(error) => {
                 self.tree = None;
-                self.hub = None;
                 self.claims.clear();
                 self.flush_waiters.clear();
                 Err(error.to_string())

@@ -10,9 +10,6 @@
 //!
 //! The tree holds a node's `width` and `height` in whole pixels, and the compositor refuses any other number, so
 //! [`TxBuilder::set_animated`], which every write of a size passes through, rounds the size a plugin gives.
-//!
-//! This module is pure Rust and knows nothing of any script runtime. The `core` table of a plugin runtime is built
-//! on it in `tree_core`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -414,11 +411,6 @@ pub trait TreeLink {
     fn wait_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         None
     }
-    /// How long until whoever relays this link has work of its own that no message announces: the next timer of the core that holds
-    /// the compositor's connection for a plugin. `Some(ZERO)` when one is due, `None` when none waits or the link has no such party.
-    fn next_wake(&self) -> Option<std::time::Duration> {
-        None
-    }
 }
 
 /// The mirror's view of one node.
@@ -539,34 +531,6 @@ impl TreeMirror {
 
     pub fn node(&self, id: NodeId) -> Option<&NodeRecord> {
         self.nodes.get(&id)
-    }
-
-    /// The whole mirror as the snapshot nodes a compositor would send, in id order: what a second holder of the same view
-    /// boots from (`class` is the schema's name, `index` the node's place among its parent's children).
-    pub fn to_snapshot(&self) -> Vec<SnapshotNode> {
-        self.nodes
-            .iter()
-            .map(|(id, record)| {
-                let index = self
-                    .nodes
-                    .get(&record.parent)
-                    .and_then(|parent| parent.children.iter().position(|child| child == id))
-                    .map_or(0, |at| i64::try_from(at).unwrap_or(i64::MAX));
-                SnapshotNode {
-                    id: *id,
-                    parent: record.parent,
-                    index,
-                    class: wire_class(&record.class),
-                    title: String::new(),
-                    app_id: String::new(),
-                    props: record
-                        .props
-                        .iter()
-                        .map(|(key, value)| (key.clone(), value.clone()))
-                        .collect(),
-                }
-            })
-            .collect()
     }
 
     pub fn len(&self) -> usize {
