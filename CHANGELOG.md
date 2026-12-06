@@ -186,6 +186,7 @@
 
 #### Outputs and backends
 
+- A plugin can switch a monitor's panel off and on (`Output.powered`, the screen node's `powered`) and show black on an output (`Output.black_out`, `black_out`). Unlike `apply` with `enabled: false`, the output keeps its place, mode and windows. The power is the switch a `zwlr_output_power_manager_v1` client works, and the latest request wins; a locked session ignores `black_out`; when the plugin host lets go of the tree every output it switched off is lit again and every black output shows the desktop.
 - Output profiles and logical displays are now reconciled natively in the library, so profiles apply on connect and reconnect, and refusal and `supersample` notices appear with the first frames.
 - The `gnoblin` binary now selects its backend via `compositor.backend` or `GNOBLIN_BACKEND` (`auto`, `headless`, `nested`, `drm`), so hardware rendering on the GPU is available instead of headless-only.
 - The nested backend now draws with the session's renderer (`compositor.renderer = gles` or `vulkan`) and forwards output to the host's `wl_shm` buffers, with the host's seat, scale and shortcuts handled inside the session.

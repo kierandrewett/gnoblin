@@ -1858,3 +1858,37 @@ fn a_fractional_window_size_is_rounded_to_whole_pixels_and_lands_instead_of_bein
         "the rect's size is whole, its place is as the plugin wrote it"
     );
 }
+
+#[test]
+fn an_outputs_power_and_black_out_are_the_screen_nodes_and_a_write_reaches_the_compositor() {
+    let rig = Rig::new("model_output_events", &[]);
+    rig.settle();
+    let output = rig.output(0);
+    assert!(
+        matches!(rig.prop(output, "powered"), Val::Bool(true)),
+        "an output nobody switched is lit"
+    );
+    assert!(
+        matches!(rig.prop(output, "black_out"), Val::Bool(false)),
+        "and shows the desktop"
+    );
+
+    rig.set(output, "powered", &Val::Bool(false))
+        .expect("powered is written");
+    rig.set(output, "black_out", &Val::Bool(true))
+        .expect("black_out is written");
+    assert!(
+        matches!(rig.prop(output, "powered"), Val::Bool(false)),
+        "a write reads back at once"
+    );
+    rig.settle();
+    assert_eq!(
+        rig.comp.flag(20, "powered"),
+        Some(false),
+        "the screen node holds the write"
+    );
+    assert_eq!(rig.comp.flag(20, "black_out"), Some(true));
+
+    let refused = rig.set(output, "powered", &Val::Text("off".to_owned()));
+    assert!(refused.is_err(), "powered takes a boolean only");
+}

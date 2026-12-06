@@ -119,6 +119,7 @@ member | output.add_listener | method (listener:object:output_listener) | 0.2.0
 member | output.alive | property bool ro | 0.2.0
 member | output.applied | signal (output:object:output, error:string) | 0.2.0
 member | output.apply | method (config:object:output_config) -> object:output_operation | 0.2.0
+member | output.black_out | property bool rw | 0.2.0
 member | output.bounds | property object:rect ro | 0.2.0
 member | output.connected | signal (output:object:output) | 0.2.0
 member | output.connector | property string ro | 0.2.0
@@ -137,6 +138,7 @@ member | output.mode | property string ro | 0.2.0
 member | output.mode_changed | signal (output:object:output, mode:string) | 0.2.0
 member | output.model | property string ro | 0.2.0
 member | output.name | property string ro | 0.2.0
+member | output.powered | property bool rw | 0.2.0
 member | output.primary | property bool ro | 0.2.0
 member | output.properties | property object:property_bindings ro | 0.2.0
 member | output.remove_listener | method (listener:object:output_listener) | 0.2.0

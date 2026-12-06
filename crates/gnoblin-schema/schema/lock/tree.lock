@@ -218,6 +218,7 @@ member | op.value_uint | property uint rw | 0.2.0
 member | op.x | property double rw | 0.2.0
 member | op.y | property double rw | 0.2.0
 member | screen.apply | method (text:string) | 0.2.0
+member | screen.black_out | property bool rw | 0.2.0
 member | screen.camera | property object:node rw | 0.2.0
 member | screen.capture | method () | 0.2.0
 member | screen.clip | property bool rw | 0.2.0
@@ -251,6 +252,7 @@ member | screen.name | property string ro | 0.2.0
 member | screen.opacity | property double rw,animated | 0.2.0
 member | screen.output_scale | property double ro | 0.2.0
 member | screen.parent | property object:node ro | 0.2.0
+member | screen.powered | property bool rw | 0.2.0
 member | screen.primary | property bool rw | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0

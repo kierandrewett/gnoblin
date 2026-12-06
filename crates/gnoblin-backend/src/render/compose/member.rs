@@ -168,6 +168,10 @@ pub mod screen {
         GPU_MEMORY_REFUSED_TOTAL = "gpu_memory_refused_total";
         /// How many bytes were evicted from caches.
         GPU_MEMORY_EVICTED_TOTAL = "gpu_memory_evicted_total";
+        /// Whether the plugin wants the panel lit.
+        POWERED = "powered";
+        /// Whether the plugin wants the output to show black.
+        BLACK_OUT = "black_out";
     }
 }
 

@@ -271,6 +271,37 @@ place.
 A mode change on a hardware (DRM) output is off until the session starts with `GNOBLIN_DRM_MODESET=1`. A nested session
 leaves its host's monitors alone.
 
+## Switch a monitor off from a plugin
+
+A plugin can put a monitor's panel to sleep, or show black on it, without taking the monitor out of the desktop: windows
+keep their places and the pointer still crosses it. This switches every monitor off, and on again after five seconds:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    for output in g.outputs()?.to_list()? {
+        output.set_powered(false)?;
+    }
+    g.timers()?.after(5000.0, |g| {
+        for output in g.outputs()?.to_list()? {
+            output.set_powered(true)?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+```
+
+- **`powered`.** `false` puts the panel to sleep (DPMS) and `true` lights it again with the picture it had. A program that
+  uses the wlr output power protocol switches the same power, and the latest request wins. A nested session cannot switch
+  its host's monitors and leaves the panel lit.
+- **`black_out`.** `true` shows only black on the output, the pointer included, while the panel stays lit; `false` shows
+  the desktop again. A locked session always shows its lock screen.
+
+When the plugin host stops, Gnoblin lights every monitor a plugin switched off and shows the desktop on every black one.
+
 ## Mirror or span monitors
 
 A display presents what you choose on one or several outputs: `single` shows one workspace on one output, `mirror` copies

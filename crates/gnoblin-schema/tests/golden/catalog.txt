@@ -656,6 +656,8 @@ object screen since 0.2.0 secret false
   property gpu_memory_budget_bytes type double since 0.2.0 secret false
   property gpu_memory_refused_total type double since 0.2.0 secret false
   property gpu_memory_evicted_total type double since 0.2.0 secret false
+  property powered type bool since 0.2.0 secret false
+  property black_out type bool since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -2489,6 +2491,10 @@ message Screen {
     double gpu_memory_refused_total = 47;
     // since 0.2.0
     double gpu_memory_evicted_total = 48;
+    // since 0.2.0
+    bool powered = 49;
+    // since 0.2.0
+    bool black_out = 50;
   }
 
   // Method `capture`, since 0.2.0.

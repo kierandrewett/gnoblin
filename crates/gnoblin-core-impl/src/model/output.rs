@@ -12,6 +12,7 @@ use super::values::{fields_of, record, rect, size};
 use super::world::{OutputNode, detached, write_fail};
 use super::{handout, listener, properties, with_world};
 use crate::session;
+use gnoblin_tree_client::tree_mirror::{MirrorValue, TxAnimation};
 
 type Class<'a> = ClassBuilder<'a, OutputNode>;
 
@@ -147,6 +148,25 @@ fn number<'a>(class: Class<'a>, name: &'static str, key: &'static str) -> Class<
     class.get(name, move |state, _| Ok(Val::Double(state.read(key).number())))
 }
 
+/// A switch the plugin writes on the screen node (`powered`, `black_out`): read as the tree holds it this tick, written through
+/// the tree.
+fn switch<'a>(class: Class<'a>, name: &'static str) -> Class<'a> {
+    flag(class, name, name).set(name, move |state, _, value| {
+        let target = format!("Output#{}.{name}", state.node);
+        let on = value.bool()?;
+        if !state.alive {
+            return Err(Fail::new(abi::E_NO_SUCH_NODE, format!("{target}: the output is gone")));
+        }
+        session::with(|session| {
+            session
+                .tree()
+                .map_err(detached)?
+                .set(state.node, name, MirrorValue::Bool(on), TxAnimation::default())
+                .map_err(|error| write_fail(&target, &error))
+        })
+    })
+}
+
 /// The width and height of a mode `WxH@Hz`, zero for a mode that is not one.
 fn mode_size(mode: &str) -> (f64, f64) {
     let Some((size, _)) = mode.split_once('@') else {
@@ -182,6 +202,9 @@ pub(super) fn register(builder: &mut Builder) {
     }
     for (name, key) in [("primary", "primary"), ("enabled", "enabled")] {
         class = flag(class, name, key);
+    }
+    for name in ["powered", "black_out"] {
+        class = switch(class, name);
     }
     for (name, key) in [
         ("scale", "output_scale"),

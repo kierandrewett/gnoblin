@@ -150,6 +150,9 @@ use window_node::ToplevelNode;
 mod seat_input;
 pub use seat_input::PluginCursor;
 
+mod screen_switches;
+pub use screen_switches::ScreenSwitches;
+
 mod views;
 use views::{Landing, VIEW_DEPTH, ViewPicture};
 

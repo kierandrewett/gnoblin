@@ -952,6 +952,26 @@ type = "object:property_bindings"
 since = "0.2.0"
 readonly = true
 
+# Whether the monitor's panel is lit. Write `false` to switch the panel off (DPMS: the monitor goes to sleep) and `true` to
+# light it again. Unlike `apply` with `enabled: false`, the output keeps its place, its mode and its windows while it is off,
+# and the pointer still crosses it. A client of the wlr output power protocol switches the same power, and the latest
+# request wins; this reads what the plugins last asked for. A session that cannot switch power (a nested session) leaves
+# the panel lit and logs it. When the plugin host stops, every output it switched off is lit again.
+[[object.property]]
+name = "powered"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether the output shows only black. While it is `true` nothing is drawn on the output, the pointer included; the panel
+# stays lit, and the output keeps its mode, its place and its windows. Write `false` to show the desktop again. A locked
+# session shows its lock screen whatever this says. When the plugin host stops, every output is shown again.
+[[object.property]]
+name = "black_out"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Configures the display through the compositor's transactional output engine and keeps the result as this monitor's profile. A
 # key left out keeps its value. The whole arrangement is checked before hardware is touched; if the backend then refuses a mode,
 # the earlier changes are put back. A bad value is refused here, naming the key. The compositor answers a frame later and the

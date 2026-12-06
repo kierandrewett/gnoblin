@@ -217,6 +217,31 @@ since = "0.2.0"
 default = 0.0
 readonly = true
 
+# Whether the output's panel is lit (DPMS). The plugin writes false to switch the panel off: the backend stops sending it
+# frames and the monitor goes to sleep. The output keeps its place in the desktop, its mode and its windows while it is
+# off, so nothing moves and the pointer still crosses it; `apply` with `enabled=false` is what takes an output out of the
+# desktop. Writing true lights it again with the picture it had. The power is the same switch a
+# `zwlr_output_power_manager_v1` client works: the latest request wins, and this value is what the plugin asked for, not
+# a report of the panel. A backend that cannot switch power (a nested session) logs the refusal and the panel stays lit.
+# It is read only while the plugin host holds the tree: when the plugin host lets go of the tree, the compositor writes
+# true again and lights every output it switched off, so a session is never left dark with no plugin to light it.
+[[object.property]]
+name = "powered"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether the output shows black. While it is true the compositor draws nothing on the output but black: no window, no
+# plugin node and no pointer. The panel stays lit, and the output keeps its mode, its place and its windows. Writing false
+# draws the desktop again on the next frame. A locked session ignores it, so the lock screen always shows. Like `powered`,
+# it is read only while the plugin host holds the tree, and the compositor writes false again when the plugin host lets
+# go of the tree.
+[[object.property]]
+name = "black_out"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or

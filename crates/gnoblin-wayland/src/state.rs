@@ -695,6 +695,8 @@ pub struct State {
     pub(crate) input_tables: crate::seat_grab::SeatInputTables,
     /// The cursor the plugin chose over the client's, and the image it decoded to.
     pub(crate) plugin_cursor: crate::plugin_cursor::PluginCursorState,
+    /// What the compositor did with the plugin's `powered` and `black_out` screen switches.
+    pub(crate) screen_switches: crate::screen_switches::ScreenSwitchState,
     /// The touch points the seat holds, by device slot: the window each went down on and
     /// where it is now.
     touch_points: HashMap<u32, TouchPoint>,
@@ -1048,6 +1050,7 @@ impl State {
             plugin_grab: None,
             input_tables: crate::seat_grab::SeatInputTables::default(),
             plugin_cursor: crate::plugin_cursor::PluginCursorState::default(),
+            screen_switches: crate::screen_switches::ScreenSwitchState::default(),
             touch_points: HashMap::new(),
             dragged: None,
             composer: Composer::with_tree(tree.classes.clone()),
@@ -4797,6 +4800,8 @@ impl Host for State {
         self.refresh_plugin_hover();
         // The cursor the plugin wrote in this frame's transactions is the one the frame draws.
         self.follow_plugin_cursor();
+        // The power and the black the plugin asked of each output in those transactions.
+        self.follow_screen_switches();
         self.reconcile_seats();
         let claims = self.tree.take_claims();
         let authentications = self.tree.take_authentications();
@@ -4862,6 +4867,10 @@ impl Host for State {
         // An output with no place of its own shows its source's picture or black; the scene knows nothing of it.
         if let Some(shadow) = self.output_policy.shadow(output) {
             return self.shadow_frame(shadow, frame);
+        }
+        // An output the plugin blacked out shows black, once, and nothing of the scene.
+        if let Some(changed) = self.black_out_frame(output, frame) {
+            return changed;
         }
         // `compose` and `cover_frame` clear the frame, and clearing drops the magnified view
         // and colour transform, so the settings are applied after them. A locked session

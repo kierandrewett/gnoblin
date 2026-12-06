@@ -75,6 +75,8 @@ pub(super) const OUTPUT_KEYS: &[&str] = &[
     "gpu_memory_budget_bytes",
     "gpu_memory_refused_total",
     "gpu_memory_evicted_total",
+    "powered",
+    "black_out",
 ];
 
 /// What `where` compares: a number, text or a flag.

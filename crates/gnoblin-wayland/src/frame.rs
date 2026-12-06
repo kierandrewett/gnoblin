@@ -425,6 +425,9 @@ pub fn render(
     // What each output holds is published to its screen node here, before the turn's tree changes are taken, so a
     // plugin that watches it hears a change on the iteration that made it.
     state.publish_gpu_memory(backend);
+    // The power a plugin switched in this turn's transactions (`screen.powered`) reaches the backend now: a still session
+    // may have no next turn to carry it.
+    state.apply_output_controls(&mut crate::output_control::BackendControl(&mut *backend));
     state.end_frame();
     // A shader pass the watchdog switched off this turn comes back on a clock; the loop is woken for that time and no other.
     state.arm_shader_wake();
