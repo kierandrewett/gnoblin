@@ -14,7 +14,8 @@
 //! is only there when the crate is a root of the build, so a test that has this crate as a dependency (the std library's
 //! unit tests) would find the SONAME link dangling and fail to load (exit 127). The `gnoblin` binary records the SONAME
 //! and finds it through its `$ORIGIN` run path, so a workspace build (and `cargo test --workspace`) leaves a tree whose
-//! binary runs. `cargo xtask stage` builds only this crate, checks the library, links the uplifted copy, and is the
+//! binary runs. `cargo xtask stage` builds only this crate, checks the library, links the same `deps/` copy (a build-script
+//! rerun after a stage must leave the tree as it was, and a test in `xtask` keeps the two on one target), and is the
 //! supported way to stage for `cargo build -p gnoblin-bin`.
 
 use std::env;

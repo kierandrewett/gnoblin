@@ -10,7 +10,8 @@
 //!
 //! The build tree is staged too: `target/<profile>/libgnoblin-services.so.1` is made a link to the library Cargo writes as
 //! `deps/libgnoblin_services_impl.so` (there whenever the crate is built, unlike the uplifted copy, which a dependency build does
-//! not write), so a test or a plugin run from the build tree finds the SONAME beside the other binaries.
+//! not write), so a test or a plugin run from the build tree finds the SONAME beside the other binaries. `cargo xtask stage` links
+//! the same copy, so a rerun of either leaves the tree as it was (a test in `xtask` keeps the two on one target).
 
 use std::env;
 use std::fs;
