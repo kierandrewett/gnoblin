@@ -139,9 +139,9 @@ fn sleeping(tag: &str) -> Vec<String> {
 #[test]
 fn a_staged_spawn_starts_nothing_until_the_generation_takes_over() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let started = processes
-        .spawn(&sleeping("32.5001"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5001"), &SpawnOptions::default())
         .expect("a spawn is kept");
     assert_eq!((started.id, started.pid), (1, 0), "it has its id and no pid");
     assert_eq!(processes.running(), 0, "nothing runs");
@@ -164,9 +164,9 @@ fn a_staged_spawn_starts_nothing_until_the_generation_takes_over() {
 #[test]
 fn an_abandoned_stage_starts_nothing_and_a_handler_spawn_after_it_runs_at_once() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     processes
-        .spawn(&sleeping("32.5002"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5002"), &SpawnOptions::default())
         .expect("a spawn is kept");
     processes.abandon_stage();
     assert_eq!(processes.running(), 0);
@@ -183,16 +183,16 @@ fn an_abandoned_stage_starts_nothing_and_a_handler_spawn_after_it_runs_at_once()
 #[test]
 fn a_stage_that_spawns_what_the_running_config_spawned_takes_that_process_over() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let first = processes
-        .spawn(&sleeping("32.5004"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5004"), &SpawnOptions::default())
         .expect("kept");
     assert!(processes.end_stage(1).is_empty());
     let pid = processes.pid(first.id).expect("it runs");
 
-    processes.begin_stage();
+    processes.begin_stage_of(2);
     let again = processes
-        .spawn(&sleeping("32.5004"), &SpawnOptions::default())
+        .spawn_by(2, &sleeping("32.5004"), &SpawnOptions::default())
         .expect("kept");
     assert_eq!(
         (again.id, again.pid),
@@ -200,7 +200,7 @@ fn a_stage_that_spawns_what_the_running_config_spawned_takes_that_process_over()
         "the stage is given the process that runs"
     );
     let twice = processes
-        .spawn(&sleeping("32.5004"), &SpawnOptions::default())
+        .spawn_by(2, &sleeping("32.5004"), &SpawnOptions::default())
         .expect("kept");
     assert_ne!(
         twice.id, first.id,
@@ -221,15 +221,15 @@ fn a_stage_that_spawns_what_the_running_config_spawned_takes_that_process_over()
 #[test]
 fn the_same_program_with_other_options_is_another_process() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let first = processes
-        .spawn(&sleeping("32.5005"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5005"), &SpawnOptions::default())
         .expect("kept");
     assert!(processes.end_stage(1).is_empty());
 
-    processes.begin_stage();
+    processes.begin_stage_of(2);
     let other = processes
-        .spawn(&sleeping("32.5005"), &options(r#"{"env":{"A":"b"}}"#))
+        .spawn_by(2, &sleeping("32.5005"), &options(r#"{"env":{"A":"b"}}"#))
         .expect("kept");
     assert_ne!(other.id, first.id);
     assert!(processes.end_stage(2).is_empty());
@@ -247,9 +247,9 @@ fn the_same_program_with_other_options_is_another_process() {
 #[test]
 fn what_the_config_no_longer_starts_is_stopped_and_what_a_handler_started_is_left() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let declared = processes
-        .spawn(&sleeping("32.5006"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5006"), &SpawnOptions::default())
         .expect("kept");
     assert!(processes.end_stage(1).is_empty());
     let handled = processes
@@ -257,7 +257,7 @@ fn what_the_config_no_longer_starts_is_stopped_and_what_a_handler_started_is_lef
         .expect("a handler's spawn starts at once");
     let (declared_pid, handled_pid) = (processes.pid(declared.id).expect("runs"), handled.pid);
 
-    processes.begin_stage();
+    processes.begin_stage_of(2);
     assert!(processes.end_stage(2).is_empty(), "the new config spawns nothing");
     let exit = end_of(&mut processes, declared.id);
     assert_eq!(
@@ -357,9 +357,9 @@ fn a_spawn_by_another_generation_than_the_staged_one_is_never_held() {
 #[test]
 fn a_program_that_cannot_start_when_the_generation_takes_over_ends_with_status_127_and_is_reported() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let started = processes
-        .spawn(&argv(&["/nonexistent/program"]), &SpawnOptions::default())
+        .spawn_by(1, &argv(&["/nonexistent/program"]), &SpawnOptions::default())
         .expect("the stage cannot know");
     let failed = processes.end_stage(1);
     assert_eq!(failed.len(), 1);
@@ -373,9 +373,9 @@ fn a_program_that_cannot_start_when_the_generation_takes_over_ends_with_status_1
 #[test]
 fn a_program_killed_before_the_generation_takes_over_never_starts_and_ends_with_the_signal() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     let started = processes
-        .spawn(&sleeping("32.5008"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5008"), &SpawnOptions::default())
         .expect("kept");
     processes.kill(started.id, "term").expect("a kept spawn can be killed");
     assert!(processes.end_stage(1).is_empty());
@@ -387,14 +387,14 @@ fn a_program_killed_before_the_generation_takes_over_never_starts_and_ends_with_
 #[test]
 fn a_stage_counts_the_spawns_it_keeps_against_the_running_limit() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     for _ in 0..super::MAX_RUNNING {
         processes
-            .spawn(&sleeping("32.5009"), &SpawnOptions::default())
+            .spawn_by(1, &sleeping("32.5009"), &SpawnOptions::default())
             .expect("under the limit");
     }
     let refused = processes
-        .spawn(&sleeping("32.5009"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5009"), &SpawnOptions::default())
         .expect_err("past it");
     assert_eq!(refused.code, ProcessCode::Busy);
     processes.abandon_stage();
@@ -403,14 +403,14 @@ fn a_stage_counts_the_spawns_it_keeps_against_the_running_limit() {
 #[test]
 fn a_restage_inside_a_stage_starts_the_program_once_whatever_the_interrupted_generation_spawned() {
     let mut processes = Processes::default();
-    processes.begin_stage();
+    processes.begin_stage_of(1);
     processes
-        .spawn(&sleeping("32.5010"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5010"), &SpawnOptions::default())
         .expect("kept");
     // The first generation was interrupted: the one that replaces it spawns the same program.
     processes.restage();
     let again = processes
-        .spawn(&sleeping("32.5010"), &SpawnOptions::default())
+        .spawn_by(1, &sleeping("32.5010"), &SpawnOptions::default())
         .expect("kept");
     assert!(processes.end_stage(1).is_empty());
     assert_eq!(

@@ -232,9 +232,8 @@ enum Staged {
 
 /// The spawns kept for the generation being staged.
 struct SpawnStage {
-    /// The staged generation, whose spawns wait. `None` for a stage [`Processes::begin_stage`] opened, where every spawn made
-    /// through [`Processes::spawn`] is the stage's: the JavaScript engine's, which stages by step order.
-    generation: Option<u64>,
+    /// The staged generation, whose spawns ([`Processes::spawn_by`] with its id) wait.
+    generation: u64,
     /// The generation the staged one replaces: the serving generation of the same plugin. `None` reads as the last generation
     /// that took over, for a host that runs one plugin.
     replaces: Option<u64>,
@@ -447,8 +446,8 @@ impl Processes {
         self.spawn_for(Some(owner), argv, options)
     }
 
-    /// [`spawn_by`](Self::spawn_by) for a caller that keeps no generation ids: while a stage [`begin_stage`](Self::begin_stage)
-    /// opened is open, the spawn is the staged generation's, and otherwise the serving generation's.
+    /// [`spawn_by`](Self::spawn_by) for a caller that keeps no generation ids: the spawn is the serving generation's and starts at
+    /// once, whether or not a stage is open.
     ///
     /// # Errors
     ///
@@ -468,10 +467,7 @@ impl Processes {
             argv: argv.to_vec(),
             options: options.clone(),
         };
-        let staged = self
-            .stage
-            .as_ref()
-            .is_some_and(|stage| stage.generation.is_none() || stage.generation == owner);
+        let staged = self.stage.as_ref().is_some_and(|stage| owner == Some(stage.generation));
         if staged {
             return self.stage_spawn(spawn);
         }
@@ -602,7 +598,7 @@ impl Processes {
     /// kept, not started, until it takes over. Every other generation's spawns start at once.
     pub fn begin_stage_of(&mut self, generation: u64) {
         self.stage = Some(SpawnStage {
-            generation: Some(generation),
+            generation,
             replaces: None,
             kept: Vec::new(),
         });
@@ -613,18 +609,8 @@ impl Processes {
     /// processes are left as they are.
     pub fn begin_stage_replacing(&mut self, generation: u64, replaces: Option<u64>) {
         self.stage = Some(SpawnStage {
-            generation: Some(generation),
+            generation,
             replaces: Some(replaces.unwrap_or(u64::MAX)),
-            kept: Vec::new(),
-        });
-    }
-
-    /// A generation is about to be staged, for a caller that keeps no generation ids: until the stage ends, every spawn made
-    /// through [`spawn`](Self::spawn) is kept, not started.
-    pub fn begin_stage(&mut self) {
-        self.stage = Some(SpawnStage {
-            generation: None,
-            replaces: None,
             kept: Vec::new(),
         });
     }
