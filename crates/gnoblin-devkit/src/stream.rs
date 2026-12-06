@@ -275,7 +275,9 @@ fn duplicate_plane(fd: RawFd) -> Option<OwnedFd> {
     unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().ok()
 }
 
-/// The DRM modifier the format `param` fixes, when it names one: the session hands GPU buffers.
+/// The DRM modifier the format `param` fixes, when it names one: the session hands GPU buffers. This consumer names the
+/// linear modifier alone, so a fixed format that names one names that one, whatever pod shape the daemon wrote its
+/// value in (a plain value, or a choice of one).
 fn fixed_modifier(param: &Pod) -> Option<u64> {
     let (_, value) = PodDeserializer::deserialize_any_from(param.as_bytes()).ok()?;
     let Value::Object(object) = value else {
@@ -284,11 +286,8 @@ fn fixed_modifier(param: &Pod) -> Option<u64> {
     object
         .properties
         .iter()
-        .find(|property| property.key == FormatProperties::VideoModifier.as_raw())
-        .and_then(|property| match property.value {
-            Value::Long(modifier) => Some(u64::from_ne_bytes(modifier.to_ne_bytes())),
-            _ => None,
-        })
+        .any(|property| property.key == FormatProperties::VideoModifier.as_raw())
+        .then_some(LINEAR)
 }
 
 /// The receiver's thread: connect, consume, link, then turn the loop until told to quit or the stream fails.
