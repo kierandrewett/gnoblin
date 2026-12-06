@@ -251,24 +251,6 @@ pub fn header_width(painter: &egui::Painter, text: &str) -> f32 {
     LEAD + MARK + text_width(painter, text, HEADER_SIZE) + TRAIL
 }
 
-/// The width a [`status_line`] needs to show `text` whole.
-#[must_use]
-pub fn status_width(painter: &egui::Painter, text: &str) -> f32 {
-    LEAD + MARK + text_width(painter, text, TEXT_SIZE) + TRAIL
-}
-
-/// The label column's offset in a row, in points: where a text field in the menu starts so it lines up with labels.
-#[must_use]
-pub fn label_column() -> f32 {
-    LEAD + MARK
-}
-
-/// The trailing margin of a row, in points.
-#[must_use]
-pub fn trailing_margin() -> f32 {
-    TRAIL
-}
-
 /// `rect` widened to the menu's border: a row's highlight and a separator reach the frame's edges.
 fn edge_to_edge(ui: &egui::Ui, rect: Rect) -> Rect {
     let margin = ui.spacing().menu_margin;
@@ -343,8 +325,9 @@ pub fn row(ui: &mut egui::Ui, row: Row<'_>) -> egui::Response {
     let mut label_right = right;
     if let Some((state, state_colour)) = row.state {
         let state_colour = if row.enabled { state_colour } else { fg };
-        // The state keeps its width while it fits beside a label of at least half the row.
-        let room = ((right - text_left) / 2.0).max(0.0);
+        // The state has the room the label leaves (the label keeps at least half the row when both do not fit).
+        let label = text_width(painter, row.text, TEXT_SIZE).min((right - text_left) / 2.0);
+        let room = (right - text_left - label - GAP).max(0.0);
         let galley = one_line(painter, state, TEXT_SIZE, state_colour, room);
         cut |= galley.elided;
         let at = Pos2::new(right - galley.size().x, centre_y - galley.size().y / 2.0).round();
