@@ -11,52 +11,131 @@
 //!     grade {
 //!         saturation 1.2
 //!     }
-//!     window app-id-regex="^(foot|kitty)$"
+//!     rule "terminals" {
+//!         window app-id-regex="^(foot|kitty)$"
+//!         radius 8
+//!     }
+//!     rule "menus" {
+//!         window app-id="wofi"
+//!     }
 //! }
 //! ```
 //!
-//! `tint` and `grade` take their keys as properties or as children (`Node::key`). `window` is one match of
-//! `gnoblin-window-match`, in either form; a regex names several apps. `config.kdl` merges a key written again into the one
-//! before it (a later one wins), so each key is read once. Every mistake is a problem with its file and line: a setting with a
-//! mistake keeps its default, and a `window` with a mistake names no window.
+//! The settings of the block are the defaults. Each `rule "name" { … }` holds one `window` (a match of `gnoblin-window-match`, in
+//! either form) and any of the settings, which override the block's for the windows it matches. Rules are keyed blocks, which
+//! `config.kdl` keeps apart by name, so rules of different names never replace one another.
+//! When several rules match a window, the last one written wins. `tint` and `grade` take their keys as properties or as
+//! children (`Node::key`). Every mistake is a problem with its file and line: a setting with a mistake keeps the value it would
+//! have had, and a rule whose `window` is missing or has a mistake is left out.
 
-use gnoblin::config::{Block, Key, Node, Problem};
+use gnoblin::config::{Block, Key, Node, Problem, Value};
 use gnoblin_window_match::Match;
 
 use crate::program::{DOWNSCALES, MAX_PASSES, MAX_RADIUS, Settings};
 
 /// The keys of the block.
-const KEYS: &[&str] = &["radius", "passes", "downscale", "noise", "tint", "grade", "window"];
+const KEYS: &[&str] = &[
+    "radius",
+    "passes",
+    "downscale",
+    "noise",
+    "tint",
+    "grade",
+    "rule",
+    "window",
+];
+/// The keys of a rule.
+const RULE_KEYS: &[&str] = &["radius", "passes", "downscale", "noise", "tint", "grade", "window"];
 /// The keys of `tint`, each a number from 0 to 1, all of them needed.
 const TINT: [&str; 4] = ["red", "green", "blue", "alpha"];
 /// The keys of `grade`, each a gain from 0 to 2; one not written is 1, which changes nothing.
 const GRADE: [&str; 3] = ["saturation", "brightness", "contrast"];
 
+/// One `rule "name" { … }`: the windows it names and how their blur looks.
+#[derive(Clone, Debug)]
+pub(crate) struct Rule {
+    /// The name of the rule, its key.
+    pub name: String,
+    /// The windows it names.
+    pub window: Match,
+    /// The block's settings with the rule's own over them.
+    pub settings: Settings,
+}
+
 /// What the block says.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Config {
-    /// How the blur looks.
+    /// How the blur looks where no rule says otherwise: a blur region a client asks for.
     pub settings: Settings,
-    /// The windows it is behind: those that pass this match. `None` names no window.
-    pub window: Option<Match>,
+    /// The rules, in the order written; the last that matches a window wins.
+    pub rules: Vec<Rule>,
+}
+
+impl Config {
+    /// The rule that decides for a window with `facts`: the last one written that matches it.
+    pub(crate) fn rule_for(&self, facts: &gnoblin_window_match::Facts) -> Option<usize> {
+        self.rules.iter().rposition(|rule| rule.window.matches(facts))
+    }
 }
 
 /// Reads `block`; the problems are every mistake in it, in the order written.
 pub(crate) fn read(block: &Block) -> (Config, Vec<Problem>) {
-    let mut problems = block.unknown(KEYS);
-    let mut settings = Settings::default();
-    if let Some(node) = block.get("radius") {
-        keep(&mut settings.radius, number(node, 0.0, MAX_RADIUS), &mut problems);
+    let mut problems: Vec<Problem> = block
+        .unknown(KEYS)
+        .into_iter()
+        .chain(block.all("window").map(|node| {
+            node.problem("`window` goes in a rule: `rule \"name\" { window … }`; a block's `window` names no window")
+        }))
+        .collect();
+    let settings = settings(|name| block.get(name), Settings::default(), &mut problems);
+    let rules = block
+        .all("rule")
+        .filter_map(|node| rule(node, settings, &mut problems))
+        .collect();
+    (Config { settings, rules }, problems)
+}
+
+/// One rule over the block's `defaults`, or `None` when it names no window.
+fn rule(node: &Node, defaults: Settings, problems: &mut Vec<Problem>) -> Option<Rule> {
+    let name = match (node.args(), node.arg(0).and_then(Value::as_str)) {
+        ([_], Some(name)) if node.props().is_empty() && node.has_block() => name.to_owned(),
+        _ => {
+            problems.push(node.problem("a rule is a named block: `rule \"name\" { window …; radius … }`"));
+            return None;
+        }
+    };
+    problems.extend(node.unknown(RULE_KEYS));
+    let settings = settings(|key| node.child(key), defaults, problems);
+    let window = match node.child("window").map(Match::parse) {
+        Some(Ok(window)) => window,
+        Some(Err(problem)) => {
+            problems.push(problem);
+            problems.push(node.problem(format!("the rule `{name}` names no window until its `window` is fixed")));
+            return None;
+        }
+        None => {
+            problems.push(node.problem(format!("the rule `{name}` needs a `window`: `window app-id=\"…\"`")));
+            return None;
+        }
+    };
+    Some(Rule { name, window, settings })
+}
+
+/// `base` with the settings `get` finds over it; each mistake goes to `problems` and keeps the value of `base`.
+fn settings<'a>(get: impl Fn(&str) -> Option<&'a Node>, base: Settings, problems: &mut Vec<Problem>) -> Settings {
+    let mut settings = base;
+    if let Some(node) = get("radius") {
+        keep(&mut settings.radius, number(node, 0.0, MAX_RADIUS), problems);
     }
-    if let Some(node) = block.get("passes") {
+    if let Some(node) = get("passes") {
         let passes = whole(
             node,
             |passes| (1..=i64::from(MAX_PASSES)).contains(&passes),
             || format!("a whole number from 1 to {MAX_PASSES}"),
         );
-        keep(&mut settings.passes, passes, &mut problems);
+        keep(&mut settings.passes, passes, problems);
     }
-    if let Some(node) = block.get("downscale") {
+    if let Some(node) = get("downscale") {
         let downscale = whole(
             node,
             |scale| DOWNSCALES.iter().any(|known| i64::from(*known) == scale),
@@ -65,15 +144,15 @@ pub(crate) fn read(block: &Block) -> (Config, Vec<Problem>) {
                 format!("one of {}", known.join(", "))
             },
         );
-        keep(&mut settings.downscale, downscale, &mut problems);
+        keep(&mut settings.downscale, downscale, problems);
     }
-    if let Some(node) = block.get("noise") {
-        keep(&mut settings.noise, number(node, 0.0, 1.0), &mut problems);
+    if let Some(node) = get("noise") {
+        keep(&mut settings.noise, number(node, 0.0, 1.0), problems);
     }
-    if let Some(node) = block.get("tint") {
-        keep(&mut settings.tint, tint(node), &mut problems);
+    if let Some(node) = get("tint") {
+        keep(&mut settings.tint, tint(node), problems);
     }
-    if let Some(node) = block.get("grade") {
+    if let Some(node) = get("grade") {
         match grade(node) {
             Ok([saturation, brightness, contrast]) => {
                 settings.saturation = saturation;
@@ -83,15 +162,7 @@ pub(crate) fn read(block: &Block) -> (Config, Vec<Problem>) {
             Err(problem) => problems.push(problem),
         }
     }
-    let window = block.get("window").and_then(|node| match Match::parse(node) {
-        Ok(test) => Some(test),
-        Err(problem) => {
-            problems.push(problem);
-            problems.push(node.problem("`window` names no window until it is fixed"));
-            None
-        }
-    });
-    (Config { settings, window }, problems)
+    settings
 }
 
 /// Puts `read` in `slot`, or its problem in `problems`.
@@ -231,7 +302,7 @@ mod tests {
         let (config, problems) = read_text("");
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(config.settings, Settings::default());
-        assert!(config.window.is_none());
+        assert!(config.rules.is_empty());
     }
 
     #[test]
@@ -258,14 +329,18 @@ mod tests {
     }
 
     #[test]
-    fn the_window_is_a_match_in_either_form() {
-        let (props, problems) = read_text("    window app-id-regex=\"^(foot|kitty)$\" type=\"normal\"\n");
+    fn the_window_of_a_rule_is_a_match_in_either_form() {
+        let (props, problems) =
+            read_text("    rule \"t\" {\n        window app-id-regex=\"^(foot|kitty)$\" type=\"normal\"\n    }\n");
         assert!(problems.is_empty(), "{problems:?}");
-        let (children, problems) =
-            read_text("    window {\n        app-id-regex \"^(foot|kitty)$\"\n        type \"normal\"\n    }\n");
+        let (children, problems) = read_text(
+            "    rule \"t\" {\n        window {\n            app-id-regex \"^(foot|kitty)$\"\n            type \"normal\"\n        }\n    }\n",
+        );
         assert!(problems.is_empty(), "{problems:?}");
         for config in [props, children] {
-            let test = config.window.expect("a match");
+            assert_eq!(config.rules.len(), 1);
+            assert_eq!(config.rules[0].name, "t");
+            let test = &config.rules[0].window;
             assert!(test.matches(&app("foot")));
             assert!(test.matches(&app("kitty")));
             assert!(!test.matches(&app("firefox")));
@@ -277,29 +352,83 @@ mod tests {
     }
 
     #[test]
-    fn a_key_written_again_wins_as_config_kdl_merges_it() {
+    fn two_named_rules_both_apply_each_with_its_settings_over_the_block() {
         let (config, problems) = read_text(
-            "    radius 4\n    window app-id=\"foot\"\n    radius 8\n    window {\n        app-id \"kitty\"\n    }\n",
+            "    radius 12\n    noise 0.1\n    rule \"terminals\" {\n        window app-id=\"foot\"\n        radius 8\n    }\n    rule \"menus\" {\n        window app-id=\"wofi\"\n        noise 0.5\n    }\n",
         );
         assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(config.settings.radius, 8.0);
-        let test = config.window.expect("a match");
-        assert!(test.matches(&app("kitty")) && !test.matches(&app("foot")));
+        assert_eq!(config.rules.len(), 2, "neither rule replaces the other");
+        let foot = config.rule_for(&app("foot")).expect("foot is matched");
+        let wofi = config.rule_for(&app("wofi")).expect("wofi is matched");
+        assert_eq!(config.rules[foot].name, "terminals");
+        assert_eq!(config.rules[wofi].name, "menus");
+        assert_eq!(
+            config.rules[foot].settings,
+            Settings {
+                radius: 8.0,
+                noise: 0.1,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(
+            config.rules[wofi].settings,
+            Settings {
+                radius: 12.0,
+                noise: 0.5,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(config.rule_for(&app("firefox")), None);
     }
 
     #[test]
-    fn a_mistake_names_its_line_and_keeps_the_default_or_names_no_window() {
+    fn the_last_rule_that_matches_a_window_wins() {
         let (config, problems) = read_text(
-            "    radius 500\n    passes 0\n    downscale 3\n    tint red=1 green=1 blue=1\n    grade {\n        saturation 3\n    }\n    radius-x 1\n    window colour=\"red\"\n",
+            "    rule \"terminals\" {\n        window app-id-regex=\"^(foot|kitty)$\"\n        radius 4\n    }\n    rule \"foot\" {\n        window app-id=\"foot\"\n        radius 20\n    }\n",
         );
+        assert!(problems.is_empty(), "{problems:?}");
+        let foot = config.rule_for(&app("foot")).expect("foot is matched");
+        let kitty = config.rule_for(&app("kitty")).expect("kitty is matched");
+        assert_eq!(config.rules[foot].settings.radius, 20.0);
+        assert_eq!(config.rules[kitty].settings.radius, 4.0);
+    }
+
+    #[test]
+    fn a_setting_written_again_wins_as_config_kdl_merges_it() {
+        let (config, problems) = read_text("    radius 4\n    radius 8\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(config.settings.radius, 8.0);
+    }
+
+    #[test]
+    fn a_mistake_names_its_line_and_keeps_the_value_or_leaves_the_rule_out() {
+        let (config, problems) = read_text(concat!(
+            "    radius 500\n    passes 0\n    downscale 3\n    tint red=1 green=1 blue=1\n    grade {\n        saturation 3\n    }\n",
+            "    radius-x 1\n    window app-id=\"foot\"\n",
+            "    rule \"bad\" {\n        window colour=\"red\"\n    }\n",
+            "    rule \"empty\" {\n        radius 5\n    }\n",
+            "    rule \"kept\" {\n        window app-id=\"foot\"\n        radius 500\n        speed 1\n    }\n",
+        ));
         assert_eq!(
             config.settings,
             Settings::default(),
             "every setting with a mistake keeps its default"
         );
-        assert!(config.window.is_none(), "a window with a mistake names no window");
+        assert_eq!(
+            config.rules.len(),
+            1,
+            "a rule with no window is left out: {:?}",
+            config.rules
+        );
+        assert_eq!(config.rules[0].name, "kept");
+        assert_eq!(
+            config.rules[0].settings,
+            Settings::default(),
+            "a rule's mistake keeps the block's value"
+        );
         let expected = [
             ("config.kdl:9:", "`radius-x`"),
+            ("config.kdl:10:", "`window` goes in a rule"),
             ("config.kdl:2:", "`radius` takes a number from 0 to 100, not 500"),
             ("config.kdl:3:", "`passes` takes a whole number from 1 to 8, not 0"),
             ("config.kdl:4:", "`downscale` takes one of 1, 2, 4, 8, not 3"),
@@ -308,8 +437,14 @@ mod tests {
                 "config.kdl:7:",
                 "`saturation` of `grade` takes a number from 0 to 2, not 3",
             ),
-            ("config.kdl:10:", "`colour` is not something a match tests"),
-            ("config.kdl:10:", "`window` names no window until it is fixed"),
+            ("config.kdl:12:", "`colour` is not something a match tests"),
+            (
+                "config.kdl:11:",
+                "the rule `bad` names no window until its `window` is fixed",
+            ),
+            ("config.kdl:14:", "the rule `empty` needs a `window`"),
+            ("config.kdl:20:", "`speed`"),
+            ("config.kdl:19:", "`radius` takes a number from 0 to 100, not 500"),
         ];
         assert_eq!(problems.len(), expected.len(), "{problems:#?}");
         for (problem, (line, text)) in problems.iter().zip(expected) {

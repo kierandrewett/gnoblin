@@ -1,6 +1,6 @@
 //! The bundled `blur` plugin in a real session of the bundled plugins: it runs, and what it writes to a window's node is what its
-//! `window` match and the window's client ask for. With no match, a window whose client asks for nothing is not blurred; a
-//! window whose client asks for a blur region (`ext-background-effect-v1`) gets the blur behind that region only.
+//! rules and the window's client ask for. With no rule, a window whose client asks for nothing is not blurred; a window whose
+//! client asks for a blur region (`ext-background-effect-v1`) gets the blur behind that region only.
 //!
 //! The session draws with the software renderer, which draws no program: what is asserted is the tree (the window node's
 //! `effects`), the plugin listing and the log, not pixels. The renderers' own tests and the plugin's parity tests prove the drawing.
@@ -45,10 +45,12 @@ fn resolve_of(ipc: &Path, app: &str) -> Option<String> {
 }
 
 #[test]
-fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_the_match_names_it() {
-    let (_prefix, mut session) = start(&format!("{NO_PINGS}blur {{\n    window app-id=\"glass\"\n}}\n"));
+fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_a_rule_names_it() {
+    let (_prefix, mut session) = start(&format!(
+        "{NO_PINGS}blur {{\n    rule \"glass\" {{\n        window app-id=\"glass\"\n    }}\n}}\n"
+    ));
     session.wait_log("blur read its block", |line| {
-        line.contains("blur: radius 12; a window match")
+        line.contains("blur: radius 12; rules glass")
     });
     let mut panel = open(&mut session, "panel", (400, 300));
     panel.blur_region(0, &[(0, 0, 400, 40), (0, 260, 100, 100)]);
@@ -67,7 +69,7 @@ fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_the_
         "the look of the block"
     );
 
-    // The match names a window whole, whatever region its client asks for.
+    // A rule names a window whole, whatever region its client asks for.
     let mut glass = open(&mut session, "glass", (400, 300));
     glass.blur_region(0, &[(0, 0, 50, 50)]);
     session.wait_for("the matched window has the whole-window program", |session| {
@@ -76,7 +78,7 @@ fn a_window_whose_client_asks_for_a_region_is_blurred_behind_it_only_unless_the_
     std::thread::sleep(QUIET);
     assert!(
         resolve_of(&session.ipc(), "glass").is_some_and(|source| !source.contains("fn inside(")),
-        "the region does not take the place of the match"
+        "the region does not take the place of the rule"
     );
 
     // No region, no blur.
@@ -105,34 +107,37 @@ fn save_block(session: &mut Gnoblin, block: &str) {
 }
 
 #[test]
-fn a_matched_window_is_blurred_an_unmatched_one_is_not_and_a_saved_block_applies_at_once() {
-    let (_prefix, mut session) = start(&format!("{NO_PINGS}blur {{\n    window app-id=\"glass\"\n}}\n"));
+fn two_rules_each_blur_their_window_with_their_settings_and_a_saved_block_applies_at_once() {
+    let (_prefix, mut session) = start(&format!(
+        "{NO_PINGS}blur {{\n    rule \"glass\" {{\n        window app-id=\"glass\"\n    }}\n    rule \"frost\" {{\n        window app-id=\"frost\"\n        radius 6\n    }}\n}}\n"
+    ));
     session.wait_log("blur read its block", |line| {
-        line.contains("blur: radius 12; a window match")
+        line.contains("blur: radius 12; rules glass, frost")
     });
     let _glass = open(&mut session, "glass", (400, 300));
+    let _frost = open(&mut session, "frost", (400, 300));
     let _plain = open(&mut session, "plain", (400, 300));
-    // The default look: three sweeps of ceil(12 * 4 / 3) + 1 pixels each.
-    session.wait_for("the matched window has the program", |session| {
-        program_pad(&session.ipc(), "glass") == Some(51.0)
+    // The block's look: three sweeps of ceil(12 * 4 / 3) + 1 pixels each; the rule `frost`: of ceil(6 * 4 / 3) + 1.
+    session.wait_for("each rule's window has its rule's program", |session| {
+        program_pad(&session.ipc(), "glass") == Some(51.0) && program_pad(&session.ipc(), "frost") == Some(27.0)
     });
     std::thread::sleep(QUIET);
     assert_eq!(
         program_pad(&session.ipc(), "plain"),
         None,
-        "a window no match names has no program"
+        "a window no rule names has no program"
     );
 
     // The child form of a match, and a new look: the plugin is not reloaded, and the windows follow the block.
     save_block(
         &mut session,
-        "    radius 6\n    window {\n        app-id \"plain\"\n    }\n",
+        "    radius 6\n    rule \"plain\" {\n        window {\n            app-id \"plain\"\n        }\n    }\n",
     );
     session.wait_for("the newly matched window has the smaller blur", |session| {
         program_pad(&session.ipc(), "plain") == Some(27.0)
     });
-    session.wait_for("the window no match names any more has no program", |session| {
-        program_pad(&session.ipc(), "glass").is_none()
+    session.wait_for("the windows no rule names any more have no program", |session| {
+        program_pad(&session.ipc(), "glass").is_none() && program_pad(&session.ipc(), "frost").is_none()
     });
     let log = session.log_text();
     assert!(!log.contains("the plugin blur did not start"), "{log}");

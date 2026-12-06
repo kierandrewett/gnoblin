@@ -339,8 +339,8 @@ frame, and names one it switched off `program: over-budget`.
 
 ## Blur behind windows
 
-The bundled `blur` plugin draws a blur behind the windows its block names, as an effect program. With no `window` in
-the block, no window is blurred whole; a window whose client asks for a blur region is blurred behind that region (see
+The bundled `blur` plugin draws a blur behind the windows its block's rules name, as an effect program. With no `rule`
+in the block, no window is blurred whole; a window whose client asks for a blur region is blurred behind that region (see
 [Blur behind a panel or popup](#blur-behind-a-panel-or-popup)). A translucent window shows the blur; an opaque window
 hides it.
 
@@ -348,12 +348,19 @@ hides it.
 blur {
     radius 12
     tint red=1.0 green=1.0 blue=1.0 alpha=0.1
-    window {
-        app-id-regex "^(foot|org\\.gnome\\.Console)$"
-        type "normal"
+    rule "terminals" {
+        window app-id-regex="^(foot|org\\.gnome\\.Console)$" type="normal"
+        radius 8
+    }
+    rule "menus" {
+        window {
+            app-id "wofi"
+        }
     }
 }
 ```
+
+The settings of the block are the defaults:
 
 | Key         | Value                                                         | Default |
 | ----------- | ------------------------------------------------------------- | ------- |
@@ -363,16 +370,18 @@ blur {
 | `noise`     | Grain, 0 to 1                                                 | 0       |
 | `tint`      | `red`, `green`, `blue` and `alpha`, each 0 to 1, all needed   | none    |
 | `grade`     | `saturation`, `brightness` and `contrast`, each a gain 0 to 2 | 1 each  |
-| `window`    | The windows to blur                                           | none    |
 
 `tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
-`window` takes the tests of a [window rule's `match`](/guides/window-rules), in either form:
-`window app-id="foot"` or `window { app-id "foot" }`. One `window` names every window it matches, so use a regex such
-as `app-id-regex` for several apps. A key written twice is merged like any key of `config.kdl`: the later one wins.
 
-A mistake is logged with its file and line. A setting with a mistake keeps its default, and a `window` with a mistake
-names no window. A saved change applies at once to every open window. A window is matched again when its title or app id
-changes.
+Each `rule "name" { … }` names windows with one `window`, which takes the tests of a
+[window rule's `match`](/guides/window-rules) in either form: `window app-id="foot"` or `window { app-id "foot" }`. A
+rule may also set any of the settings above; they replace the block's for its windows only. Give each rule its own name:
+rules of different names never replace one another. When several rules match a window, the last one written decides, and
+a rule with `radius 0` leaves its windows unblurred.
+
+A mistake is logged with its file and line. A setting with a mistake keeps the value it would have had, and a rule with
+no `window`, or a `window` with a mistake, is left out. A saved change applies at once to every open window. A window is
+matched again when its title or app id changes.
 
 The plugin gives each window it blurs one style selection with a `ProgramFilter` in its `backdrop_filter`. A plugin
 that sets the same window's `backdrop_filter` at a higher scope wins, as with any style.
@@ -395,8 +404,8 @@ given as the one rectangle that holds them all. The list is empty while the clie
 
 The protocol sends a shape and no strength, and the compositor draws nothing for it itself. The bundled `blur` plugin
 draws it with the look of its [block](#blur-behind-windows): behind the region's rectangles only, and nothing elsewhere.
-A window the block's `window` names is blurred whole whatever region it asks for. A region of more than 32 rectangles
-is blurred behind the one rectangle that holds them all.
+A window a rule names is blurred whole, with its rule's settings, whatever region it asks for. A region of more than 32
+rectangles is blurred behind the one rectangle that holds them all.
 
 ## Next: animations
 
