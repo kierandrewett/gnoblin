@@ -1070,6 +1070,15 @@ impl Mapper {
         self.roundtrip();
     }
 
+    /// Asks to move window number `window` with the serial of the last button press the client was sent
+    /// (`xdg_toplevel.move`), as GTK 4 does with the press it starts a text drag with.
+    pub fn request_move(&mut self, window: usize) {
+        let seat = self.seat.clone().expect("listen_pointer ran first");
+        let serial = self.press_serial().expect("the client was sent a button press");
+        self.windows[window].2._move(&seat, serial);
+        self.roundtrip();
+    }
+
     /// What the client's drag and drop has been told so far, after dispatching what the session sent.
     pub fn drag(&mut self) -> DragLog {
         self.roundtrip();

@@ -136,6 +136,9 @@ impl XdgShellHandler for State {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        if self.client_drag_holds_pointer("move") {
+            return;
+        }
         // With a plugin the drag is the plugin's; without one the compositor runs it.
         if !self.request_to_plugin(surface.wl_surface(), TreeRequest::Move) {
             self.begin_interactive(&surface, &seat, serial, DragKind::Move);
@@ -149,6 +152,9 @@ impl XdgShellHandler for State {
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge,
     ) {
+        if self.client_drag_holds_pointer("resize") {
+            return;
+        }
         if self.request_to_plugin(surface.wl_surface(), TreeRequest::Resize) {
             return;
         }

@@ -254,6 +254,21 @@ impl State {
         self.drag_icon = None;
     }
 
+    /// Whether a client drag holds the seat, so an interactive `move` or `resize` request (`what`) is ignored. GTK 4
+    /// asks to move its window with the same press it starts a text drag with; the plugin then moved the window
+    /// under the drag point for the whole drag, so the drag could only ever be over its own window.
+    pub(crate) fn client_drag_holds_pointer(&self, what: &str) -> bool {
+        let held = self.client_drag != ClientDrag::Idle;
+        if held {
+            log::debug!(
+                area = "dnd",
+                request = what,
+                "an interactive request during a client drag was ignored"
+            );
+        }
+        held
+    }
+
     /// Cancels the client drag under way, as Escape does: the grab is taken away, which cancels the source and tells
     /// the surface under the drag `leave`. Returns whether there was one.
     pub(crate) fn cancel_client_drag(&mut self) -> bool {

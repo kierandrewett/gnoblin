@@ -147,6 +147,26 @@ fn a_client_drag_drops_on_another_clients_window() {
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
+/// A move the source asks for with the press it started the drag with (GTK 4 asks for both) moves nothing: the window
+/// stays where it was and the drag still reaches the target. Before, the plugin moved the source's window along under
+/// the drag point, so the drag was only ever over the source's own window.
+#[test]
+fn a_move_asked_with_a_drags_press_moves_nothing() {
+    let (_prefix, mut session) = bundled_session();
+    let mut drag = Drag::start(&mut session);
+    let before = window_of(&session, "drag-from").expect("the source's window");
+    drag.source.request_move(0);
+    drag.over_the_target(&mut session);
+    drag.pointer.button(BTN_LEFT, false);
+    let (source, target) = (&mut drag.source, &mut drag.target);
+    session.wait_for("the target is told of the drop", |_| target.drag().dropped == 1);
+    session.wait_for("the source is told the drop was performed", |_| {
+        source.drag().drop_performed == 1
+    });
+    let after = window_of(&session, "drag-from").expect("the source's window");
+    assert_eq!(after, before, "the source's window moved during the drag");
+}
+
 /// Escape cancels a drag under way: the source is told `cancelled`, the surface under the drag `leave`, and nothing is
 /// dropped when the button is let go afterwards.
 #[test]
