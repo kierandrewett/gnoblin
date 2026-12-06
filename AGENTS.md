@@ -5,6 +5,8 @@ precedence. A more specific `AGENTS.md` in a subdirectory adds to these rules.
 
 Read next:
 
+- `AGENTS.local.md`, if it exists beside this file. Git ignores it: it holds the rules of the maintainer and machine you
+  work for (build hosts, paths, local tools). Where it is stricter than this file, it wins.
 - [ARCHITECTURE.md](ARCHITECTURE.md): where a change goes, and the invariants.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, run, test, document, commit and ship a change. It is the one place
   for procedures; this file does not repeat them.
@@ -87,12 +89,3 @@ task must be visible on GitHub. Do not leave one only in chat.
 - Do not skip the `beads-github-sync` commit hook except offline, and then sync before the next commit.
 
 [.beads/README.md](.beads/README.md) has the setup, importing from GitHub, conflicts and the dependency graph.
-
-## Kieran's workstation
-
-These rules apply only to agents working on the owner's machine, not to other contributors.
-
-- Never compile here: no `cargo`, `rustc`, build scripts, `just` recipes that build, or rust-analyzer. Build and test
-  on an Agent37 (a37) box.
-- Run Gnoblin here. Pull the built install tree (or the test executables) from the box, and use the real
-  `~/.config/gnoblin` configuration for runtime checks.

@@ -25,7 +25,9 @@ uv tool run --from pre-commit==4.6.2 pre-commit install   # the commit hook; nee
 ```
 
 The install script uses apt-get, dnf, pacman or zypper, whichever the system has. It is the only list of system
-packages, and every CI job runs it. [Prerequisites](#prerequisites) has the optional tools.
+packages, and every CI job runs it. [Prerequisites](#prerequisites) has the optional tools. If you work with coding
+agents, put rules that apply only to you and your machine in `AGENTS.local.md`: Git ignores it, and AGENTS.md tells
+agents to read it.
 
 ### 2. Build and run a session in a window
 

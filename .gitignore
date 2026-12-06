@@ -21,9 +21,10 @@ node_modules
 .beads/
 infra/site/build/
 infra/site/.svelte-kit/
-# Tool caches and local agent state
+# Tool caches and local agent state; AGENTS.local.md holds one maintainer's own agent rules
 .ruff_cache/
 .omp/
+/AGENTS.local.md
 # A contributor's local session configuration (`gnoblin --config ./dev.kdl`)
 /dev.kdl
 
