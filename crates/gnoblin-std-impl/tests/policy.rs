@@ -465,6 +465,52 @@ fn a_maximise_request_fills_the_work_area_and_unmaximise_returns_the_floating_re
     veq!(rect_of(&rig, 3), before);
 }
 
+/// The state record of window `node`, as `client_state.of` gives it.
+fn client_state(rig: &Rig, node: u64) -> W {
+    match rig.function("client_state", "of", &[rig.client(node)]) {
+        Val::Object { class, obj } => W {
+            api: rig.api,
+            class,
+            obj,
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_maximised_window_keeps_its_frame_below_a_layer_bar_and_the_plugins_own_bars_each_counted_once() {
+    let mut rig = Rig::scratch_policy(1);
+    let list = rig.make("workspaces", &[]);
+    let main = rig.make("workspace", &[("id", t("main"))]);
+    list.call("add", &[main.val()]);
+    rig.settle();
+    let _state = started_state(&rig);
+    // A bar's exclusive zone of 40 on the top edge, as the compositor publishes it on the screen node, and a 28 pixel titlebar.
+    set(&mut rig, 20, "reserved", MirrorValue::List(vec![40.0, 0.0, 0.0, 0.0]));
+    client_state(&rig, 3).set("inset", record(vec![d(28.0), d(0.0), d(0.0), d(0.0)]));
+    rig.settle();
+    request(&mut rig, 3, "maximize");
+    veq!(
+        rect_of(&rig, 3),
+        (0.0, 68.0, 1000.0, 732.0),
+        "the frame starts at the bar's edge and the content below the titlebar"
+    );
+    rig.make("desks", &[])
+        .call("set_insets", &[Val::Uint(20), d(30.0), d(0.0)]);
+    rig.settle();
+    veq!(
+        rect_of(&rig, 3),
+        (0.0, 98.0, 1000.0, 702.0),
+        "the plugin's own 30 pixel bar is taken once, below the layer bar"
+    );
+    set(&mut rig, 20, "reserved", MirrorValue::List(vec![0.0; 4]));
+    veq!(
+        rect_of(&rig, 3),
+        (0.0, 58.0, 1000.0, 742.0),
+        "the layer bar's strip comes back when it goes"
+    );
+}
+
 #[test]
 fn a_fullscreen_request_covers_the_output_and_goes_on_top() {
     let mut rig = Rig::scratch_policy(2);

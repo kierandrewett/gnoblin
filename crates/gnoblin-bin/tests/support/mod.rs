@@ -32,6 +32,7 @@ use wayland_protocols::xdg::decoration::zv1::client::{zxdg_decoration_manager_v1
 use wayland_protocols::xdg::dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols::xdg::toplevel_icon::v1::client::{xdg_toplevel_icon_manager_v1, xdg_toplevel_icon_v1};
+use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 pub mod elf;
 pub mod lock_session;
@@ -599,6 +600,8 @@ pub struct App {
     surface_enters: BTreeMap<u32, u32>,
     /// What the client's drag and drop has been told.
     drag: DragLog,
+    /// The size of the last configure a layer surface of the client received.
+    layer_size: Option<(u32, u32)>,
 }
 
 /// A Wayland client that maps toplevels with a buffer, as an application does.
@@ -643,6 +646,12 @@ pub struct Mapper {
     )>,
     /// The data sources of the drags the client started, kept until the client goes.
     sources: Vec<wl_data_source::WlDataSource>,
+    /// The bars the client mapped ([`Mapper::map_bar`]), kept so they stay mapped.
+    bars: Vec<(
+        zwlr_layer_shell_v1::ZwlrLayerShellV1,
+        wl_surface::WlSurface,
+        zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    )>,
 }
 
 impl Mapper {
@@ -679,7 +688,48 @@ impl Mapper {
             blur_effects: BTreeMap::new(),
             data: None,
             sources: Vec::new(),
+            bars: Vec::new(),
         }
+    }
+
+    /// Maps a bar as waybar does: a layer surface on the `top` layer anchored to the top, left and right edges of the first
+    /// output, `height` pixels tall, that reserves an exclusive zone of `height`. Layer shell is advertised on the privileged
+    /// socket only, so the client must have connected there. The bar lives as long as the client.
+    pub fn map_bar(&mut self, namespace: &str, height: u32) {
+        let shell: zwlr_layer_shell_v1::ZwlrLayerShellV1 = self
+            .globals
+            .bind(&self.qh, 1..=4, ())
+            .expect("the privileged socket advertises zwlr_layer_shell_v1");
+        let surface = self.compositor.create_surface(&self.qh, ());
+        let layer = shell.get_layer_surface(
+            &surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Top,
+            namespace.to_owned(),
+            &self.qh,
+            (),
+        );
+        layer.set_size(0, height);
+        layer.set_anchor(
+            zwlr_layer_surface_v1::Anchor::Top
+                | zwlr_layer_surface_v1::Anchor::Left
+                | zwlr_layer_surface_v1::Anchor::Right,
+        );
+        layer.set_exclusive_zone(i32::try_from(height).expect("a bar height"));
+        surface.commit();
+        self.app.layer_size = None;
+        self.roundtrip();
+        let (width, _) = self.app.layer_size.expect("the bar was configured");
+        let (width, height) = (
+            i32::try_from(width).expect("a width"),
+            i32::try_from(height).expect("a height"),
+        );
+        let buffer = self.buffer(width, height);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage(0, 0, width, height);
+        surface.commit();
+        self.roundtrip();
+        self.bars.push((shell, surface, layer));
     }
 
     /// Makes every window this client maps from now on ask the compositor for server-side decorations before its
@@ -1186,7 +1236,24 @@ ignore_events!(
     wl_region::WlRegion,
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
 );
+
+impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_layer_surface_v1::Event::Configure { serial, width, height } = event {
+            surface.ack_configure(serial);
+            app.layer_size = Some((width, height));
+        }
+    }
+}
 
 impl Dispatch<wl_data_device::WlDataDevice, ()> for App {
     fn event(

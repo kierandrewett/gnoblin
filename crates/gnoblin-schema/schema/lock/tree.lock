@@ -279,6 +279,7 @@ member | screen.renderer_device | property string ro | 0.2.0
 member | screen.renderer_driver | property string ro | 0.2.0
 member | screen.renderer_driver_info | property string ro | 0.2.0
 member | screen.renderer_kind | property string ro | 0.2.0
+member | screen.reserved | property list<double> ro | 0.2.0
 member | screen.rotation | property list<double> rw,animated | 0.2.0
 member | screen.scale | property list<double> rw,animated | 0.2.0
 member | screen.screen_height | property double ro | 0.2.0

@@ -426,7 +426,7 @@ pub(super) fn is_under(nodes: &[Properties], node: &Properties, ancestor: u64) -
 }
 
 /// Where the node `node` is on the output: each node's place is relative to its parent, so the places up to the root add up.
-fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, f64) {
+pub(super) fn place_on_output(nodes: &[Properties], node: &Properties) -> (f64, f64) {
     let (mut x, mut y) = (number(node, "x"), number(node, "y"));
     let mut at = node.parent;
     for _ in 0..nodes.len() {
