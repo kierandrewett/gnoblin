@@ -37,8 +37,9 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 
 More about what some of them do:
 
-- `workspace-switcher` also binds `Super+Left` and `Super+Right`, which move the focus between the columns of a strip
-  workspace.
+- `workspace-switcher`, `window-state` and `idle` export functions that the `shortcuts` block binds to keys with `call`:
+  switching workspaces, moving, snapping, maximising and closing windows, and holding the session awake. See
+  [Functions of the bundled plugins](/guides/shortcuts#functions-of-the-bundled-plugins).
 - `window-state` binds `Super+Shift+H`, which brings back, and focuses, the last-opened window that is still minimised. A
   minimised window is hidden completely, so this key is the way back.
 - `notification-toasts` serves `org.freedesktop.Notifications`. Another daemon that holds the name first keeps it, and the

@@ -73,6 +73,40 @@ A key past the last declared workspace does nothing, so with three workspaces `S
 Switching shows the new workspace with a slide of a quarter of a second, and hides the other workspace's windows completely:
 nothing of them is drawn and they take no pointer input until you come back.
 
+### Workspace keys
+
+The `workspace-switcher` plugin also exports functions that a [shortcut](/guides/shortcuts) binds to a key with `call`:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    previous binding="Super+Control+Left" call="workspace-switcher::previous"
+    next binding="Super+Control+Right" call="workspace-switcher::next"
+    move-1 binding="Super+Shift+1" call="workspace-switcher::move-to 1"
+    move-2 binding="Super+Shift+2" call="workspace-switcher::move-to 2"
+    take-next binding="Super+Control+Shift+Right" call="workspace-switcher::move-next follow"
+    take-previous binding="Super+Control+Shift+Left" call="workspace-switcher::move-previous follow"
+}
+```
+
+| Function                                | What it does                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `workspace-switcher::next`              | Shows the declared workspace after the one the monitor under the pointer shows     |
+| `workspace-switcher::previous`          | Shows the declared workspace before it                                             |
+| `workspace-switcher::go-to N`           | Shows the workspace at position `N`, as `Super+N` does                             |
+| `workspace-switcher::move-to N`         | Moves the window that has the keyboard to the workspace at position `N`            |
+| `workspace-switcher::move-next`         | Moves that window to the declared workspace after the one it is on                 |
+| `workspace-switcher::move-previous`     | Moves that window to the declared workspace before the one it is on                |
+| `workspace-switcher::focus-left`        | Gives the keyboard to the column left of the focused one on a `strip` workspace    |
+| `workspace-switcher::focus-right`       | Gives the keyboard to the column right of it                                       |
+
+- Positions count from 1 in the order the block declares the workspaces.
+- The move functions take a last argument `follow`: the window moves, its workspace is shown, and the window keeps the
+  keyboard. Without it you stay where you are.
+- Nothing wraps round: past the last or the first workspace, the function does nothing.
+- On a workspace whose layout is not `strip`, `focus-left` and `focus-right` do nothing.
+- Each answers what it did, which `gnoblinctl plugin call workspace-switcher::next` prints.
+
 ## Several monitors
 
 `Super+1` to `Super+9` act on the monitor under the pointer. When the workspace you ask for is already shown on another

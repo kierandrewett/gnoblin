@@ -25,7 +25,10 @@
 
 use gnoblin_core::host::Rect;
 use gnoblin_core_abi as abi;
-use gnoblin_std_abi::{STD_SNAP_LEFT, STD_SNAP_RIGHT, STD_SNAP_TOP};
+use gnoblin_std_abi::{
+    STD_SNAP_BOTTOM_HALF, STD_SNAP_BOTTOM_LEFT, STD_SNAP_BOTTOM_RIGHT, STD_SNAP_LEFT, STD_SNAP_RIGHT, STD_SNAP_TOP,
+    STD_SNAP_TOP_HALF, STD_SNAP_TOP_LEFT, STD_SNAP_TOP_RIGHT,
+};
 
 use crate::error::Fail;
 use crate::floating::{Inset, grow, shrink};
@@ -54,13 +57,28 @@ impl Rests {
     }
 }
 
-/// The part of the work area a window tiles to in `zone`: the halves are whole pixels. `None` for a zone that does not tile.
+/// The part of the work area a window tiles to in `zone`: the halves and quarters are whole pixels, the left and top parts taking
+/// the smaller half of an odd size. `None` for a zone that does not tile.
 pub(crate) fn tile_rect(zone: u32, area: &Rect) -> Option<Rect> {
     let half = (area.width / 2.0).floor();
+    let half_height = (area.height / 2.0).floor();
+    let left = (area.x, half);
+    let right = (area.x + half, area.width - half);
+    let top = (area.y, half_height);
+    let bottom = (area.y + half_height, area.height - half_height);
+    let part = |(x, width): (f64, f64), (y, height): (f64, f64)| Some(Rect::new(x, y, width, height));
+    let across = (area.x, area.width);
+    let down = (area.y, area.height);
     match zone {
-        STD_SNAP_LEFT => Some(Rect::new(area.x, area.y, half, area.height)),
-        STD_SNAP_RIGHT => Some(Rect::new(area.x + half, area.y, area.width - half, area.height)),
+        STD_SNAP_LEFT => part(left, down),
+        STD_SNAP_RIGHT => part(right, down),
         STD_SNAP_TOP => Some(*area),
+        STD_SNAP_TOP_HALF => part(across, top),
+        STD_SNAP_BOTTOM_HALF => part(across, bottom),
+        STD_SNAP_TOP_LEFT => part(left, top),
+        STD_SNAP_TOP_RIGHT => part(right, top),
+        STD_SNAP_BOTTOM_LEFT => part(left, bottom),
+        STD_SNAP_BOTTOM_RIGHT => part(right, bottom),
         _ => None,
     }
 }
@@ -528,6 +546,22 @@ mod tests {
         );
         assert_eq!(tile_rect(STD_SNAP_TOP, &area), Some(area));
         assert_eq!(tile_rect(gnoblin_std_abi::STD_SNAP_NONE, &area), None);
+    }
+
+    #[test]
+    fn the_top_and_bottom_halves_and_the_quarters_are_whole_pixels_and_cover_the_area() {
+        let area = Rect::new(10.0, 20.0, 1001.0, 801.0);
+        let zones = [
+            (STD_SNAP_TOP_HALF, Rect::new(10.0, 20.0, 1001.0, 400.0)),
+            (STD_SNAP_BOTTOM_HALF, Rect::new(10.0, 420.0, 1001.0, 401.0)),
+            (STD_SNAP_TOP_LEFT, Rect::new(10.0, 20.0, 500.0, 400.0)),
+            (STD_SNAP_TOP_RIGHT, Rect::new(510.0, 20.0, 501.0, 400.0)),
+            (STD_SNAP_BOTTOM_LEFT, Rect::new(10.0, 420.0, 500.0, 401.0)),
+            (STD_SNAP_BOTTOM_RIGHT, Rect::new(510.0, 420.0, 501.0, 401.0)),
+        ];
+        for (zone, wanted) in zones {
+            assert_eq!(tile_rect(zone, &area), Some(wanted), "zone {zone}");
+        }
     }
 
     #[test]

@@ -106,6 +106,36 @@ booleans, a number is an integer or a decimal, and anything else is text.
 
 [Plugins](/plugins#call-a-plugin-s-functions) shows how to try a call from a terminal first.
 
+### Functions of the bundled plugins
+
+The bundled plugins bind no keys for these; bind the ones you want:
+
+- `window-state::close`, `maximise`, `fullscreen`, `minimise`, `keep-above`, `sticky`, `snap ZONE`, `restore` and
+  `centre` act on the window that has the keyboard: see [Window keys](/guides/window-management#window-keys).
+- `workspace-switcher::next`, `previous`, `go-to N`, `move-to N`, `move-next`, `move-previous`, `focus-left` and
+  `focus-right` switch workspaces and move windows between them: see [Workspace keys](/guides/workspaces#workspace-keys).
+- `idle::toggle` holds the session awake, or lets it idle again: see
+  [Keep the session awake from a key](/guides/lock-screen#keep-the-session-awake-from-a-key).
+
+A block with the keys of Wayfire's defaults:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    close binding="Super+q" call="window-state::close"
+    close-alt binding="Alt+F4" call="window-state::close"
+    fullscreen binding="Super+f" call="window-state::fullscreen"
+    maximise binding="Super+Up" call="window-state::maximise"
+    restore binding="Super+Down" call="window-state::restore"
+    snap-left binding="Super+Left" call="window-state::snap left"
+    snap-right binding="Super+Right" call="window-state::snap right"
+    previous binding="Super+Control+Left" call="workspace-switcher::previous"
+    next binding="Super+Control+Right" call="workspace-switcher::next"
+    move-1 binding="Super+Shift+1" call="workspace-switcher::move-to 1"
+    stay-awake binding="Super+z" call="idle::toggle"
+}
+```
+
 ## Chord syntax
 
 A chord is modifiers and one key, joined by `+`:
@@ -138,7 +168,6 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | Chord                                                           | What it does                                                       | Plugin               |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------- |
 | `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer  | `workspace-switcher` |
-| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace           | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                 | `launcher`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
 | `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |

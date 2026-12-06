@@ -9,6 +9,10 @@
 //! off as it holds off a screen blank. With no block, or a block that names neither key, the plugin sets no timer. A saved
 //! change reaches `on_config`: the old watches are cancelled and the new ones start counting from the next reading. A mistake
 //! is logged with its file and line, and leaves that timer off. Turn the plugin off with `idle false`.
+//!
+//! It exports `idle::toggle`, which a `call` shortcut binds to a key: the first call holds the session awake (an idle inhibitor
+//! named `idle::toggle`, so neither timer runs out and no client hears the session go idle), the next lets it idle again. The
+//! hold ends with the plugin's generation.
 
 mod settings;
 
@@ -17,9 +21,17 @@ use std::rc::Rc;
 
 use gnoblin::config::Block;
 use gnoblin::host::LogLevel;
-use gnoblin::{Gnoblin, IdleWatch, Listener, Output};
+use gnoblin::{Fail, Gnoblin, IdleInhibitor, IdleWatch, Listener, Output, Res, Val};
 
 use settings::Settings;
+
+/// The name of the hold `idle::toggle` takes.
+const HOLDER: &str = "idle::toggle";
+
+thread_local! {
+    /// The hold `idle::toggle` took, while it stands.
+    static HELD: RefCell<Option<IdleInhibitor>> = const { RefCell::new(None) };
+}
 
 /// The watches in force and what the blank switched off.
 #[derive(Default)]
@@ -36,6 +48,11 @@ type Shared = Rc<RefCell<State>>;
 #[gnoblin::main]
 fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     let state: Shared = Rc::default();
+    // A hold an earlier generation took ended with it; its handle belongs to that generation's objects and is not dropped here.
+    if let Some(stale) = HELD.with(|held| held.borrow_mut().take()) {
+        std::mem::forget(stale);
+    }
+    g.export(toggle)?;
     configure(g, &state, &g.config()?)?;
     let shared = Rc::clone(&state);
     g.on_config(move |g, block| {
@@ -94,6 +111,25 @@ fn configure(g: &Gnoblin, state: &Shared, block: &Block) -> gnoblin::Result<()> 
 /// A timer's length for the log: `300 s`, or `never`.
 fn describe(seconds: Option<f64>) -> String {
     seconds.map_or_else(|| "never".to_owned(), |seconds| format!("{seconds} s"))
+}
+
+#[gnoblin::export("idle::toggle")]
+fn toggle(g: &Gnoblin, args: &[Val]) -> Res<Val> {
+    if !args.is_empty() {
+        return Err(Fail::err(format!(
+            "idle::toggle takes no arguments; it was given {}",
+            args.len()
+        )));
+    }
+    if let Some(hold) = HELD.with(|held| held.borrow_mut().take()) {
+        hold.release()?;
+        g.log("idle: the session may idle again (idle::toggle)");
+        return Ok(Val::Text("the session may idle again".to_owned()));
+    }
+    let hold = g.idle()?.inhibit(HOLDER)?;
+    HELD.with(|held| *held.borrow_mut() = Some(hold));
+    g.log("idle: the session is held awake (idle::toggle)");
+    Ok(Val::Text("the session is held awake".to_owned()))
 }
 
 /// Asks the compositor to lock the session. A refusal (a session that is locked already, one that cannot lock) is logged.

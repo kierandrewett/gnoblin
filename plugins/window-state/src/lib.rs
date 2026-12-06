@@ -12,11 +12,15 @@
 //! A minimised window is hidden completely; with no taskbar, Super+Shift+H is the way back. Pressed again, it brings back the next
 //! one.
 //!
+//! It exports functions for the window that has the keyboard, which a `call` shortcut binds to keys (`exports`): close, maximise,
+//! fullscreen, minimise, keep above, sticky, snap to a half, a quarter or all of the work area, restore and centre.
+//!
 //! To learn from: starting std's window policies (`WindowState`, `FocusPolicy`), reading a block of `config.kdl` and adding one key
 //! of its own.
 //!
 //! Turn it off with `window-state false` in `config.kdl`: windows then take no focus by policy and their requests are not answered.
 
+mod exports;
 mod settings;
 
 use gnoblin::Gnoblin;
@@ -39,6 +43,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             g.host().log_at(LogLevel::Warn, &format!("window-state: {error}"));
         }
     })?;
+    exports::start(g)?;
 
     g.input()?.primary()?.bind_with(
         RESTORE_KEY,

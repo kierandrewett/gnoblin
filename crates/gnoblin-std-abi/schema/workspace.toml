@@ -67,7 +67,8 @@ values = [
     "vertical",
 ]
 
-# The part of the work area a snapped window tiles to: the left half, the right half, or all of it.
+# The part of the work area a snapped window tiles to: a half, a quarter, or all of it. A drag to an edge snaps to `left`, `right`
+# or `top`; the other zones are for keys (the bundled `window-state` plugin's `window-state::snap`).
 [[enum]]
 name = "snap_zone"
 since = "0.2.0"
@@ -78,6 +79,18 @@ values = [
     "right",
     # All of the work area.
     "top",
+    # The top half of the work area.
+    "top_half",
+    # The bottom half of the work area.
+    "bottom_half",
+    # The top-left quarter of the work area.
+    "top_left",
+    # The top-right quarter of the work area.
+    "top_right",
+    # The bottom-left quarter of the work area.
+    "bottom_left",
+    # The bottom-right quarter of the work area.
+    "bottom_right",
 ]
 
 # ---- records -------------------------------------------------------------------------------------------------------------------------
