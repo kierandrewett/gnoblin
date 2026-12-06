@@ -285,7 +285,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 ```
 
 The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
-the pointer and the window under it behave as usual. Nothing fires while the session is locked.
+the pointer and the window under it behave as usual. Nothing fires while the session is locked. The pointer has to
+come into the region: if it is already there when the plugin starts (the pointer starts in the top-left corner), or
+stays there while the session is locked or the plugin holds a grab of the pointer, the region fires only after the
+pointer leaves and comes back.
 
 ### Touchscreen gestures
 

@@ -225,7 +225,8 @@ fn a_tap_of_super_or_the_hot_corner_opens_the_overview_and_its_cards_and_windows
     keys.tap(KEY_ESCAPE);
     wait_overview_gone(&mut session, "Escape closes the overview");
 
-    // The hot corner opens it too.
+    // The hot corner opens it too. The pointer starts in that corner, which is no arrival: it comes in from the middle.
+    pointer.move_to(SCREEN.0 / 2, SCREEN.1 / 2);
     pointer.move_to(0, 0);
     session.wait_for("resting in the top-left corner opens the overview", |session| {
         shows(session, OVERVIEW)
