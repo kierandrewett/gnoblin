@@ -337,6 +337,44 @@ GLES and Vulkan draw programs. The software renderer does not, and names the eff
 in the window node's `skipped`. The slow-shader cut-off counts a program as one shader, the time of all its passes in a
 frame, and names one it switched off `program: over-budget`.
 
+## Blur behind windows
+
+The bundled `blur` plugin draws a blur behind the windows its block names, as an effect program. With no `window` in
+the block, no window is blurred. A translucent window shows the blur; an opaque window hides it.
+
+```kdl
+blur {
+    radius 12
+    tint red=1.0 green=1.0 blue=1.0 alpha=0.1
+    window {
+        app-id-regex "^(foot|org\\.gnome\\.Console)$"
+        type "normal"
+    }
+}
+```
+
+| Key         | Value                                                         | Default |
+| ----------- | ------------------------------------------------------------- | ------- |
+| `radius`    | The blur radius in logical pixels, 0 to 100; 0 blurs nothing  | 12      |
+| `passes`    | How many times the blur runs over the picture, 1 to 8         | 3       |
+| `downscale` | Blur at full resolution (1), or a half, quarter or eighth     | 2       |
+| `noise`     | Grain, 0 to 1                                                 | 0       |
+| `tint`      | `red`, `green`, `blue` and `alpha`, each 0 to 1, all needed   | none    |
+| `grade`     | `saturation`, `brightness` and `contrast`, each a gain 0 to 2 | 1 each  |
+| `window`    | The windows to blur                                           | none    |
+
+`tint` and `grade` take their keys as properties (`grade saturation=1.2`) or as children (`grade { saturation 1.2 }`).
+`window` takes the tests of a [window rule's `match`](/guides/window-rules), in either form:
+`window app-id="foot"` or `window { app-id "foot" }`. One `window` names every window it matches, so use a regex such
+as `app-id-regex` for several apps. A key written twice is merged like any key of `config.kdl`: the later one wins.
+
+A mistake is logged with its file and line. A setting with a mistake keeps its default, and a `window` with a mistake
+names no window. A saved change applies at once to every open window. A window is matched again when its title or app id
+changes.
+
+The plugin gives each window it blurs one style selection with a `ProgramFilter` in its `backdrop_filter`. A plugin
+that sets the same window's `backdrop_filter` at a higher scope wins, as with any style.
+
 ## Blur behind a panel or popup
 
 A plugin or an app that draws its own panel asks for blur behind it with the `ext-background-effect-v1` protocol and its `blur`

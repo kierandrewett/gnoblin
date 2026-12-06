@@ -23,7 +23,7 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off. The 
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password            |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                         |
 | `shortcuts`           | The [shortcuts](/guides/shortcuts) of its block: key chords that run a command or call an export            |
-| `blur`                | Draws a blur behind windows as an [effect program](/guides/window-effects#effect-programs); none by default |
+| `blur`                | Blurs behind the windows its [block](/guides/window-effects#blur-behind-windows) names; none by default     |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                           |
 
 More about what some of them do:

@@ -1,21 +1,84 @@
 //! The bundled `blur` plugin in a real session of the bundled plugins: it runs, and what it writes to a window's node is what its
-//! rules and the window's client ask for. With no rule, a window whose client asks for nothing is not blurred, as with the
-//! compositor's own blur before the plugin.
+//! `window` matches and the window's client ask for. With no match, a window whose client asks for nothing is not blurred.
 //!
 //! The session draws with the software renderer, which draws no program: what is asserted is the tree (the window node's
 //! `effects`), the plugin listing and the log, not pixels. The renderers' own tests and the plugin's parity tests prove the drawing.
+//! The test clients' buffers are ARGB and cleared, so every window here is translucent and would show the blur.
 
 use std::path::Path;
 use std::time::Duration;
 
-use crate::support::native_plugin::{Gnoblin, plugin_row};
+use crate::support::native_plugin::{Gnoblin, plugin_row, save_over};
 use crate::support::snapshot;
 
 use super::bundled_plugins::start;
-use super::desktop_windows::{open, titlebar_of};
+use super::desktop_windows::{NO_PINGS, open, titlebar_of};
 
 /// How long the test waits to see that something does not happen.
 const QUIET: Duration = Duration::from_millis(1500);
+
+/// The log line the plugin writes each time it has read its block.
+const READ: &str = "blur: radius ";
+
+/// The `pad` of the program effect on the window node of `app`, or `None` when it has none (or no node).
+fn program_pad(ipc: &Path, app: &str) -> Option<f64> {
+    let node = snapshot(ipc)
+        .into_iter()
+        .find(|node| node.class == "window" && node.app_id == app)?;
+    let effects = node.props.iter().find(|prop| prop.key == "effects")?;
+    effects
+        .value_effects
+        .iter()
+        .find(|effect| effect.kind == "program")
+        .map(|effect| effect.pad)
+}
+
+/// Saves `block` as the plugin's block and waits until the plugin has read it.
+fn save_block(session: &mut Gnoblin, block: &str) {
+    let reads = session.log_text().matches(READ).count();
+    save_over(
+        &session.home().config().join("config.kdl"),
+        &format!("{NO_PINGS}blur {{\n{block}}}\n"),
+    );
+    session.wait_for("blur read its block again", |session| {
+        session.log_text().matches(READ).count() > reads
+    });
+}
+
+#[test]
+fn a_matched_window_is_blurred_an_unmatched_one_is_not_and_a_saved_block_applies_at_once() {
+    let (_prefix, mut session) = start(&format!("{NO_PINGS}blur {{\n    window app-id=\"glass\"\n}}\n"));
+    session.wait_log("blur read its block", |line| {
+        line.contains("blur: radius 12; a window match")
+    });
+    let _glass = open(&mut session, "glass", (400, 300));
+    let _plain = open(&mut session, "plain", (400, 300));
+    // The default look: three sweeps of ceil(12 * 4 / 3) + 1 pixels each.
+    session.wait_for("the matched window has the program", |session| {
+        program_pad(&session.ipc(), "glass") == Some(51.0)
+    });
+    std::thread::sleep(QUIET);
+    assert_eq!(
+        program_pad(&session.ipc(), "plain"),
+        None,
+        "a window no match names has no program"
+    );
+
+    // The child form of a match, and a new look: the plugin is not reloaded, and the windows follow the block.
+    save_block(
+        &mut session,
+        "    radius 6\n    window {\n        app-id \"plain\"\n    }\n",
+    );
+    session.wait_for("the newly matched window has the smaller blur", |session| {
+        program_pad(&session.ipc(), "plain") == Some(27.0)
+    });
+    session.wait_for("the window no match names any more has no program", |session| {
+        program_pad(&session.ipc(), "glass").is_none()
+    });
+    let log = session.log_text();
+    assert!(!log.contains("the plugin blur did not start"), "{log}");
+    assert!(session.exited().is_none(), "{log}");
+}
 
 /// The kinds of the effects the window node of `app` holds, or `None` while the window has no node.
 fn effect_kinds(ipc: &Path, app: &str) -> Option<Vec<String>> {
