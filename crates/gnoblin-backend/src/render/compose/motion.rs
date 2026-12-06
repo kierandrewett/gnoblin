@@ -305,7 +305,8 @@ impl Composer {
         self.retarget_over(window, animate, self.motion_policy.retarget_ms);
     }
 
-    /// [`Composer::retarget`] over `duration_ms`; zero lands the target at once.
+    /// [`Composer::retarget`] over `duration_ms`; zero lands the target at once. A property a timed `set` of the plugin is
+    /// playing on the node is left to that track: one writer per component.
     pub(super) fn retarget_over(&mut self, window: WindowId, animate: bool, duration_ms: u32) {
         let Some(entry) = self.windows.get(&window) else {
             return;
@@ -317,12 +318,13 @@ impl Composer {
         let immediate = !animate || !self.builtin_motion_plays() || duration_ms == 0;
         let mut landing = Vec::new();
         let target = self.placed_target(entry);
+        let own_base = Self::target(entry).base;
         for property in VisualProperty::ALL {
             let Some(value) = property.get(&target) else {
                 continue;
             };
             self.cancel_track(window, property);
-            if self.scene.property(node, property).ok() == Some(value) {
+            if self.plugin_plays(node, property) || self.scene.property(node, property).ok() == Some(value) {
                 continue;
             }
             if immediate {
@@ -340,6 +342,20 @@ impl Composer {
             }
         }
         self.land(node, &landing);
+        if let Some(entry) = self.windows.get_mut(&window) {
+            entry.applied_base = Some(own_base);
+        }
+    }
+
+    /// Whether a timed `set` of the plugin is playing `property` of `node`, or an axis of it: the uniform scale covers
+    /// the two in-plane axes.
+    fn plugin_plays(&self, node: NodeId, property: VisualProperty) -> bool {
+        let axes = match property {
+            VisualProperty::Scale => [VisualProperty::Scale, VisualProperty::ScaleX, VisualProperty::ScaleY],
+            VisualProperty::ScaleX | VisualProperty::ScaleY => [property, VisualProperty::Scale, property],
+            _ => [property; 3],
+        };
+        axes.iter().any(|axis| self.plugin_tracks.contains_key(&(node, *axis)))
     }
 
     /// Writes several properties of one node as a single transform change.

@@ -422,6 +422,10 @@ struct WindowNode {
     plugin_scale: f32,
     /// The plugin's offset in logical pixels, zero when it set none. It rides on the placement.
     plugin_offset: (f64, f64),
+    /// The depth, rotation and scale of the window's own target ([`Composer::target`]) the last retarget took. While the
+    /// plugin holds the tree, a retarget whose target still has these keeps the node's own values, which are the
+    /// plugin's; only a new placement of the compositor's moves them.
+    applied_base: Option<gnoblin_types::Transform>,
     /// Whether the window is on screen at all (mapped, on the active workspace).
     visible: bool,
     /// Whether the window's surface is secure, so a capture masks it. The plugin sets it by writing `secure` on the
@@ -1180,6 +1184,7 @@ impl Composer {
                 plugin_opacity: 1.0,
                 plugin_scale: 1.0,
                 plugin_offset: (0.0, 0.0),
+                applied_base: None,
                 buffer: None,
                 closing: None,
                 title: String::new(),
@@ -1681,7 +1686,9 @@ impl Composer {
     /// The transform a window's node should reach. While the plugin host holds the tree, the node's
     /// x and y and its corner radius are the plugin's, so the target keeps them where they are:
     /// a style writes the radius to the node, and a retarget that put the window's own (zero) back
-    /// would square the corners again at the next sync.
+    /// would square the corners again at the next sync. Its depth, rotation and scale are the plugin's as well
+    /// until the compositor places the window with new ones ([`WindowNode::applied_base`]): a client's commit
+    /// would otherwise put a scale the plugin wrote, or one it is animating, back to the window's own for a frame.
     fn placed_target(&self, entry: &WindowNode) -> VisualTransform {
         let mut transform = Self::target(entry);
         if self.scene.holder_attached() {
@@ -1691,6 +1698,14 @@ impl Composer {
             transform.base.offset.y = y;
             if let Some(current) = current {
                 transform.corner_radius = current.corner_radius;
+                if entry
+                    .applied_base
+                    .is_some_and(|applied| same_depth_rotation_scale(&applied, &transform.base))
+                {
+                    transform.base.offset.z = current.base.offset.z;
+                    transform.base.rotation_degrees = current.base.rotation_degrees;
+                    transform.base.scale = current.base.scale;
+                }
             }
         }
         transform
@@ -3704,6 +3719,7 @@ impl Composer {
                             entry.node = Some(id);
                             entry.applied_size = Some(size);
                             entry.applied_extents = (None, None);
+                            entry.applied_base = Some(Self::target(entry).base);
                         }
                         self.apply_extents(window);
                         self.sync_toplevel_surface(window);
@@ -3958,6 +3974,12 @@ impl Composer {
 /// its node's bounds.
 fn secure_mask() -> Image {
     Image::new(Size::new(1, 1), 4, vec![128, 128, 128, 255]).expect("a one-pixel image is valid")
+}
+
+/// Whether two transforms have the same depth, rotation and scale: what the compositor's placement of a window sets
+/// beside its x and y.
+fn same_depth_rotation_scale(a: &gnoblin_types::Transform, b: &gnoblin_types::Transform) -> bool {
+    a.offset.z == b.offset.z && a.rotation_degrees == b.rotation_degrees && a.scale == b.scale
 }
 
 /// A global rectangle in an output's own coordinates.

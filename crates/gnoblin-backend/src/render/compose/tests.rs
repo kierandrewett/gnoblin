@@ -5698,3 +5698,86 @@ fn releasing_every_lingering_window_removes_them_all() {
     assert!(!composer.windows.contains_key(&window));
     assert!(!composer.scene.contains(node));
 }
+
+/// A window the plugin holds, with content, and its node.
+fn held_window(composer: &mut Composer) -> (WindowId, NodeId) {
+    plugin_writes_builtin_motion(composer, false);
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    (window, node_of(composer, window))
+}
+
+#[test]
+fn every_transform_property_the_plugin_animates_plays_on_through_a_commit() {
+    for (key, value) in [
+        ("scale", TreeValue::ListDouble(vec![0.5, 0.5, 1.0])),
+        ("rotation", TreeValue::ListDouble(vec![10.0, 20.0, 90.0])),
+        ("z", TreeValue::Double(-40.0)),
+        ("x", TreeValue::Double(200.0)),
+        ("opacity", TreeValue::Double(0.2)),
+        ("corner_radius", TreeValue::Double(16.0)),
+    ] {
+        let (mut composer, _output) = screen();
+        let (window, node) = held_window(&mut composer);
+        composer.apply_plugin_motion(vec![Motion::Play(Animation {
+            node,
+            key: key.to_owned(),
+            value: value.clone(),
+            seconds: 0.2,
+            delay: 0.0,
+            group: None,
+            samples: vec![0.0, 0.5, 1.0],
+        })]);
+        composer.advance_motion(100);
+        let mid = *composer.scene.transform(node).expect("the node has a transform");
+        // The client commits a frame mid-way, which syncs its window.
+        composer.set_window_content(window, Some(content()));
+        let after = *composer.scene.transform(node).expect("the node has a transform");
+        assert_eq!(
+            after, mid,
+            "{key}: a commit leaves the animated value where the track put it"
+        );
+        composer.advance_motion(100);
+        let end = *composer.scene.transform(node).expect("the node has a transform");
+        let landed = match (key, &value) {
+            ("scale", _) => end.base.scale == Vec3::new(0.5, 0.5, 1.0),
+            ("rotation", _) => end.base.rotation_degrees == Vec3::new(10.0, 20.0, 90.0),
+            ("z", _) => end.base.offset.z == -40.0,
+            ("x", _) => end.base.offset.x == 200.0,
+            ("opacity", _) => end.opacity == 0.2,
+            _ => end.corner_radius == 16.0,
+        };
+        assert!(landed, "{key}: the track lands on its target: {end:?}");
+    }
+}
+
+#[test]
+fn a_scale_rotation_and_depth_the_plugin_wrote_survive_a_commit_and_a_new_placement_still_moves_them() {
+    let (mut composer, _output) = screen();
+    let (window, node) = held_window(&mut composer);
+    let mut written = *composer.scene.transform(node).expect("the node has a transform");
+    written.base.scale = Vec3::new(0.5, 0.5, 1.0);
+    written.base.rotation_degrees = Vec3::new(0.0, 30.0, 0.0);
+    written.base.offset.z = -10.0;
+    composer.with_scene(|scene| {
+        scene
+            .set_transform(node, written)
+            .expect("the scene takes the transform")
+    });
+    composer.set_window_content(window, Some(content()));
+    assert_eq!(
+        composer.scene.transform(node).copied(),
+        Some(written),
+        "the plugin's own values stay through the commit"
+    );
+    let mut base = gnoblin_types::Transform::IDENTITY;
+    base.scale = Vec3::new(2.0, 2.0, 1.0);
+    composer.place_window_animated(window, Rect::new(20, 30, 40, 50), base);
+    let placed = composer.scene.transform(node).expect("the node has a transform");
+    assert_eq!(
+        placed.base.scale,
+        Vec3::new(2.0, 2.0, 1.0),
+        "a placement of the compositor's lands its scale"
+    );
+}
