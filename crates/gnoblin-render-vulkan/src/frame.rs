@@ -1662,10 +1662,12 @@ impl Vulkan {
                         (PassKind::Border, None) => passes.border,
                         (PassKind::Solid, Some(extras)) => extras.placed(pipelines, QuadBase::Solid, class),
                         (PassKind::Surface, Some(extras)) => extras.placed(pipelines, QuadBase::Surface, class),
-                        // A shadow, an inset shadow and a border are not drawn on a placed layer, as on GLES.
-                        (PassKind::Shadow | PassKind::InsetShadow | PassKind::Border | PassKind::Blur, Some(_)) => {
-                            continue;
-                        }
+                        // What lies on a placed layer's plane around its pixels, as on GLES.
+                        (PassKind::Shadow, Some(extras)) => extras.placed(pipelines, QuadBase::Shadow, class),
+                        (PassKind::InsetShadow, Some(extras)) => extras.placed(pipelines, QuadBase::InsetShadow, class),
+                        (PassKind::Border, Some(extras)) => extras.placed(pipelines, QuadBase::Border, class),
+                        // A blur is drawn into images of the flat output, never in the pass with a depth buffer.
+                        (PassKind::Blur, Some(_)) => continue,
                         (PassKind::User(key) | PassKind::Program { pass: key, .. }, None) => {
                             match bindings.pipelines.iter().find(|(held, _)| *held == key) {
                                 Some((_, pipeline)) => *pipeline,
@@ -1744,7 +1746,7 @@ impl Vulkan {
                 };
                 // The draw is covered by this block's contract: the buffers, sets and scissor are the ones bound above.
                 stamps.bracket(device, cmd, slot.query.as_ref(), key, || {
-                    device.cmd_draw(cmd, 4, 1, 0, draw.instance);
+                    device.cmd_draw(cmd, 4, draw.instances, 0, draw.instance);
                 });
             }
             device.cmd_end_render_pass(cmd);

@@ -144,8 +144,8 @@ impl Compiled {
 /// The size of one uniform block, in bytes: the preamble's `Gnoblin` struct.
 pub(super) const UNIFORM_BYTES: usize = 112;
 
-/// The floats one quad's vertex data holds: see the vertex input above.
-pub(super) const INSTANCE_FLOATS: usize = 22;
+/// The floats one quad's vertex data holds: see the vertex input above. One instance is one cell of a quad (`quad.wgsl`).
+pub(super) const INSTANCE_FLOATS: usize = 34;
 
 /// How many sets one descriptor pool holds.
 const POOL_SETS: u32 = 256;
@@ -570,6 +570,10 @@ impl GraphicsContext {
             attribute(4, 1, vk::Format::R32G32B32A32_SFLOAT, 10),
             attribute(5, 1, vk::Format::R32G32B32A32_SFLOAT, 14),
             attribute(6, 1, vk::Format::R32G32B32A32_SFLOAT, 18),
+            // The cell of the quad the instance draws and how its corners move.
+            attribute(7, 1, vk::Format::R32G32B32A32_SFLOAT, 22),
+            attribute(8, 1, vk::Format::R32G32B32A32_SFLOAT, 26),
+            attribute(9, 1, vk::Format::R32G32B32A32_SFLOAT, 30),
         ];
         let vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
             .vertex_binding_descriptions(&bindings)

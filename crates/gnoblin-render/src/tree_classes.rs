@@ -195,6 +195,7 @@ mod tests {
             ("tags", Some(DefaultValue::List(Vec::new()))),
             ("effects", Some(DefaultValue::List(Vec::new()))),
             ("skipped", Some(DefaultValue::List(Vec::new()))),
+            ("mesh", Some(DefaultValue::List(Vec::new()))),
         ];
         assert_eq!(node.properties.len(), defaults.len());
         for (key, default) in defaults {

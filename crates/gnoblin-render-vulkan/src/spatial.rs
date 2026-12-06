@@ -10,7 +10,7 @@
 //!
 //! One render pass has a colour attachment that is kept (`LOAD`, as the plain pass does) and a depth-stencil attachment that
 //! is cleared at the start of the pass and not kept: depth `1`, stencil `0`. Its pipelines are made on first use, one per
-//! pass kind (`solid`, `surface`) and [`DepthClass`]:
+//! pass kind (`solid`, `surface`, and on a layer's plane `shadow`, `inset_shadow`, `border`) and [`DepthClass`]:
 //!
 //! | Class         | Depth test       | Stencil                                            | Colour |
 //! | ------------- | ---------------- | -------------------------------------------------- | ------ |
@@ -38,15 +38,14 @@ use std::rc::Rc;
 use ash::vk;
 use gnoblin_render::Mat4;
 use gnoblin_render_frame::frame::{Layer, Model, OutputFrame};
-use gnoblin_render_frame::shader::sources::{SOLID, SURFACE};
-use gnoblin_render_frame::shader::uniforms::Uniforms;
+use gnoblin_render_frame::shader::sources::{BORDER, INSET_SHADOW, SHADOW, SOLID, SURFACE};
 use gnoblin_types::{Rect, Scale, Size};
 
 use super::context::VkContext;
 use super::error::VulkanError;
 use super::memory::VkImage;
 use super::pipeline::{DepthState, PipelineVariant, Pipelines, module};
-use super::plan::{Draws, FramePlan, PassKind, TextureSizes, quad_of, slot_of, texture_mapping};
+use super::plan::{Draws, FramePlan, TextureSizes};
 use super::shader::{StageKind, compile};
 
 /// The deepest chain of clipping ancestors a View draws: the stencil buffer is eight bits.
@@ -124,11 +123,14 @@ pub(super) struct Placed {
     pub viewport: Option<Rect>,
 }
 
-/// The two shipped fragment stages a placed quad can use.
+/// The shipped fragment stages a placed quad can use: a layer's pixels and what lies around them on its plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum QuadBase {
     Solid,
     Surface,
+    Shadow,
+    InsetShadow,
+    Border,
 }
 
 /// The whole-target passes that replace what they draw over.
@@ -267,6 +269,9 @@ impl DepthExtras {
         let (name, source) = match base {
             QuadBase::Solid => ("solid", SOLID),
             QuadBase::Surface => ("surface", SURFACE),
+            QuadBase::Shadow => ("shadow", SHADOW),
+            QuadBase::InsetShadow => ("inset-shadow", INSET_SHADOW),
+            QuadBase::Border => ("border", BORDER),
         };
         let depth = match class {
             DepthClass::Flat => DepthState {
@@ -513,7 +518,8 @@ pub(super) fn placements(layers: &[Layer], physical: Size, scale: Scale) -> Vec<
 }
 
 /// Plans the placed layers of an output: for each damage rectangle, every layer a matrix places, in the order [`placements`]
-/// gives, each drawn through the scissor of the rectangle. A surface whose texture is not there is left out.
+/// gives, each drawn through the scissor of the rectangle with what lies on its plane ([`Draws::placed_layer`]). A surface
+/// whose texture is not there is left out.
 pub(super) fn plan_models(
     frame: &OutputFrame,
     scale: Scale,
@@ -524,43 +530,10 @@ pub(super) fn plan_models(
     built: &mut FramePlan,
 ) {
     let order = placements(frame.layers(), physical, scale);
-    let radius_scale = scale.as_f64() as f32;
     for scissor in damage {
         for (index, placed) in &order {
             let layer = &frame.layers()[*index];
-            let quad = quad_of(layer_dst(layer), scale);
-            if quad.is_empty() {
-                continue;
-            }
-            match layer {
-                Layer::Solid(solid) => {
-                    let mut uniforms = Uniforms::solid(quad, solid.colour, solid.tint, 1.0);
-                    uniforms.corner = solid.corner_radius * radius_scale;
-                    draws.push_placed(built, PassKind::Solid, None, *scissor, quad, &uniforms, *placed);
-                }
-                Layer::Surface(surface) => {
-                    let Some(Some(size)) = sizes.layers.get(*index) else {
-                        continue;
-                    };
-                    let uniforms = Uniforms::surface(
-                        quad,
-                        texture_mapping(surface, *size),
-                        surface.tint,
-                        surface.opacity,
-                        surface.corner_radius * radius_scale,
-                    );
-                    draws.push_placed(
-                        built,
-                        PassKind::Surface,
-                        Some(slot_of(surface, *index)),
-                        *scissor,
-                        quad,
-                        &uniforms,
-                        *placed,
-                    );
-                }
-                Layer::Overlay(_) => {}
-            }
+            draws.placed_layer(built, *scissor, layer, *index, scale, sizes, *placed);
         }
     }
 }

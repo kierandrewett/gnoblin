@@ -23,6 +23,12 @@
 // shader (`WriterFlags::ADJUST_COORDINATE_SPACE`, on by default), which turns it into GL's
 // y-up clip space and GL's -1..1 depth range. Writing the GL convention here instead would
 // put the fixup the wrong way round on the day the Vulkan backend lands.
+//
+// A quad of a layer bent by a mesh is drawn one cell at a time (`mesh.rs`): `cell` is the cell's corner and size in the
+// quad's unit square, and `top` and `bottom` how far its top-left, top-right, bottom-left and bottom-right corners move,
+// in units of the quad. `local` is where the point lies in the quad before it moves, so a texture and a corner clip
+// follow the cell; only the vertex is placed where the mesh moves it. A plain quad is one cell, `(0, 0, 1, 1)`, that
+// moves nothing.
 
 struct GnoblinVertex {
     @builtin(position) position: vec4<f32>,
@@ -38,14 +44,20 @@ fn gnoblin_entry(
     @location(4) column1: vec4<f32>,
     @location(5) column3: vec4<f32>,
     @location(6) params: vec4<f32>,
+    @location(7) cell: vec4<f32>,
+    @location(8) top: vec4<f32>,
+    @location(9) bottom: vec4<f32>,
 ) -> GnoblinVertex {
+    let at = cell.xy + position * cell.zw;
+    let shift = mix(mix(top.xy, top.zw, position.x), mix(bottom.xy, bottom.zw, position.x), position.y);
+    let moved = at + shift;
     // A projected quad carries the output's clip matrix applied to the unit point: its clip
     // position is already homogeneous. Depth maps from GL's -w..w range to this stage's 0..w.
     if params.x > 0.5 {
-        let clip = column0 * position.x + column1 * position.y + column3;
-        return GnoblinVertex(vec4<f32>(clip.xy, (clip.z + clip.w) * 0.5, clip.w), position);
+        let clip = column0 * moved.x + column1 * moved.y + column3;
+        return GnoblinVertex(vec4<f32>(clip.xy, (clip.z + clip.w) * 0.5, clip.w), at);
     }
-    let pixel = quad.xy + position * quad.zw;
+    let pixel = quad.xy + moved * quad.zw;
     let clip = vec2<f32>(pixel.x / viewport.x * 2.0 - 1.0, pixel.y / viewport.y * 2.0 - 1.0);
-    return GnoblinVertex(vec4<f32>(clip, (params.y + 1.0) * 0.5, 1.0), position);
+    return GnoblinVertex(vec4<f32>(clip, (params.y + 1.0) * 0.5, 1.0), at);
 }

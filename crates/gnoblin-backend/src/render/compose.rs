@@ -98,8 +98,8 @@ use gnoblin_render::transaction::{
     land_at_once,
 };
 use gnoblin_render::{
-    Band, Damage, Effects, Mat4, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason, TrackSpec,
-    TrackStart, TweenPlayer,
+    Band, Damage, Effects, Mat4, Mesh, NodeKind, NodeSpec, Pass, Projection, Scene, TrackEnd, TrackEndReason,
+    TrackSpec, TrackStart, TweenPlayer,
 };
 use gnoblin_types::{
     Color, Insets, NodeId, Orientation, OutputId, Point, PointF, Rect, RectF, Scale, Size, TrackId, Vec3, WindowId,
@@ -158,7 +158,9 @@ mod linger;
 pub use linger::MAX_LINGER_MS;
 pub use screen_switches::ScreenSwitches;
 
+mod bend;
 mod views;
+use bend::LayerSpace;
 pub use views::Landing;
 use views::{VIEW_DEPTH, ViewPicture};
 
@@ -652,6 +654,13 @@ pub struct Composer {
     /// Whether the active renderer blurs what a `filter` effect paints. Until the compositor says otherwise it is taken as
     /// drawn, like the kinds.
     filter_blur: bool,
+    /// Whether the active renderer draws a layer through a mesh ([`Mesh`]). Until the compositor says otherwise it is
+    /// taken as drawn, like the kinds.
+    meshes: bool,
+    /// The effect kinds the active renderer draws on a layer a matrix places (in 3D or turned). A node so placed that has
+    /// an effect of any other kind is drawn without it and names it `unsupported-effect-on-3d`. Until the compositor
+    /// says otherwise it is what the GPU renderers draw there.
+    spatial_effects: &'static [&'static str],
     /// Whether the tree accepts a `shader` effect (`compositor.user-shaders`), published on the main seat as
     /// `user_shaders`. The compositor sets it once before any frame.
     user_shaders: bool,
@@ -745,6 +754,8 @@ impl Composer {
             secure_scope: BTreeSet::new(),
             effect_kinds: Pass::NAMES,
             filter_blur: true,
+            meshes: true,
+            spatial_effects: gnoblin_render_frame::capabilities::SPATIAL_EFFECTS,
             user_shaders: true,
             shaders: shader_watch::ShaderWatch::default(),
             canvases: BTreeMap::new(),
@@ -3414,28 +3425,80 @@ impl Composer {
         let Some(node) = self.windows.get(&window).and_then(|entry| entry.node) else {
             return;
         };
-        let (Some(effects), Some(opacity), Some(transform)) = (
-            self.scene.effects(node),
-            self.scene.composed_opacity(node),
-            self.scene.transform(node),
-        ) else {
+        let (Some(effects), Some(opacity)) = (self.scene.effects(node), self.scene.composed_opacity(node)) else {
             return;
         };
-        if !self.scene.drawn(node) || self.spatial_world(node).is_some() || transform.base.rotation_degrees.z != 0.0 {
+        if !self.scene.drawn(node) {
             return;
         }
         let (_, borders) = effects.split_borders();
-        let Some(shape) = self.window_shape(node, output) else {
-            return;
-        };
         if borders.is_empty() {
             return;
         }
-        let mut ring = Solid::new(shape.rect, Color::TRANSPARENT);
+        let model = self.model(node, output);
+        if model.is_some() && !self.spatial_effects.contains(&"border") {
+            return;
+        }
+        let Some(shape) = self.window_shape(node, output) else {
+            return;
+        };
+        // In 3D the ring is a rectangle of the window's own plane: the frame's local rectangle, placed by the node's
+        // matrix as its content is.
+        let (rect, model, space) = match (model, self.window_frame_local(node)) {
+            (Some(model), Some(frame_local)) => (
+                Rect::new(
+                    shape.rect.x,
+                    shape.rect.y,
+                    frame_local.width.round() as u32,
+                    frame_local.height.round() as u32,
+                ),
+                Some(Model {
+                    matrix: model.matrix.mul(&Mat4::translation(frame_local.x, frame_local.y, 0.0)),
+                    ..model
+                }),
+                LayerSpace::Plane {
+                    node,
+                    origin: (frame_local.x, frame_local.y),
+                },
+            ),
+            (Some(_), None) => return,
+            (None, _) => (
+                shape.rect,
+                None,
+                LayerSpace::Flat {
+                    origin: (f64::from(shape.rect.x + output.x), f64::from(shape.rect.y + output.y)),
+                },
+            ),
+        };
+        let mut ring = Solid::new(rect, Color::TRANSPARENT);
         ring.tint = Color::new(1.0, 1.0, 1.0, opacity.clamp(0.0, 1.0));
         ring.corner_radius = shape.radius;
-        ring.effects = borders;
+        ring.effects = self.bent_effects(borders, node, space, (f64::from(rect.width), f64::from(rect.height)));
+        ring.model = model;
         frame.push_layer(Layer::Solid(ring));
+    }
+
+    /// The window's frame in its node's own plane: the node's rectangle together with the decoration children that are
+    /// part of the frame, each where its offset puts it. [`Composer::window_shape`] is the same frame on the output.
+    fn window_frame_local(&self, node: NodeId) -> Option<RectF> {
+        let mut area = self.scene.bounds(node)?.to_f64();
+        for child in self.scene.children(node).unwrap_or(&[]) {
+            let drawn = self.canvases.get(child).is_some_and(|picture| picture.image.is_some());
+            if drawn
+                && self.scene.framed(*child) != Some(false)
+                && self.scene.drawn(*child)
+                && let (Some(bounds), Some(transform)) = (self.scene.bounds(*child), self.scene.transform(*child))
+            {
+                let bounds = bounds.to_f64();
+                area = area.union(RectF::new(
+                    bounds.x + transform.base.offset.x,
+                    bounds.y + transform.base.offset.y,
+                    bounds.width,
+                    bounds.height,
+                ));
+            }
+        }
+        Some(area)
     }
 
     /// How a node is placed on `output`: `None` for a flat rectangle drawn in paint order, which
@@ -3448,28 +3511,30 @@ impl Composer {
         })
     }
 
-    /// The node's world matrix when it is placed in 3D, `None` for a flat rectangle: a planar
-    /// world matrix under the orthographic projection is drawn by the flat path.
+    /// The node's world matrix when a matrix has to place it, `None` for a flat rectangle: a world matrix that keeps the
+    /// node an upright rectangle (planar, its axes not turned) under the orthographic projection is drawn by the flat
+    /// path. A node turned about the depth axis is placed by its matrix too, so the renderers draw it turned rather than
+    /// as its bounding box.
     fn spatial_world(&self, node: NodeId) -> Option<Mat4> {
         let world = self.scene.world_matrix(node)?;
-        if world.is_planar() && matches!(self.scene.projection_for(node)?, Projection::Orthographic) {
+        let upright = world.m[0][1] == 0.0 && world.m[1][0] == 0.0;
+        if world.is_planar() && upright && matches!(self.scene.projection_for(node)?, Projection::Orthographic) {
             return None;
         }
         Some(world)
     }
 
-    /// The effects of `node` the renderer will not draw, one `<kind>: <reasons>` text each, in list order. A kind the
-    /// renderer cannot draw at all is `unsupported-by-renderer`. A blur or a shadow on a node placed in 3D is
-    /// `unsupported-effect-on-3d`: the renderers have no depth pass for a backdrop or a shadow, so they draw the layer
-    /// without them. A `filter` whose blur the renderer does not draw (it lists `filter` for the grade) is
-    /// `unsupported-filter-blur`. An effect with several reasons names all of them, joined by `, `.
+    /// The effects of `node` the renderer will not draw, one `<kind>: <reasons>` text each, in list order, then its mesh
+    /// when the renderer draws none. A kind the renderer cannot draw at all is `unsupported-by-renderer`. An effect of a
+    /// kind the renderer does not draw on a layer a matrix places (a filter, a shader or a program on a GPU renderer,
+    /// every kind on the software renderer) is `unsupported-effect-on-3d`, and the layer is drawn without it. A `filter`
+    /// whose blur the renderer does not draw (it lists `filter` for the grade) is `unsupported-filter-blur`. An effect
+    /// with several reasons names all of them, joined by `, `.
     fn skipped_effects(&self, node: NodeId) -> Vec<String> {
+        let mesh = self.skipped_mesh(node);
         let Some(effects) = self.scene.effects(node) else {
-            return Vec::new();
+            return mesh.into_iter().collect();
         };
-        if effects.is_empty() {
-            return Vec::new();
-        }
         let in_3d = self.spatial_world(node).is_some();
         effects
             .passes()
@@ -3487,7 +3552,7 @@ impl Composer {
                 {
                     reasons.push(SKIPPED_FILTER_BLUR.to_owned());
                 }
-                if in_3d {
+                if in_3d && !self.spatial_effects.contains(&name) {
                     reasons.push(SKIPPED_ON_3D.to_owned());
                 }
                 // A shader or program the watchdog switched off or a renderer could not build is named with its reason; a
@@ -3505,7 +3570,14 @@ impl Composer {
                 }
                 (!reasons.is_empty()).then(|| format!("{name}: {}", reasons.join(", ")))
             })
+            .chain(mesh)
             .collect()
+    }
+
+    /// Tells the composer which effect kinds the active renderer draws on a layer a matrix places. The compositor calls
+    /// it once, from the backend, with [`Self::set_effect_kinds`].
+    pub fn set_spatial_effects(&mut self, kinds: &'static [&'static str]) {
+        self.spatial_effects = kinds;
     }
 
     /// Tells the composer which effect kinds the active renderer draws, and publishes them on the main seat's
@@ -3915,7 +3987,7 @@ impl Composer {
         let Some(placed) = placed.map(RectF::to_pixel) else {
             return;
         };
-        let dst = Rect::new(
+        let mut dst = Rect::new(
             placed.x.saturating_sub(output.x),
             placed.y.saturating_sub(output.y),
             placed.width,
@@ -3948,10 +4020,55 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        if paint.rotated {
+        // Pixman's frame API cannot turn one layer: the software renderer leaves a turned window out (the scene's damage
+        // repaints where it was), while a GPU renderer draws it through its matrix.
+        if paint.rotated && self.spatial_effects.is_empty() {
             log::debug!(area = "render", node = %paint.node, "a rotated surface is not drawn by the software renderer");
             return;
         }
+        let origin = drawn
+            .local
+            .map_or((0.0, 0.0), |local| (f64::from(local.x), f64::from(local.y)));
+        let (silhouette, space) = match model {
+            Some(_) => {
+                // A layer a matrix places is a rectangle of its node's plane the size of its picture there, and the
+                // frame it is rounded to is stated in that plane, from the layer's corner.
+                let size = match drawn.local {
+                    Some(local) => Size::new(local.width, local.height),
+                    None => self
+                        .scene
+                        .bounds(node)
+                        .map_or(Size::new(dst.width, dst.height), |bounds| {
+                            Size::new(bounds.width, bounds.height)
+                        }),
+                };
+                dst = Rect::new(dst.x, dst.y, size.width, size.height);
+                let silhouette = drawn
+                    .silhouette
+                    .and_then(|_| self.window_frame_local(node))
+                    .map(|frame| {
+                        Rect::new(
+                            dst.x + (frame.x - origin.0).round() as i32,
+                            dst.y + (frame.y - origin.1).round() as i32,
+                            frame.width.round() as u32,
+                            frame.height.round() as u32,
+                        )
+                    });
+                (silhouette, LayerSpace::Plane { node, origin })
+            }
+            None => (
+                drawn.silhouette,
+                LayerSpace::Flat {
+                    origin: (f64::from(dst.x + output.x), f64::from(dst.y + output.y)),
+                },
+            ),
+        };
+        let effects = self.bent_effects(
+            drawn.effects,
+            node,
+            space,
+            (f64::from(dst.width), f64::from(dst.height)),
+        );
         frame.push_layer(Layer::Surface(Surface {
             source: drawn.source,
             src: drawn.content.src,
@@ -3960,8 +4077,8 @@ impl Composer {
             opacity: drawn.opacity,
             tint: paint.tint,
             corner_radius: drawn.corner_radius,
-            silhouette: drawn.silhouette.filter(|_| model.is_none()),
-            effects: drawn.effects,
+            silhouette,
+            effects,
             model,
             secure: self.secure_scope.contains(&node),
             content: drawn.key,

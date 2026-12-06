@@ -42,6 +42,7 @@ use gnoblin_types::{Color, Rect, Size};
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::footprint::COLOUR_BYTES_PER_PIXEL;
 use gnoblin_render_frame::identity::{RendererIdentity, gles_driver_info};
+use gnoblin_render_frame::mesh::Cell;
 use gnoblin_render_frame::shader::Stage;
 use gnoblin_render_frame::shader::uniforms::{BLOCK_BYTES, Uniforms};
 
@@ -95,8 +96,8 @@ pub(crate) fn binding_map() -> naga::back::glsl::BindingMap {
 
 /// The floats one quad vertex carries: the unit position, the destination rectangle and the
 /// target's size, then the three columns of the placement's clip matrix, then the placement's
-/// parameters.
-const VERTEX_FLOATS: usize = 24;
+/// parameters, then the cell of the quad it belongs to and how the cell's corners move (`quad.wgsl`).
+const VERTEX_FLOATS: usize = 36;
 
 /// The bytes per pixel of an output target's `DEPTH_COMPONENT24` buffer (a driver stores 24 bits in four bytes).
 const DEPTH_BYTES_PER_PIXEL: u64 = 4;
@@ -140,6 +141,11 @@ pub(crate) struct QuadPlacement {
     /// Columns 0, 1 and 3 of the output's clip matrix, applied to the unit quad point `(x, y, 0, 1)`.
     /// `None` draws the quad flat, in the output's logical pixels.
     pub(crate) clip: Option<[[f32; 4]; 3]>,
+    /// The rectangle, in the target's physical pixels, whose unit square `clip` places: the layer a matrix places. A quad
+    /// drawn on the layer's plane that is not the layer's own (a shadow grown past it, a border, a background over its
+    /// frame) is placed on the same plane where it lies against this rectangle ([`Self::columns_for`]). `None` places
+    /// every quad drawn with the placement where `clip` says, whatever its rectangle.
+    pub(crate) anchor: Option<Rect>,
     /// The quad's normalised device depth when it is flat. A projected quad takes its depth from `clip`.
     pub(crate) depth_value: f32,
     /// How the quad takes part in the depth test.
@@ -152,6 +158,7 @@ impl QuadPlacement {
     /// The flat path: painter's order, no depth test.
     pub(crate) const FLAT: Self = Self {
         clip: None,
+        anchor: None,
         depth_value: 0.0,
         depth: Depth::Off,
         stencil: Stencil::Off,
@@ -162,10 +169,41 @@ impl QuadPlacement {
     pub(crate) const fn projected(columns: [[f32; 4]; 3], depth: Depth) -> Self {
         Self {
             clip: Some(columns),
+            anchor: None,
             depth_value: 0.0,
             depth,
             stencil: Stencil::Off,
         }
+    }
+
+    /// The placement with `clip` stated for the unit square of `layer`, so a quad of the layer's plane is placed where it
+    /// lies against the layer.
+    pub(crate) const fn anchored(self, layer: Rect) -> Self {
+        Self {
+            anchor: Some(layer),
+            ..self
+        }
+    }
+
+    /// The clip columns that place `quad`'s unit square: `clip` itself for an unanchored placement, else `clip` moved and
+    /// stretched from the anchor's square to where `quad` lies against the anchor. `None` for a flat placement.
+    pub(crate) fn columns_for(&self, quad: Rect) -> Option<[[f32; 4]; 3]> {
+        let [c0, c1, c3] = self.clip?;
+        let Some(anchor) = self.anchor.filter(|anchor| anchor.width > 0 && anchor.height > 0) else {
+            return Some([c0, c1, c3]);
+        };
+        let (aw, ah) = (anchor.width as f32, anchor.height as f32);
+        let sx = quad.width as f32 / aw;
+        let sy = quad.height as f32 / ah;
+        let ox = (quad.x - anchor.x) as f32 / aw;
+        let oy = (quad.y - anchor.y) as f32 / ah;
+        let mut out = [[0.0f32; 4]; 3];
+        for row in 0..4 {
+            out[0][row] = c0[row] * sx;
+            out[1][row] = c1[row] * sy;
+            out[2][row] = c3[row] + c0[row] * ox + c1[row] * oy;
+        }
+        Some(out)
     }
 }
 
@@ -1303,6 +1341,22 @@ impl GlContext {
         texture: Option<Texture>,
         placement: QuadPlacement,
     ) -> Result<(), RenderError> {
+        self.draw_cells(program, bytes, user, quad, texture, placement, &[Cell::WHOLE])
+    }
+
+    /// [`Self::draw_with`] for a quad drawn as `cells` ([`gnoblin_render_frame::mesh`]): two triangles a cell, each corner
+    /// moved as its cell says. A quad of a bent layer is drawn this way.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_cells(
+        &mut self,
+        program: &Program,
+        bytes: &[u8],
+        user: Option<UserInputs<'_>>,
+        quad: Rect,
+        texture: Option<Texture>,
+        placement: QuadPlacement,
+        cells: &[Cell],
+    ) -> Result<(), RenderError> {
         if program.user.is_some() != user.is_some() {
             log::debug!(
                 area = "render",
@@ -1314,38 +1368,47 @@ impl GlContext {
         let backdrop = user.as_ref().and_then(|inputs| inputs.backdrop);
         let (width, height) = self.viewport;
         let texture = texture.unwrap_or(self.white);
-        // Two triangles, each vertex carrying the unit position, the destination, the viewport,
-        // the clip columns and the parameters. Per-vertex rather than a uniform so the fragment
+        // Two triangles a cell, each vertex carrying the unit position, the destination, the viewport,
+        // the clip columns, the parameters and its cell. Per-vertex rather than a uniform so the fragment
         // stage is the only stage with a uniform block. A flat quad sends zero columns and a
         // clear `projected` flag, so the vertex stage keeps the flat formula.
-        let (projected, columns) = match placement.clip {
+        let (projected, columns) = match placement.columns_for(quad) {
             Some(columns) => (1.0f32, columns),
             None => (0.0, [[0.0f32; 4]; 3]),
         };
-        let mut geometry: Vec<u8> = Vec::with_capacity(6 * VERTEX_FLOATS * 4);
-        for (x, y) in [
-            (0.0f32, 0.0f32),
-            (1.0, 0.0),
-            (0.0, 1.0),
-            (0.0, 1.0),
-            (1.0, 0.0),
-            (1.0, 1.0),
-        ] {
-            let head = [
-                x,
-                y,
-                quad.x as f32,
-                quad.y as f32,
-                quad.width as f32,
-                quad.height as f32,
-                width as f32,
-                height as f32,
-            ];
-            let tail = [projected, placement.depth_value, 0.0, 0.0];
-            for value in head.into_iter().chain(columns.iter().flatten().copied()).chain(tail) {
-                geometry.extend_from_slice(&value.to_ne_bytes());
+        let mut geometry: Vec<u8> = Vec::with_capacity(cells.len() * 6 * VERTEX_FLOATS * 4);
+        for cell in cells {
+            let cell = cell.floats();
+            for (x, y) in [
+                (0.0f32, 0.0f32),
+                (1.0, 0.0),
+                (0.0, 1.0),
+                (0.0, 1.0),
+                (1.0, 0.0),
+                (1.0, 1.0),
+            ] {
+                let head = [
+                    x,
+                    y,
+                    quad.x as f32,
+                    quad.y as f32,
+                    quad.width as f32,
+                    quad.height as f32,
+                    width as f32,
+                    height as f32,
+                ];
+                let tail = [projected, placement.depth_value, 0.0, 0.0];
+                for value in head
+                    .into_iter()
+                    .chain(columns.iter().flatten().copied())
+                    .chain(tail)
+                    .chain(cell)
+                {
+                    geometry.extend_from_slice(&value.to_ne_bytes());
+                }
             }
         }
+        let vertices = (cells.len() * 6) as i32;
         self.renderer
             .with_context(|gl| unsafe {
                 // SAFETY: every name used here belongs to this context. The attribute pointers
@@ -1357,7 +1420,7 @@ impl GlContext {
                 gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &geometry, glow::DYNAMIC_DRAW);
                 let stride = (VERTEX_FLOATS * 4) as i32;
                 // Attribute offsets in floats: position 0, quad 2, viewport 6, the clip columns
-                // 8, 12 and 16, and the parameters 20.
+                // 8, 12 and 16, the parameters 20, and the cell 24 with its corners' moves 28 and 32.
                 for (index, size, offset) in [
                     (0u32, 2i32, 0i32),
                     (1, 4, 2),
@@ -1366,6 +1429,9 @@ impl GlContext {
                     (4, 4, 12),
                     (5, 4, 16),
                     (6, 4, 20),
+                    (7, 4, 24),
+                    (8, 4, 28),
+                    (9, 4, 32),
                 ] {
                     gl.enable_vertex_attrib_array(index);
                     gl.vertex_attrib_pointer_f32(index, size, glow::FLOAT, false, stride, offset * 4);
@@ -1434,7 +1500,7 @@ impl GlContext {
                         gl.depth_mask(false);
                     }
                 }
-                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                gl.draw_arrays(glow::TRIANGLES, 0, vertices);
                 gl.color_mask(true, true, true, true);
 
                 gl.bind_texture(glow::TEXTURE_2D, None);
@@ -1448,7 +1514,7 @@ impl GlContext {
                 gl.disable_vertex_attrib_array(0);
                 gl.disable_vertex_attrib_array(1);
                 gl.disable_vertex_attrib_array(2);
-                for index in 3..=6 {
+                for index in 3..=9 {
                     gl.disable_vertex_attrib_array(index);
                 }
             })

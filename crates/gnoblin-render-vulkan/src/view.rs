@@ -127,7 +127,11 @@ pub(super) fn push_block(batch: &mut DrawBatch, block: &[u8], size: Size) -> Who
         size.width as f32,
         size.height as f32,
     ]);
-    batch.instances.extend([0.0; INSTANCE_FLOATS - 6]);
+    // No projection, then the quad as one cell that moves nothing (`quad.wgsl`).
+    batch.instances.extend([0.0; 16]);
+    batch
+        .instances
+        .extend_from_slice(&gnoblin_render_frame::mesh::Cell::WHOLE.floats());
     WholePass {
         uniform_offset: offset as u32,
         instance: instance as u32,

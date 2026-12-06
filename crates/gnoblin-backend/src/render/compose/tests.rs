@@ -3817,6 +3817,8 @@ fn queued_skipped(composer: &mut Composer, node: NodeId) -> Option<Vec<String>> 
 fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_flat() {
     use gnoblin_render::{Border, Shadow};
     let (mut composer, _output) = screen();
+    // A renderer that draws no effect on a layer a matrix places (the software renderer).
+    composer.set_spatial_effects(&[]);
     let node = NodeId::new(0x4000);
     let mut chain = Effects::new();
     chain
@@ -3883,6 +3885,19 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
         queued_skipped(&mut composer, node),
         Some(Vec::new()),
         "a node that is flat again gets the empty list back"
+    );
+
+    // A GPU renderer draws a border and a shadow on the node's plane, so a tilted node skips neither.
+    composer.set_spatial_effects(gnoblin_render_frame::capabilities::SPATIAL_EFFECTS);
+    composer.with_scene(|scene| {
+        scene
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .expect("a tilt");
+    });
+    composer.publish_skipped_effects();
+    assert!(
+        queued_skipped(&mut composer, node).is_none_or(|list| list.is_empty()),
+        "a renderer that draws them on the plane skips nothing"
     );
 }
 
@@ -4120,6 +4135,7 @@ fn a_filter_whose_blur_the_renderer_does_not_draw_is_named_skipped_for_the_blur(
 #[test]
 fn an_effect_with_both_reasons_names_both_on_one_entry() {
     let (mut composer, _output) = screen();
+    composer.set_spatial_effects(&[]);
     let node = NodeId::new(0x4000);
     composer.with_scene(|scene| {
         scene
@@ -4140,6 +4156,14 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
             "border: unsupported-by-renderer, unsupported-effect-on-3d".to_owned(),
             "shadow: unsupported-effect-on-3d".to_owned(),
         ])
+    );
+
+    // A renderer that draws them on the plane keeps only the reason that is its own.
+    composer.set_spatial_effects(gnoblin_render_frame::capabilities::SPATIAL_EFFECTS);
+    composer.publish_skipped_effects();
+    assert_eq!(
+        queued_skipped(&mut composer, node),
+        Some(vec!["border: unsupported-by-renderer".to_owned()])
     );
 }
 

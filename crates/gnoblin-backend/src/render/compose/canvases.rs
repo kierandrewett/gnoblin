@@ -151,7 +151,7 @@ impl Composer {
         ) else {
             return;
         };
-        let dst = Rect::new(
+        let mut dst = Rect::new(
             placed.x.round() as i32 - output.x,
             placed.y.round() as i32 - output.y,
             placed.width.round() as u32,
@@ -172,24 +172,60 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        if transform.base.rotation_degrees.z != 0.0 {
+        // The software renderer cannot turn one layer; a GPU renderer draws a turned canvas through its matrix.
+        if transform.base.rotation_degrees.z != 0.0 && self.spatial_effects.is_empty() {
             log::debug!(area = "render", %canvas, "a rotated canvas is not drawn by the software renderer");
             return;
+        }
+        if model.is_some()
+            && let Some(bounds) = self.scene.bounds(canvas)
+        {
+            // A canvas a matrix places is a rectangle of its own plane, its picture stretched over its bounds.
+            dst = Rect::new(dst.x, dst.y, bounds.width, bounds.height);
         }
         let size = image.size();
         // A decoration child of a rounded window (its titlebar) takes the window's radius and is clipped to the
         // window's frame, so the bar and the content have one set of corners and not two.
         // A layer over or under the window (`placement`) is not part of the frame and is not rounded to it.
-        let inherited = (transform.corner_radius <= 0.0 && model.is_none() && self.scene.framed(canvas) != Some(false))
+        let parent = (transform.corner_radius <= 0.0 && self.scene.framed(canvas) != Some(false))
             .then(|| self.scene.parent(canvas))
             .flatten()
-            .filter(|parent| self.window_of_node(*parent).is_some())
-            .and_then(|parent| self.window_shape(parent, output))
-            .filter(|shape| shape.radius > 0.0);
-        let (corner_radius, silhouette) = match inherited {
-            Some(shape) => (shape.radius, Some(shape.rect)),
-            None => (transform.corner_radius, None),
+            .filter(|parent| self.window_of_node(*parent).is_some());
+        let inherited = parent
+            .and_then(|parent| self.window_shape(parent, output).map(|shape| (parent, shape)))
+            .filter(|(_, shape)| shape.radius > 0.0);
+        let (corner_radius, silhouette) = match (inherited, model) {
+            (Some((_, shape)), None) => (shape.radius, Some(shape.rect)),
+            // In 3D the frame is stated in the canvas's own plane, from its corner, as its window's content states it.
+            (Some((parent, shape)), Some(_)) => {
+                let silhouette = self.window_frame_local(parent).map(|frame| {
+                    let offset = transform.base.offset;
+                    Rect::new(
+                        dst.x + (frame.x - offset.x).round() as i32,
+                        dst.y + (frame.y - offset.y).round() as i32,
+                        frame.width.round() as u32,
+                        frame.height.round() as u32,
+                    )
+                });
+                (shape.radius, silhouette)
+            }
+            (None, _) => (transform.corner_radius, None),
         };
+        let space = match model {
+            Some(_) => LayerSpace::Plane {
+                node: canvas,
+                origin: (0.0, 0.0),
+            },
+            None => LayerSpace::Flat {
+                origin: (f64::from(dst.x + output.x), f64::from(dst.y + output.y)),
+            },
+        };
+        let effects = self.bent_effects(
+            self.scene.effects(canvas).cloned().unwrap_or_else(Effects::new),
+            canvas,
+            space,
+            (f64::from(dst.width), f64::from(dst.height)),
+        );
         frame.push_layer(Layer::Surface(Surface {
             source: SurfaceSource::Picture(Arc::clone(image)),
             src: RectF {
@@ -204,7 +240,7 @@ impl Composer {
             tint: Color::new(1.0, 1.0, 1.0, 1.0),
             corner_radius,
             silhouette,
-            effects: self.scene.effects(canvas).cloned().unwrap_or_else(Effects::new),
+            effects,
             model,
             secure: self.secure_scope.contains(&canvas),
             content: Some(key),

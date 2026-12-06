@@ -35,7 +35,7 @@ use smithay::utils::{Physical, Rectangle};
 
 use super::blur::{BlurPicture, BlurState, Glass};
 use super::pipeline::{INSTANCE_FLOATS, UNIFORM_BYTES};
-use super::spatial::{DrawVariant, Placed, plan_models};
+use super::spatial::{self, DepthClass, DrawVariant, Placed, plan_models};
 use gnoblin_render_frame::effect::{
     self, BorderRing, InsetShadow, MAX_RADIUS, OuterShadow, casts_inset, casts_outer, grade_of,
 };
@@ -117,8 +117,10 @@ pub(super) struct PlannedDraw {
     /// The draw's own block (a shader pass's or a program pass's), as an offset into [`FramePlan::user`]; zero for a pass
     /// that has none.
     pub user_offset: u32,
-    /// The draw's quad, as an index into [`FramePlan::instances`].
+    /// The draw's first quad, as an index into [`FramePlan::instances`].
     pub instance: u32,
+    /// How many quads the draw has from `instance` on: the cells of a bent layer's quad, else one.
+    pub instances: u32,
     /// How the draw takes part in the depth and stencil tests, which decides its pipeline in a pass that has them.
     pub variant: DrawVariant,
     /// The part of the target a View's eye covers, when the draw is one; `None` is the whole target.
@@ -495,11 +497,16 @@ enum Layered<'a> {
 
 impl<'a> LayerPaint<'a> {
     fn of(layer: &'a Layer, index: usize, scale: Scale, sizes: &TextureSizes) -> Layered<'a> {
+        if spatial::layer_model(layer).is_some() {
+            return Layered::Model;
+        }
+        Self::drawn(layer, index, scale, sizes)
+    }
+
+    /// The layer's paint on its own plane, whether or not a matrix places that plane.
+    fn drawn(layer: &'a Layer, index: usize, scale: Scale, sizes: &TextureSizes) -> Layered<'a> {
         match layer {
             Layer::Solid(solid) => {
-                if solid.model.is_some() {
-                    return Layered::Model;
-                }
                 let quad = to_rect(physical_rect(solid.dst, scale));
                 if quad.is_empty() {
                     return Layered::Absent;
@@ -518,9 +525,6 @@ impl<'a> LayerPaint<'a> {
                 })
             }
             Layer::Surface(surface) => {
-                if surface.model.is_some() {
-                    return Layered::Model;
-                }
                 let Some(Some(size)) = sizes.layers.get(index) else {
                     return Layered::Absent;
                 };
@@ -667,6 +671,46 @@ pub(super) struct Draws {
     block: Vec<u8>,
     /// How the quad being appended is placed, when a matrix does it.
     placed: Option<Placed>,
+    /// The plane of the 3D layer being drawn: every quad appended while it is set lies on it, against the layer's quad.
+    plane: Option<Plane>,
+    /// The mesh of the bent layer being drawn: every quad appended while it is set is drawn as its cells.
+    bend: Option<Bend>,
+}
+
+/// A 3D layer's plane: how the layer's own quad, `anchor` (in the output's pixels), is placed.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Plane {
+    pub placed: Placed,
+    pub anchor: Rect,
+}
+
+impl Plane {
+    /// The placement of `quad`, a rectangle of the plane in the same pixels as the anchor: the anchor's clip columns moved
+    /// and stretched from the anchor's unit square to where `quad` lies against it (as the GLES `columns_for` does).
+    fn place(&self, quad: Rect, anchor: Rect) -> Placed {
+        if anchor.width == 0 || anchor.height == 0 {
+            return self.placed;
+        }
+        let [c0, c1, c3] = self.placed.columns;
+        let (aw, ah) = (anchor.width as f32, anchor.height as f32);
+        let (sx, sy) = (quad.width as f32 / aw, quad.height as f32 / ah);
+        let (ox, oy) = ((quad.x - anchor.x) as f32 / aw, (quad.y - anchor.y) as f32 / ah);
+        let mut columns = [[0.0f32; 4]; 3];
+        for row in 0..4 {
+            columns[0][row] = c0[row] * sx;
+            columns[1][row] = c1[row] * sy;
+            columns[2][row] = c3[row] + c0[row] * ox + c1[row] * oy;
+        }
+        Placed { columns, ..self.placed }
+    }
+}
+
+/// A bent layer's mesh, over the layer's own quad in the output's pixels; `scale` physical pixels to a logical one.
+#[derive(Clone, Debug)]
+struct Bend {
+    mesh: gnoblin_render::Mesh,
+    layer: Rect,
+    scale: f32,
 }
 
 impl Draws {
@@ -676,7 +720,41 @@ impl Draws {
             viewport: [target.size.width as f32, target.size.height as f32],
             block: Vec::with_capacity(UNIFORM_BYTES),
             placed: None,
+            plane: None,
+            bend: None,
         }
+    }
+
+    /// Draws what follows through the mesh of the layer whose parts are `parts`, when it has one.
+    fn bend_by(&mut self, parts: &EffectParts<'_>) {
+        self.bend = parts.effects.mesh().map(|mesh| Bend {
+            mesh: mesh.clone(),
+            layer: parts.quad,
+            scale: parts.factor,
+        });
+    }
+
+    /// Whether `quad`, drawn as what follows is drawn, can touch `damage`: a bent quad reaches as far as its mesh moves it,
+    /// and a quad on a 3D layer's plane is not where it lands on the output, so it is always drawn (the scissor clips it).
+    fn reaches(&self, quad: Rect, damage: Rect) -> bool {
+        if self.plane.is_some() {
+            return true;
+        }
+        let quad = match &self.bend {
+            Some(bend) => {
+                let reach = bend.mesh.reach();
+                let grow = |pixels: f64| (pixels * f64::from(bend.scale)).ceil() as i32;
+                let (left, top) = (grow(reach.left), grow(reach.top));
+                Rect::new(
+                    quad.x - left,
+                    quad.y - top,
+                    quad.width + (left + grow(reach.right)).max(0) as u32,
+                    quad.height + (top + grow(reach.bottom)).max(0) as u32,
+                )
+            }
+            None => quad,
+        };
+        quad.intersects(damage)
     }
 
     /// A rectangle of the output in the target's own pixels.
@@ -720,7 +798,7 @@ impl Draws {
         );
     }
 
-    /// Appends one quad that a matrix places: a 3D layer of an output, or a layer or clip of a View's picture.
+    /// Appends one quad that a matrix places: a layer or clip of a View's picture.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn push_placed(
         &mut self,
@@ -814,24 +892,36 @@ impl Draws {
             }
             None => 0,
         };
-        let placed = self.placed.take();
-        let instance = built.draws.len();
-        built.instances.extend_from_slice(&[
-            quad.x as f32,
-            quad.y as f32,
-            quad.width as f32,
-            quad.height as f32,
-            self.viewport[0],
-            self.viewport[1],
-        ]);
+        let placed = self
+            .placed
+            .take()
+            .or_else(|| self.plane.map(|plane| plane.place(quad, self.shift(plane.anchor))));
+        let cells = match &self.bend {
+            Some(bend) => gnoblin_render_frame::mesh::cells(&bend.mesh, self.shift(bend.layer), quad, bend.scale),
+            None => vec![gnoblin_render_frame::mesh::Cell::WHOLE],
+        };
+        let instance = built.instances.len() / INSTANCE_FLOATS;
         // The projection's columns and parameters stay zero for a flat quad.
-        built.instances.extend(match placed {
+        let projection = match placed {
             Some(placed) => {
                 let [column0, column1, column3] = placed.columns;
                 [column0, column1, column3, [1.0, placed.depth, 0.0, 0.0]].concat()
             }
-            None => vec![0.0; INSTANCE_FLOATS - 6],
-        });
+            None => vec![0.0; 16],
+        };
+        // One instance per cell of the quad (`quad.wgsl` moves each cell's corners); an unbent quad is one whole cell.
+        for cell in &cells {
+            built.instances.extend_from_slice(&[
+                quad.x as f32,
+                quad.y as f32,
+                quad.width as f32,
+                quad.height as f32,
+                self.viewport[0],
+                self.viewport[1],
+            ]);
+            built.instances.extend_from_slice(&projection);
+            built.instances.extend_from_slice(&cell.floats());
+        }
         built.draws.push(PlannedDraw {
             kind,
             slot,
@@ -840,6 +930,7 @@ impl Draws {
             uniform_offset: offset as u32,
             user_offset: user_offset as u32,
             instance: instance as u32,
+            instances: cells.len() as u32,
             variant: placed.map(|placed| placed.variant).unwrap_or_default(),
             viewport: placed.and_then(|placed| placed.viewport),
         });
@@ -925,6 +1016,9 @@ impl Draws {
         paint: &LayerPaint<'_>,
     ) {
         let parts = &paint.parts;
+        // Every quad of a bent layer is drawn through its mesh, but for the glass and the picture a blur drew, which are
+        // drawn unbent (as on GLES).
+        self.bend_by(parts);
         // A layer that was drawn from a stand-in (a secure layer's black, in a backdrop) has none of its effects, so it has none of
         // its images either.
         let blurs = shaders.blurs.get(&index).filter(|_| has_blur(parts.effects));
@@ -934,6 +1028,7 @@ impl Draws {
                 self.fills(built, damage, parts);
                 self.content(built, damage, shaders, sizes, index, paint);
                 self.borders(built, damage, parts);
+                self.bend = None;
                 return;
             }
             Some(state) => state,
@@ -942,16 +1037,71 @@ impl Draws {
             self.shadows(built, damage, parts);
         }
         if let BlurState::Drawn { glass, picture } = state {
+            let bend = self.bend.take();
             if let Some(glass) = glass {
                 self.glass(built, damage, parts, glass);
             }
             if let Some(picture) = picture {
                 self.picture(built, damage, parts, picture);
             }
+            self.bend = bend;
         }
         if !state.has_picture() {
             self.borders(built, damage, parts);
         }
+        self.bend = None;
+    }
+
+    /// One layer a matrix places, in the damage rectangle `scissor`: what lies on its plane (its shadows, backgrounds, inset
+    /// shadows, own pixels and borders), each quad placed on the plane against the layer's quad and bent by the layer's
+    /// mesh. Only the layer's own pixels take part in the depth test as `placed` says; what lies around them is tested
+    /// like a transparent layer and writes no depth, so a shadow drawn first does not hide the pixels on the same plane. A
+    /// filter, a shader and a program work on pictures of the flat output and are left out (the composer names them in the
+    /// node's `skipped` list).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn placed_layer(
+        &mut self,
+        built: &mut FramePlan,
+        scissor: Rect,
+        layer: &Layer,
+        index: usize,
+        scale: Scale,
+        sizes: &TextureSizes,
+        placed: Placed,
+    ) {
+        let Layered::Flat(paint) = LayerPaint::drawn(layer, index, scale, sizes) else {
+            return;
+        };
+        let parts = EffectParts {
+            grade: Grade::IDENTITY,
+            ..paint.parts
+        };
+        let paint = LayerPaint { parts, ..paint };
+        let parts = &paint.parts;
+        let around = Placed {
+            variant: DrawVariant {
+                class: match placed.variant.class {
+                    DepthClass::Opaque => DepthClass::Transparent,
+                    class => class,
+                },
+                ..placed.variant
+            },
+            ..placed
+        };
+        let plane = |placed| Plane {
+            placed,
+            anchor: parts.quad,
+        };
+        self.bend_by(parts);
+        self.plane = Some(plane(around));
+        self.shadows(built, scissor, parts);
+        self.fills(built, scissor, parts);
+        self.plane = Some(plane(placed));
+        self.content(built, scissor, &Shaders::default(), sizes, index, &paint);
+        self.plane = Some(plane(around));
+        self.borders(built, scissor, parts);
+        self.plane = None;
+        self.bend = None;
     }
 
     /// The outer shadows, behind the layer.
@@ -993,7 +1143,7 @@ impl Draws {
     ) {
         let parts = &paint.parts;
         let quad = parts.quad;
-        if !quad.intersects(damage) {
+        if !self.reaches(quad, damage) {
             return;
         }
         let passes = shader_passes(shaders, index, parts.effects, sizes);
@@ -1087,7 +1237,7 @@ impl Draws {
     fn shadow(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, shadow: &Shadow) {
         let base = if shadow.frame { parts.shape } else { parts.quad };
         let OuterShadow { quad, blur } = OuterShadow::of(base, shadow, parts.factor);
-        if quad.is_empty() || !quad.intersects(damage) {
+        if quad.is_empty() || !self.reaches(quad, damage) {
             return;
         }
         let colour = grade::apply(parts.grade, shadow.color);
@@ -1099,7 +1249,7 @@ impl Draws {
 
     /// The background: one colour filling the layer, rounded like its content.
     fn background(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, color: Color) {
-        if color.a <= 0.0 || !parts.quad.intersects(damage) {
+        if color.a <= 0.0 || !self.reaches(parts.quad, damage) {
             return;
         }
         let mut uniforms = Uniforms::solid(parts.quad, grade::apply(parts.grade, color), parts.tint, parts.opacity);
@@ -1112,8 +1262,14 @@ impl Draws {
 
     /// An inset shadow, inside the layer's shape and clipped to the layer's rectangle.
     fn inset_shadow(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, shadow: &Shadow) {
-        let Some(visible) = parts.quad.intersection(damage) else {
-            return;
+        // On a 3D layer's plane the quad is not where it lands on the output: the damage is the scissor as it is.
+        let visible = if self.plane.is_some() {
+            damage
+        } else {
+            let Some(visible) = parts.quad.intersection(damage) else {
+                return;
+            };
+            visible
         };
         let colour = tinted(grade::apply(parts.grade, shadow.color), parts.tint);
         let cast = InsetShadow::of(shadow, parts.factor);
@@ -1136,7 +1292,7 @@ impl Draws {
         let Some(BorderRing { quad, grow, band }) = BorderRing::of(parts.shape, border, parts.factor) else {
             return;
         };
-        if !quad.intersects(damage) {
+        if !self.reaches(quad, damage) {
             return;
         }
         let colour = grade::apply(parts.grade, border.color);

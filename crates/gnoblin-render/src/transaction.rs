@@ -1293,6 +1293,10 @@ fn write_value(work: &mut Scene, node: NodeId, key: &str, value: &TreeValue) -> 
             .set_behind(node, placement == "under")
             .and_then(|()| work.set_framed(node, placement == "frame")),
         ("band", TreeValue::Text(band)) => work.set_band(node, Band::from_name(band).unwrap_or_default()),
+        ("mesh", TreeValue::ListDouble(values)) => {
+            let mesh = crate::Mesh::from_list(values).map_err(|_| Code::BadValue)?;
+            work.set_mesh(node, mesh)
+        }
         ("rotation", TreeValue::ListDouble(axes)) => set_axes(
             work,
             node,
@@ -1353,6 +1357,7 @@ fn is_stored(key: &str) -> bool {
             | "placement"
             | "band"
             | "rotation"
+            | "mesh"
             | "scale"
             | "source"
             | "camera"
