@@ -206,12 +206,12 @@ argument as a separate string, so a space inside a string stays in that argument
 
 A plugin's triggers also name pointer buttons, the scroll wheel and touchpad gestures:
 
-| Trigger                  | Input                                                       |
-| ------------------------ | ----------------------------------------------------------- |
-| `"Super"`                | A tap of Super, with no other key                           |
-| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button                  |
-| `"Super+WheelDown"`      | Each notch the scroll wheel turns down while Super is held  |
-| `"Swipe3"`               | A three-finger swipe                                        |
+| Trigger                  | Input                                                      |
+| ------------------------ | ---------------------------------------------------------- |
+| `"Super"`                | A tap of Super, with no other key                          |
+| `"Super+MouseLeft+Drag"` | A drag with Super held and the left button                 |
+| `"Super+WheelDown"`      | Each notch the scroll wheel turns down while Super is held |
+| `"Swipe3"`               | A three-finger swipe                                       |
 
 Triggers take these forms, and the [triggers](/reference/core/triggers) page has the whole grammar:
 
@@ -224,10 +224,12 @@ Triggers take these forms, and the [triggers](/reference/core/triggers) page has
 
 ### Hot corners and screen edges
 
-`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor. The region is
-`top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`, and the number is how many
-milliseconds the pointer must rest there first. This opens a launcher when the pointer stays in the top-left corner
-for 150 ms:
+`bind_region` runs a closure when the pointer rests in a corner or against an edge of a monitor.
+
+- The region is one of `top-left`, `top-right`, `bottom-left`, `bottom-right`, `top`, `bottom`, `left` or `right`.
+- The number is how many milliseconds the pointer must rest there first.
+
+This opens a launcher when the pointer stays in the top-left corner for 150 ms:
 
 ```rust
 use gnoblin::Gnoblin;
@@ -253,9 +255,10 @@ Give it an edge to take only a swipe that starts within 48 pixels of that border
 swipe in from the left edge.
 
 The fingers reach the app under them as usual until the gesture is recognised. From then on the gesture is the plugin's:
-the app's touches are cancelled, and it hears nothing more until every finger has lifted. `dx` and `dy` are in logical
-pixels from where the gesture began. A swipe or pinch no plugin takes stays with the app, and nothing is recognised while
-the session is locked.
+the app's touches are cancelled, and it hears nothing more until every finger has lifted.
+
+`dx` and `dy` are in logical pixels from where the gesture began. A swipe or pinch no plugin takes stays with the app,
+and nothing is recognised while the session is locked.
 
 ### Minimise and restore
 
