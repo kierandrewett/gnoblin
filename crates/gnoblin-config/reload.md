@@ -77,6 +77,7 @@ that already applies; it never hides one that does not.
 | `input.styluses`                              | unused  | Nothing remaps a stylus button: the buttons a tool reports reach clients as they are.                         |
 | `input-sources.sources`                       | live    | `ControlHandle::set_input_sources`. A document that drops the section keeps what the seat has.                |
 | `input-sources.per-window`                    | live    | Same.                                                                                                         |
+| `access.profile`                              | live    | The compositor replaces its profiles; each connection's registry gets the globals withdrawn or announced.     |
 | `accessibility.magnifier`                     | live    | std's configuration observer sets the zoom; dropping the section turns the magnifier off.                     |
 | `accessibility.magnifier-zoom`                | live    | Same.                                                                                                         |
 | `accessibility.colour-filter`                 | live    | std's configuration observer sets the colour filter.                                                          |

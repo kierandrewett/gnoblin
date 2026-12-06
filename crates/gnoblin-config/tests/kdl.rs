@@ -349,6 +349,29 @@ fn a_one_item_list_is_a_list_of_one() {
 }
 
 #[test]
+fn access_profiles_are_read_by_name_with_their_globs() {
+    let config = config(
+        "access {\n    profile \"app\" {\n        allow \"wl_*\" \"xdg_*\"\n    }\n    profile \"privileged\" {\n        allow \"*\"\n        deny \"zwlr_gamma*\"\n    }\n}\n",
+    );
+    let profiles = config
+        .access
+        .as_ref()
+        .and_then(|access| access.profile.as_ref())
+        .expect("profiles");
+    assert_eq!(profiles.len(), 2);
+    assert_eq!(
+        profiles["app"].allow.as_deref(),
+        Some(&["wl_*".to_owned(), "xdg_*".to_owned()][..])
+    );
+    assert_eq!(profiles["app"].deny, None);
+    assert_eq!(profiles["privileged"].allow.as_deref(), Some(&["*".to_owned()][..]));
+    assert_eq!(
+        profiles["privileged"].deny.as_deref(),
+        Some(&["zwlr_gamma*".to_owned()][..])
+    );
+}
+
+#[test]
 fn a_collection_by_keyed_siblings_and_by_one_block_are_both_read() {
     let by_siblings = config("output \"DP-1\" {\n    scale 2\n}\noutput \"DP-2\" {\n    scale 1.5\n}\n");
     let by_block = config("output {\n    DP-1 {\n        scale 2\n    }\n    DP-2 {\n        scale 1.5\n    }\n}\n");

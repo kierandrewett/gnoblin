@@ -232,6 +232,7 @@ pub const RULES: &[ApplyRule] = &[
     ),
     live("input-sources", "sources"),
     live("input-sources", "per-window"),
+    live("access", "profile"),
     live("accessibility", "magnifier"),
     live("accessibility", "magnifier-zoom"),
     live("accessibility", "colour-filter"),

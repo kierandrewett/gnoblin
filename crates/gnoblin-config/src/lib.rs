@@ -100,14 +100,14 @@ pub mod generated {
 pub use document::{CARRIED_SECTIONS, Config, Salvaged, TOP_LEVEL_KEYS, salvage};
 /// Generated enums and settings, all from `schema/config.toml`.
 pub use generated::{
-    AccelProfile, Accessibility, Appearance, Auth, BackendChoice, BounceKeys, CaptureSecureTreatment, CaptureSettings,
-    ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture, Compositor, Cursor, CursorProvider,
-    DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle, ENUM_SPECS, Handedness, Input,
-    InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location, LocationAccuracy,
-    LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton, PadButtonAction,
-    PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus, StylusAction,
-    StylusEraserMode, Tablet, TabletMapping, TapButtonMap, ToggleKeys, Touchpad, Trackball, VisualAccessibility,
-    WindowManagement, Xwayland, XwaylandExtension,
+    AccelProfile, Access, AccessProfile, Accessibility, Appearance, Auth, BackendChoice, BounceKeys,
+    CaptureSecureTreatment, CaptureSettings, ClickMethod, ColorScheme, ColourFilter, Compat, CompatCapture, Compositor,
+    Cursor, CursorProvider, DeviceAccelProfile, DialogButtonLayout, Dialogs, DialogsFont, DialogsStyle, ENUM_SPECS,
+    Handedness, Input, InputSource, InputSourceType, InputSources, Keyboard, KeyringConfig, LayerShell, Location,
+    LocationAccuracy, LogConsole, Logging, Monitors, Mouse, MouseKeys, NotificationServer, Notifications, PadButton,
+    PadButtonAction, PointingStick, Protocol, Protocols, RendererChoice, ScrollMethod, SlowKeys, StickyKeys, Stylus,
+    StylusAction, StylusEraserMode, Tablet, TabletMapping, TapButtonMap, ToggleKeys, Touchpad, Trackball,
+    VisualAccessibility, WindowManagement, Xwayland, XwaylandExtension,
 };
 /// The output section, and every collection of the document by path.
 pub use generated::{Output, OutputPosition, OutputTransform, Outputs, SHAPES};
