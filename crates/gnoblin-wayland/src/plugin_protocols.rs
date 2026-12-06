@@ -1099,7 +1099,7 @@ impl PluginHooks {
     /// Ends the objects of a protocol whose registration ended: a destructor event without arguments where the interface has one,
     /// then the protocol error that disconnects each client still holding another object of it.
     fn end_objects(&self, handle: &Handle, plugin: &str, objects: &[u64]) {
-        let mut disconnected: Vec<(ClientId, &'static str)> = Vec::new();
+        let mut disconnected: Vec<(ClientId, ObjectId, &'static str)> = Vec::new();
         for object in objects {
             let found = lock(&self.protocols().table)
                 .objects
@@ -1118,13 +1118,13 @@ impl PluginHooks {
                     });
                 }
                 None => {
-                    if !disconnected.iter().any(|(held, _)| *held == client) {
-                        disconnected.push((client, interface.name));
+                    if !disconnected.iter().any(|(held, _, _)| *held == client) {
+                        disconnected.push((client, id, interface.name));
                     }
                 }
             }
         }
-        for (client, interface) in disconnected {
+        for (_, object, interface) in disconnected {
             crate::log::info!(
                 area = "hooks",
                 plugin,
@@ -1132,16 +1132,13 @@ impl PluginHooks {
                 "a client is disconnected: it holds an object of {interface}, which the plugin {plugin} no longer serves and which \
                  has no destructor event to end it with"
             );
-            let Ok(display) =
-                handle.object_for_protocol_id(client.clone(), &wayland_backend::protocol::ANONYMOUS_INTERFACE, 1)
-            else {
-                continue;
-            };
+            // `wl_display.error` names the object it is about: the one the client held. The backend keeps no `wl_display` in a
+            // client's object map, so the error cannot be posted on the display itself.
             let message = CString::new(format!(
                 "the plugin {plugin} that served {interface} stopped, and {interface} has no destructor event to end the object with"
             ))
             .unwrap_or_default();
-            handle.post_error(display, DISPLAY_ERROR_IMPLEMENTATION, message);
+            handle.post_error(object, DISPLAY_ERROR_IMPLEMENTATION, message);
         }
     }
 
