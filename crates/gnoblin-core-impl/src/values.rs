@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::slice;
 
 use gnoblin_core_abi::{self as abi, GnoblinNode, GnoblinNodes, GnoblinStr, GnoblinValue};
+use gnoblin_proto::tree::effect_pass;
 use gnoblin_tree_client::tree_mirror::{MirrorValue, effect};
 
 use crate::catalog::DefaultDef;
@@ -24,6 +25,65 @@ use crate::memory;
 /// The most numbers a shader effect takes (the `effect` record's `params`). The compositor refuses more; reading stops here
 /// so a length that is wrong cannot make this side read far past what the caller holds.
 const MAX_SHADER_PARAMS: usize = 8;
+
+/// The most passes a program effect holds (the `effect` record's `program`). The compositor refuses more; reading stops here
+/// for the reason [`MAX_SHADER_PARAMS`] does.
+const MAX_PROGRAM_PASSES: usize = 20;
+
+/// The smallest `GnoblinEffectPass` a plugin passes: the record as it first shipped. A longer one, from a plugin built after
+/// a field was appended, is read up to this core's fields.
+const PASS_FIRST_SIZE: usize = size_of::<abi::GnoblinEffectPass>();
+
+/// The `len` program passes at `base`, laid out at the stride of the first one's `size`, as [`effect_records`] reads effects.
+///
+/// # Safety
+///
+/// `base` must point at `len` records laid out `size` bytes apart, each readable for its own `size`, and the text and number
+/// arrays they point at must be valid for the call.
+unsafe fn pass_records(base: *const u8, len: usize) -> Result<Vec<abi::GnoblinEffectPass>, ValueError> {
+    // SAFETY: the caller guarantees the first record is readable; `size` is its first four bytes.
+    let stride = unsafe { base.cast::<u32>().read_unaligned() } as usize;
+    if stride < PASS_FIRST_SIZE || !stride.is_multiple_of(align_of::<abi::GnoblinEffectPass>()) {
+        return Err(ValueError::Malformed(format!(
+            "a program pass of {stride} bytes is too small or misaligned (at least {PASS_FIRST_SIZE}, a multiple of {})",
+            align_of::<abi::GnoblinEffectPass>()
+        )));
+    }
+    (0..len)
+        .map(|index| {
+            // SAFETY: the caller guarantees `len` records `stride` bytes apart.
+            let at = unsafe { base.add(index * stride) };
+            // SAFETY: each record is readable for its `size`, whose first four bytes are the size.
+            let size = unsafe { at.cast::<u32>().read_unaligned() } as usize;
+            if size != stride {
+                return Err(ValueError::Malformed(format!(
+                    "program pass {index} is {size} bytes but the first is {stride}: an array has one size"
+                )));
+            }
+            // SAFETY: `at` is readable for `stride >= size_of` bytes, every field of the record is an integer, a pointer or a
+            // pair of them, and the read is unaligned-safe.
+            Ok(unsafe { at.cast::<abi::GnoblinEffectPass>().read_unaligned() })
+        })
+        .collect()
+}
+
+/// `n` numbers at `ptr`, at most [`MAX_SHADER_PARAMS`]; `what` names the owner in a refusal.
+///
+/// # Safety
+///
+/// `ptr` must point at `n` numbers when `n` is not zero.
+unsafe fn numbers(ptr: *const f64, n: usize, what: &str) -> Result<Vec<f64>, ValueError> {
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    if ptr.is_null() || n > MAX_SHADER_PARAMS {
+        return Err(ValueError::Malformed(format!(
+            "{what} takes at most {MAX_SHADER_PARAMS} params, got {n} at {ptr:?}"
+        )));
+    }
+    // SAFETY: the caller guarantees `ptr` points at `n` numbers.
+    Ok(unsafe { slice::from_raw_parts(ptr, n) }.to_vec())
+}
 
 /// A value the compositor side publishes with an event, or the core keeps for one. Owned, so it outlives the queue.
 #[derive(Clone, Debug, PartialEq)]
@@ -541,18 +601,33 @@ pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<M
                         abi::EFFECT_SHADER => "shader",
                         abi::EFFECT_BACKGROUND => "background",
                         abi::EFFECT_FILTER => "filter",
+                        abi::EFFECT_PROGRAM => "program",
                         other => return Err(ValueError::Type(format!("{other} is not an effect kind"))),
                     };
-                    let params = if item.n_params == 0 {
+                    // SAFETY: the caller guarantees `params` points at `n_params` numbers.
+                    let params = unsafe { numbers(item.params, item.n_params, "a shader") }?;
+                    let program = if item.n_program == 0 {
                         Vec::new()
-                    } else if item.params.is_null() || item.n_params > MAX_SHADER_PARAMS {
+                    } else if item.program.is_null() || item.n_program > MAX_PROGRAM_PASSES {
                         return Err(ValueError::Malformed(format!(
-                            "a shader takes at most {MAX_SHADER_PARAMS} params, got {} at {:?}",
-                            item.n_params, item.params
+                            "a program has at most {MAX_PROGRAM_PASSES} passes, got {} at {:?}",
+                            item.n_program, item.program
                         )));
                     } else {
-                        // SAFETY: the caller guarantees `params` points at `n_params` numbers.
-                        unsafe { slice::from_raw_parts(item.params, item.n_params) }.to_vec()
+                        // SAFETY: the caller guarantees `program` points at `n_program` pass records (see `pass_records`).
+                        unsafe { pass_records(item.program.cast::<u8>(), item.n_program) }?
+                            .iter()
+                            .map(|pass| {
+                                Ok(effect_pass::Properties {
+                                    source: text(&pass.source)?,
+                                    first: text(&pass.first)?,
+                                    second: text(&pass.second)?,
+                                    downscale: u64::from(pass.downscale),
+                                    // SAFETY: the caller guarantees each pass's `params` points at `n_params` numbers.
+                                    params: unsafe { numbers(pass.params, pass.n_params, "a program pass") }?,
+                                })
+                            })
+                            .collect::<Result<Vec<_>, ValueError>>()?
                     };
                     Ok(effect::Properties {
                         kind: kind.to_owned(),
@@ -575,6 +650,8 @@ pub(crate) unsafe fn read_value(raw: *const GnoblinValue, want: u32) -> Result<M
                         frame: item.frame != 0,
                         source: text(&item.source)?,
                         params,
+                        program,
+                        pad: item.pad,
                     })
                 })
                 .collect::<Result<Vec<effect::Properties>, _>>()
@@ -832,7 +909,8 @@ mod tests {
             (4.0, 0.5, 1.25, 1.5)
         );
         assert_eq!((effects[2].inset, effects[2].spread), (true, 3.0));
-        let unknown = first_effect(7);
+        // 7 is `EFFECT_PROGRAM`; 8 is the first number no kind has.
+        let unknown = first_effect(8);
         // SAFETY: a live array of one record.
         let read = unsafe { read_value(&effects_value((&raw const unknown).cast(), 1), abi::VALUE_EFFECTS) };
         assert!(matches!(read, Err(ValueError::Type(_))), "{read:?}");

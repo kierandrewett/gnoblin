@@ -1208,6 +1208,13 @@ fn pass_has_non_finite(pass: &Pass) -> bool {
             .iter()
             .any(|value| !value.is_finite()),
         Pass::Shader(shader) => shader.params().iter().any(|value| !value.is_finite()),
+        Pass::Program(program) => {
+            !program.pad().is_finite()
+                || program
+                    .passes()
+                    .iter()
+                    .any(|pass| pass.params().iter().any(|value| !value.is_finite()))
+        }
     }
 }
 

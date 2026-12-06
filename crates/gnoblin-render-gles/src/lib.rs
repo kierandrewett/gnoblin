@@ -293,8 +293,8 @@ pub struct ScanBuffer {
     _texture: GlesTexture,
 }
 
-/// What the GLES renderer draws: every effect kind (a blur, a shadow, an inset shadow, a border, a background, a filter
-/// and a shader), and a View's subtree into a texture.
+/// What the GLES renderer draws: every effect kind (a blur, a shadow, an inset shadow, a border, a background, a filter,
+/// a shader and a program), and a View's subtree into a texture.
 impl Gles {
     /// What this renderer's code draws. Every GLES 3 context it is made on draws all of it.
     pub const DRAWS: Draws = Draws {
@@ -306,6 +306,7 @@ impl Gles {
             "background",
             "filter",
             "shader",
+            "program",
         ],
         views: true,
     };
@@ -927,8 +928,8 @@ impl Gles {
         painted
     }
 
-    /// Paints the layers and, for each whose shader reads the backdrop, the picture it reads, built first and given back
-    /// after.
+    /// Paints the layers and, for each whose shader or program reads the backdrop, the picture it reads, built first and
+    /// given back after.
     fn paint_layers(
         &mut self,
         frame: &OutputFrame,
@@ -938,48 +939,92 @@ impl Gles {
     ) -> Result<(), RenderError> {
         let backdrops = self.build_backdrops(frame, scale, damage)?;
         let painted = self.paint_layers_with(frame, scale, damage, glass, &backdrops);
-        for backdrop in backdrops.into_iter().flatten() {
+        for backdrop in backdrops
+            .into_iter()
+            .flat_map(|built| [built.shader, built.program])
+            .flatten()
+        {
             self.device.give_back(backdrop);
         }
         painted
     }
 
-    /// The picture each layer whose shader reads the backdrop reads, indexed like the frame's layers (a layer with none,
-    /// or one this frame does not draw a shader on, has `None`).
+    /// The pictures each layer whose shader or program reads the backdrop reads, indexed like the frame's layers (a layer
+    /// with none, or one this frame does not draw a shader or program on, has none).
     ///
     /// A layer on a 3D placement has none, because no shader is drawn on it. A layer none of the damage reaches has
-    /// none either. Past [`MAX_BACKDROP_DEPTH`] nested backdrops the list is empty and a shader that needs one is not
-    /// drawn.
+    /// none either. Past [`MAX_BACKDROP_DEPTH`] nested backdrops the list is empty and a shader or program that needs one
+    /// is not drawn.
     fn build_backdrops(
         &mut self,
         frame: &OutputFrame,
         scale: Scale,
         damage: &[Rect],
-    ) -> Result<Vec<Option<Framebuffer>>, RenderError> {
-        let mut built: Vec<Option<Framebuffer>> = Vec::new();
-        if self.backdrop_depth >= MAX_BACKDROP_DEPTH || !frame.layers().iter().any(reads_backdrop) {
+    ) -> Result<Vec<Backdrops>, RenderError> {
+        let mut built: Vec<Backdrops> = Vec::new();
+        if self.backdrop_depth >= MAX_BACKDROP_DEPTH
+            || !frame
+                .layers()
+                .iter()
+                .any(|layer| reads_backdrop(layer) || program_reads_backdrop(layer))
+        {
             return Ok(built);
         }
         for (index, layer) in frame.layers().iter().enumerate() {
-            let wanted = reads_backdrop(layer)
-                && layer_model(layer).is_none()
-                && damage.iter().any(|rect| intersects(layer, *rect, scale));
-            let picture = if wanted {
+            let drawn = layer_model(layer).is_none() && damage.iter().any(|rect| intersects(layer, *rect, scale));
+            let shader = if drawn && reads_backdrop(layer) {
                 self.backdrop_of(frame, index, scale)
             } else {
                 Ok(None)
             };
-            match picture {
-                Ok(picture) => built.push(picture),
+            let shader = match shader {
+                Ok(shader) => shader,
+                Err(error) => return Err(self.give_back_backdrops(built, error)),
+            };
+            let program = if drawn && program_reads_backdrop(layer) {
+                self.program_backdrop_of(frame, index, scale)
+            } else {
+                Ok(None)
+            };
+            match program {
+                Ok(program) => built.push(Backdrops { shader, program }),
                 Err(error) => {
-                    for backdrop in built.into_iter().flatten() {
-                        self.device.give_back(backdrop);
-                    }
-                    return Err(error);
+                    built.push(Backdrops { shader, program: None });
+                    return Err(self.give_back_backdrops(built, error));
                 }
             }
         }
         Ok(built)
+    }
+
+    /// Gives back the pictures built so far, on the way out of a failed [`Self::build_backdrops`], and answers `error`.
+    fn give_back_backdrops(&mut self, built: Vec<Backdrops>, error: RenderError) -> RenderError {
+        for backdrop in built
+            .into_iter()
+            .flat_map(|built| [built.shader, built.program])
+            .flatten()
+        {
+            self.device.give_back(backdrop);
+        }
+        error
+    }
+
+    /// The backdrop a program on the layer at `index` reads: [`OutputFrame::program_input`] drawn and copied, top row first,
+    /// into a texture of the program's area (the layer grown by the program's `pad`, clipped to the output), as
+    /// [`Self::backdrop_of`] does for a shader. Secure layers are black in it.
+    fn program_backdrop_of(
+        &mut self,
+        frame: &OutputFrame,
+        index: usize,
+        scale: Scale,
+    ) -> Result<Option<Framebuffer>, RenderError> {
+        let Some(input) = frame.program_input(index) else {
+            return Ok(None);
+        };
+        let Some(area) = program_area(&frame.layers()[index], scale, self.physical) else {
+            return Ok(None);
+        };
+        self.backdrop_over(&input.frame, scale, area.area).map(Some)
     }
 
     /// The backdrop of the layer at `index`: [`OutputFrame::backdrop_input`] drawn into a target and copied, top row
@@ -1007,6 +1052,11 @@ impl Gles {
         if quad.is_empty() {
             return Ok(None);
         }
+        self.backdrop_over(&input.frame, scale, quad).map(Some)
+    }
+
+    /// `frame` drawn over `quad` and copied, top row first, into a texture of `quad`'s size.
+    fn backdrop_over(&mut self, frame: &OutputFrame, scale: Scale, quad: Rect) -> Result<Framebuffer, RenderError> {
         let mut below = self.device.lease(self.physical)?;
         let texture = match self.device.lease(Size::new(quad.width, quad.height)) {
             Ok(texture) => texture,
@@ -1015,10 +1065,10 @@ impl Gles {
                 return Err(error);
             }
         };
-        let drawn = self.draw_backdrop(&input.frame, scale, quad, &mut below, &texture);
+        let drawn = self.draw_backdrop(frame, scale, quad, &mut below, &texture);
         self.device.give_back(below);
         match drawn {
-            Ok(()) => Ok(Some(texture)),
+            Ok(()) => Ok(texture),
             Err(error) => {
                 self.device.give_back(texture);
                 Err(error)
@@ -1057,7 +1107,7 @@ impl Gles {
         scale: Scale,
         damage: &[Rect],
         glass: Option<&LayerParts<'_>>,
-        backdrops: &[Option<Framebuffer>],
+        backdrops: &[Backdrops],
     ) -> Result<(), RenderError> {
         // Textures first: importing needs the renderer mutably, and a pass borrows it for the
         // whole of the draw.
@@ -1118,7 +1168,14 @@ impl Gles {
         }
         let order = spatial_order(frame.layers(), *physical, scale);
         device.begin(target)?;
-        let backdrop_of = |index: usize| backdrops.get(index).and_then(Option::as_ref).map(Framebuffer::texture);
+        let backdrop_of = |index: usize| {
+            backdrops
+                .get(index)
+                .map_or(LayerBackdrops::default(), |built| LayerBackdrops {
+                    shader: built.shader.as_ref().map(Framebuffer::texture),
+                    program: built.program.as_ref().map(Framebuffer::texture),
+                })
+        };
         let mut painter = Painter {
             device,
             target,
@@ -1152,7 +1209,7 @@ impl Gles {
             for (index, placement) in &order {
                 let layer = &frame.layers()[*index];
                 let texture = textures.get(*index).and_then(|texture| *texture);
-                painter.layer(layer, texture, *placement, None)?;
+                painter.layer(layer, texture, *placement, LayerBackdrops::default())?;
             }
             if let Some(parts) = glass {
                 painter.draw_parts(parts, None, QuadPlacement::FLAT)?;
@@ -1329,6 +1386,22 @@ struct LayerParts<'a> {
     src: TextureMap,
     /// The picture a shader on the layer reads with `backdrop(uv)`, built by [`Gles::build_backdrops`].
     backdrop: Option<Texture>,
+    /// The picture a program on the layer reads as its `backdrop` input, built by [`Gles::build_backdrops`].
+    program_backdrop: Option<Texture>,
+}
+
+/// The pictures [`Gles::build_backdrops`] made for one layer: a shader's backdrop and a program's.
+#[derive(Default)]
+struct Backdrops {
+    shader: Option<Framebuffer>,
+    program: Option<Framebuffer>,
+}
+
+/// The textures of a layer's [`Backdrops`], as the painter reads them.
+#[derive(Clone, Copy, Default)]
+struct LayerBackdrops {
+    shader: Option<Texture>,
+    program: Option<Texture>,
 }
 
 /// One frame's mutable state, so a pass's parameters stay a method's arguments.
@@ -1383,7 +1456,7 @@ impl Painter<'_> {
         layer: &Layer,
         texture: Option<Texture>,
         placement: QuadPlacement,
-        backdrop: Option<Texture>,
+        backdrops: LayerBackdrops,
     ) -> Result<(), RenderError> {
         let (dst, corner_radius, silhouette, effects, colour, tint, opacity, src) = match layer {
             Layer::Solid(solid) => (
@@ -1439,7 +1512,8 @@ impl Painter<'_> {
                 tint,
                 opacity,
                 src,
-                backdrop,
+                backdrop: backdrops.shader,
+                program_backdrop: backdrops.program,
             },
             texture,
             placement,
@@ -1463,6 +1537,7 @@ impl Painter<'_> {
             opacity,
             src,
             backdrop,
+            program_backdrop,
         } = *parts;
         // The shape the corner radius rounds, the shadow follows when it asks for the frame and a border runs
         // along: the layer's silhouette when it is one part of a larger frame, else its own quad. A layer drawn
@@ -1515,6 +1590,9 @@ impl Painter<'_> {
             {
                 grouped |= self.blur(quad, *blur, grouped)?;
             }
+        }
+        if let Some(program) = effects.program() {
+            grouped |= self.program(&paint, program, program_backdrop)?;
         }
         if picture {
             // The glass is drawn first, outside the picture, so the filter does not blur it.
@@ -1894,6 +1972,36 @@ fn reads_backdrop(layer: &Layer) -> bool {
         .any(|pass| matches!(pass, Pass::Shader(shader) if shader.backdrop()))
 }
 
+/// The effects a layer carries, none for the overlay.
+fn effects_of(layer: &Layer) -> Option<&gnoblin_render::Effects> {
+    match layer {
+        Layer::Solid(solid) => Some(&solid.effects),
+        Layer::Surface(surface) => Some(&surface.effects),
+        Layer::Overlay(_) => None,
+    }
+}
+
+/// Whether the layer's program reads the backdrop, so [`Gles::build_backdrops`] makes it one.
+fn program_reads_backdrop(layer: &Layer) -> bool {
+    effects_of(layer)
+        .and_then(gnoblin_render::Effects::program)
+        .is_some_and(|program| program.reads(gnoblin_render::PassInput::Backdrop))
+}
+
+/// Where the layer's program draws its pictures on an output of `physical` pixels, none when it has no program or the area
+/// is off the output.
+fn program_area(layer: &Layer, scale: Scale, physical: Size) -> Option<effect::ProgramArea> {
+    let program = effects_of(layer).and_then(gnoblin_render::Effects::program)?;
+    let dst = match layer {
+        Layer::Solid(solid) => solid.dst,
+        Layer::Surface(surface) => surface.dst,
+        Layer::Overlay(_) => return None,
+    };
+    let dst = physical_rect(dst, scale);
+    let quad = Rect::new(dst.loc.x, dst.loc.y, dst.size.w.max(0) as u32, dst.size.h.max(0) as u32);
+    effect::ProgramArea::of(quad, program.pad(), scale.as_f64() as f32, physical)
+}
+
 /// A solid's colour as the premultiplied bytes a shader reads it from.
 fn premultiplied_bytes(colour: Color) -> [u8; 4] {
     let alpha = colour.a.clamp(0.0, 1.0);
@@ -2108,6 +2216,8 @@ mod downsample_tests;
 mod effect_tests;
 #[cfg(test)]
 mod grade_tests;
+#[cfg(test)]
+mod program_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]

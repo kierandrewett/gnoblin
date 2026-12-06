@@ -143,9 +143,19 @@ impl ShaderCheck for ShaderGate {
         None
     }
 
+    fn refused_key(&self, _key: gnoblin_render::ShaderKey) -> Option<String> {
+        None
+    }
+
     fn validate(&self, source: &str) -> Result<bool, String> {
         shader::user::validate(source)
             .map(|checked| checked.backdrop())
+            .map_err(|error| error.to_string())
+    }
+
+    fn validate_pass(&self, source: &str) -> Result<bool, String> {
+        shader::program::validate(source)
+            .map(|checked| checked.second())
             .map_err(|error| error.to_string())
     }
 }

@@ -8,8 +8,10 @@
 //! Every function takes `factor`, the physical pixels to a logical one (the frame's scale), and answers in physical
 //! pixels.
 
-use gnoblin_render::{BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, Pass, Shadow};
-use gnoblin_types::Rect;
+use gnoblin_render::{BlurParams, Border, Effects, FilterParams, MAX_BLUR_PASSES, Pass, ProgramPass, Shadow};
+use gnoblin_types::{Rect, Size};
+
+use crate::shader::uniforms::ProgramBlock;
 
 use crate::grade::Grade;
 
@@ -218,6 +220,95 @@ fn union(first: Rect, second: Rect) -> Rect {
         (right - i64::from(left)) as u32,
         (bottom - i64::from(top)) as u32,
     )
+}
+
+/// Where a program's pictures lie on the output, in physical pixels, and the numbers its passes read about it.
+///
+/// Every picture of a program covers [`Self::area`]: the node's quad grown by the program's `pad` and clipped to the output.
+/// A pass drawn at `1 / downscale` makes a picture of [`Self::size`]. The plugin sees `uv` over the area, so the numbers here
+/// turn pixels into `uv`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProgramArea {
+    /// The node's quad grown by the pad and clipped to the output.
+    pub area: Rect,
+    /// The node's own quad.
+    pub node: Rect,
+    /// Physical pixels to a logical one.
+    pub factor: f32,
+}
+
+impl ProgramArea {
+    /// The area of a program of `pad` logical pixels on a node of `node`, on an output of `output` pixels, or [`None`] when
+    /// none of it is on the output.
+    #[must_use]
+    pub fn of(node: Rect, pad: f32, factor: f32, output: Size) -> Option<Self> {
+        let grow = (pad.max(0.0) * factor).ceil() as i32;
+        let grown = Rect::new(
+            node.x.saturating_sub(grow),
+            node.y.saturating_sub(grow),
+            node.width.saturating_add(2 * grow.unsigned_abs()),
+            node.height.saturating_add(2 * grow.unsigned_abs()),
+        );
+        let area = grown.intersection(Rect::from_size(output))?;
+        Some(Self { area, node, factor })
+    }
+
+    /// The size of the picture of a pass drawn at `1 / downscale` of full resolution: the area's, divided and rounded up.
+    #[must_use]
+    pub fn size(&self, downscale: u32) -> Size {
+        let downscale = downscale.max(1);
+        Size::new(
+            self.area.width.div_ceil(downscale).max(1),
+            self.area.height.div_ceil(downscale).max(1),
+        )
+    }
+
+    /// `rect`, a rectangle of the output, as origin and size in `uv` over the area.
+    #[must_use]
+    pub fn uv_of(&self, rect: Rect) -> [f32; 4] {
+        let (width, height) = (self.area.width as f32, self.area.height as f32);
+        [
+            (rect.x - self.area.x) as f32 / width,
+            (rect.y - self.area.y) as f32 / height,
+            rect.width as f32 / width,
+            rect.height as f32 / height,
+        ]
+    }
+
+    /// The block a draw of `pass` reads: its inputs are pictures of `first` and `second` pixels, it draws into a picture of
+    /// `target` pixels, and covers `covered` of the output. `second_src` maps `uv` onto the second input's texture.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn block(
+        &self,
+        pass: &ProgramPass,
+        time: f32,
+        first: Size,
+        second: Option<Size>,
+        target: Size,
+        covered: Rect,
+        second_src: [f32; 4],
+    ) -> ProgramBlock {
+        let texel = |size: Size| [1.0 / size.width.max(1) as f32, 1.0 / size.height.max(1) as f32];
+        let [first_x, first_y] = texel(first);
+        let [second_x, second_y] = second.map_or([0.0, 0.0], texel);
+        let [target_x, target_y] = texel(target);
+        let [node_x, node_y, node_w, node_h] = self.uv_of(self.node);
+        ProgramBlock {
+            params: pass.params_padded(),
+            time,
+            texels: [first_x, first_y, second_x, second_y],
+            pixels: [
+                target_x,
+                target_y,
+                self.factor / self.area.width as f32,
+                self.factor / self.area.height as f32,
+            ],
+            node: [node_x, node_y, node_x + node_w, node_y + node_h],
+            area: self.uv_of(covered),
+            second_src,
+        }
+    }
 }
 
 #[cfg(test)]

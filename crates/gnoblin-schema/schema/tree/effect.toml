@@ -14,19 +14,21 @@ name = "effect"
 since = "0.2.0"
 record = true
 
-# The kind of effect: `blur`, `shadow`, `border`, `background`, `filter` or `shader`. Any other
-# kind is refused `bad-value` and the whole list is refused with it. A `shader` is refused
-# `bad-value` too while the compositor's `compositor.user-shaders` setting is switched off (it is
-# on by default; the seat's `user_shaders` says which), and when its source does not validate.
-# A node holds at most 8 `border`, 8 outer `shadow`, 8 inset `shadow` (a `shadow` with `inset`),
-# 4 `shader`, 1 `background` and 1 `filter` elements; a list over any cap is refused `too-large`.
+# The kind of effect: `blur`, `shadow`, `border`, `background`, `filter`, `shader` or `program`.
+# Any other kind is refused `bad-value` and the whole list is refused with it. A `shader` or a
+# `program` is refused `bad-value` too while the compositor's `compositor.user-shaders` setting is
+# switched off (it is on by default; the seat's `user_shaders` says which), and when a source does
+# not validate. A node holds at most 8 `border`, 8 outer `shadow`, 8 inset `shadow` (a `shadow`
+# with `inset`), 4 `shader`, 1 `program`, 1 `background` and 1 `filter` elements; a list over any
+# cap is refused `too-large`.
 #
 # One layer paints in a fixed order, whatever the order of the list: outer shadows, the backdrop
-# `blur`, the `background`, inset shadows, the content (a `shader` replaces it) graded by the
-# `filter`, then the borders. Within a kind the list order is the paint order, later on top. The
-# seat's `effect_kinds` names the kinds the renderer draws, as `blur`, `shadow`, `inset-shadow`,
-# `border`, `background`, `filter` and `shader`; a kind it does not draw is named in the node's
-# `skipped` as `<kind>: unsupported-by-renderer`, and `inset-shadow` is a `shadow` with `inset`.
+# `blur` or the `program`'s glass, the `background`, inset shadows, the content (a `shader`
+# replaces it) graded by the `filter`, then the borders. Within a kind the list order is the paint
+# order, later on top. The seat's `effect_kinds` names the kinds the renderer draws, as `blur`,
+# `shadow`, `inset-shadow`, `border`, `background`, `filter`, `shader` and `program`; a kind it does
+# not draw is named in the node's `skipped` as `<kind>: unsupported-by-renderer`, and
+# `inset-shadow` is a `shadow` with `inset`.
 [[object.property]]
 name = "kind"
 type = "string"
@@ -185,6 +187,70 @@ since = "0.2.0"
 
 # Shader only. The numbers the shader reads as `p[0]` to `p[7]`: at most 8, each finite; the
 # ones not written are 0. Ignored by every other kind.
+[[object.property]]
+name = "params"
+type = "list<double>"
+since = "0.2.0"
+
+# Program only. The passes, run in list order, at least 1 and at most 20. Each pass draws an
+# offscreen picture of the node's rectangle grown by `pad`; the last one's picture is the node's
+# glass, drawn where a backdrop `blur` is drawn: below the `background` and the content, faded with
+# the node's opacity and cut to its rounded corners. Ignored by every other kind.
+[[object.property]]
+name = "program"
+type = "list<object:effect_pass>"
+since = "0.2.0"
+
+# Program only. How far around the node, in logical pixels from 0 to 2048, the passes read and
+# draw their pictures: a blur reads the backdrop a radius beyond the node's edge. Anything that
+# changes within `pad` of the node redraws it. Default 0.0. Ignored by every other kind.
+[[object.property]]
+name = "pad"
+type = "double"
+since = "0.2.0"
+
+# One pass of a `program` effect.
+[[object]]
+name = "effect_pass"
+since = "0.2.0"
+record = true
+
+# The WGSL source of the pass, at most 16 KiB. It defines
+# `fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32>` and may add constants, structs
+# and helper functions, with the limits of a `shader` source. `uv` runs over the program's area
+# (the node's rectangle grown by `pad`) with (0, 0) at its top-left; `p` is `params`; `t` is the
+# time in seconds; the result is a premultiplied colour. The source may call `first(uv)` and
+# `second(uv)`, the premultiplied colour of the pass's inputs, and `first_texel()`,
+# `second_texel()`, `target_texel()` (one pixel of an input or of the pass's own picture, in `uv`
+# units), `logical_pixel()` (one logical pixel in `uv` units) and `node_rect()` (the node's
+# rectangle in `uv`: left, top, right, bottom).
+[[object.property]]
+name = "source"
+type = "string"
+since = "0.2.0"
+
+# What `first(uv)` reads: `backdrop` (the layers below the node, secure windows and secure nodes
+# such as a lock screen black), `content` (the node's own pixels, transparent around it) or
+# `pass:N` (the picture pass `N` drew, counted from 0; only an earlier pass).
+[[object.property]]
+name = "first"
+type = "string"
+since = "0.2.0"
+
+# What `second(uv)` reads, as `first`; empty for none.
+[[object.property]]
+name = "second"
+type = "string"
+since = "0.2.0"
+
+# The pass's picture is drawn at `1 / downscale` of full resolution: 1, 2, 4 or 8. Default 1.
+[[object.property]]
+name = "downscale"
+type = "uint"
+since = "0.2.0"
+
+# The numbers the pass reads as `p[0]` to `p[7]`: at most 8, each finite; the ones not written
+# are 0.
 [[object.property]]
 name = "params"
 type = "list<double>"

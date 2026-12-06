@@ -318,7 +318,7 @@ impl Painter<'_> {
                     };
                     let stencil = if depth > 0 { Stencil::Test(depth) } else { Stencil::Off };
                     let placement = placement(&screen, model, layer_dst(layer), stencil);
-                    self.layer(layer, *texture, placement, None)?;
+                    self.layer(layer, *texture, placement, crate::LayerBackdrops::default())?;
                 }
                 ViewOp::PushClip(plane) if depth < MAX_CLIP_DEPTH => {
                     depth += 1;

@@ -13,17 +13,20 @@
 //! | `cache`      | [`ShaderCache`], the 64-entry least-recently-used compiled-shader cache |
 //! | `timings`    | [`ShaderTimings`], where a renderer records what each shader pass cost  |
 //! | `watchdog`   | the strikes and refusals the recorded costs lead to                    |
+//! | `program`    | the validator of a pass of a plugin's effect program                    |
 //!
 //! The *compilers* are not here, because each one ends in an API: the GLES program module
 //! turns the WGSL into GLSL ES 3.10 for a driver, and the Vulkan shader module turns it
-//! into SPIR-V. Both enter a module through [`ENTRY`]. Besides the shipped passes there is
-//! one pass a plugin writes: `user::validate` checks its source and returns the module
+//! into SPIR-V. Both enter a module through [`ENTRY`]. Besides the shipped passes there are
+//! two kinds a plugin writes: `user::validate` checks a shader's source and returns the module
 //! (`Validated::wgsl`) that the same compilers take, with `sources::USER_PREFIX` and
 //! `sources::USER_SUFFIX` around the plugin's text and `uniforms::UserBlock` as its second
-//! uniform block.
+//! uniform block; `program::validate` does the same for a program pass, with
+//! `sources::PROGRAM_PREFIX`, `sources::PROGRAM_SUFFIX` and `uniforms::ProgramBlock`.
 
 pub mod cache;
 mod error;
+pub mod program;
 pub mod sources;
 pub mod timings;
 pub mod uniforms;

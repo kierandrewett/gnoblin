@@ -128,13 +128,20 @@ member | effect.noise | property double rw | 0.2.0
 member | effect.offset | property double rw | 0.2.0
 member | effect.offset_x | property double rw | 0.2.0
 member | effect.offset_y | property double rw | 0.2.0
+member | effect.pad | property double rw | 0.2.0
 member | effect.params | property list<double> rw | 0.2.0
 member | effect.passes | property uint rw | 0.2.0
+member | effect.program | property list<object:effect_pass> rw | 0.2.0
 member | effect.saturation | property double rw | 0.2.0
 member | effect.source | property string rw | 0.2.0
 member | effect.spread | property double rw | 0.2.0
 member | effect.tint | property string rw | 0.2.0
 member | effect.width | property double rw | 0.2.0
+member | effect_pass.downscale | property uint rw | 0.2.0
+member | effect_pass.first | property string rw | 0.2.0
+member | effect_pass.params | property list<double> rw | 0.2.0
+member | effect_pass.second | property string rw | 0.2.0
+member | effect_pass.source | property string rw | 0.2.0
 member | lock.authenticate | method (text:string) | 0.2.0
 member | lock.clip | property bool rw | 0.2.0
 member | lock.corner_radius | property double rw,animated | 0.2.0
@@ -483,6 +490,7 @@ object | camera | base node | 0.2.0
 object | change | base none record | 0.2.0
 object | controller | base node | 0.2.0
 object | effect | base none record | 0.2.0
+object | effect_pass | base none record | 0.2.0
 object | lock | base node | 0.2.0
 object | node | base none | 0.2.0
 object | op | base none record | 0.2.0

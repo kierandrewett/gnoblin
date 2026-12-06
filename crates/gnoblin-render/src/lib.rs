@@ -165,11 +165,12 @@ pub use camera::{Camera, CameraError, Projection};
 
 /// Damage rectangles per output and the merge helper.
 pub use damage::{Damage, OutputDamage, merge_rects};
-/// Per-node visual effects (blur, shadow, border, background, filter, shader) and their limits.
+/// Per-node visual effects (blur, shadow, border, background, filter, shader, program) and their limits.
 pub use effect::{
     BlurParams, Border, EffectError, EffectExtent, Effects, FilterParams, MAX_BLUR_GRADE, MAX_BLUR_PASSES,
-    MAX_BLUR_RADIUS, MAX_PASSES, MAX_SHADER_PARAMS, MAX_SHADER_SOURCE_BYTES, MAX_SHADERS, MAX_SINGLE, MAX_STACKED,
-    MIN_BLUR_DOWNSCALE, Pass, ShaderKey, ShaderPass, Shadow,
+    MAX_BLUR_RADIUS, MAX_PASSES, MAX_PROGRAM_PAD, MAX_PROGRAM_PASSES, MAX_PROGRAMS, MAX_SHADER_PARAMS,
+    MAX_SHADER_SOURCE_BYTES, MAX_SHADERS, MAX_SINGLE, MAX_STACKED, MIN_BLUR_DOWNSCALE, PROGRAM_DOWNSCALES, Pass,
+    PassInput, Program, ProgramPass, ShaderKey, ShaderPass, Shadow,
 };
 /// Geometry and identity types re-exported from `gnoblin-types`.
 pub use gnoblin_types::{OutputId, PointF, Rect, RectF, Scale, Transform, Unsupported3d, Unsupported3dField, Vec3};

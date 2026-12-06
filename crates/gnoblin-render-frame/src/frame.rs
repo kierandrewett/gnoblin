@@ -54,7 +54,7 @@ use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::Transform;
 use smithay::wayland::dmabuf::get_dmabuf;
 
-use gnoblin_render::{Effects, Mat4, Pass, ShaderKey};
+use gnoblin_render::{Effects, Mat4, Pass, PassInput, ShaderKey};
 use gnoblin_types::{Color, Rect, RectF};
 
 use super::colour::{HdrLevels, ImageDescription};
@@ -62,6 +62,10 @@ use super::image::Image;
 use super::shader::ShaderTimings;
 use super::view_scene::{SharedScene, ViewTexture};
 use super::yuv::YuvEncoding;
+
+/// How far past a program's `pad`, in logical pixels, a change still reaches its glass: an eighth-size pass reads a block
+/// of eight pixels as one.
+const PROGRAM_BLOCK_MARGIN: i32 = 8;
 
 /// One thing a frame paints.
 #[derive(Clone, Debug)]
@@ -645,24 +649,27 @@ impl OutputFrame {
         }
     }
 
-    /// Every user shader source the frame draws, each once, in layer order.
+    /// Every user shader source and program the frame draws, each once, in layer order: what the watchdog counts.
     #[must_use]
     pub fn shader_keys(&self) -> Vec<ShaderKey> {
         let mut keys = Vec::new();
         for effects in self.layers.iter().filter_map(Layer::effects) {
             for pass in effects.passes() {
-                if let Pass::Shader(shader) = pass
-                    && !keys.contains(&shader.key())
-                {
-                    keys.push(shader.key());
+                let key = match pass {
+                    Pass::Shader(shader) => shader.key(),
+                    Pass::Program(program) => program.key(),
+                    _ => continue,
+                };
+                if !keys.contains(&key) {
+                    keys.push(key);
                 }
             }
         }
         keys
     }
 
-    /// Leaves out every shader pass whose source `dropped` accepts, so its layer is drawn without it. The watchdog's switched-off
-    /// sources are dropped here, before any renderer sees the frame.
+    /// Leaves out every shader pass and program whose key `dropped` accepts, so its layer is drawn without it. The watchdog's
+    /// switched-off sources and programs are dropped here, before any renderer sees the frame.
     pub fn drop_shader_passes(&mut self, mut dropped: impl FnMut(ShaderKey) -> bool) {
         for layer in &mut self.layers {
             let effects = match layer {
@@ -670,11 +677,11 @@ impl OutputFrame {
                 Layer::Solid(solid) => &mut solid.effects,
                 Layer::Overlay(_) => continue,
             };
-            if effects
-                .passes()
-                .iter()
-                .any(|pass| matches!(pass, Pass::Shader(shader) if dropped(shader.key())))
-            {
+            if effects.passes().iter().any(|pass| match pass {
+                Pass::Shader(shader) => dropped(shader.key()),
+                Pass::Program(program) => dropped(program.key()),
+                _ => false,
+            }) {
                 *effects = effects.without_shaders(&mut dropped);
             }
         }
@@ -745,7 +752,7 @@ impl OutputFrame {
         }
     }
 
-    /// Grows the damage so that a layer with a backdrop blur is redrawn whole whenever anything near it is.
+    /// Grows the damage so that a layer with a backdrop blur or a program is redrawn whole whenever anything near it is.
     ///
     /// A blur reads the pixels behind its layer, and a renderer redraws only the damage, so the pixels it reads outside the
     /// damage are the ones the last frame left there: the layer's own blurred output, not the backdrop. Blurring those again
@@ -754,7 +761,9 @@ impl OutputFrame {
     /// until none is left. The damage may be larger than what changed and never smaller.
     ///
     /// The margin is stated in the frame's logical pixels and is generous: the passes of a blur each reach a third of a
-    /// radius four times over, and a downscaled blur reads a whole block more.
+    /// radius four times over, and a downscaled blur reads a whole block more. A program reads as far as its `pad` says, and an
+    /// eighth-size pass a block of eight pixels more: everything its glass shows depends on that margin, so a change there
+    /// redraws the layer.
     pub fn expand_damage_for_blur(&mut self) {
         let blurred: Vec<(Rect, i32)> = self
             .layers
@@ -772,6 +781,7 @@ impl OutputFrame {
                         Pass::Blur(blur) if blur.radius > 0.0 => {
                             Some((blur.passes as f32 * (blur.radius * 4.0 / 3.0 + 3.0) + 16.0).ceil() as i32)
                         }
+                        Pass::Program(program) => Some(program.pad().ceil() as i32 + PROGRAM_BLOCK_MARGIN),
                         _ => None,
                     })
                     .max()?;
@@ -1009,8 +1019,38 @@ impl OutputFrame {
                 .iter()
                 .any(|pass| matches!(pass, Pass::Shader(shader) if shader.backdrop()))
         });
-        let region = layer.dst();
-        if !reads_backdrop || region.is_empty() {
+        if !reads_backdrop {
+            return None;
+        }
+        self.below(index, layer.dst())
+    }
+
+    /// The picture a program's passes read as their `backdrop` input for the layer at `index`, or [`None`] when the layer has
+    /// no program that reads it.
+    ///
+    /// It is [`Self::backdrop_input`] over the program's area: the layer's rectangle grown by the program's `pad`, so a blur
+    /// reads the pixels around the layer it spreads in. Secure layers below are black in it, as they are in a shader's.
+    #[must_use]
+    pub fn program_input(&self, index: usize) -> Option<BackdropInput> {
+        let layer = self.layers.get(index)?;
+        let program = layer
+            .effects()
+            .and_then(Effects::program)
+            .filter(|program| program.reads(PassInput::Backdrop))?;
+        let dst = layer.dst();
+        let pad = program.pad().ceil() as i32;
+        let region = Rect::new(
+            dst.x.saturating_sub(pad),
+            dst.y.saturating_sub(pad),
+            dst.width.saturating_add(2 * pad.unsigned_abs()),
+            dst.height.saturating_add(2 * pad.unsigned_abs()),
+        );
+        self.below(index, region)
+    }
+
+    /// The layers below `index` with every secure one black, as a frame damaged over `region`.
+    fn below(&self, index: usize, region: Rect) -> Option<BackdropInput> {
+        if region.is_empty() {
             return None;
         }
         let layers = self.layers[..index]
@@ -1432,6 +1472,78 @@ mod backdrop_tests {
         frame.push_layer(shader_layer(true));
         let input = frame.backdrop_input(1).expect("the layer samples the backdrop");
         assert!(matches!(&input.frame.layers()[0], Layer::Solid(solid) if solid.colour == Color::BLACK));
+    }
+
+    fn program_layer(dst: Rect, pad: f32, first: PassInput) -> Layer {
+        use gnoblin_render::{Program, ProgramPass};
+        let mut solid = Solid::new(dst, Color::TRANSPARENT);
+        let pass = ProgramPass::new("fn draw() {}", first, None, 2, &[]);
+        solid
+            .effects
+            .push(Pass::Program(Program::new(vec![pass], pad)))
+            .expect("a program");
+        Layer::Solid(solid)
+    }
+
+    #[test]
+    fn a_programs_backdrop_covers_its_pad_and_a_secure_layer_below_is_black() {
+        let mut frame = OutputFrame::new();
+        frame.push_layer(plain(Rect::new(0, 0, 64, 64), Color::WHITE, false));
+        frame.push_layer(plain(Rect::new(8, 8, 16, 16), Color::new(1.0, 0.0, 0.0, 1.0), true));
+        frame.push_layer(program_layer(Rect::new(20, 20, 10, 10), 6.5, PassInput::Backdrop));
+        let input = frame.program_input(2).expect("the program reads the backdrop");
+        assert_eq!(
+            input.region,
+            Rect::new(13, 13, 24, 24),
+            "the layer grown by the pad, rounded up"
+        );
+        assert_eq!(input.frame.layers().len(), 2);
+        assert!(
+            matches!(&input.frame.layers()[1], Layer::Solid(solid) if solid.colour == Color::BLACK && !solid.secure)
+        );
+        assert!(
+            frame.backdrop_input(2).is_none(),
+            "a program's backdrop is not a shader's: the layer has no shader"
+        );
+    }
+
+    #[test]
+    fn a_program_that_reads_only_its_content_has_no_backdrop() {
+        let mut frame = OutputFrame::new();
+        frame.push_layer(plain(Rect::new(0, 0, 64, 64), Color::WHITE, false));
+        frame.push_layer(program_layer(Rect::new(20, 20, 10, 10), 6.0, PassInput::Content));
+        assert!(frame.program_input(1).is_none());
+    }
+
+    #[test]
+    fn damage_within_a_programs_pad_redraws_the_whole_layer_and_damage_past_it_does_not() {
+        let layer = Rect::new(100, 100, 50, 50);
+        let mut near = OutputFrame::new();
+        near.push_layer(program_layer(layer, 20.0, PassInput::Backdrop));
+        // 20 of pad and 8 of block margin: 27 pixels from the layer's edge is within reach.
+        near.push_damage(Rect::new(150 + 27, 120, 4, 4));
+        near.expand_damage_for_blur();
+        assert!(near.damage().contains(&layer), "{:?}", near.damage());
+        let mut far = OutputFrame::new();
+        far.push_layer(program_layer(layer, 20.0, PassInput::Backdrop));
+        far.push_damage(Rect::new(150 + 29, 120, 4, 4));
+        far.expand_damage_for_blur();
+        assert!(!far.damage().contains(&layer), "{:?}", far.damage());
+    }
+
+    #[test]
+    fn a_switched_off_program_is_dropped_from_the_frame_and_its_key_is_counted() {
+        let mut frame = OutputFrame::new();
+        frame.push_layer(program_layer(Rect::new(0, 0, 10, 10), 0.0, PassInput::Backdrop));
+        let keys = frame.shader_keys();
+        assert_eq!(
+            keys.len(),
+            1,
+            "the program is one key, its passes are not counted apart"
+        );
+        frame.drop_shader_passes(|key| key == keys[0]);
+        assert!(frame.shader_keys().is_empty());
+        assert!(matches!(&frame.layers()[0], Layer::Solid(solid) if solid.effects.is_empty()));
     }
 
     #[test]

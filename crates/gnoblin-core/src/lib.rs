@@ -91,7 +91,7 @@ pub mod host {
     pub use crate::owned::Value;
     pub use crate::process::{Command, Process, ProcessExit, Signal, Stream};
     pub use crate::stage::WriteStage;
-    pub use crate::timed::{Effect, EffectKind, Timing};
+    pub use crate::timed::{Effect, EffectKind, ProgramPass, Timing};
     pub use crate::tree::{Adoption, Answer, Client, Node, PendingCall, Pixels, Rect};
     pub use crate::value::{CatalogMember, Class, MemberKind, NodeId, PluginValue, SignalEvent};
 }

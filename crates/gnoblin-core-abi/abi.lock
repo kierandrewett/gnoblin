@@ -55,6 +55,7 @@ const | EFFECT_BORDER | u32 = 3 | 1.0
 const | EFFECT_SHADER | u32 = 4 | 1.0
 const | EFFECT_BACKGROUND | u32 = 5 | 1.0
 const | EFFECT_FILTER | u32 = 6 | 1.0
+const | EFFECT_PROGRAM | u32 = 7 | 1.0
 const | VALUE_BYTES | u32 = 10 | 1.0
 const | VALUE_SECRET | u32 = 11 | 1.0
 const | VALUE_RECORD | u32 = 12 | 1.0
@@ -195,7 +196,7 @@ field | GnoblinValue.bits | u64 @16 +8 | 1.0
 field | GnoblinValue.ptr | *const c_void @24 +8 | 1.0
 field | GnoblinValue.len | usize @32 +8 | 1.0
 
-struct | GnoblinEffect | size 184 align 8 extensible | 1.0
+struct | GnoblinEffect | size 208 align 8 extensible | 1.0
 
 field | GnoblinEffect.size | u32 @0 +4 | 1.0
 field | GnoblinEffect.kind | u32 @4 +4 | 1.0
@@ -219,6 +220,19 @@ field | GnoblinEffect.colour | GnoblinStr @136 +16 | 1.0
 field | GnoblinEffect.source | GnoblinStr @152 +16 | 1.0
 field | GnoblinEffect.params | *const f64 @168 +8 | 1.0
 field | GnoblinEffect.n_params | usize @176 +8 | 1.0
+field | GnoblinEffect.program | *const GnoblinEffectPass @184 +8 | 1.0
+field | GnoblinEffect.n_program | usize @192 +8 | 1.0
+field | GnoblinEffect.pad | f64 @200 +8 | 1.0
+
+struct | GnoblinEffectPass | size 72 align 8 extensible | 1.0
+
+field | GnoblinEffectPass.size | u32 @0 +4 | 1.0
+field | GnoblinEffectPass.downscale | u32 @4 +4 | 1.0
+field | GnoblinEffectPass.source | GnoblinStr @8 +16 | 1.0
+field | GnoblinEffectPass.first | GnoblinStr @24 +16 | 1.0
+field | GnoblinEffectPass.second | GnoblinStr @40 +16 | 1.0
+field | GnoblinEffectPass.params | *const f64 @56 +8 | 1.0
+field | GnoblinEffectPass.n_params | usize @64 +8 | 1.0
 
 struct | GnoblinTiming | size 48 align 8 extensible | 1.0
 

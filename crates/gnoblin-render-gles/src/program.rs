@@ -144,3 +144,19 @@ pub(crate) fn link_user(device: &mut GlContext, source: &str, backdrop: bool) ->
         .program(&vertex_glsl, &fragment_glsl, 2)
         .map_err(|failure| ShaderError::new("effect", failure.stage, 0, 0, failure.log))
 }
+
+/// Compiles a pass of a plugin's program, as [`link_user`] compiles a shader: validated again here, written as GLSL, and
+/// linked with the shared block and the program's own block (`gnoblin_program`), the first input on unit 0 and the second
+/// where a shader's backdrop goes.
+///
+/// # Errors
+///
+/// A [`ShaderError`] when the source is refused, `naga` cannot write it, or the driver does not compile or link it.
+pub(crate) fn link_program_pass(device: &mut GlContext, source: &str) -> Result<Program, ShaderError> {
+    let validated = gnoblin_render_frame::shader::program::validate(source)?;
+    let vertex_glsl = translate(VERTEX, "vertex", Stage::Vertex)?;
+    let fragment_glsl = translate(validated.wgsl(), "program pass", Stage::Fragment)?;
+    device
+        .program(&vertex_glsl, &fragment_glsl, 2)
+        .map_err(|failure| ShaderError::new("program pass", failure.stage, 0, 0, failure.log))
+}

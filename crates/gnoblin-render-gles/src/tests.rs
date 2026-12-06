@@ -961,6 +961,7 @@ fn glass_over_edge(quad: Rect, opacity: f32, alpha: u8, downscale: f32) -> Optio
         opacity,
         src: TextureMap::WHOLE,
         backdrop: None,
+        program_backdrop: None,
     };
     renderer
         .paint(&frame, Scale::IDENTITY, &[Rect::new(0, 0, 64, 64)], Some(&glass))
