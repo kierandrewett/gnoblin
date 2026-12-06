@@ -95,10 +95,7 @@ pub fn kitchen_sink() -> Value {
                 ("command", list(vec![text("kgx")])),
             ])]),
         ),
-        (
-            "window-management",
-            table([("focus-mode", text("hover")), ("edge-tiling", flag(true))]),
-        ),
+        ("window-management", table([("check-alive-timeout", int(2000))])),
         (
             "workspaces",
             list(vec![

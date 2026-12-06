@@ -54,7 +54,7 @@ const REQUEST_DRAG_LIMIT_MS: f64 = 30_000.0;
 const SNAP_MARGIN: f64 = 4.0;
 
 /// Every request the compositor makes of a window, in the order of `client_request_kind`.
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 16] = [
     "maximize",
     "unmaximize",
     "fullscreen",
@@ -68,6 +68,9 @@ const KINDS: [&str; 13] = [
     "move",
     "resize",
     "menu",
+    "titlebar_double_click",
+    "titlebar_middle_click",
+    "titlebar_right_click",
 ];
 
 const MAXIMIZE: u32 = 1;
@@ -82,6 +85,9 @@ const LOWER: u32 = 9;
 const ACTIVATE: u32 = 10;
 const MOVE: u32 = 11;
 const RESIZE: u32 = 12;
+const TITLEBAR_DOUBLE_CLICK: u32 = 14;
+const TITLEBAR_MIDDLE_CLICK: u32 = 15;
+const TITLEBAR_RIGHT_CLICK: u32 = 16;
 
 /// The place of a request's name in `client_request_kind`, counted from 1.
 fn kind_of(name: &str) -> Option<u32> {
@@ -237,7 +243,8 @@ pub(crate) fn on_request(rt: &Rc<Runtime>, node: u64, request: &str, x: f64, y: 
 }
 
 /// Answers `kind` for `client` as the stock policy does. A move or resize starts from `pressed`, the press that holds the pointer, when
-/// the request named one: the client asked once the pointer had left its drag threshold, and the window takes the pointer's whole way.
+/// the request named one: the client asked once the pointer had left its drag threshold, and the window takes the pointer's whole way. A
+/// click on the window's own titlebar does what `window_state` says for it.
 fn answer(rt: &Rc<Runtime>, client: u64, kind: u32, pressed: Option<Pt>) {
     match kind {
         MAXIMIZE => drop(maximise(rt, client)),
@@ -252,7 +259,49 @@ fn answer(rt: &Rc<Runtime>, client: u64, kind: u32, pressed: Option<Pt>) {
         ACTIVATE => drop(present(rt, client)),
         MOVE => drop(begin_move(rt, client, pressed)),
         RESIZE => drop(begin_resize(rt, client, pressed)),
+        TITLEBAR_DOUBLE_CLICK | TITLEBAR_MIDDLE_CLICK | TITLEBAR_RIGHT_CLICK => titlebar_click(rt, client, kind),
         _ => {}
+    }
+}
+
+/// A click on a window's own titlebar: the request its action names (`window_state.titlebar_double_click` and the others), which the
+/// listeners hear as any request, so the window menu answers `menu`, anchored where the pointer is. The two half maximises have no
+/// request yet and do nothing, as `none`.
+fn titlebar_click(rt: &Rc<Runtime>, client: u64, kind: u32) {
+    let settings = super::wm_settings(rt.ctx);
+    let action = match kind {
+        TITLEBAR_DOUBLE_CLICK => settings.double_click,
+        TITLEBAR_MIDDLE_CLICK => settings.middle_click,
+        _ => settings.right_click,
+    };
+    let request = match action {
+        super::TITLEBAR_TOGGLE_MAXIMIZE if nodes::flag(&rt.g, client, "maximised") => "unmaximize",
+        super::TITLEBAR_TOGGLE_MAXIMIZE => "maximize",
+        super::TITLEBAR_MINIMIZE => "minimize",
+        super::TITLEBAR_LOWER => "lower",
+        super::TITLEBAR_MENU => "menu",
+        _ => return,
+    };
+    let (x, y) = nodes::pointer(&rt.g).unwrap_or((0.0, 0.0));
+    on_request(rt, client, request, x, y, 0);
+}
+
+/// A `titlebar_action` value a plugin wrote.
+fn titlebar_action(value: &Val) -> Res<u32> {
+    let action = value.enum_value()?;
+    let known = [
+        super::TITLEBAR_TOGGLE_MAXIMIZE,
+        super::TITLEBAR_TOGGLE_MAXIMIZE_HORIZONTALLY,
+        super::TITLEBAR_TOGGLE_MAXIMIZE_VERTICALLY,
+        super::TITLEBAR_MINIMIZE,
+        super::TITLEBAR_LOWER,
+        super::TITLEBAR_MENU,
+        super::TITLEBAR_NONE,
+    ];
+    if known.contains(&action) {
+        Ok(action)
+    } else {
+        Err(Fail::type_error(format!("{action} is not a titlebar_action")))
     }
 }
 
@@ -435,24 +484,22 @@ fn present(rt: &Rc<Runtime>, client: u64) -> bool {
 
 // ---- the drags a move or resize request starts -------------------------------------------------------------------------------------------
 
-/// The seat's rules for a drag: how far a window may leave the work area, and whether the edges tile.
-fn seat_rules(rt: &Runtime) -> (u32, bool) {
-    let seat = nodes::seat(&rt.g);
-    let constraint = match seat.as_ref().and_then(|seat| seat.get_text("drag_constraint").ok()) {
-        Some(rule) if rule == "minimum_strip" => STD_CONSTRAINT_MINIMUM_STRIP,
-        _ => STD_CONSTRAINT_WORK_AREA,
+/// The rules for a drag (`window_state.constrain_drag_to_work_area` and `edge_tiling`): how far a window may leave the work area, and
+/// whether the edges tile.
+pub(super) fn drag_rules(rt: &Runtime) -> (u32, bool) {
+    let settings = super::wm_settings(rt.ctx);
+    let constraint = if settings.constrain_drag {
+        STD_CONSTRAINT_WORK_AREA
+    } else {
+        STD_CONSTRAINT_MINIMUM_STRIP
     };
-    let edge_tiling = seat
-        .as_ref()
-        .and_then(|seat| seat.get_bool("edge_tiling").ok())
-        .unwrap_or(false);
-    (constraint, edge_tiling)
+    (constraint, settings.edge_tiling)
 }
 
 /// The step of a drag a request started, with the pointer at `at`.
 fn step(rt: &Runtime, client: u64, origin: Pt, at: Pt) -> DragCtx {
     let bounds = nodes::rect_of(&rt.g, client);
-    let (constraint, edge_tiling) = seat_rules(rt);
+    let (constraint, edge_tiling) = drag_rules(rt);
     DragCtx {
         client: Some(client),
         position: at,
@@ -796,6 +843,56 @@ pub(super) fn register(builder: &mut Builder) {
                 Some(Rc::clone(value.closure()?))
             };
             Ok(())
+        })
+        .get("edge_tiling", |_, cx| {
+            Ok(Val::Bool(super::wm_settings(cx.ctx()).edge_tiling))
+        })
+        .set("edge_tiling", |_, cx, value| {
+            let on = value.bool()?;
+            edit(cx.ctx(), |st| {
+                st.wm.edge_tiling = on;
+                Ok(())
+            })
+        })
+        .get("constrain_drag_to_work_area", |_, cx| {
+            Ok(Val::Bool(super::wm_settings(cx.ctx()).constrain_drag))
+        })
+        .set("constrain_drag_to_work_area", |_, cx, value| {
+            let on = value.bool()?;
+            edit(cx.ctx(), |st| {
+                st.wm.constrain_drag = on;
+                Ok(())
+            })
+        })
+        .get("titlebar_double_click", |_, cx| {
+            Ok(enumeration(super::wm_settings(cx.ctx()).double_click))
+        })
+        .set("titlebar_double_click", |_, cx, value| {
+            let action = titlebar_action(&value)?;
+            edit(cx.ctx(), |st| {
+                st.wm.double_click = action;
+                Ok(())
+            })
+        })
+        .get("titlebar_middle_click", |_, cx| {
+            Ok(enumeration(super::wm_settings(cx.ctx()).middle_click))
+        })
+        .set("titlebar_middle_click", |_, cx, value| {
+            let action = titlebar_action(&value)?;
+            edit(cx.ctx(), |st| {
+                st.wm.middle_click = action;
+                Ok(())
+            })
+        })
+        .get("titlebar_right_click", |_, cx| {
+            Ok(enumeration(super::wm_settings(cx.ctx()).right_click))
+        })
+        .set("titlebar_right_click", |_, cx, value| {
+            let action = titlebar_action(&value)?;
+            edit(cx.ctx(), |st| {
+                st.wm.right_click = action;
+                Ok(())
+            })
         })
         .method("start", |_, cx, _| {
             let rt = runtime_of(cx)?;

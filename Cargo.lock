@@ -1181,7 +1181,6 @@ name = "gnoblin-compat-wayland-gtk-shell1"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin-compat-core",
- "gnoblin-config",
  "gnoblin-log",
  "gnoblin-types",
  "gnoblin-wayland",
@@ -1954,6 +1953,7 @@ name = "gnoblin-plugin-window-state"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-kdl",
 ]
 
 [[package]]

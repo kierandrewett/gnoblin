@@ -809,12 +809,15 @@ fn a_file_that_cannot_be_read_gives_no_document_and_the_message_names_it() {
 
 #[test]
 fn an_old_spelling_is_an_error_at_the_place_it_was_written() {
-    let document = document("window-management {\n    focus-mode \"sloppy\"\n}\n");
+    let document = document("input {\n    touchpad {\n        tap-button-map \"lrm\"\n    }\n}\n");
     assert!(document.has_errors());
     let found = document.messages();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("error: config.kdl:2:16: "), "{found:?}");
-    assert!(found[0].contains("one of click, hover, hover-strict"), "{found:?}");
+    assert!(found[0].starts_with("error: config.kdl:3:24: "), "{found:?}");
+    assert!(
+        found[0].contains("one of default, left-right-middle, left-middle-right"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -1141,8 +1144,8 @@ fn the_approved_sample_is_accepted_and_merges_the_drop_in_into_the_output() {
         &Value::Bool(true)
     );
     assert_eq!(
-        value_at(config.document(), &["window-management", "focus-mode"]),
-        &Value::string("hover")
+        value_at(config.document(), &["window-management", "check-alive-timeout"]),
+        &Value::Integer(8000)
     );
 }
 

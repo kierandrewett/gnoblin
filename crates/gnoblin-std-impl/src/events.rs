@@ -74,6 +74,7 @@ impl State {
             slides: Vec::new(),
             holding: HashMap::new(),
             policy: Policy::default(),
+            wm: crate::policy::WmSettings::default(),
             last_focus: None,
             active_written: None,
             list_written: None,

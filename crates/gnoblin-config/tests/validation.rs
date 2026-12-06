@@ -74,13 +74,17 @@ fn every_problem_is_reported_at_once() {
     let document = table([
         ("compositor", table([("debug2", flag(true))])),
         ("cursor", table([("size", int(0))])),
-        ("window-management", table([("edge-tiling", text("yes"))])),
+        ("window-management", table([("check-alive-timeout", text("yes"))])),
     ]);
     let problems = problems(document);
     let paths: Vec<&str> = problems.iter().map(|problem| problem.0.as_str()).collect();
     assert_eq!(
         paths,
-        vec!["compositor.debug2", "cursor.size", "window-management.edge-tiling"],
+        vec![
+            "compositor.debug2",
+            "cursor.size",
+            "window-management.check-alive-timeout"
+        ],
         "one reload reports every problem, in document order"
     );
 }
@@ -195,6 +199,26 @@ fn a_key_an_older_release_had_is_an_unknown_key_like_any_other() {
             table([("window-management", table([("disable-workarounds", flag(true))]))]),
             "window-management.disable-workarounds",
         ),
+        // Focus, raising, titlebar clicks and drags moved to the bundled `window-state` plugin's block.
+        (
+            table([("window-management", table([("focus-mode", text("hover"))]))]),
+            "window-management.focus-mode",
+        ),
+        (
+            table([("window-management", table([("edge-tiling", flag(true))]))]),
+            "window-management.edge-tiling",
+        ),
+        (
+            table([(
+                "window-management",
+                table([("action-right-click-titlebar", text("menu"))]),
+            )]),
+            "window-management.action-right-click-titlebar",
+        ),
+        (
+            table([("window-management", table([("attach-modal-dialogs", flag(true))]))]),
+            "window-management.attach-modal-dialogs",
+        ),
         (
             table([(
                 "extensions",
@@ -233,23 +257,20 @@ fn a_key_an_older_release_had_is_an_unknown_key_like_any_other() {
 
 #[test]
 fn a_spelling_an_older_release_accepted_is_refused_like_any_other_wrong_value() {
-    // `sloppy` and `lrm` were once accepted as other spellings of `hover` and `left-right-middle`. There is one spelling for
-    // each value now, and the error lists them.
-    let found = problems(table([("window-management", table([("focus-mode", text("sloppy"))]))]));
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].0, "window-management.focus-mode");
-    match &found[0].1 {
-        Fault::UnsupportedValue { expected } => {
-            assert_eq!(expected, "one of click, hover, hover-strict");
-        }
-        other => panic!("expected an unsupported value, got {other:?}"),
-    }
+    // `lrm` was once accepted as another spelling of `left-right-middle`. There is one spelling for each value now, and
+    // the error lists them.
     let found = problems(table([(
         "input",
         table([("touchpad", table([("tap-button-map", text("lrm"))]))]),
     )]));
+    assert_eq!(found.len(), 1);
     assert_eq!(found[0].0, "input.touchpad.tap-button-map");
-    assert!(matches!(found[0].1, Fault::UnsupportedValue { .. }));
+    match &found[0].1 {
+        Fault::UnsupportedValue { expected } => {
+            assert_eq!(expected, "one of default, left-right-middle, left-middle-right");
+        }
+        other => panic!("expected an unsupported value, got {other:?}"),
+    }
 }
 
 #[test]

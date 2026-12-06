@@ -1,7 +1,7 @@
 //! The compositor settings a configuration observer sets by key (`setting_set`).
 //!
-//! The mechanism is core's (the frame's zoom and colour passes, the node effect that flashes, the seat policy the engine
-//! publishes); what a document means by "invert", "2x" or "hover" is the provider's. The keys, the kind of value each takes,
+//! The mechanism is core's (the frame's zoom and colour passes, the node effect that flashes, the liveness pings); what a
+//! document means by "invert" or "2x" is the provider's. The keys, the kind of value each takes,
 //! the defaults and the encodings are one table, [`gnoblin_config::observer`], which std's observer writes with and this
 //! module reads with; this module is the only place that knows what each value does to the session.
 
@@ -11,18 +11,13 @@ use gnoblin_config::VisualBellType;
 use gnoblin_config::observer::{ObserverSettings, SettingGroup};
 pub use gnoblin_config::observer::{SettingError, SettingValue};
 use gnoblin_render_frame::frame::{MAX_ZOOM, MIN_ZOOM};
-use gnoblin_wayland::{BellFlash, ControlHandle, MotionPolicy, Setting, TitlebarActions};
-use gnoblin_wm_api::WmOptions;
+use gnoblin_wayland::{BellFlash, ControlHandle, MotionPolicy, Setting};
 
 /// What a key changed, for the engine to be told.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum SettingEffect {
-    /// The window management options, titlebar gestures and check-alive timeout, as a set.
-    WindowManagement {
-        options: WmOptions,
-        titlebar: TitlebarActions,
-        check_alive_timeout: Duration,
-    },
+    /// The check-alive timeout: how long a client may leave a ping unanswered; zero stops the pings.
+    CheckAlive(Duration),
     /// One compositor setting.
     Compositor(Setting),
 }
@@ -31,11 +26,7 @@ impl SettingEffect {
     /// Tells the session.
     pub(super) fn deliver(self, control: &ControlHandle) {
         match self {
-            Self::WindowManagement {
-                options,
-                titlebar,
-                check_alive_timeout,
-            } => control.set_window_management(options, titlebar, check_alive_timeout),
+            Self::CheckAlive(timeout) => control.set_check_alive_timeout(timeout),
             Self::Compositor(setting) => control.setting_set(setting),
         }
     }
@@ -43,7 +34,7 @@ impl SettingEffect {
 
 /// The groups in the order a session that attaches is told them.
 const GROUPS: [SettingGroup; 5] = [
-    SettingGroup::WindowManagement,
+    SettingGroup::CheckAlive,
     SettingGroup::Zoom,
     SettingGroup::ColourFilter,
     SettingGroup::BellFlash,
@@ -55,8 +46,8 @@ const GROUPS: [SettingGroup; 5] = [
 pub(super) struct HeldSettings {
     /// What every key set so far says, over the values the session starts with.
     values: ObserverSettings,
-    /// The groups a key was set in. Before one is, the engine keeps what it started with: for the window management set
-    /// the defaults, for the window motion instant parts.
+    /// The groups a key was set in. Before one is, the engine keeps what it started with: for the check-alive timeout the
+    /// default, for the window motion instant parts.
     set: Vec<SettingGroup>,
 }
 
@@ -74,15 +65,7 @@ impl HeldSettings {
     fn effect(&self, group: SettingGroup) -> SettingEffect {
         let values = &self.values;
         match group {
-            SettingGroup::WindowManagement => SettingEffect::WindowManagement {
-                options: values.wm,
-                titlebar: TitlebarActions {
-                    double_click: values.titlebar_double_click,
-                    middle_click: values.titlebar_middle_click,
-                    right_click: values.titlebar_right_click,
-                },
-                check_alive_timeout: Duration::from_millis(values.check_alive_timeout_ms),
-            },
+            SettingGroup::CheckAlive => SettingEffect::CheckAlive(Duration::from_millis(values.check_alive_timeout_ms)),
             SettingGroup::Zoom => {
                 // A zoom of one is the identity and is no magnifier; one past the frame's ceiling is clamped, not dropped.
                 let zoom = values.zoom.clamp(f64::from(MIN_ZOOM), f64::from(MAX_ZOOM)) as f32;
@@ -115,9 +98,7 @@ impl HeldSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gnoblin_config::TitlebarAction;
     use gnoblin_config::observer::{KEYS, encode_colour_matrix};
-    use gnoblin_wm_api::FocusMode;
 
     #[test]
     fn the_motion_keys_set_the_parts_of_one_policy_and_the_parts_not_set_are_instant() {
@@ -221,33 +202,12 @@ mod tests {
     }
 
     #[test]
-    fn each_window_management_key_changes_one_field_and_answers_the_whole_set() {
+    fn the_check_alive_key_answers_the_timeout() {
         let mut settings = HeldSettings::default();
-        settings.set("wm.edge_tiling", &SettingValue::Bool(true)).expect("sets");
-        settings
-            .set("wm.focus_mode", &SettingValue::Text("hover-strict".into()))
-            .expect("sets");
-        settings
-            .set("wm.auto_raise_delay", &SettingValue::Uint(250))
-            .expect("sets");
-        settings
-            .set("wm.titlebar.double_click", &SettingValue::Text("minimize".into()))
-            .expect("sets");
-        let Ok(SettingEffect::WindowManagement {
-            options,
-            titlebar,
-            check_alive_timeout,
-        }) = settings.set("wm.check_alive_timeout", &SettingValue::Uint(1500))
-        else {
-            panic!("a window management key answers the window management set");
-        };
-        assert!(options.edge_tiling);
-        assert_eq!(options.focus_mode, FocusMode::HoverStrict);
-        assert_eq!(options.auto_raise_delay, 250);
-        assert!(options.raise_on_click, "an unset key keeps its default");
-        assert_eq!(titlebar.double_click, TitlebarAction::Minimize);
-        assert_eq!(titlebar.right_click, TitlebarActions::default().right_click);
-        assert_eq!(check_alive_timeout, Duration::from_millis(1500));
+        assert_eq!(
+            settings.set("wm.check_alive_timeout", &SettingValue::Uint(1500)),
+            Ok(SettingEffect::CheckAlive(Duration::from_millis(1500)))
+        );
     }
 
     #[test]
@@ -258,15 +218,15 @@ mod tests {
             Err(SettingError::UnknownKey)
         );
         assert_eq!(
-            settings.set("wm.edge_tiling", &SettingValue::Text("yes".into())),
-            Err(SettingError::WrongType("a boolean"))
+            settings.set("wm.check_alive_timeout", &SettingValue::Text("yes".into())),
+            Err(SettingError::WrongType("an unsigned integer"))
         );
         assert!(matches!(
-            settings.set("wm.focus_mode", &SettingValue::Text("sideways".into())),
+            settings.set("bell.flash", &SettingValue::Text("sideways".into())),
             Err(SettingError::Refused(_))
         ));
         assert!(matches!(
-            settings.set("wm.auto_raise_delay", &SettingValue::Int(-1)),
+            settings.set("wm.check_alive_timeout", &SettingValue::Int(-1)),
             Err(SettingError::Refused(_))
         ));
         assert!(settings.all().is_empty(), "a refused key is not kept");
@@ -280,7 +240,7 @@ mod tests {
             .set("bell.flash", &SettingValue::Text("frame".into()))
             .expect("sets");
         settings
-            .set("wm.raise_on_click", &SettingValue::Bool(false))
+            .set("wm.check_alive_timeout", &SettingValue::Uint(800))
             .expect("sets");
         let all = settings.all();
         assert_eq!(all.len(), 2);
@@ -289,22 +249,14 @@ mod tests {
 
     #[test]
     fn the_tables_defaults_are_what_the_engine_starts_with() {
-        // Before an observer sets a window management key the engine runs its own configuration; the first key sends the
-        // whole set, so the keys not set must be what the engine already had.
+        // Before an observer sets a key the engine runs its own configuration, so the table's defaults must be what the
+        // engine already had.
         let engine = gnoblin_wayland::Config::default();
         let defaults = ObserverSettings::DEFAULT;
-        assert_eq!(defaults.wm, engine.wm);
         assert_eq!(
             Duration::from_millis(defaults.check_alive_timeout_ms),
             engine.check_alive_timeout
         );
-        let Some(SettingEffect::WindowManagement { titlebar, .. }) = HeldSettings::default()
-            .set("wm.edge_tiling", &SettingValue::Bool(false))
-            .ok()
-        else {
-            panic!("a window management key answers the window management set");
-        };
-        assert_eq!(titlebar, TitlebarActions::default());
         assert_eq!(
             HeldSettings::default().set("motion.retarget_ms", &SettingValue::Uint(0)),
             Ok(SettingEffect::Compositor(Setting::Motion(MotionPolicy::INSTANT)))
@@ -329,7 +281,7 @@ mod tests {
         assert_eq!(
             settings.all(),
             vec![
-                settings.effect(SettingGroup::WindowManagement),
+                SettingEffect::CheckAlive(Duration::from_millis(ObserverSettings::DEFAULT.check_alive_timeout_ms)),
                 SettingEffect::Compositor(Setting::Zoom(Some(3.0))),
                 SettingEffect::Compositor(Setting::ColourFilter(Some([[0.5; 5]; 4]))),
                 SettingEffect::Compositor(Setting::BellFlash(BellFlash::Fullscreen)),

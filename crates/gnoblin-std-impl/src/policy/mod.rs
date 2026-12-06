@@ -42,6 +42,50 @@ pub(crate) struct PolicyWorld {
     reposition: reposition::KeyMode,
 }
 
+/// `titlebar_action`'s values, counted from 1 in the catalog's order.
+pub(crate) const TITLEBAR_TOGGLE_MAXIMIZE: u32 = 1;
+pub(crate) const TITLEBAR_TOGGLE_MAXIMIZE_HORIZONTALLY: u32 = 2;
+pub(crate) const TITLEBAR_TOGGLE_MAXIMIZE_VERTICALLY: u32 = 3;
+pub(crate) const TITLEBAR_MINIMIZE: u32 = 4;
+pub(crate) const TITLEBAR_LOWER: u32 = 5;
+pub(crate) const TITLEBAR_MENU: u32 = 6;
+pub(crate) const TITLEBAR_NONE: u32 = 7;
+
+/// The window management settings a plugin gives the library (the bundled `window-state` plugin: its block of `config.kdl`). They are
+/// the library's, one value for the session, so the focus policy of one plugin and the titlebar of another read the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WmSettings {
+    /// `focus_policy.settings`.
+    pub(crate) focus: focus::Settings,
+    /// `window_state.edge_tiling`: a move drag dropped at a screen edge tiles the window.
+    pub(crate) edge_tiling: bool,
+    /// `window_state.constrain_drag_to_work_area`: a dragged frame stays inside the work area, else only a strip of it on screen.
+    pub(crate) constrain_drag: bool,
+    /// `window_state.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click`: `titlebar_action` values.
+    pub(crate) double_click: u32,
+    pub(crate) middle_click: u32,
+    pub(crate) right_click: u32,
+}
+
+impl Default for WmSettings {
+    /// The documented defaults (`docs/guides/window-management.md`).
+    fn default() -> WmSettings {
+        WmSettings {
+            focus: focus::Settings::default(),
+            edge_tiling: true,
+            constrain_drag: true,
+            double_click: TITLEBAR_TOGGLE_MAXIMIZE,
+            middle_click: TITLEBAR_LOWER,
+            right_click: TITLEBAR_MENU,
+        }
+    }
+}
+
+/// The settings in force.
+pub(crate) fn wm_settings(ctx: gnoblin_core_abi::GnoblinCtx) -> WmSettings {
+    crate::object::record::look(ctx, |st| Ok(st.wm)).unwrap_or_default()
+}
+
 /// Implements the classes of the policy.
 pub(crate) fn register(builder: &mut Builder) {
     focus::register(builder);

@@ -30,10 +30,6 @@ macro_rules! veq {
     };
 }
 
-fn text(value: &str) -> MirrorValue {
-    MirrorValue::Text(value.to_owned())
-}
-
 fn record(fields: Vec<Val>) -> Val {
     Val::Record { class: 0, fields }
 }
@@ -73,8 +69,22 @@ fn set(rig: &mut Rig, id: u64, key: &str, value: MirrorValue) {
     rig.settle();
 }
 
-fn seat(rig: &mut Rig, key: &str, value: MirrorValue) {
-    set(rig, SEAT, key, value);
+/// The places of `focus_settings`' fields.
+const MODE: usize = 0;
+const NEW_WINDOWS: usize = 1;
+const RAISE: usize = 2;
+const AUTO_RAISE: usize = 3;
+const DELAY: usize = 4;
+const REST: usize = 5;
+
+/// Sets std's focus settings (`focus_policy.settings`) as the bundled `window-state` plugin does from its block: the defaults, with
+/// the fields `change` names by their place.
+fn focus_settings(rig: &Rig, change: &[(usize, Val)]) {
+    let mut fields = vec![en(1), en(2), b(true), b(false), d(500.0), b(false)];
+    for (at, value) in change {
+        fields[*at] = value.clone();
+    }
+    focus_policy(rig).set("settings", record(fields));
 }
 
 fn edge(rig: &mut Rig, window: u64, kind: &str) {
@@ -208,31 +218,33 @@ fn the_focus_predicates_answer_for_the_settings() {
 }
 
 #[test]
-fn the_settings_are_the_seats_with_its_words_translated() {
-    let mut rig = Rig::scratch_policy(0);
+fn the_settings_are_the_defaults_until_a_plugin_sets_them_and_a_value_out_of_range_is_refused() {
+    let rig = Rig::scratch_policy(0);
     let focus = focus_policy(&rig);
     let read = |focus: &W| match focus.get("settings") {
         Val::Record { fields, .. } => fields,
         other => panic!("{other:?}"),
     };
-    veq!(read(&focus)[0], en(1), "a seat that says nothing is click focus");
-    seat(&mut rig, "focus_mode", text("hover"));
-    veq!(read(&focus)[0], en(2));
-    seat(&mut rig, "focus_mode", text("hover-strict"));
-    veq!(read(&focus)[0], en(3));
-    seat(&mut rig, "focus_new_windows", text("allow"));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
+    veq!(read(&focus)[MODE], en(1), "no plugin set them: click focus");
+    focus_settings(&rig, &[(MODE, en(2))]);
+    veq!(read(&focus)[MODE], en(2));
+    focus_settings(&rig, &[(MODE, en(3)), (NEW_WINDOWS, en(1)), (DELAY, d(40.0))]);
     let fields = read(&focus);
-    veq!((fields[1].clone(), fields[4].clone()), (en(1), d(40.0)));
-    seat(&mut rig, "focus_mode", text("sticky"));
+    veq!(
+        (fields[MODE].clone(), fields[NEW_WINDOWS].clone(), fields[DELAY].clone()),
+        (en(3), en(1), d(40.0)),
+        "every plugin reads the settings one plugin set"
+    );
     let member = focus
         .api
         .member(focus.class, abi::MEMBER_PROPERTY, "settings")
         .expect("settings");
+    let negative = record(vec![en(1), en(2), b(true), b(false), d(-1.0), b(false)]);
     assert!(
-        focus.api.get(focus.obj, member).is_err(),
-        "an unknown seat mode is refused"
+        focus.api.set(focus.obj, member, &negative).is_err(),
+        "a negative auto-raise delay is refused"
     );
+    veq!(read(&focus)[DELAY], d(40.0), "a refused value changes nothing");
 }
 
 // ---- the focus policy, through the plugin ----------------------------------------------------------------------------------------------
@@ -273,9 +285,9 @@ fn a_click_focuses_the_window_and_raises_it_when_raise_on_click_is_on() {
 }
 
 #[test]
-fn a_click_only_focuses_when_the_seat_says_raise_on_click_is_off() {
+fn a_click_only_focuses_when_the_settings_turn_raise_on_click_off() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "raise_on_click", MirrorValue::Bool(false));
+    focus_settings(&rig, &[(RAISE, b(false))]);
     let (_focus, _clock) = started_focus(&rig);
     edge(&mut rig, 3, "press");
     veq!(focus_of(&rig), 3);
@@ -294,7 +306,7 @@ fn click_mode_ignores_the_pointer_over_a_window() {
 #[test]
 fn sloppy_focus_follows_the_pointer_on_entry_and_keeps_focus_on_leave() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
+    focus_settings(&rig, &[(MODE, en(2))]);
     let (_focus, _clock) = started_focus(&rig);
     edge(&mut rig, 4, "enter");
     veq!(focus_of(&rig), 4);
@@ -307,7 +319,7 @@ fn sloppy_focus_follows_the_pointer_on_entry_and_keeps_focus_on_leave() {
 #[test]
 fn follow_mouse_focuses_on_entry_only_and_clears_focus_when_the_pointer_leaves_the_focused_window() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover-strict"));
+    focus_settings(&rig, &[(MODE, en(3))]);
     let (_focus, _clock) = started_focus(&rig);
     edge(&mut rig, 4, "enter");
     edge(&mut rig, 4, "motion");
@@ -321,7 +333,7 @@ fn follow_mouse_focuses_on_entry_only_and_clears_focus_when_the_pointer_leaves_t
 #[test]
 fn a_window_pressed_holds_hover_focus_until_the_button_is_released() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
+    focus_settings(&rig, &[(MODE, en(2))]);
     let (_focus, _clock) = started_focus(&rig);
     edge(&mut rig, 3, "press");
     veq!(focus_of(&rig), 3);
@@ -336,9 +348,7 @@ fn a_window_pressed_holds_hover_focus_until_the_button_is_released() {
 #[test]
 fn auto_raise_lifts_the_hovered_focused_window_after_the_delay_unless_the_pointer_left() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
-    seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
+    focus_settings(&rig, &[(MODE, en(2)), (AUTO_RAISE, b(true)), (DELAY, d(40.0))]);
     let (_focus, clock) = started_focus(&rig);
     edge(&mut rig, 3, "enter");
     veq!(focus_of(&rig), 3, "entering focuses at once; the raise waits");
@@ -359,13 +369,12 @@ fn auto_raise_lifts_the_hovered_focused_window_after_the_delay_unless_the_pointe
 #[test]
 fn auto_raise_is_off_by_default_and_a_window_that_lost_focus_is_not_raised() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
+    focus_settings(&rig, &[(MODE, en(2))]);
     let (_focus, clock) = started_focus(&rig);
     edge(&mut rig, 3, "enter");
     clock.advance(&mut rig, 30);
     veq!(order(&rig, &[3, 4]), [3, 4], "auto_raise is false");
-    seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
+    focus_settings(&rig, &[(MODE, en(2)), (AUTO_RAISE, b(true)), (DELAY, d(40.0))]);
     edge(&mut rig, 4, "leave");
     edge(&mut rig, 3, "enter");
     set(&mut rig, SEAT, "focus", MirrorValue::Node(4));
@@ -380,8 +389,7 @@ fn auto_raise_is_off_by_default_and_a_window_that_lost_focus_is_not_raised() {
 #[test]
 fn a_pointer_rest_focuses_after_the_rest_time_and_a_leave_cancels_it() {
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
-    seat(&mut rig, "focus_change_on_pointer_rest", MirrorValue::Bool(true));
+    focus_settings(&rig, &[(MODE, en(2)), (REST, b(true))]);
     let (_focus, clock) = started_focus(&rig);
     edge(&mut rig, 4, "enter");
     veq!(focus_of(&rig), 0, "a rest is not an entry");
@@ -397,9 +405,7 @@ fn a_pointer_rest_focuses_after_the_rest_time_and_a_leave_cancels_it() {
 fn with_no_clock_given_the_delays_run_by_the_cores_clock_and_a_restart_keeps_it() {
     // The plugin gave `now` to no one: the delays are due on the clock that wakes the toolkit for them, which is the one `Rig::advance` moves.
     let mut rig = Rig::scratch_policy(2);
-    seat(&mut rig, "focus_mode", text("hover"));
-    seat(&mut rig, "auto_raise", MirrorValue::Bool(true));
-    seat(&mut rig, "auto_raise_delay", MirrorValue::Int(40));
+    focus_settings(&rig, &[(MODE, en(2)), (AUTO_RAISE, b(true)), (DELAY, d(40.0))]);
     let focus = focus_policy(&rig);
     focus.call("start", &[]);
     edge(&mut rig, 3, "enter");
@@ -523,6 +529,32 @@ fn a_close_request_asks_the_window_to_close() {
             .iter()
             .any(|(node, name)| *node == 3 && name == "close")
     );
+}
+
+/// A click on a window's own titlebar (`gtk_shell1`) arrives as a request; the stock answer is the action `window_state` names for
+/// it, which a plugin sets (the bundled `window-state` plugin from its block).
+#[test]
+fn a_click_on_a_windows_own_titlebar_does_what_window_state_says() {
+    let mut rig = Rig::scratch_policy(3);
+    let state = started_state(&rig);
+    request(&mut rig, 3, "titlebar_double_click");
+    veq!(
+        rig.comp.flag(3, "maximised"),
+        Some(true),
+        "the stock double click maximises"
+    );
+    request(&mut rig, 3, "titlebar_double_click");
+    veq!(rig.comp.flag(3, "maximised"), Some(false), "and takes it back");
+    request(&mut rig, 5, "titlebar_middle_click");
+    veq!(order(&rig, &[3, 4, 5])[0], 5, "the stock middle click lowers");
+    // `titlebar_action` counts from 1: minimize is 4 and none is 7.
+    state.set("titlebar_middle_click", en(4));
+    request(&mut rig, 4, "titlebar_middle_click");
+    veq!(rig.comp.flag(4, "minimised"), Some(true));
+    state.set("titlebar_double_click", en(7));
+    request(&mut rig, 3, "titlebar_double_click");
+    veq!(rig.comp.flag(3, "maximised"), Some(false), "`none` does nothing");
+    veq!(state.get("titlebar_middle_click"), en(4), "the setting reads back");
 }
 
 #[test]
@@ -844,7 +876,8 @@ fn the_mode_refuses_a_maximised_window_and_the_closing_of_its_window_puts_it_bac
 #[test]
 fn a_window_a_mode_unsnapped_is_snapped_again_when_the_mode_is_cancelled() {
     let (mut rig, mode) = floating_world();
-    seat(&mut rig, "edge_tiling", MirrorValue::Bool(true));
+    rig.make("window_state", &[]).set("edge_tiling", b(true));
+    rig.settle();
     let state = match rig.function("client_state", "of", &[rig.client(3)]) {
         Val::Object { class, obj } => W {
             api: rig.api,

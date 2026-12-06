@@ -1,18 +1,17 @@
 //! The protocol's values, mapped onto the compositor's.
 //!
-//! Everything here is a pure function of the protocol's own numbers and the three
-//! configured titlebar actions, so the mapping is testable without a socket, a seat
-//! or a session. The dispatch in [`crate::global`] performs what this module answers;
-//! nothing here touches a surface.
+//! Everything here is a pure function of the protocol's own numbers, so the mapping is
+//! testable without a socket, a seat or a session. The dispatch in [`crate::global`]
+//! performs what this module answers; nothing here touches a surface.
 //!
 //! The one rule the module exists for: a gesture is **not** an action. GTK sends
 //! `double_click`, `middle_click` or `right_click`, and which of those maximises,
-//! lowers or opens a menu is `window_management`'s decision. A mapping that baked the
-//! actions in would make the configuration a lie for exactly the applications that
-//! draw their own titlebars.
+//! lowers or opens a menu is the plugin's decision (std's `window_state.titlebar_*`,
+//! which the bundled `window-state` plugin sets from its block of `config.kdl`). A
+//! mapping that baked the actions in would make that setting a lie for exactly the
+//! applications that draw their own titlebars.
 
-use gnoblin_config::TitlebarAction;
-use gnoblin_wayland::TitlebarActions;
+use gnoblin_wayland::TitlebarGesture;
 
 /// The three titlebar gestures the protocol defines.
 ///
@@ -53,25 +52,25 @@ impl Gesture {
             raw => Err(UnknownGesture { raw }),
         }
     }
-}
 
-/// The configured action a gesture names.
-#[must_use]
-pub fn action_for(gesture: Gesture, actions: &TitlebarActions) -> TitlebarAction {
-    match gesture {
-        Gesture::DoubleClick => actions.double_click,
-        Gesture::RightClick => actions.right_click,
-        Gesture::MiddleClick => actions.middle_click,
+    /// The compositor's name for the gesture, which the session hands to the plugin.
+    #[must_use]
+    pub fn titlebar(self) -> TitlebarGesture {
+        match self {
+            Self::DoubleClick => TitlebarGesture::DoubleClick,
+            Self::RightClick => TitlebarGesture::RightClick,
+            Self::MiddleClick => TitlebarGesture::MiddleClick,
+        }
     }
 }
 
-/// The gesture a client sent, resolved to the action the configuration declares.
+/// The gesture a client sent, in the compositor's words.
 ///
 /// # Errors
 ///
 /// [`UnknownGesture`] for a number the protocol does not define.
-pub fn resolve(raw: u32, actions: &TitlebarActions) -> Result<TitlebarAction, UnknownGesture> {
-    Gesture::parse(raw).map(|gesture| action_for(gesture, actions))
+pub fn resolve(raw: u32) -> Result<TitlebarGesture, UnknownGesture> {
+    Gesture::parse(raw).map(Gesture::titlebar)
 }
 
 /// One `gtk_surface1` request, in the vocabulary the host traits use.
@@ -89,31 +88,21 @@ pub enum Requested {
     Present(u32),
     /// `request_focus`, with the startup id the client named.
     Focus(Option<String>),
-    /// `titlebar_gesture`, resolved to the configured action.
-    Titlebar(TitlebarAction),
+    /// `titlebar_gesture`, as the gesture the plugin is handed.
+    Titlebar(TitlebarGesture),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The configuration's three actions reach the gesture that names them, which is
-    /// what makes the setting apply to GTK's own titlebars.
+    /// Each protocol number reaches the gesture it names, so the plugin hears the click the user made; what that click
+    /// does is the plugin's setting, not this mapping's.
     #[test]
-    fn a_gesture_becomes_the_configured_action() {
-        let actions = TitlebarActions {
-            double_click: TitlebarAction::ToggleMaximize,
-            middle_click: TitlebarAction::Minimize,
-            right_click: TitlebarAction::Lower,
-        };
-        assert_eq!(resolve(1, &actions), Ok(TitlebarAction::ToggleMaximize));
-        assert_eq!(resolve(3, &actions), Ok(TitlebarAction::Minimize));
-        assert_eq!(resolve(2, &actions), Ok(TitlebarAction::Lower));
-        assert_eq!(
-            resolve(1, &TitlebarActions::default()),
-            Ok(TitlebarAction::ToggleMaximize),
-            "the defaults are the configuration's own"
-        );
+    fn a_protocol_number_becomes_its_gesture() {
+        assert_eq!(resolve(1), Ok(TitlebarGesture::DoubleClick));
+        assert_eq!(resolve(2), Ok(TitlebarGesture::RightClick));
+        assert_eq!(resolve(3), Ok(TitlebarGesture::MiddleClick));
     }
 
     /// A number the protocol does not define is not a gesture, and is not rounded to
@@ -122,6 +111,6 @@ mod tests {
     fn an_unknown_gesture_is_not_a_click() {
         assert_eq!(Gesture::parse(0), Err(UnknownGesture { raw: 0 }));
         assert_eq!(Gesture::parse(4), Err(UnknownGesture { raw: 4 }));
-        assert!(resolve(u32::MAX, &TitlebarActions::default()).is_err());
+        assert!(resolve(u32::MAX).is_err());
     }
 }

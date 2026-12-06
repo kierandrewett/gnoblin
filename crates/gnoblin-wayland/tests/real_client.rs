@@ -2153,13 +2153,7 @@ fn a_committed_check_alive_timeout_changes_when_a_silent_client_is_unresponsive(
             "a zero timeout never marks a client"
         );
 
-        let set = |timeout| {
-            session.control.set_window_management(
-                WmOptions::default(),
-                gnoblin_wayland::TitlebarActions::default(),
-                timeout,
-            );
-        };
+        let set = |timeout| session.control.set_check_alive_timeout(timeout);
         set(Duration::from_millis(1000));
         for _ in 0..5 {
             session.control.advance(600);

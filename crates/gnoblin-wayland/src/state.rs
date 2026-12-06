@@ -67,7 +67,7 @@ use gnoblin_backend::render::compose::{
     BellFlash, BufferDamage, Composer, Content, MainSeatPolicy, ScreenInfo, Setting, TreeOwner,
 };
 use gnoblin_backend::{Host, InputEvent, TouchPhase};
-use gnoblin_config::{Protocol, Protocols, TitlebarAction};
+use gnoblin_config::{Protocol, Protocols};
 use gnoblin_input::Activity;
 use gnoblin_lock::{Embargo, Lock, State as LockState};
 use gnoblin_render::Mat4;
@@ -77,7 +77,7 @@ use gnoblin_types::{NodeId, OutputId, PointF, Rect, RectF, Size, Tick, WindowId,
 use gnoblin_wayland_types::decoration::DecorationWanted;
 use gnoblin_wm_api::{Open, Standing, WindowKind, WindowManager, WindowState, WmEffect, WmOptions, WmRefusal};
 
-use crate::extension::{Extension, TitlebarActions};
+use crate::extension::Extension;
 use crate::frame_policy::{CallbackPacer, Pacing};
 use crate::keyboard::KeyboardTables;
 use crate::layer_draw::LayerPick;
@@ -564,11 +564,6 @@ pub struct State {
     pub(crate) foreign_toplevels: ForeignToplevels,
     /// The activation tokens.
     pub(crate) activation: XdgActivationV1,
-    /// The titlebar actions the configuration declares, for the redirects that map a
-    /// gesture to one. It is a copy of three configured values rather than a handle on
-    /// the configuration, because a protocol handler must not re-read a document on
-    /// the session's own turn.
-    pub(crate) titlebar_actions: TitlebarActions,
     /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin.
     pub(crate) workspace_names: Vec<String>,
     /// The identity the object graph gives each workspace the desktop has named, by the desktop's id for it, so one desktop
@@ -664,7 +659,7 @@ pub struct State {
     /// Crate-visible because every protocol module turns a request into a call on it; while a plugin holds
     /// the tree the record is kept current and its decisions are not applied.
     pub(crate) wm: Box<dyn WindowManager>,
-    /// The window management options, published on the main seat where the plugin reads them.
+    /// The options of the window manager's fallback, for a session no plugin holds (`Config::wm`). No document sets them.
     pub(crate) options: WmOptions,
     /// The window that holds focus: the keyboard's, or, while a layer surface or the lock holds the
     /// keyboard, the one it returns to.
@@ -797,7 +792,6 @@ impl State {
         observer: Option<Arc<dyn Observer>>,
         tree: TreeHooks,
         protocols: &Protocols,
-        titlebar_actions: TitlebarActions,
         cursor: crate::server::CursorSettings,
         extensions: &[Arc<dyn Extension>],
         lock_auth: crate::lock_auth::LockAuth,
@@ -1022,7 +1016,6 @@ impl State {
             layers: ZwlrLayerShellV1Layers::default(),
             foreign_toplevels: ForeignToplevels::default(),
             activation: XdgActivationV1::default(),
-            titlebar_actions,
             workspace_names: Vec::new(),
             workspace_ids: BTreeMap::new(),
             published_workspaces: Vec::new(),
@@ -2716,8 +2709,8 @@ impl State {
             self.follow_mapping(&toplevel, mapped);
         }
         if newly_mapped {
-            // A new window takes focus only as `window_management.focus_new_windows` allows. With no plugin the
-            // record decides; a plugin decides in its own `Window:on_ready`.
+            // A new window takes focus only as the window manager's fallback options allow, in a session no plugin
+            // holds. A plugin decides in its own `Window:on_ready` (std's focus policy).
             let policy = self.options.new_window_focus;
             let effects = self.with_seat(|wm, seat| {
                 if wm.may_take_focus(window, policy, seat) {
@@ -2935,39 +2928,13 @@ impl State {
         ))
     }
 
-    /// Publishes the window management policy on the main seat, where the stock plugin reads
-    /// it. Startup and every reload call this, so the plugin always reads the live config.
+    /// Publishes what the main seat says of the session's configuration (the declared workspaces) and the reduced-motion
+    /// setting. Startup, a workspace change and a reduced-motion change call this.
     pub(crate) fn publish_seat_policy(&mut self) {
-        let options = self.options;
-        let titlebar = self.titlebar_actions;
         let policy = MainSeatPolicy {
-            edge_tiling: options.edge_tiling,
-            drag_constraint: options.drag_constraint.name(),
-            focus_mode: options.focus_mode.name(),
-            focus_new_windows: options.new_window_focus.name(),
-            raise_on_click: options.raise_on_click,
-            auto_raise: options.auto_raise,
-            auto_raise_delay: i64::try_from(options.auto_raise_delay).unwrap_or(i64::MAX),
-            focus_change_on_pointer_rest: options.focus_change_on_pointer_rest,
-            double_click: Self::titlebar_action_name(titlebar.double_click),
-            middle_click: Self::titlebar_action_name(titlebar.middle_click),
-            right_click: Self::titlebar_action_name(titlebar.right_click),
             workspaces: self.workspace_names.clone(),
         };
         self.composer.publish_main_seat_policy(&policy);
-    }
-
-    /// The spelling the stock plugin matches on for a titlebar gesture.
-    fn titlebar_action_name(action: TitlebarAction) -> &'static str {
-        match action {
-            TitlebarAction::ToggleMaximize => "toggle-maximize",
-            TitlebarAction::ToggleMaximizeHorizontally => "toggle-maximize-horizontally",
-            TitlebarAction::ToggleMaximizeVertically => "toggle-maximize-vertically",
-            TitlebarAction::Minimize => "minimize",
-            TitlebarAction::Lower => "lower",
-            TitlebarAction::Menu => "menu",
-            TitlebarAction::None => "none",
-        }
     }
 
     /// Sets whether property changes land at once, see [`Composer::set_reduced_motion`], and
@@ -2977,18 +2944,9 @@ impl State {
         self.publish_seat_policy();
     }
 
-    /// Applies the accepted window management options and titlebar gestures, then republishes
-    /// the seat policy the stock plugin reads.
-    pub(crate) fn apply_window_management(
-        &mut self,
-        options: WmOptions,
-        titlebar: TitlebarActions,
-        check_alive_timeout: std::time::Duration,
-    ) {
-        self.options = options;
-        self.titlebar_actions = titlebar;
+    /// Applies the accepted check-alive timeout: how long a client may leave a ping unanswered; zero stops the pings.
+    pub(crate) fn set_check_alive_timeout(&mut self, check_alive_timeout: std::time::Duration) {
         self.liveness.set_timeout(check_alive_timeout);
-        self.publish_seat_policy();
     }
 
     /// Replaces the touchpad gesture bindings. A table that cannot be built keeps the bindings

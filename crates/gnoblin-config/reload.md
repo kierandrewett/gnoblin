@@ -57,19 +57,7 @@ that already applies; it never hides one that does not.
 | `compositor.nested-outputs`                      | restart | Read with `compositor.backend` when the host windows are opened.                                              |
 | `compositor.nested-width`                        | restart | The starting size of a nested output, read when its host window is opened.                                    |
 | `compositor.nested-height`                       | restart | The starting size of a nested output, read when its host window is opened.                                    |
-| `window-management.focus-mode`                   | live    | std's configuration observer sets the window management options.                                              |
-| `window-management.focus-new-windows`            | live    | Same.                                                                                                         |
-| `window-management.raise-on-click`               | live    | Same.                                                                                                         |
-| `window-management.auto-raise`                   | live    | Same.                                                                                                         |
-| `window-management.auto-raise-delay`             | live    | Same.                                                                                                         |
-| `window-management.focus-change-on-pointer-rest` | live    | Same.                                                                                                         |
-| `window-management.check-alive-timeout`          | live    | Same; zero stops the pings and clears every unresponsive mark.                                                |
-| `window-management.edge-tiling`                  | live    | Same.                                                                                                         |
-| `window-management.attach-modal-dialogs`         | unused  | Nothing reads it.                                                                                             |
-| `window-management.constrain-drag-to-work-area`  | live    | Same as `focus-mode`.                                                                                         |
-| `window-management.action-double-click-titlebar` | live    | std's configuration observer sets the titlebar gestures.                                                      |
-| `window-management.action-middle-click-titlebar` | live    | Same.                                                                                                         |
-| `window-management.action-right-click-titlebar`  | live    | Same.                                                                                                         |
+| `window-management.check-alive-timeout`          | live    | std's configuration observer sets it; zero stops the pings and clears every unresponsive mark.                |
 | `cursor.theme`                                   | live    | `ControlHandle::set_cursor_settings`; no `cursor` section restores the defaults. Also published to portals.   |
 | `cursor.size`                                    | live    | Same.                                                                                                         |
 | `cursor.providers`                               | live    | Same.                                                                                                         |

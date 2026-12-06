@@ -566,12 +566,18 @@ mod tests {
 
     #[test]
     fn an_old_spelling_is_refused_like_any_other_wrong_value() {
-        let (result, _) = validate_text("old-spelling", "window-management {\n    focus-mode \"sloppy\"\n}\n");
+        let (result, _) = validate_text(
+            "old-spelling",
+            "input {\n    touchpad {\n        tap-button-map \"lrm\"\n    }\n}\n",
+        );
         let (code, message) = refusal_message(result);
         assert_eq!(code, "invalid-config");
-        assert!(message.contains("config.kdl:2:"), "the error names the line: {message}");
-        assert!(message.contains("window-management.focus-mode"), "{message}");
-        assert!(message.contains("one of click, hover, hover-strict"), "{message}");
+        assert!(message.contains("config.kdl:3:"), "the error names the line: {message}");
+        assert!(message.contains("input.touchpad.tap-button-map"), "{message}");
+        assert!(
+            message.contains("one of default, left-right-middle, left-middle-right"),
+            "{message}"
+        );
     }
 
     #[test]

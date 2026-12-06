@@ -81,39 +81,6 @@ variants = [
 ]
 
 [[enum]]
-name = "FocusMode"
-setting = "focus-mode"
-doc = "When pointer movement changes focus."
-variants = [
-    { spelling = "click", doc = "Only a click changes focus." },
-    { spelling = "hover", doc = "Entering a window focuses it." },
-    { spelling = "hover-strict", doc = "Entering focuses and leaving clears focus." },
-]
-
-[[enum]]
-name = "FocusNewWindows"
-setting = "focus-new-windows"
-doc = "When a new window may take focus."
-variants = [
-    { spelling = "allow", doc = "Allow activation requests that follow recent activity." },
-    { spelling = "prevent", doc = "Keep focus-stealing prevention on." },
-]
-
-[[enum]]
-name = "TitlebarAction"
-setting = "titlebar-action"
-doc = "What a titlebar click does."
-variants = [
-    { spelling = "toggle-maximize", doc = "Toggle maximize." },
-    { spelling = "toggle-maximize-horizontally", doc = "Toggle horizontal maximize." },
-    { spelling = "toggle-maximize-vertically", doc = "Toggle vertical maximize." },
-    { spelling = "minimize", doc = "Minimize." },
-    { spelling = "lower", doc = "Lower." },
-    { spelling = "menu", doc = "Open the window menu." },
-    { spelling = "none", doc = "Do nothing." },
-]
-
-[[enum]]
 name = "ColorScheme"
 setting = "color-scheme"
 doc = "Whether applications prefer a dark or a light appearance."
@@ -1669,60 +1636,8 @@ since = "0.2.0"
 [[section]]
 key = "window-management"
 type = "WindowManagement"
-doc = "Stacking, focus and placement policy."
+doc = "How long the compositor waits for a client to answer a ping. Focus, raising, titlebar clicks and drags are the bundled `window-state` plugin's block."
 overridable = true
-
-[[section.field]]
-key = "focus-mode"
-kind = "enum"
-enum = "FocusMode"
-accepted = "one of click, hover, hover-strict"
-default = { enum = "click" }
-doc = "When pointer movement changes focus."
-since = "0.2.0"
-
-[[section.field]]
-key = "focus-new-windows"
-kind = "enum"
-enum = "FocusNewWindows"
-accepted = "one of allow, prevent"
-default = { enum = "prevent" }
-doc = "When a new window may take focus."
-since = "0.2.0"
-
-[[section.field]]
-key = "raise-on-click"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = true }
-doc = "Raise a window when it is clicked."
-since = "0.2.0"
-
-[[section.field]]
-key = "auto-raise"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Raise the focused window after a delay."
-since = "0.2.0"
-
-[[section.field]]
-key = "auto-raise-delay"
-kind = "int"
-min = 0
-max = 10000
-accepted = "an integer from 0 to 10000"
-default = { int = 500 }
-doc = "The delay before auto-raise, in milliseconds."
-since = "0.2.0"
-
-[[section.field]]
-key = "focus-change-on-pointer-rest"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Change focus only after the pointer rests over another window."
-since = "0.2.0"
 
 [[section.field]]
 key = "check-alive-timeout"
@@ -1732,57 +1647,6 @@ max = 4294967295
 accepted = "an integer from 0 to 4294967295"
 default = { int = 5000 }
 doc = "How long a client may take to answer a ping, in milliseconds."
-since = "0.2.0"
-
-[[section.field]]
-key = "edge-tiling"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = true }
-doc = "Drag a window to a screen edge to tile it."
-since = "0.2.0"
-
-[[section.field]]
-key = "attach-modal-dialogs"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = false }
-doc = "Place modal dialogs with their parent."
-since = "0.2.0"
-
-[[section.field]]
-key = "constrain-drag-to-work-area"
-kind = "bool"
-accepted = "a boolean"
-default = { bool = true }
-doc = "Keep a dragged window inside the work area."
-since = "0.2.0"
-
-[[section.field]]
-key = "action-double-click-titlebar"
-kind = "enum"
-enum = "TitlebarAction"
-accepted = "one of toggle-maximize, toggle-maximize-horizontally, toggle-maximize-vertically, minimize, lower, menu, none"
-default = { enum = "toggle-maximize" }
-doc = "What a titlebar double-click does."
-since = "0.2.0"
-
-[[section.field]]
-key = "action-middle-click-titlebar"
-kind = "enum"
-enum = "TitlebarAction"
-accepted = "one of toggle-maximize, toggle-maximize-horizontally, toggle-maximize-vertically, minimize, lower, menu, none"
-default = { enum = "lower" }
-doc = "What a titlebar middle-click does."
-since = "0.2.0"
-
-[[section.field]]
-key = "action-right-click-titlebar"
-kind = "enum"
-enum = "TitlebarAction"
-accepted = "one of toggle-maximize, toggle-maximize-horizontally, toggle-maximize-vertically, minimize, lower, menu, none"
-default = { enum = "menu" }
-doc = "What a titlebar right-click does."
 since = "0.2.0"
 
 [[section]]

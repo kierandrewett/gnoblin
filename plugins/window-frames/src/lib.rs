@@ -8,8 +8,9 @@
 //! as the title, and each window button is a buffer of its own (its `label` is the button's icon name), so a screen reader
 //! or a test finds them. A resize only moves them: no picture is painted again while the window's size changes (see `look`).
 //!
-//! - A press on the bar moves the window (std `WindowState.begin_move`); a double, middle or right click does what the seat's
-//!   `double_click`, `middle_click` and `right_click` say (maximise, lower, minimise or the window menu).
+//! - A press on the bar moves the window (std `WindowState.begin_move`); a double, middle or right click does what std's
+//!   `WindowState.titlebar_double_click`, `titlebar_middle_click` and `titlebar_right_click` say (maximise, lower, minimise or the
+//!   window menu; the bundled `window-state` plugin sets them from its block of `config.kdl`).
 //! - The buttons minimise, maximise and close; close fades the window out over 180 ms, then asks it to close, and fades it
 //!   back in when it is still there 1.5 s later (a client that asks "save changes?").
 //! - The eight handles round the window start a resize (std `WindowState.begin_resize`).
@@ -31,7 +32,7 @@ use std::time::{Duration, Instant};
 use gnoblin::Gnoblin;
 use gnoblin::host::{Host, Node, NodeEvent, NodeId, Subscription, Window};
 use gnoblin::std::prelude::*;
-use gnoblin::std::{ClientState, FrameInset, WindowState};
+use gnoblin::std::{ClientState, FocusPolicy, FrameInset, TitlebarAction, WindowState};
 use iced_core::alignment::{Horizontal, Vertical};
 use iced_core::text::{Shaping, Wrapping};
 use iced_core::{Background, Border, Color, Element, Length, Theme};
@@ -603,8 +604,8 @@ fn button_view(button: Button, hovered: bool) -> Element<'static, (), Theme, Ren
 }
 
 /// The pointer on the bar. A press of any button takes the window as a press on it does (it gets the keyboard, and comes to the
-/// top when the seat's `raise_on_click` is on); a left press held and moved `DRAG_THRESHOLD` becomes the std move drag; a double,
-/// middle or right click does what the seat names.
+/// top when std's focus settings say `raise_on_click`); a left press held and moved `DRAG_THRESHOLD` becomes the std move drag; a
+/// double, middle or right click does what std's `WindowState.titlebar_*` names.
 fn on_bar(shared: &Shared, host: &Host, id: NodeId, event: &NodeEvent) -> gnoblin::Result<()> {
     match event.kind.as_str() {
         "press" => {}
@@ -631,30 +632,39 @@ fn on_bar(shared: &Shared, host: &Host, id: NodeId, event: &NodeEvent) -> gnobli
             if !double {
                 return Ok(());
             }
-            ("double_click", "toggle-maximize")
+            Gesture::Double
         }
-        BTN_MIDDLE => ("middle_click", "lower"),
-        BTN_RIGHT => ("right_click", "menu"),
+        BTN_MIDDLE => Gesture::Middle,
+        BTN_RIGHT => Gesture::Right,
         _ => return Ok(()),
     };
-    let (property, stock) = gesture;
-    let action = seat(host)
-        .and_then(|seat| seat.get_text(property).ok())
-        .unwrap_or_else(|| stock.to_owned());
-    run_action(shared, host, id, &action)
+    let state = WindowState::get(&handles(shared).1)?;
+    let action = match gesture {
+        Gesture::Double => state.titlebar_double_click()?,
+        Gesture::Middle => state.titlebar_middle_click()?,
+        Gesture::Right => state.titlebar_right_click()?,
+    };
+    run_action(shared, host, id, action)
 }
 
-/// A press on the frame is a press on the window: the stock focus policy's answer to one (focus, and raise unless the seat's
-/// `raise_on_click` is off).
+/// A click on the bar that runs a titlebar action.
+enum Gesture {
+    Double,
+    Middle,
+    Right,
+}
+
+/// A press on the frame is a press on the window: the stock focus policy's answer to one (focus, and raise unless std's focus
+/// settings turn `raise_on_click` off).
 fn take_press(shared: &Shared, host: &Host, id: NodeId) -> gnoblin::Result<()> {
     let window = host.window(id)?;
     window.focus()?;
-    let raise = seat(host).is_none_or(|seat| seat.get_bool("raise_on_click").unwrap_or(true));
-    if raise {
-        let (g, std) = handles(shared);
-        if let Some(client) = client_of(&g, id)? {
-            WindowState::get(&std)?.raise(&client)?;
-        }
+    let (g, std) = handles(shared);
+    let raise = FocusPolicy::get(&std)?
+        .settings()?
+        .is_none_or(|settings| settings.raise_on_click);
+    if raise && let Some(client) = client_of(&g, id)? {
+        WindowState::get(&std)?.raise(&client)?;
     }
     Ok(())
 }
@@ -710,31 +720,30 @@ fn bar_release(shared: &Shared, id: NodeId) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// The window actions a click names.
-fn run_action(shared: &Shared, host: &Host, id: NodeId, action: &str) -> gnoblin::Result<()> {
+/// The window action a click names.
+fn run_action(shared: &Shared, host: &Host, id: NodeId, action: TitlebarAction) -> gnoblin::Result<()> {
     let (g, std) = handles(shared);
     let Some(client) = client_of(&g, id)? else {
         return Ok(());
     };
     let state = WindowState::get(&std)?;
     match action {
-        "toggle-maximize" => {
+        TitlebarAction::ToggleMaximize => {
             if host.window(id)?.is_maximised()? {
                 state.unmaximise(&client)?;
             } else {
                 state.maximise(&client)?;
             }
         }
-        "lower" => state.lower(&client)?,
-        "minimize" => {
+        TitlebarAction::Lower => state.lower(&client)?,
+        TitlebarAction::Minimize => {
             state.minimise(&client)?;
         }
-        "menu" => host.window(id)?.call("show_menu", &[])?,
+        TitlebarAction::Menu => host.window(id)?.call("show_menu", &[])?,
         // Maximising along one axis has no stock behaviour: it does nothing, as `none` does.
-        "toggle-maximize-horizontally" | "toggle-maximize-vertically" | "none" => {}
-        other => g.log(&format!(
-            "window-frames: the seat names a click action that does not exist: {other}"
-        )),
+        TitlebarAction::ToggleMaximizeHorizontally
+        | TitlebarAction::ToggleMaximizeVertically
+        | TitlebarAction::None => {}
     }
     Ok(())
 }
@@ -767,8 +776,8 @@ fn on_button(shared: &Shared, host: &Host, id: NodeId, button: Button, event: &N
         return Ok(());
     }
     match button {
-        Button::Minimise => run_action(shared, host, id, "minimize"),
-        Button::Maximise => run_action(shared, host, id, "toggle-maximize"),
+        Button::Minimise => run_action(shared, host, id, TitlebarAction::Minimize),
+        Button::Maximise => run_action(shared, host, id, TitlebarAction::ToggleMaximize),
         Button::Close => close(shared, host, id),
     }
 }

@@ -112,6 +112,11 @@ pub enum TreeRequest {
     Lower,
     /// An activation token the client redeemed for its window, or a taskbar picked it; the plugin decides whether it focuses.
     Activate,
+    /// The user double-clicked, middle-clicked or right-clicked the titlebar the client draws itself (`gtk_shell1`); the
+    /// plugin decides what that does.
+    TitlebarDoubleClick,
+    TitlebarMiddleClick,
+    TitlebarRightClick,
 }
 
 impl TreeRequest {
@@ -131,6 +136,9 @@ impl TreeRequest {
             Self::Raise => "raise",
             Self::Lower => "lower",
             Self::Activate => "activate",
+            Self::TitlebarDoubleClick => "titlebar_double_click",
+            Self::TitlebarMiddleClick => "titlebar_middle_click",
+            Self::TitlebarRightClick => "titlebar_right_click",
         }
     }
 }

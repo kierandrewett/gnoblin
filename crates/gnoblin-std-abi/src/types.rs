@@ -406,7 +406,7 @@ abi_consts! {
     pub const STD_DRAG_HAS_LOCAL: u32 = 1;
     /// `GnoblinStdDragEvent.flags`: `work_area` holds the rectangle windows are kept inside.
     pub const STD_DRAG_HAS_WORK_AREA: u32 = 2;
-    /// `GnoblinStdDragEvent.flags`: the seat's `edge_tiling` is on.
+    /// `GnoblinStdDragEvent.flags`: `window_state.edge_tiling` is on.
     pub const STD_DRAG_EDGE_TILING: u32 = 4;
     /// `GnoblinStdDragEvent.constraint`: the window stays inside the work area.
     pub const STD_CONSTRAINT_WORK_AREA: u32 = 0;
@@ -1055,7 +1055,7 @@ abi_structs! {
         pub phase: u32,
         /// `STD_DRAG_*` flags.
         pub flags: u32,
-        /// `STD_CONSTRAINT_*`: the seat's rule for how far a dragged window may leave the work area.
+        /// `STD_CONSTRAINT_*`: how far a dragged window may leave the work area (`window_state.constrain_drag_to_work_area`).
         pub constraint: u32,
         /// The chord's button number (1 left, 2 middle, 3 right).
         pub button: i64,

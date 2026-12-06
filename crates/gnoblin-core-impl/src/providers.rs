@@ -587,7 +587,7 @@ mod tests {
             abi::E_NO_SUCH_MEMBER
         );
         assert_eq!(
-            setting_set_in(&slots, generation.ctx, "wm.edge_tiling", &flash),
+            setting_set_in(&slots, generation.ctx, "wm.check_alive_timeout", &flash),
             abi::E_TYPE
         );
         assert_eq!(

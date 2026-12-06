@@ -55,7 +55,7 @@ use gnoblin_output::LayoutError;
 use gnoblin_types::{ClientId, OutputId, Rect, WindowId};
 use gnoblin_wm_api::{WindowManager, WindowManagerFactory, WmOptions};
 
-use crate::extension::{Extension, ExtensionError, TitlebarActions};
+use crate::extension::{Extension, ExtensionError};
 use crate::frame::{FrameStats, Screenshots};
 use crate::glue::ClientState as WlCompositorClientState;
 use crate::observation::{
@@ -177,7 +177,9 @@ pub struct Config {
     pub fractional_scale: bool,
     /// The declared workspaces, one `id:name` item each, published on the main seat for the plugin to build from.
     pub workspace_names: Vec<String>,
-    /// The window management options from the configuration document.
+    /// The options of the window manager's fallback, which decides focus and raising in a session no plugin holds. No
+    /// configuration document sets them: a session runs [`WmOptions::DEFAULT`], and a test chooses others. A plugin decides
+    /// with its own settings (std's `focus_policy.settings`, which the bundled `window-state` plugin sets from its block).
     pub wm: WmOptions,
     /// How long a client may leave a ping unanswered before its windows are marked
     /// unresponsive. Zero disables the liveness pings. The default is the configuration observer's
@@ -238,12 +240,6 @@ pub struct Config {
     /// A test seam: the process every window reports in place of its client's, so a test
     /// can name a process it chose. `None` reads each window's connection.
     pub window_process_override: Option<crate::WindowProcess>,
-    /// The titlebar actions `window_management` declares.
-    ///
-    /// The redirect in `gnoblin-compat-wayland-gtk-shell1` maps a titlebar gesture to one of
-    /// these three, and the session is what it asks, so the values travel with the
-    /// session rather than with the adapter: one session, one set of actions.
-    pub titlebar_actions: TitlebarActions,
     /// The pointer cursor the document declares: the theme, its logical size and the
     /// providers searched in order.
     pub cursor: CursorSettings,
@@ -300,7 +296,7 @@ impl Default for Config {
             seat_name: "seat0".to_owned(),
             fractional_scale: true,
             workspace_names: Vec::new(),
-            wm: WmOptions::default(),
+            wm: WmOptions::DEFAULT,
             check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
             gpu_memory_period: crate::gpu_memory::DEFAULT_PERIOD,
             frame_stats_period: crate::frame_stats::DEFAULT_PERIOD,
@@ -316,7 +312,6 @@ impl Default for Config {
             input: None,
             hooks: crate::PluginHooks::new(),
             touchpad_gestures: Vec::new(),
-            titlebar_actions: TitlebarActions::default(),
             cursor: CursorSettings::default(),
             monitors: MonitorSettings::default(),
             extensions: Vec::new(),
@@ -485,7 +480,6 @@ impl Server {
             config.observer,
             config.tree,
             &config.protocols,
-            config.titlebar_actions,
             config.cursor,
             &config.extensions,
             lock_auth,
@@ -670,13 +664,8 @@ impl Server {
                             }
                             Command::ReducedMotion(reduced) => state.set_reduced_motion(reduced),
                             Command::Setting(setting) => state.setting_set(setting),
-                            Command::WindowManagement {
-                                options,
-                                titlebar,
-                                check_alive_timeout,
-                                reply,
-                            } => {
-                                state.apply_window_management(options, titlebar, check_alive_timeout);
+                            Command::CheckAliveTimeout { timeout, reply } => {
+                                state.set_check_alive_timeout(timeout);
                                 let _ = reply.send(());
                             }
                             Command::WindowManager { provider, reply } => {
@@ -1314,18 +1303,11 @@ impl ControlHandle {
         answer.recv_timeout(FOCUS_TIMEOUT).ok()
     }
 
-    /// Applies the accepted window management options, titlebar gestures and check-alive
-    /// timeout (zero stops the pings), and republishes the seat policy the stock plugin reads.
-    /// Like the rules, it waits for the change to be applied, so a reload is confirmed before
-    /// the reply is sent.
-    pub fn set_window_management(&self, options: WmOptions, titlebar: TitlebarActions, check_alive_timeout: Duration) {
+    /// Applies the accepted check-alive timeout (zero stops the pings). Like the rules, it waits for the change to be
+    /// applied, so a reload is confirmed before the reply is sent.
+    pub fn set_check_alive_timeout(&self, timeout: Duration) {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
-        self.control.push(Command::WindowManagement {
-            options,
-            titlebar,
-            check_alive_timeout,
-            reply,
-        });
+        self.control.push(Command::CheckAliveTimeout { timeout, reply });
         let _ = answer.recv_timeout(FOCUS_TIMEOUT);
     }
 
@@ -1696,12 +1678,9 @@ enum Command {
     },
     /// Whether window property changes land at once instead of animating.
     ReducedMotion(bool),
-    /// The window management options, titlebar gestures and check-alive timeout from an accepted
-    /// document.
-    WindowManagement {
-        options: WmOptions,
-        titlebar: TitlebarActions,
-        check_alive_timeout: Duration,
+    /// The check-alive timeout from an accepted document.
+    CheckAliveTimeout {
+        timeout: Duration,
         reply: std::sync::mpsc::SyncSender<()>,
     },
     /// A new window-manager provider, or `None` for the null one, replacing the running one.

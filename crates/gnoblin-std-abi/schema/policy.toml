@@ -198,13 +198,13 @@ type = "bool"
 since = "0.2.0"
 readonly = true
 
-# The settings in force: what the seat publishes, in the library's words (the seat's `hover` is `sloppy` and `hover-strict` is `follow-mouse`).
-# Read on every event, so a change applies at once. A tree with no seat has the documented defaults.
+# The settings in force. A plugin sets them (the bundled `window-state` plugin, from its block of `config.kdl`); until one does they are the
+# documented defaults. One value for the session: every plugin's policy and titlebar reads the same settings. Read on every event, so a change
+# applies at once.
 [[object.property]]
 name = "settings"
 type = "object:focus_settings"
 since = "0.2.0"
-readonly = true
 
 # How long a pointer rest takes to focus a window under `change_on_pointer_rest`, in milliseconds.
 [[object.property]]
@@ -348,6 +348,35 @@ values = [
     "resize",
     # The window asks for its window menu, anchored at the request's `x` and `y`.
     "menu",
+    # The user double-clicked the window's own titlebar (`gtk_shell1`): the stock answer is `window_state.titlebar_double_click`.
+    "titlebar_double_click",
+    # The user middle-clicked the window's own titlebar: the stock answer is `window_state.titlebar_middle_click`.
+    "titlebar_middle_click",
+    # The user right-clicked the window's own titlebar: the stock answer is `window_state.titlebar_right_click` (a menu opens where the
+    # pointer is).
+    "titlebar_right_click",
+]
+
+# What a click on a titlebar does: a plugin's titlebar, and a window's own titlebar through the requests `titlebar_double_click`,
+# `titlebar_middle_click` and `titlebar_right_click`.
+[[enum]]
+name = "titlebar_action"
+since = "0.2.0"
+values = [
+    # Maximises the window, or takes it out of maximised.
+    "toggle-maximize",
+    # Maximises the window across the work area's width only, or takes it back.
+    "toggle-maximize-horizontally",
+    # Maximises the window across the work area's height only, or takes it back.
+    "toggle-maximize-vertically",
+    # Minimises the window.
+    "minimize",
+    # Puts the window under the others.
+    "lower",
+    # Opens the window menu.
+    "menu",
+    # Does nothing.
+    "none",
 ]
 
 # A request a window made of the plugin. A listener answers it by calling `handle`; the first that does gets it, and the stock answer does not
@@ -480,6 +509,43 @@ readonly = true
 name = "now"
 type = "callback:time_source"
 since = "0.2.0"
+
+# Whether a window dropped at a screen edge by a move drag (a binding's, a request's or a titlebar's) tiles there. A plugin sets it (the bundled
+# `window-state` plugin, from its block of `config.kdl`); one value for the session.
+[[object.property]]
+name = "edge_tiling"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# Whether a dragged window's frame is held inside the work area (true), or only a strip of it must stay on screen (false). One value for
+# the session.
+[[object.property]]
+name = "constrain_drag_to_work_area"
+type = "bool"
+since = "0.2.0"
+default = true
+
+# What a double click on a titlebar does. One value for the session.
+[[object.property]]
+name = "titlebar_double_click"
+type = "enum:titlebar_action"
+since = "0.2.0"
+default = "toggle-maximize"
+
+# What a middle click on a titlebar does. One value for the session.
+[[object.property]]
+name = "titlebar_middle_click"
+type = "enum:titlebar_action"
+since = "0.2.0"
+default = "lower"
+
+# What a right click on a titlebar does. One value for the session.
+[[object.property]]
+name = "titlebar_right_click"
+type = "enum:titlebar_action"
+since = "0.2.0"
+default = "menu"
 
 # Starts answering the requests of windows.
 [[object.method]]
@@ -696,7 +762,7 @@ type = "object:kept_rects"
 # Starts the move drag of `client` from a press on its titlebar at `x`, `y` (the root's logical coordinates): the window takes the
 # pointer's whole way from the press, however late the plugin heard it. A maximised or snapped window first goes back to the size it
 # floated at, under the press at the same place across its width. The window follows the seat's pointer with no time limit, and a drop
-# at a screen edge tiles it when the seat's `edge_tiling` is on. The drag ends at `end_drag`. False when none starts: the window is gone
+# at a screen edge tiles it when `window_state.edge_tiling` is on. The drag ends at `end_drag`. False when none starts: the window is gone
 # or fullscreen, or a tiling layout places it.
 [[object.method]]
 name = "begin_frame_move"
@@ -951,7 +1017,7 @@ type = "enum:snap_zone"
 since = "0.2.0"
 
 # Where a dragged window tiles to. The edges are the pointer's: left and right win over top at a corner. A window is snapped with
-# `client_state.snap_to`; it is off unless the seat's `edge_tiling` is true.
+# `client_state.snap_to`; it is off unless `window_state.edge_tiling` is true.
 [[object]]
 name = "snap"
 since = "0.2.0"
@@ -1057,9 +1123,9 @@ optional = true
 name = "uninstall"
 since = "0.2.0"
 
-# Drags the window under the pointer with it. The window's frame is held inside the work area as the seat's `drag_constraint` says, the
-# rectangle it floats at is remembered, and a drop on a screen edge snaps the window there when the seat's `edge_tiling` is on. A window that is
-# fullscreen or maximised declines.
+# Drags the window under the pointer with it. The window's frame is held inside the work area as `window_state.constrain_drag_to_work_area`
+# says, the rectangle it floats at is remembered, and a drop on a screen edge snaps the window there when `window_state.edge_tiling` is on. A
+# window that is fullscreen or maximised declines.
 [[object]]
 name = "move_binding"
 since = "0.2.0"

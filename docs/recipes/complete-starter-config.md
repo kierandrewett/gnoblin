@@ -62,8 +62,8 @@ shortcuts {
     }
 }
 
-// Focus, raising, titlebar clicks and dragging.
-window-management {
+// Focus, raising, titlebar clicks and dragging: the bundled window-state plugin's block.
+window-state {
     focus-mode "click"
     focus-new-windows "prevent"
     raise-on-click true
@@ -71,6 +71,10 @@ window-management {
     action-middle-click-titlebar "lower"
     action-right-click-titlebar "menu"
     edge-tiling true                    // drop a window on a screen edge to tile it
+}
+
+// How long an app may leave a ping unanswered before the not-responding alert.
+window-management {
     check-alive-timeout 5000
 }
 

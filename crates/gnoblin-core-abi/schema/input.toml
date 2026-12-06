@@ -384,20 +384,6 @@ type = "double"
 since = "0.2.0"
 optional = true
 
-# A drag: the seat's `drag_constraint`, `work_area` or `minimum_strip`. It says how far a moved window may leave the screen.
-[[object.property]]
-name = "drag_constraint"
-type = "string"
-since = "0.2.0"
-optional = true
-
-# A drag: the seat's `edge_tiling`. True when a drop at the edge of the screen tiles the window.
-[[object.property]]
-name = "edge_tiling"
-type = "bool"
-since = "0.2.0"
-optional = true
-
 # What `bind` takes beside the trigger and the action.
 [[object]]
 name = "binding_options"
@@ -1007,53 +993,12 @@ name = "refs"
 type = "uint"
 since = "0.2.0"
 
-# The window management settings a seat publishes. A value is the schema's default until the compositor says otherwise.
+# The motion settings a seat publishes. A value is the schema's default until the compositor says otherwise. Focus, raising, titlebar clicks
+# and drags are not the seat's: std's `focus_policy.settings` and `window_state` hold them.
 [[object]]
 name = "seat_settings"
 since = "0.2.0"
 kind = "record"
-
-# Whether the compositor tiles windows at screen edges.
-[[object.property]]
-name = "edge_tiling"
-type = "bool"
-since = "0.2.0"
-
-# `click`, `hover` or `hover-strict`.
-[[object.property]]
-name = "focus_mode"
-type = "string"
-since = "0.2.0"
-
-# `allow` or `prevent`.
-[[object.property]]
-name = "focus_new_windows"
-type = "string"
-since = "0.2.0"
-
-# Whether a focused window is raised when it is clicked.
-[[object.property]]
-name = "raise_on_click"
-type = "bool"
-since = "0.2.0"
-
-# Whether a window raises when the pointer rests on it.
-[[object.property]]
-name = "auto_raise"
-type = "bool"
-since = "0.2.0"
-
-# The delay before automatic raising, in milliseconds.
-[[object.property]]
-name = "auto_raise_delay"
-type = "double"
-since = "0.2.0"
-
-# Whether the pointer at rest can change the keyboard focus.
-[[object.property]]
-name = "focus_change_on_pointer_rest"
-type = "bool"
-since = "0.2.0"
 
 # The user asked for reduced motion: the plugin's animations take no time.
 [[object.property]]
@@ -1577,7 +1522,7 @@ type = "object:client"
 since = "0.2.0"
 readonly = true
 
-# The window management settings the seat publishes.
+# The motion settings the seat publishes.
 [[object.property]]
 name = "settings"
 type = "object:seat_settings"

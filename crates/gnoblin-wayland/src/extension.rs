@@ -21,9 +21,9 @@
 //! into the window manager, the activation authority or the Xwayland window table
 //! itself: those are this crate's policy. [`Shell1Host`] and [`X11InteropHost`] are
 //! the operations a redirect needs, named in this crate's vocabulary, and
-//! implemented here. The adapter's job stays the mapping — a gesture becomes the
-//! configured action, an app id becomes a window — and the effect stays the
-//! compositor's.
+//! implemented here. The adapter's job stays the mapping — a gesture becomes a
+//! [`TitlebarGesture`], an app id becomes a window — and the effect stays the
+//! compositor's (what a gesture does is the plugin's to decide).
 //!
 //! # Failure modes first
 //!
@@ -46,7 +46,6 @@ use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use gnoblin_authority::Denial;
-use gnoblin_config::{TitlebarAction, WindowManagement};
 use gnoblin_types::WindowId;
 
 use crate::State;
@@ -135,59 +134,25 @@ pub enum Surface {
     Gone,
 }
 
-/// The three gestures `gtk_surface1` hands to the compositor.
+/// A click a client reports on the titlebar it draws itself (`gtk_surface1.titlebar_gesture`).
 ///
-/// `window_management` declares one action per gesture, and this is the triple as
-/// the configuration states it, so an adapter asks once per request instead of
-/// reading three keys.
+/// What it does is the plugin's: the plugin hears it as the request `titlebar_double_click`,
+/// `titlebar_middle_click` or `titlebar_right_click` and answers as its settings say (std's
+/// `window_state.titlebar_*`). A session with no plugin gets the window manager's fallback.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TitlebarActions {
-    /// `action_double_click_titlebar`.
-    pub double_click: TitlebarAction,
-    /// `action_middle_click_titlebar`.
-    pub middle_click: TitlebarAction,
-    /// `action_right_click_titlebar`.
-    pub right_click: TitlebarAction,
+pub enum TitlebarGesture {
+    DoubleClick,
+    MiddleClick,
+    RightClick,
 }
 
-impl TitlebarActions {
-    /// The actions a configuration section declares.
-    #[must_use]
-    pub fn of(window_management: &WindowManagement) -> Self {
-        let defaults = Self::default();
-        Self {
-            double_click: window_management
-                .action_double_click_titlebar
-                .unwrap_or(defaults.double_click),
-            middle_click: window_management
-                .action_middle_click_titlebar
-                .unwrap_or(defaults.middle_click),
-            right_click: window_management
-                .action_right_click_titlebar
-                .unwrap_or(defaults.right_click),
-        }
-    }
-}
-
-impl Default for TitlebarActions {
-    /// The configuration's own defaults, which is what a session that omits the
-    /// section gets.
-    fn default() -> Self {
-        Self {
-            double_click: TitlebarAction::ToggleMaximize,
-            middle_click: TitlebarAction::Lower,
-            right_click: TitlebarAction::Menu,
-        }
-    }
-}
-
-/// What performing a titlebar action did.
+/// What a titlebar gesture did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Titlebar {
-    /// The action reached the window manager.
+    /// The gesture reached the plugin, or the window manager's fallback acted on it.
     Performed,
-    /// The configured action is one the compositor has no request for yet, so nothing
-    /// happened and the caller logs `reason` rather than pretending otherwise.
+    /// Nothing can act on it (the window is gone, or the fallback has no such action),
+    /// so the caller logs `reason` rather than pretending otherwise.
     Unavailable(&'static str),
 }
 
@@ -213,9 +178,6 @@ pub trait Shell1Host {
     /// The managed window a surface belongs to.
     fn surface(&self, surface: &WlSurface) -> Surface;
 
-    /// The configured titlebar actions, for a gesture to be resolved against.
-    fn titlebar_actions(&self) -> TitlebarActions;
-
     /// Applies the application id a client declared for its window.
     ///
     /// The id is what window rules match, so a client that sets it late updates the
@@ -223,8 +185,8 @@ pub trait Shell1Host {
     /// window is [`Surface::Gone`] and nothing changes.
     fn set_app_id(&mut self, surface: &WlSurface, app_id: &str) -> Surface;
 
-    /// Performs one configured titlebar action on a window.
-    fn titlebar(&mut self, window: WindowId, action: TitlebarAction) -> Titlebar;
+    /// Hands a click on a window's own titlebar to whoever decides what it does.
+    fn titlebar(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar;
 
     /// Raises a window its own client asked to present.
     ///
@@ -251,10 +213,6 @@ impl Shell1Host for State {
         }
     }
 
-    fn titlebar_actions(&self) -> TitlebarActions {
-        self.titlebar_actions
-    }
-
     fn set_app_id(&mut self, surface: &WlSurface, app_id: &str) -> Surface {
         let Some(window) = self.window_of(surface) else {
             return Surface::Gone;
@@ -263,27 +221,8 @@ impl Shell1Host for State {
         Surface::Window(window)
     }
 
-    fn titlebar(&mut self, window: WindowId, action: TitlebarAction) -> Titlebar {
-        let Some(state) = self.window_flags(window) else {
-            return Titlebar::Unavailable("the window is not managed");
-        };
-        let request = match action {
-            TitlebarAction::ToggleMaximize => WindowRequest::Maximise(!state.maximised),
-            TitlebarAction::Minimize => WindowRequest::Minimise(true),
-            TitlebarAction::Lower => WindowRequest::Lower,
-            TitlebarAction::None => return Titlebar::Performed,
-            // Three configured actions have no request: the horizontal and vertical halves of a
-            // maximise, and the window menu, which is a plugin surface this session does not have yet.
-            TitlebarAction::ToggleMaximizeHorizontally => {
-                return Titlebar::Unavailable("there is no horizontal-maximise request");
-            }
-            TitlebarAction::ToggleMaximizeVertically => {
-                return Titlebar::Unavailable("there is no vertical-maximise request");
-            }
-            TitlebarAction::Menu => return Titlebar::Unavailable("the window menu is a plugin surface"),
-        };
-        self.window_request(window, request);
-        Titlebar::Performed
+    fn titlebar(&mut self, window: WindowId, gesture: TitlebarGesture) -> Titlebar {
+        self.titlebar_gesture(window, gesture)
     }
 
     fn present(&mut self, window: WindowId, time: u32) -> Activation {
@@ -423,7 +362,6 @@ mod tests {
             None,
             crate::tree_frame::TreeHooks::default(),
             &Protocols::default(),
-            TitlebarActions::default(),
             crate::server::CursorSettings::default(),
             &[],
             crate::lock_auth::LockAuth::new(std::sync::Arc::new(gnoblin_lock_auth::FakeAuthenticator::new()), None).0,
@@ -460,38 +398,13 @@ mod tests {
         assert_eq!(state.observation().lock().expect("the snapshot").focus(), None);
     }
 
-    /// A configured action the window manager has no event for is reported as absent
-    /// rather than performed as something else.
+    /// A window this session never had is not a window to act on.
     #[test]
-    fn an_action_the_engine_lacks_is_reported() {
+    fn a_gesture_for_an_unmanaged_window_is_reported() {
         let mut state = state();
-        for action in [
-            TitlebarAction::Menu,
-            TitlebarAction::ToggleMaximizeHorizontally,
-            TitlebarAction::ToggleMaximizeVertically,
-        ] {
-            assert!(
-                matches!(
-                    Shell1Host::titlebar(&mut state, WindowId::new(1), action),
-                    Titlebar::Unavailable(_)
-                ),
-                "{action} is not a window-manager event yet"
-            );
-        }
-        // And a window this session never had is not a window to act on either.
         assert_eq!(
-            Shell1Host::titlebar(&mut state, WindowId::new(9_999), TitlebarAction::ToggleMaximize),
+            Shell1Host::titlebar(&mut state, WindowId::new(9_999), TitlebarGesture::DoubleClick),
             Titlebar::Unavailable("the window is not managed")
         );
-    }
-
-    /// The configuration's three action keys are what an adapter resolves a gesture
-    /// against, so the default triple is the configuration's own.
-    #[test]
-    fn the_default_actions_are_the_configurations() {
-        let actions = TitlebarActions::default();
-        assert_eq!(actions.double_click, TitlebarAction::ToggleMaximize);
-        assert_eq!(actions.middle_click, TitlebarAction::Lower);
-        assert_eq!(actions.right_click, TitlebarAction::Menu);
     }
 }

@@ -32,8 +32,8 @@ input {
     }
 }
 
-// A section with one setting: focus follows the pointer.
-window-management {
+// A plugin's block with one setting: focus follows the pointer.
+window-state {
     focus-mode "hover"
 }
 
@@ -78,7 +78,7 @@ the top.
 // Defaults first: a file here can be overridden by anything below it.
 include "defaults.kdl"
 
-window-management {
+window-state {
     focus-mode "hover"
 }
 
@@ -274,7 +274,8 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `shortcuts`           | Keys that run a command                              | At once    | [Shortcuts](/guides/shortcuts)                               |
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                               |
 | `workspaces`          | The workspaces `workspace-switcher` makes            | Next login | [Workspaces](/guides/workspaces)                             |
-| `window-management`   | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
+| `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)               |
+| `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows) |
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                             |
 | `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)       |
 | `accessibility`       | The magnifier and a colour filter                    | At once    | [Appearance](/guides/appearance#magnifier-and-colour-filter) |

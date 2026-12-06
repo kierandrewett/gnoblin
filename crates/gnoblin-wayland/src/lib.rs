@@ -281,7 +281,8 @@ pub use gnoblin_lock::State as LockState;
 /// Output configuration types the output management protocol reports and asks for.
 pub use gnoblin_wayland_types::activation::ActivationDenial;
 pub use gnoblin_wayland_types::output::{HeadInfo, HeadRequest, ModeInfo, ModeRequest};
-/// The window management options a configuration carries, and the choices in them, which `gnoblin-wm-api` defines.
+/// The options of the window manager's fallback for a session no plugin holds, and the choices in them, which
+/// `gnoblin-wm-api` defines.
 pub use gnoblin_wm_api::{DragConstraint, FocusMode, NewWindowFocus, WindowManagerFactory, WmOptions};
 /// The memory budget: the bounds, the ledger that enforces them and what a reader sees of it.
 pub use gpu_memory::{
@@ -331,7 +332,7 @@ pub use tree_frame::{
 
 /// Protocol extension trait and host traits, with the activation and surface types they use.
 pub use extension::{
-    Activation, Extension, ExtensionError, Shell1Host, Surface, Titlebar, TitlebarActions, X11InteropHost,
+    Activation, Extension, ExtensionError, Shell1Host, Surface, Titlebar, TitlebarGesture, X11InteropHost,
 };
 /// The identity and the window process a client's surface belongs to.
 pub use process::{KillRefusal, KillTarget, ProcessIdentity, WindowProcess};
