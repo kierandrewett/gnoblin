@@ -19,6 +19,9 @@ The [bundled plugins](plugins.md#bundled-plugins) run from the first login and g
 
 ## Open a terminal
 
+Gnoblin does not install a terminal. If you have none, install one first: [Optional packages](optional-packages.md)
+suggests `foot`.
+
 Press `Super+space`. The launcher opens an entry over the screen. Type the name of a program you have installed, such as
 `foot` or `firefox`, and press Return. Escape closes the entry.
 
