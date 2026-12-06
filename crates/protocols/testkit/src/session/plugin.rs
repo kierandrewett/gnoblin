@@ -45,7 +45,7 @@ impl ClassInfo for WindowTable {
             | ("node" | "window" | "view" | "surface" | "buffer", "visible" | "input")
             | ("surface", "placement_override")
             | ("seat", "decorations_available" | "builtin_motion")
-            | ("screen", "powered" | "black_out") => ValueType::Bool,
+            | ("screen", "powered" | "black_out" | "frame_events") => ValueType::Bool,
             ("node" | "window" | "view" | "surface" | "buffer", "x" | "y" | "width" | "height")
             | ("window", "frame_rate") => ValueType::Double,
             ("surface", "stack") | ("window", "linger_ms") => ValueType::Int,

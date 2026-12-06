@@ -82,7 +82,7 @@ impl Publisher {
     }
 
     /// Whether a publication is due at `now`. The first call starts the period and answers no.
-    fn due(&mut self, now: Instant) -> bool {
+    pub(crate) fn due(&mut self, now: Instant) -> bool {
         if self.period.is_zero() {
             return false;
         }

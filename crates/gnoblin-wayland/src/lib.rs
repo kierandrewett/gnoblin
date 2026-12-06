@@ -221,6 +221,7 @@ mod extension;
 mod foreign_toplevels;
 mod frame;
 mod frame_policy;
+mod frame_stats;
 mod frame_timing;
 mod glue;
 mod gpu_memory;

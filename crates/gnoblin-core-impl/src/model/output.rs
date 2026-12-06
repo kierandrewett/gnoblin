@@ -203,7 +203,7 @@ pub(super) fn register(builder: &mut Builder) {
     for (name, key) in [("primary", "primary"), ("enabled", "enabled")] {
         class = flag(class, name, key);
     }
-    for name in ["powered", "black_out"] {
+    for name in ["powered", "black_out", "frame_events"] {
         class = switch(class, name);
     }
     for (name, key) in [
@@ -252,6 +252,21 @@ pub(super) fn register(builder: &mut Builder) {
                     field("budget", "gpu_memory_budget_bytes"),
                     field("refused", "gpu_memory_refused_total"),
                     field("evicted", "gpu_memory_evicted_total"),
+                ],
+            )
+        })
+        .get("frame_times", |state, cx| {
+            let field = |name: &'static str, key: &str| (name, Val::Double(state.read(key).number()));
+            record(
+                cx,
+                "frame_times",
+                vec![
+                    field("draw_ms", "frame_draw_ms"),
+                    field("draw_max_ms", "frame_draw_max_ms"),
+                    field("interval_ms", "frame_interval_ms"),
+                    field("interval_max_ms", "frame_interval_max_ms"),
+                    field("missed", "frame_missed_total"),
+                    field("presented", "frame_presented_total"),
                 ],
             )
         })

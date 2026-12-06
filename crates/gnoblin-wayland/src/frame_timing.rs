@@ -29,6 +29,10 @@ use crate::State;
 /// A frame is counted missed when it reached the screen more than this many refresh periods after the frame before it.
 const MISSED_PERIODS: f64 = 1.5;
 
+/// How soon after the frame before was shown a draw must begin to count as drawn back to back, on an output whose mode
+/// states no refresh rate.
+const BACK_TO_BACK_UNKNOWN_REFRESH: Duration = Duration::from_millis(50);
+
 /// One presented frame of one output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameTiming {
@@ -58,6 +62,8 @@ pub(crate) struct FrameTimingState {
     pending: Option<(Duration, u64)>,
     /// The last presented frame.
     last: Option<FrameTiming>,
+    /// What the output's frames add up to, for the screen node (`frame_stats.rs`).
+    stats: crate::frame_stats::FrameStats,
 }
 
 impl State {
@@ -95,8 +101,15 @@ impl State {
             presented_ns,
             refresh,
         };
+        let back_to_back = drawn.back_to_back(entry.last.as_ref());
         let timing = drawn.timing(output, entry.last.as_ref());
         self.frame_presented(output, &timing);
+        self.count_frame(output, &timing, back_to_back);
+    }
+
+    /// What `output`'s frames add up to.
+    pub(crate) fn frame_stats_of(&mut self, output: OutputId) -> &mut crate::frame_stats::FrameStats {
+        &mut self.frame_timing.entry(output).or_default().stats
     }
 
     /// The one place a presented frame's timing goes: it is kept as `output`'s last.
@@ -134,6 +147,13 @@ struct Drawn {
 }
 
 impl Drawn {
+    /// Whether the draw began within a refresh period of `previous`'s presentation (50 ms when the refresh is unknown):
+    /// the output was drawing all along, so the interval is the display's pace and not an idle stretch.
+    fn back_to_back(&self, previous: Option<&FrameTiming>) -> bool {
+        let within = self.refresh.unwrap_or(BACK_TO_BACK_UNKNOWN_REFRESH);
+        previous.is_some_and(|last| Duration::from_nanos(self.started_ns.saturating_sub(last.presented_ns)) <= within)
+    }
+
     /// The frame's timing after `previous`, the last frame `output` presented.
     fn timing(&self, output: OutputId, previous: Option<&FrameTiming>) -> FrameTiming {
         let interval = previous.map(|last| Duration::from_nanos(self.presented_ns.saturating_sub(last.presented_ns)));
@@ -206,6 +226,15 @@ mod tests {
         let after_idle = drawn(1_000, 1_005).timing(output, Some(&first));
         assert_eq!(after_idle.interval, Some(Duration::from_millis(1_002)));
         assert!(!after_idle.missed);
+        assert!(
+            !drawn(1_000, 1_005).back_to_back(Some(&first)),
+            "a draw after a pause is not back to back"
+        );
+        assert!(
+            drawn(5, 19).back_to_back(Some(&first)),
+            "a draw within a refresh of the last is"
+        );
+        assert!(!drawn(0, 3).back_to_back(None), "nor is the first");
     }
 
     #[test]

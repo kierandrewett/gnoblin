@@ -124,6 +124,7 @@ impl Session {
             wayland: gnoblin_wayland::Config {
                 socket_path: Some(wayland.clone()),
                 gpu_memory_period: Duration::ZERO,
+                frame_stats_period: Duration::ZERO,
                 ..gnoblin_wayland::Config::default()
             },
             privileged,
@@ -180,6 +181,7 @@ impl Session {
             wayland: gnoblin_wayland::Config {
                 socket_path: Some(wayland.clone()),
                 gpu_memory_period: Duration::ZERO,
+                frame_stats_period: Duration::ZERO,
                 ..gnoblin_wayland::Config::default()
             },
             providers: stock_providers(),
@@ -351,6 +353,7 @@ pub fn config(directory: &Path, ipc: PathBuf) -> SessionConfig {
         wayland: gnoblin_wayland::Config {
             socket_path: Some(directory.join("wayland.sock")),
             gpu_memory_period: Duration::ZERO,
+            frame_stats_period: Duration::ZERO,
             ..gnoblin_wayland::Config::default()
         },
         providers: stock_providers(),

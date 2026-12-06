@@ -66,6 +66,12 @@ member | client.width | property double rw,animated | 0.2.0
 member | client.x | property double rw,animated | 0.2.0
 member | client.y | property double rw,animated | 0.2.0
 member | client.z | property double rw,animated | 0.2.0
+member | frame_times.draw_max_ms | property double rw | 0.2.0
+member | frame_times.draw_ms | property double rw | 0.2.0
+member | frame_times.interval_max_ms | property double rw | 0.2.0
+member | frame_times.interval_ms | property double rw | 0.2.0
+member | frame_times.missed | property double rw | 0.2.0
+member | frame_times.presented | property double rw | 0.2.0
 member | gnoblin.appearance | property object:appearance ro,always | 0.2.0
 member | gnoblin.authentication | property object:authentication ro,always | 0.2.0
 member | gnoblin.client_app_id_changed | signal (client:object:client, app_id:string) | 0.2.0
@@ -129,6 +135,9 @@ member | output.connector | property string ro | 0.2.0
 member | output.disconnected | signal (output:object:output) | 0.2.0
 member | output.effective_scale | property double ro | 0.2.0
 member | output.enabled | property bool ro | 0.2.0
+member | output.frame | signal (output:object:output, sequence:uint, draw_ms:double, interval_ms:double, missed:bool, presented_ms:double) | 0.2.0
+member | output.frame_events | property bool rw | 0.2.0
+member | output.frame_times | property object:frame_times ro | 0.2.0
 member | output.geometry_changed | signal (output:object:output, geometry:object:rect) | 0.2.0
 member | output.gpu_memory | property object:gpu_memory ro | 0.2.0
 member | output.height | property double ro | 0.2.0
@@ -163,6 +172,7 @@ member | output_config.supersample | property double rw,optional | 0.2.0
 member | output_config.transform | property enum:output_transform rw,optional | 0.2.0
 
 object | client | base none | 0.2.0
+object | frame_times | base none record | 0.2.0
 object | gnoblin | base none service | 0.2.0
 object | gpu_memory | base none record | 0.2.0
 object | output | base none | 0.2.0

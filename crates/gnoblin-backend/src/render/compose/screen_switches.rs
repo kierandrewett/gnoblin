@@ -26,8 +26,13 @@ impl Default for ScreenSwitches {
     }
 }
 
-/// The switches with the value each has when the plugin has no say.
-const SWITCH_KEYS: [(&str, bool); 2] = [(member::screen::POWERED, true), (member::screen::BLACK_OUT, false)];
+/// The switches with the value each has when the plugin has no say. `frame_events` goes back with them: no frame is
+/// reported once the plugin that asked is gone.
+const SWITCH_KEYS: [(&str, bool); 3] = [
+    (member::screen::POWERED, true),
+    (member::screen::BLACK_OUT, false),
+    (member::screen::FRAME_EVENTS, false),
+];
 
 impl Composer {
     /// What the plugin asked of `output`. A value nobody wrote, and an output with no screen node, read as

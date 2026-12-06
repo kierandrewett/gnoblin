@@ -150,7 +150,9 @@ use window_node::ToplevelNode;
 mod seat_input;
 pub use seat_input::PluginCursor;
 
+mod screen_frames;
 mod screen_switches;
+pub use screen_frames::{FrameReport, FrameSummary};
 
 mod linger;
 pub use linger::MAX_LINGER_MS;

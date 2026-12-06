@@ -65,8 +65,10 @@ impl Session {
         // The compositor pings the client of every mapped window and marks one that has not answered within this time as
         // unresponsive: a test thread that a loaded machine does not schedule for that long is not a hung application.
         config.wayland.check_alive_timeout = Duration::ZERO;
-        // The screens' memory numbers are published as a change a second into a session: a change the tests do not count.
+        // The screens' memory numbers and frame figures are published as changes during a session: changes the tests do
+        // not count.
         config.wayland.gpu_memory_period = Duration::ZERO;
+        config.wayland.frame_stats_period = Duration::ZERO;
         config.wayland.lock_check = Some(gnoblin_wayland::LockCheck {
             authenticator: Arc::new(gnoblin_lock_auth::FakeAuthenticator::new().accept(USER, &password)),
             user: Some(USER.to_owned()),

@@ -188,6 +188,10 @@ pub struct Config {
     /// comes one period after the session starts. Zero never publishes them, which is what a test needs that reads the
     /// tree's serial: a publication is a change batch, so it advances the serial at a time the test does not choose.
     pub gpu_memory_period: Duration,
+    /// How often each output's frame figures (`frame_draw_ms` and the other `frame_*` numbers) are published to the
+    /// tree, for an output that presented frames since the last publication. Zero never publishes them, for the same
+    /// reason as [`Config::gpu_memory_period`].
+    pub frame_stats_period: Duration,
     /// The bounds on what clients and the session may hold (`gpu_memory::MemoryLimits`): per-client buffer bytes and
     /// surfaces, and the session's aggregate budget. A zero value turns that bound off.
     pub gpu_limits: crate::gpu_memory::MemoryLimits,
@@ -327,6 +331,7 @@ impl Default for Config {
             wm: WmOptions::default(),
             check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
             gpu_memory_period: crate::gpu_memory::DEFAULT_PERIOD,
+            frame_stats_period: crate::frame_stats::DEFAULT_PERIOD,
             gpu_limits: crate::gpu_memory::MemoryLimits::default(),
             user_shaders: true,
             shader_refusals: gnoblin_render_frame::shader::watchdog::ShaderRefusals::default(),
@@ -551,6 +556,7 @@ impl Server {
         state.composer.set_gpu_views(capabilities.draws.views);
         state.liveness = crate::liveness::Liveness::new(config.check_alive_timeout);
         state.gpu_memory = crate::gpu_memory::Publisher::new(config.gpu_memory_period);
+        state.frame_stats = crate::gpu_memory::Publisher::new(config.frame_stats_period);
         state.gpu_ledger = Arc::new(crate::gpu_memory::Ledger::new(config.gpu_limits));
         state.window_process_override = config.window_process_override;
         state.keyboard_tables.export_calls = config.export_calls.clone();

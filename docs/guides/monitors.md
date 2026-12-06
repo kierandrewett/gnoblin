@@ -302,6 +302,51 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 
 When the plugin host stops, Gnoblin lights every monitor a plugin switched off and shows the desktop on every black one.
 
+## Read a monitor's frame timing
+
+Every monitor reports how long Gnoblin takes to draw its frames and how steadily they reach the screen. `frame_times` on an
+output holds the figures of the last half second in which the monitor showed new frames:
+
+| Field             | Meaning                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `draw_ms`         | The mean time Gnoblin took to draw a frame, in milliseconds.                          |
+| `draw_max_ms`     | The longest draw, in milliseconds.                                                    |
+| `interval_ms`     | The mean time between two frames drawn one after another, in milliseconds.            |
+| `interval_max_ms` | The longest of those, in milliseconds.                                                |
+| `missed`          | The frames shown a refresh late since the monitor appeared.                           |
+| `presented`       | The frames the monitor showed since it appeared.                                      |
+
+A still screen draws nothing and keeps the last figures. The tree has the same numbers on the screen node as
+`frame_draw_ms`, `frame_draw_max_ms`, `frame_interval_ms`, `frame_interval_max_ms`, `frame_missed_total` and
+`frame_presented_total`.
+
+To hear about every frame, set `frame_events` to `true` and listen to the output's `frame` event. This logs each frame
+that missed a refresh:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    for output in g.outputs()?.to_list()? {
+        output.set_frame_events(true)?;
+        output
+            .on_frame(|_, output, sequence, draw_ms, _interval_ms, missed, _presented_ms| {
+                if missed {
+                    let name = output.name().unwrap_or_default();
+                    eprintln!("{name}: frame {sequence} missed a refresh ({draw_ms:.1} ms to draw)");
+                }
+            })?
+            .keep();
+    }
+    Ok(())
+}
+```
+
+The event comes one batch after the frame. When two frames reach the screen between batches, the plugin hears the later
+one, and `sequence` says how many it skipped. A frame event is a change in every batch, so turn `frame_events` off when
+the plugin no longer needs it. Gnoblin turns it off when the plugin host stops.
+
 ## Mirror or span monitors
 
 A display presents what you choose on one or several outputs: `single` shows one workspace on one output, `mirror` copies

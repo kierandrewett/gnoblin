@@ -658,6 +658,18 @@ object screen since 0.2.0 secret false
   property gpu_memory_evicted_total type double since 0.2.0 secret false
   property powered type bool since 0.2.0 secret false
   property black_out type bool since 0.2.0 secret false
+  property frame_draw_ms type double since 0.2.0 secret false
+  property frame_draw_max_ms type double since 0.2.0 secret false
+  property frame_interval_ms type double since 0.2.0 secret false
+  property frame_interval_max_ms type double since 0.2.0 secret false
+  property frame_missed_total type double since 0.2.0 secret false
+  property frame_presented_total type double since 0.2.0 secret false
+  property frame_events type bool since 0.2.0 secret false
+  property frame_sequence type double since 0.2.0 secret false
+  property frame_last_draw_ms type double since 0.2.0 secret false
+  property frame_last_interval_ms type double since 0.2.0 secret false
+  property frame_last_missed type bool since 0.2.0 secret false
+  property frame_last_presented_ms type double since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -2498,6 +2510,30 @@ message Screen {
     bool powered = 49;
     // since 0.2.0
     bool black_out = 50;
+    // since 0.2.0
+    double frame_draw_ms = 51;
+    // since 0.2.0
+    double frame_draw_max_ms = 52;
+    // since 0.2.0
+    double frame_interval_ms = 53;
+    // since 0.2.0
+    double frame_interval_max_ms = 54;
+    // since 0.2.0
+    double frame_missed_total = 55;
+    // since 0.2.0
+    double frame_presented_total = 56;
+    // since 0.2.0
+    bool frame_events = 57;
+    // since 0.2.0
+    double frame_sequence = 58;
+    // since 0.2.0
+    double frame_last_draw_ms = 59;
+    // since 0.2.0
+    double frame_last_interval_ms = 60;
+    // since 0.2.0
+    bool frame_last_missed = 61;
+    // since 0.2.0
+    double frame_last_presented_ms = 62;
   }
 
   // Method `capture`, since 0.2.0.

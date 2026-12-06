@@ -79,6 +79,13 @@ pub(super) const OUTPUT_KEYS: &[&str] = &[
     "gpu_memory_evicted_total",
     "powered",
     "black_out",
+    "frame_events",
+    "frame_draw_ms",
+    "frame_draw_max_ms",
+    "frame_interval_ms",
+    "frame_interval_max_ms",
+    "frame_missed_total",
+    "frame_presented_total",
 ];
 
 /// What `where` compares: a number, text or a flag.
@@ -157,6 +164,8 @@ pub(super) struct OutputSeen {
     pub(super) y: f64,
     pub(super) width: f64,
     pub(super) height: f64,
+    /// The last presented frame the plugin was told of (`frame_sequence`), 0 before the first.
+    pub(super) frame_sequence: f64,
 }
 
 pub(super) use super::listener::Registered;
@@ -291,6 +300,7 @@ fn output_seen(node: u64, class: u32) -> OutputSeen {
         y: published(node, class, "y").number(),
         width: published(node, class, "width").number(),
         height: published(node, class, "height").number(),
+        frame_sequence: published(node, class, "frame_sequence").number(),
     }
 }
 
@@ -726,6 +736,7 @@ impl World {
 
     fn output_changed(&self, cx: &Cx<'_>, obj: Obj) {
         let held = self.holders(cx, self.output_root, obj);
+        let mut frame = None;
         let Ok(told) = cx.with_state::<OutputNode, _>(obj, |state| -> Vec<(&'static str, Vec<Val>)> {
             let now = output_seen(state.node, state.class);
             let seen = &mut state.seen;
@@ -749,12 +760,28 @@ impl World {
                     told.push(("geometry_changed", vec![me.clone(), geometry]));
                 }
             }
+            if now.frame_sequence != seen.frame_sequence && now.frame_sequence > 0.0 {
+                seen.frame_sequence = now.frame_sequence;
+                let number = |key: &str| Val::Double(published(state.node, state.class, key).number());
+                frame = Some(vec![
+                    me.clone(),
+                    Val::Uint(now.frame_sequence as u64),
+                    number("frame_last_draw_ms"),
+                    number("frame_last_interval_ms"),
+                    Val::Bool(published(state.node, state.class, "frame_last_missed").flag()),
+                    number("frame_last_presented_ms"),
+                ]);
+            }
             told
         }) else {
             return;
         };
         for (signal, args) in told {
             emit_member(cx, obj, &held, signal, args);
+        }
+        // Only the output has the `frame` event: a collection of outputs does not relay it.
+        if let Some(args) = frame {
+            cx.emit_on(obj, "frame", args);
         }
     }
 

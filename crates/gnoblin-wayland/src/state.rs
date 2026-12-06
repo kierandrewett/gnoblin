@@ -746,6 +746,8 @@ pub struct State {
 
     /// When the per-output memory numbers were last published (`gpu_memory.rs`).
     pub(crate) gpu_memory: crate::gpu_memory::Publisher,
+    /// When each output's frame figures (`frame_*`) are next published: see [`crate::frame_stats`].
+    pub(crate) frame_stats: crate::gpu_memory::Publisher,
 
     /// What each client holds and the bounds on it (`gpu_memory/ledger.rs`). Shared, so the request screen reads it
     /// through `&State` and an embedder reads it from outside the loop.
@@ -1072,6 +1074,7 @@ impl State {
             lock_auth,
             capture,
             gpu_memory: crate::gpu_memory::Publisher::new(crate::gpu_memory::DEFAULT_PERIOD),
+            frame_stats: crate::gpu_memory::Publisher::new(crate::frame_stats::DEFAULT_PERIOD),
             gpu_ledger: Arc::new(crate::gpu_memory::Ledger::new(
                 crate::gpu_memory::MemoryLimits::default(),
             )),
