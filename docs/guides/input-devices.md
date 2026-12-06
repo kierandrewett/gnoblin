@@ -419,8 +419,11 @@ claim up. The [Keyboard](/reference/core/keyboard) page has an example.
 ### Settings for one device in a plugin
 
 `g.input()?.set_device_settings(device, &settings)` gives the devices `device` names their own settings, as an entry of the
-`input-devices` block does. `device` is a name or `vendor:product`, and `settings` is a
-[DeviceSettings](/reference/core/types/input#device_settings) that leaves out what it does not change.
+`input-devices` block does:
+
+- `device` is a name or `vendor:product`.
+- `settings` is a [DeviceSettings](/reference/core/types/input#device_settings) that leaves out what it does not change.
+
 `clear_device_settings(device)` takes the settings back. When the plugin is unloaded or reloaded, the core takes back
 every entry it set, and the devices go back to the settings of their kind.
 

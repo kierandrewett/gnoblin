@@ -434,13 +434,13 @@ layer-rules {
 
 What a rule gives a surface while it matches:
 
-| Key             | Value                                                                       | Default |
-| --------------- | --------------------------------------------------------------------------- | ------- |
-| `blur`          | `true`: the [blur](#blur-behind-windows) plugin's blur behind the surface   | `false` |
-| `ignore-alpha`  | 0 to 1: blur only where the surface is more opaque than this                | none    |
-| `opacity`       | 0 to 1                                                                      | 1       |
-| `corner-radius` | Logical pixels, at least 0                                                  | 0       |
-| `no-input`      | `true`: the pointer passes through the surface to what is under it          | `false` |
+| Key             | Value                                                                     | Default |
+| --------------- | ------------------------------------------------------------------------- | ------- |
+| `blur`          | `true`: the [blur](#blur-behind-windows) plugin's blur behind the surface | `false` |
+| `ignore-alpha`  | 0 to 1: blur only where the surface is more opaque than this              | none    |
+| `opacity`       | 0 to 1                                                                    | 1       |
+| `corner-radius` | Logical pixels, at least 0                                                | 0       |
+| `no-input`      | `true`: the pointer passes through the surface to what is under it        | `false` |
 
 - The blur has the look of the `blur` block's settings, and needs the `blur` plugin on.
 - `ignore-alpha` keeps a bar with transparent gaps from being blurred in the gaps.

@@ -260,9 +260,10 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 `block.get("greeting")` reads a single setting. It returns a problem that names both lines when one file writes the
 setting twice in one place. A later file that writes it again replaces it instead (see
-[How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge)). `block.all("workspace")` reads a
-list: every key of that name, in the order written. `node.child("name")` reads a single setting inside a block, as `get`
-does.
+[How plugin sections merge](/guides/configuration-files#how-plugin-sections-merge)).
+
+`block.all("workspace")` reads a list: every key of that name, in the order written. `node.child("name")` reads a single
+setting inside a block, as `get` does.
 
 Each key has typed readers:
 

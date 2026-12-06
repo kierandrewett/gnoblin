@@ -242,10 +242,14 @@ output-profiles {
 }
 ```
 
-An `output` names its monitor by its connector (`output "eDP-1"`), or by what the monitor reports with `make`, `model` and
-`serial`, all of which must match. `gnoblinctl output list` prints these. Write them as children beside the settings, as
-above, or as properties of an `output` with no block (`output make="Dell Inc."`). A monitor named by `make` and `model` is
-found on whichever connector it is plugged into. An `output` with no block takes the monitor as it is.
+An `output` names its monitor in one of two ways:
+
+- by its connector (`output "eDP-1"`);
+- by what the monitor reports with `make`, `model` and `serial`, all of which must match. `gnoblinctl output list` prints
+  these. Write them as children beside the settings, as above, or as properties of an `output` with no block
+  (`output make="Dell Inc."`). A monitor named this way is found on whichever connector it is plugged into.
+
+An `output` with no block takes the monitor as it is.
 
 | Setting       | Value                                                                 |
 | ------------- | --------------------------------------------------------------------- |
@@ -520,9 +524,11 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 
 The reference has every member: [OutputProfile](/reference/std/output-profile), [ProfileSettings](/reference/std/types/display#profile_settings),
 [OutputPosition](/reference/std/types/display#output_position), [Display](/reference/std/display) and
-[DisplayManager](/reference/std/display-manager). To change a connected output once, without keeping a profile, call `apply`
-on the [Output](/reference/core/output). To change several at once, add each change to an
-[OutputTransaction](/reference/core/output-transaction) and apply it: the outputs change together or not at all.
+[DisplayManager](/reference/std/display-manager).
+
+To change a connected output once, without keeping a profile, call `apply` on the [Output](/reference/core/output). To
+change several at once, add each change to an [OutputTransaction](/reference/core/output-transaction) and apply it: the
+outputs change together or not at all.
 
 ## Next: input devices
 
