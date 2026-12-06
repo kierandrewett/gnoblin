@@ -1,19 +1,20 @@
 //! The numbers of the devkit's stats overlay, without the overlay: each output's recent cast frames, what they cost the
-//! window, the CPU the devkit and the session use, and how the overlay was left.
+//! window, the CPU and memory the devkit and the compositor use, and whether the overlay was left shown.
 //!
 //! - [`FrameHistory`] keeps the frames the window showed in the last [`GRAPH_SPAN`] (a ring buffer by time, at most
 //!   [`MAX_SAMPLES`] long): when each arrived, the interval since the one before and how long the window took to put it
 //!   on screen (an upload of shared memory, or a copy on the GPU), and the receiver's count of frames that arrived, so
 //!   the frames the window replaced before it showed them are known too. [`FrameHistory::summary`] works out the frame
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
-//! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings.
-//! - [`PanelState`] is the overlay's open state, corner and detail, kept in the devkit's state file between runs.
+//! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings;
+//!   [`read_rss_kib`] reads the memory a process holds from `/proc/PID/status`.
+//! - [`PanelState`] is whether the overlay is shown, kept in the devkit's state file between runs.
 //! - [`CompositorFrames`] and [`RendererReport`] are what the session itself reports of an output: its own frame timing
 //!   and what draws it, from the IPC's `output` object.
 //!
 //! Everything here is plain data and arithmetic, so the tests drive it with made-up times.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -250,6 +251,24 @@ pub fn read_ticks(proc: &Path, pid: u32) -> Option<u64> {
     process_ticks(&stat)
 }
 
+/// The memory a process holds in RAM, in KiB, from its `/proc/PID/status` (`VmRSS:  123456 kB`). `None` without that
+/// line (a kernel thread, or text that is not a `status` file).
+#[must_use]
+pub fn process_rss_kib(status: &str) -> Option<u64> {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kib| kib.parse().ok())
+}
+
+/// The memory process `pid` from `proc` holds in RAM, in KiB.
+#[must_use]
+pub fn read_rss_kib(proc: &Path, pid: u32) -> Option<u64> {
+    let status = std::fs::read_to_string(proc.join(pid.to_string()).join("status")).ok()?;
+    process_rss_kib(&status)
+}
+
 /// A share of one core between two readings of a CPU time.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuMeter {
@@ -276,40 +295,6 @@ impl CpuMeter {
     }
 }
 
-/// A share of one core used by a set of processes that changes (a session's processes come and go): only the
-/// processes read both times count, so one that starts does not add its whole life's CPU time at once, and one that
-/// ends takes nothing away.
-#[derive(Clone, Debug, Default)]
-pub struct TreeMeter {
-    last: Option<(Instant, BTreeMap<u32, u64>)>,
-}
-
-impl TreeMeter {
-    /// Takes `readings` (each process and its CPU time in ticks) at `now`: answers the share of one core, in percent,
-    /// the processes read both times used since the last reading; `None` for the first, or when the time did not move.
-    pub fn sample(&mut self, now: Instant, readings: &[(u32, u64)]) -> Option<f64> {
-        let current: BTreeMap<u32, u64> = readings.iter().copied().collect();
-        let (then, before) = self.last.replace((now, current))?;
-        let seconds = now.saturating_duration_since(then).as_secs_f64();
-        if seconds <= 0.0 {
-            return None;
-        }
-        let (_, current) = self.last.as_ref()?;
-        let ticks: u64 = current
-            .iter()
-            .filter_map(|(pid, ticks)| before.get(pid).map(|old| ticks.saturating_sub(*old)))
-            .sum();
-        #[allow(clippy::cast_precision_loss)]
-        let used = ticks as f64 / USER_HZ as f64;
-        Some(used / seconds * 100.0)
-    }
-
-    /// Forgets the last reading.
-    pub fn reset(&mut self) {
-        self.last = None;
-    }
-}
-
 /// The session's compositor among `processes` (in `proc`): the one started with `--role compositor`.
 #[must_use]
 pub fn compositor_among(proc: &Path, processes: &[u32]) -> Option<u32> {
@@ -330,69 +315,10 @@ pub fn compositor_among(proc: &Path, processes: &[u32]) -> Option<u32> {
     })
 }
 
-/// The corner of an output the stats overlay is pinned to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Corner {
-    #[default]
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
-impl Corner {
-    /// Every corner, in the menu's order.
-    pub const ALL: [Self; 4] = [Self::TopLeft, Self::TopRight, Self::BottomLeft, Self::BottomRight];
-
-    /// The corner's name in the state file.
-    #[must_use]
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::TopLeft => "top-left",
-            Self::TopRight => "top-right",
-            Self::BottomLeft => "bottom-left",
-            Self::BottomRight => "bottom-right",
-        }
-    }
-
-    fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|corner| corner.key() == key)
-    }
-}
-
-/// How much the stats overlay shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Detail {
-    /// One line: the frame rate, the frame time and its 95th percentile.
-    Compact,
-    /// The frame rate, a frame-time graph and the rest, a short line each.
-    #[default]
-    Full,
-}
-
-impl Detail {
-    /// The detail's name in the state file.
-    #[must_use]
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Compact => "compact",
-            Self::Full => "full",
-        }
-    }
-
-    fn from_key(key: &str) -> Option<Self> {
-        [Self::Compact, Self::Full]
-            .into_iter()
-            .find(|detail| detail.key() == key)
-    }
-}
-
-/// How the stats overlay was left: whether it is shown, its corner and its detail.
+/// How the stats overlay was left: whether it is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PanelState {
     pub open: bool,
-    pub corner: Corner,
-    pub detail: Detail,
 }
 
 impl PanelState {
@@ -406,18 +332,15 @@ impl PanelState {
         Some(base.join("gnoblin").join("devkit-panel"))
     }
 
-    /// The state in `text` (`open true|false`, `corner top-left|…` and `detail compact|full` lines); what it does not
-    /// say, or says in words it does not know (an older file's `rect` line), is the default.
+    /// The state in `text` (an `open true|false` line); what it does not say, or says in words it does not know (an
+    /// older file's `rect`, `corner` and `detail` lines), is the default.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut state = Self::default();
         for line in text.lines() {
             let mut words = line.split_whitespace();
-            match (words.next(), words.next()) {
-                (Some("open"), value) => state.open = value == Some("true"),
-                (Some("corner"), Some(value)) => state.corner = Corner::from_key(value).unwrap_or_default(),
-                (Some("detail"), Some(value)) => state.detail = Detail::from_key(value).unwrap_or_default(),
-                _ => {}
+            if words.next() == Some("open") {
+                state.open = words.next() == Some("true");
             }
         }
         state
@@ -426,12 +349,7 @@ impl PanelState {
     /// The state as [`Self::parse`] reads it.
     #[must_use]
     pub fn format(&self) -> String {
-        format!(
-            "open {}\ncorner {}\ndetail {}\n",
-            self.open,
-            self.corner.key(),
-            self.detail.key()
-        )
+        format!("open {}\n", self.open)
     }
 
     /// The state in `path`; the default when it cannot be read.
@@ -490,14 +408,6 @@ impl PanelMemory {
         self.state.open
     }
 
-    pub fn set_corner(&mut self, corner: Corner) {
-        self.state.corner = corner;
-    }
-
-    pub fn set_detail(&mut self, detail: Detail) {
-        self.state.detail = detail;
-    }
-
     /// Writes the state when it differs from what was written last; answers why it could not be written.
     ///
     /// # Errors
@@ -551,36 +461,24 @@ pub struct RendererReport {
 }
 
 impl RendererReport {
-    /// The API by name and version, then the device as the driver names it: `OpenGL ES 3.2 · AMD Radeon RX 9060 XT
-    /// (radeonsi, gfx1200, …)`, `Vulkan 1.4.311 · llvmpipe (LLVM 19.1.7, 256 bits)`, or `software` alone. A part the
-    /// session did not report is left out.
+    /// The renderer by name: `OpenGL ES`, `Vulkan`, or the kind the session reported (`software`) when it is neither.
     #[must_use]
-    pub fn api_line(&self) -> String {
-        let api = match self.kind.as_str() {
+    pub fn name(&self) -> &str {
+        match self.kind.as_str() {
             "gles" => "OpenGL ES",
             "vulkan" => "Vulkan",
             other => other,
-        };
-        let mut line = api.to_owned();
-        if !self.api_version.is_empty() {
-            line.push(' ');
-            line.push_str(&self.api_version);
         }
-        if !self.device.is_empty() {
-            line.push_str(" · ");
-            line.push_str(&self.device);
-        }
-        line
     }
 
-    /// The driver's name and what it says of its version, `radeonsi  Mesa 25.1.3`; `None` when it reported neither.
+    /// The driver's name and what it says of its version, `radeonsi Mesa 25.1.3`; `None` when it reported neither.
     #[must_use]
     pub fn driver_line(&self) -> Option<String> {
         match (self.driver.is_empty(), self.driver_info.is_empty()) {
             (true, true) => None,
             (false, true) => Some(self.driver.clone()),
             (true, false) => Some(self.driver_info.clone()),
-            (false, false) => Some(format!("{}  {}", self.driver, self.driver_info)),
+            (false, false) => Some(format!("{} {}", self.driver, self.driver_info)),
         }
     }
 }
@@ -703,6 +601,22 @@ mod tests {
     }
 
     #[test]
+    fn memory_is_read_from_status() {
+        let status = "Name:\tgnoblin\nVmPeak:\t  900000 kB\nVmRSS:\t  312456 kB\nThreads:\t9\n";
+        assert_eq!(process_rss_kib(status), Some(312_456));
+        assert_eq!(
+            process_rss_kib("Name:\tkthreadd\nThreads:\t1\n"),
+            None,
+            "a kernel thread has none"
+        );
+        let proc = tempfile::tempdir().expect("a temporary directory");
+        std::fs::create_dir_all(proc.path().join("42")).expect("made");
+        std::fs::write(proc.path().join("42/status"), status).expect("written");
+        assert_eq!(read_rss_kib(proc.path(), 42), Some(312_456));
+        assert_eq!(read_rss_kib(proc.path(), 43), None, "a process gone");
+    }
+
+    #[test]
     fn the_compositor_is_the_process_with_the_compositor_role() {
         let proc = tempfile::tempdir().expect("a temporary directory");
         let write = |pid: u32, arguments: &[&str]| {
@@ -731,51 +645,21 @@ mod tests {
 
     #[test]
     fn the_panel_state_round_trips_and_unknown_lines_are_ignored() {
-        let state = PanelState {
-            open: true,
-            corner: Corner::BottomRight,
-            detail: Detail::Compact,
-        };
+        let state = PanelState { open: true };
         assert_eq!(PanelState::parse(&state.format()), state);
         assert_eq!(PanelState::parse(""), PanelState::default());
-        assert_eq!(PanelState::default().corner, Corner::TopLeft);
-        assert_eq!(PanelState::default().detail, Detail::Full);
+        assert!(!PanelState::default().open);
         assert_eq!(
-            PanelState::parse("open true\nrect 1 2 300 400\ncorner sideways\nnoise\n"),
-            PanelState {
-                open: true,
-                ..PanelState::default()
-            },
-            "an older file's rectangle and an unknown corner are the default"
+            PanelState::parse("open true\nrect 1 2 300 400\ncorner top-right\ndetail compact\nnoise\n"),
+            state,
+            "an older file's rectangle, corner and detail are ignored"
         );
-        for corner in Corner::ALL {
-            assert_eq!(Corner::from_key(corner.key()), Some(corner));
-        }
 
         let home = tempfile::tempdir().expect("a temporary directory");
         let path = home.path().join("gnoblin").join("devkit-panel");
         assert_eq!(PanelState::load(&path), PanelState::default(), "no file yet");
         state.save(&path).expect("saved");
         assert_eq!(PanelState::load(&path), state);
-    }
-
-    #[test]
-    fn a_tree_meter_counts_only_the_processes_read_both_times() {
-        let start = Instant::now();
-        let mut meter = TreeMeter::default();
-        assert_eq!(meter.sample(start, &[(10, 1000), (11, 50)]), None);
-        // 10 used 100 ticks, 11 ended, 12 started with a long life behind it: a second of CPU over 2 s, 50 %.
-        let share = meter
-            .sample(start + Duration::from_secs(2), &[(10, 1100), (12, 90_000)])
-            .unwrap();
-        assert!((share - 50.0).abs() < 1e-9, "{share}");
-        // 12 counts from now on.
-        let share = meter
-            .sample(start + Duration::from_secs(3), &[(10, 1100), (12, 90_050)])
-            .unwrap();
-        assert!((share - 50.0).abs() < 1e-9, "{share}");
-        meter.reset();
-        assert_eq!(meter.sample(start + Duration::from_secs(4), &[]), None);
     }
 
     #[test]
@@ -788,19 +672,9 @@ mod tests {
         assert!(!path.exists(), "an unchanged state is not written");
 
         assert!(memory.toggle());
-        memory.set_corner(Corner::TopRight);
-        memory.set_detail(Detail::Compact);
         memory.save().expect("written");
         let kept = PanelMemory::load(Some(path.clone())).state();
-        assert_eq!(
-            kept,
-            PanelState {
-                open: true,
-                corner: Corner::TopRight,
-                detail: Detail::Compact
-            },
-            "the next run shows it the same way"
-        );
+        assert_eq!(kept, PanelState { open: true }, "the next run shows it the same way");
         assert!(!memory.toggle());
         memory.save().expect("written");
         assert!(!PanelMemory::load(Some(path)).is_open());
@@ -863,39 +737,40 @@ mod tests {
     }
 
     #[test]
-    fn a_renderer_reads_as_its_api_and_device_then_its_driver() {
-        let gles = RendererReport {
-            kind: "gles".to_owned(),
-            api_version: "3.2".to_owned(),
-            device: "AMD Radeon RX 9060 XT (radeonsi, gfx1200)".to_owned(),
-            driver: "radeonsi".to_owned(),
-            driver_info: "Mesa 25.1.3".to_owned(),
+    fn a_renderer_reads_as_its_name() {
+        let named = |kind: &str| {
+            RendererReport {
+                kind: kind.to_owned(),
+                ..RendererReport::default()
+            }
+            .name()
+            .to_owned()
         };
+        assert_eq!(named("gles"), "OpenGL ES");
+        assert_eq!(named("vulkan"), "Vulkan");
+        assert_eq!(named("software"), "software");
         assert_eq!(
-            gles.api_line(),
-            "OpenGL ES 3.2 · AMD Radeon RX 9060 XT (radeonsi, gfx1200)"
+            named("metal"),
+            "metal",
+            "a kind it does not know reads as the session said it"
         );
-        assert_eq!(gles.driver_line().as_deref(), Some("radeonsi  Mesa 25.1.3"));
-        let vulkan = RendererReport {
-            kind: "vulkan".to_owned(),
-            api_version: "1.4.311".to_owned(),
-            device: "llvmpipe (LLVM 19.1.7, 256 bits)".to_owned(),
-            driver: "llvmpipe".to_owned(),
-            driver_info: String::new(),
+        let driver = |driver: &str, info: &str| {
+            RendererReport {
+                driver: driver.to_owned(),
+                driver_info: info.to_owned(),
+                ..RendererReport::default()
+            }
+            .driver_line()
         };
-        assert_eq!(vulkan.api_line(), "Vulkan 1.4.311 · llvmpipe (LLVM 19.1.7, 256 bits)");
         assert_eq!(
-            vulkan.driver_line().as_deref(),
+            driver("radeonsi", "Mesa 25.1.3").as_deref(),
+            Some("radeonsi Mesa 25.1.3")
+        );
+        assert_eq!(
+            driver("llvmpipe", "").as_deref(),
             Some("llvmpipe"),
             "no version said, none shown"
         );
-        let software = RendererReport {
-            kind: "software".to_owned(),
-            driver: "pixman".to_owned(),
-            ..RendererReport::default()
-        };
-        assert_eq!(software.api_line(), "software", "no API and no device to show");
-        assert_eq!(software.driver_line().as_deref(), Some("pixman"));
-        assert_eq!(RendererReport::default().driver_line(), None);
+        assert_eq!(driver("", ""), None);
     }
 }
