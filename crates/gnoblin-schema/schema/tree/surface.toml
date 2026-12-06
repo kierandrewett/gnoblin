@@ -133,3 +133,13 @@ type = "double"
 since = "0.2.0"
 default = 0.0
 readonly = true
+
+# Whether the pointer passes through this layer surface to what is under it: the surface and its subsurfaces take no
+# pointer input, and its popups still do. False by default, and written by the plugin (the bundled `layer-rules` plugin's
+# `no-input`); the keyboard focus the surface asks for is not changed. A write of true on a node whose `role` is not `layer`
+# is refused `not-owner`. The compositor writes it back to false when the plugin host lets go of the tree.
+[[object.property]]
+name = "pointer_through"
+type = "bool"
+since = "0.2.0"
+default = false

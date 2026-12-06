@@ -11,6 +11,9 @@
 //! The masked case blurs behind a region of the window only (a client's `ext-background-effect-v1` region): its golden is
 //! the whole window's blur inside the region and the unblurred backdrop outside it.
 //!
+//! The alpha-masked resolve (a layer surface's `blur-ignore-alpha`) has no golden of its own: over a window whose own pixels are
+//! half opaque, a threshold below their alpha draws what the plain resolve draws, and one above it draws the window with no blur.
+//!
 //! `GNOBLIN_UPDATE_GOLDEN=gles` or `=vulkan` writes the files from the program on that renderer instead of comparing. Read
 //! the diff before committing it.
 
@@ -40,8 +43,9 @@ const TOLERANCE: u8 = 4;
 /// The region the masked case blurs behind, from the window's top-left: its left half, and a piece of its right half.
 const REGION: [[f64; 4]; 2] = [[0.0, 0.0, 32.0, 48.0], [48.0, 30.0, 16.0, 18.0]];
 
-/// The blur as the plugin's program; `resolve`, when given, is the source of the last pass instead of the plan's.
-fn programmed(settings: &Settings, resolve: Option<&str>) -> Pass {
+/// The blur as the plugin's program; `resolve`, when given, is the source of the last pass instead of the plan's, and `second` the
+/// second input of the last pass.
+fn programmed(settings: &Settings, resolve: Option<&str>, second: Option<PassInput>) -> Pass {
     let plan = program::plan(settings).expect("a blur");
     let last = plan.passes.len() - 1;
     let passes = plan
@@ -55,14 +59,15 @@ fn programmed(settings: &Settings, resolve: Option<&str>) -> Pass {
             };
             let params: Vec<f32> = pass.params.iter().map(|value| *value as f32).collect();
             let source = resolve.filter(|_| at == last).unwrap_or(pass.source);
-            ProgramPass::new(source, first, None, pass.downscale, &params)
+            let second = second.filter(|_| at == last);
+            ProgramPass::new(source, first, second, pass.downscale, &params)
         })
         .collect();
     Pass::Program(Program::new(passes, plan.pad as f32))
 }
 
-/// Stripes of six colours, four pixels wide, under a window that carries `effect` (if any) over its transparent self.
-fn scene(effect: Option<Pass>) -> OutputFrame {
+/// Stripes of six colours, four pixels wide, under a window of the colour `window` that carries `effect` (if any).
+fn scene(effect: Option<Pass>, window: Color) -> OutputFrame {
     let mut frame = OutputFrame::new();
     frame.set_background(Color::BLACK);
     frame.push_damage(Rect::new(0, 0, SIZE.width, SIZE.height));
@@ -85,7 +90,7 @@ fn scene(effect: Option<Pass>) -> OutputFrame {
         Rect::new(48, 36, 16, 16),
         Color::new(0.0, 0.0, 0.0, 1.0),
     )));
-    let mut window = Solid::new(WINDOW, Color::TRANSPARENT);
+    let mut window = Solid::new(WINDOW, window);
     let mut effects = Effects::new();
     if let Some(effect) = effect {
         effects.push(effect).expect("one effect");
@@ -227,10 +232,13 @@ fn write_golden(name: &str, pixels: &[[u8; 4]]) {
 /// `renderer`.
 fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
     let update = std::env::var("GNOBLIN_UPDATE_GOLDEN").is_ok_and(|name| name.eq_ignore_ascii_case(renderer));
-    let bare = draw(&scene(None));
+    let bare = draw(&scene(None, Color::TRANSPARENT));
     for case in cases() {
         let resolve = case.masked.then(|| program::masked_resolve(&REGION));
-        let image = draw(&scene(Some(programmed(&case.settings, resolve.as_deref()))));
+        let image = draw(&scene(
+            Some(programmed(&case.settings, resolve.as_deref(), None)),
+            Color::TRANSPARENT,
+        ));
         probe(renderer, &case, &image, &bare);
         let pixels = window_of(&image);
         if update {
@@ -263,6 +271,52 @@ fn check_all(renderer: &str, mut draw: impl FnMut(&OutputFrame) -> Image) {
             want[index],
         );
     }
+    check_alpha_mask(renderer, &mut draw);
+}
+
+/// The alpha-masked resolve over a window of half-opaque grey: a threshold of 0.25 draws what the plain resolve draws, one of
+/// 0.75 draws the window with no blur, and the two differ (the window shows the blur in one and not in the other).
+fn check_alpha_mask(renderer: &str, draw: &mut impl FnMut(&OutputFrame) -> Image) {
+    let grey = Color::new(0.5, 0.5, 0.5, 0.5);
+    let settings = Settings::default();
+    let whole = window_of(&draw(&scene(Some(programmed(&settings, None, None)), grey)));
+    let unblurred = window_of(&draw(&scene(None, grey)));
+    let masked = |alpha: f64, draw: &mut dyn FnMut(&OutputFrame) -> Image| {
+        let resolve = program::alpha_masked_resolve(alpha);
+        window_of(&draw(&scene(
+            Some(programmed(&settings, Some(&resolve), Some(PassInput::Content))),
+            grey,
+        )))
+    };
+    let largest = |got: &[[u8; 4]], want: &[[u8; 4]]| {
+        got.iter()
+            .zip(want)
+            .flat_map(|(got, want)| got.iter().zip(want).map(|(a, b)| a.abs_diff(*b)))
+            .max()
+            .unwrap_or(0)
+    };
+    assert!(
+        largest(&whole, &unblurred) > TOLERANCE,
+        "{renderer}: the blur shows through the half-opaque window"
+    );
+    let below = masked(0.25, draw);
+    assert!(
+        largest(&below, &whole) <= TOLERANCE,
+        "{renderer}: a threshold below the window's alpha draws the whole blur (largest difference {})",
+        largest(&below, &whole)
+    );
+    let above = masked(0.75, draw);
+    println!(
+        "{renderer}, the alpha mask: blur against none {}, threshold 0.25 against the blur {}, threshold 0.75 against none {}",
+        largest(&whole, &unblurred),
+        largest(&below, &whole),
+        largest(&above, &unblurred)
+    );
+    assert!(
+        largest(&above, &unblurred) <= TOLERANCE,
+        "{renderer}: a threshold above the window's alpha draws no blur (largest difference {})",
+        largest(&above, &unblurred)
+    );
 }
 
 /// What holds of a case's picture whatever its golden says: the window shows a blur of the stripes (at a point inside the

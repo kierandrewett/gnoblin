@@ -376,6 +376,7 @@ fn the_surface_overrides_default_to_the_protocols_own_placement() {
         ("margin", "list<double>", list(&[0.0, 0.0, 0.0, 0.0]), true),
         ("requested_size", "list<double>", list(&[0.0, 0.0]), true),
         ("exclusive_zone", "double", DefaultValue::Double(0.0), true),
+        ("pointer_through", "bool", DefaultValue::Bool(false), false),
     ];
     for (name, ty, default, readonly) in measured {
         let property = property_of(name);

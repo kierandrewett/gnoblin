@@ -14,10 +14,16 @@
 //! `backdrop_filter` at a higher scope wins, as for any style. A translucent window shows the blur; an opaque window hides it.
 //! With no rule and no region no window is blurred.
 //!
+//! A layer-shell surface (a bar, a dock, a launcher) is blurred when its node carries the tag `blur`, which the `layer-rules`
+//! plugin writes for a rule with `blur true`: the program with the block's settings is the one effect of the surface's node
+//! (`effects`, written by this plugin while the tag is there). A tag `blur-ignore-alpha=A` as well draws the blur only where the
+//! surface's own pixels are more opaque than `A` (`program::alpha_masked_resolve`), so a bar with transparent gaps is not blurred
+//! in them.
+//!
 //! The settings and the rules are the plugin's block of `config.kdl` (`config.rs`), which the core gives the plugin
 //! (`g.config()`); a mistake is logged with its file and line. A saved change reaches `on_config` without a reload of the plugin:
-//! the programs are built again and every window is matched again. A window is matched again when its title or app id changes,
-//! and when its client commits another region.
+//! the programs are built again and every window and layer surface is matched again. A window is matched again when its title
+//! or app id changes, and when its client commits another region; a layer surface when its tags change.
 
 mod config;
 mod program;
@@ -27,7 +33,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::config::Block;
-use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
+use gnoblin::host::{Effect, LogLevel, Node, NodeId, ProgramPass as NodePass, Value as NodeValue};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ClientStyle, Filter, ProgramFilter, ProgramPass, StyleQuery};
 use gnoblin::{Client, Gnoblin};
@@ -57,7 +63,14 @@ struct State {
     selections: HashMap<String, ClientStyle>,
     /// What each window that has the blur now was given, by id.
     looks: HashMap<String, Look>,
+    /// The layer surfaces that have the blur now, by node id, with the alpha their blur ignores (`blur-ignore-alpha`).
+    layers: HashMap<u64, Option<f64>>,
 }
+
+/// The tag of a layer surface's node that asks for the blur behind it.
+const LAYER_TAG: &str = "blur";
+/// The tag that draws a layer surface's blur only where the surface is more opaque than the number after it.
+const IGNORE_ALPHA_TAG: &str = "blur-ignore-alpha=";
 
 type Shared = Rc<RefCell<State>>;
 
@@ -134,6 +147,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         plans: Vec::new(),
         selections: HashMap::new(),
         looks: HashMap::new(),
+        layers: HashMap::new(),
     }));
     take(&shared, g, read(g, &g.config()?));
 
@@ -175,12 +189,111 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     }
     {
         let shared = Rc::clone(&shared);
+        g.host()
+            .on_node_created("surface", move |_, node| follow_layer(&shared, node, false))?;
+    }
+    {
+        let shared = Rc::clone(&shared);
+        g.host()
+            .on_class_property_changed("surface", "tags", move |_, node, _| follow_layer(&shared, node, false))?;
+    }
+    {
+        let shared = Rc::clone(&shared);
+        g.host().on_node_destroyed("surface", move |_, node| {
+            shared.borrow_mut().layers.remove(&node.id().0);
+        })?;
+    }
+    {
+        let shared = Rc::clone(&shared);
         g.on_config(move |g, block| {
             take(&shared, g, read(g, block));
             logged(g, every(&shared, g, true));
+            logged(g, every_layer(&shared, g, true));
         })?;
     }
-    every(&shared, g, false)
+    every(&shared, g, false)?;
+    every_layer(&shared, g, false)
+}
+
+/// Matches every layer surface again; `again` gives the blur anew to the ones that keep it (the program changed).
+fn every_layer(shared: &Shared, g: &Gnoblin, again: bool) -> gnoblin::Result<()> {
+    for node in g.host().layer_surfaces()? {
+        follow_layer(shared, &node, again)?;
+    }
+    Ok(())
+}
+
+/// What the tags of a layer surface's node ask for: `None` for no blur, `Some(alpha)` for the blur, which ignores the pixels of
+/// the surface at or below `alpha` when one is given. A threshold that is no number from 0 to 1 is left out.
+fn layer_wish(tags: &[String]) -> Option<Option<f64>> {
+    if !tags.iter().any(|tag| tag == LAYER_TAG) {
+        return None;
+    }
+    let alpha = tags
+        .iter()
+        .filter_map(|tag| tag.strip_prefix(IGNORE_ALPHA_TAG)?.parse::<f64>().ok())
+        .rfind(|alpha| (0.0..=1.0).contains(alpha));
+    Some(alpha)
+}
+
+/// The program effect of `plan` for a layer surface; `alpha` masks its resolve by the surface's own pixels.
+fn layer_effect(plan: &Plan, alpha: Option<f64>) -> Effect {
+    let mut passes: Vec<NodePass> = plan
+        .passes
+        .iter()
+        .map(|pass| NodePass {
+            source: pass.source.to_owned(),
+            first: pass.first.spelling(),
+            second: String::new(),
+            downscale: pass.downscale,
+            params: pass.params.clone(),
+        })
+        .collect();
+    if let (Some(alpha), Some(last)) = (alpha, passes.last_mut()) {
+        last.source = program::alpha_masked_resolve(alpha);
+        last.second = "content".to_owned();
+    }
+    Effect::program(passes, plan.pad)
+}
+
+/// Gives the layer surface of `node` the blur its tags ask for, with the block's settings, and takes it away when they no longer
+/// do (or the block blurs nothing). A node that is no layer surface is left alone. `again` sets it even when the node has it.
+fn follow_layer(shared: &Shared, node: &Node, again: bool) -> gnoblin::Result<()> {
+    if !node.is_alive() || node.get_text("role")? != "layer" {
+        return Ok(());
+    }
+    let tags = match node.get("tags")? {
+        NodeValue::Texts(tags) => tags,
+        _ => Vec::new(),
+    };
+    let id = node.id().0;
+    let (wish, had) = {
+        let state = shared.borrow();
+        let wish = layer_wish(&tags).filter(|_| state.plan.is_some());
+        (wish, state.layers.get(&id).copied())
+    };
+    if !again && wish == had {
+        return Ok(());
+    }
+    match wish {
+        Some(alpha) => {
+            let effect = {
+                let state = shared.borrow();
+                let Some(plan) = state.plan.as_ref() else {
+                    return Ok(());
+                };
+                layer_effect(plan, alpha)
+            };
+            node.set_effects(&[effect])?;
+            shared.borrow_mut().layers.insert(id, alpha);
+        }
+        None if had.is_some() => {
+            node.set_effects(&[])?;
+            shared.borrow_mut().layers.remove(&id);
+        }
+        None => {}
+    }
+    Ok(())
 }
 
 /// Logs a failure of a listener, which has nobody to return it to.

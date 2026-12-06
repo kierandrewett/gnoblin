@@ -304,5 +304,7 @@ pub mod surface {
         REQUESTED_SIZE = "requested_size";
         /// A layer surface's exclusive zone.
         EXCLUSIVE_ZONE = "exclusive_zone";
+        /// Whether the pointer passes through a layer surface.
+        POINTER_THROUGH = "pointer_through";
     }
 }

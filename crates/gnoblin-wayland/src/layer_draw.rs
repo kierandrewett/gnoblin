@@ -73,7 +73,8 @@ pub(crate) enum Over {
 impl State {
     /// The surface of a layer surface's tree under a global position, topmost first, with the surface's own origin in global
     /// logical coordinates: the shape [`State::surface_under`] answers. Only a surface the user can see answers, and only
-    /// while the session is unlocked: the lock is the only thing a locked session shows.
+    /// while the session is unlocked: the lock is the only thing a locked session shows. A layer surface the plugin lets the
+    /// pointer through (`pointer_through`) is passed over with its subsurfaces; its popups still answer.
     pub(crate) fn layer_surface_under(
         &self,
         position: Point<f64, Logical>,
@@ -85,7 +86,7 @@ impl State {
         for node in self.composer.layer_stack().into_iter().rev() {
             let wanted = match (pick, self.composer.layer_band(node)) {
                 (LayerPick::Popups, Some(_)) => true,
-                (LayerPick::Layer(layer), Some(band)) => band == layer,
+                (LayerPick::Layer(layer), Some(band)) => band == layer && !self.composer.layer_pointer_through(node),
                 (_, None) => false,
             };
             if !wanted {

@@ -384,6 +384,7 @@ member | surface.namespace | property string ro | 0.2.0
 member | surface.opacity | property double rw,animated | 0.2.0
 member | surface.parent | property object:node ro | 0.2.0
 member | surface.placement_override | property bool rw | 0.2.0
+member | surface.pointer_through | property bool rw | 0.2.0
 member | surface.requested_size | property list<double> ro | 0.2.0
 member | surface.reserve | property list<double> rw | 0.2.0
 member | surface.role | property string ro | 0.2.0

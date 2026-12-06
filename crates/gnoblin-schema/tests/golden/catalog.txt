@@ -859,6 +859,7 @@ object surface since 0.2.0 secret false
   property margin type list<double> since 0.2.0 secret false
   property requested_size type list<double> since 0.2.0 secret false
   property exclusive_zone type double since 0.2.0 secret false
+  property pointer_through type bool since 0.2.0 secret false
   signal destroyed since 0.2.0 secret false
 object tween since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
@@ -3021,6 +3022,8 @@ message Surface {
     repeated double requested_size = 32;
     // since 0.2.0
     double exclusive_zone = 33;
+    // since 0.2.0
+    bool pointer_through = 34;
   }
 
   // Signal `destroyed`, since 0.2.0.

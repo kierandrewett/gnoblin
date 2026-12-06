@@ -1870,6 +1870,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-plugin-layer-rules"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-kdl",
+ "regex",
+]
+
+[[package]]
 name = "gnoblin-plugin-lock-screen"
 version = "0.2.0-alpha.0"
 dependencies = [

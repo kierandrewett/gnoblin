@@ -307,6 +307,7 @@ says when a change takes effect: **At once** on save or reload, **Next login** w
 | `autostart`           | Programs that start with the session                 | At once    | [Autostart](/guides/autostart)                                               |
 | `workspace-switcher`  | The workspaces, their names, layouts and gaps        | At once    | [Workspaces](/guides/workspaces)                                             |
 | `window-state`        | Focus, raising, titlebar clicks and dragging         | At once    | [Window management](/guides/window-management)                               |
+| `layer-rules`         | Blur, opacity and input of bars and docks            | At once    | [Window effects](/guides/window-effects#bars-docks-and-launchers)            |
 | `window-management`   | How long an app may leave a ping unanswered          | At once    | [Window management](/guides/window-management#unresponsive-windows)          |
 | `appearance`          | Dark or light, the accent colour, reduced motion     | At once    | [Appearance](/guides/appearance)                                             |
 | `cursor`              | The cursor theme and size                            | At once    | [Appearance](/guides/appearance#cursor-theme-and-size)                       |
