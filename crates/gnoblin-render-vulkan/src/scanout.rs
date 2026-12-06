@@ -51,7 +51,7 @@ use super::Vulkan;
 use super::context::VkContext;
 use super::external::{SYNC_WRITE, import_sync_file, wait_for_readers};
 use super::import::Plane;
-use super::memory::colour_range;
+use super::memory::{VkImage, colour_range};
 use super::textures::colour_layers;
 use crate::log;
 
@@ -296,16 +296,24 @@ impl Vulkan {
     }
 
     /// Copies `region` of the frame last drawn into `dmabuf` on the GPU: buffer pixel `(x, y)` is output pixel
-    /// `(from.x + x, from.y + y)`, and what does not fit both is not written. The buffer is imported once and kept while
-    /// it lives ([`Vulkan::writes_on_gpu`] says which buffers can be). The write's `sync_file` is put into the buffer for
-    /// its readers to wait on (`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`), so the call returns with the copy queued, not done; a
-    /// kernel or device that cannot hand a fence on has the call wait for it instead.
+    /// `(from.x + x, from.y + y)`, and what does not fit both is not written. Without `with_cursor`, the pixels the cursor
+    /// covers are blitted back over it from what the frame saved before drawing it ([`Vulkan::cursor_under`]), in the
+    /// same submission. The buffer is imported once and kept while it lives ([`Vulkan::writes_on_gpu`] says which buffers
+    /// can be). The write's `sync_file` is put into the buffer for its readers to wait on
+    /// (`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`), so the call returns with the copy queued, not done; a kernel or device that
+    /// cannot hand a fence on has the call wait for it instead.
     ///
     /// # Errors
     ///
     /// [`RenderError::Unsupported`] for a buffer the driver refuses to import, [`RenderError::Lost`] when the device is
     /// gone and [`RenderError::Failed`] when the driver refuses the copy.
-    pub(super) fn copy_frame_on_gpu(&mut self, dmabuf: &Dmabuf, region: Rect, from: Point) -> Result<(), RenderError> {
+    pub(super) fn copy_frame_on_gpu(
+        &mut self,
+        dmabuf: &Dmabuf,
+        region: Rect,
+        from: Point,
+        with_cursor: bool,
+    ) -> Result<(), RenderError> {
         if self.is_lost() {
             return Err(RenderError::Lost);
         }
@@ -315,6 +323,12 @@ impl Vulkan {
             return Ok(());
         };
         let regions = [blit];
+        let under = if with_cursor {
+            None
+        } else {
+            self.cursor_under_copy(region, from, buffer_size, dmabuf.y_inverted())
+                .map_err(|result| self.fail(result))?
+        };
         self.gpu_copies.retain(|(weak, _)| !weak.is_gone());
         let known = self
             .gpu_copies
@@ -341,7 +355,7 @@ impl Vulkan {
         let picture = self.target.image.raw();
         self.active = self.ring.acquire();
         let written = match self.ring.slot_mut(self.active).begin() {
-            Ok(()) => self.record_blit(image, picture, None, &regions),
+            Ok(()) => self.record_blit(image, picture, None, &regions, under.as_ref()),
             Err(result) => Err(result),
         };
         let value = written.as_ref().copied().ok();
@@ -355,6 +369,56 @@ impl Vulkan {
             }
         }
         Ok(())
+    }
+
+    /// What puts the pixels under the cursor back into a buffer written from `region` of the frame at `from`: the saved
+    /// pixels, the image they are copied into on the way (made, or made larger, here) and the blit from it. `None` when
+    /// the last frame drew no cursor or it lies outside what is copied.
+    fn cursor_under_copy(
+        &mut self,
+        region: Rect,
+        from: Point,
+        buffer: Size,
+        inverted: bool,
+    ) -> Result<Option<UnderCopy>, vk::Result> {
+        let (Some(rect), Some(saved)) = (self.cursor_under.rect, self.cursor_under.buffer.as_ref()) else {
+            return Ok(None);
+        };
+        let saved = saved.raw();
+        let Some(blit) = under_blit(rect, region, from, self.physical, buffer, inverted) else {
+            return Ok(None);
+        };
+        let format = self.drawing.passes.format;
+        let held = self
+            .cursor_under_image
+            .as_ref()
+            .map(|image| (image.width(), image.height(), image.format()));
+        if !held.is_some_and(|(width, height, held)| width >= rect.width && height >= rect.height && held == format) {
+            let (width, height) = held.map_or((rect.width, rect.height), |(width, height, _)| {
+                (width.max(rect.width), height.max(rect.height))
+            });
+            let made = VkImage::new(
+                &self.device.context,
+                width,
+                height,
+                format,
+                // `SAMPLED` only because every image here has a view; nothing samples it.
+                vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::SAMPLED,
+                false,
+            )?;
+            if let Some(old) = self.cursor_under_image.replace(made) {
+                // A copy in flight may still read the old one.
+                let submitted = self.device.context.timeline.submitted();
+                self.device.retire.borrow_mut().push(submitted, old);
+            }
+        }
+        let image = self.cursor_under_image.as_ref().ok_or(vk::Result::ERROR_UNKNOWN)?.raw();
+        Ok(Some(UnderCopy {
+            saved,
+            image,
+            size: Size::new(rect.width, rect.height),
+            blit,
+        }))
     }
 
     /// Records and submits the blits of `regions` from the picture into `buffer`, and says the submission's timeline
@@ -380,17 +444,19 @@ impl Vulkan {
             (true, true) => Some(self.signal.as_ref().ok_or(vk::Result::ERROR_UNKNOWN)?.image.raw()),
             (true, false) => self.record_shown_signal(buffer.size)?,
         };
-        self.record_blit(buffer.image(), picture, signal, regions)
+        self.record_blit(buffer.image(), picture, signal, regions, None)
     }
 
     /// Records the blits of `regions` from `picture` (or an HDR output's `signal`) into `image`, memory from outside the
-    /// device, in the slot being recorded, submits it and says the submission's timeline value.
+    /// device, then `under`'s pixels over the cursor, in the slot being recorded, submits it and says the submission's
+    /// timeline value.
     fn record_blit(
         &mut self,
         image: vk::Image,
         picture: vk::Image,
         signal: Option<vk::Image>,
         regions: &[vk::ImageBlit],
+        under: Option<&UnderCopy>,
     ) -> Result<u64, vk::Result> {
         let context = Rc::clone(&self.device.context);
         let device = &context.device;
@@ -480,6 +546,9 @@ impl Vulkan {
                 regions,
                 vk::Filter::NEAREST,
             );
+            if let Some(under) = under {
+                record_under(device, cmd, under, image);
+            }
             device.cmd_pipeline_barrier(
                 cmd,
                 vk::PipelineStageFlags::TRANSFER,
@@ -496,6 +565,123 @@ impl Vulkan {
         };
         self.ring.slot_mut(self.active).submit_signalling(extra)
     }
+}
+
+/// What a copy without the cursor blits over it: the saved pixels under it (`saved`, packed rows of `size`, the target's
+/// format), the image they are copied into first (at least `size`) and the blit from that image into the buffer.
+struct UnderCopy {
+    saved: vk::Buffer,
+    image: vk::Image,
+    size: Size,
+    blit: vk::ImageBlit,
+}
+
+/// Records, after the frame's blit into `buffer` (in `TRANSFER_DST_OPTIMAL`), the copy of `under`'s saved pixels into its
+/// image and the blit of them over the cursor. The saved pixels were written by a copy of an earlier submission on this
+/// queue, and the frame's blit wrote where this one writes: one memory barrier orders both.
+fn record_under(device: &ash::Device, cmd: vk::CommandBuffer, under: &UnderCopy, buffer: vk::Image) {
+    let written = [vk::MemoryBarrier::default()
+        .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+        .dst_access_mask(vk::AccessFlags::TRANSFER_READ | vk::AccessFlags::TRANSFER_WRITE)];
+    let layout = |old, new, src, dst| {
+        vk::ImageMemoryBarrier::default()
+            .src_access_mask(src)
+            .dst_access_mask(dst)
+            .old_layout(old)
+            .new_layout(new)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(under.image)
+            .subresource_range(colour_range())
+    };
+    // What the image held is not needed: the copy writes all of what the blit reads.
+    let into_copy = [layout(
+        vk::ImageLayout::UNDEFINED,
+        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        vk::AccessFlags::empty(),
+        vk::AccessFlags::TRANSFER_WRITE,
+    )];
+    let into_blit = [layout(
+        vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        vk::AccessFlags::TRANSFER_WRITE,
+        vk::AccessFlags::TRANSFER_READ,
+    )];
+    let copy = vk::BufferImageCopy::default()
+        .buffer_offset(0)
+        .buffer_row_length(under.size.width)
+        .image_subresource(colour_layers())
+        .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+        .image_extent(vk::Extent3D {
+            width: under.size.width,
+            height: under.size.height,
+            depth: 1,
+        });
+    // SAFETY: the command buffer is recording; the saved buffer holds `size` packed rows of the target's format and the
+    // image, of that format, is at least `size`; both live until the submission finishes (each is retired, not
+    // destroyed, while one may use it); `buffer` is in `TRANSFER_DST_OPTIMAL` from the frame's blit.
+    unsafe {
+        device.cmd_pipeline_barrier(
+            cmd,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::DependencyFlags::empty(),
+            &written,
+            &[],
+            &into_copy,
+        );
+        device.cmd_copy_buffer_to_image(
+            cmd,
+            under.saved,
+            under.image,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            &[copy],
+        );
+        device.cmd_pipeline_barrier(
+            cmd,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[],
+            &into_blit,
+        );
+        device.cmd_blit_image(
+            cmd,
+            under.image,
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            buffer,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            &[under.blit],
+            vk::Filter::NEAREST,
+        );
+    }
+}
+
+/// The blit that writes the part of `cursor` (a rectangle of a picture of `source` pixels, whose pixels are saved at the
+/// origin of an image of their own) that falls in `region` of a buffer of `buffer` pixels, mapped as [`frame_blit`] maps
+/// the whole picture. `None` when none of it does.
+fn under_blit(
+    cursor: Rect,
+    region: Rect,
+    from: Point,
+    source: Size,
+    buffer: Size,
+    inverted: bool,
+) -> Option<vk::ImageBlit> {
+    let in_buffer = Rect::new(
+        cursor.x.saturating_sub(from.x),
+        cursor.y.saturating_sub(from.y),
+        cursor.width,
+        cursor.height,
+    )
+    .intersection(region)?;
+    let mut blit = frame_blit(in_buffer, from, source, buffer, inverted)?;
+    for corner in &mut blit.src_offsets {
+        corner.x -= cursor.x;
+        corner.y -= cursor.y;
+    }
+    Some(blit)
 }
 
 /// The blit that writes `region` of a buffer of `buffer` pixels from a picture of `source` pixels: buffer pixel `(x, y)`
@@ -594,5 +780,45 @@ mod tests {
         let size = Size::new(64, 64);
         assert!(frame_blit(Rect::new(0, 0, 64, 64), Point::new(64, 0), size, size, false).is_none());
         assert!(frame_blit(Rect::new(64, 0, 10, 10), Point::ZERO, size, size, false).is_none());
+    }
+
+    #[test]
+    fn the_pixels_under_the_cursor_are_read_from_their_own_image_and_cut_like_the_frame() {
+        // A 24 x 24 cursor at picture (90, 40); the buffer is the region read from picture (80, 30), 20 x 20 of it.
+        let cursor = Rect::new(90, 40, 24, 24);
+        let size = Size::new(200, 100);
+        let blit = under_blit(
+            cursor,
+            Rect::new(0, 0, 20, 20),
+            Point::new(80, 30),
+            size,
+            Size::new(20, 20),
+            false,
+        )
+        .expect("a blit");
+        // Buffer (10, 10) to (20, 20) is picture (90, 40) to (100, 50): the saved image's first 10 x 10.
+        assert_eq!(corners(&blit), ([(0, 0), (10, 10)], [(10, 10), (20, 20)]));
+        let flipped = under_blit(
+            cursor,
+            Rect::new(0, 0, 20, 20),
+            Point::new(80, 30),
+            size,
+            Size::new(20, 20),
+            true,
+        )
+        .expect("a blit");
+        assert_eq!(corners(&flipped), ([(0, 0), (10, 10)], [(10, 10), (20, 0)]));
+        assert!(
+            under_blit(
+                cursor,
+                Rect::new(0, 0, 5, 5),
+                Point::new(80, 30),
+                size,
+                Size::new(20, 20),
+                false
+            )
+            .is_none(),
+            "a cursor outside the region is not written"
+        );
     }
 }

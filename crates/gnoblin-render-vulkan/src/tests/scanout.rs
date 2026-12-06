@@ -278,3 +278,67 @@ fn a_frame_copied_into_a_tiled_buffer_goes_by_blit_and_leaves_its_fence_in_the_b
     assert_eq!(vulkan.gpu_copies.len(), 1, "the dropped buffer's image is released");
     clean(&vulkan);
 }
+
+#[test]
+fn a_cast_buffer_is_copied_into_on_the_gpu_with_the_cursor_or_without_it() {
+    // What a screen cast of an output offers (gnoblin-wayland `allocate_cast_buffers`): linear ARGB8888 GBM buffers
+    // allocated for rendering. Each copy goes into a buffer of its own, and one that went on the GPU leaves the buffer's
+    // image in `gpu_copies`; the mapped path makes none.
+    let size = Size::new(64, 48);
+    let Some((gbm, mut vulkan)) = gpu(size) else { return };
+    let mut allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING);
+    let mut cast_buffer = || {
+        let buffer = allocator
+            .create_buffer(size.width, size.height, Fourcc::Argb8888, &[Modifier::Linear])
+            .expect("a linear ARGB8888 buffer, as a cast allocates");
+        let dmabuf = buffer.export().expect("the buffer as a dmabuf");
+        (buffer, dmabuf)
+    };
+    // The cursor's 6 x 6 at (30, 14), white on its diagonal, over orange.
+    vulkan
+        .draw(&super::decorated(size, 30), Scale::IDENTITY)
+        .expect("the frame");
+    let at = |pixels: &[[u8; 3]], x: u32, y: u32| pixels[(y * size.width + x) as usize];
+    // Every buffer lives to the end: a buffer dropped is let go of at the next copy, which would hide a count.
+    let mut kept = Vec::new();
+    for (copies, with_cursor) in [(1, true), (2, false)] {
+        let (buffer, dmabuf) = cast_buffer();
+        vulkan
+            .copy_frame_into_dmabuf(&dmabuf, with_cursor)
+            .expect("the frame into the cast's buffer");
+        assert_eq!(
+            vulkan.gpu_copies.len(),
+            copies,
+            "with_cursor {with_cursor}: the copy went on the GPU, not through a mapping"
+        );
+        let plane = dmabuf.handles().next().expect("a plane");
+        wait_for_writer(plane, Duration::from_secs(10)).expect("the write's fence is in the buffer and signals");
+        let pixels = read(&buffer, size);
+        if with_cursor {
+            assert_eq!(at(&pixels, 30, 14), [255, 255, 255], "the cursor is in the copy");
+        } else {
+            assert_eq!(at(&pixels, 30, 14), [255, 128, 0], "the cursor is out of the copy");
+            assert_eq!(at(&pixels, 35, 19), [255, 128, 0], "all of it");
+        }
+        assert_eq!(at(&pixels, 36, 14), [255, 128, 0], "beside the cursor is the frame");
+        assert_eq!(at(&pixels, 2, 2), [30, 60, 90], "the background is the frame");
+        kept.push((buffer, dmabuf));
+    }
+    // A region read from an origin, as a cast of a window is: the cursor is left out where it falls in the buffer.
+    let (buffer, dmabuf) = cast_buffer();
+    vulkan
+        .copy_frame_region_into_dmabuf(
+            &dmabuf,
+            Rect::new(0, 0, 20, 20),
+            gnoblin_types::Point::new(20, 8),
+            false,
+        )
+        .expect("a region into the cast's buffer");
+    assert_eq!(vulkan.gpu_copies.len(), 3, "the region went on the GPU");
+    let plane = dmabuf.handles().next().expect("a plane");
+    wait_for_writer(plane, Duration::from_secs(10)).expect("the region's write signals");
+    let pixels = read(&buffer, size);
+    assert_eq!(at(&pixels, 10, 6), [255, 128, 0], "frame (30, 14) without the cursor");
+    assert_eq!(at(&pixels, 15, 11), [255, 128, 0], "frame (35, 19) without the cursor");
+    clean(&vulkan);
+}

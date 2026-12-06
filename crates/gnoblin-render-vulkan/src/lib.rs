@@ -545,6 +545,9 @@ pub struct Vulkan {
     readback: VkBuffer,
     /// The pixels the cursor covers, saved for a capture that leaves it out.
     cursor_under: Saved,
+    /// [`Vulkan::cursor_under`]'s pixels as an image of the target's format, which a copy into a dmabuf on the GPU without
+    /// the cursor blits over the cursor (`scanout.rs`); made the first time one is needed, and larger when a cursor is.
+    cursor_under_image: Option<VkImage>,
     physical: Size,
     /// Set when the device was lost; every call after that returns [`RenderError::Lost`].
     lost: bool,
@@ -676,6 +679,7 @@ impl Vulkan {
             target,
             readback,
             cursor_under: Saved::default(),
+            cursor_under_image: None,
             physical,
             lost: false,
             warned_models: false,

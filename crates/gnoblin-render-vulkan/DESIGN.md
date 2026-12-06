@@ -134,8 +134,12 @@ How the copy works, as built (gnoblin-lf3p):
    back once its reads are queued, so the write first polls the buffer for writability (`wait_for_readers`), which is
    ready at once when the host's reads have finished.
 
-A capture into a client's dmabuf takes the same path when the device writes the buffer, the output is SDR, and the
-capture keeps the cursor (or none is drawn); otherwise it is the linear CPU copy of decision 12.
+A capture into a client's dmabuf, a screen cast's buffer included, takes the same path when the device writes the buffer
+and the output is SDR; otherwise it is the linear CPU copy of decision 12. A capture that leaves the cursor out adds
+three commands to the same submission. The pixels the frame saved before drawing the cursor (`Saved`) are copied into
+an image of the target's format, which is kept and grown with the cursor, and that image is blitted over the cursor's
+rectangle in the buffer. Before this, such a capture took the linear path, which reads the frame back and writes it
+through the mapping: a 2560x1440 cast of a session with a cursor spent 9 to 15 ms of each frame there.
 
 Why not `VK_KHR_wayland_surface`:
 

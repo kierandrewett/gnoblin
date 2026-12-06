@@ -2,7 +2,8 @@
 //! buffer for its host), an image into one, and a buffer out as an image.
 //!
 //! The frame goes into a buffer on the GPU when the device writes its format and modifier ([`Vulkan::writes_on_gpu`]):
-//! a blit from the target, handed on with a fence (`scanout.rs`). Everything else is the linear path of `dmabuf.rs`: the
+//! a blit from the target, and for a copy without the cursor a second blit of the pixels it covers (saved before it was
+//! drawn) over it, handed on with a fence (`scanout.rs`). Everything else is the linear path of `dmabuf.rs`: the
 //! buffer is mapped, bracketed with the kernel's sync ioctl and its rows are copied in the byte order of its format. A
 //! buffer that is neither is refused with [`RenderError::Unsupported`] before anything is read or written, so a capture
 //! client is told, and the compositor falls back to shared memory. Capture is offered [`Vulkan::capture_formats`] for
@@ -69,11 +70,10 @@ impl Vulkan {
     }
 
     /// Whether the frame is copied into `dmabuf` on the GPU rather than through a mapping: the device writes its format and
-    /// modifier, the output is SDR (an HDR target is in the working space, which only a scan-out's signal is encoded
-    /// from), and the copy keeps the cursor or there is none (the pixels under it are kept on the CPU).
-    fn writes_on_gpu(&self, dmabuf: &Dmabuf, with_cursor: bool) -> bool {
+    /// modifier, and the output is SDR (an HDR target is in the working space, which only a scan-out's signal is encoded
+    /// from). A copy without the cursor goes on the GPU too: the pixels under it are blitted back from what was saved.
+    fn writes_on_gpu(&self, dmabuf: &Dmabuf) -> bool {
         self.hdr.is_none()
-            && (with_cursor || self.cursor_under.rect.is_none())
             && self
                 .device
                 .importer
@@ -125,10 +125,10 @@ impl Vulkan {
     /// [`RenderError::Unsupported`] for a buffer the device neither writes nor is linear, single-plane and in an offered
     /// format, and the errors of [`Vulkan::capture`].
     pub fn copy_frame_into_dmabuf(&mut self, dmabuf: &Dmabuf, with_cursor: bool) -> Result<(), RenderError> {
-        if self.writes_on_gpu(dmabuf, with_cursor) {
+        if self.writes_on_gpu(dmabuf) {
             let size = dmabuf.size();
             let whole = Rect::new(0, 0, size.w.max(0).unsigned_abs(), size.h.max(0).unsigned_abs());
-            return self.copy_frame_on_gpu(dmabuf, whole, Point::ZERO);
+            return self.copy_frame_on_gpu(dmabuf, whole, Point::ZERO, with_cursor);
         }
         super::dmabuf::linear(dmabuf).map_err(|error| refused(&error))?;
         let image = self.capture(with_cursor)?;
@@ -157,8 +157,8 @@ impl Vulkan {
         from: Point,
         with_cursor: bool,
     ) -> Result<(), RenderError> {
-        if self.writes_on_gpu(dmabuf, with_cursor) {
-            return self.copy_frame_on_gpu(dmabuf, region, from);
+        if self.writes_on_gpu(dmabuf) {
+            return self.copy_frame_on_gpu(dmabuf, region, from, with_cursor);
         }
         super::dmabuf::linear(dmabuf).map_err(|error| refused(&error))?;
         let image = self.capture(with_cursor)?;
