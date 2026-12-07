@@ -397,14 +397,15 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
   after the [colour filter](/guides/appearance#magnifier-and-colour-filter). Empty, the default, is no transform.
   Another length is refused with `bad-value`, and a number that isn't finite with `not-finite`.
 
-This makes the whites of every monitor warmer by keeping red, dimming green a little and blue more:
+`colour_matrix` is set on the monitors of `g.host().outputs()`. This makes the whites of every monitor warmer by keeping
+red, dimming green a little and blue more:
 
 ```rust
 use gnoblin::Gnoblin;
 
 #[gnoblin::main]
-fn main(g: &Gnoblin) -> gnoblin::Res<()> {
-    for output in g.outputs()?.to_list()? {
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    for output in g.host().outputs()? {
         output.set_colour_matrix(&[
             1.0, 0.0, 0.0, 0.0, 0.0, //
             0.0, 0.8, 0.0, 0.0, 0.0, //
