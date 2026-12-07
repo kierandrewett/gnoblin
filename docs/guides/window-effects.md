@@ -168,7 +168,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 - A point outside the window, such as a shadow's edge, moves as the nearest point of the window's edge.
 - Write a new list each frame to animate it. Where the window was and is bent is redrawn.
 - GLES and Vulkan draw a mesh. The software renderer draws the window flat and its `skipped` list names
-  `mesh: unsupported-by-renderer`. A blur filter's picture and a program's glass are drawn unbent.
+  `mesh: unsupported-by-renderer`. A blur filter's picture is drawn unbent. A program's glass bends with the window
+  but reads what is behind the window where it rests.
 - A mesh on a window in 3D bends it on its plane.
 
 ## Draw in perspective

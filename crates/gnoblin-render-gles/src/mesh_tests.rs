@@ -7,10 +7,11 @@
 //! 3. A bent surface's picture is not carried with its cells.
 //! 4. A layer with an identity model loses its shadow, border or rounded corners next to the flat path.
 //! 5. A layer pushed back in depth draws its border off its own plane.
+//! 6. A bent layer with a program (a blur's glass) is composed flat, cut to its unbent rectangle.
 
 use super::tests::{gles, probe};
 use super::*;
-use gnoblin_render::{Border, Effects, Mesh, Shadow, Vec3};
+use gnoblin_render::{Border, Effects, Mesh, PassInput, Program, ProgramPass, Shadow, Vec3};
 use gnoblin_render_frame::frame::{Model, Solid};
 use std::sync::Arc;
 
@@ -161,6 +162,65 @@ fn a_bent_surface_carries_its_picture_with_its_cells() {
         1,
         "its blue half is 16 px right",
     );
+}
+
+/// A pass that inverts the backdrop: the glass over blue is yellow.
+const INVERT: &str = "fn draw(uv: vec2<f32>, p: array<f32, 8>, t: f32) -> vec4<f32> {
+    let c = first(uv);
+    return vec4<f32>(c.a - c.rgb, c.a);
+}";
+
+#[test]
+fn a_bent_layer_with_a_program_bends_its_glass_pixels_and_corners_once() {
+    let size = Size::new(48, 32);
+    let Some(mut renderer) = gles(size) else {
+        return;
+    };
+    let background = Layer::Solid(Solid::new(Rect::new(0, 0, 48, 32), Color::from_rgba8(0, 0, 255, 255)));
+    // A rounded half-transparent red square at (8, 8) with a program that inverts its backdrop, moved 8 px right whole by
+    // its mesh: it is drawn over (16, 8) to (32, 24), orange where its red is over its yellow glass.
+    let mut solid = Solid::new(Rect::new(8, 8, 16, 16), Color::from_rgba8(255, 0, 0, 128));
+    solid.corner_radius = 6.0;
+    let mut effects = Effects::new();
+    let program = Program::new(vec![ProgramPass::new(INVERT, PassInput::Backdrop, None, 1, &[])], 0.0);
+    effects.push(Pass::Program(program)).expect("a program in range");
+    let mesh = Mesh::new(1, 1, vec![[8.0, 0.0]; 4]).expect("a mesh in range");
+    solid.effects = bent(effects, mesh);
+    let image = render(&mut renderer, &frame_of(size, vec![background, Layer::Solid(solid)]));
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const ORANGE: [u8; 4] = [255, 127, 0, 255];
+    assert_near(
+        probe(&image, 11, 15),
+        BLUE,
+        1,
+        "the strip the layer moved out of shows what is under it, not the glass",
+    );
+    assert_near(
+        probe(&image, 20, 15),
+        ORANGE,
+        3,
+        "the layer's middle: its red over its glass",
+    );
+    assert_near(
+        probe(&image, 28, 15),
+        ORANGE,
+        3,
+        "the strip the layer moved into shows its pixels and glass, past its unbent rectangle",
+    );
+    assert_near(
+        probe(&image, 16, 8),
+        BLUE,
+        1,
+        "the top-left corner is cut where the layer is drawn",
+    );
+    assert_near(probe(&image, 31, 23), BLUE, 1, "and the bottom-right corner");
+    assert_near(
+        probe(&image, 23, 9),
+        ORANGE,
+        3,
+        "the unbent rectangle's top-right corner is the bent layer's straight top edge, not cut",
+    );
+    assert_near(probe(&image, 36, 15), BLUE, 1, "nothing is drawn past the bent layer");
 }
 
 /// A rounded red rectangle with a shadow and a green border, flat or on a model.

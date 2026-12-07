@@ -1684,31 +1684,60 @@ impl Painter<'_> {
             self.shadows(&paint, opacity)?;
         }
         let grouped = match effects.program() {
-            Some(program) => self.program(&paint, program, program_backdrop)?,
+            Some(program) => {
+                // A bent layer's group is drawn flat and bent once as it is composed (`fade_group`), so its glass, its
+                // pixels and the corner the group is cut to bend together. A pixel of the damage may then read the
+                // group anywhere over the layer's visible quad, so the group is drawn whole there.
+                let damage = self.clip;
+                let inner = EffectLayer { mesh: None, ..paint };
+                if paint.mesh.is_some()
+                    && let Some(visible) = quad.intersection(Rect::from_size(self.physical))
+                {
+                    self.clip = visible;
+                }
+                let drawn = self.draw_group(&inner, program, program_backdrop, !picture);
+                self.clip = damage;
+                // A grouped layer is drawn at full opacity into its group, which then fades as one.
+                let grouped = drawn?;
+                if grouped {
+                    self.fade_group(&paint, opacity)?;
+                }
+                grouped
+            }
             None => false,
         };
         if picture {
-            // The glass is drawn first, outside the picture, so the filter does not blur it.
-            if grouped {
-                self.enter_group()?;
-                self.fade_group(quad, opacity, radius, rounded_to)?;
-            }
+            // The glass was drawn first, outside the picture, so the filter does not blur it.
             return self.picture(&paint, &filter, opacity);
         }
-        // A grouped layer is drawn at full opacity into its group, which then fades as one.
-        let (group_opacity, fade) = if grouped { (1.0, Some(opacity)) } else { (opacity, None) };
-        if grouped {
-            self.enter_group()?;
-        }
-        self.backgrounds(&paint, group_opacity)?;
-        self.inset_shadows(&paint, group_opacity)?;
-        let drawn = self.content(&paint, group_opacity, grouped);
-        match (drawn, fade) {
-            (Ok(()), Some(factor)) => self.fade_group(quad, factor, radius, rounded_to)?,
-            (drawn, _) => drawn?,
+        if !grouped {
+            self.backgrounds(&paint, opacity)?;
+            self.inset_shadows(&paint, opacity)?;
+            self.content(&paint, opacity, false)?;
         }
         // A border is a stroke over everything else, outside the group the glass's corner clip cuts.
         self.borders(&paint, opacity)
+    }
+
+    /// Draws a layer's program into its group and, with `pieces`, the layer's backgrounds, inset shadows and pixels over
+    /// the glass, at full opacity; reports whether the program drew, which is whether there is a group to compose.
+    fn draw_group(
+        &mut self,
+        paint: &EffectLayer<'_>,
+        program: &gnoblin_render::Program,
+        backdrop: Option<Texture>,
+        pieces: bool,
+    ) -> Result<bool, RenderError> {
+        if !self.program(paint, program, backdrop)? {
+            return Ok(false);
+        }
+        if pieces {
+            self.enter_group()?;
+            self.backgrounds(paint, 1.0)?;
+            self.inset_shadows(paint, 1.0)?;
+            self.content(paint, 1.0, true)?;
+        }
+        Ok(true)
     }
 
     /// The shader passes of `effects` this frame can draw, in list order: each one's program is compiled the first time
@@ -1921,17 +1950,16 @@ impl Painter<'_> {
     }
 
     /// Composes the finished group over the frame at the layer's opacity, `group * opacity +
-    /// frame * (1 - opacity)`, so the glass and the layer's pixels fade together.
-    fn fade_group(
-        &mut self,
-        dst: Rect,
-        opacity: f32,
-        radius: f32,
-        silhouette: Option<Rect>,
-    ) -> Result<(), RenderError> {
-        let Some(rect) = dst.intersection(Rect::new(0, 0, self.physical.width, self.physical.height)) else {
+    /// frame * (1 - opacity)`, so the glass and the layer's pixels fade together. The group holds the layer flat, and a
+    /// bent layer's is composed through its mesh, so the layer bends once, its glass and its corners with it.
+    fn fade_group(&mut self, paint: &EffectLayer<'_>, opacity: f32) -> Result<(), RenderError> {
+        let Some(rect) = paint
+            .quad
+            .intersection(Rect::new(0, 0, self.physical.width, self.physical.height))
+        else {
             return Ok(());
         };
+        let cells = paint.cells(rect, self.scale.as_f64() as f32);
         let Self {
             device,
             target,
@@ -1951,12 +1979,26 @@ impl Painter<'_> {
         // layer's own radius and silhouette, rather than leaving the glass square behind a rounded window. The group
         // goes over the frame like any premultiplied pass, at the layer's opacity and the corner's coverage, so where the
         // corner cuts it the frame shows as it was: a blend that ignored the coverage would darken or clear it.
-        let mut uniforms = Uniforms::surface(rect, flipped_mapping(rect, *physical), Color::WHITE, opacity, radius);
-        if let Some(frame) = silhouette {
+        let mut uniforms = Uniforms::surface(
+            rect,
+            flipped_mapping(rect, *physical),
+            Color::WHITE,
+            opacity,
+            paint.radius,
+        );
+        if let Some(frame) = paint.rounded_to {
             uniforms.round_to(frame);
         }
         passes.surface.pack(&uniforms, bytes);
-        device.draw(&passes.surface, bytes, rect, Some(group.texture()), QuadPlacement::FLAT)
+        device.draw_cells(
+            &passes.surface,
+            bytes,
+            None,
+            rect,
+            Some(group.texture()),
+            QuadPlacement::FLAT,
+            &cells,
+        )
     }
 
     /// The two scratch targets a blur needs, made on first use and after a resize.

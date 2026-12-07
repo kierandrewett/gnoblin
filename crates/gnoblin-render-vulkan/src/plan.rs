@@ -1029,8 +1029,8 @@ impl Draws {
         paint: &LayerPaint<'_>,
     ) {
         let parts = &paint.parts;
-        // Every quad of a bent layer is drawn through its mesh, but for the glass and the picture a blur drew, which are
-        // drawn unbent (as on GLES).
+        // Every quad of a bent layer is drawn through its mesh. Its group holds the layer flat and is bent once as it is
+        // composed, its glass, pixels and corners together; the picture a filter blurred is composed unbent (as on GLES).
         self.bend_by(parts);
         // A layer that was drawn from a stand-in (a secure layer's black, in a backdrop) has none of its effects, so it has none of
         // its images either.
@@ -1050,14 +1050,14 @@ impl Draws {
             self.shadows(built, damage, parts);
         }
         if let BlurState::Drawn { glass, picture } = state {
-            let bend = self.bend.take();
             if let Some(glass) = glass {
                 self.glass(built, damage, parts, glass);
             }
             if let Some(picture) = picture {
+                let bend = self.bend.take();
                 self.picture(built, damage, parts, picture);
+                self.bend = bend;
             }
-            self.bend = bend;
         }
         if !state.has_picture() {
             self.borders(built, damage, parts);
@@ -1222,7 +1222,7 @@ impl Draws {
     /// The layer's group over the frame: the glass and what is on it, faded by the layer's opacity and clipped to its
     /// corners as one.
     fn glass(&mut self, built: &mut FramePlan, damage: Rect, parts: &EffectParts<'_>, glass: &Glass) {
-        if !glass.rect.intersects(damage) {
+        if !self.reaches(glass.rect, damage) {
             return;
         }
         let mut uniforms = Uniforms::surface(
