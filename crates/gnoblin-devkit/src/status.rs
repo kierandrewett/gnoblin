@@ -38,12 +38,52 @@ pub struct Problems {
     pub refused: bool,
 }
 
-/// The problems of the configuration file at `path`, read with its includes as the session reads it, and the paths a
-/// change of which can change them: `path`, every file an include names (read or missing) and every directory the
-/// session's reload watches ([`gnoblin_kdl::WatchSet`]). `None` when there is no file at `path`: the session then runs
-/// on the built-in configuration, and there is nothing to read.
+/// How many of a file's problems [`check`] keeps as [`Note`]s.
+pub const NOTES: usize = 3;
+
+/// One problem of the configuration, short: where it was written (`config.kdl:12`, empty when the message names no
+/// place) and the first line of what is wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub place: String,
+    pub text: String,
+}
+
+impl Note {
+    /// A message as `gnoblinctl config validate` writes it (`warning: FILE:LINE:COLUMN: text`), short: no severity, no
+    /// column, the first line only.
+    #[must_use]
+    pub fn of(message: &str) -> Self {
+        let first = message.lines().next().unwrap_or_default();
+        let body = ["error: ", "warning: "]
+            .iter()
+            .find_map(|severity| first.strip_prefix(severity))
+            .unwrap_or(first);
+        if let Some((place, text)) = body.split_once(": ") {
+            let mut parts = place.rsplitn(3, ':');
+            if let (Some(column), Some(line), Some(file)) = (parts.next(), parts.next(), parts.next())
+                && column.parse::<u32>().is_ok()
+                && line.parse::<u32>().is_ok()
+            {
+                return Self {
+                    place: format!("{file}:{line}"),
+                    text: text.to_owned(),
+                };
+            }
+        }
+        Self {
+            place: String::new(),
+            text: body.to_owned(),
+        }
+    }
+}
+
+/// The problems of the configuration file at `path`, read with its includes as the session reads it; the first
+/// [`NOTES`] of them as [`Note`]s; and the paths a change of which can change them: `path`, every file an include names
+/// (read or missing) and every directory the session's reload watches ([`gnoblin_kdl::WatchSet`]). `None` when there is
+/// no file at `path`: the session then runs on the built-in configuration, and there is nothing to read.
 #[must_use]
-pub fn check(path: &Path) -> Option<(Problems, Vec<PathBuf>)> {
+pub fn check(path: &Path) -> Option<(Problems, Vec<Note>, Vec<PathBuf>)> {
     if std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
         return None;
     }
@@ -66,6 +106,7 @@ pub fn check(path: &Path) -> Option<(Problems, Vec<PathBuf>)> {
             count: messages.len(),
             refused,
         },
+        messages.iter().map(String::as_str).take(NOTES).map(Note::of).collect(),
         watched,
     ))
 }
@@ -131,6 +172,8 @@ pub struct SessionStatus {
     pub reloaded: Option<Instant>,
     /// What reading the file found; `None` when there is no file.
     pub problems: Option<Problems>,
+    /// The first [`NOTES`] problems.
+    pub notes: Vec<Note>,
     /// Every plugin, in load order.
     pub plugins: Option<Vec<PluginRow>>,
 }
@@ -195,10 +238,10 @@ impl StatusWatch {
             _ => self.status.reloaded,
         };
         self.paused = false;
-        let problems = match &reading.config {
+        let (problems, notes) = match &reading.config {
             None => {
                 self.checked = None;
-                None
+                (None, Vec::new())
             }
             Some(path) => {
                 let current = self.checked.as_ref().is_some_and(|checked| {
@@ -207,18 +250,18 @@ impl StatusWatch {
                         && checked.stamps == stamps(&Self::files(&checked.stamps))
                 });
                 if current {
-                    self.status.problems
+                    (self.status.problems, self.status.notes.clone())
                 } else {
                     let found = check(path);
                     let files = found
                         .as_ref()
-                        .map_or_else(|| vec![path.clone()], |(_, files)| files.clone());
+                        .map_or_else(|| vec![path.clone()], |(_, _, files)| files.clone());
                     self.checked = Some(Checked {
                         path: path.clone(),
                         revision: reading.revision,
                         stamps: stamps(&files),
                     });
-                    found.map(|(problems, _)| problems)
+                    found.map_or((None, Vec::new()), |(problems, notes, _)| (Some(problems), notes))
                 }
             }
         };
@@ -227,6 +270,7 @@ impl StatusWatch {
             revision: reading.revision,
             reloaded,
             problems,
+            notes,
             plugins: reading.plugins,
         };
         if self.answered && status == self.status {
@@ -291,7 +335,8 @@ mod tests {
         assert_eq!(check(&path), None, "no file, nothing to read");
 
         std::fs::write(&path, "monitors {\n    global-scale 2\n}\n").expect("write");
-        let (problems, files) = check(&path).expect("a file");
+        let (problems, notes, files) = check(&path).expect("a file");
+        assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(
             problems,
             Problems {
@@ -303,7 +348,7 @@ mod tests {
 
         // A near miss of a section's name is a warning: the section is dropped, the file is used.
         std::fs::write(&path, "compositr {\n}\n").expect("write");
-        let (problems, _) = check(&path).expect("a file");
+        let (problems, notes, _) = check(&path).expect("a file");
         assert_eq!(
             problems,
             Problems {
@@ -311,10 +356,14 @@ mod tests {
                 refused: false
             }
         );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].place, "config.kdl:1", "{notes:?}");
+        assert!(notes[0].text.contains("did you mean `compositor`"), "{notes:?}");
 
         // A value out of range: an error, but the section is dropped and the rest is used.
         std::fs::write(&path, "monitors {\n    global-scale 9\n}\ncompositr {\n}\n").expect("write");
-        let (problems, _) = check(&path).expect("a file");
+        let (problems, notes, _) = check(&path).expect("a file");
+        assert_eq!(notes.len(), 2, "{notes:?}");
         assert_eq!(
             problems,
             Problems {
@@ -326,7 +375,7 @@ mod tests {
 
         // A syntax error leaves no document.
         std::fs::write(&path, "monitors {\n    global-scale 2\n").expect("write");
-        let (problems, _) = check(&path).expect("a file");
+        let (problems, _, _) = check(&path).expect("a file");
         assert!(problems.refused && problems.count >= 1, "{problems:?}");
     }
 
@@ -336,12 +385,31 @@ mod tests {
         let path = dir.path().join("config.kdl");
         std::fs::write(&path, "include \"more.kdl\"\n").expect("write");
         std::fs::write(dir.path().join("more.kdl"), "monitors {\n    global-scale 2\n").expect("write");
-        let (problems, files) = check(&path).expect("a file");
+        let (problems, _, files) = check(&path).expect("a file");
         assert!(
             problems.refused,
             "the include's syntax error refuses the file: {problems:?}"
         );
         assert!(files.contains(&dir.path().join("more.kdl")), "{files:?}");
+    }
+
+    #[test]
+    fn a_message_is_shortened_to_its_line_and_its_first_line() {
+        assert_eq!(
+            Note::of("warning: conf.d/20-bad.kdl:3:5: `x` is no core section\nmore words"),
+            Note {
+                place: "conf.d/20-bad.kdl:3".to_owned(),
+                text: "`x` is no core section".to_owned(),
+            }
+        );
+        assert_eq!(
+            Note::of("error: cannot read /a/b: permission denied"),
+            Note {
+                place: String::new(),
+                text: "cannot read /a/b: permission denied".to_owned(),
+            },
+            "a message with no place keeps its words"
+        );
     }
 
     fn reading(config: Option<&Path>, revision: Option<u64>) -> Reading {

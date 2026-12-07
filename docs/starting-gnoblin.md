@@ -147,7 +147,7 @@ The top left is about the session:
 - how many new frames arrived in the last second, then the mean time between them over the last two seconds (`60 fps
   16.6 ms`). The session sends a frame only when the picture changed, so a still desktop sends few. The time is
   measured only while frames arrive at 10 or more a second. When frames stop, it stays, marked with how many seconds
-  ago it was measured;
+  ago it was measured. After 2 seconds with no new frame, `idle` replaces the frame count;
 - `draw`: how long the compositor took to draw a frame, from the last half second in which the output showed new
   frames, and `show`: how long the devkit took to show a frame;
 - `missed`: how many frames the compositor showed a refresh late, out of all it presented;
@@ -156,20 +156,24 @@ The top left is about the session:
 - `rev`: the revision of the configuration in force, which goes up each time the session takes a changed one. After
   `reloaded` is how long ago the devkit saw it change. The devkit cannot tell when the revision it found on starting was
   made, so that one has no time;
-- `problems`: how many errors and warnings the file has, counted as `gnoblinctl config validate` lists them. An
-  optional include whose file is missing is one warning. A section with a wrong value is a problem too, but the
-  session still takes the rest of the file, and that section keeps the value it had. `refused` follows when the file
-  cannot be read at all, for example after a syntax error: the session then keeps the revision it had;
+- `problems`: how many errors and warnings the file has, counted as `gnoblinctl config validate` lists them. The first
+  three follow, each as the file and line and what is wrong, cut to the width of the output's lines, then `+2 more`
+  for the rest;
 - `Plugins`: how many plugins are loaded, off and failed, then each plugin in load order with its state, as
   `gnoblinctl plugin list` reports it. More than six plugins are listed in two columns.
 
-A plugin's state is one of these:
+A running plugin is shown by its name alone. Any other plugin has its state after its name:
 
-- `loaded`: it is running.
 - `reloading`: it is running, and a reload of it is waiting.
-- `off`: it is switched off. `stopped` means it asked to stop, and counts as off.
-- `failed`: it did not start. `missing` means its file was not found, and `degraded` means it was stopped for taking
-  too long. Both count as failed.
+- `off`, in grey: it is switched off. `stopped` means it asked to stop, and counts as off.
+- `failed`, in red: it did not start. `missing` means its file was not found, and `degraded` means it was stopped for
+  taking too long. Both count as failed.
+
+An optional include whose file is missing is one problem. A section with a wrong value is a problem too, but the
+session still takes the rest of the file, and that section keeps its value.
+
+`refused` follows the count when the file cannot be read at all, for example after a syntax error. The session then
+keeps the revision it had.
 
 The devkit reads the configuration and plugin lines once a second while the overlay is shown. It reads the file
 itself again only when the revision changes or something it reads from changed on disk, such as an included file

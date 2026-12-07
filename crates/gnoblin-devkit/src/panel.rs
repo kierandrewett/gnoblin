@@ -63,6 +63,12 @@ pub const PLUGIN_ROWS: usize = 6;
 /// The room between the two columns of plugins, in characters.
 const PLUGIN_GAP: usize = 4;
 
+/// How long the session shows no new frame before the overlay says `idle` instead of a frame rate.
+const IDLE_AFTER: Duration = Duration::from_secs(2);
+
+/// The fewest characters a problem's line is cut to; it is otherwise as wide as the output's lines.
+const NOTE_WIDTH: usize = 40;
+
 /// The overlay's colours.
 pub mod tint {
     use eframe::egui::Color32;
@@ -133,6 +139,9 @@ pub mod label {
     pub const FAILED: &str = " failed";
     /// Before each plugin's line.
     pub const INDENT: &str = "  ";
+    pub const IDLE: &str = "idle";
+    pub const MORE: &str = " more";
+    pub const ELLIPSIS: &str = "…";
 
     /// Every text above.
     #[cfg(test)]
@@ -176,6 +185,9 @@ pub mod label {
         OFF,
         FAILED,
         INDENT,
+        IDLE,
+        MORE,
+        ELLIPSIS,
     ];
 }
 
@@ -444,9 +456,11 @@ pub fn shown_path(path: &Path, home: Option<&Path>) -> String {
 
 /// The session's configuration, each line only when it was read: `Config: <file>`; `rev 4`, then `  reloaded 12 s ago`
 /// once the devkit saw the revision change; `2 problems`, yellow with any problem and red, with `refused`, when the
-/// files left no document, so the session refused the file and kept the revision in force.
+/// files left no document, so the session refused the file and kept the revision in force. Under it, the first
+/// problems ([`gnoblin_devkit::status::NOTES`]), each `  config.kdl:12 what is wrong` cut to `width` characters, and
+/// `  +2 more` for the rest.
 #[must_use]
-pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>) -> Vec<Line> {
+pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>, width: usize) -> Vec<Line> {
     let mut lines = Vec::new();
     if let Some(path) = &status.config {
         lines.push(vec![key(label::CONFIG), plain(shown_path(path, home))]);
@@ -463,7 +477,7 @@ pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>) -
         }
         lines.push(line);
     }
-    if let Some(problems) = status.problems {
+    if let Some(problems) = &status.problems {
         let tone = if problems.refused {
             Tone::Bad
         } else if problems.count > 0 {
@@ -483,17 +497,46 @@ pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>) -
             line.extend([key("  "), toned(label::REFUSED, Tone::Bad)]);
         }
         lines.push(line);
+        for note in &status.notes {
+            let mut line = vec![key(label::INDENT)];
+            let mut room = width.saturating_sub(chars(label::INDENT));
+            if !note.place.is_empty() {
+                line.push(key(format!("{} ", note.place)));
+                room = room.saturating_sub(chars(&note.place) + 1);
+            }
+            line.push(plain(cut(&note.text, room)));
+            lines.push(line);
+        }
+        let more = problems.count.saturating_sub(status.notes.len());
+        if more > 0 {
+            lines.push(vec![key(format!("{}+{more}{}", label::INDENT, label::MORE))]);
+        }
     }
     lines
 }
 
-/// A plugin's state word: grey, red when it failed, light while it reloads (or when the devkit does not know the state).
-fn state_run(state: PluginState, word: &str) -> Run {
-    match state {
-        PluginState::Loaded | PluginState::Off => key(word),
-        PluginState::Reloading | PluginState::Other => plain(word),
-        PluginState::Failed => toned(word, Tone::Bad),
+/// `text` cut to `room` characters, its last one `…` when it was longer.
+#[must_use]
+pub fn cut(text: &str, room: usize) -> String {
+    if chars(text) <= room {
+        return text.to_owned();
     }
+    let mut kept: String = text.chars().take(room.saturating_sub(1)).collect();
+    kept.push_str(label::ELLIPSIS);
+    kept
+}
+
+/// A plugin as its line shows it: a loaded one's name alone and light; an off one's name and `off` (or `stopped`) grey;
+/// a failed one's name and state red; a reloading one's (or one in a state the devkit does not know) name and state
+/// light. Answers the runs and their width in characters.
+fn plugin_cell(name: &str, state: PluginState, word: &str) -> (Vec<Run>, usize) {
+    let runs = match state {
+        PluginState::Loaded => return (vec![plain(name)], chars(name)),
+        PluginState::Off => vec![key(name), key("  "), key(word)],
+        PluginState::Failed => vec![toned(name, Tone::Bad), key("  "), toned(word, Tone::Bad)],
+        PluginState::Reloading | PluginState::Other => vec![plain(name), key("  "), plain(word)],
+    };
+    (runs, chars(name) + 2 + chars(word))
 }
 
 /// The width of `text` in the overlay's monospace font, in characters.
@@ -502,8 +545,8 @@ fn chars(text: &str) -> usize {
 }
 
 /// The session's plugins: `Plugins: 7 loaded  1 off  0 failed` (a reloading plugin counts as loaded, a failed count
-/// above 0 is red), then each plugin's name and state ([`PluginState::of`]) in load order, down one column, or down two
-/// side by side when there are more than [`PLUGIN_ROWS`]. Names and states are padded so the second column lines up.
+/// above 0 is red), then each plugin ([`plugin_cell`]) in load order, down one column, or down two side by side when
+/// there are more than [`PLUGIN_ROWS`]. The first column is padded so the second lines up.
 #[must_use]
 pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
     let entries: Vec<(&str, PluginState, &str)> = rows
@@ -534,24 +577,15 @@ pub fn plugin_lines(rows: &[PluginRow]) -> Vec<Line> {
         entries.len()
     };
     let (first, second) = entries.split_at(height);
-    let names = |column: &[(&str, PluginState, &str)]| column.iter().map(|entry| chars(entry.0)).max().unwrap_or(0);
-    let name_width = names(first);
-    let word_width = first.iter().map(|entry| chars(entry.2)).max().unwrap_or(0);
-    let second_width = names(second);
-    for (index, &(name, state, word)) in first.iter().enumerate() {
-        let mut line = vec![
-            key(label::INDENT),
-            plain(name),
-            key(" ".repeat(name_width - chars(name) + 2)),
-            state_run(state, word),
-        ];
-        if let Some(&(other, other_state, other_word)) = second.get(index) {
-            line.extend([
-                key(" ".repeat(word_width - chars(word) + PLUGIN_GAP)),
-                plain(other),
-                key(" ".repeat(second_width - chars(other) + 2)),
-                state_run(other_state, other_word),
-            ]);
+    let cell = |&(name, state, word): &(&str, PluginState, &str)| plugin_cell(name, state, word);
+    let width = first.iter().map(|entry| cell(entry).1).max().unwrap_or(0);
+    for (index, entry) in first.iter().enumerate() {
+        let (runs, used) = cell(entry);
+        let mut line = vec![key(label::INDENT)];
+        line.extend(runs);
+        if let Some(other) = second.get(index) {
+            line.push(key(" ".repeat(width - used + PLUGIN_GAP)));
+            line.extend(cell(other).0);
         }
         lines.push(line);
     }
@@ -567,10 +601,21 @@ pub fn hud(view: &HudView<'_>) -> Hud {
     let recent = view.history.and_then(|history| history.recent(view.now));
     let rate = view.history.map_or(0, |history| history.rate(view.now));
     let drawing = recent.is_some_and(|(_, age)| age < STALE);
-    let mut fps = vec![
-        toned(rate.to_string(), frame_rate(rate, view.refresh, drawing)),
-        key(label::FPS),
-    ];
+    // A session that showed no new frame for a while is still, not at 0 frames a second.
+    let idle = view.history.is_none_or(|history| {
+        history
+            .samples()
+            .back()
+            .is_none_or(|last| history.elapsed(view.now).saturating_sub(last.at) >= IDLE_AFTER)
+    });
+    let mut fps = if idle {
+        vec![key(label::IDLE)]
+    } else {
+        vec![
+            toned(rate.to_string(), frame_rate(rate, view.refresh, drawing)),
+            key(label::FPS),
+        ]
+    };
     if let Some((summary, age)) = recent {
         let mean = summary.interval.mean;
         fps.push(key("  "));
@@ -615,7 +660,14 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         ]);
     }
     left.extend(view.output.iter().map(|line| output_runs(line)));
-    left.extend(config_lines(view.status, view.now, view.home));
+    let width = view
+        .output
+        .iter()
+        .map(|line| chars(line))
+        .max()
+        .unwrap_or(0)
+        .max(NOTE_WIDTH);
+    left.extend(config_lines(view.status, view.now, view.home, width));
     if let Some(plugins) = &view.status.plugins {
         left.extend(plugin_lines(plugins));
     }
@@ -1048,7 +1100,7 @@ impl StatsPanel {
 
 #[cfg(test)]
 mod tests {
-    use gnoblin_devkit::status::Problems;
+    use gnoblin_devkit::status::{Note, Problems};
 
     use super::*;
 
@@ -1085,6 +1137,7 @@ mod tests {
         revision: None,
         reloaded: None,
         problems: None,
+        notes: Vec::new(),
         plugins: None,
     };
 
@@ -1285,12 +1338,7 @@ mod tests {
         let (left, right) = hud(&empty).plain();
         assert_eq!(
             left,
-            [
-                version(),
-                "0 fps".to_owned(),
-                OUTPUT[0].to_owned(),
-                OUTPUT[1].to_owned()
-            ]
+            [version(), "idle".to_owned(), OUTPUT[0].to_owned(), OUTPUT[1].to_owned()]
         );
         assert!(right.is_empty(), "{right:?}");
 
@@ -1298,7 +1346,7 @@ mod tests {
         let busy = history(start, 16, 125);
         let later = start + Duration::from_millis(16 * 125) + Duration::from_secs(12);
         let (left, _) = hud(&view(Some(&busy), &none, later)).plain();
-        assert_eq!(left[1], "0 fps  16.0 ms  (12 s ago)");
+        assert_eq!(left[1], "idle  16.0 ms  (12 s ago)");
         assert_eq!(left[2], "show 0.80 ms");
     }
 
@@ -1443,6 +1491,7 @@ mod tests {
                 count: 0,
                 refused: false,
             }),
+            notes: Vec::new(),
             plugins: Some(vec![row("window-menu", "running"), row("tiler", "disabled")]),
         };
         let shown = HudView {
@@ -1461,8 +1510,8 @@ mod tests {
                 "rev 4  reloaded 12 s ago",
                 "0 problems",
                 "Plugins: 1 loaded  1 off  0 failed",
-                "  window-menu  loaded",
-                "  tiler        off",
+                "  window-menu",
+                "  tiler  off",
             ]
         );
         assert!(
@@ -1487,12 +1536,12 @@ mod tests {
                 " loaded",
                 " off",
                 " failed",
-                "loaded",
+                "tiler",
                 "off",
                 // The right column's one line in this view.
                 "Cast: ",
             ],
-            "labels, units and the states in range are grey; the path, the numbers and the names light"
+            "labels, units and an off plugin are grey; the path, the numbers and the other names light"
         );
     }
 
@@ -1509,9 +1558,9 @@ mod tests {
                 .map(|line| line.iter().map(|run| run.text.as_str()).collect())
                 .collect()
         };
-        assert!(config_lines(&UNREAD, now, None).is_empty());
+        assert!(config_lines(&UNREAD, now, None, 40).is_empty());
         assert_eq!(
-            plain(config_lines(&revision_only, now, None)),
+            plain(config_lines(&revision_only, now, None, 40)),
             ["rev 1"],
             "a revision with no change seen has no time; no file, no path and no problems"
         );
@@ -1530,7 +1579,7 @@ mod tests {
             ..UNREAD.clone()
         };
         let toned = |status: &SessionStatus| -> Vec<(String, Tone)> {
-            config_lines(status, now, None)
+            config_lines(status, now, None, 40)
                 .concat()
                 .into_iter()
                 .map(|run| (run.text, run.tone))
@@ -1540,9 +1589,14 @@ mod tests {
             toned(&with(0, false)),
             [("0".to_owned(), Tone::Plain), (" problems".to_owned(), Tone::Key)]
         );
+        // With no notes read, every problem is in the `+N more` line.
         assert_eq!(
             toned(&with(1, false)),
-            [("1".to_owned(), Tone::Warn), (" problem".to_owned(), Tone::Key)]
+            [
+                ("1".to_owned(), Tone::Warn),
+                (" problem".to_owned(), Tone::Key),
+                ("  +1 more".to_owned(), Tone::Key),
+            ]
         );
         assert_eq!(
             toned(&with(3, true)),
@@ -1551,6 +1605,7 @@ mod tests {
                 (" problems".to_owned(), Tone::Key),
                 ("  ".to_owned(), Tone::Key),
                 ("refused".to_owned(), Tone::Bad),
+                ("  +3 more".to_owned(), Tone::Key),
             ]
         );
     }
@@ -1611,12 +1666,12 @@ mod tests {
             text,
             [
                 "Plugins: 3 loaded  2 off  2 failed",
-                "  window-menu  loaded    notes  missing",
-                "  tiler        off       osd    stopped",
-                "  clock        failed    keys   reloading",
-                "  dock         loaded",
+                "  window-menu      notes  missing",
+                "  tiler  off       osd  stopped",
+                "  clock  failed    keys  reloading",
+                "  dock",
             ],
-            "seven plugins: four down the left, three down the right, in load order; states line up"
+            "seven plugins: four down the left, three down the right, in load order; a loaded one by its name alone"
         );
         let red: Vec<&str> = lines
             .iter()
@@ -1626,7 +1681,7 @@ mod tests {
             .collect();
         assert_eq!(
             red,
-            ["2", "missing", "failed"],
+            ["2", "notes", "missing", "clock", "failed"],
             "the failed count and the failed plugins"
         );
         let light: Vec<&str> = lines
@@ -1638,17 +1693,72 @@ mod tests {
             .collect();
         assert_eq!(
             light,
-            [
-                "window-menu",
-                "notes",
-                "tiler",
-                "osd",
-                "clock",
-                "keys",
-                "reloading",
-                "dock"
+            ["window-menu", "keys", "reloading", "dock"],
+            "the loaded names, and a reload in progress"
+        );
+    }
+
+    #[test]
+    fn the_first_problems_are_listed_short_under_their_count() {
+        let status = SessionStatus {
+            problems: Some(Problems {
+                count: 5,
+                refused: false,
+            }),
+            notes: vec![
+                Note {
+                    place: "config.kdl:3".to_owned(),
+                    text: "`compositr` is no core section and no bundled plugin has that name".to_owned(),
+                },
+                Note {
+                    place: String::new(),
+                    text: "short".to_owned(),
+                },
+                Note {
+                    place: "conf.d/a.kdl:12".to_owned(),
+                    text: "x".to_owned(),
+                },
             ],
-            "the names, and a reload in progress"
+            ..UNREAD.clone()
+        };
+        let lines = config_lines(&status, Instant::now(), None, 40);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|line| line.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(
+            text,
+            [
+                "5 problems",
+                "  config.kdl:3 `compositr` is no core s…",
+                "  short",
+                "  conf.d/a.kdl:12 x",
+                "  +2 more",
+            ],
+            "three, each cut to the width, then how many more"
+        );
+        assert_eq!(text[1].chars().count(), 40);
+        assert_eq!(cut("abc", 3), "abc");
+        assert_eq!(cut("abcd", 3), "ab…");
+    }
+
+    #[test]
+    fn a_session_with_no_new_frame_for_two_seconds_is_idle() {
+        let start = Instant::now();
+        let none = CpuShown::default();
+        let busy = history(start, 16, 125);
+        let last = start + Duration::from_millis(16 * 125);
+        let fps = |now| hud(&view(Some(&busy), &none, now)).plain().0[1].clone();
+        assert!(
+            fps(last + Duration::from_millis(1900)).contains(" fps  16.0 ms"),
+            "{}",
+            fps(last + Duration::from_millis(1900))
+        );
+        assert_eq!(fps(last + Duration::from_secs(2)), "idle  16.0 ms  (2 s ago)");
+        assert_eq!(
+            hud(&view(None, &none, start)).plain().0[1],
+            "idle",
+            "no stream, no frame"
         );
     }
 }
