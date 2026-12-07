@@ -165,7 +165,8 @@ impl Default for Session {
         Self {
             provider: None,
             tree: None,
-            processes: Processes::default(),
+            // A program's end wakes a plugin thread that sleeps on the wake set, as a post does.
+            processes: Processes::waking(crate::wake::signal),
             claims: BTreeMap::new(),
             next_claim: 0,
             timers: BTreeMap::new(),

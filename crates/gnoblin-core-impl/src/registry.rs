@@ -38,9 +38,9 @@ static LIFECYCLE: Lifecycle = Lifecycle;
 /// The one host of the process: every generation, registration and queued event.
 pub(crate) static HOST: GenerationHost<PluginEvent> = GenerationHost::with_observer(&LIFECYCLE);
 
-/// How long one wait for the compositor's link may last, when nothing else (a post, a timer) is due sooner. The link has no
-/// descriptor the host sleeps on together with its mailbox, so a quiet turn is a short sleep; a post or a published signal wakes
-/// the mailbox at once.
+/// How long one wait for the compositor's link may last when the link has no descriptor to sleep on (an in-memory link) and nothing
+/// else (a post, a timer) is due sooner: a quiet turn is a short sleep, and a post or a published signal wakes the mailbox at once.
+/// A link with a descriptor is not polled: `dispatch` sleeps on the wake set, which the link wakes.
 const LINK_POLL: Duration = Duration::from_millis(4);
 
 /// `window.request`: the name a signal registration goes by in the budget's log lines.
@@ -575,7 +575,10 @@ pub(crate) fn dispatch_any(timeout_ms: u32) -> Option<i32> {
 /// number of callbacks run, or a negative error code.
 ///
 /// A turn is: pump the link, deliver, then send what the callbacks wrote as one transaction. It returns after the first turn that
-/// ran a callback, or when the time is up.
+/// ran a callback, or when the time is up. Between turns the thread sleeps until the deadline or the next timer, and anything that
+/// can bring work wakes it: when the link has a descriptor it sleeps on the wake set ([`wake`]), which the link, a post, a publish,
+/// a program's end and the timer wake; otherwise it sleeps on the mailbox, which a post and a publish wake, and looks at the link
+/// every [`LINK_POLL`] while it is attached.
 pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
     let owner = match check_ctx(ctx, "dispatch", true) {
         Ok(owner) => owner,
@@ -585,6 +588,11 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
     let mut called = 0usize;
     let mut failure: Option<String> = None;
     loop {
+        // A link with a descriptor is slept on in the wake set, which exists from here on: a post queued before this point is taken
+        // by this turn, and one queued after it signals the set.
+        let set = (timeout_ms > 0 && session::with(|session| session.link_fd().is_some()))
+            .then(wake::get)
+            .and_then(Result::ok);
         // Before the mailbox is taken, so a post that lands while this turn runs signals again and is not lost.
         wake::drain();
         if let Err(text) = pump_into_host(ctx) {
@@ -603,14 +611,22 @@ pub(crate) fn dispatch(ctx: GnoblinCtx, timeout_ms: u32) -> i32 {
         if called > 0 || failure.is_some() || now >= deadline {
             break;
         }
-        // Nothing ran. Sleep on the mailbox (a post or a published signal wakes it) until the first of the deadline, the next timer
-        // and the next look at the link.
+        // Nothing ran. Sleep until the first of the deadline and the next timer, or until something arrives.
         let mut wait = deadline - now;
-        if session::with(|session| session.attached()) {
-            wait = wait.min(LINK_POLL);
-        }
         if let Some(timer) = session::with(|session| session.next_due_in(is_active)) {
             wait = wait.min(timer);
+        }
+        if let Some(set) = set
+            && session::with(|session| session.link_fd().is_some())
+        {
+            // The set holds the link, the mailbox's signal and the timer as they are now; the next turn reads what woke it.
+            sync_wake();
+            set.sleep(wait);
+            continue;
+        }
+        // The mailbox wakes for a post or a published signal; a link with no descriptor is looked at every `LINK_POLL`.
+        if session::with(|session| session.attached()) {
+            wait = wait.min(LINK_POLL);
         }
         // Round up to a whole millisecond: a wait of zero would spin.
         let wait_ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX).saturating_add(1);

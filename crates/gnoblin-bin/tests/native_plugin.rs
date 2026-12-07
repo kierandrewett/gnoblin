@@ -133,6 +133,67 @@ fn example_eight_tiles_real_windows_and_tiles_again_as_they_come_and_go() {
     });
 }
 
+/// The plugin host thread of the compositor `pid`: the first of its threads named `gnoblin-plugin-` (a thread name is cut to 15
+/// bytes, and the file watchers the host thread starts later share that much of it).
+fn plugin_host_thread(pid: u32) -> u32 {
+    let named = |tid: &u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm"))
+            .is_ok_and(|comm| comm.trim_end() == "gnoblin-plugin-")
+    };
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .expect("the compositor's threads")
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(named)
+        .min()
+        .expect("a plugin host thread")
+}
+
+/// The processor time thread `tid` of process `pid` has used, user and system, in the kernel's clock ticks (100 a second).
+fn cpu_ticks_of(pid: u32, tid: u32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/stat")).expect("the thread's stat");
+    // The fields after the name: state is the first, utime the twelfth and stime the thirteenth.
+    stat.rsplit_once(") ")
+        .expect("a stat line")
+        .1
+        .split_whitespace()
+        .skip(11)
+        .take(2)
+        .map(|field| field.parse::<u64>().expect("a tick count"))
+        .sum()
+}
+
+#[test]
+fn an_idle_session_leaves_the_plugin_host_thread_asleep() {
+    let mut session = Gnoblin::start(Start::Compositor, &plugins().minimal, &[], &[]);
+    session.wait_plugin_runs();
+    // The plugin holds the tree over the in-process link: it places a window.
+    let _watcher = Watcher::attach(&session.ipc());
+    let mut mapper = Mapper::connect(&session.wayland());
+    mapper.map_window("first", "First");
+    wait_for_window(&mut session, "the plugin places the window", "first", |window| {
+        (window.x - 60.0).abs() < 0.5 && (window.y - 60.0).abs() < 0.5
+    });
+    let pid = session.pid();
+    let host = plugin_host_thread(pid);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+
+    // Nothing happens for five seconds: the host thread wakes once a turn of its loop (100 ms), not to look at the link, and
+    // uses next to no processor time.
+    let before = cpu_ticks_of(pid, host);
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let ticks = cpu_ticks_of(pid, host) - before;
+    eprintln!("the idle plugin host thread used {ticks} ticks in 5 s");
+    assert!(
+        ticks < 10,
+        "the plugin host thread {host} used {ticks} ticks (10 ms each) in 5 s of an idle session"
+    );
+    assert!(
+        session.exited().is_none(),
+        "the session runs on:\n{}",
+        session.log_text()
+    );
+}
+
 #[test]
 fn the_guardian_given_a_plugin_block_starts_no_plugin_child_and_hears_the_plugin_accepted_and_ready() {
     let mut session = Gnoblin::start(Start::Guardian, &plugins().minimal, &[], &[]);

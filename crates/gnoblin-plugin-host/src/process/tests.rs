@@ -1,5 +1,6 @@
 //! Tests of this module.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{ProcessCode, ProcessError, Processes, SpawnOptions, StreamMode};
@@ -40,6 +41,25 @@ fn a_program_ends_with_its_exit_code_and_its_captured_output() {
     assert_eq!(exit.stdout.as_deref(), Some("out"));
     assert_eq!(exit.stderr.as_deref(), Some("err"));
     assert_eq!(processes.running(), 0, "an ended process is forgotten");
+}
+
+#[test]
+fn a_waiter_wakes_the_host_once_the_end_it_reported_can_be_drained() {
+    static WAKES: AtomicUsize = AtomicUsize::new(0);
+    let mut processes = Processes::waking(|| {
+        WAKES.fetch_add(1, Ordering::SeqCst);
+    });
+    let started = processes
+        .spawn(&argv(&["true"]), &SpawnOptions::default())
+        .expect("true starts");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while WAKES.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the waiter never woke the host");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let ended: Vec<u64> = processes.drain().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ended, [started.id], "the end is there to drain when the wake comes");
+    assert_eq!(WAKES.load(Ordering::SeqCst), 1, "one wake for one end");
 }
 
 #[test]
