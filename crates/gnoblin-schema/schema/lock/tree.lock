@@ -300,6 +300,7 @@ member | screen.source | property object:node rw | 0.2.0
 member | screen.supersample | property double ro | 0.2.0
 member | screen.tags | property list<string> rw | 0.2.0
 member | screen.transform | property string ro | 0.2.0
+member | screen.transparent | property bool rw | 0.2.0
 member | screen.visible | property bool rw | 0.2.0
 member | screen.width | property double rw,animated | 0.2.0
 member | screen.x | property double rw,animated | 0.2.0
@@ -467,6 +468,7 @@ member | view.secure | property bool rw | 0.2.0
 member | view.skipped | property list<string> ro | 0.2.0
 member | view.source | property object:node rw | 0.2.0
 member | view.tags | property list<string> rw | 0.2.0
+member | view.transparent | property bool rw | 0.2.0
 member | view.visible | property bool rw | 0.2.0
 member | view.width | property double rw,animated | 0.2.0
 member | view.x | property double rw,animated | 0.2.0

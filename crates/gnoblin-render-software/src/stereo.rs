@@ -21,7 +21,7 @@ use gnoblin_render::Scene;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{NodeId, Size, Vec3};
 
-use crate::view::{ViewCamera, ViewImage, ViewProjection, render_view, rotation_matrix};
+use crate::view::{ViewCamera, ViewImage, ViewProjection, empty_picture, render_eye, rotation_matrix};
 
 /// An asymmetric view frustum, in radians.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,26 +196,35 @@ pub fn eye_sizes(size: Size) -> [Size; 2] {
     [Size::new(left, size.height), Size::new(size.width - left, size.height)]
 }
 
-/// Draws the subtree rooted at `root` through `rig` into a picture of `size`.
+/// Draws the subtree rooted at `root` through `rig` into a picture of `size`, on opaque black or, when `transparent`,
+/// on a clear picture whose untouched pixels keep alpha 0.
 ///
-/// A [`ViewRig::Mono`] is [`render_view`]. A [`ViewRig::Stereo`] draws each eye into its half of the picture. A
+/// A [`ViewRig::Mono`] is [`crate::render_view`]. A [`ViewRig::Stereo`] draws each eye into its half of the picture. A
 /// [`ViewRig::Blank`], a picture too narrow to give each eye a column, and an eye separation that is not usable all
 /// give a blank picture of `size`, so the caller always gets the size it asked for.
-pub fn render_rig<'a, F>(scene: &Scene, root: NodeId, rig: &ViewRig, size: Size, buffers: F) -> ViewImage
+pub fn render_rig<'a, F>(
+    scene: &Scene,
+    root: NodeId,
+    rig: &ViewRig,
+    size: Size,
+    buffers: F,
+    transparent: bool,
+) -> ViewImage
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
+    let blank = || ViewImage::from_image(empty_picture(size, transparent));
     match rig {
-        ViewRig::Mono(camera) => render_view(scene, root, camera, size, buffers),
-        ViewRig::Blank => ViewImage::from_image(Image::blank(size)),
+        ViewRig::Mono(camera) => render_eye(scene, root, camera, size, buffers, transparent),
+        ViewRig::Blank => blank(),
         ViewRig::Stereo(stereo) => {
             let [left_size, right_size] = eye_sizes(size);
             let eyes = stereo.eyes();
             let (Some([left_eye, right_eye]), true) = (eyes, left_size.width > 0) else {
-                return ViewImage::from_image(Image::blank(size));
+                return blank();
             };
-            let left = render_view(scene, root, &left_eye, left_size, &buffers);
-            let right = render_view(scene, root, &right_eye, right_size, &buffers);
+            let left = render_eye(scene, root, &left_eye, left_size, &buffers, transparent);
+            let right = render_eye(scene, root, &right_eye, right_size, &buffers, transparent);
             join(size, &left, &right)
         }
     }
@@ -242,6 +251,7 @@ mod tests {
     use gnoblin_types::Rect;
 
     use super::*;
+    use crate::view::render_view;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -402,7 +412,7 @@ mod tests {
         let size = Size::new(400, 200);
         let stereo = ViewRig::Stereo(rig(symmetric(), 64.0));
 
-        let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n));
+        let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n), false);
 
         assert_eq!(image.size(), size);
         let (left_x, left_y) = centroid(&image, RED, 0, 200).expect("the left eye draws the square");
@@ -423,7 +433,7 @@ mod tests {
         let focal = 200.0 / (2.0 * frustum.right.tan());
         for separation in [32.0, 64.0, 90.0] {
             let stereo = ViewRig::Stereo(rig(frustum, separation));
-            let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n));
+            let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n), false);
             let (left_x, _) = centroid(&image, RED, 0, 200).expect("left eye");
             let (right_x, _) = centroid(&image, RED, 200, 400).expect("right eye");
             let disparity = left_x - (right_x - 200.0);
@@ -515,7 +525,7 @@ mod tests {
         let (scene, buffers) = scene_with_a_square();
         let size = Size::new(401, 200);
         let stereo = ViewRig::Stereo(rig(symmetric(), 64.0));
-        let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n));
+        let image = render_rig(&scene, id(1), &stereo, size, |n| buffers.get(&n), false);
         assert_eq!(image.size(), size);
         assert!(centroid(&image, RED, 200, 401).is_some());
     }
@@ -532,11 +542,17 @@ mod tests {
             (too_narrow, Size::new(1, 150)),
             (too_narrow, Size::new(0, 0)),
         ] {
-            let image = render_rig(&scene, id(1), &rig, size, |n| buffers.get(&n));
+            let image = render_rig(&scene, id(1), &rig, size, |n| buffers.get(&n), false);
             assert_eq!(image.size(), size);
             assert!(centroid(&image, RED, 0, i32::try_from(size.width).unwrap_or(0)).is_none());
             if size.width > 0 {
                 assert_eq!(image.pixel(0, 0), Some(BLACK));
+            }
+            // A transparent View's blank picture is clear rather than black.
+            let clear = render_rig(&scene, id(1), &rig, size, |n| buffers.get(&n), true);
+            assert_eq!(clear.size(), size);
+            if size.width > 0 {
+                assert_eq!(clear.pixel(0, 0), Some([0, 0, 0, 0]));
             }
         }
     }
@@ -557,7 +573,57 @@ mod tests {
             far: 10_000.0,
         };
         let plain = render_view(&scene, id(1), &camera, size, |n| buffers.get(&n));
-        let through_rig = render_rig(&scene, id(1), &ViewRig::Mono(camera), size, |n| buffers.get(&n));
+        let through_rig = render_rig(&scene, id(1), &ViewRig::Mono(camera), size, |n| buffers.get(&n), false);
         assert_eq!(plain.data(), through_rig.data());
+    }
+
+    /// A transparent picture keeps alpha 0 where nothing is drawn, the pixels a node covers are the node's, and a
+    /// half-transparent node over nothing stays half transparent with its own colour.
+    #[test]
+    fn a_transparent_rig_leaves_what_nothing_covers_clear() {
+        let (scene, buffers) = scene_with_a_square();
+        let size = Size::new(200, 200);
+        let camera = ViewCamera {
+            position: Vec3 {
+                x: 100.0,
+                y: 100.0,
+                z: 100.0,
+            },
+            rotation: Vec3::ZERO,
+            projection: ViewProjection::Orthographic,
+            near: 0.1,
+            far: 10_000.0,
+        };
+        let opaque = render_rig(&scene, id(1), &ViewRig::Mono(camera), size, |n| buffers.get(&n), false);
+        let clear = render_rig(&scene, id(1), &ViewRig::Mono(camera), size, |n| buffers.get(&n), true);
+        let (x, y) = centroid(&clear, RED, 0, 200).expect("the square is drawn");
+        assert_eq!(clear.pixel(x as i32, y as i32), Some(RED));
+        assert_eq!(
+            clear.pixel(0, 0),
+            Some([0, 0, 0, 0]),
+            "nothing covers the corner: it stays clear"
+        );
+        assert_eq!(
+            opaque.pixel(0, 0),
+            Some(BLACK),
+            "the same corner of an opaque View is black"
+        );
+
+        let half = [[0_u8, 0, 255, 128]; 4].concat();
+        let half = Image::new(Size::new(2, 2), 8, half).expect("a 2x2 picture");
+        let over_nothing = render_rig(
+            &scene,
+            id(1),
+            &ViewRig::Mono(camera),
+            size,
+            |n| (n == id(2)).then_some(&half),
+            true,
+        );
+        let (x, y) = (x as i32, y as i32);
+        assert_eq!(
+            over_nothing.pixel(x, y),
+            Some([0, 0, 255, 128]),
+            "straight colour, its own alpha"
+        );
     }
 }

@@ -52,7 +52,7 @@ use super::Vulkan;
 use super::context::{TARGET_FORMAT, VkContext};
 use super::frame::Resting;
 use super::memory::VkImage;
-use super::plan::{Draws, FramePlan, PassKind, PlanTarget, TextureSlot, quad_of, texture_mapping};
+use super::plan::{Draws, FramePlan, PassKind, PlanTarget, TextureSlot, quad_of};
 use super::spatial::{
     DepthExtras, DepthTarget, DrawVariant, MAX_CLIP_DEPTH, Placed, layer_dst, layer_model, place, screen_matrix,
 };
@@ -334,8 +334,9 @@ pub(super) struct SceneTextures<'a> {
     pub views: &'a [(u64, (u32, u32))],
 }
 
-/// Plans the draws of a scene into a picture of `size`: each eye's layers in painter's order, and the stencil writes of its
-/// clipping ancestors in between.
+/// Plans the draws of a scene into a picture of `size`: each eye's layers in painter's order, each with what lies on its
+/// plane (a window's shadows, backgrounds, rounded corners and borders, as the output draws them), and the stencil writes
+/// of its clipping ancestors in between.
 pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<'_>) -> FramePlan {
     let mut built = FramePlan::default();
     let mut draws = Draws::new(PlanTarget::whole(size));
@@ -363,50 +364,27 @@ pub(super) fn plan_scene(eyes: &[ViewEye], size: Size, textures: &SceneTextures<
                         continue;
                     };
                     let dst = layer_dst(layer);
-                    let quad = quad_of(dst, Scale::IDENTITY);
                     let placement = placed(model, dst, DrawVariant::inside(depth));
-                    match layer {
-                        Layer::Solid(solid) => {
-                            let mut uniforms = Uniforms::solid(quad, solid.colour, solid.tint, 1.0);
-                            uniforms.corner = solid.corner_radius;
-                            draws.push_placed(&mut built, PassKind::Solid, None, scissor, quad, &uniforms, placement);
-                        }
-                        Layer::Surface(surface) => {
-                            let (slot, size) = match &surface.source {
-                                SurfaceSource::View(view) => {
-                                    let Some((_, size)) = textures.views.iter().find(|(id, _)| *id == view.id) else {
-                                        continue;
-                                    };
-                                    (TextureSlot::View(view.id), *size)
-                                }
-                                _ => {
-                                    let slot = TextureSlot::Scene(textures.scene, surfaces);
-                                    surfaces += 1;
-                                    let Some((_, size)) = textures.sizes.iter().find(|(held, _)| *held == slot) else {
-                                        continue;
-                                    };
-                                    (slot, *size)
-                                }
-                            };
-                            let uniforms = Uniforms::surface(
-                                quad,
-                                texture_mapping(surface, size),
-                                surface.tint,
-                                surface.opacity,
-                                surface.corner_radius,
-                            );
-                            draws.push_placed(
-                                &mut built,
-                                PassKind::Surface,
-                                Some(slot),
-                                scissor,
-                                quad,
-                                &uniforms,
-                                placement,
-                            );
-                        }
-                        Layer::Overlay(_) => {}
-                    }
+                    let texture = match layer {
+                        Layer::Surface(surface) => match &surface.source {
+                            SurfaceSource::View(view) => {
+                                let Some((_, size)) = textures.views.iter().find(|(id, _)| *id == view.id) else {
+                                    continue;
+                                };
+                                Some((TextureSlot::View(view.id), *size))
+                            }
+                            _ => {
+                                let slot = TextureSlot::Scene(textures.scene, surfaces);
+                                surfaces += 1;
+                                let Some((_, size)) = textures.sizes.iter().find(|(held, _)| *held == slot) else {
+                                    continue;
+                                };
+                                Some((slot, *size))
+                            }
+                        },
+                        Layer::Solid(_) | Layer::Overlay(_) => None,
+                    };
+                    draws.placed_scene_layer(&mut built, scissor, layer, texture, placement);
                 }
                 ViewOp::PushClip(plane) if depth < MAX_CLIP_DEPTH => {
                     depth += 1;

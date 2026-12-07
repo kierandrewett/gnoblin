@@ -96,10 +96,11 @@ pub struct ViewScene {
     size: Size,
     display: Vec<ViewEye>,
     capture: Option<Vec<ViewEye>>,
+    transparent: bool,
 }
 
 impl ViewScene {
-    /// A scene for the View `id`, at `revision`.
+    /// A scene for the View `id`, at `revision`, on opaque black ([`ViewScene::transparent`] clears it instead).
     ///
     /// `capture` is the same subtree with each secure node replaced, or `None` when no node of the source is secure
     /// and a capture reads what the display shows.
@@ -111,7 +112,20 @@ impl ViewScene {
             size,
             display,
             capture,
+            transparent: false,
         }
+    }
+
+    /// The same scene, its picture starting transparent (`true`) or opaque black (`false`): the View's `transparent`.
+    #[must_use]
+    pub fn transparent(self, transparent: bool) -> Self {
+        Self { transparent, ..self }
+    }
+
+    /// Whether the picture starts transparent rather than opaque black, so what the source does not cover stays clear.
+    #[must_use]
+    pub fn is_transparent(&self) -> bool {
+        self.transparent
     }
 
     /// The View node this scene draws, as a plain number.
@@ -198,5 +212,23 @@ mod tests {
         assert!(redacted.has_capture_variant());
         assert_eq!(redacted.eyes(false)[0].viewport.x, 0);
         assert_eq!(redacted.eyes(true)[0].viewport.x, 2);
+    }
+
+    #[test]
+    fn a_scene_starts_opaque_and_turning_it_transparent_keeps_the_rest() {
+        let eye = ViewEye {
+            viewport: Rect::new(0, 0, 4, 4),
+            ops: Vec::new(),
+        };
+        let opaque = ViewScene::new(3, 7, Size::new(4, 4), vec![eye], None);
+        assert!(
+            !opaque.is_transparent(),
+            "a View is opaque black unless it says otherwise"
+        );
+        let clear = opaque.transparent(true);
+        assert!(clear.is_transparent());
+        assert_eq!((clear.id(), clear.revision(), clear.size()), (3, 7, Size::new(4, 4)));
+        assert_eq!(clear.eyes(false).len(), 1);
+        assert!(!clear.transparent(false).is_transparent(), "and back");
     }
 }

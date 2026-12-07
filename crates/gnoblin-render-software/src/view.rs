@@ -176,7 +176,7 @@ pub fn eye_pixel_matrix(camera: &ViewCamera, size: Size) -> Option<gnoblin_rende
     matrix.is_finite().then_some(matrix)
 }
 
-/// Draws the subtree rooted at `root` through `camera` into an image of `size`.
+/// Draws the subtree rooted at `root` through `camera` into an image of `size`, on opaque black.
 ///
 /// `buffers` supplies a node's pixels by its id, in RGBA8 straight alpha. A node the
 /// lookup does not supply draws nothing. The image is scaled to the node's bounds,
@@ -188,10 +188,26 @@ pub fn render_view<'a, F>(scene: &Scene, root: NodeId, camera: &ViewCamera, size
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
-    render_with_scan(scene, root, camera, size, buffers, true)
+    render_with_scan(scene, root, camera, size, buffers, true, false)
 }
 
-/// [`render_view`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
+/// [`render_view`] on a transparent image when `transparent`: what no node covers keeps alpha 0, and a node's pixels
+/// blend over what is below them by both alphas, still straight.
+pub(crate) fn render_eye<'a, F>(
+    scene: &Scene,
+    root: NodeId,
+    camera: &ViewCamera,
+    size: Size,
+    buffers: F,
+    transparent: bool,
+) -> ViewImage
+where
+    F: Fn(NodeId) -> Option<&'a Image>,
+{
+    render_with_scan(scene, root, camera, size, buffers, true, transparent)
+}
+
+/// [`render_eye`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
 /// The two give the same picture; the unrestricted scan is the definition the restriction is tested against.
 fn render_with_scan<'a, F>(
     scene: &Scene,
@@ -200,6 +216,7 @@ fn render_with_scan<'a, F>(
     size: Size,
     buffers: F,
     restrict_scan: bool,
+    transparent: bool,
 ) -> ViewImage
 where
     F: Fn(NodeId) -> Option<&'a Image>,
@@ -209,16 +226,17 @@ where
         camera.near.is_finite() && camera.far.is_finite() && camera.near > 0.0 && camera.far > camera.near;
     let (Some(rows), true) = (rows, depths_valid) else {
         return ViewImage {
-            image: Image::blank(size),
+            image: empty_picture(size, transparent),
         };
     };
     if size.width == 0 || size.height == 0 {
         return ViewImage {
-            image: Image::blank(size),
+            image: empty_picture(size, transparent),
         };
     }
     let stride = size.width as usize * 4;
-    let mut pixels = [0_u8, 0, 0, 255].repeat(size.width as usize * size.height as usize);
+    let clear = if transparent { [0_u8; 4] } else { [0_u8, 0, 0, 255] };
+    let mut pixels = clear.repeat(size.width as usize * size.height as usize);
     let context = ViewContext {
         scene,
         root,
@@ -232,6 +250,16 @@ where
     draw_node(&context, &buffers, root, 1.0, &mut Vec::new(), &mut pixels);
     let image = Image::new(size, stride, pixels).expect("the pixel buffer is sized for the image");
     ViewImage { image }
+}
+
+/// The picture of `size` nothing has drawn on: opaque black ([`Image::blank`]), or clear when `transparent`. A size with
+/// no pixels has nothing to clear.
+pub(crate) fn empty_picture(size: Size, transparent: bool) -> Image {
+    if !transparent || size.width == 0 || size.height == 0 {
+        return Image::blank(size);
+    }
+    let stride = size.width as usize * 4;
+    Image::new(size, stride, vec![0; stride * size.height as usize]).expect("the pixel buffer is sized for the image")
 }
 
 /// Shared state for one render: the camera, the projection and the output size.
@@ -452,11 +480,28 @@ fn paint(
             };
             let alpha = f64::from(colour[3]) / 255.0 * opacity;
             let index = y as usize * row + x as usize * 4;
+            if pixels[index + 3] == 255 {
+                // Over an opaque pixel: the plain mix, and the pixel stays opaque.
+                for channel in 0..3 {
+                    let below = f64::from(pixels[index + channel]);
+                    let above = f64::from(colour[channel]);
+                    pixels[index + channel] = (above * alpha + below * (1.0 - alpha)).round().clamp(0.0, 255.0) as u8;
+                }
+                continue;
+            }
+            // Over a pixel of a transparent picture: straight alpha over straight alpha.
+            let below_alpha = f64::from(pixels[index + 3]) / 255.0;
+            let covered = alpha + below_alpha * (1.0 - alpha);
+            if covered <= 0.0 {
+                continue;
+            }
             for channel in 0..3 {
                 let below = f64::from(pixels[index + channel]);
                 let above = f64::from(colour[channel]);
-                pixels[index + channel] = (above * alpha + below * (1.0 - alpha)).round().clamp(0.0, 255.0) as u8;
+                let mixed = (above * alpha + below * below_alpha * (1.0 - alpha)) / covered;
+                pixels[index + channel] = mixed.round().clamp(0.0, 255.0) as u8;
             }
+            pixels[index + 3] = (covered * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -1298,14 +1343,33 @@ mod tests {
                     far: 5000.0,
                 }
             };
-            let restricted = render_with_scan(&scene, root, &camera, size, |node| buffers.get(&node), true);
-            let whole = render_with_scan(&scene, root, &camera, size, |node| buffers.get(&node), false);
+            // Every other seed draws on a transparent picture, so the blend over a clear pixel is scanned the same way.
+            let transparent = seed % 2 == 1;
+            let restricted = render_with_scan(
+                &scene,
+                root,
+                &camera,
+                size,
+                |node| buffers.get(&node),
+                true,
+                transparent,
+            );
+            let whole = render_with_scan(
+                &scene,
+                root,
+                &camera,
+                size,
+                |node| buffers.get(&node),
+                false,
+                transparent,
+            );
             assert_eq!(
                 restricted.data(),
                 whole.data(),
                 "seed {seed}: the restricted scan drew a different picture"
             );
-            if restricted.data().as_chunks::<4>().0.iter().any(|pixel| *pixel != BLACK) {
+            let empty = if transparent { [0, 0, 0, 0] } else { BLACK };
+            if restricted.data().as_chunks::<4>().0.iter().any(|pixel| *pixel != empty) {
                 painted += 1;
             }
         }

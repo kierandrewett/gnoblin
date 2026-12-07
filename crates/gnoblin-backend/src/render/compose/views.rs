@@ -96,16 +96,32 @@ pub(super) struct ViewEmit<'a> {
     pub(super) mask: &'a Arc<Image>,
 }
 
+/// How a window looks around its pixels, which a View draws as the output does: the window's own effects but its borders
+/// (shadows, a background), its corner radius, and its frame in its node's plane (the window's rectangle with the
+/// titlebar and the other frame parts under it), which the corners round and a frame shadow follows.
+pub(super) struct WindowLook {
+    pub(super) effects: Effects,
+    pub(super) radius: f32,
+    pub(super) frame: RectF,
+}
+
 impl ViewEmit<'_> {
     /// The layer that draws `node`'s pixels over `bounds`, placed by `model` at `opacity`, or `None` for a node with
-    /// no pixels, no extent, or one the capture omits.
-    fn layer(&self, node: NodeId, bounds: Rect, opacity: f64, model: Model) -> Option<Layer> {
+    /// no pixels, no extent, or one the capture omits. A window's layer carries its `look`.
+    fn layer(
+        &self,
+        node: NodeId,
+        bounds: Rect,
+        opacity: f64,
+        model: Model,
+        look: Option<&WindowLook>,
+    ) -> Option<Layer> {
         if bounds.width == 0 || bounds.height == 0 {
             return None;
         }
         let pixels = self.pictures.get(&node)?;
         let masked = self.secure.is_some_and(|secure| secure.contains(&node));
-        let (source, src, dst, model) = if masked {
+        let (source, src, dst, origin) = if masked {
             let source = match self.treatment {
                 SecureTreatment::Mask => SurfaceSource::Snapshot(Arc::clone(self.mask)),
                 SecureTreatment::Omit => return None,
@@ -114,7 +130,7 @@ impl ViewEmit<'_> {
                 source,
                 RectF::new(0.0, 0.0, 1.0, 1.0),
                 Rect::new(0, 0, bounds.width, bounds.height),
-                model,
+                (0, 0),
             )
         } else {
             match pixels.crop {
@@ -122,21 +138,37 @@ impl ViewEmit<'_> {
                     pixels.source.clone(),
                     RectF::new(0.0, 0.0, f64::from(pixels.size.width), f64::from(pixels.size.height)),
                     Rect::new(0, 0, bounds.width, bounds.height),
-                    model,
+                    (0, 0),
                 ),
                 // The picture covers part of the node's rectangle: its layer starts where that part does.
                 Some(crop) => (
                     pixels.source.clone(),
                     crop.src,
                     Rect::new(0, 0, crop.dst.width, crop.dst.height),
-                    Model {
-                        matrix: model
-                            .matrix
-                            .mul(&Mat4::translation(f64::from(crop.dst.x), f64::from(crop.dst.y), 0.0)),
-                        ..model
-                    },
+                    (crop.dst.x, crop.dst.y),
                 ),
             }
+        };
+        let model = Model {
+            matrix: model
+                .matrix
+                .mul(&Mat4::translation(f64::from(origin.0), f64::from(origin.1), 0.0)),
+            ..model
+        };
+        // The frame is stated on the layer's own plane, from the layer's corner, as the output's layers state it.
+        let (effects, corner_radius, silhouette) = match look {
+            Some(look) => {
+                let silhouette = (look.radius > 0.0 || look.effects.has_frame_shadow()).then(|| {
+                    Rect::new(
+                        (look.frame.x - f64::from(origin.0)).round() as i32,
+                        (look.frame.y - f64::from(origin.1)).round() as i32,
+                        look.frame.width.round() as u32,
+                        look.frame.height.round() as u32,
+                    )
+                });
+                (look.effects.clone(), look.radius, silhouette)
+            }
+            None => (Effects::new(), 0.0, None),
         };
         Some(Layer::Surface(Surface {
             source,
@@ -145,9 +177,9 @@ impl ViewEmit<'_> {
             transform: Transform::Normal,
             opacity: opacity.min(1.0) as f32,
             tint: Color::WHITE,
-            corner_radius: 0.0,
-            silhouette: None,
-            effects: Effects::new(),
+            corner_radius,
+            silhouette,
+            effects,
             model: Some(model),
             secure: false,
             // A View's private scene is drawn by the renderer that owns it, and its layers are not cached by key.
@@ -279,6 +311,21 @@ pub(super) fn source_picture(source: &SurfaceSource, reader: &mut ReadDmabuf<'_>
     }
 }
 
+/// A straight-alpha picture as premultiplied alpha, the way the compositor samples a snapshot.
+pub(super) fn premultiplied(image: &Image) -> Image {
+    let data = image
+        .data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[red, green, blue, alpha]| {
+            let scale = |channel: u8| ((u32::from(channel) * u32::from(alpha) + 127) / 255) as u8;
+            [scale(red), scale(green), scale(blue), alpha]
+        })
+        .collect();
+    Image::new(image.size(), image.stride(), data).expect("the same size and stride as the picture it came from")
+}
+
 /// A premultiplied pixel as straight alpha.
 pub(super) fn straight_alpha(pixel: [u8; 4]) -> [u8; 4] {
     let alpha = u32::from(pixel[3]);
@@ -406,15 +453,29 @@ impl Composer {
             return DrawnView::default();
         }
         let rig = self.view_rig(view, size);
+        let transparent = self.scene.value(view, "transparent") == Some(&TreeValue::Bool(true));
         if self.gpu_views {
-            let scene = self.view_scene(view, source, size, &rig, &nodes, secure, revision);
+            let scene = self
+                .view_scene(view, source, size, &rig, &nodes, secure, revision)
+                .transparent(transparent);
             return DrawnView {
                 scene: Some(Arc::new(scene)),
                 ..DrawnView::default()
             };
         }
+        // The CPU rig draws straight alpha; a picture the compositor shows is premultiplied, which only a transparent
+        // picture's edges tell apart.
+        let picture = |pictures: &BTreeMap<NodeId, Image>| {
+            let image =
+                render_rig(&self.scene, source, &rig, size, |node| pictures.get(&node), transparent).into_image();
+            if transparent {
+                Arc::new(premultiplied(&image))
+            } else {
+                image
+            }
+        };
         let mut pictures = self.window_pictures(&nodes, reader);
-        let image = render_rig(&self.scene, source, &rig, size, |node| pictures.get(&node)).into_image();
+        let image = picture(&pictures);
         if secure.is_empty() {
             return DrawnView {
                 image: Some(image),
@@ -435,7 +496,7 @@ impl Composer {
                 }
             }
         }
-        let redacted = render_rig(&self.scene, source, &rig, size, |node| pictures.get(&node)).into_image();
+        let redacted = picture(&pictures);
         DrawnView {
             image: Some(image),
             redacted: Some(redacted),
@@ -524,7 +585,8 @@ impl Composer {
         for child in children.iter().filter(|child| self.scene.behind(**child) == Some(true)) {
             self.emit_view_node(emit, *child, opacity, ops);
         }
-        if let Some(layer) = emit.layer(id, bounds, opacity, model) {
+        let look = self.window_look(id, bounds);
+        if let Some(layer) = emit.layer(id, bounds, opacity, model, look.as_ref().map(|(look, _)| look)) {
             ops.push(ViewOp::Draw(layer));
         }
         if clipping {
@@ -536,6 +598,42 @@ impl Composer {
         if clipping {
             ops.push(ViewOp::PopClip(plane));
         }
+        // A window's borders run round its whole frame, over its titlebar, as the output draws them (`push_ring`).
+        if let Some((look, borders)) = look
+            && !borders.is_empty()
+        {
+            let frame = look.frame;
+            let mut ring = Solid::new(
+                Rect::new(0, 0, frame.width.round() as u32, frame.height.round() as u32),
+                Color::TRANSPARENT,
+            );
+            ring.tint = Color::new(1.0, 1.0, 1.0, opacity.clamp(0.0, 1.0) as f32);
+            ring.corner_radius = look.radius;
+            ring.effects = borders;
+            ring.model = Some(Model {
+                matrix: model.matrix.mul(&Mat4::translation(frame.x, frame.y, 0.0)),
+                ..model
+            });
+            ops.push(ViewOp::Draw(Layer::Solid(ring)));
+        }
+    }
+
+    /// How the window whose node is `node` looks around its pixels, with its borders apart, or `None` for a node that is
+    /// not a window. `bounds` is the node's rectangle; the frame is stated in the node's own plane, from its corner.
+    fn window_look(&self, node: NodeId, bounds: Rect) -> Option<(WindowLook, Effects)> {
+        if self.scene.class(node) != Some("window") {
+            return None;
+        }
+        let (effects, borders) = self.scene.effects(node).map(Effects::split_borders).unwrap_or_default();
+        let radius = self.scene.transform(node)?.corner_radius;
+        let frame = self.window_frame_local(node)?;
+        let frame = RectF::new(
+            frame.x - f64::from(bounds.x),
+            frame.y - f64::from(bounds.y),
+            frame.width,
+            frame.height,
+        );
+        Some((WindowLook { effects, radius, frame }, borders))
     }
 
     /// The pixels every surface a View can draw is made of: each window's own surface and the surfaces of its tree, and each
@@ -733,6 +831,7 @@ impl Composer {
     /// ancestor's transform, so a View under a scaled node is drawn scaled), at the opacity and corner radius it composes
     /// to, when it has a picture and reaches `output`. On the GPU path the frame carries the View's scene and a layer that
     /// samples its texture. The picture itself is drawn at the View's own size; the layer stretches it to the rectangle.
+    /// A View in a perspective space or turned out of the output's plane is placed by its node's matrix, as a canvas is.
     pub(super) fn push_view(&self, view: NodeId, output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {
         let Some(picture) = self.views.get(&view) else {
             return;
@@ -767,6 +866,7 @@ impl Composer {
             return;
         }
         if model.is_some() && !*spatial {
+            // A tilted picture can land anywhere on the output, so the whole output is repainted while one is on it.
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
@@ -774,6 +874,19 @@ impl Composer {
             log::debug!(area = "render", %view, "a rotated View is not drawn by the software renderer");
             return;
         }
+        let dst = match model {
+            // A picture a matrix places is a rectangle of the View's own plane, the size of the picture.
+            Some(_) => match self.scene.absolute_bounds(view) {
+                Some(bounds) => Rect::new(
+                    bounds.x - output.x,
+                    bounds.y - output.y,
+                    picture.size.width,
+                    picture.size.height,
+                ),
+                None => return,
+            },
+            None => dst,
+        };
         if let Some(scene) = &picture.scene {
             frame.push_view_scene(Arc::clone(scene));
         }

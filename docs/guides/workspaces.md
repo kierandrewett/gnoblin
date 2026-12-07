@@ -127,7 +127,8 @@ Dragging across the monitor's width turns one face: right brings the workspace b
 round the end of the list. Let go and the cube settles on the nearest face and shows that workspace. With reduced motion
 it settles at once.
 
-- A face shows each window's own rectangle: a titlebar or a shadow drawn outside it is not on the face.
+- A face shows each window as the monitor does: its titlebar, rounded corners, shadow and border. The software renderer
+  draws them without the shadow, the border and the rounded corners.
 - With one workspace the drag does nothing.
 - Turn it off with `cube false`, or remove its block.
 

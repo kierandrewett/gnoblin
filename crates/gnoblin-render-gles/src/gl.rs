@@ -971,8 +971,10 @@ impl GlContext {
             .unwrap_or(0)
     }
 
-    /// Binds `target` and clears it to opaque black and its stencil to zero, the picture a View starts from.
-    pub(crate) fn clear_subtree(&mut self, target: &Framebuffer) -> Result<(), RenderError> {
+    /// Binds `target` and clears it to opaque black, or to transparent when `transparent`, and its stencil to zero, the
+    /// picture a View starts from.
+    pub(crate) fn clear_subtree(&mut self, target: &Framebuffer, transparent: bool) -> Result<(), RenderError> {
+        let alpha = if transparent { 0.0 } else { 1.0 };
         self.renderer
             .with_context(|gl| unsafe {
                 // SAFETY: the framebuffer belongs to this context. The scissor is lifted first so the clear covers
@@ -981,7 +983,7 @@ impl GlContext {
                 gl.disable(glow::SCISSOR_TEST);
                 gl.color_mask(true, true, true, true);
                 gl.stencil_mask(0xff);
-                gl.clear_color(0.0, 0.0, 0.0, 1.0);
+                gl.clear_color(0.0, 0.0, 0.0, alpha);
                 gl.clear_stencil(0);
                 gl.clear(glow::COLOR_BUFFER_BIT | glow::STENCIL_BUFFER_BIT);
             })

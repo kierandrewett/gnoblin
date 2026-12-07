@@ -671,6 +671,7 @@ object screen since 0.2.0 secret false
   property source type object:node since 0.2.0 secret false
   property fps type uint since 0.2.0 secret false
   property camera type object:node since 0.2.0 secret false
+  property transparent type bool since 0.2.0 secret false
   property make type string since 0.2.0 secret false
   property model type string since 0.2.0 secret false
   property screen_x type double since 0.2.0 secret false
@@ -936,6 +937,7 @@ object view since 0.2.0 secret false
   property source type object:node since 0.2.0 secret false
   property fps type uint since 0.2.0 secret false
   property camera type object:node since 0.2.0 secret false
+  property transparent type bool since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   signal destroyed since 0.2.0 secret false
 object window since 0.2.0 secret false
@@ -2628,97 +2630,99 @@ message Screen {
     // since 0.2.0; object id of `node`
     string camera = 25;
     // since 0.2.0
-    string make = 26;
+    bool transparent = 26;
     // since 0.2.0
-    string model = 27;
+    string make = 27;
     // since 0.2.0
-    double screen_x = 28;
+    string model = 28;
     // since 0.2.0
-    double screen_y = 29;
+    double screen_x = 29;
     // since 0.2.0
-    double screen_width = 30;
+    double screen_y = 30;
     // since 0.2.0
-    double screen_height = 31;
+    double screen_width = 31;
     // since 0.2.0
-    double output_scale = 32;
+    double screen_height = 32;
     // since 0.2.0
-    string transform = 33;
+    double output_scale = 33;
     // since 0.2.0
-    bool primary = 34;
+    string transform = 34;
     // since 0.2.0
-    bool enabled = 35;
+    bool primary = 35;
     // since 0.2.0
-    string mode = 36;
+    bool enabled = 36;
     // since 0.2.0
-    string connector = 37;
+    string mode = 37;
     // since 0.2.0
-    string identity = 38;
+    string connector = 38;
     // since 0.2.0
-    string mirror_of = 39;
+    string identity = 39;
     // since 0.2.0
-    double supersample = 40;
+    string mirror_of = 40;
     // since 0.2.0
-    double gpu_memory_target_bytes = 41;
+    double supersample = 41;
     // since 0.2.0
-    double gpu_memory_scratch_bytes = 42;
+    double gpu_memory_target_bytes = 42;
     // since 0.2.0
-    double gpu_memory_staging_bytes = 43;
+    double gpu_memory_scratch_bytes = 43;
     // since 0.2.0
-    double gpu_memory_views_bytes = 44;
+    double gpu_memory_staging_bytes = 44;
     // since 0.2.0
-    double gpu_memory_capture_bytes = 45;
+    double gpu_memory_views_bytes = 45;
     // since 0.2.0
-    double gpu_memory_bytes = 46;
+    double gpu_memory_capture_bytes = 46;
     // since 0.2.0
-    double gpu_memory_clients_bytes = 47;
+    double gpu_memory_bytes = 47;
     // since 0.2.0
-    double gpu_memory_budget_bytes = 48;
+    double gpu_memory_clients_bytes = 48;
     // since 0.2.0
-    double gpu_memory_refused_total = 49;
+    double gpu_memory_budget_bytes = 49;
     // since 0.2.0
-    double gpu_memory_evicted_total = 50;
+    double gpu_memory_refused_total = 50;
     // since 0.2.0
-    bool powered = 51;
+    double gpu_memory_evicted_total = 51;
     // since 0.2.0
-    bool black_out = 52;
+    bool powered = 52;
     // since 0.2.0
-    double frame_draw_ms = 53;
+    bool black_out = 53;
     // since 0.2.0
-    double frame_draw_max_ms = 54;
+    double frame_draw_ms = 54;
     // since 0.2.0
-    double frame_interval_ms = 55;
+    double frame_draw_max_ms = 55;
     // since 0.2.0
-    double frame_interval_max_ms = 56;
+    double frame_interval_ms = 56;
     // since 0.2.0
-    double frame_missed_total = 57;
+    double frame_interval_max_ms = 57;
     // since 0.2.0
-    double frame_presented_total = 58;
+    double frame_missed_total = 58;
     // since 0.2.0
-    bool frame_events = 59;
+    double frame_presented_total = 59;
     // since 0.2.0
-    double frame_sequence = 60;
+    bool frame_events = 60;
     // since 0.2.0
-    double frame_last_draw_ms = 61;
+    double frame_sequence = 61;
     // since 0.2.0
-    double frame_last_interval_ms = 62;
+    double frame_last_draw_ms = 62;
     // since 0.2.0
-    bool frame_last_missed = 63;
+    double frame_last_interval_ms = 63;
     // since 0.2.0
-    double frame_last_presented_ms = 64;
+    bool frame_last_missed = 64;
     // since 0.2.0
-    string renderer_kind = 65;
+    double frame_last_presented_ms = 65;
     // since 0.2.0
-    string renderer_api_version = 66;
+    string renderer_kind = 66;
     // since 0.2.0
-    string renderer_device = 67;
+    string renderer_api_version = 67;
     // since 0.2.0
-    string renderer_driver = 68;
+    string renderer_device = 68;
     // since 0.2.0
-    string renderer_driver_info = 69;
+    string renderer_driver = 69;
+    // since 0.2.0
+    string renderer_driver_info = 70;
     // since 0.2.0; list
-    repeated double reserved = 70;
+    repeated double reserved = 71;
     // since 0.2.0; list
-    repeated double colour_matrix = 71;
+    repeated double colour_matrix = 72;
   }
 
   // Method `capture`, since 0.2.0.
@@ -3224,6 +3228,8 @@ message View {
     uint64 fps = 24;
     // since 0.2.0; object id of `node`
     string camera = 25;
+    // since 0.2.0
+    bool transparent = 26;
   }
 
   // Method `capture`, since 0.2.0.

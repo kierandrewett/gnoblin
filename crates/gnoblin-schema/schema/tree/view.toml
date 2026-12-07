@@ -30,6 +30,16 @@ name = "camera"
 type = "object:node"
 since = "0.2.0"
 
+# Whether the picture is clear where the source draws nothing. False (the default) fills it with opaque black first, so
+# a capture or a headset reads a whole picture. True leaves those pixels transparent, so a View of a window shows the
+# window's shadow and rounded corners over what is under the View and not a black box round them. A capture of a
+# transparent View reads alpha 0 there.
+[[object.property]]
+name = "transparent"
+type = "bool"
+since = "0.2.0"
+default = false
+
 # Capture the subtree. Returns an operation id.
 [[object.method]]
 name = "capture"

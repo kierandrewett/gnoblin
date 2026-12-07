@@ -235,6 +235,8 @@ enum Job {
         framebuffer: vk::Framebuffer,
         size: Size,
         plan: FramePlan,
+        /// The scene's picture starts transparent rather than opaque black.
+        transparent: bool,
     },
     /// The layers below a layer, drawn over its rectangle into its backdrop image.
     Backdrop {
@@ -701,6 +703,7 @@ impl Vulkan {
                 framebuffer: handles.framebuffer,
                 size: handles.size,
                 plan,
+                transparent: request.scene.is_transparent(),
             });
         }
         let mut shader_jobs = jobs;
@@ -1205,11 +1208,17 @@ impl Vulkan {
                     framebuffer,
                     size,
                     plan,
+                    transparent: clear_transparent,
                 } => {
-                    // A View's picture is cleared to opaque black, and drawn through the depth-stencil pass.
+                    // A View's picture is cleared to opaque black, or to nothing for a transparent View, and drawn
+                    // through the depth-stencil pass.
                     let whole = [Rect::new(0, 0, size.width, size.height)];
                     let clears = [Clear {
-                        colour: [0.0, 0.0, 0.0, 1.0],
+                        colour: if *clear_transparent {
+                            transparent
+                        } else {
+                            [0.0, 0.0, 0.0, 1.0]
+                        },
                         rects: &whole,
                     }];
                     self.to_drawn(*colour);

@@ -204,6 +204,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             // A rotation is in radians: 30 degrees about the vertical axis.
             card.set("rotation", vec![0.0, 30f64.to_radians(), 0.0])?;
             card.set("source", window.id())?;
+            // Clear round the window, so its shadow and rounded corners are not on a black box.
+            card.set("transparent", true)?;
             card.insert_into(&space, None)?;
         }
     }
@@ -221,6 +223,23 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 - A camera with no height, an `fov` outside the range, or a `near` that is not above 0 and below `far` draws its children
   flat.
 - Everything in the space is redrawn when anything in it changes.
+
+### Show a window on a view
+
+A `view` draws its `source` node, and everything under it, into a picture. On GLES and Vulkan a window on a view looks as
+it does on the monitor: its titlebar, rounded corners, shadow and border are on the picture, in perspective too.
+
+| Key           | Means                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `source`      | The node to draw, such as a window.                                                                           |
+| `camera`      | A `camera` node to look through. Without one, the view shows the source from its top-left corner, unscaled.   |
+| `transparent` | `true` leaves the picture clear where the source draws nothing. `false` (the default) starts it opaque black. |
+
+- To show a window's whole frame, size the view to the window's `extent`, the area its titlebar and shadow reach, and give
+  it an orthographic camera centred on that area. The `cube` plugin does this for each window on a face.
+- Without `transparent`, a window's shadow and rounded corners sit on a black box.
+- A capture of a transparent view reads alpha 0 where the source draws nothing.
+- The software renderer draws a view's windows without their shadows, borders and rounded corners.
 
 ## Write your own shader
 

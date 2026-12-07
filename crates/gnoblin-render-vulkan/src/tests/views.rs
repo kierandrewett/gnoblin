@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use gnoblin_render::Mat4;
+use gnoblin_render::{Border, Mat4, Pass, Shadow};
 use gnoblin_render_frame::frame::{ColourMatrix, Model, View};
 use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture};
 use gnoblin_render_software::{ViewCamera, ViewProjection, eye_pixel_matrix};
@@ -604,6 +604,71 @@ fn a_view_inside_a_view_is_sampled_where_the_inner_one_is_drawn() {
     let image = vulkan.view_pixels(&outer, false).expect("the outer view");
     assert_eq!(pixel(&image, 8, 8), GREEN, "the outer picture shows the inner one");
     assert_eq!(pixel(&image, 1, 1), BLACK);
+    clean(&vulkan);
+}
+
+/// A window as a View's scene states it: its picture with the corner radius and a drop shadow, then the ring of its
+/// border over its whole frame (the composer's `window_look`). Every op lies on a plane a matrix places.
+fn window_look(projection: &Mat4, at: Rect) -> Vec<ViewOp> {
+    let mut window = fill(projection, at, GREEN);
+    if let ViewOp::Draw(Layer::Surface(surface)) = &mut window {
+        surface.corner_radius = 12.0;
+        surface
+            .effects
+            .push(Pass::Shadow(Shadow {
+                offset: Vec3::ZERO,
+                blur: 0.0,
+                spread: 4.0,
+                opacity: 1.0,
+                color: Color::BLACK,
+                frame: false,
+                inset: false,
+            }))
+            .expect("a pass in range");
+    }
+    let mut ring = Solid::new(Rect::new(0, 0, at.width, at.height), Color::TRANSPARENT);
+    ring.corner_radius = 12.0;
+    ring.effects
+        .push(Pass::Border(Border {
+            width: 2.0,
+            offset: 0.0,
+            inset: true,
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
+        }))
+        .expect("a pass in range");
+    ring.model = Some(model(projection, at));
+    vec![window, ViewOp::Draw(Layer::Solid(ring))]
+}
+
+/// A View's scene draws a window as the output does (Vulkan's view path once drew a layer's pixels alone: no shadow, no
+/// border, square corners), and a transparent scene leaves what nothing covers clear where an opaque one is black.
+#[test]
+fn a_scene_draws_a_windows_look_and_a_transparent_one_stays_clear_round_it() {
+    let size = Size::new(64, 64);
+    let Some(mut vulkan) = renderer(size) else { return };
+    let projection = flat(size);
+    let ops = window_look(&projection, Rect::new(8, 8, 48, 48));
+    let clear = scene(1, 1, size, ops.clone()).transparent(true);
+    let image = vulkan.view_pixels(&clear, false).expect("the transparent scene");
+    assert_eq!(pixel(&image, 1, 32), [0, 0, 0, 0], "nothing covers it: clear");
+    assert_eq!(
+        pixel(&image, 5, 32),
+        BLACK,
+        "the shadow spreads four pixels round the window"
+    );
+    assert_eq!(
+        pixel(&image, 9, 9),
+        BLACK,
+        "the window's corner is cut, and its shadow shows there"
+    );
+    assert_eq!(pixel(&image, 5, 5), [0, 0, 0, 0], "the shadow's corner is round too");
+    assert_eq!(pixel(&image, 8, 32), RED, "the straight edge is the border");
+    assert_eq!(pixel(&image, 32, 32), GREEN, "the middle is the window");
+    let opaque = vulkan
+        .view_pixels(&scene(2, 1, size, ops), false)
+        .expect("the opaque scene");
+    assert_eq!(pixel(&opaque, 1, 32), BLACK, "an opaque scene starts black");
+    assert_eq!(pixel(&opaque, 32, 32), GREEN);
     clean(&vulkan);
 }
 

@@ -112,7 +112,7 @@ fn median_rig_ms(scene: &Scene, pictures: &[(NodeId, Image)], rig: &ViewRig, siz
     let mut times: Vec<Duration> = Vec::with_capacity(RUNS);
     for run in 0..WARM_UP + RUNS {
         let started = Instant::now();
-        let image = render_rig(scene, id(1), rig, size, lookup);
+        let image = render_rig(scene, id(1), rig, size, lookup, false);
         let elapsed = started.elapsed();
         // Keep the picture alive past the clock, so a redraw nobody reads is not optimised away.
         assert_eq!(image.size(), size);

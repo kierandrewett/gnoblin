@@ -15,11 +15,11 @@
 //! }
 //! ```
 //!
-//! With reduced motion the cube settles at once. A view draws a window's own rectangle: a titlebar or a shadow drawn
-//! outside it is not on the face.
+//! With reduced motion the cube settles at once. A face shows each window's whole frame: the titlebar, the rounded corners,
+//! the shadow and the border, as the output draws them (the view covers the window's `extent` and is `transparent`).
 //!
-//! To learn from: a perspective space made from a `camera` node, `view` nodes that draw other nodes, and a pointer chord
-//! (`bind_pointer`) followed through its drag.
+//! To learn from: a perspective space made from a `camera` node, `buffer` nodes of one colour, `view` nodes that draw other
+//! nodes through an orthographic camera of their own, and a pointer chord (`bind_pointer`) followed through its drag.
 //!
 //! Turn it off with `cube false` in `config.kdl`.
 
@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use gnoblin::Gnoblin;
 use gnoblin::config::Block;
-use gnoblin::host::{DragPhase, Effect, EffectKind, Host, LogLevel, Node, NodeId, PointerDrag, Timing, Window};
+use gnoblin::host::{DragPhase, Host, LogLevel, Node, NodeId, Pixels, PointerDrag, Timing, Value as NodeValue, Window};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{ShowOptions, Workspace, Workspaces};
 
@@ -40,9 +40,13 @@ use settings::Settings;
 
 /// The chord that turns the cube.
 const CHORD: &str = "Super+Ctrl+Button1";
-/// The colour behind the cube, and the colour of a face where no window is.
-const BEHIND: &str = "#101014";
-const FACE: &str = "#26262c";
+/// The colour behind the cube, and the colour of a face where no window is, as one RGBA pixel each.
+const BEHIND: [u8; 4] = [0x10, 0x10, 0x14, 0xff];
+const FACE: [u8; 4] = [0x26, 0x26, 0x2c, 0xff];
+/// How far a window's view stands in front of its face, so the two never fight over one depth.
+const LIFT: f64 = 1.0;
+/// How far a view's orthographic camera stands in front of the window it shows, as the compositor's own does.
+const EYE: f64 = 100.0;
 /// How long the cube takes to move away when the drag starts, in seconds.
 const LEAVE: f64 = 0.15;
 
@@ -59,8 +63,9 @@ struct Spin {
     behind: Node,
     camera: Node,
     faces: Vec<Node>,
-    /// The views on the faces, one per window.
+    /// The views on the faces, one per window, and the orthographic camera each one draws its window's frame through.
     views: Vec<Node>,
+    cameras: Vec<Node>,
     /// The windows the plugin made visible for the faces, which it hides again.
     revealed: Vec<(Window, usize)>,
     /// Whether the button was let go and the cube is settling.
@@ -196,7 +201,7 @@ fn build(host: &Host, g: &Gnoblin, settings: Settings, x: f64, y: f64) -> gnobli
         width,
     };
 
-    let behind = host.create_node("node")?;
+    let behind = host.create_node("buffer")?;
     let camera = host.create_node("camera")?;
     let mut spin = Spin {
         output,
@@ -208,6 +213,7 @@ fn build(host: &Host, g: &Gnoblin, settings: Settings, x: f64, y: f64) -> gnobli
         camera,
         faces: Vec::new(),
         views: Vec::new(),
+        cameras: Vec::new(),
         revealed: Vec::new(),
         settling: false,
     };
@@ -236,7 +242,8 @@ fn furnish(
         node.set("width", width)?;
         node.set("height", height)?;
     }
-    spin.behind.set_effects(&[background(BEHIND)])?;
+    // A `buffer` is what draws a colour: its one pixel is stretched over it.
+    fill(&spin.behind, BEHIND)?;
     // The eye stands where the front face fills the output; the far plane takes the back of the cube pushed away.
     let reach = 2.0 * spin.cube.apothem() + settings.depth * width;
     let eye = (height / 2.0) / (settings.fov.to_radians() / 2.0).tan();
@@ -255,10 +262,10 @@ fn furnish(
         .map(|workspace| workspace.id().unwrap_or_default())
         .collect();
     for _ in &spin.workspaces {
-        let face = host.create_node("node")?;
+        let face = host.create_node("buffer")?;
         face.set("width", width)?;
         face.set("height", height)?;
-        face.set_effects(&[background(FACE)])?;
+        fill(&face, FACE)?;
         face.insert_into(&spin.camera, None)?;
         spin.faces.push(face);
     }
@@ -284,11 +291,24 @@ fn furnish(
             window.set("visible", true)?;
             spin.revealed.push((window.clone(), face));
         }
+        // The view draws the window's whole extent, the area its subtree draws into: the titlebar above it, the shadow
+        // round it. Its own orthographic camera centres the picture on that area, and the picture is clear where the
+        // window draws nothing, so the shadow and the corners fall on the face.
+        let [left, top, across, down] = extent(&window, rect.width, rect.height);
+        let lens = host.create_node("camera")?;
+        lens.set("x", left + across / 2.0)?;
+        lens.set("y", top + down / 2.0)?;
+        lens.set("z", EYE)?;
+        lens.insert_into(&spin.behind, None)?;
+        spin.cameras.push(lens.clone());
         let view = host.create_node("view")?;
-        view.set("x", rect.x - x)?;
-        view.set("y", rect.y - y)?;
-        view.set("width", rect.width.round())?;
-        view.set("height", rect.height.round())?;
+        view.set("x", rect.x + left - x)?;
+        view.set("y", rect.y + top - y)?;
+        view.set("z", LIFT)?;
+        view.set("width", across)?;
+        view.set("height", down)?;
+        view.set("transparent", true)?;
+        view.set("camera", lens.id())?;
         view.set("source", window.id())?;
         view.insert_into(&spin.faces[face], None)?;
         spin.views.push(view);
@@ -296,10 +316,27 @@ fn furnish(
     Ok(())
 }
 
-fn background(colour: &str) -> Effect {
-    let mut effect = Effect::new(EffectKind::Background);
-    effect.colour = colour.to_owned();
-    effect
+/// Makes `node`, a `buffer`, one colour: a picture of one pixel, which the compositor stretches over the node.
+fn fill(node: &Node, colour: [u8; 4]) -> gnoblin::Result<()> {
+    node.set("input", false)?;
+    node.set_pixels(&Pixels {
+        width: 1,
+        height: 1,
+        rows: &colour,
+        damage: &[],
+    })?;
+    Ok(())
+}
+
+/// The rectangle a window's subtree draws into, `[x, y, width, height]` from the top-left of the window's rectangle, in
+/// whole pixels: its `extent`, or the window's own `width` by `height` until the compositor has written one.
+fn extent(window: &Window, width: f64, height: f64) -> [f64; 4] {
+    match window.get("extent") {
+        Ok(NodeValue::List(area)) if area.len() == 4 && area[2] > 0.0 && area[3] > 0.0 => {
+            [area[0], area[1], area[2], area[3]]
+        }
+        _ => [0.0, 0.0, width.round(), height.round()],
+    }
 }
 
 /// Stands every face of `spin` for a cube turned by `turn` degrees and pushed `back` pixels away, over `seconds` when given.
@@ -380,7 +417,13 @@ fn hide(spin: &Spin, shown: Option<usize>) {
 
 /// Destroys the nodes of `spin`.
 fn tear_down(host: &Host, spin: &Spin) {
-    for node in spin.views.iter().chain(&spin.faces).chain([&spin.camera, &spin.behind]) {
+    for node in spin
+        .views
+        .iter()
+        .chain(&spin.cameras)
+        .chain(&spin.faces)
+        .chain([&spin.camera, &spin.behind])
+    {
         if let Err(error) = node.destroy() {
             host.log_at(LogLevel::Debug, &format!("cube: a node of the cube: {error}"));
         }

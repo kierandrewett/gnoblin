@@ -505,6 +505,19 @@ impl<'a> LayerPaint<'a> {
 
     /// The layer's paint on its own plane, whether or not a matrix places that plane.
     fn drawn(layer: &'a Layer, index: usize, scale: Scale, sizes: &TextureSizes) -> Layered<'a> {
+        let texture = match layer {
+            Layer::Surface(surface) => match sizes.layers.get(index) {
+                Some(Some(size)) => Some((slot_of(surface, index), *size)),
+                _ => return Layered::Absent,
+            },
+            Layer::Solid(_) | Layer::Overlay(_) => None,
+        };
+        Self::textured(layer, scale, texture)
+    }
+
+    /// The layer's paint on its own plane, a surface's pixels sampled from `texture` (its slot and size in pixels); a
+    /// surface with no texture has none.
+    fn textured(layer: &'a Layer, scale: Scale, texture: Option<(TextureSlot, (u32, u32))>) -> Layered<'a> {
         match layer {
             Layer::Solid(solid) => {
                 let quad = to_rect(physical_rect(solid.dst, scale));
@@ -525,7 +538,7 @@ impl<'a> LayerPaint<'a> {
                 })
             }
             Layer::Surface(surface) => {
-                let Some(Some(size)) = sizes.layers.get(index) else {
+                let Some((slot, size)) = texture else {
                     return Layered::Absent;
                 };
                 let quad = to_rect(physical_rect(surface.dst, scale));
@@ -542,7 +555,7 @@ impl<'a> LayerPaint<'a> {
                         surface.opacity,
                         scale,
                     ),
-                    content: LayerContent::Surface(texture_mapping(surface, *size), slot_of(surface, index)),
+                    content: LayerContent::Surface(texture_mapping(surface, size), slot),
                 })
             }
             Layer::Overlay(_) => Layered::Absent,
@@ -1069,9 +1082,28 @@ impl Draws {
         sizes: &TextureSizes,
         placed: Placed,
     ) {
-        let Layered::Flat(paint) = LayerPaint::drawn(layer, index, scale, sizes) else {
-            return;
-        };
+        if let Layered::Flat(paint) = LayerPaint::drawn(layer, index, scale, sizes) {
+            self.placed_paint(built, scissor, paint, placed);
+        }
+    }
+
+    /// A layer of a View's scene a matrix places, as [`Draws::placed_layer`] draws a layer of the output: a surface's
+    /// pixels are sampled from `texture` (its slot and size), and the scene's pixels are the output's (scale one).
+    pub(super) fn placed_scene_layer(
+        &mut self,
+        built: &mut FramePlan,
+        scissor: Rect,
+        layer: &Layer,
+        texture: Option<(TextureSlot, (u32, u32))>,
+        placed: Placed,
+    ) {
+        if let Layered::Flat(paint) = LayerPaint::textured(layer, Scale::IDENTITY, texture) {
+            self.placed_paint(built, scissor, paint, placed);
+        }
+    }
+
+    /// The parts of a layer's `paint` on its plane, the shadows, backgrounds and borders tested like a transparent layer.
+    fn placed_paint(&mut self, built: &mut FramePlan, scissor: Rect, paint: LayerPaint<'_>, placed: Placed) {
         let parts = EffectParts {
             grade: Grade::IDENTITY,
             ..paint.parts
@@ -1097,7 +1129,8 @@ impl Draws {
         self.shadows(built, scissor, parts);
         self.fills(built, scissor, parts);
         self.plane = Some(plane(placed));
-        self.content(built, scissor, &Shaders::default(), sizes, index, &paint);
+        // No shader pass is drawn on a plane, so the content needs neither the frame's texture sizes nor a layer's index.
+        self.content(built, scissor, &Shaders::default(), &TextureSizes::default(), 0, &paint);
         self.plane = Some(plane(around));
         self.borders(built, scissor, parts);
         self.plane = None;
