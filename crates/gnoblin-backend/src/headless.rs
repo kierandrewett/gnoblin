@@ -470,6 +470,8 @@ struct HeadlessRequests {
     connect: Vec<(String, DisplayMode, Scale, Option<String>)>,
     /// Outputs to disconnect.
     disconnect: Vec<OutputId>,
+    /// Outputs to give a new mode and scale, as a monitor's mode change does.
+    resize: Vec<(OutputId, DisplayMode, Scale)>,
     /// Whether the person ended the session through the backend's own surface.
     end_session: bool,
     /// Whether the thing driving the backend went away.
@@ -558,6 +560,23 @@ impl HeadlessHandle {
     /// Disconnects an output on the next dispatch.
     pub fn disconnect_output(&self, output: OutputId) {
         self.requests().disconnect.push(output);
+    }
+
+    /// Gives an output a new mode and scale on the next dispatch, keeping its supersample factor, as a monitor that
+    /// switches resolution (or a nested window that is resized) does. An output that is gone by then is not resized.
+    ///
+    /// # Errors
+    ///
+    /// [`BackendError::DegenerateMode`] when the mode covers no pixels; nothing is queued then.
+    pub fn resize_output(&self, output: OutputId, mode: DisplayMode, scale: Scale) -> Result<(), BackendError> {
+        if mode.width == 0 || mode.height == 0 {
+            return Err(BackendError::DegenerateMode {
+                width: mode.width,
+                height: mode.height,
+            });
+        }
+        self.requests().resize.push((output, mode, scale));
+        Ok(())
     }
 
     /// Ends the session as closing the last window of a nested one does: the backend reports
@@ -1004,6 +1023,13 @@ impl Headless {
         for (connector, mode, scale, identity) in requests.connect {
             self.try_push_output(&connector, mode, scale, identity)
                 .expect("a virtual output whose renderer this machine can create");
+        }
+        for (output, mode, scale) in requests.resize {
+            match self.resize(output, mode, scale) {
+                // Like a second unplug, a resize of an output that is gone names nothing.
+                Ok(()) | Err(BackendError::UnknownOutput(_)) => {}
+                Err(error) => panic!("a virtual output this machine can resize: {error}"),
+            }
         }
     }
 

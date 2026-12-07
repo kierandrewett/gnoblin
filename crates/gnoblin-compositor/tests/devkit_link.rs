@@ -21,6 +21,12 @@
 //! 5. **No link.** A headless session with no devkit draws as before: its windows reach the IPC capture of the composed
 //!    frame and of the frame as the display shows it, and a new buffer reaches the next capture, so nothing waits for a
 //!    devkit.
+//! 6. **A resize while Locked.** The output is resized the way the devkit resizes it (`output apply`) and nothing else
+//!    happens: no input, no lock screen commit. The next frame is still drawn, at the new size, and shows only the bare
+//!    cover (the lock surface's buffer is for the old size); once the lock screen answers the new configure, its frame
+//!    fills the new size. This is a real monitor's mode change or a hotplug while locked as much as a devkit window.
+//! 7. **A resize while Locking.** Before the cover is presented, the output is resized: the frame that proves the cover
+//!    is drawn at the new size with no desktop pixel, and the lock completes on it.
 
 mod support;
 
@@ -54,6 +60,13 @@ const REPAINT_RGB: [u8; 3] = [0x00, 0x40, 0xFF];
 const WINDOW_SIZE: (i32, i32) = (400, 300);
 /// How long the test waits to be sure no frame comes.
 const QUIET: Duration = Duration::from_millis(700);
+/// The cover's colour.
+const COVER_RGB: [u8; 3] = [0x00, 0x00, 0x00];
+/// How many pixels of a covered frame may be neither the cover nor the lock screen: the session's cursor, which every
+/// frame carries.
+const CURSOR_PIXELS: usize = 64 * 64;
+/// The size a resize test gives the output; the headless output starts at 1024x768.
+const RESIZED: (u32, u32) = (800, 600);
 
 // ---- the devkit -------------------------------------------------------------------------------------------------------
 
@@ -94,6 +107,26 @@ impl Shown {
             leaked, 0,
             "{when}: frame {} of {} ({}x{}, drawn {}) shows {leaked} pixels of the desktop window",
             self.frame.sequence, self.frame.connector, self.frame.width, self.frame.height, self.drawn_in
+        );
+    }
+
+    /// Asserts the frame is `size` and shows only the cover and the lock screen (and the cursor), so no desktop pixel.
+    #[track_caller]
+    fn is_only_the_lock_scene(&self, when: &str, size: (u32, u32)) {
+        assert_eq!(
+            (self.frame.width, self.frame.height),
+            size,
+            "{when}: frame {} was drawn at the wrong size",
+            self.frame.sequence
+        );
+        self.has_no_desktop_pixel(when);
+        let total = usize::try_from(self.frame.width * self.frame.height).expect("a size");
+        let scene = self.count(COVER_RGB) + self.count(LOCK_RGB);
+        assert!(
+            total - scene <= CURSOR_PIXELS,
+            "{when}: {} pixels of frame {} are neither the cover nor the lock screen",
+            total - scene,
+            self.frame.sequence
         );
     }
 }
@@ -349,6 +382,101 @@ fn link_frames_show_no_desktop_pixel_until_the_owner_unlocks() {
     assert_eq!(next.drawn_in, "unlocked", "a frame was drawn while Unlocking");
     let back = devkit.until_shown(&session, next, WINDOW_RGB, &mut || screen.roundtrip());
     assert_eq!(back.drawn_in, "unlocked");
+}
+
+/// Resizes the session's only output the way the devkit does (`output apply`), and waits until the output says so.
+fn resize(session: &Session, (width, height): (u32, u32)) {
+    let id: u64 = wait_for("an output is listed", || {
+        let list = session.ctl(&["output", "list"]).ok();
+        list.out
+            .lines()
+            .next()
+            .and_then(|line| line.split('\t').next())
+            .and_then(|id| id.parse().ok())
+    });
+    let mode = format!("mode={width}x{height}@60");
+    let apply = session.ctl(&["output", "call", &id.to_string(), "apply", &mode]);
+    assert_eq!(apply.code, 0, "the mode is served: {}", apply.err);
+    let wanted = format!("{width}x{height}");
+    wait_for("the new mode", || {
+        let mode = session.ctl(&["output", "get", &id.to_string(), "mode"]).ok().out;
+        mode.trim().trim_matches('"').starts_with(&wanted).then_some(())
+    });
+}
+
+#[test]
+fn a_resize_while_locked_draws_only_the_lock_scene_at_the_new_size_without_input() {
+    let (session, devkit, _outputs) = linked_session();
+    let (_client, _window) = desktop(&session);
+    let held = desktop_shown(&session, &devkit);
+    let mut screen = LockScreen::connect(session.wayland());
+    let held = locked(&session, &devkit, &mut screen, held);
+
+    // Nothing but the resize: no input, and the lock screen reads nothing, so it has not committed for the new size.
+    resize(&session, RESIZED);
+    let first = devkit
+        .step_within(&session, &held, TIMEOUT)
+        .expect("no frame came after the resize: the cover was not drawn at the new size");
+    assert_eq!(first.drawn_in, "locked");
+    first.is_only_the_lock_scene("the first frame after a resize while Locked", RESIZED);
+    assert_eq!(
+        first.count(LOCK_RGB),
+        0,
+        "the lock surface's buffer for the old size was stretched over the new one"
+    );
+
+    // The lock screen answers the configure for the new size, and its frame fills the output.
+    let shown = devkit.until_shown(&session, first, LOCK_RGB, &mut || screen.roundtrip());
+    assert_eq!(shown.drawn_in, "locked");
+    shown.is_only_the_lock_scene("the lock screen at the new size", RESIZED);
+    let size = screen.surfaces.first().and_then(|surface| surface.size);
+    assert_eq!(
+        size,
+        Some((800, 600)),
+        "the lock surface was configured to the new size"
+    );
+}
+
+#[test]
+fn a_resize_while_locking_shows_no_desktop_pixel() {
+    let (session, devkit, _outputs) = linked_session();
+    let (_client, _window) = desktop(&session);
+    let held = desktop_shown(&session, &devkit);
+    let mut screen = LockScreen::connect(session.wayland());
+    screen.lock();
+    // The devkit holds the desktop's frame, so the cover is not presented yet: the session is Locking.
+    std::thread::sleep(QUIET);
+    screen.roundtrip();
+    assert!(!screen.app.locked, "locked was sent before a frame proved the cover");
+    assert_eq!(lock_state(&session), "covering", "the session is Locking");
+
+    resize(&session, RESIZED);
+    let locking = devkit
+        .step_within(&session, &held, TIMEOUT)
+        .expect("the frame that proves the cover");
+    assert_eq!(locking.drawn_in, "covering");
+    locking.is_only_the_lock_scene("the first frame after a resize while Locking", RESIZED);
+    // The lock screen committed its surfaces for the old size when it asked for the lock; that buffer is not stretched
+    // over the new size.
+    assert_eq!(
+        locking.count(LOCK_RGB),
+        0,
+        "the lock surface's buffer for the old size was stretched over the new one"
+    );
+
+    // The cover at the new size proves the lock, and the lock screen, configured to the new size, then fills the output.
+    wait_for("the lock screen hears locked", || {
+        screen.roundtrip();
+        screen.app.locked.then_some(())
+    });
+    let shown = devkit.until_shown(&session, locking, LOCK_RGB, &mut || screen.roundtrip());
+    shown.is_only_the_lock_scene("the lock screen after a resize while Locking", RESIZED);
+    let size = screen.surfaces.first().and_then(|surface| surface.size);
+    assert_eq!(
+        size,
+        Some((800, 600)),
+        "the lock surface was configured to the new size"
+    );
 }
 
 #[test]
