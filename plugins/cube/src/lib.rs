@@ -273,9 +273,13 @@ fn furnish(
         let Some(face) = ids.iter().position(|id| *id == workspace) else {
             continue;
         };
+        // A minimised window is not on its workspace's face, as it is not on the workspace when it is shown.
         let Ok(rect) = window.geometry() else {
             continue;
         };
+        if window.get_bool("minimised").unwrap_or(false) {
+            continue;
+        }
         if !window.get_bool("visible").unwrap_or(true) {
             window.set("visible", true)?;
             spin.revealed.push((window.clone(), face));
