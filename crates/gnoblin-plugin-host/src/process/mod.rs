@@ -4,7 +4,8 @@
 //! process is local to the plugin and never crosses the owner socket. Each child gets one waiter thread that
 //! owns it, polls it, enforces the timeout and reads what a captured stream holds. The plugin drains the
 //! waiters' channel once a frame ([`Processes::drain`]), so the script's state is only ever touched on
-//! the plugin's thread.
+//! the plugin's thread; a host that sleeps between frames has each waiter wake it once it reported an end
+//! ([`Processes::waking`]).
 //!
 //! A process leaves [`Processes`] when its end is drained. A kill of a process that is not there answers
 //! `not-found` at once, so nothing waits on an end that can no longer arrive.
@@ -250,19 +251,14 @@ pub struct Processes {
     owner: u64,
     /// The stage, `None` when no generation is staged.
     stage: Option<SpawnStage>,
+    /// What a waiter calls once it has reported an end, from its own thread: wakes a host that sleeps between drains.
+    wake: fn(),
 }
 
 impl Default for Processes {
+    /// Processes whose waiters wake nobody: a host that drains them on a schedule of its own.
     fn default() -> Self {
-        let (sender, ends) = mpsc::channel();
-        Self {
-            next_id: 1,
-            running: BTreeMap::new(),
-            ends,
-            sender,
-            owner: 0,
-            stage: None,
-        }
+        Self::waking(|| {})
     }
 }
 
@@ -408,6 +404,22 @@ struct PipeReaders {
 }
 
 impl Processes {
+    /// Processes whose waiters call `wake` after each end they report, so a host that sleeps between [`drain`](Self::drain)s
+    /// wakes to drain it. `wake` runs on the waiter's thread.
+    #[must_use]
+    pub fn waking(wake: fn()) -> Self {
+        let (sender, ends) = mpsc::channel();
+        Self {
+            next_id: 1,
+            running: BTreeMap::new(),
+            ends,
+            sender,
+            owner: 0,
+            stage: None,
+            wake,
+        }
+    }
+
     /// How many processes are running.
     pub fn running(&self) -> usize {
         self.running.len()
@@ -575,6 +587,7 @@ impl Processes {
         let reaped = Arc::new(Mutex::new(false));
         let waiter_reaped = Arc::clone(&reaped);
         let sender = self.sender.clone();
+        let wake = self.wake;
         let timeout = options.timeout.map(|ms| Duration::from_secs_f64(ms / 1000.0));
         std::thread::Builder::new()
             .name(format!("process-{id}"))
@@ -582,7 +595,9 @@ impl Processes {
                 let exit = wait_for(child, &waiter_reaped, timeout, readers);
                 gnoblin_client::children::ended(pid);
                 // The plugin may be gone: nobody is left to tell.
-                let _ = sender.send((id, exit));
+                if sender.send((id, exit)).is_ok() {
+                    wake();
+                }
             })
             .map_err(|error| ProcessError::new(ProcessCode::Internal, format!("cannot watch the process: {error}")))?;
         self.running.insert(

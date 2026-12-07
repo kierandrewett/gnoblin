@@ -5,14 +5,20 @@
 //! block and will drain what made the descriptor readable. The descriptor is an epoll
 //! set, which is itself pollable and is readable while any member is:
 //!
-//! - an **eventfd**, written by [`signal`] from `post` and `publish` (any thread) and read by [`drain`] at the start of every
-//!   `dispatch`, before the mailbox is taken, so a post that arrives while `dispatch` runs signals again instead of being lost;
+//! - an **eventfd**, written by [`signal`] from `post` and `publish` and by the waiter of a program that ended (any thread), and
+//!   read by [`drain`] at the start of every `dispatch`, before the mailbox is taken, so a post that arrives while `dispatch` runs
+//!   signals again instead of being lost;
 //! - a **timerfd**, armed for the next timer of an active generation ([`sync`]) and read by [`drain`];
 //! - the **link's descriptor**, when the plugin attached to the tree: it stays readable until `dispatch`'s pump reads the link.
 //!
 //! All three are level triggered, so a wake that is not served is not lost, and a spurious wake costs one `dispatch(ctx, 0)` that
 //! returns zero. The set is the plugin instance's, not a generation's: a reload's generation is handed a duplicate of the same open
 //! file description, and the core keeps the set's members in step as the instance's link and timers change.
+//!
+//! `dispatch` sleeps on the same set between its turns when the link has a descriptor ([`WakeSet::sleep`]), so a quiet plugin thread
+//! wakes only when the compositor sends something, a post or a publish arrives, a program ends, the next timer falls due or the
+//! caller's timeout runs out. The set exists from the first turn that can sleep on it, before that turn takes the mailbox: a post
+//! queued earlier is taken by the turn, and one queued later signals the set.
 //!
 //! The members are plain descriptors of this process; nothing here is per generation, so there is one set per process, as there is
 //! one host ([`crate::registry`]).
@@ -24,7 +30,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use rustix::event::{EventfdFlags, epoll, eventfd};
+use rustix::event::{EventfdFlags, PollFd, PollFlags, epoll, eventfd, poll};
 use rustix::io::Errno;
 use rustix::time::{
     Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create, timerfd_settime,
@@ -65,8 +71,8 @@ pub(crate) fn get() -> Result<&'static WakeSet, String> {
         .map_err(Clone::clone)
 }
 
-/// Wakes a plugin that sleeps on its descriptor. Any thread. A process that never asked for the descriptor has no set, and this is
-/// free.
+/// Wakes a plugin thread that sleeps on the set. Any thread. A process whose plugin thread never slept on the set and never asked for
+/// the descriptor has no set, and this is free.
 pub(crate) fn signal() {
     if let Some(Ok(wake)) = WAKE.get() {
         wake.signal();
@@ -137,7 +143,22 @@ impl WakeSet {
     fn sync_link(&self, state: &mut WakeState, link: Option<BorrowedFd<'_>>) {
         let wanted = link.map(|fd| fd.as_raw_fd());
         if state.link == wanted {
-            return;
+            let Some(fd) = link else {
+                return;
+            };
+            // The same number may name another descriptor: the one the set took was closed (which took it out of the set) and a
+            // later link reused its number. A member takes the modify; a descriptor the set does not hold is refused, and added below.
+            if epoll::modify(
+                &self.epoll,
+                fd,
+                epoll::EventData::new_u64(TAG_LINK),
+                epoll::EventFlags::IN,
+            )
+            .is_ok()
+            {
+                return;
+            }
+            state.link = None;
         }
         if let Some(old) = state.link.take() {
             // The old descriptor may be closed already, which removes it from the set by itself: EBADF and ENOENT are fine.
@@ -212,6 +233,18 @@ impl WakeSet {
     pub(crate) fn duplicate(&self) -> io::Result<OwnedFd> {
         self.epoll.as_fd().try_clone_to_owned()
     }
+
+    /// Sleeps until a member is readable or `timeout` passes: what `dispatch` does between turns when the link has a descriptor.
+    /// Nothing is read here; the next turn's [`drain`](Self::drain) and pump read what woke it. A signal that interrupts the sleep
+    /// ends it early, which the turn treats as any other wake.
+    pub(crate) fn sleep(&self, timeout: Duration) {
+        let mut fds = [PollFd::new(&self.epoll, PollFlags::IN)];
+        let timeout = Timespec {
+            tv_sec: i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX),
+            tv_nsec: i64::from(timeout.subsec_nanos()),
+        };
+        let _ = poll(&mut fds, Some(&timeout));
+    }
 }
 
 #[cfg(test)]
@@ -282,5 +315,21 @@ mod tests {
         wake.sync(None, None);
         rustix::io::write(&link, &1_u64.to_ne_bytes()).expect("more bytes");
         assert!(!readable(&fd, Duration::from_millis(20)));
+    }
+
+    #[test]
+    fn a_new_link_under_the_number_of_a_closed_one_joins_the_set() {
+        let wake = WakeSet::new().expect("the set");
+        let fd = wake.duplicate().expect("a duplicate");
+        let mut link = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).expect("the first link");
+        wake.sync(None, Some(link.as_fd()));
+        // The first link closes and a second one takes its number with no sync in between, as when a plugin thread ends with its
+        // session attached and the next session's link gets the lowest free number.
+        let second = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).expect("the second link");
+        rustix::io::dup2(&second, &mut link).expect("the second link under the first one's number");
+        drop(second);
+        wake.sync(None, Some(link.as_fd()));
+        rustix::io::write(&link, &1_u64.to_ne_bytes()).expect("the link has bytes");
+        assert!(readable(&fd, Duration::from_millis(500)), "the new link wakes the set");
     }
 }

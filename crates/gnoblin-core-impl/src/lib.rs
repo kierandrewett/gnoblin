@@ -92,4 +92,7 @@ mod tests;
 mod loop_tests;
 
 #[cfg(test)]
+mod idle_tests;
+
+#[cfg(test)]
 mod tree_tests;
