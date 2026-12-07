@@ -161,13 +161,13 @@ fn a_click_after_a_round_trip_to_another_workspace_gives_the_window_the_keyboard
     let keys_block = "shortcuts {\n    sticky binding=\"Super+Shift+s\" call=\"window-state::sticky\"\n    centre \
                       binding=\"Super+Shift+c\" call=\"window-state::centre\"\n}\n";
     let (_prefix, mut session) = start_keys(&format!("{FOUR}{keys_block}{FOCUS_NEW}"));
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("workspace 1 shows", |_| panel.active() == ["1"]);
     let _under = open(&mut session, "under", (300, 200));
     let _over = open(&mut session, "over", (500, 400));
     wait_focused(&mut session, "over");
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     // Centred, over has floating bounds, so the floating layout of workspace 2 leaves it where it is when it goes along there (a
     // window with none is placed afresh on a workspace it arrives on). The two windows overlap: each is clicked where the other is
     // not, under at its top left and over at its bottom right.
@@ -240,7 +240,7 @@ fn shortcuts_calling_the_window_state_functions_change_the_focused_window() {
     let _under = open(&mut session, "under", (300, 200));
     let _win = open(&mut session, "win", (500, 400));
     wait_focused(&mut session, "win");
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     let (screen_width, screen_height) = (f64::from(SCREEN.0), f64::from(SCREEN.1));
 
     // maximise: on, then off.
@@ -303,7 +303,7 @@ fn shortcuts_calling_the_window_state_functions_change_the_focused_window() {
     let mut later = open(&mut session, "later", (300, 200));
     std::thread::sleep(QUIET);
     assert_eq!(top_window(&session).as_deref(), Some("win"), "{}", session.log_text());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     click_corner(&mut session, &mut pointer, "win");
     keys.super_shift_plus(KEY_A);
     let mut latest = open(&mut session, "latest", (300, 200));
@@ -341,7 +341,7 @@ fn shortcuts_calling_the_window_state_functions_change_the_focused_window() {
     // sticky: the window goes with the workspace its output shows; the others stay.
     click_corner(&mut session, &mut pointer, "win");
     keys.super_shift_plus(KEY_S);
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     // Nothing in the tree says a window is sticky: give the plugin time to hear the key before the switch.
     std::thread::sleep(QUIET);
     keys.super_plus(KEY_2);
@@ -362,8 +362,8 @@ fn shortcuts_calling_the_window_state_functions_change_the_focused_window() {
 #[test]
 fn shortcuts_calling_the_workspace_switcher_functions_switch_workspaces_and_move_the_focused_window() {
     let (_prefix, mut session) = start_keys(&format!("{STRIP_FOURTH}{WORKSPACE_KEYS}{FOCUS_NEW}"));
-    let mut panel = Panel::connect(&session.wayland_privileged());
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
+    let mut keys = Typist::connect(&session.wayland());
     session.wait_for("workspace 1 shows", |_| panel.active() == ["1"]);
 
     // next and previous, which do not wrap round; go-to.

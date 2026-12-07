@@ -77,7 +77,7 @@ fn a_shortcut_calling_idle_toggle_holds_the_session_awake_and_a_second_press_let
         line.contains("idle: lock after 2 s, blank after never")
     });
     session.wait_log("the shortcut is bound", |line| line.contains("shortcuts: 1 bound"));
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.alt_plus(KEY_Z);
     session.wait_log("the first press holds the session awake", |line| {
         line.contains("idle: the session is held awake (idle::toggle)")

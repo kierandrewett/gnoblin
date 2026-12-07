@@ -154,7 +154,7 @@ fn alt_tab_shows_each_window_and_letting_go_of_alt_switches_to_the_one_used_befo
     wait_focused(&mut session, "one");
     let _two = open(&mut session, "two", (300, 200));
     wait_focused(&mut session, "two");
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
 
     // Held: the panel and a live thumbnail of each window.
     keys.hold_alt();
@@ -193,7 +193,7 @@ fn with_scope_all_alt_tab_reaches_a_window_on_another_workspace_and_shows_it() {
     let (_prefix, mut session) = begin("window-switcher scope=\"all\"\n");
     let _one = open(&mut session, "one", (400, 300));
     wait_focused(&mut session, "one");
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_2);
     session.wait_for("workspace 2 shows, and one is hidden", |session| hidden(session, "one"));
     let _two = open(&mut session, "two", (300, 200));
@@ -217,8 +217,8 @@ fn a_tap_of_super_or_the_hot_corner_opens_the_overview_and_its_cards_and_windows
     let (_prefix, mut session) = begin("");
     let _one = open(&mut session, "one", (400, 300));
     wait_focused(&mut session, "one");
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // A tap of Super opens it; Escape closes it.
     open_overview(&mut session, &mut keys, "one");
@@ -275,7 +275,7 @@ fn with_both_plugins_off_alt_tab_and_a_tap_of_super_do_nothing() {
     let (_prefix, mut session) = begin("window-switcher false\noverview false\n");
     let _one = open(&mut session, "one", (400, 300));
     wait_focused(&mut session, "one");
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.alt_plus(KEY_TAB);
     keys.tap(KEY_LEFTMETA);
     std::thread::sleep(QUIET);

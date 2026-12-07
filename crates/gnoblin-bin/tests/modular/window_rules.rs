@@ -433,9 +433,9 @@ fn the_sticky_key_turns_a_rules_sticky_off_for_that_window_and_on_again() {
     session.wait_log("the shortcuts are bound", |line| line.contains("shortcuts: "));
     let _other = open(&mut session, "other", (300, 200));
     let _pinned = open(&mut session, "pinned", (300, 200));
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("workspace 1 shows", |_| panel.active() == ["1"]);
 
     // The rule's sticky: pinned goes along to workspace 2 and back.
