@@ -45,6 +45,8 @@ const BEHIND: [u8; 4] = [0x10, 0x10, 0x14, 0xff];
 const FACE: [u8; 4] = [0x26, 0x26, 0x2c, 0xff];
 /// How far a window's view stands in front of its face, so the two never fight over one depth.
 const LIFT: f64 = 1.0;
+/// The camera's near plane, in pixels from the eye.
+const NEAR: f64 = 10.0;
 /// How far a view's orthographic camera stands in front of the window it shows, as the compositor's own does.
 const EYE: f64 = 100.0;
 /// How long the cube takes to move away when the drag starts, in seconds.
@@ -249,7 +251,9 @@ fn furnish(
     let eye = (height / 2.0) / (settings.fov.to_radians() / 2.0).tan();
     spin.camera.set("projection", "perspective")?;
     spin.camera.set("fov", settings.fov)?;
-    spin.camera.set("near", 1.0)?;
+    // The faces hide what is behind them through the depth test, and a view stands LIFT before its face: a near plane
+    // of NEAR keeps the depth steps far finer than LIFT across the whole cube, and nothing of the cube comes that close.
+    spin.camera.set("near", NEAR)?;
     spin.camera.set("far", eye + reach + width)?;
     host.insert_on_top(&spin.behind)?;
     host.insert_on_top(&spin.camera)?;

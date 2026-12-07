@@ -16,6 +16,9 @@ pub(super) struct CanvasPicture {
     pub(super) image: Option<Arc<Image>>,
     /// What the picture is, and that it was replaced each time the plugin handed a new one.
     pub(super) track: ContentTrack,
+    /// Whether every pixel of the picture is opaque, worked out once when it is taken: in 3D such a picture hides what
+    /// lies behind it through the depth test, whatever order the layers are drawn in.
+    pub(super) opaque: bool,
 }
 
 impl Composer {
@@ -46,7 +49,16 @@ impl Composer {
                 .get(&buffer)
                 .map_or_else(ContentTrack::new, |picture| picture.track.clone());
             track.replaced();
-            self.canvases.insert(buffer, CanvasPicture { revision, image, track });
+            let opaque = image.as_deref().is_some_and(wholly_opaque);
+            self.canvases.insert(
+                buffer,
+                CanvasPicture {
+                    revision,
+                    image,
+                    track,
+                    opaque,
+                },
+            );
         }
     }
 
@@ -211,6 +223,14 @@ impl Composer {
             }
             (None, _) => (transform.corner_radius, None),
         };
+        // A wholly opaque picture at full opacity with square corners hides what lies behind it in 3D: it writes depth, so a
+        // layer behind it stays hidden and one just in front of it shows, whatever order the layers are drawn in (layers
+        // that let what is behind show are drawn from the back by their middles, which puts a view one pixel before a
+        // cube's turned face behind the face when it sits on the face's far half).
+        let model = model.map(|model| Model {
+            opaque: held.is_none() && picture.opaque && opacity >= 1.0 && corner_radius <= 0.0 && silhouette.is_none(),
+            ..model
+        });
         let space = match model {
             Some(_) => LayerSpace::Plane {
                 node: canvas,
@@ -246,4 +266,17 @@ impl Composer {
             content: Some(key),
         }));
     }
+}
+
+/// Whether every pixel of `image` is opaque. An image with no pixels is not.
+fn wholly_opaque(image: &Image) -> bool {
+    let size = image.size();
+    let row = size.width as usize * 4;
+    size.width > 0
+        && size.height > 0
+        && image
+            .data()
+            .chunks(image.stride())
+            .take(size.height as usize)
+            .all(|line| line[..row].as_chunks::<4>().0.iter().all(|pixel| pixel[3] == u8::MAX))
 }

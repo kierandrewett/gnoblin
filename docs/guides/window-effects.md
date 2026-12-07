@@ -178,6 +178,9 @@ front of it sees them. The bundled `cube` plugin is built this way.
 - The eye stands where the camera's rectangle fills its view exactly, so a child at depth 0 is drawn at its own size.
 - A child with a larger `z` is nearer the eye, and one with a smaller `z` is further away.
 - A child turned about its vertical axis draws its far edge smaller.
+- A `buffer` whose pixels are all opaque, at full opacity and with square corners, hides what is behind it. The other
+  nodes are drawn from the back to the front by their middles, so put a node at least a pixel in front of an opaque
+  buffer to show it on that buffer.
 
 This plugin shows the focused window again on a card in the middle of the first monitor, turned 30 degrees away:
 

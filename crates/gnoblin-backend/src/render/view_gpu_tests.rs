@@ -855,6 +855,173 @@ fn a_view_in_a_perspective_space_is_placed_by_its_matrix_on_either_path() {
     }
 }
 
+/// A View on a turned face of a perspective space (the cube plugin's shape) lands where a buffer of its size in its place
+/// does: both are quads of the face's plane, placed by the same matrices.
+#[test]
+fn a_view_on_a_turned_parent_lands_where_a_buffer_in_its_place_does() {
+    const SPACE: NodeId = NodeId::new(103);
+    let (face, twin) = (110, 111);
+    let (mut composer, output) = composer();
+    composer.set_gpu_views(true);
+    composer.with_scene(|scene| {
+        scene
+            .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+        scene
+            .set_text(SPACE, "projection", "perspective".to_owned())
+            .expect("the projection");
+        scene
+            .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+            .expect("the source root");
+    });
+    canvas(&mut composer, 1, SOURCE.get(), Rect::new(2, 2, 40, 30), RED, BLUE);
+    canvas(&mut composer, face, SPACE.get(), Rect::new(0, 0, 800, 600), GREY, GREY);
+    canvas(
+        &mut composer,
+        twin,
+        face,
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        GREEN,
+        GREEN,
+    );
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height));
+        spec.parent = Some(NodeId::new(face));
+        scene.insert(VIEW, spec).expect("the view, on the face");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+    });
+    transform(&mut composer, face, |pose| {
+        pose.base.offset = Vec3::new(240.0, 0.0, -150.0);
+        pose.base.rotation = Vec3::new(0.0, 0.7, 0.0);
+    });
+    for node in [VIEW.get(), twin] {
+        transform(&mut composer, node, |pose| {
+            pose.base.offset = Vec3::new(300.0, 120.0, 1.0)
+        });
+    }
+    let frame = draw(&mut composer, output);
+    // Where the layer's quad lands on the output: its four corners after the perspective divide.
+    let corners = |pick: &dyn Fn(&Surface) -> bool| -> Vec<(i64, i64)> {
+        let surface = frame
+            .layers()
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Surface(surface) if pick(surface) => Some(surface),
+                _ => None,
+            })
+            .expect("the layer");
+        let model = surface.model.as_ref().expect("a matrix places the layer");
+        let (width, height) = (f64::from(surface.dst.width), f64::from(surface.dst.height));
+        [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
+            .iter()
+            .map(|(x, y)| {
+                let [px, py, _, w] = model.matrix.apply([*x, *y, 0.0, 1.0]);
+                ((px / w).round() as i64, (py / w).round() as i64)
+            })
+            .collect()
+    };
+    let view = corners(&|surface| matches!(surface.source, SurfaceSource::View(_)));
+    let buffer = corners(&|surface| {
+        !matches!(surface.source, SurfaceSource::View(_)) && surface.dst.size() == FLAT && surface.model.is_some()
+    });
+    assert_eq!(view, buffer, "the View's picture lies where the buffer does");
+}
+
+/// On GLES pixels: a View and a buffer on the far half of a turned opaque face, one pixel in front of it, are drawn in
+/// front of it and over the same columns. Before the face wrote depth, the layers were drawn from the back by their
+/// middles, and a face whose middle is nearer than theirs was drawn over them: a cube's face hid its far windows.
+#[test]
+fn a_view_on_the_far_half_of_a_turned_opaque_face_is_drawn_in_front_of_it() {
+    const SPACE: NodeId = NodeId::new(103);
+    let (face, twin) = (110, 111);
+    let size = Size::new(800, 600);
+    let Ok(mut gles) = Gles::new(size) else {
+        eprintln!("no GLES context: skipped");
+        return;
+    };
+    let (mut composer, output) = composer();
+    composer.set_gpu_views(true);
+    composer.with_scene(|scene| {
+        scene
+            .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+        scene
+            .set_text(SPACE, "projection", "perspective".to_owned())
+            .expect("the projection");
+        scene
+            .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+            .expect("the source root");
+    });
+    canvas(&mut composer, face, SPACE.get(), Rect::new(0, 0, 800, 600), GREY, GREY);
+    canvas(
+        &mut composer,
+        1,
+        SOURCE.get(),
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        RED,
+        RED,
+    );
+    canvas(
+        &mut composer,
+        twin,
+        face,
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        GREEN,
+        GREEN,
+    );
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height));
+        spec.parent = Some(NodeId::new(face));
+        scene.insert(VIEW, spec).expect("the view, on the face");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+    });
+    transform(&mut composer, face, |pose| {
+        pose.base.offset = Vec3::new(240.0, 0.0, -150.0);
+        pose.base.rotation = Vec3::new(0.0, 0.7, 0.0);
+    });
+    // On the face's far half, one above the other: a turn about the vertical axis moves both alike across the output.
+    transform(&mut composer, VIEW.get(), |pose| {
+        pose.base.offset = Vec3::new(600.0, 100.0, 1.0)
+    });
+    transform(&mut composer, twin, |pose| {
+        pose.base.offset = Vec3::new(600.0, 300.0, 1.0)
+    });
+    // The source itself is off the output, so only the View shows its colour (a View draws its source from the source's
+    // own plane, whatever the source's offset).
+    transform(&mut composer, SOURCE.get(), |pose| {
+        pose.base.offset = Vec3::new(5000.0, 5000.0, 0.0)
+    });
+    let frame = draw(&mut composer, output);
+    gles.draw(&frame, Scale::IDENTITY).expect("the frame is drawn");
+    let image = gles.capture(false).expect("the output is read");
+    // The columns where `colour` is drawn, from the first to the last.
+    let columns = |colour: [u8; 4]| {
+        let hits: Vec<i32> = (0..size.width as i32)
+            .filter(|x| (0..size.height as i32).any(|y| image.colour_at(*x, y) == Some(colour)))
+            .collect();
+        Some((*hits.first()?, *hits.last()?))
+    };
+    let face_columns = columns(GREY).expect("the face is drawn");
+    let view = columns(RED).expect("the View's picture is drawn in front of the face");
+    let buffer = columns(GREEN).expect("the buffer is drawn in front of the face");
+    assert!(
+        view.0.abs_diff(buffer.0) <= 1 && view.1.abs_diff(buffer.1) <= 1,
+        "the View's picture spans columns {view:?}, the buffer in its place {buffer:?}"
+    );
+    assert!(
+        face_columns.0 < view.0 && view.1 < face_columns.1,
+        "both lie on the face, {face_columns:?}"
+    );
+}
+
 /// A window's corner radius and effects (here a drop shadow and a border).
 fn look(composer: &mut Composer, node: NodeId, radius: f32) {
     let mut effects = Effects::new();
