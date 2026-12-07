@@ -770,7 +770,7 @@ impl Composer {
             frame.push_damage(Rect::new(0, 0, output.width, output.height));
             *spatial = true;
         }
-        if transform.base.rotation_degrees.z != 0.0 {
+        if transform.base.rotation.z != 0.0 {
             log::debug!(area = "render", %view, "a rotated View is not drawn by the software renderer");
             return;
         }
