@@ -279,6 +279,7 @@ object settings since 0.2.0 secret false
   property text_scaling_factor type double since 0.2.0 secret false
   property button_layout type string since 0.2.0 secret false
   property enable_animations type bool since 0.2.0 secret false
+  property corner_radius type double since 0.2.0 secret false
 object window since 0.2.0 secret false
   property id type uint since 0.2.0 secret false
   property title type string since 0.2.0 secret false
@@ -715,6 +716,7 @@ object screen since 0.2.0 secret false
   property renderer_driver type string since 0.2.0 secret false
   property renderer_driver_info type string since 0.2.0 secret false
   property reserved type list<double> since 0.2.0 secret false
+  property colour_matrix type list<double> since 0.2.0 secret false
   method capture since 0.2.0 secret false function false
   method apply since 0.2.0 secret false function false
     param text type string since 0.2.0 secret false
@@ -1664,6 +1666,8 @@ message Settings {
     string button_layout = 15;
     // since 0.2.0
     bool enable_animations = 16;
+    // since 0.2.0
+    double corner_radius = 17;
   }
 }
 
@@ -2713,6 +2717,8 @@ message Screen {
     string renderer_driver_info = 69;
     // since 0.2.0; list
     repeated double reserved = 70;
+    // since 0.2.0; list
+    repeated double colour_matrix = 71;
   }
 
   // Method `capture`, since 0.2.0.

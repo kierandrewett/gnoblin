@@ -45,16 +45,16 @@ fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
     let bundled = prefix.install_bundled();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last.
+    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last that runs with no
+    // section (the opt-in wallpaper and night-light come after it in the bundled list and stay off).
     let last = session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")
     });
-    assert!(
-        last.text
-            .contains(&bundled.last().expect("a bundled plugin").display().to_string()),
-        "{}",
-        last.text
-    );
+    let media_keys = bundled
+        .iter()
+        .find(|path| path.ends_with("libmedia_keys.so"))
+        .expect("media-keys is bundled");
+    assert!(last.text.contains(&media_keys.display().to_string()), "{}", last.text);
 
     // No configuration declares a workspace, so there is none: the ext-workspace client is told of none (std's internal desk, where
     // the windows go, is named nowhere).
