@@ -46,7 +46,8 @@ Each property has a getter and a `set_` method, such as `set_corner_radius(..)`.
   -100 to 100 (default 0), and `color` defaults to `#00000080`. An `inset` shadow lies inside the window's edge. The first
   shadow of the list is on top.
 - **Border:** `width` (at least 0, default 1), `color` (default `#ffffff`), `offset` from the edge in pixels (default 0)
-  and `inset` (default false). Borders with different offsets make concentric rings.
+  and `inset` (default false). Borders with different offsets make concentric rings. A border is drawn over the
+  window's content and titlebar, and under its popups.
 - **Corner radius:** a `CornerRadius` with `all`, or with all four of `top_left`, `top_right`, `bottom_right` and
   `bottom_left`.
 - **Filters:** `BlurFilter` has a `radius` from 0 to 100 (default 12). `SaturateFilter`, `BrightnessFilter` and
@@ -167,7 +168,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
 - A point outside the window, such as a shadow's edge, moves as the nearest point of the window's edge.
 - Write a new list each frame to animate it. Where the window was and is bent is redrawn.
 - GLES and Vulkan draw a mesh. The software renderer draws the window flat and its `skipped` list names
-  `mesh: unsupported-by-renderer`. A blur filter's picture and a program's glass are drawn unbent.
+  `mesh: unsupported-by-renderer`. A blur filter's picture is drawn unbent. A program's glass bends with the window
+  but reads what is behind the window where it rests.
 - A mesh on a window in 3D bends it on its plane.
 
 ## Draw in perspective

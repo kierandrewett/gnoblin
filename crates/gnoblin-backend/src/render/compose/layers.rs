@@ -334,7 +334,7 @@ impl Composer {
                 continue;
             };
             if let Some(paint) = self.layer_paint(node, layer, output) {
-                self.push_popups(&paint, node, frame, spatial);
+                self.push_popups(&paint, node, None, frame, spatial);
             }
         }
     }

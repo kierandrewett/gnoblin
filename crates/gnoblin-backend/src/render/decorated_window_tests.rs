@@ -226,6 +226,65 @@ fn a_border_is_a_ring_over_the_frame_drawn_after_the_titlebar() {
 }
 
 #[test]
+fn a_popup_over_the_titlebar_is_drawn_over_the_titlebar_and_the_ring() {
+    let (mut composer, output, window, node) = decorated();
+    composer.with_scene(|scene| {
+        scene
+            .set_effects(node, chain(vec![border(2.0, 0.0, true)]))
+            .expect("effects")
+    });
+    // A menu of the window that opens from the top of its content upwards: it spans (120, 60) to (160, 120), over the
+    // frame's top edge, the titlebar and the content.
+    let size = Size::new(40, 60);
+    composer.set_window_surfaces(
+        window,
+        vec![TreeSurface {
+            key: 10,
+            parent: None,
+            role: TreeSurfaceRole::Popup,
+            behind: false,
+            offset: Point::new(20, -40),
+            alpha: 1.0,
+            content: Content {
+                src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+                size,
+                transform: Transform::Normal,
+            },
+            source: flat(BLUE, size),
+            damaged: false,
+            buffer_damage: None,
+        }],
+    );
+    let frame = frame_of(&mut composer, output);
+
+    let kinds: Vec<&str> = frame
+        .layers()
+        .iter()
+        .map(|layer| match layer {
+            Layer::Surface(_) => "surface",
+            Layer::Solid(_) => "solid",
+            Layer::Overlay(_) => "overlay",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["surface", "surface", "solid", "surface"],
+        "the content, the titlebar, the ring over both, then the window's popup over all three"
+    );
+    let Some(Layer::Surface(popup)) = frame.layers().last() else {
+        panic!("the last layer is the popup");
+    };
+    assert_eq!(popup.dst, Rect::new(120, 60, 40, 60), "the popup's layer");
+
+    let image = pixels_of(&frame);
+    assert_eq!(probe(&image, 140, 72), BLUE, "the popup covers the ring's top edge");
+    assert_eq!(probe(&image, 140, 80), BLUE, "and the titlebar");
+    assert_eq!(probe(&image, 140, 110), BLUE, "and the content");
+    assert_eq!(probe(&image, 170, 72), WHITE, "the ring runs on beside the popup");
+    assert_eq!(probe(&image, 110, 80), GREEN, "and the titlebar shows beside it");
+}
+
+#[test]
 fn a_rounded_window_is_outlined_along_its_rounded_frame() {
     let (mut composer, output, window, node) = decorated();
     composer.set_window_corner_radius(window, 12.0);
