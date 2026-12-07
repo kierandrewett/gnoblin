@@ -2390,7 +2390,7 @@ mod tests {
         scene.insert(node, NodeSpec::new(rect(0, 0, 10, 10))).expect("node");
         let transform = VisualTransform {
             base: gnoblin_types::Transform {
-                rotation_degrees: Vec3::new(5.0, 0.0, 0.0),
+                rotation: Vec3::new(5.0_f64.to_radians(), 0.0, 0.0),
                 ..gnoblin_types::Transform::IDENTITY
             },
             ..VisualTransform::IDENTITY
@@ -2537,7 +2537,7 @@ mod tests {
         let mut scene = Scene::new();
         let node = NodeId::new(1);
         let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
-        spec.transform.base.rotation_degrees = Vec3::new(0.0, 0.0, 90.0);
+        spec.transform.base.rotation = Vec3::new(0.0, 0.0, std::f64::consts::FRAC_PI_2);
         scene.insert(node, spec).expect("node");
         // A 100x100 square rotated 90 degrees about its centre still occupies
         // 0..100, so a point at the centre hits it and one just outside misses.

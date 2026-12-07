@@ -1714,7 +1714,7 @@ impl Composer {
                     .is_some_and(|applied| same_depth_rotation_scale(&applied, &transform.base))
                 {
                     transform.base.offset.z = current.base.offset.z;
-                    transform.base.rotation_degrees = current.base.rotation_degrees;
+                    transform.base.rotation = current.base.rotation;
                     transform.base.scale = current.base.scale;
                 }
             }
@@ -2143,18 +2143,18 @@ impl Composer {
         self.sync(window, true);
     }
 
-    /// Sets a window's rotation about the depth axis, the 2D rotation.
+    /// Sets a window's rotation about the depth axis in radians, the 2D rotation.
     ///
     /// It is recorded so the damage model keeps the rotated bounds and refused when a
     /// frame is drawn: see [`Composer::compose`].
-    pub fn set_window_rotation(&mut self, window: WindowId, degrees: f64) {
+    pub fn set_window_rotation(&mut self, window: WindowId, radians: f64) {
         let Some(entry) = self.windows.get_mut(&window) else {
             return;
         };
-        if !degrees.is_finite() || entry.transform.base.rotation_degrees.z == degrees {
+        if !radians.is_finite() || entry.transform.base.rotation.z == radians {
             return;
         }
-        entry.transform.base.rotation_degrees.z = degrees;
+        entry.transform.base.rotation.z = radians;
         self.sync(window, true);
     }
 
@@ -3844,7 +3844,7 @@ impl Composer {
             // Pixman's frame API rotates the whole destination rather than one layer, so a rotated window would
             // appear as its bounding box: the window and its tree are left out, and the scene's damage, which
             // covers the rotated bounds, repaints those pixels with the background rather than leaving stale ones.
-            rotated: pose.transform.base.rotation_degrees.z != 0.0,
+            rotated: pose.transform.base.rotation.z != 0.0,
         };
         self.push_children(&paint, node, true, false, frame, spatial);
         let own = match &entry.closing {
@@ -4096,7 +4096,7 @@ fn secure_mask() -> Image {
 /// Whether two transforms have the same depth, rotation and scale: what the compositor's placement of a window sets
 /// beside its x and y.
 fn same_depth_rotation_scale(a: &gnoblin_types::Transform, b: &gnoblin_types::Transform) -> bool {
-    a.offset.z == b.offset.z && a.rotation_degrees == b.rotation_degrees && a.scale == b.scale
+    a.offset.z == b.offset.z && a.rotation == b.rotation && a.scale == b.scale
 }
 
 /// A global rectangle in an output's own coordinates.

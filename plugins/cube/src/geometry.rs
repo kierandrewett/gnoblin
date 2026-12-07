@@ -9,7 +9,8 @@ pub(crate) struct Cube {
     pub(crate) width: f64,
 }
 
-/// Where one face stands: its offset in the output's plane and its depth, and its turn about the vertical axis in degrees.
+/// Where one face stands: its offset in the output's plane and its depth, and its turn about the vertical axis in radians,
+/// the unit of a node's `rotation`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placement {
     pub(crate) x: f64,
@@ -33,8 +34,9 @@ impl Cube {
     /// Where the face `rank` places after the front one stands with the cube turned by `turn` degrees and pushed `back`
     /// pixels away. The next face stands on the right, so a positive turn brings the faces on the left round to the front.
     pub(crate) fn place(self, rank: usize, turn: f64, back: f64) -> Placement {
-        let rotation = rank as f64 * self.step() + turn;
-        let (sin, cos) = rotation.to_radians().sin_cos();
+        let degrees = rank as f64 * self.step() + turn;
+        let rotation = degrees.to_radians();
+        let (sin, cos) = rotation.sin_cos();
         let apothem = self.apothem();
         Placement {
             x: apothem * sin,
@@ -92,7 +94,7 @@ mod tests {
         assert!(near(FOUR.apothem(), 500.0), "the axis is half a face behind the output");
         let right = FOUR.place(1, 0.0, 0.0);
         assert!(
-            near(right.x, 500.0) && near(right.z, -500.0) && near(right.rotation, 90.0),
+            near(right.x, 500.0) && near(right.z, -500.0) && near(right.rotation, std::f64::consts::FRAC_PI_2),
             "the next face is on the right: {right:?}"
         );
         let back = FOUR.place(2, 0.0, 0.0);
@@ -143,7 +145,7 @@ mod tests {
         };
         let back = two.place(1, 0.0, 0.0);
         assert!(
-            back.z < -500.0 && near(back.x.abs(), 0.0) && near(back.rotation, 180.0),
+            back.z < -500.0 && near(back.x.abs(), 0.0) && near(back.rotation, std::f64::consts::PI),
             "{back:?}"
         );
     }

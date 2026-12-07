@@ -387,7 +387,13 @@ fn hit_testing_follows_the_presented_scale_and_rotation() {
         .insert(NODE, NodeSpec::new(Rect::new(0, 0, 200, 20)))
         .expect("wide node");
     let mut player = TweenPlayer::new();
-    let turn = track(&mut scene, &mut player, VisualProperty::RotationZ, 90.0, 400);
+    let turn = track(
+        &mut scene,
+        &mut player,
+        VisualProperty::RotationZ,
+        std::f32::consts::FRAC_PI_2,
+        400,
+    );
     player.pause(turn).expect("paused");
     // The centre is (100, 10). Unturned, (100, 70) is outside; turned a quarter it is inside.
     player.seek(&mut scene, turn, 0.0).expect("seek");

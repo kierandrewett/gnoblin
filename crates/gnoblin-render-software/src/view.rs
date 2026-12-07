@@ -56,9 +56,9 @@ use gnoblin_render_frame::image::Image;
 pub struct ViewCamera {
     /// Where the camera sits, in the view's world units (pixels for a flat scene).
     pub position: Vec3,
-    /// The camera's rotation about each axis, in degrees, applied as `Rz · Ry · Rx`
+    /// The camera's rotation about each axis, in radians, applied as `Rz · Ry · Rx`
     /// like a node's rotation.
-    pub rotation_degrees: Vec3,
+    pub rotation: Vec3,
     /// How points are projected onto the image.
     pub projection: ViewProjection,
     /// The nearest eye depth drawn, greater than zero.
@@ -476,7 +476,7 @@ fn texel(coordinate: f64, origin: i32, extent: u32, texels: u32) -> i32 {
 /// The world-to-eye matrix of a camera: the inverse of its pose, so a point at the
 /// camera's position maps to the origin and the camera looks down negative z.
 fn eye_matrix(camera: &ViewCamera) -> [[f64; 4]; 4] {
-    let rotation = rotation_matrix(camera.rotation_degrees);
+    let rotation = rotation_matrix(camera.rotation);
     let position = [camera.position.x, camera.position.y, camera.position.z];
     let mut eye = [[0.0; 4]; 4];
     for (i, row) in eye.iter_mut().take(3).enumerate() {
@@ -531,11 +531,11 @@ fn projection_rows(projection: ViewProjection, size: Size) -> Option<[[f64; 4]; 
     Some(rows)
 }
 
-/// The camera rotation `Rz · Ry · Rx`, in degrees about each axis.
-pub(crate) fn rotation_matrix(degrees: Vec3) -> [[f64; 3]; 3] {
-    let (sin_x, cos_x) = degrees.x.to_radians().sin_cos();
-    let (sin_y, cos_y) = degrees.y.to_radians().sin_cos();
-    let (sin_z, cos_z) = degrees.z.to_radians().sin_cos();
+/// The camera rotation `Rz · Ry · Rx`, in radians about each axis.
+pub(crate) fn rotation_matrix(radians: Vec3) -> [[f64; 3]; 3] {
+    let (sin_x, cos_x) = radians.x.sin_cos();
+    let (sin_y, cos_y) = radians.y.sin_cos();
+    let (sin_z, cos_z) = radians.z.sin_cos();
     let rx = [[1.0, 0.0, 0.0], [0.0, cos_x, -sin_x], [0.0, sin_x, cos_x]];
     let ry = [[cos_y, 0.0, sin_y], [0.0, 1.0, 0.0], [-sin_y, 0.0, cos_y]];
     let rz = [[cos_z, -sin_z, 0.0], [sin_z, cos_z, 0.0], [0.0, 0.0, 1.0]];
@@ -723,7 +723,7 @@ mod tests {
                 y: f64::from(height) / 2.0,
                 z: 100.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Orthographic,
             near: 0.1,
             far: 10_000.0,
@@ -819,7 +819,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
         let child = node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
         let mut spec = *scene.transform(child).expect("the child has a transform");
-        spec.base.rotation_degrees.y = 40.0;
+        spec.base.rotation.y = 40.0_f64.to_radians();
         scene.set_transform(child, spec).expect("the transform is set");
         let buffers = HashMap::from([(child, solid(100, 100, RED))]);
         let camera = ViewCamera {
@@ -828,7 +828,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -882,7 +882,7 @@ mod tests {
         let buffers = HashMap::from([(id(2), solid(100, 100, RED))]);
         let eye = |x: f64| ViewCamera {
             position: Vec3 { x, y: 100.0, z: 300.0 },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Fov {
                 left: -0.45,
                 right: 0.35,
@@ -1072,7 +1072,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -1127,7 +1127,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
         let tilted = node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
         let mut spec = *scene.transform(tilted).expect("the child has a transform");
-        spec.base.rotation_degrees.y = 25.0;
+        spec.base.rotation.y = 25.0_f64.to_radians();
         scene.set_transform(tilted, spec).expect("the transform is set");
         node(&mut scene, 3, Some(1), Rect::new(60, 60, 100, 100));
         let buffers = HashMap::from([(tilted, solid(100, 100, RED)), (id(3), solid(100, 100, BLUE))]);
@@ -1137,7 +1137,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -1197,7 +1197,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 80, 60));
         let child = node(&mut scene, 2, Some(1), Rect::new(-100, 0, 200, 60));
         let mut transform = *scene.transform(child).expect("the child has a transform");
-        transform.base.rotation_degrees.y = 80.0;
+        transform.base.rotation.y = 80.0_f64.to_radians();
         scene.set_transform(child, transform).expect("the transform is set");
         let camera = ViewCamera {
             position: Vec3 {
@@ -1205,7 +1205,7 @@ mod tests {
                 y: 30.0,
                 z: 10.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 90.0,
             },
@@ -1259,10 +1259,10 @@ mod tests {
                 let parent = if index > 0 && seed % 2 == 0 { 2 } else { 1 };
                 let child = node(&mut scene, 2 + index, Some(parent), bounds);
                 let mut transform = *scene.transform(child).expect("the child has a transform");
-                transform.base.rotation_degrees = Vec3 {
-                    x: random.between(-85.0, 85.0),
-                    y: random.between(-85.0, 85.0),
-                    z: random.between(-180.0, 180.0),
+                transform.base.rotation = Vec3 {
+                    x: random.between(-85.0, 85.0).to_radians(),
+                    y: random.between(-85.0, 85.0).to_radians(),
+                    z: random.between(-180.0, 180.0).to_radians(),
                 };
                 transform.opacity = random.between(0.2, 1.0) as f32;
                 scene.set_transform(child, transform).expect("the transform is set");
@@ -1286,10 +1286,10 @@ mod tests {
                         y: random.between(0.0, 56.0),
                         z: random.between(-20.0, 400.0),
                     },
-                    rotation_degrees: Vec3 {
-                        x: random.between(-20.0, 20.0),
-                        y: random.between(-20.0, 20.0),
-                        z: random.between(-20.0, 20.0),
+                    rotation: Vec3 {
+                        x: random.between(-20.0, 20.0).to_radians(),
+                        y: random.between(-20.0, 20.0).to_radians(),
+                        z: random.between(-20.0, 20.0).to_radians(),
                     },
                     projection: ViewProjection::Perspective {
                         vertical_fov_degrees: random.between(35.0, 110.0),
@@ -1338,10 +1338,10 @@ mod tests {
                 let parent = if index > 0 && seed % 2 == 0 { 2 } else { 1 };
                 let child = node(&mut scene, 2 + index, Some(parent), bounds);
                 let mut transform = *scene.transform(child).expect("the child has a transform");
-                transform.base.rotation_degrees = Vec3 {
-                    x: random.between(-60.0, 60.0),
-                    y: random.between(-60.0, 60.0),
-                    z: random.between(-180.0, 180.0),
+                transform.base.rotation = Vec3 {
+                    x: random.between(-60.0, 60.0).to_radians(),
+                    y: random.between(-60.0, 60.0).to_radians(),
+                    z: random.between(-180.0, 180.0).to_radians(),
                 };
                 scene.set_transform(child, transform).expect("the transform is set");
                 if index == 0 && seed % 5 == 0 {
@@ -1358,10 +1358,10 @@ mod tests {
                         y: random.between(0.0, 56.0),
                         z: random.between(-20.0, 400.0),
                     },
-                    rotation_degrees: Vec3 {
-                        x: random.between(-20.0, 20.0),
-                        y: random.between(-20.0, 20.0),
-                        z: random.between(-20.0, 20.0),
+                    rotation: Vec3 {
+                        x: random.between(-20.0, 20.0).to_radians(),
+                        y: random.between(-20.0, 20.0).to_radians(),
+                        z: random.between(-20.0, 20.0).to_radians(),
                     },
                     projection: ViewProjection::Perspective {
                         vertical_fov_degrees: random.between(35.0, 110.0),

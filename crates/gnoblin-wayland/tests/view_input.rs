@@ -239,7 +239,10 @@ fn a_transformed_view_forwards_the_inverse_transform_of_the_ray_and_its_margins_
                 ("x", TreeValue::Double(600.0)),
                 ("y", TreeValue::Double(400.0)),
                 ("scale", TreeValue::ListDouble(vec![0.5, 0.5, 1.0])),
-                ("rotation", TreeValue::ListDouble(vec![0.0, 0.0, 90.0])),
+                (
+                    "rotation",
+                    TreeValue::ListDouble(vec![0.0, 0.0, std::f64::consts::FRAC_PI_2]),
+                ),
             ],
         );
         let on_output = |lx: f64, ly: f64| (800.0 - (ly - 150.0) / 2.0, 550.0 + (lx - 200.0) / 2.0);

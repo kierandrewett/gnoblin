@@ -190,9 +190,9 @@ impl VisualProperty {
             Self::OffsetX => PropertyValue::Number(transform.base.offset.x as f32),
             Self::OffsetY => PropertyValue::Number(transform.base.offset.y as f32),
             Self::OffsetZ => PropertyValue::Number(transform.base.offset.z as f32),
-            Self::RotationX => PropertyValue::Number(transform.base.rotation_degrees.x as f32),
-            Self::RotationY => PropertyValue::Number(transform.base.rotation_degrees.y as f32),
-            Self::RotationZ => PropertyValue::Number(transform.base.rotation_degrees.z as f32),
+            Self::RotationX => PropertyValue::Number(transform.base.rotation.x as f32),
+            Self::RotationY => PropertyValue::Number(transform.base.rotation.y as f32),
+            Self::RotationZ => PropertyValue::Number(transform.base.rotation.z as f32),
             Self::Scale => PropertyValue::Vector2([transform.base.scale.x as f32, transform.base.scale.y as f32]),
             Self::ScaleX => PropertyValue::Number(transform.base.scale.x as f32),
             Self::ScaleY => PropertyValue::Number(transform.base.scale.y as f32),
@@ -243,9 +243,9 @@ impl VisualProperty {
             (Self::OffsetX, PropertyValue::Number(value)) => transform.base.offset.x = f64::from(value),
             (Self::OffsetY, PropertyValue::Number(value)) => transform.base.offset.y = f64::from(value),
             (Self::OffsetZ, PropertyValue::Number(value)) => transform.base.offset.z = f64::from(value),
-            (Self::RotationX, PropertyValue::Number(value)) => transform.base.rotation_degrees.x = f64::from(value),
-            (Self::RotationY, PropertyValue::Number(value)) => transform.base.rotation_degrees.y = f64::from(value),
-            (Self::RotationZ, PropertyValue::Number(value)) => transform.base.rotation_degrees.z = f64::from(value),
+            (Self::RotationX, PropertyValue::Number(value)) => transform.base.rotation.x = f64::from(value),
+            (Self::RotationY, PropertyValue::Number(value)) => transform.base.rotation.y = f64::from(value),
+            (Self::RotationZ, PropertyValue::Number(value)) => transform.base.rotation.z = f64::from(value),
             (Self::Scale, PropertyValue::Vector2(value)) => {
                 transform.base.scale.x = f64::from(value[0]);
                 transform.base.scale.y = f64::from(value[1]);

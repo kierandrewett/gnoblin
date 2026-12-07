@@ -201,7 +201,8 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
             for (key, value) in [("x", 320.0), ("y", 180.0), ("width", 640.0), ("height", 360.0)] {
                 card.set(key, value)?;
             }
-            card.set("rotation", vec![0.0, 30.0, 0.0])?;
+            // A rotation is in radians: 30 degrees about the vertical axis.
+            card.set("rotation", vec![0.0, 30f64.to_radians(), 0.0])?;
             card.set("source", window.id())?;
             card.insert_into(&space, None)?;
         }

@@ -671,17 +671,17 @@ impl Composer {
                     y: f64::from(size.height) / 2.0,
                     z: VIEW_ORTHO_DEPTH,
                 },
-                rotation_degrees: Vec3::default(),
+                rotation: Vec3::default(),
                 projection: ViewProjection::Orthographic,
                 near: VIEW_NEAR,
                 far: VIEW_FAR,
             });
         };
-        let (position, rotation_degrees) = self
+        let (position, rotation) = self
             .scene
             .transform(camera)
             .map_or((Vec3::default(), Vec3::default()), |transform| {
-                (transform.base.offset, transform.base.rotation_degrees)
+                (transform.base.offset, transform.base.rotation)
             });
         let near = self.scene.number(camera, "near").unwrap_or(VIEW_NEAR);
         let far = self.scene.number(camera, "far").unwrap_or(VIEW_FAR);
@@ -692,7 +692,7 @@ impl Composer {
         let mono = |projection| {
             ViewRig::Mono(ViewCamera {
                 position,
-                rotation_degrees,
+                rotation,
                 projection,
                 near,
                 far,
@@ -716,7 +716,7 @@ impl Composer {
                 match frustum {
                     Some(left) if metres.is_finite() && metres > 0.0 => ViewRig::Stereo(StereoRig {
                         position,
-                        rotation_degrees,
+                        rotation,
                         eye_separation: ipd / metres,
                         left,
                         near,

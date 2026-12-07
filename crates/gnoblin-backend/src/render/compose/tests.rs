@@ -3853,7 +3853,7 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
 
     composer.with_scene(|scene| {
         scene
-            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
             .expect("a tilt");
     });
     composer.publish_skipped_effects();
@@ -3891,7 +3891,7 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
     composer.set_spatial_effects(gnoblin_render_frame::capabilities::SPATIAL_EFFECTS);
     composer.with_scene(|scene| {
         scene
-            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
             .expect("a tilt");
     });
     composer.publish_skipped_effects();
@@ -4143,7 +4143,7 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
             .expect("the node");
         scene.set_effects(node, border_and_shadow()).expect("the effects");
         scene
-            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
             .expect("a tilt");
     });
     composer.take_tree_changes();
@@ -5736,7 +5736,7 @@ fn held_window(composer: &mut Composer) -> (WindowId, NodeId) {
 fn every_transform_property_the_plugin_animates_plays_on_through_a_commit() {
     for (key, value) in [
         ("scale", TreeValue::ListDouble(vec![0.5, 0.5, 1.0])),
-        ("rotation", TreeValue::ListDouble(vec![10.0, 20.0, 90.0])),
+        ("rotation", TreeValue::ListDouble(vec![0.25, 0.5, 1.5])),
         ("z", TreeValue::Double(-40.0)),
         ("x", TreeValue::Double(200.0)),
         ("opacity", TreeValue::Double(0.2)),
@@ -5766,7 +5766,7 @@ fn every_transform_property_the_plugin_animates_plays_on_through_a_commit() {
         let end = *composer.scene.transform(node).expect("the node has a transform");
         let landed = match (key, &value) {
             ("scale", _) => end.base.scale == Vec3::new(0.5, 0.5, 1.0),
-            ("rotation", _) => end.base.rotation_degrees == Vec3::new(10.0, 20.0, 90.0),
+            ("rotation", _) => end.base.rotation == Vec3::new(0.25, 0.5, 1.5),
             ("z", _) => end.base.offset.z == -40.0,
             ("x", _) => end.base.offset.x == 200.0,
             ("opacity", _) => end.opacity == 0.2,
@@ -5782,7 +5782,7 @@ fn a_scale_rotation_and_depth_the_plugin_wrote_survive_a_commit_and_a_new_placem
     let (window, node) = held_window(&mut composer);
     let mut written = *composer.scene.transform(node).expect("the node has a transform");
     written.base.scale = Vec3::new(0.5, 0.5, 1.0);
-    written.base.rotation_degrees = Vec3::new(0.0, 30.0, 0.0);
+    written.base.rotation = Vec3::new(0.0, 0.5, 0.0);
     written.base.offset.z = -10.0;
     composer.with_scene(|scene| {
         scene

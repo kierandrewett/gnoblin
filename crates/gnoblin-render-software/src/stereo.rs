@@ -107,8 +107,8 @@ impl Frustum {
 pub struct StereoRig {
     /// The point between the eyes, in the view's world units.
     pub position: Vec3,
-    /// The rig's rotation about each axis in degrees, applied as a node's rotation is.
-    pub rotation_degrees: Vec3,
+    /// The rig's rotation about each axis in radians, applied as a node's rotation is.
+    pub rotation: Vec3,
     /// The distance between the eyes in the view's world units, zero or more.
     pub eye_separation: f64,
     /// The left eye's frustum. The right eye's is its mirror.
@@ -127,7 +127,7 @@ impl StereoRig {
             return None;
         }
         // The camera's own x axis in the world: the first column of its rotation.
-        let rotation = rotation_matrix(self.rotation_degrees);
+        let rotation = rotation_matrix(self.rotation);
         let half = self.eye_separation / 2.0;
         let offset = Vec3 {
             x: rotation[0][0] * half,
@@ -140,7 +140,7 @@ impl StereoRig {
                 y: self.position.y + sign * offset.y,
                 z: self.position.z + sign * offset.z,
             },
-            rotation_degrees: self.rotation_degrees,
+            rotation: self.rotation,
             projection: frustum.projection(),
             near: self.near,
             far: self.far,
@@ -283,7 +283,7 @@ mod tests {
                 y: 100.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             eye_separation: separation,
             left: frustum,
             near: 1.0,
@@ -352,23 +352,23 @@ mod tests {
             (right.position.x, right.position.y, right.position.z),
             (132.0, 100.0, 300.0)
         );
-        assert_eq!(left.rotation_degrees, Vec3::ZERO);
+        assert_eq!(left.rotation, Vec3::ZERO);
     }
 
     #[test]
     fn turning_the_rig_turns_the_eye_pair() {
         // A quarter turn about y takes the camera's x axis to the world's -z: the right eye is nearer the node.
         let mut turned = rig(symmetric(), 64.0);
-        turned.rotation_degrees = Vec3 {
+        turned.rotation = Vec3 {
             x: 0.0,
-            y: 90.0,
+            y: std::f64::consts::FRAC_PI_2,
             z: 0.0,
         };
         let [left, right] = turned.eyes().expect("two eyes");
         assert!((left.position.x - 100.0).abs() < 1e-9 && (right.position.x - 100.0).abs() < 1e-9);
         assert!((left.position.z - 332.0).abs() < 1e-9, "left z {}", left.position.z);
         assert!((right.position.z - 268.0).abs() < 1e-9, "right z {}", right.position.z);
-        assert_eq!(left.rotation_degrees, turned.rotation_degrees);
+        assert_eq!(left.rotation, turned.rotation);
     }
 
     #[test]
@@ -448,7 +448,7 @@ mod tests {
                 y: 100.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: frustum.projection(),
             near: 1.0,
             far: 10_000.0,
@@ -491,7 +491,7 @@ mod tests {
                 y: 0.0,
                 z: 100.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: frustum.projection(),
             near: 1.0,
             far: 10_000.0,
@@ -551,7 +551,7 @@ mod tests {
                 y: 100.0,
                 z: 100.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Orthographic,
             near: 0.1,
             far: 10_000.0,

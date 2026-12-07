@@ -461,7 +461,7 @@ mod tests {
                     y: f64::from(size.height) / 2.0,
                     z: 100.0,
                 },
-                rotation_degrees: Vec3::ZERO,
+                rotation: Vec3::ZERO,
                 projection: ViewProjection::Orthographic,
                 near: 0.1,
                 far: 10_000.0,

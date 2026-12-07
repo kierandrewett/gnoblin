@@ -69,10 +69,10 @@ impl Mat4 {
         }
     }
 
-    /// A rotation about the x axis, in degrees.
+    /// A rotation about the x axis, in radians.
     #[must_use]
-    pub fn rotation_x(degrees: f64) -> Self {
-        let (sin, cos) = sin_cos_degrees(degrees);
+    pub fn rotation_x(radians: f64) -> Self {
+        let (sin, cos) = sin_cos(radians);
         Self {
             m: [
                 [1.0, 0.0, 0.0, 0.0],
@@ -83,10 +83,10 @@ impl Mat4 {
         }
     }
 
-    /// A rotation about the y axis, in degrees.
+    /// A rotation about the y axis, in radians.
     #[must_use]
-    pub fn rotation_y(degrees: f64) -> Self {
-        let (sin, cos) = sin_cos_degrees(degrees);
+    pub fn rotation_y(radians: f64) -> Self {
+        let (sin, cos) = sin_cos(radians);
         Self {
             m: [
                 [cos, 0.0, sin, 0.0],
@@ -97,10 +97,10 @@ impl Mat4 {
         }
     }
 
-    /// A rotation about the z axis, in degrees; positive turns x towards y.
+    /// A rotation about the z axis, in radians; positive turns x towards y.
     #[must_use]
-    pub fn rotation_z(degrees: f64) -> Self {
-        let (sin, cos) = sin_cos_degrees(degrees);
+    pub fn rotation_z(radians: f64) -> Self {
+        let (sin, cos) = sin_cos(radians);
         Self {
             m: [
                 [cos, -sin, 0.0, 0.0],
@@ -120,9 +120,9 @@ impl Mat4 {
     /// `offset.z + depth` in its parent's space.
     #[must_use]
     pub fn node_local(transform: &Transform, pivot: Vec3) -> Self {
-        let rotation = Self::rotation_z(transform.rotation_degrees.z)
-            .mul(&Self::rotation_y(transform.rotation_degrees.y))
-            .mul(&Self::rotation_x(transform.rotation_degrees.x));
+        let rotation = Self::rotation_z(transform.rotation.z)
+            .mul(&Self::rotation_y(transform.rotation.y))
+            .mul(&Self::rotation_x(transform.rotation.x));
         let scale = Self::scale(transform.scale.x, transform.scale.y, transform.scale.z);
         let place = Self::translation(
             transform.offset.x,
@@ -186,20 +186,25 @@ impl Mat4 {
     }
 }
 
-/// Sine and cosine of an angle in degrees, exact at every quarter turn.
+/// Sine and cosine of an angle in radians, exact at every quarter turn: an angle within a millionth of a quarter turn
+/// of one is that quarter turn, so a right angle written as `FRAC_PI_2`, even after it went through an `f32` track,
+/// turns a picture without blurring it.
 #[must_use]
-pub fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
-    let quarters = (degrees / 90.0).rem_euclid(4.0);
-    if quarters == 0.0 {
+pub fn sin_cos(radians: f64) -> (f64, f64) {
+    let quarters = radians / std::f64::consts::FRAC_PI_2;
+    let nearest = quarters.round();
+    if (quarters - nearest).abs() > 1e-6 {
+        return radians.sin_cos();
+    }
+    let quarter = nearest.rem_euclid(4.0);
+    if quarter == 0.0 {
         (0.0, 1.0)
-    } else if quarters == 1.0 {
+    } else if quarter == 1.0 {
         (1.0, 0.0)
-    } else if quarters == 2.0 {
+    } else if quarter == 2.0 {
         (0.0, -1.0)
-    } else if quarters == 3.0 {
-        (-1.0, 0.0)
     } else {
-        degrees.to_radians().sin_cos()
+        (-1.0, 0.0)
     }
 }
 
@@ -221,17 +226,22 @@ mod tests {
 
     #[test]
     fn a_right_angle_rotation_is_exact() {
-        assert_eq!(sin_cos_degrees(90.0), (1.0, 0.0));
-        assert_eq!(sin_cos_degrees(-90.0), (-1.0, 0.0));
-        assert_eq!(sin_cos_degrees(450.0), (1.0, 0.0));
-        assert_eq!(apply_xy(&Mat4::rotation_z(90.0), 3.0, 0.0), (0.0, 3.0));
+        use std::f64::consts::{FRAC_PI_2, PI};
+        assert_eq!(sin_cos(FRAC_PI_2), (1.0, 0.0));
+        assert_eq!(sin_cos(-FRAC_PI_2), (-1.0, 0.0));
+        assert_eq!(sin_cos(5.0 * FRAC_PI_2), (1.0, 0.0));
+        assert_eq!(sin_cos(PI), (0.0, -1.0));
+        // A tree value reaches the scene through an `f32` track: its right angle is a right angle still.
+        assert_eq!(sin_cos(f64::from(std::f32::consts::FRAC_PI_2)), (1.0, 0.0));
+        assert_ne!(sin_cos(0.01).0, 0.0, "a small angle is not snapped");
+        assert_eq!(apply_xy(&Mat4::rotation_z(FRAC_PI_2), 3.0, 0.0), (0.0, 3.0));
     }
 
     #[test]
     fn the_node_matrix_matches_a_two_dimensional_trs_about_its_pivot() {
         let transform = Transform {
             offset: Vec3::new(30.0, -12.0, 0.0),
-            rotation_degrees: Vec3::new(0.0, 0.0, 25.0),
+            rotation: Vec3::new(0.0, 0.0, 25.0_f64.to_radians()),
             scale: Vec3::new(1.5, 0.75, 1.0),
             ..Transform::IDENTITY
         };

@@ -430,7 +430,9 @@ fn a_rotated_node_matches_the_cpu_rig_but_for_its_edges() {
     assert_parity("rotated about z", 0.03, |composer| {
         view_of_source(composer, FLAT);
         canvas(composer, 1, 101, Rect::new(20, 15, 40, 30), RED, BLUE);
-        transform(composer, 1, |transform| transform.base.rotation_degrees.z = 20.0);
+        transform(composer, 1, |transform| {
+            transform.base.rotation.z = 20.0_f64.to_radians()
+        });
     });
 }
 
@@ -439,7 +441,9 @@ fn a_perspective_camera_matches_the_cpu_rig_but_for_edges() {
     assert_parity("perspective", 0.03, |composer| {
         view_of_source(composer, FLAT);
         canvas(composer, 1, 101, Rect::new(10, 10, 60, 40), RED, BLUE);
-        transform(composer, 1, |transform| transform.base.rotation_degrees.y = 30.0);
+        transform(composer, 1, |transform| {
+            transform.base.rotation.y = 30.0_f64.to_radians()
+        });
         camera(
             composer,
             "perspective",

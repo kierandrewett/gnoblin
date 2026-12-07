@@ -97,8 +97,8 @@ impl std::error::Error for Unsupported3d {}
 pub struct Transform {
     /// Translation in the parent's space, in logical pixels.
     pub offset: Vec3,
-    /// Rotation about each axis, in degrees.
-    pub rotation_degrees: Vec3,
+    /// Rotation about each axis, in radians: the unit of the tree's `rotation` property.
+    pub rotation: Vec3,
     /// Scale along each axis, where 1 keeps the size.
     pub scale: Vec3,
     /// Draw depth, where 0 is the plane every 2D node occupies.
@@ -109,7 +109,7 @@ impl Transform {
     /// The identity transform: no offset, no rotation, unit scale, no depth.
     pub const IDENTITY: Self = Self {
         offset: Vec3::ZERO,
-        rotation_degrees: Vec3::ZERO,
+        rotation: Vec3::ZERO,
         scale: Vec3::ONE,
         depth: 0.0,
     };
@@ -132,25 +132,25 @@ impl Transform {
         }
     }
 
-    /// A transform that only rotates a node about the depth axis, in degrees.
+    /// A transform that only rotates a node about the depth axis, in radians.
     ///
     /// This is the only rotation the 2D subset accepts; the x and y members stay
     /// zero so a caller cannot smuggle half of a 3D rotation through a
     /// convenience constructor.
     #[must_use]
-    pub const fn rotate_z(degrees: f64) -> Self {
+    pub const fn rotate_z(radians: f64) -> Self {
         Self {
-            rotation_degrees: Vec3::new(0.0, 0.0, degrees),
+            rotation: Vec3::new(0.0, 0.0, radians),
             ..Self::IDENTITY
         }
     }
 
-    /// A transform that moves, rotates about the depth axis and scales.
+    /// A transform that moves, rotates about the depth axis (in radians) and scales.
     #[must_use]
-    pub const fn from_2d(offset: Vec3, rotation_z_degrees: f64, scale: Vec3) -> Self {
+    pub const fn from_2d(offset: Vec3, rotation_z: f64, scale: Vec3) -> Self {
         Self {
             offset,
-            rotation_degrees: Vec3::new(0.0, 0.0, rotation_z_degrees),
+            rotation: Vec3::new(0.0, 0.0, rotation_z),
             scale,
             depth: 0.0,
         }
@@ -159,7 +159,7 @@ impl Transform {
     /// Whether every value is finite.
     #[must_use]
     pub fn is_finite(&self) -> bool {
-        self.offset.is_finite() && self.rotation_degrees.is_finite() && self.scale.is_finite() && self.depth.is_finite()
+        self.offset.is_finite() && self.rotation.is_finite() && self.scale.is_finite() && self.depth.is_finite()
     }
 
     /// Whether the transform lies inside the accepted 2D subset.
@@ -177,10 +177,10 @@ impl Transform {
         if self.offset.z != 0.0 {
             return Err(Unsupported3d::new(Unsupported3dField::OffsetZ));
         }
-        if self.rotation_degrees.x != 0.0 {
+        if self.rotation.x != 0.0 {
             return Err(Unsupported3d::new(Unsupported3dField::RotationX));
         }
-        if self.rotation_degrees.y != 0.0 {
+        if self.rotation.y != 0.0 {
             return Err(Unsupported3d::new(Unsupported3dField::RotationY));
         }
         if self.scale.z != 1.0 {
@@ -202,8 +202,7 @@ impl Transform {
         self.check_2d()?;
         let x = point.x * self.scale.x;
         let y = point.y * self.scale.y;
-        let radians = self.rotation_degrees.z.to_radians();
-        let (sin, cos) = radians.sin_cos();
+        let (sin, cos) = self.rotation.z.sin_cos();
         Ok(PointF::new(
             x * cos - y * sin + self.offset.x,
             x * sin + y * cos + self.offset.y,

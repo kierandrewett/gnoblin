@@ -33,7 +33,7 @@ fn flat(size: Size) -> Mat4 {
                 y: f64::from(size.height) / 2.0,
                 z: 100.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Orthographic,
             near: 0.1,
             far: 10_000.0,
@@ -723,7 +723,7 @@ fn a_rotated_quad_under_perspective_lands_on_its_projected_corners() {
     let (centre, distance, angle) = (32.0_f64, 20.0_f64, 30.0_f64);
     // A 32 by 32 quad centred on the output, turned about the vertical axis through its centre.
     let world = Mat4::translation(centre, centre, 0.0)
-        .mul(&Mat4::rotation_y(angle))
+        .mul(&Mat4::rotation_y(angle.to_radians()))
         .mul(&Mat4::translation(-16.0, -16.0, 0.0));
     let matrix = Mat4::perspective(centre, centre, distance, 1.0, 100.0).mul(&world);
     let quad = spatial_solid(Rect::new(16, 16, 32, 32), colour(255, 0, 0, 255), matrix, true);
