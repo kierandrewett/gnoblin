@@ -78,11 +78,12 @@ read on the pointer and frame paths, where a type map would add a hash lookup.
 Each protocol crate exports `PROTOCOL: ProtocolInfo` (name, advertised interfaces, `Privilege`) and a `register`
 function that creates its globals. `State::new` calls the registers in a fixed order, so global numbering is stable. The
 aggregate's `ALL` collects the constants, and three things are held to it: the privilege roster, the advertised-globals
-test in `gnoblin-wayland` (a live registry on both sockets against `ALL`), and `tests/protocol_list.rs`, which compares
+test in `gnoblin-wayland` (a live registry against `ALL`), and `tests/protocol_list.rs`, which compares
 the registry with `infra/site/reference-src/wayland-protocols.md`.
 
-The roster in `access` is a security decision, reviewed in one place. A new privileged protocol adds one `Global`
-variant and names it in its `PROTOCOL`; a privileged global is hidden from applications until someone says otherwise.
+The roster in `access` is a security decision, reviewed in one place. As on sway, every connection on `WAYLAND_DISPLAY`
+sees every enabled global. A sandboxed connection sees only the ordinary protocols in `APP_PROFILE_ALLOW`, so a
+protocol added later is hidden from sandboxes until someone adds it to that list.
 
 ## Tests
 

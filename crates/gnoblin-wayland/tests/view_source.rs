@@ -1,4 +1,4 @@
-//! `gnoblin_view_source_manager_v1`: the owner-only global that makes a View node
+//! `gnoblin_view_source_manager_v1`: the compositor-internal global that makes a View node
 //! capturable, and the `view` role that reads it.
 //!
 //! The global is offered to the guardian's `view` role and to nothing else: an application,
@@ -94,16 +94,30 @@ fn a_trusted_service_does_not_see_the_view_source_global() {
 
 #[test]
 fn a_source_for_a_node_that_is_not_a_view_is_a_protocol_error() {
-    let session = Session::start(Some(ClientRole::Privileged));
+    let session = Session::start(None);
     session.run(|handle| {
-        let mut client = Connected::connect(handle.socket(), App);
+        let mut client = handle.connect_bare(ClientRole::View, App);
         let manager: GnoblinViewSourceManagerV1 = client
             .globals
             .bind(&client.qh, 1..=1, ())
-            .expect("the owner sees the view source manager");
+            .expect("the view role sees the view source manager");
         // No View has this node id: the tree is empty, so the request must be refused.
         let _source = manager.create_source(0, 9999, &client.qh, ());
-        client.expect_protocol_error(MANAGER, 0);
+        // The server handles requests in order, so the error is posted before the roundtrip's sync is answered.
+        let refused = client.queue.roundtrip(&mut client.state);
+        assert!(
+            refused.is_err(),
+            "the server accepted a source for a node that is not a View"
+        );
+        let error = client
+            .connection
+            .protocol_error()
+            .expect("a backend failure that names no protocol error");
+        assert_eq!(
+            (error.object_interface.as_str(), error.code),
+            (MANAGER, 0),
+            "the error the server posted"
+        );
     });
 }
 

@@ -178,7 +178,7 @@ fn turning_data_control_off_hides_both_managers() {
         .insert(gnoblin_config::Protocol::ExtDataControl, false);
     let session = Session::start_with(protocols);
     session.run(|session| {
-        let privileged = Client::connect(session.privileged_socket());
+        let privileged = Client::connect(session.socket());
         assert!(
             !privileged.has_global("ext_data_control_manager_v1"),
             "a disabled protocol is advertised to nobody"

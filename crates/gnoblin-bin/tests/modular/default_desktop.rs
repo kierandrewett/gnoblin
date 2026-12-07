@@ -58,7 +58,7 @@ fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
 
     // No configuration declares a workspace, so there is none: the ext-workspace client is told of none (std's internal desk, where
     // the windows go, is named nowhere).
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
 
     // A window that asks for server-side decorations gets the stock titlebar, which draws its title.
     let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
@@ -279,7 +279,7 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the configuration's workspaces are listed", |_| {
         panel.workspaces() == ["main", "web", "code"]
     });
@@ -311,7 +311,7 @@ fn a_declared_workspace_named_desktop_is_listed_and_takes_the_windows() {
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("desktop and web are listed, desktop active", |_| {
         panel.workspaces() == ["desktop", "web"] && panel.active() == ["desktop"]
     });
@@ -356,7 +356,7 @@ fn bare_workspace_lines_are_all_listed_and_replace_the_list_of_a_drop_in_written
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("a and b are listed", |_| panel.workspaces() == ["a", "b"]);
     let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_2);
@@ -388,7 +388,7 @@ fn with_the_workspace_switcher_off_a_client_sees_no_workspace() {
     session.wait_for("the window is in the tree", |session| {
         window_of(session, "plain").is_some()
     });
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(panel.workspaces().is_empty(), "{:?}", panel.workspaces());
     assert!(panel.active().is_empty(), "{:?}", panel.active());

@@ -73,7 +73,6 @@ pub const CLIPBOARD_BYTES: &[u8] = b"gnoblin clipboard";
 #[derive(Clone)]
 pub struct Handle {
     socket: PathBuf,
-    privileged_socket: PathBuf,
     pub control: ControlHandle,
     observation: Arc<Mutex<SessionSnapshot>>,
     /// What each client holds and the bounds on it: the memory budget's ledger.
@@ -114,9 +113,16 @@ impl Handle {
         &self.socket
     }
 
-    /// The socket the session's own processes connect to.
-    pub fn privileged_socket(&self) -> &Path {
-        &self.privileged_socket
+    /// Connects a client the compositor treats as one of its own (the trusted role), as the session's launcher or a
+    /// plugin's helper is: the role is promised to this process, the client connects, and the promise is taken back.
+    pub fn connect_trusted(&self) -> Client {
+        let pid = std::process::id();
+        self.control.grant_role(pid, gnoblin_wayland::ClientRole::Trusted);
+        let _ = self.control.sync();
+        let client = Client::connect(self.socket());
+        self.control.grant_role(pid, gnoblin_wayland::ClientRole::Unprivileged);
+        let _ = self.control.sync();
+        client
     }
 
     /// Makes an application sandbox on this session ([`sandbox_socket`]).
@@ -408,16 +414,13 @@ impl Session {
     fn launch(backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>, config: Config) -> Self {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let socket = directory.path().join("wayland-0.sock");
-        let privileged_socket = directory.path().join("wayland-0-privileged.sock");
         let config = Config {
             socket_path: Some(socket.clone()),
-            privileged_socket_path: Some(privileged_socket.clone()),
             ..config
         };
         let server = Server::new(backend, config).expect("the session starts");
         let handle = Handle {
             socket,
-            privileged_socket,
             control: server.control(),
             observation: server.observation(),
             ledger: server.gpu_ledger(),

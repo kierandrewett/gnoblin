@@ -82,7 +82,7 @@ pub struct Refusals {
 const REOPEN_AFTER: u32 = 10;
 
 impl Capture {
-    /// Connects to the privileged socket and opens a session on the first output, or `None` when the compositor does not
+    /// Connects to the session socket and opens a session on the first output, or `None` when the compositor does not
     /// offer capture there.
     pub fn open(socket: &Path) -> Option<Self> {
         let stream = UnixStream::connect(socket).ok()?;

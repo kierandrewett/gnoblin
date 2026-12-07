@@ -85,7 +85,6 @@ fn find_window(scene: &gnoblin_render::Scene, app_id: &str) -> Option<NodeId> {
 #[derive(Clone)]
 struct Handle {
     socket: PathBuf,
-    privileged: PathBuf,
     control: ControlHandle,
     observation: Arc<Mutex<SessionSnapshot>>,
     gpu: Controls,
@@ -178,7 +177,6 @@ fn run_on(
 ) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
-    let privileged = directory.path().join("wayland-0-privileged.sock");
     let tree = TreeQueue::default();
     let mut config = Config {
         tree: TreeHooks {
@@ -187,7 +185,6 @@ fn run_on(
             ..TreeHooks::default()
         },
         socket_path: Some(socket.clone()),
-        privileged_socket_path: Some(privileged.clone()),
         ..crate::stock::config()
     };
     if let Some(clock) = &clock {
@@ -197,7 +194,6 @@ fn run_on(
     server.control().set_reduced_motion(clock.is_none());
     let handle = Handle {
         socket,
-        privileged,
         control: server.control(),
         observation: server.observation(),
         gpu,
@@ -464,7 +460,7 @@ fn a_session_offers_dma_buf_only_when_the_backend_can_render_into_a_client_buffe
     let (software, no_gpu) = Mock::import_only();
     drop(software);
     run(Headless::new(), no_gpu, |handle| {
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let _ = open_session(&mut capture);
         assert!(!capture.state.shm_formats.is_empty(), "shared memory is offered");
         assert!(capture.state.dmabuf_device.is_none(), "no device without a GPU");
@@ -476,7 +472,7 @@ fn a_session_offers_dma_buf_only_when_the_backend_can_render_into_a_client_buffe
         Headless::new().with_dmabuf_provider(Box::new(mock)),
         controls,
         |handle| {
-            let mut capture = Client::connect(&handle.privileged);
+            let mut capture = Client::connect(&handle.socket);
             let _ = open_session(&mut capture);
             assert!(
                 capture.state.dmabuf_device.is_none(),
@@ -487,7 +483,7 @@ fn a_session_offers_dma_buf_only_when_the_backend_can_render_into_a_client_buffe
     );
     // A GPU that renders into a client's buffer: the device and the formats it can render into.
     with_gpu(Some(mock_gpu::renderable()), |handle| {
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let _ = open_session(&mut capture);
         assert_eq!(capture.state.dmabuf_device, Some(DEVICE), "the render node");
         let offered: Vec<u32> = capture.state.dmabuf_formats.iter().map(|(code, _)| *code).collect();
@@ -513,7 +509,7 @@ fn a_gpu_buffer_in_an_offered_format_is_copied_and_the_frame_is_ready() {
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let window = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (width, height) = capture.state.buffer_size.expect("the session's size");
         let (plane, buffer) = capture.gpu_buffer(width as i32, height as i32, Fourcc::Argb8888, Modifier::Linear);
@@ -558,7 +554,7 @@ fn a_gpu_buffer_in_an_unoffered_format_is_refused() {
         modifier: Modifier::Linear,
     }];
     with_gpu(Some(only_argb), |handle| {
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (width, height) = capture.state.buffer_size.expect("the session's size");
         let (plane, xrgb) = capture.gpu_buffer(width as i32, height as i32, Fourcc::Xrgb8888, Modifier::Linear);
@@ -586,7 +582,7 @@ fn a_gpu_buffer_in_an_unoffered_format_is_refused() {
 #[test]
 fn a_gpu_buffer_that_is_too_small_is_refused() {
     with_gpu(Some(mock_gpu::renderable()), |handle| {
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (_plane, small) = capture.gpu_buffer(16, 16, Fourcc::Argb8888, Modifier::Linear);
         assert!(
@@ -606,7 +602,7 @@ fn a_gpu_buffer_is_refused_when_none_was_offered() {
         Headless::new().with_dmabuf_provider(Box::new(mock)),
         controls,
         |handle| {
-            let mut capture = Client::connect(&handle.privileged);
+            let mut capture = Client::connect(&handle.socket);
             let (session, _source) = open_session(&mut capture);
             let (width, height) = capture.state.buffer_size.expect("the session's size");
             let (_plane, buffer) = capture.gpu_buffer(width as i32, height as i32, Fourcc::Argb8888, Modifier::Linear);
@@ -625,7 +621,7 @@ fn a_gpu_capture_refused_by_the_driver_fails_the_frame_and_the_next_one_works() 
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let _ = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (width, height) = capture.state.buffer_size.expect("the session's size");
         let (_plane, buffer) = capture.gpu_buffer(width as i32, height as i32, Fourcc::Argb8888, Modifier::Linear);
@@ -651,7 +647,7 @@ fn a_screencopy_offers_linux_dmabuf_only_when_capable_and_copies_into_one() {
         Headless::new().with_dmabuf_provider(Box::new(mock)),
         controls,
         |handle| {
-            let mut capture = Client::connect(&handle.privileged);
+            let mut capture = Client::connect(&handle.socket);
             let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
             let manager: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 = capture.bind(3);
             let _frame = manager.capture_output(0, &output, &capture.qh, ());
@@ -664,7 +660,7 @@ fn a_screencopy_offers_linux_dmabuf_only_when_capable_and_copies_into_one() {
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let window = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
         let manager: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 = capture.bind(3);
         let deadline = Instant::now() + TIMEOUT;
@@ -1014,7 +1010,7 @@ fn a_lock_stops_a_gpu_capture_session_and_nothing_is_written_into_the_buffer() {
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let window = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (width, height) = capture.state.buffer_size.expect("the session's size");
         let length = (width * height * 4) as usize;
@@ -1053,7 +1049,7 @@ fn a_gpu_capture_session_opened_under_the_lock_is_stopped_and_offers_nothing() {
         let _ = handle.window();
         let mut locker = Client::connect(&handle.socket);
         let _held = locker.lock_and_cover();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
         let sources: ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1 = capture.bind(1);
         let copies: ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1 = capture.bind(1);
@@ -1080,7 +1076,7 @@ fn a_gpu_screencopy_requested_before_the_lock_is_refused_after_it() {
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let _ = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
         let manager: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 = capture.bind(3);
         let frame = manager.capture_output(0, &output, &capture.qh, ());
@@ -1125,7 +1121,7 @@ fn secure_gpu_capture(backend: Headless, controls: Controls, masked: impl Fn([u8
         };
         handle.control.move_window(secret, Rect::new(0, 0, 120, 100));
         handle.control.move_window(plain, Rect::new(400, 300, 120, 100));
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let (width, height) = capture.state.buffer_size.expect("the session's size");
         let (plane, buffer) = capture.gpu_buffer(width as i32, height as i32, Fourcc::Argb8888, Modifier::Linear);
@@ -1199,7 +1195,7 @@ fn a_gpu_screencopy_respects_the_cursor_flag_and_an_image_copy_frame_carries_non
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let window = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let output: wl_output::WlOutput = capture.globals.bind(&capture.qh, 1..=4, ()).expect("wl_output");
         let manager: zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1 = capture.bind(3);
         // Wait until the output shows the window, so the frames below differ only by the cursor.
@@ -1251,7 +1247,7 @@ fn a_supersampled_output_is_captured_into_a_gpu_buffer_at_its_composed_size() {
         let mut app = Client::connect(&handle.socket);
         let (_pixels, _buffer, _surface) = app.map_window(100, 80);
         let window = handle.window();
-        let mut capture = Client::connect(&handle.privileged);
+        let mut capture = Client::connect(&handle.socket);
         let (session, _source) = open_session(&mut capture);
         let composed = (DEFAULT_MODE.width * factor, DEFAULT_MODE.height * factor);
         assert_eq!(

@@ -1081,11 +1081,6 @@ impl Gnoblin {
         self.home().root().join(gnoblin_wayland::DEFAULT_SOCKET_NAME)
     }
 
-    /// The privileged Wayland socket, where the globals an application must not have (the virtual pointer) are offered.
-    pub fn wayland_privileged(&self) -> PathBuf {
-        self.home().root().join(gnoblin_wayland::DEFAULT_PRIVILEGED_SOCKET_NAME)
-    }
-
     /// The directory the test and the fixture plugin command each other through.
     pub fn fixture(&self) -> &Path {
         &self.fixture

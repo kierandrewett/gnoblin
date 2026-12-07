@@ -316,9 +316,8 @@ pub use plugin_protocols::{InArg, OutArg, ProtocolError, ProtocolEvent, Protocol
 pub use seat_inject::{SeatInjection, SeatInjector};
 /// Server configuration, control handle, input sink, startup and loop errors.
 pub use server::{
-    CAST_TIMEOUT, Config, ControlHandle, CursorSettings, DEFAULT_PRIVILEGED_SOCKET_NAME, DEFAULT_SOCKET_NAME,
-    FOCUS_TIMEOUT, InputSink, LockCheck, LoopError, MonitorSettings, Server, StartupError,
-    default_privileged_socket_path, privileged_socket_path_in,
+    CAST_TIMEOUT, Config, ControlHandle, CursorSettings, DEFAULT_SOCKET_NAME, FOCUS_TIMEOUT, InputSink, LockCheck,
+    LoopError, MonitorSettings, Server, StartupError,
 };
 /// The dispatch glue a redirect implements.
 ///

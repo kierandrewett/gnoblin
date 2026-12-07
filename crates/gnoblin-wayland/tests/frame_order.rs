@@ -840,7 +840,7 @@ fn a_plugin_answer_to_the_pointer_in_a_move_the_client_asked_for_is_drawn_in_the
     });
 }
 
-/// A virtual pointer made by a client on the privileged socket: its motion is a client request, so a frame's commit
+/// A virtual pointer made by a client on the session socket: its motion is a client request, so a frame's commit
 /// wait, which dispatches the clients, takes it.
 struct Injector {
     client: Client,
@@ -851,11 +851,11 @@ struct Injector {
 
 impl Injector {
     fn connect(session: &session::Handle) -> Self {
-        let client = Client::connect(session.privileged_socket());
+        let client = Client::connect(session.socket());
         let manager: ZwlrVirtualPointerManagerV1 = client
             .globals
             .bind(&client.qh, 1..=2, ())
-            .expect("a privileged client sees the virtual pointer manager");
+            .expect("a client on the session socket sees the virtual pointer manager");
         let pointer = manager.create_virtual_pointer(Some(&client.seat), &client.qh, ());
         let (width, height) = session.screen();
         Self {

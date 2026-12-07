@@ -18,14 +18,14 @@ use wayland_protocols::ext::workspace::v1::client::{
 /// The `active` bit of a workspace's state.
 const ACTIVE: u32 = 1;
 
-/// Binds the manager on a privileged connection and waits for the batch the bind is answered with.
+/// Binds the manager on a connection on the session socket and waits for the batch the bind is answered with.
 #[track_caller]
 fn bind(client: &mut Client) -> ExtWorkspaceManagerV1 {
     let before = client.state.workspace_view.dones;
     let manager: ExtWorkspaceManagerV1 = client
         .globals
         .bind(&client.qh, 1..=1, ())
-        .expect("a privileged client sees the workspace manager");
+        .expect("a client on the session socket sees the workspace manager");
     client.wait_until("the first done", |app| app.workspace_view.dones > before);
     manager
 }
@@ -53,7 +53,7 @@ fn a_sandboxed_client_does_not_see_the_workspace_manager() {
 #[test]
 fn a_client_is_told_the_session_workspaces_when_it_binds() {
     Session::start().run(|session| {
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _manager = bind(&mut client);
         let view = &client.state.workspace_view;
         assert!(
@@ -78,7 +78,7 @@ fn declared_workspaces_are_listed_with_their_names() {
     Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
         plugin.declare_workspaces(&["code:Code", "web:Web", "plain"]);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _manager = bind(&mut client);
         client.wait_until("the plugin's list", |app| app.workspace_view.present().len() == 3);
         assert_eq!(
@@ -100,7 +100,7 @@ fn the_plugins_active_workspace_is_the_active_one() {
     Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
         plugin.declare_workspaces(&["code:Code", "web:Web"]);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _manager = bind(&mut client);
 
         plugin.declare_active_workspace("web");
@@ -149,7 +149,7 @@ fn several_workspaces_and_none_named_active_means_none_active() {
     Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
         plugin.declare_workspaces(&["a:A", "b:B"]);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _manager = bind(&mut client);
         client.wait_until("the plugin's list", |app| app.workspace_view.present().len() == 2);
         assert!(
@@ -167,7 +167,7 @@ fn a_late_client_is_told_the_same_state() {
         plugin.attach();
         plugin.declare_workspaces(&["code:Code", "web:Web"]);
         plugin.declare_active_workspace("web");
-        let mut early = Client::connect(session.privileged_socket());
+        let mut early = Client::connect(session.socket());
         let _early = bind(&mut early);
         early.wait_until("web to be active", |app| {
             app.workspace_view
@@ -176,7 +176,7 @@ fn a_late_client_is_told_the_same_state() {
                 .any(|(id, _, state)| id == "web" && *state == ACTIVE)
         });
 
-        let mut late = Client::connect(session.privileged_socket());
+        let mut late = Client::connect(session.socket());
         let _late = bind(&mut late);
         assert_eq!(present(&late), present(&early));
     });
@@ -189,7 +189,7 @@ fn requests_without_capabilities_are_ignored() {
         plugin.attach();
         plugin.declare_workspaces(&["code:Code", "web:Web"]);
         plugin.declare_active_workspace("code");
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let manager = bind(&mut client);
         client.wait_until("code to be active", |app| {
             app.workspace_view
@@ -230,7 +230,7 @@ fn a_stopped_manager_is_finished_and_forgotten() {
     Session::start_with_plugin(hooks).run(move |session| {
         plugin.attach();
         plugin.declare_workspaces(&["code:Code", "web:Web"]);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let manager = bind(&mut client);
         manager.stop();
         client.wait_until("finished", |app| app.workspace_view.finished);
@@ -238,7 +238,7 @@ fn a_stopped_manager_is_finished_and_forgotten() {
         // Nothing is sent to it after that: a change on the seat leaves the connection as it is.
         let dones = client.state.workspace_view.dones;
         plugin.declare_active_workspace("web");
-        let mut other = Client::connect(session.privileged_socket());
+        let mut other = Client::connect(session.socket());
         let _other = bind(&mut other);
         other.wait_until("web to be active", |app| {
             app.workspace_view

@@ -44,7 +44,7 @@ fn blank_after_switches_the_monitors_off_and_input_lights_them_and_lock_after_lo
     session.wait_for("the monitors are switched off", |session| {
         screens_powered(session, false)
     });
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(100, 100);
     session.wait_for("the pointer's move lights the monitors", |session| {
         screens_powered(session, true)

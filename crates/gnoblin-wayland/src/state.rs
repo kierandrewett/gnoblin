@@ -1299,8 +1299,7 @@ impl State {
         }
         // A role the compositor promised to the process takes the place of the socket's
         // default. Only an unprivileged connection can be promoted: a sandboxed one
-        // stays sandboxed whatever a promise says, and the privileged socket already
-        // sees more than either single-purpose role.
+        // stays sandboxed whatever a promise says.
         let role = match role {
             ClientRole::Unprivileged => pid.and_then(|pid| self.access.promised(pid)).unwrap_or(role),
             _ => role,

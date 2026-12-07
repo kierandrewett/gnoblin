@@ -60,7 +60,7 @@ daemon appears. The library itself is an optional package.
 ## Activation tokens
 
 `invoke` on a notification sends an empty activation token. A plugin cannot mint an `xdg_activation_v1` token that the
-compositor accepts for the invoking click: tokens the privileged launcher asks for are the only ones a window trusts,
+compositor accepts for the invoking click: tokens the trusted launcher asks for are the only ones a window trusts,
 and a plugin's own `launches` tokens are its own keys. The agent forwards a non-empty token when given one. Closing the
 gap needs a privileged channel through which a plugin requests a token; none exists.
 

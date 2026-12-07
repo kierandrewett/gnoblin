@@ -621,14 +621,22 @@ impl Viewer {
     /// otherwise.
     fn open_as(handle: &Handle, view: NodeId, wanted: Option<wl_shm::Format>) -> Self {
         let mut client = handle.connect_bare(ClientRole::View, App::default());
+        // A session with a GPU renderer also offers `zwp_linux_dmabuf_v1` to the view role, so GPU capture can hand the
+        // reader a dmabuf; a CPU session does not have that global at all.
+        let interfaces = client.interfaces();
+        let capture: Vec<&str> = interfaces
+            .iter()
+            .map(String::as_str)
+            .filter(|name| *name != "zwp_linux_dmabuf_v1")
+            .collect();
         assert_eq!(
-            client.interfaces(),
+            capture,
             [
                 "ext_image_copy_capture_manager_v1",
                 "gnoblin_view_source_manager_v1",
                 "wl_shm"
             ],
-            "the view role's registry is the capture globals and nothing else"
+            "the view role's registry is the capture globals (and dmabuf on a GPU session) and nothing else"
         );
         let shm: wl_shm::WlShm = client
             .globals
@@ -2203,7 +2211,7 @@ fn start_gpu(daemon: Option<&Daemon>, mock: mock_gpu::Mock) -> (Session, Owner) 
     (Session::start_with_extras(None, hooks, extras), owner)
 }
 
-/// A client that reads the View into a GPU buffer: the privileged role, which sees the GPU and the view source both.
+/// A client that reads the View into a GPU buffer: the view role, which sees the GPU buffers and the view source both.
 struct GpuViewer {
     client: Bare<App>,
     session: ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1,
@@ -2215,11 +2223,11 @@ struct GpuViewer {
 
 impl GpuViewer {
     fn open(handle: &Handle) -> Self {
-        let mut client = handle.connect_bare(ClientRole::Privileged, App::default());
+        let mut client = handle.connect_bare(ClientRole::View, App::default());
         let sources: GnoblinViewSourceManagerV1 = client
             .globals
             .bind(&client.qh, 1..=1, ())
-            .expect("the owner's role binds the view source manager");
+            .expect("the view role binds the view source manager");
         let copies: ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1 =
             client.globals.bind(&client.qh, 1..=1, ()).expect("the copy manager");
         let global: dmabuf_global::ZwpLinuxDmabufV1 = client.globals.bind(&client.qh, 3..=3, ()).expect("dmabuf");

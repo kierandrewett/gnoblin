@@ -211,7 +211,7 @@ change, not a patch.
   cover and takes no input, and the bundled `lock-screen` plugin draws the password entry.
 - **Applications see standard protocols, and the protocols plugins declare.** Gnoblin serves standard Wayland protocols.
   Its own surface is the tree over the plugin ABI and the IPC. The one Gnoblin-owned protocol, `gnoblin_view_source_v1`,
-  is advertised only on the owner's privileged connection, never to applications. A plugin may serve a protocol from its
+  is advertised only to the guardian's view role, never to applications. A plugin may serve a protocol from its
   XML (`protocol_serve`): its global is advertised while the plugin's generation serves and removed when it retires,
   when the objects clients hold of it are ended (a destructor event without arguments, or else a protocol error for the
   client). Its events may make objects (`protocol_create`), and the compositor's own `wl_surface`, `xdg_toplevel`,

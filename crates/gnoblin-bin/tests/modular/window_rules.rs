@@ -157,8 +157,8 @@ fn what_a_window_gets_when_it_opens_is_applied_once_and_a_move_after_a_title_cha
             .is_some_and(|(x, y, width, height)| x == 100.0 && y >= 50.0 && width == 400.0 && height == 300.0)
     });
     // A move the user makes stays: a title that changes later does not run the opening again.
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     super_drag(&mut session, &mut keys, &mut pointer, "placed", 120);
     session.wait_for("Super+drag moves placed to x 220", |session| {
         rect_of(session, "placed").is_some_and(|rect| (rect.0 - 220.0).abs() < 1.0)
@@ -213,7 +213,7 @@ fn what_a_window_gets_when_it_opens_is_applied_once_and_a_move_after_a_title_cha
 
     // Sticky: the window goes with the workspace its output shows.
     let _pinned = open(&mut session, "pinned", (300, 200));
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     keys.super_plus(KEY_2);
     session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
     session.wait_for("pinned still shows on workspace 2", |session| {
@@ -253,7 +253,7 @@ fn what_a_window_has_while_it_matches_follows_its_title_and_a_saved_block_applie
         line.contains("window-rules: the session is kept awake")
     });
     // Kept above: a click on the other window raises it under the follower.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     click_corner(&mut session, &mut pointer, "other");
     assert_eq!(top_window(&session).as_deref(), Some("follower"));
 
@@ -344,7 +344,7 @@ fn the_users_always_on_top_wins_over_a_rule_and_a_title_change_does_not_take_it_
     );
     let _other = open(&mut session, "other", (300, 200));
     let mut lifted = open(&mut session, "lifted", (300, 200));
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // The rule keeps lifted above: a click on the other window raises it under lifted.
     lifted.set_title(0, "up");

@@ -9,7 +9,7 @@ mod owned;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gnoblin_wayland::{ClientRole, MonitorSettings};
+use gnoblin_wayland::MonitorSettings;
 use owned::{Connected, Session};
 use wayland_client::backend::{ObjectData, ObjectId};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool};
@@ -208,14 +208,14 @@ fn bind_manager(client: &mut Connected<App>) -> ZwlrOutputManagerV1 {
     let manager: ZwlrOutputManagerV1 = client
         .globals
         .bind(&client.qh, 1..=4, ())
-        .expect("a privileged client sees the output manager");
+        .expect("a client on the session socket sees the output manager");
     client.wait_until("the first done", |state| state.done_serial.is_some());
     manager
 }
 
 #[test]
 fn a_privileged_client_is_told_the_serial_when_it_binds_the_manager() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let _manager = bind_manager(&mut client);
         assert!(client.state.done_serial.is_some());
@@ -226,7 +226,7 @@ fn a_privileged_client_is_told_the_serial_when_it_binds_the_manager() {
 
 #[test]
 fn a_scale_applied_by_one_client_is_seen_by_the_next() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let serial = client.state.done_serial.expect("bound");
@@ -251,7 +251,7 @@ fn a_scale_applied_by_one_client_is_seen_by_the_next() {
 
 #[test]
 fn a_configuration_on_a_stale_serial_is_cancelled() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let stale = client.state.done_serial.expect("bound").wrapping_sub(1);
@@ -266,7 +266,7 @@ fn a_configuration_on_a_stale_serial_is_cancelled() {
 
 #[test]
 fn a_test_only_configuration_changes_nothing() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let serial = client.state.done_serial.expect("bound");
@@ -287,7 +287,7 @@ fn a_test_only_configuration_changes_nothing() {
 
 #[test]
 fn a_configuration_that_disables_every_output_is_failed() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let serial = client.state.done_serial.expect("bound");
@@ -307,7 +307,7 @@ fn a_global_scale_is_the_scale_a_new_output_starts_at() {
         privacy_screen: None,
         global_scale: Some(2),
     };
-    Session::start_with_monitors(Some(ClientRole::Privileged), monitors).run(|handle| {
+    Session::start_with_monitors(None, monitors).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let _manager = bind_manager(&mut client);
         let heads = client.state.current();
@@ -326,7 +326,7 @@ fn an_explicit_scale_from_the_output_manager_wins_over_the_global_scale() {
         privacy_screen: None,
         global_scale: Some(2),
     };
-    Session::start_with_monitors(Some(ClientRole::Privileged), monitors).run(|handle| {
+    Session::start_with_monitors(None, monitors).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let serial = client.state.done_serial.expect("bound");
@@ -356,7 +356,7 @@ fn a_scale_request_at_the_current_scale_still_makes_the_scale_the_outputs_own() 
         privacy_screen: None,
         global_scale: Some(2),
     };
-    Session::start_with_monitors(Some(ClientRole::Privileged), monitors).run(|handle| {
+    Session::start_with_monitors(None, monitors).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         client.wait_until("the head at the global scale", |state| {
@@ -393,7 +393,7 @@ fn a_global_scale_committed_after_start_reaches_the_published_heads() {
     // The runtime commits its document after the compositor started, so the first boot has
     // no saved global scale. A commit must still reach the outputs and the heads a client
     // reads, not wait for the next session start.
-    Session::start_with_monitors(Some(ClientRole::Privileged), MonitorSettings::default()).run(|handle| {
+    Session::start_with_monitors(None, MonitorSettings::default()).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let _manager = bind_manager(&mut client);
         let _output: wl_output::WlOutput = client
@@ -433,7 +433,7 @@ fn a_global_scale_committed_after_start_reaches_the_published_heads() {
 fn a_section_that_only_moves_an_output_is_published_to_the_heads() {
     // A position is no mode and no scale, so nothing the backend reports changes; the heads still have to say where the
     // output is now.
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let _manager = bind_manager(&mut client);
         client.wait_until("the head at the origin", |state| {
@@ -475,7 +475,7 @@ fn mode_configuration(
 
 #[test]
 fn a_configuration_with_a_new_mode_is_applied_and_published_to_every_client() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         assert_eq!(
@@ -501,7 +501,7 @@ fn a_configuration_with_a_new_mode_is_applied_and_published_to_every_client() {
 
 #[test]
 fn a_test_only_mode_configuration_asks_the_backend_and_drives_nothing() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         mode_configuration(&client, &manager, 800, 600).test();
@@ -519,7 +519,7 @@ fn a_test_only_mode_configuration_asks_the_backend_and_drives_nothing() {
 
 #[test]
 fn a_mode_the_backend_refuses_is_failed_and_leaves_the_output_as_it_was() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         // The driver refuses the next modeset, as one that cannot drive the timing does.
@@ -546,7 +546,7 @@ fn a_mode_the_backend_refuses_is_failed_and_leaves_the_output_as_it_was() {
 
 #[test]
 fn a_configuration_built_before_the_layout_changed_is_cancelled() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let first_serial = client.state.latest_serial.expect("bound");
@@ -573,7 +573,7 @@ fn a_configuration_built_before_the_layout_changed_is_cancelled() {
 
 #[test]
 fn a_backend_that_cannot_change_modes_fails_the_configuration() {
-    Session::start_without_output_controls(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start_without_output_controls(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         mode_configuration(&client, &manager, 800, 600).apply();
@@ -585,7 +585,7 @@ fn a_backend_that_cannot_change_modes_fails_the_configuration() {
 
 #[test]
 fn a_turned_head_is_applied_and_told_to_the_head_and_the_wl_output() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App::default());
         let manager = bind_manager(&mut client);
         let _output: wl_output::WlOutput = client

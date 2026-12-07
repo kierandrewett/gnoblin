@@ -14,7 +14,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{KeyState, OutputId, Rect, Size};
-use gnoblin_wayland::{ClientRole, Modal, ModalEvent};
+use gnoblin_wayland::{Modal, ModalEvent};
 use owned::{Connected, Session};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_seat, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, QueueHandle};
@@ -60,12 +60,12 @@ wayland_client::delegate_noop!(App: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(App: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(App: ignore wl_buffer::WlBuffer);
 
-/// Binds the manager, which a privileged client sees.
+/// Binds the manager, which a client on the session socket sees.
 fn manager(client: &Connected<App>) -> ZwpVirtualKeyboardManagerV1 {
     client
         .globals
         .bind(&client.qh, 1..=1, ())
-        .expect("a privileged client sees the virtual keyboard manager")
+        .expect("a client on the session socket sees the virtual keyboard manager")
 }
 
 /// A virtual keyboard on the session's seat.
@@ -109,7 +109,7 @@ fn press(keyboard: &ZwpVirtualKeyboardV1, key: u32) {
 
 #[test]
 fn a_privileged_client_sees_the_virtual_keyboard_manager() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let client = Connected::connect(handle.socket(), App);
         assert!(client.has("zwp_virtual_keyboard_manager_v1"));
     });
@@ -117,7 +117,7 @@ fn a_privileged_client_sees_the_virtual_keyboard_manager() {
 
 #[test]
 fn a_key_before_any_keymap_is_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         press(&keyboard, 30);
@@ -127,7 +127,7 @@ fn a_key_before_any_keymap_is_a_protocol_error() {
 
 #[test]
 fn modifiers_before_any_keymap_are_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         keyboard.modifiers(1, 0, 0, 0);
@@ -137,7 +137,7 @@ fn modifiers_before_any_keymap_are_a_protocol_error() {
 
 #[test]
 fn a_key_after_a_valid_keymap_is_delivered() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -153,7 +153,7 @@ fn a_key_after_a_valid_keymap_is_delivered() {
 
 #[test]
 fn a_keymap_is_read_up_to_its_first_nul() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         // The descriptor carries the keymap, a NUL, and bytes that are not part of it.
@@ -172,7 +172,7 @@ fn a_keymap_is_read_up_to_its_first_nul() {
 
 #[test]
 fn a_keymap_sent_the_way_wtype_sends_it_is_accepted() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap_as_wtype(&keyboard, KEYMAP.as_bytes());
@@ -187,7 +187,7 @@ fn a_keymap_sent_the_way_wtype_sends_it_is_accepted() {
 
 #[test]
 fn an_invalid_keymap_is_refused_and_leaves_no_keymap() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         let garbage = b"this is not an xkb keymap at all";
@@ -199,7 +199,7 @@ fn an_invalid_keymap_is_refused_and_leaves_no_keymap() {
 
 #[test]
 fn an_unsupported_keymap_format_is_refused_and_leaves_no_keymap() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, 7, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -228,7 +228,7 @@ fn modal() -> Modal {
 
 #[test]
 fn a_virtual_keyboard_key_under_a_modal_goes_to_the_modal() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -256,7 +256,7 @@ fn a_virtual_keyboard_key_under_a_modal_goes_to_the_modal() {
 
 #[test]
 fn a_key_held_when_its_keyboard_is_destroyed_is_released_to_the_modal() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);

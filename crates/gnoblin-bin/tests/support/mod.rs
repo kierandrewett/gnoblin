@@ -693,7 +693,7 @@ impl Mapper {
     }
 
     /// Maps a bar as waybar does: a layer surface on the `top` layer anchored to the top, left and right edges of the first
-    /// output, `height` pixels tall, that reserves an exclusive zone of `height`. Layer shell is advertised on the privileged
+    /// output, `height` pixels tall, that reserves an exclusive zone of `height`. Layer shell is advertised on the session
     /// socket only, so the client must have connected there. The bar lives as long as the client.
     pub fn map_bar(&mut self, namespace: &str, height: u32) {
         self.map_layer(
@@ -710,7 +710,7 @@ impl Mapper {
     /// Maps a layer surface on the `overlay` layer that covers the whole first output, anchored to its four edges, and is
     /// left alone by other surfaces' zones (exclusive zone -1), as a screen dimmer or an on-screen display does. Its pixels
     /// are transparent, and it takes the pointer over the whole output unless a plugin lets the pointer through. Like
-    /// [`Mapper::map_bar`], it needs the privileged socket and lives as long as the client.
+    /// [`Mapper::map_bar`], it needs the session socket and lives as long as the client.
     pub fn map_overlay(&mut self, namespace: &str) {
         self.map_layer(
             namespace,
@@ -737,7 +737,7 @@ impl Mapper {
         let shell: zwlr_layer_shell_v1::ZwlrLayerShellV1 = self
             .globals
             .bind(&self.qh, 1..=4, ())
-            .expect("the privileged socket advertises zwlr_layer_shell_v1");
+            .expect("the session socket advertises zwlr_layer_shell_v1");
         let surface = self.compositor.create_surface(&self.qh, ());
         let layer = shell.get_layer_surface(&surface, None, layer, namespace.to_owned(), &self.qh, ());
         layer.set_size(0, height);

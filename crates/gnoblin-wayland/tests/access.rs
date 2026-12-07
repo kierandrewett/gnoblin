@@ -9,7 +9,6 @@
 use gnoblin_wayland_testkit::session;
 
 use std::os::fd::AsFd;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
@@ -188,21 +187,6 @@ fn a_plugin_global_is_hidden_from_a_sandboxed_client() {
             !sandboxed.has_global("test_plugin_access_manager_v1"),
             "a plugin's global is not on the sandbox list, so a sandbox does not see it"
         );
-    });
-}
-
-#[test]
-fn the_privileged_socket_is_owner_only() {
-    // The socket is the one door a same-uid tool uses for screencopy, so its mode is
-    // the contract: owner read and write, and nothing for the group or the world.
-    let session = Session::start();
-    session.run(|session| {
-        let mode = std::fs::metadata(session.privileged_socket())
-            .expect("the privileged socket exists")
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600, "the privileged socket must be owner-only");
     });
 }
 

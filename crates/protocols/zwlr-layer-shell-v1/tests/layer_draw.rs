@@ -129,12 +129,12 @@ impl Spec {
     }
 }
 
-/// The layer shell, which only the privileged socket advertises.
+/// The layer shell, which the session socket advertises.
 fn layer_shell(client: &mut Client) -> zwlr_layer_shell_v1::ZwlrLayerShellV1 {
     client
         .globals
         .bind(&client.qh, 1..=5, ())
-        .expect("the privileged connection sees zwlr_layer_shell_v1")
+        .expect("a client on the session socket sees zwlr_layer_shell_v1")
 }
 
 /// Maps a layer surface the way a toolkit does: its attributes and first commit, the configure the compositor answers
@@ -233,7 +233,7 @@ fn a_layer_surface_is_drawn_at_the_rectangle_the_protocol_computes() {
     for_each_renderer(|backend| {
         let session = still(backend);
         session.run(|session| {
-            let mut client = Client::connect(session.privileged_socket());
+            let mut client = Client::connect(session.socket());
             let _bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
 
             // A window mapped after the bar is the marker: once its pixels are on the output the frame the bar belongs
@@ -259,7 +259,7 @@ fn layer_surfaces_are_drawn_in_the_order_the_protocol_names_around_the_windows()
             // The window sits in the middle of four layer surfaces that each overlap it and the ones next to them.
             let window = place_window(session, "Window", Rect::new(300, 200, 200, 150), BLUE);
 
-            let mut clients: Vec<Client> = (0..4).map(|_| Client::connect(session.privileged_socket())).collect();
+            let mut clients: Vec<Client> = (0..4).map(|_| Client::connect(session.socket())).collect();
             let specs = [
                 Spec::cover("org.gnoblin.Background", Layer::Background, GREEN),
                 Spec::corner("org.gnoblin.Bottom", Layer::Bottom, (290, 190), (100, 100), YELLOW),
@@ -308,7 +308,7 @@ fn a_layer_surface_the_plugin_places_is_drawn_at_the_plugins_rectangle_and_nowhe
         let (plugin, session) = plugined(backend);
         session.run(move |session| {
             plugin.attach();
-            let mut client = Client::connect(session.privileged_socket());
+            let mut client = Client::connect(session.socket());
             let mut layer = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
             let node = plugin.wait_surface_node("layer");
             session.wait_for_pixel(500, 20, RED);
@@ -358,7 +358,7 @@ fn the_pointer_reaches_a_layer_surface_where_it_is_drawn_and_not_the_window_bene
     session.run(|session| {
         // A window whose top edge is under the bar's strip, and a bar above it.
         let mut app = place_window(session, "Window", Rect::new(300, 20, 200, 150), BLUE);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
         session.wait_for_pixel(400, 30, RED);
 
@@ -411,7 +411,7 @@ fn a_popup_of_a_bottom_layer_surface_is_drawn_above_the_windows() {
     session.run(|session| {
         // The dock is on the bottom layer, under the window; its menu opens down and right over the window.
         let _window = place_window(session, "Window", Rect::new(300, 200, 200, 150), BLUE);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let dock = map_layer(
             &mut client,
             &Spec::corner("org.gnoblin.Dock", Layer::Bottom, (250, 150), (300, 40), YELLOW),
@@ -439,7 +439,7 @@ fn a_popup_of_a_layer_surface_follows_the_surface_the_plugin_moves() {
     let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_layer(
             &mut client,
             &Spec::corner("org.gnoblin.Bar", Layer::Top, (100, 100), (300, 40), YELLOW),
@@ -502,7 +502,7 @@ fn a_plugin_node_at_the_overlay_band_covers_a_bar_and_the_bars_menu_covers_it() 
         let (plugin, session) = plugined(backend);
         session.run(move |session| {
             plugin.attach();
-            let mut client = Client::connect(session.privileged_socket());
+            let mut client = Client::connect(session.socket());
             let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
             let _menu = solid_popup(&mut client, &bar, &PopupPlace::at(50, 50, (80, 80)), GREEN);
             session.wait_for_pixel(90, 90, GREEN);
@@ -531,7 +531,7 @@ fn the_pointer_finds_a_plugin_node_at_the_overlay_band_over_a_bar_and_the_bars_m
     let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.PixelBar", Layer::Top, 40, RED));
         let _menu = solid_popup(&mut client, &bar, &PopupPlace::at(50, 50, (80, 80)), GREEN);
         white_card(&plugin, "overlay");
@@ -570,7 +570,7 @@ fn a_layer_surface_is_answered_its_frame_callbacks_until_the_plugin_hides_it() {
     let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_layer(&mut client, &Spec::bar("org.gnoblin.Bar", Layer::Top, 40, RED));
         let node = plugin.wait_surface_node("layer");
         let answers: Answers = Arc::default();
@@ -600,7 +600,7 @@ fn a_layer_surface_the_plugin_hides_is_not_drawn_and_takes_no_pointer() {
     let (plugin, session) = plugined(Headless::new());
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_layer(&mut client, &Spec::bar("org.gnoblin.Bar", Layer::Top, 40, RED));
         let node = plugin.wait_surface_node("layer");
         session.wait_for_pixel(500, 20, RED);
@@ -621,9 +621,9 @@ fn a_layer_surface_the_plugin_hides_is_not_drawn_and_takes_no_pointer() {
 fn a_layer_surface_that_unmaps_or_goes_leaves_no_pixels_behind() {
     let session = still(Headless::new());
     session.run(|session| {
-        let mut bar_client = Client::connect(session.privileged_socket());
+        let mut bar_client = Client::connect(session.socket());
         let bar = map_layer(&mut bar_client, &Spec::bar("org.gnoblin.Bar", Layer::Top, 40, RED));
-        let mut note_client = Client::connect(session.privileged_socket());
+        let mut note_client = Client::connect(session.socket());
         let note = map_layer(
             &mut note_client,
             &Spec::corner("org.gnoblin.Note", Layer::Overlay, (500, 300), (100, 100), BLUE),
@@ -650,7 +650,7 @@ fn a_click_gives_the_keyboard_to_a_surface_that_asked_for_it_on_demand_and_a_cli
     let session = still(Headless::new());
     session.run(|session| {
         let mut app = place_window(session, "Window", Rect::new(300, 300, 200, 150), BLUE);
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let mut spec = Spec::bar("org.gnoblin.Launcher", Layer::Top, 40, RED);
         spec.interactivity = Interactivity::OnDemand;
         let _bar = map_layer(&mut client, &spec);
@@ -678,9 +678,9 @@ fn a_click_gives_the_keyboard_to_a_surface_that_asked_for_it_on_demand_and_a_cli
 fn a_second_bar_is_placed_against_the_first_and_a_surface_with_no_zone_avoids_both() {
     let session = still(Headless::new());
     session.run(|session| {
-        let mut first = Client::connect(session.privileged_socket());
-        let mut second = Client::connect(session.privileged_socket());
-        let mut third = Client::connect(session.privileged_socket());
+        let mut first = Client::connect(session.socket());
+        let mut second = Client::connect(session.socket());
+        let mut third = Client::connect(session.socket());
         let _a = map_layer(&mut first, &Spec::bar("org.gnoblin.First", Layer::Top, 30, RED));
         let _b = map_layer(&mut second, &Spec::bar("org.gnoblin.Second", Layer::Top, 20, BLUE));
         // A notification with no zone of its own, against the top left corner.

@@ -23,7 +23,7 @@
 //! The rule is the one sway and Hyprland follow: an unprivileged connection, which is
 //! anything on `WAYLAND_DISPLAY`, sees every global the session enabled (`protocols { }`
 //! still turns a protocol off for everybody) except Gnoblin's own view-source global, which
-//! is the guardian's view role's. A sandboxed connection sees the fail-closed
+//! is compositor plumbing for the guardian's view role. A sandboxed connection sees the fail-closed
 //! [`APP_PROFILE_ALLOW`] list of ordinary protocols, by interface name, and never more than
 //! the connection that created its security context.
 //!
@@ -95,8 +95,8 @@ pub enum Global {
     /// `zwlr_output_manager_v1`: a client reads the outputs and asks for a new layout.
     OutputManagement,
     /// `gnoblin_view_source_manager_v1`: a client takes a capture source for a View and
-    /// so reads that View's pixels. Only the owner's privileged connection sees it: a
-    /// trusted service does not get another View's pixels.
+    /// so reads that View's pixels. Only the guardian's view role sees it: a View can show
+    /// content no application can otherwise address (plugin nodes, hidden sources).
     ViewSource,
     /// `zwlr_virtual_pointer_manager_v1`: a client that moves, clicks and scrolls the session's pointer,
     /// which acts on every other client's windows and on the plugin's own nodes.
@@ -256,17 +256,14 @@ impl Global {
 /// What a connection has earned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClientRole {
-    /// Connected on the session's own socket with no other qualification.
+    /// Connected on the session socket (`WAYLAND_DISPLAY`) with no other qualification.
     #[default]
     Unprivileged,
     /// Marked by the compositor as one of its own clients: the runtime, a service role
     /// or a plugin it started.
     Trusted,
-    /// Connected on the privileged socket, which is how the session's own processes
-    /// reach the controls an application must not have.
-    Privileged,
     /// A capture client that reads Views for the owner: a connection the guardian made for it, or a process promised
-    /// the role by pid before spawn. Its authority is capture only, and its access profile is not consulted: it sees
+    /// the role by pid before spawn. Its authority is capture only: it sees
     /// the interfaces in [`VIEW_INTERFACES`] and no other global, core or privileged.
     View,
     /// Accepted for an application sandbox through `wp_security_context_v1`.
@@ -275,17 +272,18 @@ pub enum ClientRole {
 
 /// The registry interfaces the `view` role may see, and so the only globals it can bind.
 ///
-/// `wl_shm` is what a capture client allocates its destination buffers from, and
-/// `gnoblin_view_source_manager_v1` names the View it reads. `ext_image_copy_capture_manager_v1`
-/// copies a source into that buffer. The two other capture-source managers
+/// `wl_shm` and `zwp_linux_dmabuf_v1` are what a capture client allocates its destination buffers
+/// from (shared memory or a GPU buffer), and `gnoblin_view_source_manager_v1` names the View it
+/// reads. `ext_image_copy_capture_manager_v1` copies a source into that buffer. The two other capture-source managers
 /// (`ext_output_image_capture_source_manager_v1` and
 /// `ext_foreign_toplevel_image_capture_source_manager_v1`) are *not* here: they name an output or
 /// another client's window as a source, which a View reader has no business reading. Everything
 /// else — the compositor, the seat, the outputs, `xdg_wm_base`, the session lock, the layer
 /// plugin, the data device, input emulation — is hidden, so a global added later is invisible to
 /// this role until someone adds its name here on purpose.
-pub const VIEW_INTERFACES: [&str; 3] = [
+pub const VIEW_INTERFACES: [&str; 4] = [
     "wl_shm",
+    "zwp_linux_dmabuf_v1",
     "ext_image_copy_capture_manager_v1",
     "gnoblin_view_source_manager_v1",
 ];
@@ -297,7 +295,6 @@ impl ClientRole {
         match self {
             Self::Unprivileged => "unprivileged",
             Self::Trusted => "trusted",
-            Self::Privileged => "privileged",
             Self::View => "view",
             Self::Sandboxed => "sandboxed",
         }
@@ -383,16 +380,15 @@ pub fn sandbox_sees(interface: &str) -> bool {
 /// The decision for one role and one registry interface.
 ///
 /// A pure function so the rule can be read and tested without a session: the view role
-/// earns only what it was started for; a trusted service and an unprivileged connection every
-/// global the session enabled but the view-source global, which only the guardian's view role
-/// reads; and a sandbox the ordinary protocols of [`APP_PROFILE_ALLOW`]. A sandbox's creator
+/// earns only what it was started for; an unprivileged connection and a trusted service every
+/// global the session enabled but the view-source global, which is the view role's; and a sandbox
+/// the ordinary protocols of [`APP_PROFILE_ALLOW`]. A sandbox's creator
 /// bounds it further in [`Access::allows_interface`].
 #[must_use]
 pub fn decide(role: ClientRole, interface: &str) -> bool {
     match role {
         ClientRole::View => VIEW_INTERFACES.contains(&interface),
         ClientRole::Trusted | ClientRole::Unprivileged => interface != Global::ViewSource.as_str(),
-        ClientRole::Privileged => true,
         ClientRole::Sandboxed => sandbox_sees(interface),
     }
 }
@@ -801,6 +797,7 @@ mod tests {
             VIEW_INTERFACES,
             [
                 "wl_shm",
+                "zwp_linux_dmabuf_v1",
                 "ext_image_copy_capture_manager_v1",
                 "gnoblin_view_source_manager_v1"
             ]

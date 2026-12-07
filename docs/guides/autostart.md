@@ -78,8 +78,6 @@ An autostart program is started like any app of the session, and a program start
 
 - `WAYLAND_DISPLAY`, the session's display, so the program opens its windows in this session and not on a host desktop.
 - `GNOBLIN_IPC_SOCKET`, so [`gnoblinctl`](/gnoblinctl) run from it reaches this session.
-- `GNOBLIN_PRIVILEGED_DISPLAY`, the session's privileged socket, for screenshot and screen-recording tools; see
-  [Troubleshooting](/troubleshooting#an-app-cannot-take-a-screenshot).
 - `DISPLAY`, once the session's X server is ready. Before that it is unset, so an X11 program started early does not reach
   another X server.
 

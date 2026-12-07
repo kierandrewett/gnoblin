@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 
 use gnoblin_backend::headless::HEADLESS_GAMMA_SIZE;
 use gnoblin_types::OutputId;
-use gnoblin_wayland::ClientRole;
 use owned::{Connected, Handle, Session, TIMEOUT};
 use wayland_client::backend::protocol::{Argument, Message};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool};
@@ -125,14 +124,14 @@ fn gamma_manager(client: &Connected<App>) -> ZwlrGammaControlManagerV1 {
     client
         .globals
         .bind(&client.qh, 1..=1, ())
-        .expect("a privileged client sees the gamma control manager")
+        .expect("a client on the session socket sees the gamma control manager")
 }
 
 fn power_manager(client: &Connected<App>) -> ZwlrOutputPowerManagerV1 {
     client
         .globals
         .bind(&client.qh, 1..=1, ())
-        .expect("a privileged client sees the output power manager")
+        .expect("a client on the session socket sees the output power manager")
 }
 
 /// A ramp descriptor holding three tables of `size` entries, each entry `value`.
@@ -173,7 +172,7 @@ fn holding_gamma(handle: &Handle) -> (Connected<App>, ZwlrGammaControlV1) {
 
 #[test]
 fn a_second_gamma_control_for_an_output_fails() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut first, held) = holding_gamma(handle);
         assert_eq!(first.state.gamma_size, Some(HEADLESS_GAMMA_SIZE));
 
@@ -205,7 +204,7 @@ fn a_second_gamma_control_for_an_output_fails() {
 
 #[test]
 fn releasing_gamma_control_restores_the_original_ramp() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, control) = holding_gamma(handle);
         control.set_gamma(ramp(HEADLESS_GAMMA_SIZE as usize, 1000).as_fd());
         client.roundtrip();
@@ -219,7 +218,7 @@ fn releasing_gamma_control_restores_the_original_ramp() {
 
 #[test]
 fn a_holder_disconnect_restores_the_original_ramp() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, control) = holding_gamma(handle);
         control.set_gamma(ramp(HEADLESS_GAMMA_SIZE as usize, 1000).as_fd());
         client.roundtrip();
@@ -238,7 +237,7 @@ fn a_holder_disconnect_restores_the_original_ramp() {
 
 #[test]
 fn a_ramp_of_the_wrong_size_is_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, control) = holding_gamma(handle);
         // Three tables plus one extra byte: longer than the output's tables allow.
         let bytes = vec![0u8; 3 * HEADLESS_GAMMA_SIZE as usize * 2 + 1];
@@ -253,7 +252,7 @@ fn a_ramp_of_the_wrong_size_is_a_protocol_error() {
 
 #[test]
 fn a_short_ramp_fails_and_loads_nothing() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, control) = holding_gamma(handle);
         // Two bytes short of three tables.
         let bytes = vec![0u8; 3 * HEADLESS_GAMMA_SIZE as usize * 2 - 2];
@@ -268,7 +267,7 @@ fn a_short_ramp_fails_and_loads_nothing() {
 
 #[test]
 fn an_unreadable_ramp_descriptor_fails() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, control) = holding_gamma(handle);
         // A descriptor opened for writing only: the server cannot read it.
         let directory = tempfile::tempdir().expect("a temporary directory");
@@ -289,7 +288,7 @@ fn an_unreadable_ramp_descriptor_fails() {
 
 #[test]
 fn removing_an_output_fails_its_gamma_control() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, _control) = holding_gamma(handle);
         handle.backend.disconnect_output(output());
         client.wait_until("the gamma control's failure", |state| state.gamma_failed);
@@ -320,7 +319,7 @@ fn holding_power(handle: &Handle) -> (Connected<App>, ZwlrOutputPowerV1) {
 
 #[test]
 fn a_second_power_object_for_an_output_fails() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut first, _held) = holding_power(handle);
         assert_eq!(
             first.state.modes,
@@ -339,7 +338,7 @@ fn a_second_power_object_for_an_output_fails() {
 
 #[test]
 fn a_mode_change_is_reported() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, object) = holding_power(handle);
         object.set_mode(Mode::Off);
         client.wait_until("the output switching off", |state| {
@@ -359,7 +358,7 @@ fn a_mode_change_is_reported() {
 
 #[test]
 fn an_invalid_mode_is_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, object) = holding_power(handle);
         // `set_mode` takes a typed `Mode`, so a value outside off/on is sent raw.
         client
@@ -381,7 +380,7 @@ fn an_invalid_mode_is_a_protocol_error() {
 
 #[test]
 fn removing_an_output_fails_its_power_object() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let (mut client, _object) = holding_power(handle);
         handle.backend.disconnect_output(output());
         client.wait_until("the power object's failure", |state| state.power_failed);
