@@ -729,9 +729,11 @@ impl Composer {
         }
     }
 
-    /// Adds the layer of a View's picture at the View's own rectangle, when it has a picture and the rectangle reaches
-    /// `output`. On the GPU path the frame carries the View's scene and a layer that samples its texture.
-    pub(super) fn push_view(&self, view: NodeId, output: Rect, frame: &mut OutputFrame) {
+    /// Adds the layer of a View's picture where the scene places the View now (its own rectangle through every
+    /// ancestor's transform, so a View under a scaled node is drawn scaled), at the opacity and corner radius it composes
+    /// to, when it has a picture and reaches `output`. On the GPU path the frame carries the View's scene and a layer that
+    /// samples its texture. The picture itself is drawn at the View's own size; the layer stretches it to the rectangle.
+    pub(super) fn push_view(&self, view: NodeId, output: Rect, frame: &mut OutputFrame, spatial: &mut bool) {
         let Some(picture) = self.views.get(&view) else {
             return;
         };
@@ -740,11 +742,36 @@ impl Composer {
             (None, Some(_)) => SurfaceSource::View(ViewTexture { id: view.get() }),
             (None, None) => return,
         };
-        let Some(bounds) = self.scene.absolute_bounds(view) else {
+        let (Some(placed), Some(transform), Some(opacity)) = (
+            self.scene.content_bounds(view),
+            self.scene.transform(view),
+            self.scene.composed_opacity(view),
+        ) else {
             return;
         };
-        let placed = Rect::new(bounds.x, bounds.y, picture.size.width, picture.size.height);
-        if placed.intersection(output).is_none() {
+        let dst = Rect::new(
+            placed.x.round() as i32 - output.x,
+            placed.y.round() as i32 - output.y,
+            placed.width.round() as u32,
+            placed.height.round() as u32,
+        );
+        let model = self.model(view, output);
+        let on_output = match model {
+            Some(_) => self
+                .scene
+                .absolute_bounds(view)
+                .is_some_and(|bounds| bounds.intersection(output).is_some()),
+            None => dst.intersection(Rect::new(0, 0, output.width, output.height)).is_some(),
+        };
+        if !on_output {
+            return;
+        }
+        if model.is_some() && !*spatial {
+            frame.push_damage(Rect::new(0, 0, output.width, output.height));
+            *spatial = true;
+        }
+        if transform.base.rotation_degrees.z != 0.0 {
+            log::debug!(area = "render", %view, "a rotated View is not drawn by the software renderer");
             return;
         }
         if let Some(scene) = &picture.scene {
@@ -758,14 +785,14 @@ impl Composer {
                 width: f64::from(picture.size.width),
                 height: f64::from(picture.size.height),
             },
-            dst: local(placed, output),
+            dst,
             transform: Transform::Normal,
-            opacity: 1.0,
+            opacity,
             tint: Color::new(1.0, 1.0, 1.0, 1.0),
-            corner_radius: 0.0,
+            corner_radius: transform.corner_radius,
             silhouette: None,
             effects: self.scene.effects(view).cloned().unwrap_or_default(),
-            model: None,
+            model,
             // A capture of the output replaces the picture of a View that holds a secure node, so the output
             // reveals nothing a View's own capture hides.
             secure: !picture.secure.is_empty() || self.secure_scope.contains(&view),

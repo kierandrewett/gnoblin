@@ -304,6 +304,42 @@ fn a_view_with_a_source_draws_its_picture_where_it_sits() {
 }
 
 #[test]
+fn a_view_under_a_scaled_faded_node_is_drawn_scaled_and_faded() {
+    let (mut composer, output) = screen();
+    let source = NodeId::new(2);
+    let holder = NodeId::new(3);
+    add_source(&mut composer, source, Rect::new(0, 0, 40, 30));
+    composer.with_scene(|scene| {
+        scene
+            .insert(holder, NodeSpec::new(Rect::new(0, 0, 0, 0)))
+            .expect("a holder node");
+        let mut transform = *scene.transform(holder).expect("the holder's transform");
+        transform.base.offset.x = 100.0;
+        transform.base.offset.y = 100.0;
+        transform.base.scale = Vec3::new(0.5, 0.5, 1.0);
+        transform.opacity = 0.5;
+        scene.set_transform(holder, transform).expect("the holder is placed");
+    });
+    add_view(&mut composer, NodeId::new(1), Some(holder), Some(source));
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    let drawn: Vec<(Rect, f32)> = frame
+        .layers()
+        .iter()
+        .filter_map(|layer| match layer {
+            Layer::Surface(surface) if matches!(surface.source, SurfaceSource::Snapshot(_)) => {
+                Some((surface.dst, surface.opacity))
+            }
+            _ => None,
+        })
+        .collect();
+    // The picture is drawn at the View's own 40 by 30 and placed through the holder: half the size, half the offset.
+    assert_eq!(drawn, vec![(Rect::new(105, 110, 20, 15), 0.5)]);
+}
+
+#[test]
 fn a_view_without_a_source_draws_no_picture() {
     let (mut composer, output) = screen();
     add_view(&mut composer, NodeId::new(1), None, None);

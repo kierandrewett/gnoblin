@@ -3288,7 +3288,7 @@ impl Composer {
         );
         for view in &views {
             if self.scene.drawn_band(*view) == Band::Normal {
-                self.push_view(*view, rect, frame);
+                self.push_view(*view, rect, frame, &mut spatial);
             }
         }
         // The top and overlay layers are above the windows, the plugin's own nodes and the Views of the `normal` band, each
@@ -3364,7 +3364,7 @@ impl Composer {
             if self.canvases.contains_key(node) {
                 self.push_canvas(*node, output, frame, spatial);
             } else {
-                self.push_view(*node, output, frame);
+                self.push_view(*node, output, frame, spatial);
             }
         }
     }
