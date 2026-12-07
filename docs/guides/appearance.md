@@ -19,21 +19,21 @@ appearance {
     accent "teal"
     reduced-motion false
     high-contrast false
-    gtk-theme "Adwaita-dark"
+    gtk-theme "adw-gtk3"
     icon-theme "Papirus"
     radius 10
 }
 ```
 
-| Setting          | Accepted values                          | Default                                           |
-| ---------------- | ---------------------------------------- | ------------------------------------------------- |
-| `color-scheme`   | `default`, `prefer-dark`, `prefer-light` | `default`                                         |
-| `accent`         | A named accent, `#rgb` or `#rrggbb`      | none: applications keep their own                 |
-| `reduced-motion` | `true`, `false`                          | `false`                                           |
-| `high-contrast`  | `true`, `false`                          | `false`                                           |
-| `gtk-theme`      | A GTK theme name                         | `Adwaita-dark` with `prefer-dark`, else `Adwaita` |
-| `icon-theme`     | An icon theme name                       | `Adwaita`                                         |
-| `radius`         | Points, `0` to `64`                      | none: each bundled plugin keeps its own           |
+| Setting          | Accepted values                          | Default                                 |
+| ---------------- | ---------------------------------------- | --------------------------------------- |
+| `color-scheme`   | `default`, `prefer-dark`, `prefer-light` | `default`                               |
+| `accent`         | A named accent, `#rgb` or `#rrggbb`      | none: applications keep their own       |
+| `reduced-motion` | `true`, `false`                          | `false`                                 |
+| `high-contrast`  | `true`, `false`                          | `false`                                 |
+| `gtk-theme`      | A GTK theme name                         | `Adwaita`                               |
+| `icon-theme`     | An icon theme name                       | `Adwaita`                               |
+| `radius`         | Points, `0` to `64`                      | none: each bundled plugin keeps its own |
 
 The colour schemes:
 
@@ -50,9 +50,9 @@ The other settings:
 - `reduced-motion`: makes every Gnoblin animation instant and tells applications to stop animating. See
   [Animations](/guides/animations).
 - `high-contrast`: tells applications to use a high-contrast theme.
-- `gtk-theme`: the theme GTK 3 applications load. GTK 3 has no colour-scheme setting, so without a `gtk-theme`, a
-  session that prefers dark gives GTK 3 apps the dark Adwaita built into GTK. GTK 4 and libadwaita apps follow
-  `color-scheme` and ignore it.
+- `gtk-theme`: the theme GTK 3 applications load. GTK 3 has no colour-scheme setting and ships no dark theme of its
+  own. A session that prefers dark asks GTK 3 for the dark variant of this theme instead, so the stock Adwaita turns
+  dark. GTK 4 and libadwaita apps follow `color-scheme` and ignore it.
 - `icon-theme`: the icon theme applications load, such as `Papirus` or `breeze`. It must be installed.
 - `radius`: the corner radius of the cards and menus the bundled plugins draw. Their smaller parts, such as a menu row,
   keep their proportion to it. The dialogs round at most 24 points.
@@ -83,7 +83,9 @@ Gnoblin never reads dconf, so a `gsettings set` of the colour scheme does not ch
 - The role writes the layer again each time the settings object changes. A program that starts after the change reads the
   new value. A running program sees it only if it watches the key.
 
-GTK 3 apps follow the GTK theme instead, which is why a dark preference also publishes Adwaita-dark.
+GTK 3 apps follow the GTK theme instead. They read the dark preference from a GTK `settings.ini` the services role
+writes beside the dconf layer, and they read it only when they start. Your own `~/.config/gtk-3.0/settings.ini` wins over
+it.
 
 ### Set the preference from a plugin
 

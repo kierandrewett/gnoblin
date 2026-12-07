@@ -53,10 +53,6 @@ pub mod member {
 /// The corner radius's unset value: below 0, each plugin keeps its own.
 const UNSET_RADIUS: f64 = -1.0;
 
-/// The GTK theme published while the configuration names none and prefers dark: GTK 3 has no colour-scheme key, so its dark
-/// look is a theme of its own, built into GTK.
-const DARK_GTK_THEME: &str = "Adwaita-dark";
-
 /// The accent's unset sentinel: any component outside [0, 1].
 const UNSET_ACCENT: f64 = -1.0;
 
@@ -132,13 +128,10 @@ pub fn from_config(config: &gnoblin_config::Config) -> Fields {
         );
         fields.insert(member::CONTRAST.to_owned(), Value::Uint(u64::from(high_contrast)));
         fields.insert(member::ENABLE_ANIMATIONS.to_owned(), Value::Bool(!reduced_motion));
-        // GTK 3 reads only a theme name: with none named, a dark preference loads the dark Adwaita it ships.
+        // GTK 3 ships no Adwaita-dark: a dark preference reaches it as `gtk-application-prefer-dark-theme` in the settings.ini of
+        // the dconf layer, which loads the dark variant of whichever theme is named here (the stock Adwaita when none is).
         let named = |theme: &Option<String>| theme.as_ref().filter(|theme| !theme.trim().is_empty()).cloned();
-        let gtk_theme = named(&appearance.gtk_theme).or_else(|| {
-            matches!(appearance.color_scheme, Some(gnoblin_config::ColorScheme::PreferDark))
-                .then(|| DARK_GTK_THEME.to_owned())
-        });
-        if let Some(theme) = gtk_theme {
+        if let Some(theme) = named(&appearance.gtk_theme) {
             fields.insert(member::GTK_THEME.to_owned(), Value::Text(theme));
         }
         if let Some(theme) = named(&appearance.icon_theme) {
@@ -232,10 +225,10 @@ mod tests {
         assert_eq!(fields.get(member::REDUCED_MOTION), Some(&Value::Uint(1)));
     }
 
-    /// With no `gtk-theme`, a dark preference publishes GTK's own Adwaita-dark and any other scheme the stock Adwaita; a named
-    /// theme wins over the scheme. A named icon theme replaces the stock one.
+    /// With no `gtk-theme`, every scheme publishes the stock Adwaita (GTK 3 ships no Adwaita-dark; the dconf layer's settings.ini
+    /// asks for its dark variant); a named theme is published as written. A named icon theme replaces the stock one.
     #[test]
-    fn the_gtk_theme_follows_the_scheme_until_one_is_named() {
+    fn the_gtk_theme_is_adwaita_until_one_is_named() {
         let text = |value: &str| Some(Value::Text(value.to_owned()));
         let theme = |json: &str| published(json).get(member::GTK_THEME).cloned();
         assert_eq!(theme(r#"{}"#), text("Adwaita"));
@@ -245,7 +238,7 @@ mod tests {
         );
         assert_eq!(
             theme(r#"{"appearance":{"color-scheme":"prefer-dark"}}"#),
-            text("Adwaita-dark")
+            text("Adwaita")
         );
         assert_eq!(
             theme(r#"{"appearance":{"color-scheme":"prefer-dark","gtk-theme":"Materia"}}"#),
