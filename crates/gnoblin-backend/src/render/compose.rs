@@ -3188,7 +3188,7 @@ impl Composer {
         // A canvas draws in the scene's paint order against the windows: above its parent and what is under that,
         // below what the tree puts after it. Windows keep the stacking order; canvases wait their turn. So does a
         // window's border ring, which is drawn over the whole frame: after the window's own surfaces and after every
-        // canvas of its subtree (its titlebar), and before the next window.
+        // canvas of its subtree (its titlebar), and before the window's popups and the next window.
         let ringed: Vec<(WindowId, NodeId)> = if self.effect_kinds.contains(&"border") {
             self.order
                 .iter()
@@ -3243,15 +3243,21 @@ impl Composer {
         self.push_band(Band::Bottom, &bands, rect, frame, &mut spatial);
         // The windows are drawn in the order the scene's hit test reads (`paint_order`), so a window the plugin raised in the
         // tree is drawn over the others with its frame, and is the one the pointer reaches.
-        for window in self.paint_order().iter() {
+        let order = self.paint_order();
+        let window_ranks: BTreeSet<u32> = order
+            .iter()
+            .filter_map(|window| ranks.get(&self.windows.get(window)?.node?).copied())
+            .collect();
+        for window in order.iter() {
             let Some(entry) = self.windows.get(window) else {
                 continue;
             };
             let Some(window_node) = entry.node else {
                 continue;
             };
-            if let Some(rank) = ranks.get(&window_node) {
-                while let Some((_, item)) = waiting.next_if(|(key, _)| *key < u64::from(*rank) * 2) {
+            let rank = ranks.get(&window_node).copied();
+            if let Some(rank) = rank {
+                while let Some((_, item)) = waiting.next_if(|(key, _)| *key < u64::from(rank) * 2) {
                     self.push_waiting(item, rect, frame, &mut spatial);
                 }
             }
@@ -3268,7 +3274,24 @@ impl Composer {
                     self.push_canvas(*canvas, rect, frame, &mut spatial);
                 }
             }
-            self.push_window(*window, entry, window_node, rect, frame, &mut spatial);
+            let Some(paint) = self.window_paint(*window, entry, window_node, rect) else {
+                continue;
+            };
+            self.push_window(&paint, entry, frame, &mut spatial);
+            // The window's popups are drawn over everything of the window: its surfaces, the canvases of its subtree (its
+            // titlebar) and its ring, which wait until here. A window that hangs in this one's subtree keeps its place
+            // in the paint order, so what waits after it is drawn after it.
+            if let Some(rank) = rank {
+                let ring = (u64::from(rank) + self.descendants(window_node)) * 2 + 1;
+                let next = window_ranks
+                    .range(rank..)
+                    .find(|next| **next > rank)
+                    .map_or(u64::MAX, |next| u64::from(*next) * 2);
+                while let Some((_, item)) = waiting.next_if(|(key, _)| *key <= ring && *key < next) {
+                    self.push_waiting(item, rect, frame, &mut spatial);
+                }
+            }
+            self.push_popups(&paint, window_node, Some(false), frame, &mut spatial);
         }
         for (_, item) in waiting {
             self.push_waiting(item, rect, frame, &mut spatial);
@@ -3822,21 +3845,16 @@ impl Composer {
         Some(Pose { transform })
     }
 
-    /// Adds the layers of a window's whole surface tree to `frame`: the surfaces behind the toplevel surface, the
-    /// toplevel surface, then every surface above it, each in paint order.
-    fn push_window(
+    /// What the layers of a window's surface tree are drawn with, or `None` when the window has no pose.
+    fn window_paint<'a>(
         &self,
         window: WindowId,
-        entry: &WindowNode,
+        entry: &'a WindowNode,
         node: NodeId,
         output: Rect,
-        frame: &mut OutputFrame,
-        spatial: &mut bool,
-    ) {
-        let Some(pose) = self.pose(window) else {
-            return;
-        };
-        let paint = Paint {
+    ) -> Option<Paint<'a>> {
+        let pose = self.pose(window)?;
+        Some(Paint {
             output,
             node,
             tree: &entry.tree,
@@ -3845,8 +3863,18 @@ impl Composer {
             // appear as its bounding box: the window and its tree are left out, and the scene's damage, which
             // covers the rotated bounds, repaints those pixels with the background rather than leaving stale ones.
             rotated: pose.transform.base.rotation.z != 0.0,
+        })
+    }
+
+    /// Adds the layers of a window's surface tree to `frame`, without its popups: the surfaces behind the toplevel
+    /// surface, the toplevel surface, then every other surface above it, each in paint order. The popups above the
+    /// window are drawn over its frame ([`Composer::compose`]).
+    fn push_window(&self, paint: &Paint, entry: &WindowNode, frame: &mut OutputFrame, spatial: &mut bool) {
+        let (node, output) = (paint.node, paint.output);
+        let Some(transform) = self.scene.transform(node).copied() else {
+            return;
         };
-        self.push_children(&paint, node, true, false, frame, spatial);
+        self.push_children(paint, node, true, false, frame, spatial);
         let own = match &entry.closing {
             Some(closing) => Some((closing.source.clone(), closing.content, entry.snapshot_key.clone())),
             // A window whose client has committed content but no buffer has no pixels to draw.
@@ -3861,7 +3889,7 @@ impl Composer {
             // content's layer carries the rest of the chain. The content, and with it the corner radius, is
             // rounded to the frame, not to its own rectangle, when the window has a titlebar above it.
             let (effects, _) = self.scene.effects(node).map(Effects::split_borders).unwrap_or_default();
-            let radius = pose.transform.corner_radius;
+            let radius = transform.corner_radius;
             let silhouette = (radius > 0.0 || effects.has_frame_shadow())
                 .then(|| self.window_shape(node, output))
                 .flatten()
@@ -3871,20 +3899,20 @@ impl Composer {
                 content,
                 local: Some(Rect::new(-x, -y, content.size.width, content.size.height)),
                 // The window's placed pose, mid-tween, not its target.
-                opacity: pose.transform.opacity,
+                opacity: transform.opacity,
                 corner_radius: radius,
                 silhouette,
                 effects,
                 key,
             };
-            self.push_surface(&paint, node, drawn, frame, spatial);
+            self.push_surface(paint, node, drawn, frame, spatial);
         }
-        self.push_children(&paint, node, false, false, frame, spatial);
+        self.push_children(paint, node, false, true, frame, spatial);
     }
 
     /// Adds the layers of the surfaces under `parent` that paint behind it (`behind`) or in front of it, each with
     /// the surfaces under it. `skip_popups` leaves out the popups that hang straight from `parent`: a layer surface's
-    /// popups are drawn above every layer ([`Composer::push_popups`]).
+    /// popups are drawn above every layer, and a window's above its frame ([`Composer::push_popups`]).
     fn push_children(
         &self,
         paint: &Paint,
@@ -3914,11 +3942,20 @@ impl Composer {
         }
     }
 
-    /// Adds the layers of the popups that hang straight from `parent`, each with the surfaces under it, whichever side of
-    /// `parent` the plugin put them on.
-    fn push_popups(&self, paint: &Paint, parent: NodeId, frame: &mut OutputFrame, spatial: &mut bool) {
+    /// Adds the layers of the popups that hang straight from `parent`, each with the surfaces under it: those on the
+    /// `side` of `parent` the plugin put them on (`Some(true)` behind it), or all of them.
+    fn push_popups(
+        &self,
+        paint: &Paint,
+        parent: NodeId,
+        side: Option<bool>,
+        frame: &mut OutputFrame,
+        spatial: &mut bool,
+    ) {
         for child in self.scene.children(parent).unwrap_or(&[]) {
-            if self.scene.visible(*child) == Some(false) {
+            if self.scene.visible(*child) == Some(false)
+                || side.is_some_and(|behind| self.scene.behind(*child) != Some(behind))
+            {
                 continue;
             }
             let Some(surface) = paint

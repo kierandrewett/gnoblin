@@ -5,7 +5,7 @@
 //! flat colour, which the composer draws as it draws a client's buffer and which a test can make without a
 //! Wayland client; `tests/surface_tree.rs` in `gnoblin-wayland` runs the same cases against a real client.
 
-use gnoblin_render::{Actor, Band, Pass, Shadow};
+use gnoblin_render::{Actor, Band, Border, Pass, Shadow};
 use gnoblin_render_software::Software;
 use gnoblin_types::Scale;
 use gnoblin_wayland_types::layer::{LayerBand, LayerNodeInfo, LayerOverride};
@@ -173,6 +173,49 @@ fn a_popup_past_the_window_edge_is_drawn_at_its_offset_above_the_window() {
     );
     assert_eq!(probe(&image, 229, 229), BLUE, "the popup is drawn to its last pixel");
     assert_eq!(probe(&image, 231, 231), BACKGROUND, "nothing is drawn past the popup");
+
+    // A window with a border ring: the ring is drawn over the window's frame and under the window's own popup, so the
+    // popup shows on the window's edge lines where it crosses them.
+    let node = node_of(&composer, window);
+    let mut ring = Effects::new();
+    ring.push(Pass::Border(Border {
+        width: 2.0,
+        offset: 0.0,
+        inset: true,
+        color: Color::WHITE,
+    }))
+    .expect("a pass in range");
+    composer.with_scene(|scene| scene.set_effects(node, ring).expect("the effects"));
+    let frame = frame_of(&mut composer, output);
+    let kinds: Vec<&str> = frame
+        .layers()
+        .iter()
+        .map(|layer| match layer {
+            Layer::Surface(_) => "surface",
+            Layer::Solid(_) => "solid",
+            Layer::Overlay(_) => "overlay",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["surface", "solid", "surface"],
+        "the window's content, its ring, then its popup"
+    );
+    let image = pixels_of(&frame, Size::new(800, 600));
+    assert_eq!(
+        probe(&image, 150, 199),
+        WHITE,
+        "the ring runs along the window's bottom edge"
+    );
+    assert_eq!(probe(&image, 199, 150), WHITE, "and its right edge");
+    assert_eq!(
+        probe(&image, 195, 199),
+        BLUE,
+        "the popup covers the bottom edge line where it crosses it"
+    );
+    assert_eq!(probe(&image, 195, 198), BLUE);
+    assert_eq!(probe(&image, 199, 195), BLUE, "and the right edge line");
+    assert_eq!(probe(&image, 198, 198), BLUE, "and the corner the two lines meet in");
 }
 
 #[test]

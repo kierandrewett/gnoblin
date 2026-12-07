@@ -46,7 +46,8 @@ Each property has a getter and a `set_` method, such as `set_corner_radius(..)`.
   -100 to 100 (default 0), and `color` defaults to `#00000080`. An `inset` shadow lies inside the window's edge. The first
   shadow of the list is on top.
 - **Border:** `width` (at least 0, default 1), `color` (default `#ffffff`), `offset` from the edge in pixels (default 0)
-  and `inset` (default false). Borders with different offsets make concentric rings.
+  and `inset` (default false). Borders with different offsets make concentric rings. A border is drawn over the
+  window's content and titlebar, and under its popups.
 - **Corner radius:** a `CornerRadius` with `all`, or with all four of `top_left`, `top_right`, `bottom_right` and
   `bottom_left`.
 - **Filters:** `BlurFilter` has a `radius` from 0 to 100 (default 12). `SaturateFilter`, `BrightnessFilter` and
