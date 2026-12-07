@@ -397,15 +397,23 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
   after the [colour filter](/guides/appearance#magnifier-and-colour-filter). Empty, the default, is no transform.
   Another length is refused with `bad-value`, and a number that isn't finite with `not-finite`.
 
-This makes a monitor's whites warmer by keeping red, dimming green a little and blue more:
+This makes the whites of every monitor warmer by keeping red, dimming green a little and blue more:
 
 ```rust
-output.set_colour_matrix(&[
-    1.0, 0.0, 0.0, 0.0, 0.0, //
-    0.0, 0.8, 0.0, 0.0, 0.0, //
-    0.0, 0.0, 0.6, 0.0, 0.0, //
-    0.0, 0.0, 0.0, 1.0, 0.0,
-])?;
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Res<()> {
+    for output in g.outputs()?.to_list()? {
+        output.set_colour_matrix(&[
+            1.0, 0.0, 0.0, 0.0, 0.0, //
+            0.0, 0.8, 0.0, 0.0, 0.0, //
+            0.0, 0.0, 0.6, 0.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0, 0.0,
+        ])?;
+    }
+    Ok(())
+}
 ```
 
 When the plugin host stops, Gnoblin lights every monitor a plugin switched off, shows the desktop on every black one and
