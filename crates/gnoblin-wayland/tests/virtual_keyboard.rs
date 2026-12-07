@@ -18,7 +18,7 @@ use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
 use gnoblin_types::{DeviceId, KeyState, OutputId, Rect, Size};
 use gnoblin_wayland::{
-    ClientRole, FilterContext, HookOwner, HookedInput, InputFilter, Modal, ModalEvent, PluginHooks, TreeHooks, Verdict,
+    FilterContext, HookOwner, HookedInput, InputFilter, Modal, ModalEvent, PluginHooks, TreeHooks, Verdict,
 };
 use owned::{Connected, Extras, Session};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_seat, wl_shm, wl_shm_pool};
@@ -358,7 +358,7 @@ fn an_input_filter_is_told_each_keys_keysym_in_the_keymap_that_holds_the_seat() 
         hooks: Some(hooks),
         ..Extras::default()
     };
-    Session::start_with_extras(Some(ClientRole::Privileged), TreeHooks::default(), extras).run(move |handle| {
+    Session::start_with_extras(None, TreeHooks::default(), extras).run(move |handle| {
         let source = gnoblin_config::InputSource {
             r#type: Some(gnoblin_config::InputSourceType::Xkb),
             id: Some("us".to_owned()),

@@ -322,8 +322,8 @@ fn showing_a_workspace_gives_the_keyboard_to_the_window_used_last_there_or_to_no
     wait_focused(&mut session, "one");
     let _two = open(&mut session, "two", (300, 200));
     wait_focused(&mut session, "two");
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(SCREEN.0 / 2, SCREEN.1 / 2);
 
     // Super+2 shows an empty workspace: the keyboard leaves the hidden windows for nobody.
