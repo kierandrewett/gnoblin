@@ -9,8 +9,10 @@
 //!   change, which is within a [`POLL`] of the session committing it. The revision in force when the devkit came has no
 //!   time: the session does not say when it committed one;
 //! - the file's problems: its errors and warnings, read with the session's own reader as `gnoblinctl config validate`
-//!   reads it ([`check`]). A file with an error is refused by the session, which keeps the revision in force. The file
-//!   is read again only when the revision changes or one of the files it was read from changed on disk;
+//!   reads it ([`check`]). A file that leaves no document is refused by the session, which keeps the revision in force;
+//!   a section that does not validate is a problem only, and keeps its last accepted value while the rest applies. The
+//!   file is read again only when the revision changes or a path the read depends on changed on disk: a file it read or
+//!   an include named (one that is missing may appear), or a directory the session's own reload watches;
 //! - every plugin with its state (`plugin.list`, [`DevkitLink::plugins`]), sorted into [`PluginState`]s.
 //!
 //! A value that cannot be read is `None`, and the overlay leaves its line out.
@@ -30,13 +32,16 @@ pub const POLL: Duration = Duration::from_secs(1);
 pub struct Problems {
     /// Its errors and warnings, one each as `gnoblinctl config validate` lists them.
     pub count: usize,
-    /// Whether an error stops the session using the file: the session refuses it and keeps the revision in force.
+    /// Whether the files leave no document (a syntax error, a missing include, an unreadable file, a section that cannot
+    /// be lowered): the session refuses the file and keeps the revision in force. A section that does not validate is not
+    /// that: the session keeps that section's last accepted value and applies the rest.
     pub refused: bool,
 }
 
-/// The problems of the configuration file at `path`, read with its includes as the session reads it, and the files that
-/// read opened, the main file first. `None` when there is no file at `path`: the session then runs on the built-in
-/// configuration, and there is nothing to read.
+/// The problems of the configuration file at `path`, read with its includes as the session reads it, and the paths a
+/// change of which can change them: `path`, every file an include names (read or missing) and every directory the
+/// session's reload watches ([`gnoblin_kdl::WatchSet`]). `None` when there is no file at `path`: the session then runs
+/// on the built-in configuration, and there is nothing to read.
 #[must_use]
 pub fn check(path: &Path) -> Option<(Problems, Vec<PathBuf>)> {
     if std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
@@ -44,21 +49,29 @@ pub fn check(path: &Path) -> Option<(Problems, Vec<PathBuf>)> {
     }
     let document = gnoblin_config::kdl::read(path, &gnoblin_kdl::Options::default());
     let messages = document.messages();
-    let refused = document.has_errors() || messages.iter().any(|message| message.starts_with("error: "));
-    let mut files = document.loaded.files.clone();
-    if !files.iter().any(|file| file == path) {
-        files.insert(0, path.to_path_buf());
-    }
+    // The session's own read (`ConfigSource::read` in the compositor) keeps a validated document, or salvages one with the
+    // sections that do not validate dropped; only when neither is there does it refuse the file.
+    let refused = document.accepted().is_none() && document.salvage().is_none();
+    let watch = &document.loaded.watch;
+    let mut watched: Vec<PathBuf> = std::iter::once(path)
+        .chain(document.loaded.files.iter().map(PathBuf::as_path))
+        .chain(watch.files.iter().map(PathBuf::as_path))
+        .chain(watch.directories.iter().map(PathBuf::as_path))
+        .map(Path::to_path_buf)
+        .collect();
+    watched.sort();
+    watched.dedup();
     Some((
         Problems {
             count: messages.len(),
             refused,
         },
-        files,
+        watched,
     ))
 }
 
-/// A file as it was on disk: its path, and its modification time and length (`None` when it could not be looked at).
+/// A path as it was on disk: its modification time and length (`None` when it could not be looked at). A directory's
+/// modification time changes when an entry is made, removed or renamed in it.
 type Stamp = (PathBuf, Option<(SystemTime, u64)>);
 
 fn stamps(files: &[PathBuf]) -> Vec<Stamp> {
@@ -272,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_files_errors_and_warnings_are_counted_and_an_error_refuses_it() {
+    fn a_files_errors_and_warnings_are_counted_and_no_document_refuses_it() {
         let dir = tempfile::tempdir().expect("a directory");
         let path = dir.path().join("config.kdl");
         assert_eq!(check(&path), None, "no file, nothing to read");
@@ -286,7 +299,7 @@ mod tests {
                 refused: false
             }
         );
-        assert_eq!(files, vec![path.clone()]);
+        assert!(files.contains(&path), "{files:?}");
 
         // A near miss of a section's name is a warning: the section is dropped, the file is used.
         std::fs::write(&path, "compositr {\n}\n").expect("write");
@@ -299,10 +312,22 @@ mod tests {
             }
         );
 
+        // A value out of range: an error, but the section is dropped and the rest is used.
         std::fs::write(&path, "monitors {\n    global-scale 9\n}\ncompositr {\n}\n").expect("write");
         let (problems, _) = check(&path).expect("a file");
-        assert!(problems.refused, "{problems:?}");
-        assert_eq!(problems.count, 2, "the error and the warning");
+        assert_eq!(
+            problems,
+            Problems {
+                count: 2,
+                refused: false
+            },
+            "the error and the warning; the session salvages the rest"
+        );
+
+        // A syntax error leaves no document.
+        std::fs::write(&path, "monitors {\n    global-scale 2\n").expect("write");
+        let (problems, _) = check(&path).expect("a file");
+        assert!(problems.refused && problems.count >= 1, "{problems:?}");
     }
 
     #[test]
@@ -310,9 +335,12 @@ mod tests {
         let dir = tempfile::tempdir().expect("a directory");
         let path = dir.path().join("config.kdl");
         std::fs::write(&path, "include \"more.kdl\"\n").expect("write");
-        std::fs::write(dir.path().join("more.kdl"), "monitors {\n    global-scale 9\n}\n").expect("write");
+        std::fs::write(dir.path().join("more.kdl"), "monitors {\n    global-scale 2\n").expect("write");
         let (problems, files) = check(&path).expect("a file");
-        assert!(problems.refused, "the include's error refuses the file: {problems:?}");
+        assert!(
+            problems.refused,
+            "the include's syntax error refuses the file: {problems:?}"
+        );
         assert!(files.contains(&dir.path().join("more.kdl")), "{files:?}");
     }
 
@@ -362,6 +390,37 @@ mod tests {
             .expect("the edit is read");
         assert_eq!(edited.problems.map(|problems| problems.count), Some(1));
         assert_eq!(edited.reloaded, Some(later), "the time of the last revision stays");
+    }
+
+    #[test]
+    fn an_include_that_appears_is_read_without_a_new_revision() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("devkit.kdl");
+        std::fs::write(&path, "include \"config.kdl\" optional=true\n").expect("write");
+        let start = Instant::now();
+        let mut watch = StatusWatch::default();
+        let first = watch
+            .take(reading(Some(&path), Some(1)), start)
+            .expect("the first read");
+        assert_eq!(
+            first.problems,
+            Some(Problems {
+                count: 1,
+                refused: false
+            }),
+            "a missing optional include is a warning, as `gnoblinctl config validate` says"
+        );
+        std::fs::write(dir.path().join("config.kdl"), "").expect("write");
+        let appeared = watch
+            .take(reading(Some(&path), Some(1)), start + POLL)
+            .expect("the include is read");
+        assert_eq!(
+            appeared.problems,
+            Some(Problems {
+                count: 0,
+                refused: false
+            })
+        );
     }
 
     #[test]

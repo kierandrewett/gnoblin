@@ -303,15 +303,17 @@ fn a_plugin_switch_is_written_to_config_kdl_and_applied_by_the_session() {
     plugin_switch_round_trip(&mut Fixture::start());
 }
 
-/// Polls `watch` on `fixture`'s session until its status answers `ready`, and answers that status.
+/// Polls `watch` on `fixture`'s session until its status (`from` until it answers a new one) answers `ready`, and answers
+/// that status.
 fn status_until(
     fixture: &mut Fixture,
     watch: &mut StatusWatch,
+    from: &SessionStatus,
     what: &str,
     ready: impl Fn(&SessionStatus) -> bool,
 ) -> SessionStatus {
     let deadline = Instant::now() + PATIENCE;
-    let mut last = SessionStatus::default();
+    let mut last = from.clone();
     loop {
         fixture
             .link
@@ -332,20 +334,6 @@ fn status_until(
 fn the_overlays_status_reads_the_configuration_and_follows_its_edits() {
     let mut fixture = Fixture::start();
     let mut watch = StatusWatch::default();
-    let first = status_until(&mut fixture, &mut watch, "read", |status| {
-        status.revision.is_some() && status.plugins.is_some()
-    });
-    let config = fixture.session.config().to_path_buf();
-    assert_eq!(first.config.as_deref(), Some(config.as_path()), "{first:#?}");
-    let clean = Problems {
-        count: 0,
-        refused: false,
-    };
-    assert_eq!(first.problems, Some(clean));
-    assert_eq!(
-        first.reloaded, None,
-        "the revision in force when the devkit came has no time"
-    );
     let menu = |status: &SessionStatus| {
         status
             .plugins
@@ -354,28 +342,81 @@ fn the_overlays_status_reads_the_configuration_and_follows_its_edits() {
             .find(|row| row.name == "window-menu")
             .map(|row| row.state.clone())
     };
-    assert_eq!(menu(&first).as_deref(), Some("running"), "{first:#?}");
+    let came = status_until(
+        &mut fixture,
+        &mut watch,
+        &SessionStatus::default(),
+        "a revision",
+        |status| status.revision.is_some(),
+    );
+    assert_eq!(
+        came.reloaded, None,
+        "the revision in force when the devkit came has no time"
+    );
+    // The plugins load after the session is up: the first reads may list them still loading.
+    let first = status_until(&mut fixture, &mut watch, &came, "window-menu running", |status| {
+        menu(status).as_deref() == Some("running")
+    });
+    let config = fixture.session.config().to_path_buf();
+    assert_eq!(first.config.as_deref(), Some(config.as_path()), "{first:#?}");
+    let clean = Problems {
+        count: 0,
+        refused: false,
+    };
+    let warning = Problems {
+        count: 1,
+        refused: false,
+    };
+    assert_eq!(
+        first.problems,
+        Some(warning),
+        "devkit.kdl's optional include of a config.kdl that is not there is a warning"
+    );
+
+    // The included file appears: the watch sees it and reads the files again.
+    let included = config.with_file_name("config.kdl");
+    std::fs::write(&included, "").expect("write config.kdl");
+    let appeared = status_until(
+        &mut fixture,
+        &mut watch,
+        &first,
+        "no problem once config.kdl is there",
+        |status| status.problems == Some(clean),
+    );
 
     let original = std::fs::read_to_string(&config).expect("devkit.kdl");
-    // A near miss of a section's name: a warning, and the session keeps using the file.
+    // A near miss of a section's name: a warning, and the session keeps using the file. It takes the section for a
+    // plugin's that is not installed, which is in its next revision.
     std::fs::write(&config, format!("{original}compositr {{\n}}\n")).expect("write devkit.kdl");
-    let warned = status_until(&mut fixture, &mut watch, "one warning", |status| {
-        status.problems
-            == Some(Problems {
-                count: 1,
-                refused: false,
-            })
+    let listed = |status: &SessionStatus, name: &str| {
+        status
+            .plugins
+            .iter()
+            .flatten()
+            .find(|row| row.name == name)
+            .map(|row| row.state.clone())
+    };
+    let warned = status_until(&mut fixture, &mut watch, &appeared, "one warning, applied", |status| {
+        status.problems == Some(warning) && listed(status, "compositr").as_deref() == Some("missing")
     });
-    // A value out of range: an error, so the session refuses the file and keeps the revision in force.
-    std::fs::write(&config, format!("{original}monitors {{\n    global-scale 9\n}}\n")).expect("write devkit.kdl");
-    let refused = status_until(&mut fixture, &mut watch, "refused", |status| {
+    // A section left open: a syntax error, no document, so the session refuses the file and keeps the revision in
+    // force, also after its reload of the changed file has run.
+    std::fs::write(&config, format!("{original}monitors {{\n    global-scale 2\n")).expect("write devkit.kdl");
+    let refused = status_until(&mut fixture, &mut watch, &warned, "refused", |status| {
         status.problems.is_some_and(|problems| problems.refused)
     });
-    assert_eq!(refused.revision, first.revision, "{warned:#?}\n{refused:#?}");
+    std::thread::sleep(Duration::from_secs(3));
+    let kept = status_until(&mut fixture, &mut watch, &refused, "read after the reload", |_| true);
+    assert_eq!(
+        (refused.revision, kept.revision),
+        (warned.revision, warned.revision),
+        "{warned:#?}\n{kept:#?}"
+    );
+    assert_eq!(kept.problems, refused.problems);
 
     std::fs::write(&config, &original).expect("write devkit.kdl");
-    status_until(&mut fixture, &mut watch, "clean again", |status| {
-        status.problems == Some(clean)
+    let clean_again = status_until(&mut fixture, &mut watch, &kept, "clean again, applied", |status| {
+        status.problems == Some(clean) && listed(status, "compositr").is_none()
     });
     fixture
         .link
@@ -384,8 +425,9 @@ fn the_overlays_status_reads_the_configuration_and_follows_its_edits() {
     let switched = status_until(
         &mut fixture,
         &mut watch,
+        &clean_again,
         "a new revision with the plugin off",
-        |status| status.revision != first.revision && menu(status).as_deref() == Some("disabled"),
+        |status| status.revision != clean_again.revision && menu(status).as_deref() == Some("disabled"),
     );
     assert!(
         switched.reloaded.is_some(),

@@ -156,16 +156,24 @@ The top left is about the session:
 - `rev`: the revision of the configuration in force, which goes up each time the session takes a changed one. After
   `reloaded` is how long ago the devkit saw it change. The devkit cannot tell when the revision it found on starting was
   made, so that one has no time;
-- `problems`: how many errors and warnings the file has, counted as `gnoblinctl config validate` lists them. `refused`
-  follows when an error makes the session refuse the file and keep the revision it had;
+- `problems`: how many errors and warnings the file has, counted as `gnoblinctl config validate` lists them. An
+  optional include whose file is missing is one warning. A section with a wrong value is a problem too, but the
+  session still takes the rest of the file, and that section keeps the value it had. `refused` follows when the file
+  cannot be read at all, for example after a syntax error: the session then keeps the revision it had;
 - `Plugins`: how many plugins are loaded, off and failed, then each plugin in load order with its state, as
-  `gnoblinctl plugin list` reports it. `loaded` is running, `reloading` is running with a reload waiting, `off` is
-  switched off, and `stopped` (counted as off) means the plugin asked to stop. `failed`, `missing` (its file was not
-  found) and `degraded` (it was stopped for taking too long) count as failed. More than six plugins are listed in two
-  columns.
+  `gnoblinctl plugin list` reports it. More than six plugins are listed in two columns.
+
+A plugin's state is one of these:
+
+- `loaded`: it is running.
+- `reloading`: it is running, and a reload of it is waiting.
+- `off`: it is switched off. `stopped` means it asked to stop, and counts as off.
+- `failed`: it did not start. `missing` means its file was not found, and `degraded` means it was stopped for taking
+  too long. Both count as failed.
 
 The devkit reads the configuration and plugin lines once a second while the overlay is shown. It reads the file
-itself again only when the revision changes or one of the files it read from changed on disk.
+itself again only when the revision changes or something it reads from changed on disk, such as an included file
+appearing.
 
 The top right is about the system:
 
@@ -195,7 +203,7 @@ A value is light while it is in its range, and yellow or red when it is out of i
 | frame time (ms)      | over one refresh period                                | over two refresh periods                |
 | `draw`, `show` (ms)  | over half a refresh period                             | over one refresh period                 |
 | `missed`             | any                                                    | more than 1 in 100 of the frames shown  |
-| `problems`           | any                                                    | an error, and the file was refused      |
+| `problems`           | any                                                    | the file was refused                    |
 | plugin state         |                                                        | `failed`, `missing` or `degraded`       |
 | `failed` plugins     |                                                        | any                                     |
 | `Renderer`           | `software` when the devkit asked for a GPU renderer    |                                         |

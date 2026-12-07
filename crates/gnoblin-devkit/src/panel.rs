@@ -443,8 +443,8 @@ pub fn shown_path(path: &Path, home: Option<&Path>) -> String {
 }
 
 /// The session's configuration, each line only when it was read: `Config: <file>`; `rev 4`, then `  reloaded 12 s ago`
-/// once the devkit saw the revision change; `2 problems`, yellow with any problem and red, with `refused`, when an error
-/// made the session refuse the file and keep the revision in force.
+/// once the devkit saw the revision change; `2 problems`, yellow with any problem and red, with `refused`, when the
+/// files left no document, so the session refused the file and kept the revision in force.
 #[must_use]
 pub fn config_lines(status: &SessionStatus, now: Instant, home: Option<&Path>) -> Vec<Line> {
     let mut lines = Vec::new();

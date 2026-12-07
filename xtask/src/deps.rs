@@ -2055,6 +2055,7 @@ mod tests {
                 "gnoblin-devkit",
                 &[
                     "gnoblin-client",
+                    "gnoblin-config",
                     "gnoblin-kdl",
                     "gnoblin-log",
                     "gnoblin-model",
@@ -2076,8 +2077,8 @@ mod tests {
             ]),
             vec![
                 "gnoblin-devkit -> gnoblin-compositor [devkit-isolation]: `gnoblin-devkit` is a client of the session and \
-                 may depend only on gnoblin-client, gnoblin-kdl, gnoblin-log, gnoblin-model, gnoblin-plugin-lookup, \
-                 gnoblin-proto among workspace crates, not `gnoblin-compositor`"
+                 may depend only on gnoblin-client, gnoblin-config, gnoblin-kdl, gnoblin-log, gnoblin-model, \
+                 gnoblin-plugin-lookup, gnoblin-proto among workspace crates, not `gnoblin-compositor`"
                     .to_owned(),
                 "gnoblinctl -> gnoblin-devkit [devkit-isolation]: nothing may depend on `gnoblin-devkit`, a developer \
                  application; `gnoblinctl` does"
