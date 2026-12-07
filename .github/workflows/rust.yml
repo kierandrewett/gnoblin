@@ -89,6 +89,10 @@ jobs:
     name: Devkit workspace format, lint, test, licences
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Every test session copies each bundled plugin into its runtime directory, a tmpfs under /run/user, and keeps the
+    # copies mapped. With debug info the plugins of a few parallel sessions fill it ("No space left on device").
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Check out the tree without submodules
         uses: actions/checkout@v7
