@@ -126,7 +126,7 @@ fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
 
 /// The windows' app ids in the order the tree draws them, back to front: the windows that have a parent by their place among its
 /// siblings, then the parentless windows, which the tree draws above everything under the root, in the order they were made.
-fn draw_order(session: &Gnoblin) -> Vec<String> {
+pub(super) fn draw_order(session: &Gnoblin) -> Vec<String> {
     let mut windows: Vec<_> = snapshot(&session.ipc())
         .into_iter()
         .filter(|node| node.class == "window")

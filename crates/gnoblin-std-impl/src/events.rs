@@ -80,6 +80,8 @@ impl State {
             policy: Policy::default(),
             wm: crate::policy::WmSettings::default(),
             last_focus: None,
+            focus_count: 0,
+            show_handoff: None,
             active_written: None,
             list_written: None,
             shown_written: None,
@@ -228,6 +230,14 @@ impl State {
         if matches!(property, "focused" | "fullscreen" | "maximised") {
             // The layout pass reads these three flags of every window of a workspace (`plan_workspace`): it reads them again.
             self.scan_again(id);
+        }
+        if property == "focused"
+            && value.as_bool() == Some(true)
+            && let Some(rec) = self.rec.get_mut(&id)
+        {
+            // The window took the keyboard: showing its workspace gives the keyboard back to the window that had it last.
+            self.focus_count += 1;
+            rec.focused_at = self.focus_count;
         }
         if matches!(property, "fullscreen" | "maximised")
             && let Some(rec) = self.rec.get_mut(&id)

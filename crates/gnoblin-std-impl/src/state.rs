@@ -81,6 +81,9 @@ pub(crate) struct ClientRec {
     pub(crate) last_pos: (f64, f64),
     /// The edges a pointer resize holds where it put them, until the client has drawn its size.
     pub(crate) anchor: Option<ResizeAnchor>,
+    /// When the window last took the keyboard, as a count of the times any window took it (`State::focus_count`); 0 when it never has.
+    /// Showing a workspace gives the keyboard to its window with the highest.
+    pub(crate) focused_at: u64,
 }
 
 /// The edges a pointer resize holds: the right edge when the drag moves the left one, the bottom edge when it moves the top one.
@@ -234,6 +237,12 @@ pub(crate) struct State {
     pub(crate) wm: crate::policy::WmSettings,
     /// The window that last had the keyboard, kept while no window has it, until another window takes it.
     pub(crate) last_focus: Option<NodeId>,
+    /// How many times a window took the keyboard: the clock of `ClientRec::focused_at`.
+    pub(crate) focus_count: u64,
+    /// The keyboard the last `show_workspace` moved: from the window it left on a workspace no output shows any more, to the window it
+    /// gave it to (none when the shown workspace has no window). While nothing else has taken the keyboard, that window coming to the
+    /// shown workspace (a sticky window another plugin moves after the show) takes it back.
+    pub(crate) show_handoff: Option<(NodeId, Option<NodeId>)>,
     /// The id of the workspace this library last wrote to the seat's `active_workspace`, which the compositor serves to a client of
     /// `ext-workspace-v1` (`desks.rs`, `State::publish_active_workspace`).
     pub(crate) active_written: Option<String>,

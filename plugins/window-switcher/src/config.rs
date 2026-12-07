@@ -33,7 +33,7 @@ pub(crate) enum Scope {
     All,
 }
 
-/// A modifier a chord holds, by the evdev keys that hold it.
+/// A modifier a chord holds, by the keysyms of the keys that hold it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Modifier {
     Alt,
@@ -55,13 +55,18 @@ impl Modifier {
         })
     }
 
-    /// The evdev codes of the left and right key of the modifier.
-    pub(crate) fn codes(self) -> [u32; 2] {
+    /// The keysyms of the keys that hold the modifier: its left and right key, and Meta's for Alt. A key is known by what the
+    /// keymap makes it, so a layout that moves a modifier to another key (`caps:super`, `altwin:swap_alt_win`) moves it here too.
+    pub(crate) fn keysyms(self) -> &'static [u32] {
         match self {
-            Modifier::Alt => [56, 100],
-            Modifier::Shift => [42, 54],
-            Modifier::Ctrl => [29, 97],
-            Modifier::Super => [125, 126],
+            // Alt_L, Alt_R, Meta_L, Meta_R.
+            Modifier::Alt => &[0xffe9, 0xffea, 0xffe7, 0xffe8],
+            // Shift_L, Shift_R.
+            Modifier::Shift => &[0xffe1, 0xffe2],
+            // Control_L, Control_R.
+            Modifier::Ctrl => &[0xffe3, 0xffe4],
+            // Super_L, Super_R.
+            Modifier::Super => &[0xffeb, 0xffec],
         }
     }
 }

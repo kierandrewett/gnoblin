@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gnoblin_backend::{DeviceInfo, DeviceKind, InputEvent, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample};
 use gnoblin_compositor::OutputTap;
-use gnoblin_compositor::plugin_hooks::{AxisSource, HookOwner, HookedInput, InputFilter, PluginHooks, Verdict};
+use gnoblin_compositor::plugin_hooks::{
+    AxisSource, FilterContext, HookOwner, HookedInput, InputFilter, PluginHooks, Verdict,
+};
 use gnoblin_types::DeviceId;
 use support::{Session, private_directory, wait_for};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -26,7 +28,7 @@ type Seen = Arc<Mutex<Vec<HookedInput>>>;
 struct Recorder(Seen);
 
 impl InputFilter for Recorder {
-    fn filter(&self, event: &mut HookedInput, _: u64, _: &mut Vec<HookedInput>) -> Verdict {
+    fn filter(&self, event: &mut HookedInput, _: &FilterContext<'_>, _: &mut Vec<HookedInput>) -> Verdict {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

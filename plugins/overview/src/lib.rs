@@ -6,7 +6,7 @@
 //!   close it too: `call "overview::toggle"`.
 //! - The windows fly from their places to their workspace's card as it opens, and back as it closes.
 //! - A click on a window shows its workspace and focuses it; a click on a card shows that workspace; a click elsewhere closes
-//!   the overview. A window dragged to another card moves to that workspace.
+//!   the overview. A window dragged to another card moves to that workspace, and a dropped window is raised.
 //! - Its block of `config.kdl` sets the corner (`hot-corner`, or `none`), how long the pointer rests there (`hot-corner-delay`),
 //!   whether Super taps (`super-tap`) and the pinch's fingers (`pinch-fingers`, or `false`).
 //!
@@ -640,7 +640,9 @@ fn released(shared: &Shared, host: &Host, x: f64, y: f64) -> gnoblin::Result<()>
     Ok(())
 }
 
-/// A dragged window let go at `x`, `y`: on another workspace's card it moves there; it then flies to its place on its card.
+/// A dragged window let go at `x`, `y`: on another workspace's card it moves there; it then flies to its place on its card. The
+/// drag drew it over the other windows, so it is raised: on its workspace it stays over the windows it was drawn over, and the
+/// overview's order of windows, which picks the topmost under a click, puts it last.
 fn dropped(shared: &Shared, index: usize, x: f64, y: f64, animate: bool) -> gnoblin::Result<()> {
     let overview = &mut *shared.borrow_mut();
     let Some(open) = overview.open.as_mut() else {
@@ -655,10 +657,13 @@ fn dropped(shared: &Shared, index: usize, x: f64, y: f64, animate: bool) -> gnob
         window.card = card;
         window.real = rect_of(&window.client);
     }
-    let window = &mut open.windows[index];
+    open.windows[index..].rotate_left(1);
+    let last = open.windows.len() - 1;
+    let window = &mut open.windows[last];
     window.slot = layout::place(window.real, open.output, open.cards[window.card]);
     move_to(&window.holder, "x", window.slot.x, animate)?;
     move_to(&window.holder, "y", window.slot.y, animate)?;
+    window.client.raise()?;
     Ok(())
 }
 

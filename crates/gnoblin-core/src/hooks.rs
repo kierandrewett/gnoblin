@@ -242,6 +242,12 @@ pub struct InputEvent<'a> {
     pub angle: f64,
     /// A joining device's name; empty otherwise. A change is ignored.
     pub name: &'a str,
+    /// A key's symbol (an XKB keysym) on the first level of the seat's active layout: what the keymap makes the key with no
+    /// modifier held (`0xffeb` `Super_L`, `0xffe9` `Alt_L`, `0x61` `a`). It follows the keymap, so an XKB option that moves a
+    /// modifier (`caps:super`, `altwin:swap_alt_win`) or a virtual keyboard's own keymap changes the symbol of a [`code`](Self::code):
+    /// know a key by this, not by its code. Zero for a code the keymap has no symbol for, for every other kind, and on a core too
+    /// old to tell it. A change is ignored.
+    pub keysym: u32,
 }
 
 impl InputEvent<'static> {
@@ -340,6 +346,7 @@ impl InputEvent<'static> {
             scale: 1.0,
             angle: 0.0,
             name: "",
+            keysym: 0,
         }
     }
 }
@@ -381,6 +388,7 @@ impl<'a> InputEvent<'a> {
             scale: raw.scale,
             angle: raw.angle,
             name,
+            keysym: raw.keysym,
         })
     }
 
@@ -404,6 +412,7 @@ impl<'a> InputEvent<'a> {
             scale: self.scale,
             angle: self.angle,
             name: GnoblinStr::borrowed(self.name),
+            keysym: self.keysym,
         }
     }
 }
@@ -725,19 +734,27 @@ where
     // compositor thread only, never twice at once.
     let f = unsafe { &*user.cast::<F>() };
     // SAFETY: the core passes pointers valid until this returns.
-    let (Some(raw), Some(sink)) = (unsafe { event.as_mut() }, unsafe { inject.as_ref() }) else {
+    let (false, Some(sink)) = (event.is_null(), unsafe { inject.as_ref() }) else {
         return abi::HOOK_PASS;
     };
+    // A core older than this SDK hands a shorter event: only the bytes its `size` covers are read and written back, and the fields
+    // past them read as a blank event's (a keysym of zero).
+    // SAFETY: `event` starts with its `size` and is readable for that many bytes.
+    let given = (unsafe { event.cast::<u32>().read() } as usize).min(size_of::<GnoblinInputEvent>());
+    let mut raw = InputEvent::blank(InputKind::Key).raw();
+    // SAFETY: `given` bytes are readable at `event` and fit in `raw`, whose layout is the current one.
+    unsafe { core::ptr::copy_nonoverlapping(event.cast::<u8>(), (&raw mut raw).cast::<u8>(), given) };
     // SAFETY: the core lends the device's name for the call, which `view` does not outlive.
-    let Some(mut view) = (unsafe { InputEvent::from_raw(raw) }) else {
+    let Some(mut view) = (unsafe { InputEvent::from_raw(&raw) }) else {
         return abi::HOOK_PASS;
     };
     let mut injector = Injector { sink };
     match catch_unwind(AssertUnwindSafe(|| f(&mut view, &mut injector))) {
         Ok(Verdict::Pass) => {
-            let (size, name) = (raw.size, raw.name);
-            *raw = view.raw();
-            (raw.size, raw.name) = (size, name);
+            let mut out = view.raw();
+            (out.size, out.name) = (raw.size, raw.name);
+            // SAFETY: `event` is the core's, writable for the `given` bytes its `size` covers, for the call.
+            unsafe { core::ptr::copy_nonoverlapping((&raw const out).cast::<u8>(), event.cast::<u8>(), given) };
             abi::HOOK_PASS
         }
         Ok(Verdict::Drop) => abi::HOOK_DROP,

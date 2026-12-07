@@ -581,10 +581,12 @@ impl State {
         let was_on = from.and_then(|from| self.output_showing(from));
         self.move_client(client, Some(workspace), true);
         let now_on = self.output_showing(workspace);
-        // The window left the output it was shown on (for another, or for none), so the focus passes to a window that stays.
-        if was_focused && now_on != was_on {
+        // The window left the output it was shown on (for another, or for none), so the focus passes to a window that stays. A window
+        // that no output showed passes nothing: the windows it leaves are hidden.
+        if was_focused && was_on.is_some() && now_on != was_on {
             self.pass_focus_from(from, client);
         }
+        self.take_back_focus(client, workspace);
         if let (Some(was), Some(now)) = (was_on, now_on)
             && was != now
             && let (Some(old), Some(new)) = (
@@ -598,6 +600,30 @@ impl State {
             self.refit_client(client, &area);
         }
         Ok(true)
+    }
+
+    /// `client` came to `workspace`. When it is the window the last `show_workspace` took the keyboard from (`State::show_handoff`), the
+    /// workspace shows, and the keyboard is still where that show put it, the window takes it back: a sticky window that another plugin
+    /// moves to the workspace an output shows now, or the window a "move and follow" key moves, keeps the keyboard. Only while a plugin
+    /// runs the focus policy.
+    fn take_back_focus(&mut self, client: NodeId, workspace: Id) {
+        let Some((left, given)) = self.show_handoff else {
+            return;
+        };
+        if left != client {
+            return;
+        }
+        self.show_handoff = None;
+        let Some(seat) = nodes::seat(&self.g) else {
+            return;
+        };
+        let holder = seat.get_node("focus").ok().flatten().map(|node| node.id().0);
+        if self.is_shown(workspace)
+            && (holder == given || holder == Some(client))
+            && crate::policy::focus_runs(self.ctx)
+        {
+            let _ = seat.set("focus", gnoblin_core::host::NodeId(client));
+        }
     }
 
     /// Moves `client`, and the rectangles it returns to (the one it floats at, the one it floated at before it snapped), by (`dx`,

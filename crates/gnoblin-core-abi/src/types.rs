@@ -1474,6 +1474,12 @@ abi_structs! {
         pub angle: f64,
         /// `INPUT_DEVICE_ADDED`: the device's name, lent for the call. Read only: a change is ignored.
         pub name: GnoblinStr,
+        /// `INPUT_KEY`: the key's symbol (an XKB keysym) on the first level of the seat's active layout, what the keymap makes the key
+        /// with no modifier held (`Super_L`, `Alt_L`, `a`, `Return`). It follows the keymap: an XKB option that moves a modifier
+        /// (`caps:super`, `altwin:swap_alt_win`) and a virtual keyboard's own keymap change the symbol of a `code`. Each filter is told
+        /// the symbol of the `code` it is given, so a filter after one that changed the code reads the new code's. Zero (`NoSymbol`)
+        /// for a code the keymap has no symbol for, and for every other kind. Read only: a change is ignored.
+        pub keysym: u32,
     }
 
     /// Where a filter hook injects events (`GnoblinInputHookFn`'s `inject`). `push` copies `event` (read up to its `size`) and

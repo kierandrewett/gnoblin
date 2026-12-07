@@ -216,9 +216,20 @@ fn what_a_window_gets_when_it_opens_is_applied_once_and_a_move_after_a_title_cha
     let mut panel = Panel::connect(&session.wayland());
     keys.super_plus(KEY_2);
     session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
+    // Workspace 1's windows stay drawn while the switch slides; once first is hidden, so is every window left on workspace 1.
+    session.wait_for("first is hidden with workspace 1", |session| {
+        flag(session, "first", "visible") == Some(false)
+    });
     session.wait_for("pinned still shows on workspace 2", |session| {
         flag(session, "pinned", "visible") != Some(false)
     });
+    std::thread::sleep(QUIET);
+    assert_ne!(
+        flag(&session, "pinned", "visible"),
+        Some(false),
+        "pinned stays shown\n{}",
+        session.log_text()
+    );
     session.wait_for("elsewhere shows on workspace 2", |session| {
         flag(session, "elsewhere", "visible") != Some(false)
     });

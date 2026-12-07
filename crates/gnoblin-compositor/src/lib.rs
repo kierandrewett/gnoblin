@@ -108,9 +108,9 @@ pub mod plugin_hooks {
     };
     pub use gnoblin_types::{DeviceId, OutputId, Point, PointF};
     pub use gnoblin_wayland::{
-        AxisSource, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg, InputFilter,
-        OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis, ScrollFrame,
-        Verdict,
+        AxisSource, FilterContext, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg,
+        InputFilter, OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis,
+        ScrollFrame, Verdict,
     };
 }
 mod renderer;

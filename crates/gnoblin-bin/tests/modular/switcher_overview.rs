@@ -6,7 +6,9 @@
 //!   window on another workspace and shows that workspace.
 //! - A tap of Super and the hot corner open the overview, with a `view` of each window, a window of a workspace no output shows
 //!   included; Escape closes it. A click on a workspace's card shows that workspace, a window dragged to another card moves to
-//!   that workspace, and a click on a window focuses it.
+//!   that workspace and is raised over the windows there, and a click on a window focuses it.
+//! - Showing a workspace, with Super+N or a click on its card, gives the keyboard to the window used last there, or to nobody when
+//!   it is empty; a sticky window that has the keyboard keeps it.
 
 use std::time::Duration;
 
@@ -15,10 +17,11 @@ use crate::support::{flag_of, snapshot};
 use gnoblin_proto::tree::snapshot_node::Properties;
 
 use super::bundled_plugins::{FOUR, start};
-use super::desktop_windows::{NO_PINGS, SCREEN, open, shows, wait_focused};
+use super::desktop_windows::{NO_PINGS, SCREEN, draw_order, open, shows, wait_focused};
 
 /// The evdev codes of the keys the tests press.
 const KEY_ESCAPE: u32 = 1;
+const KEY_1: u32 = 2;
 const KEY_2: u32 = 3;
 const KEY_TAB: u32 = 15;
 const KEY_LEFTMETA: u32 = 125;
@@ -139,12 +142,30 @@ fn begin(extra: &str) -> (Prefix, Gnoblin) {
     if extra.contains("window-switcher scope") {
         blocks.push("window-switcher");
     }
+    if extra.contains("window-rules {") {
+        blocks.push("window-rules");
+    }
     for plugin in blocks {
         session.wait_log(&format!("the plugin {plugin} runs"), |line| {
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
     (prefix, session)
+}
+
+/// Whether the window of `app` has the keyboard.
+fn focused(session: &Gnoblin, app: &str) -> bool {
+    flag_of(&session.ipc(), app, "focused")
+}
+
+/// Shows the `index`th workspace with a click on its card in the overview, opened with a tap of Super; `app` is a window the overview
+/// draws.
+fn click_card(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut Pointer, app: &str, index: usize) {
+    open_overview(session, keys, app);
+    let (x, y) = card_centre(index);
+    pointer.move_to(x, y);
+    pointer.click(BUTTON_LEFT);
+    wait_overview_gone(session, "a click on a card closes the overview");
 }
 
 #[test]
@@ -245,7 +266,12 @@ fn a_tap_of_super_or_the_hot_corner_opens_the_overview_and_its_cards_and_windows
         hidden(session, "one")
     });
 
-    // The window of the first workspace is drawn on its card though it is hidden; dragged to the second card, it moves there.
+    // A window of the second workspace, which one is dropped over.
+    let _two = open(&mut session, "two", (400, 300));
+    wait_focused(&mut session, "two");
+
+    // The window of the first workspace is drawn on its card though it is hidden; dragged to the second card, it moves there and
+    // is raised over two, as the drag drew it.
     open_overview(&mut session, &mut keys, "one");
     let (left, top, width, height) = picture_of(&session, "one").expect("the overview draws one");
     let from = ((left + width / 2.0) as u32, (top + height / 2.0) as u32);
@@ -258,6 +284,9 @@ fn a_tap_of_super_or_the_hot_corner_opens_the_overview_and_its_cards_and_windows
     }
     pointer.button(BUTTON_LEFT, false);
     session.wait_for("one moves to the shown workspace", |session| !hidden(session, "one"));
+    session.wait_for("the dropped window is raised over two", |session| {
+        draw_order(session).last().map(String::as_str) == Some("one")
+    });
 
     // A click on its picture focuses it and closes the overview.
     // Let the picture settle in its place on the card first.
@@ -281,5 +310,66 @@ fn with_both_plugins_off_alt_tab_and_a_tap_of_super_do_nothing() {
     std::thread::sleep(QUIET);
     assert!(!shows(&session, SWITCHER) && !shows(&session, OVERVIEW));
     assert!(no_views(&session));
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+#[test]
+fn showing_a_workspace_gives_the_keyboard_to_the_window_used_last_there_or_to_nobody() {
+    let (_prefix, mut session) = begin(
+        "window-rules {\n    rule \"pinned\" {\n        match app-id=\"pinned\"\n        sticky true\n    }\n}\n",
+    );
+    let _one = open(&mut session, "one", (400, 300));
+    wait_focused(&mut session, "one");
+    let _two = open(&mut session, "two", (300, 200));
+    wait_focused(&mut session, "two");
+    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    pointer.move_to(SCREEN.0 / 2, SCREEN.1 / 2);
+
+    // Super+2 shows an empty workspace: the keyboard leaves the hidden windows for nobody.
+    keys.super_plus(KEY_2);
+    session.wait_for("workspace 2 shows, so one and two are hidden", |session| {
+        hidden(session, "one") && hidden(session, "two")
+    });
+    session.wait_for("no hidden window keeps the keyboard", |session| {
+        !focused(session, "one") && !focused(session, "two")
+    });
+    let _three = open(&mut session, "three", (400, 300));
+    wait_focused(&mut session, "three");
+
+    // Super+1: two, used last on workspace 1, takes the keyboard.
+    keys.super_plus(KEY_1);
+    session.wait_for("workspace 1 shows, so three is hidden", |session| {
+        hidden(session, "three") && !hidden(session, "two")
+    });
+    wait_focused(&mut session, "two");
+    assert!(!focused(&session, "three"), "{}", session.log_text());
+    keys.alt_plus(KEY_TAB);
+    wait_focused(&mut session, "one");
+
+    // A click on a card does the same: three on the second, then one, used last on the first.
+    click_card(&mut session, &mut keys, &mut pointer, "three", 1);
+    session.wait_for("workspace 2 shows again", |session| hidden(session, "one"));
+    wait_focused(&mut session, "three");
+    click_card(&mut session, &mut keys, &mut pointer, "one", 0);
+    session.wait_for("workspace 1 shows again", |session| hidden(session, "three"));
+    wait_focused(&mut session, "one");
+    assert!(!focused(&session, "two"), "{}", session.log_text());
+
+    // A sticky window with the keyboard goes with the shown workspace and keeps the keyboard.
+    let _pinned = open(&mut session, "pinned", (300, 200));
+    wait_focused(&mut session, "pinned");
+    keys.super_plus(KEY_2);
+    session.wait_for("workspace 2 shows, so one is hidden", |session| {
+        hidden(session, "one") && !hidden(session, "three")
+    });
+    session.wait_for("pinned goes with workspace 2", |session| !hidden(session, "pinned"));
+    wait_focused(&mut session, "pinned");
+    std::thread::sleep(QUIET);
+    assert!(
+        focused(&session, "pinned") && !focused(&session, "three") && !focused(&session, "one"),
+        "pinned keeps the keyboard\n{}",
+        session.log_text()
+    );
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

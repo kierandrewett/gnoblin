@@ -74,6 +74,10 @@ A key past the last declared workspace does nothing, so with three workspaces `S
 Switching shows the new workspace with a slide of a quarter of a second, and hides the other workspace's windows completely:
 nothing of them is drawn and they take no pointer input until you come back.
 
+The keyboard goes with you: to the window you used last on the workspace you switch to, or to no window when that
+workspace is empty. A window kept on every workspace (a `sticky` [window rule](/guides/window-rules)) that had the
+keyboard keeps it.
+
 ### Workspace keys
 
 The `workspace-switcher` plugin also exports functions that a [shortcut](/guides/shortcuts) binds to a key with `call`:

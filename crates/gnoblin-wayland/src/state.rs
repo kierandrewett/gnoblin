@@ -2384,10 +2384,7 @@ impl State {
     /// same gates every input event meets, and then routed as a wheel is.
     pub(crate) fn input_scroll(&mut self, scroll: gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame) {
         if !self.input_filtered {
-            let filtered = self.plugin_hooks.filter_input(
-                crate::plugin_hooks::HookedInput::Scroll(scroll),
-                crate::plugin_hooks::monotonic_us(),
-            );
+            let filtered = self.filter_input(crate::plugin_hooks::HookedInput::Scroll(scroll));
             self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
             return;
         }
@@ -5087,10 +5084,7 @@ impl Host for State {
         // The plugins' input filters see the event before anything routes it, and what they inject is routed right after it. The
         // routing below runs once for the filtered event and once for each injected one, none of which meets the filters again.
         if !self.input_filtered {
-            let filtered = self.plugin_hooks.filter_input(
-                crate::plugin_hooks::HookedInput::Event(event),
-                crate::plugin_hooks::monotonic_us(),
-            );
+            let filtered = self.filter_input(crate::plugin_hooks::HookedInput::Event(event));
             self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
             return;
         }

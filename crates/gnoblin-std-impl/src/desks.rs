@@ -571,7 +571,8 @@ impl State {
     /// Shows a workspace on an output, swapping it with the one that output showed; the windows slide when `duration_ms` asks. Asked for no
     /// output in particular (a key, a gesture), a workspace another output already shows stays there and that output takes the keyboard
     /// instead (while a plugin runs the focus policy), as sway focuses it: nothing is swapped. The one the output under the pointer shows
-    /// already takes the keyboard back from another output's window.
+    /// already takes the keyboard back from another output's window. A swap that hides the window with the keyboard, or that happens while
+    /// no window has it, gives it to the shown workspace (`focus_workspace`).
     pub(crate) fn show_workspace(
         &mut self,
         workspace: Id,
@@ -616,7 +617,7 @@ impl State {
             .find(|candidate| candidate.id != desk && candidate.shown == Some(workspace))
             .map(|candidate| candidate.id);
         if output.is_none() && other.is_some() {
-            self.focus_workspace(workspace);
+            self.focus_workspace(workspace, None);
             return Ok(());
         }
         // The output under the pointer shows it already: the keyboard, when it is on another output's window, comes back to it.
@@ -627,7 +628,7 @@ impl State {
                 .and_then(|rec| rec.workspace)
                 != Some(workspace)
             {
-                self.focus_workspace(workspace);
+                self.focus_workspace(workspace, None);
             }
             return Ok(());
         }
@@ -651,12 +652,30 @@ impl State {
                 progress,
             });
         }
+        // The keyboard never stays on a window that no output shows any more (Super+N and a click on an overview card left it on the
+        // hidden workspace), and the keyboard of nobody goes to the shown workspace. A window that has no workspace is never hidden by
+        // one, so it keeps the keyboard, and so does anything else that holds it (a panel, the lock screen).
+        let focused = nodes::focused_window(&self.g, &self.clients);
+        let hidden = focused.filter(|client| {
+            self.rec
+                .get(client)
+                .and_then(|rec| rec.workspace)
+                .is_some_and(|on| !self.is_shown(on))
+        });
+        let nobody = nodes::seat(&self.g).is_some_and(|seat| seat.get_node("focus").ok().flatten().is_none());
+        self.show_handoff = None;
+        if nobody || hidden.is_some() {
+            self.focus_workspace(workspace, hidden);
+        }
         Ok(())
     }
 
-    /// Gives the keyboard to the topmost window of `workspace` that shows (not minimised), or to nobody when it has none: the keyboard
-    /// goes to the output that shows it. Only while a plugin runs the focus policy: with none, the keyboard stays where it is.
-    fn focus_workspace(&self, workspace: Id) {
+    /// Gives the keyboard to the window of `workspace` that had it last, or to its topmost window when none of them has had it, among
+    /// the ones that show (not minimised); to nobody when it has none. The keyboard goes to the output that shows it. `left` is the window
+    /// the keyboard leaves on a workspace no output shows any more: it takes the keyboard back if it comes to the shown workspace before
+    /// another window takes it (`State::show_handoff`). Only while a plugin runs the focus policy: with none, the keyboard stays where it
+    /// is.
+    fn focus_workspace(&mut self, workspace: Id, left: Option<NodeId>) {
         if !crate::policy::focus_runs(self.ctx) {
             return;
         }
@@ -681,12 +700,14 @@ impl State {
             Some(at) => (0, at, 0),
             None => (1, 0, *client),
         };
-        let top = clients
+        let focused_at = |client: &NodeId| self.rec.get(client).map_or(0, |rec| rec.focused_at);
+        let next = clients
             .iter()
             .copied()
             .filter(|client| nodes::alive(&self.g, *client) && !nodes::flag(&self.g, *client, "minimised"))
-            .max_by_key(place);
-        let _ = seat.set("focus", gnoblin_core::host::NodeId(top.unwrap_or(0)));
+            .max_by_key(|client| (focused_at(client), place(client)));
+        let _ = seat.set("focus", gnoblin_core::host::NodeId(next.unwrap_or(0)));
+        self.show_handoff = left.map(|left| (left, next));
     }
 
     /// Moves the keyboard `step` windows along the workspace's windows: nothing moves past either end.

@@ -39,6 +39,10 @@ window-switcher {
 Letting go of the chord's modifier switches, so a `binding` with no modifier switches only on Return. With many windows
 the pictures get smaller so the switcher fits the monitor.
 
+`Alt`, `Super` and the other modifiers are the keys your keyboard layout makes them. With an XKB option that moves a
+modifier, such as `altwin:swap_alt_win` or `caps:super`, letting go of the key your layout makes `Alt` switches. A
+virtual keyboard with its own layout works the same way.
+
 ## Overview
 
 The overview shows a card for each workspace, with its windows where they are on the monitor, on the monitor under the
@@ -47,7 +51,8 @@ pointer. The workspace the monitor shows is outlined in the accent colour.
 It opens and closes when:
 
 - The pointer rests in the top-left corner of a monitor for 150 ms.
-- You tap `Super` on its own. `Super` with another key or a click is that chord as before.
+- You tap `Super` on its own. `Super` with another key or a click is that chord as before. `Super` is the key your
+  layout makes `Super`, so after `caps:super` a tap of Caps Lock opens it too.
 - You pinch in with four fingers on the touchpad. A pinch out closes it.
 - A shortcut calls `overview::toggle`: `overview-key binding="Super+w" call="overview::toggle"` in the
   [shortcuts](/guides/shortcuts) block.
@@ -56,7 +61,7 @@ While it is open:
 
 - Click a window to show its workspace and focus the window.
 - Click a card to show that workspace.
-- Drag a window to another card to move it to that workspace.
+- Drag a window to another card to move it to that workspace. A window you drop is raised over the windows it lands on.
 - Click outside the cards, or press Escape, to close the overview.
 
 The windows fly from their places to the cards as it opens, and back as it closes; with `reduced-motion true` in the

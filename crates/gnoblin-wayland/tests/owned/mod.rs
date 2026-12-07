@@ -159,6 +159,8 @@ pub struct Extras {
     pub gles: bool,
     /// Draw with the Vulkan renderer, which draws a View on the GPU too; ignored when `gles` is set.
     pub vulkan: bool,
+    /// The plugin hooks the session calls (input filters, hit tests, frame hooks); none when `None`.
+    pub hooks: Option<gnoblin_wayland::PluginHooks>,
 }
 
 /// A session that has been created but is not running yet.
@@ -247,6 +249,7 @@ impl Session {
                 .clock
                 .unwrap_or_else(|| std::sync::Arc::new(gnoblin_wayland::SystemClock)),
             pipewire_socket: extras.pipewire_socket,
+            hooks: extras.hooks.unwrap_or_default(),
             ..crate::stock::config()
         };
         let mut headless = if extras.gles {
