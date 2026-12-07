@@ -25,8 +25,8 @@ publish = false
 # receiver and the plugin switch, which `tests/devkit.rs` drives headless. The binary (`src/main.rs`) is the window.
 
 [dependencies]
-# The client half of the IPC: outputs, casts, the remote desktop grant, plugins, reload and the still picture. The devkit
-# is a client of the session like `gnoblinctl`; it names no compositor crate.
+# The client half of the IPC: outputs, plugins, reload and the still picture. The devkit is a client of the session
+# like `gnoblinctl`; it names no compositor crate.
 gnoblin-client = { path = "../gnoblin-client" }
 # The IPC version this build speaks, for the handshake.
 gnoblin-proto = { path = "../gnoblin-proto" }
@@ -43,14 +43,11 @@ gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 # The devkit's own lines (what the log window shows tagged `[devkit]`) go through the gnoblin log, on the console the
 # session's programs use: `GNOBLIN_LOG` filters them and `GNOBLIN_LOG_FORMAT` formats them, under the role `devkit`.
 gnoblin-log = { path = "../gnoblin-log", features = ["init"] }
-# The EI protocol, client side: pointer, buttons, scroll, keys and touch sent to the session's EIS socket.
-reis = { version = "0.7.1", default-features = false }
-# The PipeWire client library: one consumer stream per output cast. The same version and feature as the export.
-pipewire = { version = "0.10", features = ["v0_3_34"] }
-# `poll` over sockets, the monotonic clock EI frames carry, and signals for the session's process. This and the entries
-# below that the root workspace also pins (`clap`, `wayland-client`, `wayland-backend`, `tempfile`, `signal-hook`) carry
-# the root's version and features; `Cargo.lock` here resolves them to the same releases as the root lock.
-rustix = { version = "1.1.6", features = ["event", "process", "time"] }
+# `poll` over sockets, signals for the session's process, and the devkit link's memory files (`fs`: the keymap) and
+# socket shutdown (`net`). This and the entries below that the root workspace also pins (`clap`, `wayland-client`,
+# `wayland-backend`, `tempfile`, `signal-hook`) carry the root's version and features; `Cargo.lock` here resolves them
+# to the same releases as the root lock.
+rustix = { version = "1.1.6", features = ["event", "fs", "net", "process"] }
 # TERM, INT and HUP turned into an orderly stop of the session the devkit started (`launch::stop_sessions_on_signals`):
 # the handler is registered in C and reported through a safe iterator, as the guardian does (`gnoblin-session`).
 signal-hook = "0.3.18"
@@ -63,7 +60,7 @@ clap = { version = "4.6.7", default-features = false, features = ["std", "help",
 eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "wayland"] }
 # The window's display handle: the host's `wl_display` the grab and the key reader share with winit.
 raw-window-handle = "0.6.2"
-# The EGL entry points that import a cast's GPU buffer (`src/egl.rs`), loaded from libEGL at run time as glutin loads
+# The EGL entry points that import a session's GPU buffer (`src/egl.rs`), loaded from libEGL at run time as glutin loads
 # it: eframe hands the window a GL context, not its EGL display. The release the lock already has through glutin.
 libloading = "0.8.9"
 # The host side of the grab and the key reader: a second queue on winit's own `wl_display` (libwayland, loaded at run
@@ -77,10 +74,9 @@ wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 # The tests' private homes and prefixes.
 tempfile = "3.23.0"
 
-# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the cast texture module
+# The window's host module (`src/host.rs`) adopts winit's `wl_display` with one `unsafe` call, the output texture module
 # (`src/texture.rs`) makes and fills a GL texture through `glow`, whose calls are all `unsafe`, the EGL module
-# (`src/egl.rs`) calls libEGL through pointers, and the cast receiver (`src/stream.rs`) duplicates the fd of a GPU
-# buffer PipeWire hands it (`duplicate_plane`). So the crate states the root workspace's lint table with
+# (`src/egl.rs`) calls libEGL through pointers. So the crate states the root workspace's lint table with
 # `unsafe_code = "deny"` and those alone allow it (Cargo.toml at the root says how).
 [lints.rust]
 unsafe_code = "deny"

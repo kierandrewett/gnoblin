@@ -104,8 +104,9 @@ A nested session shares the host's input, size, scale and clipboard, and nothing
 ### In a window with the developer viewer
 
 `gnoblin-devkit` runs a session of its own on the headless backend and shows each of its outputs in a window with a title
-bar, a menu of session actions (outputs, plugins, the log), and the session's input. It is the way to see Gnoblin draw with
-OpenGL ES or Vulkan in a window:
+bar, a menu of session actions (outputs, plugins, the log), and the session's input. The window shows what a monitor would
+show, the lock screen too while the session is locked. It shows only the session it starts. It is the way to see
+Gnoblin draw with OpenGL ES or Vulkan in a window:
 
 ```sh
 gnoblin-devkit --renderer gles -- foot
@@ -121,7 +122,7 @@ Without `--renderer`, the session draws with what `compositor.renderer` in your 
 software, as for any headless session. The **Renderer** menu starts the session again with another renderer. Your
 configuration files are not changed.
 
-The devkit's own lines, such as the renderer that started or a cast's frame rate, are in the log window tagged
+The devkit's own lines, such as the renderer that started or an output's frame rate, are in the log window tagged
 `[devkit]`. They also go to its standard error as log lines of the role `devkit`, and `GNOBLIN_LOG` and
 `GNOBLIN_LOG_FORMAT` filter and format them as they do for the session.
 
@@ -185,7 +186,7 @@ The top right is about the system:
   [what draws a monitor](/guides/monitors#read-what-draws-a-monitor));
 - `CPU`: the CPU the compositor and the devkit use, in percent of one core, so a process busy on two cores shows 200 %;
 - `Mem`: the memory the compositor and the devkit hold;
-- `Cast`: whether frames arrive as GPU buffers or shared memory.
+- `Frames`: whether frames arrive as GPU buffers or in memory.
 
 The bottom left shows a chart of frame times with one bar per frame, in the order the frames came, left to right:
 
@@ -221,7 +222,7 @@ These ranges have exceptions:
 - Missed refreshes count from the moment the output appeared. The session reports totals, not a count per time window.
 - CPU has no range. The compositor runs plugins on threads of their own, so its share of one core is not the load of
   the single thread that draws frames.
-- Mem, the GPU, the driver, the cast, the output's lines, the configuration file and its revision have no range.
+- Mem, the GPU, the driver, the frames, the output's lines, the configuration file and its revision have no range.
 
 ### On hardware
 

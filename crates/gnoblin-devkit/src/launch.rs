@@ -1,12 +1,17 @@
-//! Starting a nested Gnoblin session for the devkit, or attaching to a running one.
+//! Starting a nested Gnoblin session for the devkit.
 //!
 //! A started session is the whole session a user logs into (the guardian, its plugin host, services and portal) on the
 //! headless backend, kept apart from the desktop the devkit runs on:
 //!
-//! - its own `0700` runtime directory (`$XDG_RUNTIME_DIR/gnoblin-devkit-<pid>-<n>`), which holds its IPC, Wayland and EIS
+//! - its own `0700` runtime directory (`$XDG_RUNTIME_DIR/gnoblin-devkit-<pid>-<n>`), which holds its IPC and Wayland
 //!   sockets, and its own state and cache directories under it, so its log, output profiles and caches are its own;
 //! - its own `dbus-daemon`, so its services own their names on a bus of their own and not on the desktop's;
-//! - the desktop's PipeWire daemon (`PIPEWIRE_REMOTE`), where its screen casts are published for the devkit to read;
+//! - the devkit link ([`crate::display`]): one end of a socket pair, inherited under
+//!   [`gnoblin_proto::devkit_link::LINK_VARIABLE`], which the guardian hands to the compositor and to nothing else. Its
+//!   headless backend shows each output's frames to the devkit over it and takes the devkit window's input from it; no
+//!   path names it, so no other process reaches it;
+//! - the desktop's PipeWire daemon (`PIPEWIRE_REMOTE`), where the session publishes the screen casts its own clients
+//!   ask for (a screenshot tool, a screen recorder);
 //! - the user's configuration and data directories, so the user's plugins load, and the `config.kdl` the devkit names
 //!   with `--config`.
 //!
@@ -17,6 +22,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -25,6 +31,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use gnoblin_proto::devkit_link;
+
+use crate::display::{DisplayHandle, DisplayLink};
 use crate::renderer::{self, Renderer, RendererChoice};
 
 /// The file name of the session's Wayland socket in its runtime directory: the compositor's default socket name.
@@ -93,6 +102,8 @@ pub enum LaunchError {
     },
     /// The private bus did not start.
     Bus(String),
+    /// The devkit link could not be made.
+    Link(std::io::Error),
     /// The launcher could not be run.
     Spawn {
         /// The launcher.
@@ -127,6 +138,7 @@ impl std::fmt::Display for LaunchError {
                 )
             }
             Self::Bus(reason) => write!(formatter, "the session's D-Bus bus did not start: {reason}"),
+            Self::Link(error) => write!(formatter, "the devkit link to the session could not be made: {error}"),
             Self::Spawn { program, error } => write!(formatter, "{} could not be run: {error}", program.display()),
             Self::Exited { status, log } => write!(formatter, "the session ended before it served ({status}):\n{log}"),
             Self::Timeout { what, log } => write!(
@@ -230,16 +242,18 @@ impl OwnedSession {
     }
 }
 
-/// The session the devkit shows: one it started, or one it attached to.
+/// A session the devkit started.
 #[derive(Debug)]
 pub struct NestedSession {
     ipc: PathBuf,
     wayland: PathBuf,
     config: PathBuf,
-    bus_address: Option<String>,
+    bus_address: String,
     log: SessionLog,
-    /// A started session's number in [`LIVE`], which holds what it owns, and its runtime directory.
+    /// The session's number in [`LIVE`], which holds what it owns, and its runtime directory; `None` once stopped.
     owned: Option<(usize, PathBuf)>,
+    /// The devkit's end of the session's link: its outputs' frames, and the input sent back.
+    display: DisplayLink,
 }
 
 impl NestedSession {
@@ -272,6 +286,14 @@ impl NestedSession {
             }
         };
         let pipewire = options.pipewire.clone().unwrap_or_else(|| host_pipewire(&host_runtime));
+        let (ours, theirs) = match devkit_link::pair() {
+            Ok(pair) => pair,
+            Err(error) => {
+                stop_child(bus, Duration::ZERO);
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(LaunchError::Link(error));
+            }
+        };
         let ipc = directory.join(IPC_SOCKET_NAME);
         let wayland = directory.join(WAYLAND_SOCKET_NAME);
         let session_config = match options.renderer {
@@ -307,7 +329,29 @@ impl NestedSession {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = match command.spawn() {
+        // The session's end of the link is inheritable for this spawn alone, as the guardian hands descriptors on; the
+        // devkit's copy closes once the session has it.
+        let inheritable = rustix::io::fcntl_setfd(&theirs, rustix::io::FdFlags::empty());
+        if inheritable.is_ok() {
+            command.env(devkit_link::LINK_VARIABLE, theirs.as_raw_fd().to_string());
+        }
+        let spawned = command.spawn();
+        drop(theirs);
+        let display = match DisplayLink::new(ours) {
+            Ok(display) => display,
+            Err(error) => {
+                if let Ok(child) = spawned {
+                    stop_child(child, Duration::ZERO);
+                }
+                stop_child(bus, Duration::ZERO);
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(LaunchError::Link(error));
+            }
+        };
+        if let Err(error) = inheritable {
+            crate::log::warn!("the session was started without the devkit link: {error}");
+        }
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) => {
                 stop_child(bus, Duration::ZERO);
@@ -337,26 +381,19 @@ impl NestedSession {
             ipc,
             wayland,
             config: options.config.clone(),
-            bus_address: Some(bus_address),
+            bus_address,
             log,
             owned: Some((number, directory)),
+            display,
         };
         session.wait_serving()?;
         Ok(session)
     }
 
-    /// A session that is already running, served at `ipc` (its IPC socket) and `wayland` (its Wayland socket), whose
-    /// plugin switches edit `config`. Nothing is started and nothing is stopped.
+    /// The devkit's end of the session's link: each output's frames come from it and the window's input goes to it.
     #[must_use]
-    pub fn attach(ipc: PathBuf, wayland: PathBuf, config: PathBuf) -> Self {
-        Self {
-            ipc,
-            wayland,
-            config,
-            bus_address: None,
-            log: SessionLog::default(),
-            owned: None,
-        }
+    pub fn display(&self) -> DisplayHandle {
+        self.display.handle()
     }
 
     /// The session's IPC socket.
@@ -383,20 +420,13 @@ impl NestedSession {
         &self.log
     }
 
-    /// Whether the devkit started this session (and ends it when dropped).
-    #[must_use]
-    pub fn is_owned(&self) -> bool {
-        self.owned.is_some()
-    }
-
-    /// The runtime directory of a session the devkit started, which holds its sockets; `None` for an attached one.
+    /// The runtime directory of the session, which holds its sockets; `None` once it is stopped.
     #[must_use]
     pub fn runtime_dir(&self) -> Option<&Path> {
         self.owned.as_ref().map(|(_, directory)| directory.as_path())
     }
 
-    /// How the started session ended, once it has; `None` while it runs, for one already stopped, and for an attached
-    /// one.
+    /// How the session ended, once it has; `None` while it runs and once it is stopped.
     pub fn exited(&mut self) -> Option<ExitStatus> {
         let (number, _) = self.owned.as_ref()?;
         live()
@@ -413,10 +443,11 @@ impl NestedSession {
             (OsString::from("WAYLAND_DISPLAY"), self.wayland.clone().into_os_string()),
             (OsString::from("GNOBLIN_IPC_SOCKET"), self.ipc.clone().into_os_string()),
             (OsString::from("XDG_SESSION_TYPE"), OsString::from("wayland")),
+            (
+                OsString::from("DBUS_SESSION_BUS_ADDRESS"),
+                OsString::from(&self.bus_address),
+            ),
         ];
-        if let Some(address) = &self.bus_address {
-            env.push((OsString::from("DBUS_SESSION_BUS_ADDRESS"), OsString::from(address)));
-        }
         if let Some(display) = self.x11_display() {
             env.push((OsString::from("DISPLAY"), display));
         }
@@ -425,7 +456,7 @@ impl NestedSession {
 
     /// The display of the session's X server (`:N`), while one runs: the display argument of the `Xwayland` process
     /// among the session's descendants. The compositor publishes the same value to the programs it starts; the devkit
-    /// is not one of them, and an attached session's processes are not the devkit's to look at, so that answers `None`.
+    /// is not one of them.
     #[must_use]
     pub fn x11_display(&self) -> Option<OsString> {
         let (number, _) = self.owned.as_ref()?;
@@ -433,8 +464,7 @@ impl NestedSession {
         x11_display_under(Path::new("/proc"), root)
     }
 
-    /// The process id of a session the devkit started (its guardian, the root of its processes); `None` for an attached
-    /// one, whose processes are not the devkit's to look at, and once it is stopped.
+    /// The process id of the session (its guardian, the root of its processes); `None` once it is stopped.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
         let (number, _) = self.owned.as_ref()?;
@@ -482,8 +512,8 @@ impl NestedSession {
         Ok(pid)
     }
 
-    /// Ends a session the devkit started: TERM, then KILL after [`STOP_PATIENCE`]; then its bus, and its directory.
-    /// Nothing happens for an attached session, or one a signal already stopped ([`stop_all`]).
+    /// Ends the session: TERM, then KILL after [`STOP_PATIENCE`]; then its bus, and its directory. Nothing happens for a
+    /// session a signal already stopped ([`stop_all`]).
     pub fn stop(&mut self) {
         if let Some((number, _)) = self.owned.take() {
             let owned = live().remove(&number);
@@ -821,23 +851,5 @@ mod tests {
         if std::env::var_os("PIPEWIRE_REMOTE").is_none() {
             assert_eq!(host_pipewire(runtime), runtime.join("pipewire-0"));
         }
-    }
-
-    #[test]
-    fn an_attached_session_names_its_sockets_and_owns_nothing() {
-        let mut session = NestedSession::attach(
-            PathBuf::from("/run/x/ipc.sock"),
-            PathBuf::from("/run/x/gnoblin-wayland.sock"),
-            PathBuf::from("/home/x/.config/gnoblin/config.kdl"),
-        );
-        assert!(!session.is_owned());
-        assert!(session.exited().is_none());
-        let env = session.client_env();
-        assert!(env.contains(&(
-            OsString::from("WAYLAND_DISPLAY"),
-            OsString::from("/run/x/gnoblin-wayland.sock")
-        )));
-        assert!(env.iter().all(|(key, _)| key != "DBUS_SESSION_BUS_ADDRESS"));
-        session.stop();
     }
 }

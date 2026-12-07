@@ -2,10 +2,10 @@
 //!
 //! A [`DevkitLink`] is one `gnoblin-client` connection on the session's IPC socket. The devkit runs as the session's own
 //! user, so the connection is the session owner's and may call the owner members: the output members (`output.add`,
-//! `output.remove`, `output.list`), the screen cast and remote desktop grants the devkit gives itself (it is the user's
-//! own viewer, so it asks nobody), `plugin.list`, `config.current`, `config.reload` and `capture.screen`. It subscribes
+//! `output.remove`, `output.list`), `plugin.list`, `config.current`, `config.reload` and `capture.screen`. It subscribes
 //! to the whole object graph and keeps the `session`, `output` and `window` objects, which is where the configuration
-//! file, an output's place, size and scale come from.
+//! file, an output's place, size and scale come from. The outputs' pictures and the window's input are not the IPC's:
+//! they go over the devkit link ([`crate::display`]).
 //!
 //! Every method is blocking and answers once the session did; the window runs them on a worker thread.
 
@@ -15,17 +15,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gnoblin_client::unix::UnixTransport;
-use gnoblin_client::wire::{CastSource, CastStream, OutputRow, PluginRow};
+use gnoblin_client::wire::{OutputRow, PluginRow};
 use gnoblin_client::{Client, ClientError, Event};
 use gnoblin_model::{Fields, Filter, ObjectId, Observation, OperationOutcome, Value};
 
-use crate::input::EiSender;
 use crate::plugins::{self, SwitchError};
 use crate::stats::{CompositorFrames, RendererReport};
-
-/// The devices the devkit's remote desktop grant covers, as the RemoteDesktop portal's bitmask: keyboard, pointer and
-/// touch screen.
-const INPUT_DEVICES: u32 = 1 | 2 | 4;
 
 /// How often a wait looks at the graph again.
 const POLL: Duration = Duration::from_millis(10);
@@ -89,7 +84,7 @@ impl From<SwitchError> for DevkitError {
 /// One output of the session, as the devkit shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DevkitOutput {
-    /// Its number: what casts, `output.remove` and EIS regions name it by.
+    /// Its number: what `output.remove` names it by.
     pub number: u64,
     /// Its `output` object.
     pub object: ObjectId,
@@ -179,8 +174,6 @@ pub struct DevkitLink {
     numbers: BTreeMap<ObjectId, (u64, String)>,
     /// The `config.kdl` plugin switches are written to.
     config: PathBuf,
-    /// Numbers the cast and remote desktop sessions this link names.
-    next_session: u64,
 }
 
 impl std::fmt::Debug for DevkitLink {
@@ -215,7 +208,6 @@ impl DevkitLink {
             objects: BTreeMap::new(),
             numbers: BTreeMap::new(),
             config,
-            next_session: 0,
         };
         for view in snapshot.objects() {
             link.keep(view.id(), view.ty().name(), view.properties().clone());
@@ -515,91 +507,6 @@ impl DevkitLink {
                 code: code.as_str().to_owned(),
             }),
         }
-    }
-
-    /// Starts the screen cast of output `number`, as a cast the devkit grants itself, and answers the session name
-    /// (for [`DevkitLink::end_cast`]) and the stream.
-    ///
-    /// # Errors
-    ///
-    /// The session's refusal (locked, no such output, no PipeWire daemon).
-    pub fn start_cast(&mut self, number: u64) -> Result<(String, CastStream), DevkitError> {
-        self.next_session = self.next_session.saturating_add(1);
-        let session = format!("/devkit/cast/{number}/{}", self.next_session);
-        let session_error = |error| DevkitError::Session {
-            action: "starting an output's screen cast",
-            error,
-        };
-        self.client
-            .cast_grant(&session, CastSource::Output(number))
-            .map_err(session_error)?;
-        match self.client.cast_start(&session) {
-            Ok(stream) => Ok((session, stream)),
-            Err(error) => {
-                let _ = self.client.cast_end(&session);
-                Err(session_error(error))
-            }
-        }
-    }
-
-    /// Ends the screen cast `session`.
-    ///
-    /// # Errors
-    ///
-    /// The session's refusal.
-    pub fn end_cast(&mut self, session: &str) -> Result<(), DevkitError> {
-        self.client.cast_end(session).map_err(|error| DevkitError::Session {
-            action: "ending an output's screen cast",
-            error,
-        })
-    }
-
-    /// Grants the devkit a remote desktop session for the keyboard, pointer and touch screen, connects to its EIS
-    /// socket, and answers the session name (for [`DevkitLink::end_input`]) and the sender. The sender's absolute
-    /// devices cover the outputs the session has now; after the layout changes, end it and connect again.
-    ///
-    /// # Errors
-    ///
-    /// The session's refusal, or the EIS connection's error.
-    pub fn connect_input(&mut self) -> Result<(String, EiSender), DevkitError> {
-        self.next_session = self.next_session.saturating_add(1);
-        let session = format!("/devkit/input/{}", self.next_session);
-        let session_error = |error| DevkitError::Session {
-            action: "connecting the devkit's input",
-            error,
-        };
-        self.client
-            .remote_grant(&session, INPUT_DEVICES)
-            .map_err(session_error)?;
-        let path = match self.client.remote_connect(&session) {
-            Ok(path) => path,
-            Err(error) => {
-                let _ = self.client.remote_end(&session);
-                return Err(session_error(error));
-            }
-        };
-        match EiSender::connect(Path::new(&path)) {
-            Ok(sender) => Ok((session, sender)),
-            Err(error) => {
-                let _ = self.client.remote_end(&session);
-                Err(DevkitError::Io {
-                    action: "connecting to the session's EIS socket",
-                    error,
-                })
-            }
-        }
-    }
-
-    /// Ends the remote desktop session `session`: its EIS connection ends.
-    ///
-    /// # Errors
-    ///
-    /// The session's refusal.
-    pub fn end_input(&mut self, session: &str) -> Result<(), DevkitError> {
-        self.client.remote_end(session).map_err(|error| DevkitError::Session {
-            action: "ending the devkit's input",
-            error,
-        })
     }
 
     /// Every plugin of the session, in load order, with its state.

@@ -1,17 +1,18 @@
-//! The EGL calls that import a cast's GPU buffer (a dmabuf) into the window's GL context.
+//! The EGL calls that import a session's frame in a GPU buffer (a dmabuf) into the window's GL context.
 //!
 //! eframe draws with GL through glutin's EGL and hands the window a `glow` context, not the EGL display. The import needs
-//! three entry points glutin does not expose: `eglCreateImageKHR` with `EGL_LINUX_DMA_BUF_EXT`, `eglDestroyImageKHR`
-//! and `glEGLImageTargetTexture2DOES`. They are loaded from `libEGL.so.1` at run time, as glutin loads EGL, and called
-//! on the window's thread with eframe's context current, against the display that context is on
-//! (`eglGetCurrentDisplay`). Every call is `unsafe` (a C function through a pointer), so this module alone allows
-//! `unsafe_code` (the crate denies it).
+//! four entry points glutin does not expose: `eglCreateImageKHR` with `EGL_LINUX_DMA_BUF_EXT`, `eglDestroyImageKHR`,
+//! `glEGLImageTargetTexture2DOES`, and `eglQueryDmaBufModifiersEXT`, which says the format and modifier pairs the session
+//! may draw its frames into. They are loaded from `libEGL.so.1` at run time, as glutin loads EGL, and called on the
+//! window's thread with eframe's context current, against the display that context is on (`eglGetCurrentDisplay`).
+//! Every call is `unsafe` (a C function through a pointer), so this module alone allows `unsafe_code` (the crate denies
+//! it).
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, c_char, c_void};
 use std::os::fd::AsRawFd as _;
 
-use gnoblin_devkit::stream::{CastPixels, GpuFrame};
+use gnoblin_devkit::display::GpuFrame;
 
 type Display = *mut c_void;
 type Image = *mut c_void;
@@ -31,14 +32,11 @@ const EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT: i32 = 0x3443;
 const EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT: i32 = 0x3444;
 const GL_TEXTURE_2D: u32 = 0x0DE1;
 
-/// The DRM fourcc of `pixels`: `argb8888` and `xrgb8888` are the session's `BGRA` and `BGRx` bytes.
-fn fourcc(pixels: CastPixels) -> u32 {
-    let code = match pixels {
-        CastPixels::Bgra => *b"AR24",
-        CastPixels::Bgrx => *b"XR24",
-    };
-    u32::from_le_bytes(code)
-}
+/// The DRM modifier of a linear buffer, which every driver that imports dmabufs reads.
+const LINEAR: u64 = 0;
+
+/// The formats a session's frame comes in: `argb8888` and `xrgb8888`, the 32-bit colour formats every renderer draws.
+const FOURCCS: [u32; 2] = [u32::from_le_bytes(*b"AR24"), u32::from_le_bytes(*b"XR24")];
 
 /// The attribute list `eglCreateImageKHR` imports `frame` with: its size, layout, fd, offset, stride and modifier.
 pub fn import_attributes(frame: &GpuFrame) -> Vec<i32> {
@@ -50,7 +48,7 @@ pub fn import_attributes(frame: &GpuFrame) -> Vec<i32> {
         EGL_HEIGHT,
         int(frame.height),
         EGL_LINUX_DRM_FOURCC_EXT,
-        int(fourcc(frame.pixels)),
+        int(frame.fourcc),
         EGL_DMA_BUF_PLANE0_FD_EXT,
         frame.fd.as_raw_fd(),
         EGL_DMA_BUF_PLANE0_OFFSET_EXT,
@@ -71,6 +69,7 @@ pub struct Egl {
     create_image: unsafe extern "C" fn(Display, *mut c_void, u32, *mut c_void, *const i32) -> Image,
     destroy_image: unsafe extern "C" fn(Display, Image) -> u32,
     image_target_texture: unsafe extern "C" fn(u32, Image),
+    query_modifiers: unsafe extern "C" fn(Display, i32, i32, *mut u64, *mut u32, *mut i32) -> u32,
     // Declared last, so it is dropped after the functions above that point into it.
     _library: libloading::Library,
 }
@@ -135,9 +134,10 @@ impl Egl {
         let create = address(c"eglCreateImageKHR")?;
         let destroy = address(c"eglDestroyImageKHR")?;
         let target = address(c"glEGLImageTargetTexture2DOES")?;
-        // SAFETY: the pointers EGL answered for these names, which have these signatures (EGL_KHR_image_base and
-        // GL_OES_EGL_image).
-        let (create_image, destroy_image, image_target_texture) = unsafe {
+        let query = address(c"eglQueryDmaBufModifiersEXT")?;
+        // SAFETY: the pointers EGL answered for these names, which have these signatures (EGL_KHR_image_base,
+        // GL_OES_EGL_image and EGL_EXT_image_dma_buf_import_modifiers).
+        let (create_image, destroy_image, image_target_texture, query_modifiers) = unsafe {
             (
                 std::mem::transmute::<
                     *mut c_void,
@@ -145,6 +145,10 @@ impl Egl {
                 >(create),
                 std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Display, Image) -> u32>(destroy),
                 std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32, Image)>(target),
+                std::mem::transmute::<
+                    *mut c_void,
+                    unsafe extern "C" fn(Display, i32, i32, *mut u64, *mut u32, *mut i32) -> u32,
+                >(query),
             )
         };
         Ok(Self {
@@ -152,8 +156,63 @@ impl Egl {
             create_image,
             destroy_image,
             image_target_texture,
+            query_modifiers,
             _library: library,
         })
+    }
+
+    /// The format and modifier pairs the session may draw its frames into for this display to import: the modifiers the
+    /// driver lists for `argb8888` and `xrgb8888` (those it can only sample as external images left out), and linear,
+    /// which every importer reads.
+    #[must_use]
+    pub fn formats(&self) -> Vec<(u32, u64)> {
+        let mut formats = Vec::new();
+        for fourcc in FOURCCS {
+            let code = i32::from_ne_bytes(fourcc.to_ne_bytes());
+            let mut count = 0i32;
+            // SAFETY: the display is the loading context's; a zero-length query only writes the count.
+            let asked = unsafe {
+                (self.query_modifiers)(
+                    self.display,
+                    code,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    &raw mut count,
+                )
+            };
+            let length = usize::try_from(count).unwrap_or(0);
+            let mut modifiers = vec![0u64; length];
+            let mut external = vec![0u32; length];
+            let mut written = 0i32;
+            // SAFETY: both arrays hold `count` entries, which is the most the call writes.
+            let listed = asked != 0
+                && length > 0
+                && unsafe {
+                    (self.query_modifiers)(
+                        self.display,
+                        code,
+                        count,
+                        modifiers.as_mut_ptr(),
+                        external.as_mut_ptr(),
+                        &raw mut written,
+                    )
+                } != 0;
+            if listed {
+                let written = usize::try_from(written).unwrap_or(0).min(length);
+                formats.extend(
+                    modifiers[..written]
+                        .iter()
+                        .zip(&external[..written])
+                        .filter(|(_, external)| **external == 0)
+                        .map(|(modifier, _)| (fourcc, *modifier)),
+                );
+            }
+            if !formats.contains(&(fourcc, LINEAR)) {
+                formats.push((fourcc, LINEAR));
+            }
+        }
+        formats
     }
 
     /// Imports `frame` and makes it the storage of the texture bound to `GL_TEXTURE_2D`, then gives the image up: the
@@ -176,7 +235,7 @@ impl Egl {
             )
         };
         if image == EGL_NO_IMAGE {
-            return Err("the driver did not import the cast's GPU buffer".to_owned());
+            return Err("the driver did not import the session's GPU buffer".to_owned());
         }
         // SAFETY: a texture is bound to GL_TEXTURE_2D by the caller, and `image` is a live image of this display.
         unsafe {
@@ -201,8 +260,7 @@ mod tests {
             stride: 10240,
             offset: 64,
             modifier: 0x0100_0000_0000_0002,
-            pixels: CastPixels::Bgra,
-            sequence: 1,
+            fourcc: FOURCCS[0],
         };
         let attributes = import_attributes(&frame);
         let raw = frame.fd.as_raw_fd();
@@ -228,6 +286,6 @@ mod tests {
                 EGL_NONE,
             ]
         );
-        assert_eq!(fourcc(CastPixels::Bgrx), 0x3432_5258, "xrgb8888 is 'XR24'");
+        assert_eq!(FOURCCS[1], 0x3432_5258, "xrgb8888 is 'XR24'");
     }
 }

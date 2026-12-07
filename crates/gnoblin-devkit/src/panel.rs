@@ -14,7 +14,8 @@
 //!   [`gnoblin_devkit::status::POLL`] while the overlay is shown ([`gnoblin_devkit::status`]).
 //! - Top right, right-aligned, the system: `Renderer:`, `GPU:` and `Driver:` as the session reports them
 //!   (`renderer_*`); `CPU: 18% compositor  9% devkit` (shares of one core) and `Mem: 312 MB compositor  85 MB devkit`
-//!   (resident memory), read from `/proc` once a second while the overlay is shown; `Cast:` how frames reach the window.
+//!   (resident memory), read from `/proc` once a second while the overlay is shown; `Frames:` how frames reach the
+//!   window.
 //! - Bottom left, the frame-time chart: one bar per frame the window showed, newest at the right, green on time, yellow
 //!   a refresh late, red two or more late ([`lateness`]), grey for a gap of a still session; lines at the refresh's
 //!   frame time and twice it, labelled `60 FPS` and `30 FPS` from the output's real refresh; `min`, `avg` and `max`
@@ -115,9 +116,9 @@ pub mod label {
     pub const MB: &str = " MB";
     pub const COMPOSITOR: &str = " compositor";
     pub const DEVKIT_PROCESS: &str = " devkit";
-    pub const CAST: &str = "Cast: ";
+    pub const FRAMES: &str = "Frames: ";
     pub const GPU_BUFFERS: &str = "GPU buffers (dmabuf)";
-    pub const SHARED: &str = "shared memory";
+    pub const MEMORY: &str = "memory";
     pub const MIN: &str = " min";
     pub const AVG: &str = " avg";
     pub const MAX: &str = " max";
@@ -162,9 +163,9 @@ pub mod label {
         MB,
         COMPOSITOR,
         DEVKIT_PROCESS,
-        CAST,
+        FRAMES,
         GPU_BUFFERS,
-        SHARED,
+        MEMORY,
         MIN,
         AVG,
         MAX,
@@ -191,21 +192,21 @@ pub mod label {
     ];
 }
 
-/// How a cast's frames reach the window.
+/// How an output's frames reach the window over the devkit link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CastPath {
+pub enum FramePath {
     /// The session's GPU buffers (dmabufs), copied into the window's texture on the GPU.
     Gpu,
-    /// Shared memory, uploaded to the window's texture.
-    Shared,
+    /// A memory file of the frame's bytes, uploaded to the window's texture.
+    Memory,
 }
 
-impl CastPath {
+impl FramePath {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Gpu => label::GPU_BUFFERS,
-            Self::Shared => label::SHARED,
+            Self::Memory => label::MEMORY,
         }
     }
 }
@@ -228,7 +229,7 @@ pub struct HudView<'a> {
     /// The output mode's refresh rate, in whole hertz, when the mode names one.
     pub refresh: Option<u32>,
     pub history: Option<&'a FrameHistory>,
-    pub path: Option<CastPath>,
+    pub path: Option<FramePath>,
     pub cpu: &'a CpuShown,
     pub now: Instant,
     /// The compositor's own frame figures for the output, once it presented frames.
@@ -320,7 +321,7 @@ pub fn budget(ms: f64, period: Option<f64>) -> Tone {
 
 /// The new frames a second, `rate`, against the output's `refresh`: yellow below the refresh less one, red below half
 /// of it, but only while the session is drawing (`drawing`: frames arrive at [`stats::ACTIVE_RATE`] a second or more).
-/// The cast sends a frame only when the picture changed, so a still desktop's low count is not a problem.
+/// The session sends a frame only when the picture changed, so a still desktop's low count is not a problem.
 #[must_use]
 pub fn frame_rate(rate: usize, refresh: Option<u32>, drawing: bool) -> Tone {
     #[allow(clippy::cast_precision_loss)]
@@ -716,7 +717,7 @@ pub fn hud(view: &HudView<'_>) -> Hud {
         right.push(memory);
     }
     if let Some(path) = view.path {
-        right.push(vec![key(label::CAST), plain(path.label())]);
+        right.push(vec![key(label::FRAMES), plain(path.label())]);
     }
     Hud { left, right }
 }
@@ -1148,7 +1149,7 @@ mod tests {
             home: None,
             refresh: Some(60),
             history,
-            path: Some(CastPath::Gpu),
+            path: Some(FramePath::Gpu),
             cpu,
             now,
             frames: None,
@@ -1209,7 +1210,7 @@ mod tests {
                 "Driver: radeonsi Mesa 25.1.3",
                 "CPU: 18% compositor  9% devkit",
                 "Mem: 312 MB compositor  85 MB devkit",
-                "Cast: GPU buffers (dmabuf)",
+                "Frames: GPU buffers (dmabuf)",
             ]
         );
         assert_eq!(
@@ -1248,7 +1249,7 @@ mod tests {
                 "Mem: ",
                 " MB compositor",
                 " MB devkit",
-                "Cast: ",
+                "Frames: ",
             ],
             "labels, units and qualifiers are grey; the values light"
         );
@@ -1539,7 +1540,7 @@ mod tests {
                 "tiler",
                 "off",
                 // The right column's one line in this view.
-                "Cast: ",
+                "Frames: ",
             ],
             "labels, units and an off plugin are grey; the path, the numbers and the other names light"
         );

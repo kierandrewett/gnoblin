@@ -1,9 +1,9 @@
-//! The numbers of the devkit's stats overlay, without the overlay: each output's recent cast frames, what they cost the
+//! The numbers of the devkit's stats overlay, without the overlay: each output's recent frames, what they cost the
 //! window, the CPU and memory the devkit and the compositor use, and whether the overlay was left shown.
 //!
 //! - [`FrameHistory`] keeps the frames the window showed in the last [`GRAPH_SPAN`] (a ring buffer by time, at most
 //!   [`MAX_SAMPLES`] long): when each arrived, the interval since the one before and how long the window took to put it
-//!   on screen (an upload of shared memory, or a copy on the GPU), and the receiver's count of frames that arrived, so
+//!   on screen (an upload from memory, or a copy on the GPU), and the devkit link's count of frames that arrived, so
 //!   the frames the window replaced before it showed them are known too. [`FrameHistory::summary`] works out the frame
 //!   rate and the intervals' and costs' mean, 95th percentile and maximum.
 //! - [`CpuMeter`] turns the CPU time `/proc/PID/stat` reports into a share of one core between two readings;

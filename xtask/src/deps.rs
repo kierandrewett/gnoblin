@@ -787,11 +787,9 @@ const PIPEWIRE_EXPORT_ALLOWED: &[&str] = &[
 
 /// Crates allowed to link `pipewire` directly. `gnoblin-pipewire-export` is the frame export;
 /// `gnoblin-service-privacy` reads capture-node state from the registry; `gnoblin-services-impl`
-/// is the plugin's audio client (devices, streams, volumes, defaults; crates/gnoblin-services-impl/DESIGN.md);
-/// `gnoblin-devkit` reads an output's screen cast to show it in its window. Each is listed here so that a new
-/// PipeWire user is a reviewed change to this rule, not an accident.
+/// is the plugin's audio client (devices, streams, volumes, defaults; crates/gnoblin-services-impl/DESIGN.md).
+/// Each is listed here so that a new PipeWire user is a reviewed change to this rule, not an accident.
 const PIPEWIRE_LINKERS: &[&str] = &[
-    "gnoblin-devkit",
     "gnoblin-pipewire-export",
     "gnoblin-service-privacy",
     "gnoblin-services-impl",
@@ -2063,8 +2061,6 @@ mod tests {
                     "gnoblin-proto",
                     "eframe",
                     "raw-window-handle",
-                    "pipewire",
-                    "reis",
                 ],
             )]),
             Vec::<String>::new()
