@@ -53,6 +53,9 @@ gnoblin-config = { path = "../gnoblin-config" }
 # Log lines for a refused frame or a client buffer that went away. The logging facade is
 # a path dependency and adds no crate beyond `tracing`, which Smithay already brings in.
 gnoblin-log = { path = "../gnoblin-log" }
+# The devkit link's messages and its descriptor passing: the headless backend is the display end of the link a devkit
+# starts its session with (`src/devkit_link.rs`).
+gnoblin-proto = { path = "../gnoblin-proto" }
 # The nested backend is a Wayland *client* of the compositor that hosts the session,
 # so this crate depends on the client library as well as the server one Smithay
 # re-exports. It is the same version `gnoblin-wayland` tests its server with, so the
@@ -70,8 +73,8 @@ wayland-client.workspace = true
 wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # A selection transfer makes a pipe for the data to cross by and waits on both ends with `poll(2)`, so a pipe nobody
 # reads cannot hold a thread for ever. A nested output whose refresh rate the configuration chose is woken for its next
-# frame by a `timerfd`.
-rustix = { workspace = true, features = ["event", "pipe", "time"] }
+# frame by a `timerfd`. A frame for the devkit that is not on the GPU goes in a memory file (`memfd_create`).
+rustix = { workspace = true, features = ["event", "fs", "pipe", "time"] }
 # The GLES renderer (feature `gles`), whose EGL bootstrap and every GL call are `unsafe` and confined to that
 # crate.
 gnoblin-render-gles = { path = "../gnoblin-render-gles", optional = true }

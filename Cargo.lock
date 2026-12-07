@@ -983,6 +983,7 @@ dependencies = [
  "gnoblin-config",
  "gnoblin-log",
  "gnoblin-output",
+ "gnoblin-proto",
  "gnoblin-render",
  "gnoblin-render-frame",
  "gnoblin-render-gles",
@@ -2436,6 +2437,7 @@ name = "gnoblin-session"
 version = "0.2.0-alpha.0"
 dependencies = [
  "futures-lite",
+ "gnoblin-client",
  "gnoblin-log",
  "gnoblin-proto",
  "gnoblin-types",

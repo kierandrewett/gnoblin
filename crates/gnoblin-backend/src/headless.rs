@@ -63,6 +63,7 @@ use gnoblin_output::DisplayMode;
 
 use gnoblin_config::RendererChoice;
 
+use crate::devkit_link::DevkitLink;
 use crate::gpu::{DmabufHub, GpuTarget, TargetParts};
 use crate::input_settings::{DeviceBook, Setting, VirtualDevice};
 use crate::log;
@@ -644,6 +645,9 @@ pub struct Headless {
     control: Arc<Mutex<HeadlessControl>>,
     /// What clients were offered of a GPU buffer, and the stand-in importer a test may install.
     dmabuf: DmabufHub,
+    /// The devkit this session is shown in, when the devkit started it: each output's frames go to it and its window's
+    /// input comes from it ([`crate::devkit_link`]). Without one nothing is shown, as on any headless session.
+    link: Option<DevkitLink>,
 }
 
 impl std::fmt::Debug for Headless {
@@ -712,6 +716,7 @@ impl Headless {
             secure_treatment: SecureTreatment::default(),
             control: Arc::new(Mutex::new(HeadlessControl::default())),
             dmabuf: DmabufHub::default(),
+            link: None,
         }
     }
 
@@ -723,6 +728,14 @@ impl Headless {
     #[must_use]
     pub fn with_dmabuf_provider(mut self, provider: Box<dyn DmabufProvider>) -> Self {
         self.dmabuf = DmabufHub::with_provider(provider);
+        self
+    }
+
+    /// Shows the outputs in the devkit at the other end of `link`, and takes its window's input
+    /// ([`crate::devkit_link`]).
+    #[must_use]
+    pub fn with_devkit_link(mut self, link: DevkitLink) -> Self {
+        self.link = Some(link);
         self
     }
 
@@ -821,6 +834,9 @@ impl Headless {
         };
         self.outputs.remove(index);
         self.targets.remove(index);
+        if let Some(link) = &mut self.link {
+            link.forget(output);
+        }
         self.pending.retain(|event| {
             !matches!(
                 event,
@@ -1016,6 +1032,16 @@ impl Headless {
         }
     }
 
+    /// Reads what the devkit sent, when the session is shown in one: its input joins the input queue.
+    fn pump_link(&mut self) {
+        let Self {
+            link, outputs, input, ..
+        } = self;
+        if let Some(link) = link {
+            link.pump(outputs, |event| input.push(event));
+        }
+    }
+
     /// The position of an output in the backend's table.
     fn index(&self, output: OutputId) -> Option<usize> {
         self.outputs.iter().position(|entry| entry.id == output)
@@ -1044,10 +1070,13 @@ impl<S: Host + 'static> Backend<S> for Headless {
         &mut self.input
     }
 
-    fn register(&mut self, _loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
-        // Nothing to wait on: a headless session is driven by its clients, and the
-        // synthetic input queue is filled by the caller.
-        Ok(())
+    fn register(&mut self, loop_handle: &LoopHandle<'static, S>) -> io::Result<()> {
+        // A headless session is driven by its clients and the synthetic input queue; only the devkit's link, when the
+        // session is shown in one, has a descriptor to wait on.
+        match &self.link {
+            Some(link) => link.register(loop_handle),
+            None => Ok(()),
+        }
     }
 
     fn render(&mut self, host: &mut S, output: OutputId) -> Result<Present, BackendError> {
@@ -1078,6 +1107,12 @@ impl<S: Host + 'static> Backend<S> for Headless {
             }
             return Ok(Present::Nothing);
         }
+        self.pump_link();
+        if self.link.as_ref().is_some_and(|link| link.awaiting(output)) {
+            // The devkit has not shown the output's last frame: nothing is described or drawn, and the host keeps the
+            // output's damage until it is asked about it again.
+            return Ok(Present::Nothing);
+        }
         if !host.frame(output, &mut self.frame) {
             // Nothing changed, so nothing is drawn or presented. This is what makes an
             // idle iteration free.
@@ -1092,7 +1127,24 @@ impl<S: Host + 'static> Backend<S> for Headless {
         // Whatever the draw did, the host reads what the renderer recorded about the frame's shader passes.
         host.drawn(output, &mut self.frame);
         drawn.map_err(BackendError::Render)?;
-        Ok(target.present(self.frame.damage()))
+        let present = target.present(self.frame.damage());
+        match &mut self.link {
+            // The frame the renderer drew, as a monitor would show it, goes to the devkit.
+            Some(link) if link.is_open() => {
+                let shown = &self.outputs[index];
+                if link.present(shown, &mut target.renderer, target.physical, &target.damage) {
+                    Ok(Present::Rendered)
+                } else {
+                    Ok(present)
+                }
+            }
+            _ => Ok(present),
+        }
+    }
+
+    fn frame_due(&mut self, output: OutputId) -> bool {
+        self.pump_link();
+        !self.link.as_ref().is_some_and(|link| link.awaiting(output))
     }
 
     fn capture(&mut self, output: OutputId, with_cursor: bool) -> Option<Image> {
@@ -1110,6 +1162,7 @@ impl<S: Host + 'static> Backend<S> for Headless {
     }
 
     fn dispatch(&mut self, host: &mut S) -> Vec<BackendEvent> {
+        self.pump_link();
         self.deliver_input(host);
         self.apply_requests();
         // What a handle queued this turn is delivered this turn.

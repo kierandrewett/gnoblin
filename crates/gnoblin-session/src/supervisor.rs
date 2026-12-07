@@ -79,7 +79,7 @@ use std::time::{Duration, Instant};
 
 use crate::raw;
 
-use gnoblin_proto::{privilege, report};
+use gnoblin_proto::{devkit_link, privilege, report};
 use rustix::io::FdFlags;
 use rustix::process::{Pid, Signal as ProcessSignal};
 
@@ -131,6 +131,9 @@ pub struct SupervisorConfig {
     /// heuristics that cannot recognise every secret; do not enable raw capture for a process
     /// that may print secrets.
     pub raw_services: bool,
+    /// The devkit link this process inherited ([`gnoblin_proto::devkit_link::LINK_VARIABLE`]), when a devkit started the
+    /// session: every compositor spawn is given it, and no other child.
+    pub devkit_link: Option<OwnedFd>,
 }
 
 impl SupervisorConfig {
@@ -180,6 +183,7 @@ impl SupervisorConfig {
             recovery_path,
             tick,
             raw_services,
+            devkit_link: inherited_devkit_link(),
         })
     }
 }
@@ -427,8 +431,23 @@ impl Supervisor {
         {
             command.env(privilege::CONTROL_VARIABLE, number.to_string());
         }
+        // The devkit's link goes to every compositor and to nothing else, inheritable for its spawn only. The guardian
+        // keeps its copy, so a compositor that starts again shows the session in the devkit again.
+        let link_for_spawn = self
+            .config
+            .devkit_link
+            .as_ref()
+            .filter(|_| spec.kind == ChildKind::Compositor);
+        if let Some(link) = link_for_spawn
+            && let Ok(number) = inheritable(link)
+        {
+            command.env(devkit_link::LINK_VARIABLE, number.to_string());
+        }
 
         let started = command.spawn();
+        if let Some(link) = link_for_spawn {
+            restore(link);
+        }
 
         // The window in which a descriptor is inheritable is this call and nothing else.
         // The parent's copies then go entirely: an end this process kept would never report
@@ -742,12 +761,31 @@ fn base_environment() -> Environment {
         // A descriptor this process hands down is named by a variable that must not be
         // inherited by a child that was not given one. The control variable names a socket
         // only the compositor may read, so no other child may see it either.
-        if key == privilege::FD_VARIABLE || key == privilege::CONTROL_VARIABLE || key == report::READY_VARIABLE {
+        if key == privilege::FD_VARIABLE
+            || key == privilege::CONTROL_VARIABLE
+            || key == report::READY_VARIABLE
+            || key == devkit_link::LINK_VARIABLE
+        {
             continue;
         }
         environment.set(key, value);
     }
     environment
+}
+
+/// The devkit link this process inherited, adopted close-on-exec, so it reaches no child but the compositors
+/// [`Supervisor::spawn`] hands it to. A variable that names no socket is logged and the session starts without it.
+fn inherited_devkit_link() -> Option<OwnedFd> {
+    match gnoblin_client::inherited_stream(devkit_link::LINK_VARIABLE, |name| std::env::var(name).ok()) {
+        Ok(stream) => stream.map(OwnedFd::from),
+        Err(error) => {
+            log(
+                Level::Warning,
+                &format!("[guardian] the devkit link was not taken: {error}"),
+            );
+            None
+        }
+    }
 }
 
 /// The environment every child inherits: this process's own, and [`gnoblin_proto::guardian::SESSION_ID_VARIABLE`], which names
@@ -1110,6 +1148,7 @@ mod spawn_tests {
             recovery_path: std::env::temp_dir().join(format!("gnoblin-spawn-recovery-{}", std::process::id())),
             tick: Duration::from_millis(10),
             raw_services: false,
+            devkit_link: None,
         };
         let (sink, lines, _dropped) = raw::RawSink::channel();
         (Supervisor::new(config, sink), lines)
