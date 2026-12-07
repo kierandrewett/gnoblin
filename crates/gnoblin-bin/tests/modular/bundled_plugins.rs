@@ -113,8 +113,8 @@ fn window_menu_false_in_config_kdl_takes_the_window_menu_away_live_and_true_brin
     let (_prefix, mut session) = start(NO_PINGS);
     let _window = open(&mut session, "menu", (400, 300));
     wait_focused(&mut session, "menu");
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // On: a right click on the titlebar opens the menu, and Alt+F7 starts moving the window with the keys.
     right_click_titlebar(&mut session, &mut pointer, "menu");
@@ -206,7 +206,7 @@ fn a_plugin_that_cannot_load_is_failed_in_plugin_list_and_every_bundled_plugin_r
 
     bundled_run(&session);
     // And they work: the workspaces are there and a window gets its titlebar.
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
         panel.workspaces() == ["1", "2", "3", "4"]
     });
@@ -234,15 +234,15 @@ pub(super) fn super_drag(session: &mut Gnoblin, keys: &mut Typist, pointer: &mut
 #[test]
 fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_keys_drags_and_swipes() {
     let (_prefix, mut session) = start(FOUR);
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
         panel.workspaces() == ["1", "2", "3", "4"]
     });
     let _window = open(&mut session, "shared", (400, 300));
     wait_focused(&mut session, "shared");
     let window = window_of(&session, "shared").expect("the window").id;
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // workspace-switcher's workspace holds the window, and pointer-drags moves it: Super+drag carries it 120 pixels right.
     let before = rect_of(&session, "shared").expect("the window");
@@ -319,7 +319,7 @@ fn plugins_share_the_windows_and_workspaces_and_one_turned_off_takes_only_its_ke
 #[test]
 fn workspace_switcher_turned_off_and_on_again_adopts_the_workspaces_it_made_and_makes_none_twice() {
     let (_prefix, mut session) = start(FOUR);
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("workspaces 1 to 4 are listed", |_| {
         panel.workspaces() == ["1", "2", "3", "4"]
     });
@@ -368,7 +368,7 @@ fn a_layout_a_plugin_set_on_a_workspace_goes_with_the_plugin_and_the_workspace_f
     let mut session = Gnoblin::launch(home, launch);
     session.wait_serving();
     wait_plugin_state(&mut session, "columns", "running");
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     let (width, height) = screen_size(&session.ipc());
     let mut mapper = Mapper::connect(&session.wayland());
     mapper.map_window("tiled", "Tiled");
@@ -556,7 +556,7 @@ fn gnoblinctl_plugin_call_reaches_an_export_and_prints_its_answer_and_a_call_sho
     assert!(err.contains("no plugin exports nobody::here"), "{err}");
 
     // The shortcut's call runs the export with the arguments config.kdl gave it.
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_X);
     let wanted = format!("generation {generation}: text:from-key int:5");
     session.wait_for("the shortcut runs the export", |session| {

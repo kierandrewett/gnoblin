@@ -255,12 +255,12 @@ fn a_denied_activation_is_never_a_request_to_the_plugin() {
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        // A privileged connection earns a token without a click, so the test needs no pointer.
-        let mut app = Client::connect(session.privileged_socket());
+        // A trusted connection (the session's own launcher) earns a token without a click, so the test needs no pointer.
+        let mut app = session.connect_trusted();
         let activation = activation(&mut app);
         let window = app.map_window("org.gnoblin.Asker", "Asker");
         let node = plugin.wait_window_node();
-        let token = request_token(&mut app, &activation, None).expect("a privileged client earns a token");
+        let token = request_token(&mut app, &activation, None).expect("a trusted client earns a token");
 
         activation.activate(token.clone(), &window.surface);
         app.roundtrip();

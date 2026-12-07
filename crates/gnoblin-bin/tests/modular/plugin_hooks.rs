@@ -91,7 +91,7 @@ fn example_46_fires_the_hot_corner_once_each_time_the_pointer_comes_into_it() {
     session.wait_log("the hot corner runs", |line| line.contains("hot-corner: running"));
     let (width, height) = screen_size(&session.ipc());
     // A virtual pointer is a privileged client's.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
     for nth in 1..=2 {
         pointer.move_to(width as u32 / 2, height as u32 / 2);
         pointer.move_to(0, 0);

@@ -2,7 +2,7 @@
 //! against a real taskbar client.
 //!
 //! A taskbar is one of the session's own processes, so every client here connects on
-//! the privileged socket: that is the socket the privileged globals are advertised on.
+//! the session socket: that is the socket the privileged globals are advertised on.
 //! Each test asserts on both sides — what the taskbar was told, and what the window
 //! manager did — because a request that reaches the manager and a request that is
 //! merely acknowledged look identical from the protocol.
@@ -27,7 +27,7 @@ fn manager(client: &mut Client) -> zwlr_foreign_toplevel_manager_v1::ZwlrForeign
     client
         .globals
         .bind(&client.qh, 1..=3, ())
-        .expect("the privileged connection sees zwlr_foreign_toplevel_manager_v1")
+        .expect("a client on the session socket sees zwlr_foreign_toplevel_manager_v1")
 }
 
 /// Waits for the taskbar to know about `count` windows, each with its first `done`.
@@ -61,7 +61,7 @@ fn a_taskbar_lists_a_mapped_window() {
         let _window = app.map_window("org.gnoblin.Listed", "Listed");
         session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
 
@@ -77,7 +77,7 @@ fn a_taskbar_lists_a_mapped_window() {
         let list: ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1 = taskbar
             .globals
             .bind(&taskbar.qh, 1..=1, ())
-            .expect("the privileged connection sees ext_foreign_toplevel_list_v1");
+            .expect("a client on the session socket sees ext_foreign_toplevel_list_v1");
         let _ = &list;
         taskbar.wait_until("the ext list", |state| {
             state
@@ -108,7 +108,7 @@ fn activate_reaches_the_window_manager() {
         let _alpha = alpha.map_window("org.gnoblin.Alpha", "Alpha");
         session.wait_for(|observation| observation.focused().is_some_and(|window| window.title == "Alpha"));
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
 
@@ -146,7 +146,7 @@ fn close_asks_the_client_and_the_window_stays_until_it_goes() {
         let window = app.map_window("org.gnoblin.Closing", "Closing");
         session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
         let id = handle_of(&mut taskbar, "Closing");
@@ -184,7 +184,7 @@ fn minimise_and_restore_reach_the_window_manager() {
         let _window = app.map_window("org.gnoblin.Hidden", "Hidden");
         session.wait_for(|observation| observation.only().is_some_and(|window| window.visible));
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
         let id = handle_of(&mut taskbar, "Hidden");
@@ -226,7 +226,7 @@ fn maximise_and_fullscreen_reach_the_window_manager() {
             .expect("one window")
             .geometry;
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
         let id = handle_of(&mut taskbar, "Sized");
@@ -288,7 +288,7 @@ fn a_request_for_a_closed_window_does_nothing() {
         let gone = app.map_window("org.gnoblin.Gone", "Gone");
         session.wait_for(|observation| observation.only().is_some_and(|window| window.mapped));
 
-        let mut taskbar = Client::connect(session.privileged_socket());
+        let mut taskbar = Client::connect(session.socket());
         let _manager = manager(&mut taskbar);
         wait_toplevels(&mut taskbar, 1);
         let stale = handle_of(&mut taskbar, "Gone");

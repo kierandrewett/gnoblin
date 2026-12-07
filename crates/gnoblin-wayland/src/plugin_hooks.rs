@@ -89,13 +89,35 @@ pub enum HookedInput {
     Scroll(ScrollFrame),
 }
 
+/// What the compositor tells an input filter beside the event: when it took the event, and what each key is in the seat's keymap.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FilterContext<'a> {
+    /// When the compositor took the event, in microseconds of the monotonic clock.
+    pub time_us: u64,
+    /// The keysym of each key code (evdev), indexed by the code: the key's symbol on the first level of the seat's active layout.
+    pub keysyms: &'a [u32],
+}
+
+impl FilterContext<'_> {
+    /// The keysym of the key `code` (evdev) on the first level of the seat's active layout: what the keymap makes the key with no
+    /// modifier held. Zero (`NoSymbol`) for a code the keymap has no symbol for.
+    #[must_use]
+    pub fn keysym(&self, code: u32) -> u32 {
+        usize::try_from(code)
+            .ok()
+            .and_then(|code| self.keysyms.get(code))
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
 /// An input filter: sees each event before it is routed. `event` may be changed in place; events pushed to `inject` are routed right
-/// after it, whatever the verdict, and meet no filter. `time_us` is when the compositor took the event, in microseconds of the
-/// monotonic clock. A device joining or leaving ([`InputEvent::DeviceAdded`], [`InputEvent::DeviceRemoved`]) is routed whatever the
+/// after it, whatever the verdict, and meet no filter. `context` says when the compositor took the event and what each key is in the
+/// seat's keymap. A device joining or leaving ([`InputEvent::DeviceAdded`], [`InputEvent::DeviceRemoved`]) is routed whatever the
 /// filter answers, and unchanged: the seat must know its devices.
 pub trait InputFilter: Send + Sync {
     /// Filters one event.
-    fn filter(&self, event: &mut HookedInput, time_us: u64, inject: &mut Vec<HookedInput>) -> Verdict;
+    fn filter(&self, event: &mut HookedInput, context: &FilterContext<'_>, inject: &mut Vec<HookedInput>) -> Verdict;
 }
 
 /// A hit test's answer.
@@ -456,7 +478,7 @@ impl PluginHooks {
 
     /// Runs the input filters over `event`, in their order. A device joining or leaving is shown to each filter as a copy and routed
     /// as it came, whatever the filters did with the copy; what they inject is routed after it. Compositor thread.
-    pub fn filter_input(&self, event: HookedInput, time_us: u64) -> Filtered {
+    pub fn filter_input(&self, event: HookedInput, context: &FilterContext<'_>) -> Filtered {
         let list = Arc::clone(&lock(&self.shared.lists).input);
         let fixed = matches!(
             event,
@@ -470,11 +492,11 @@ impl PluginHooks {
             if fixed {
                 let Some(event) = filtered.event.as_ref() else { break };
                 let mut copy = event.clone();
-                let _ = entry.call(|filter| filter.filter(&mut copy, time_us, &mut filtered.injected));
+                let _ = entry.call(|filter| filter.filter(&mut copy, context, &mut filtered.injected));
                 continue;
             }
             let Some(event) = filtered.event.as_mut() else { break };
-            let verdict = entry.call(|filter| filter.filter(event, time_us, &mut filtered.injected));
+            let verdict = entry.call(|filter| filter.filter(event, context, &mut filtered.injected));
             if verdict == Some(Verdict::Drop) {
                 filtered.event = None;
             }
@@ -540,7 +562,7 @@ mod tests {
 
     struct Remap(u32, u32);
     impl InputFilter for Remap {
-        fn filter(&self, event: &mut HookedInput, _: u64, _: &mut Vec<HookedInput>) -> Verdict {
+        fn filter(&self, event: &mut HookedInput, _: &FilterContext<'_>, _: &mut Vec<HookedInput>) -> Verdict {
             if let HookedInput::Event(InputEvent::Key { keycode, .. }) = event
                 && *keycode == self.0
             {
@@ -552,7 +574,7 @@ mod tests {
 
     struct DropAndInject(u32);
     impl InputFilter for DropAndInject {
-        fn filter(&self, _: &mut HookedInput, _: u64, inject: &mut Vec<HookedInput>) -> Verdict {
+        fn filter(&self, _: &mut HookedInput, _: &FilterContext<'_>, inject: &mut Vec<HookedInput>) -> Verdict {
             inject.push(key(self.0));
             Verdict::Drop
         }
@@ -561,7 +583,7 @@ mod tests {
     /// Turns every event it is given into a key and drops it, recording what it saw.
     struct Vandal(Mutex<Vec<HookedInput>>);
     impl InputFilter for Vandal {
-        fn filter(&self, event: &mut HookedInput, _: u64, inject: &mut Vec<HookedInput>) -> Verdict {
+        fn filter(&self, event: &mut HookedInput, _: &FilterContext<'_>, inject: &mut Vec<HookedInput>) -> Verdict {
             lock(&self.0).push(event.clone());
             *event = key(1);
             inject.push(key(2));
@@ -572,8 +594,13 @@ mod tests {
     /// One [`Vandal`] registered more than once.
     struct Shared(Arc<Vandal>);
     impl InputFilter for Shared {
-        fn filter(&self, event: &mut HookedInput, time: u64, inject: &mut Vec<HookedInput>) -> Verdict {
-            self.0.filter(event, time, inject)
+        fn filter(
+            &self,
+            event: &mut HookedInput,
+            context: &FilterContext<'_>,
+            inject: &mut Vec<HookedInput>,
+        ) -> Verdict {
+            self.0.filter(event, context, inject)
         }
     }
 
@@ -588,7 +615,7 @@ mod tests {
         });
         let removed = HookedInput::Event(InputEvent::DeviceRemoved { id: DeviceId::new(5) });
         for event in [added, removed] {
-            let filtered = hooks.filter_input(event.clone(), 0);
+            let filtered = hooks.filter_input(event.clone(), &FilterContext::default());
             assert_eq!(filtered.event, Some(event.clone()), "neither dropped nor changed");
             assert_eq!(
                 filtered.injected,
@@ -600,7 +627,7 @@ mod tests {
         }
         // A scroll frame of a virtual pointer is any filter's to change or drop.
         let scroll = HookedInput::Scroll(ScrollFrame::wheel(0, 120));
-        let filtered = hooks.filter_input(scroll.clone(), 0);
+        let filtered = hooks.filter_input(scroll.clone(), &FilterContext::default());
         assert_eq!(filtered.event, None);
         assert_eq!(
             lock(&seen.0).as_slice(),
@@ -617,7 +644,7 @@ mod tests {
         hooks.add_input(&owner(1, 0), 5, Box::new(Remap(3, 4)));
         hooks.add_input(&owner(2, 1), 0, Box::new(Remap(2, 3)));
         hooks.add_input(&owner(3, 0), 0, Box::new(Remap(1, 2)));
-        let filtered = hooks.filter_input(key(1), 0);
+        let filtered = hooks.filter_input(key(1), &FilterContext::default());
         assert_eq!(filtered.event, Some(key(4)));
         assert!(filtered.injected.is_empty());
     }
@@ -627,7 +654,7 @@ mod tests {
         let hooks = PluginHooks::new();
         hooks.add_input(&owner(1, 0), 0, Box::new(DropAndInject(9)));
         hooks.add_input(&owner(2, 1), 0, Box::new(Remap(9, 10)));
-        let filtered = hooks.filter_input(key(1), 0);
+        let filtered = hooks.filter_input(key(1), &FilterContext::default());
         assert_eq!(filtered.event, None);
         assert_eq!(filtered.injected, vec![key(9)], "an injected event meets no filter");
     }
@@ -640,11 +667,20 @@ mod tests {
             ..owner(7, 0)
         };
         let id = hooks.add_input(&staged, 0, Box::new(Remap(1, 2)));
-        assert_eq!(hooks.filter_input(key(1), 0).event, Some(key(1)));
+        assert_eq!(
+            hooks.filter_input(key(1), &FilterContext::default()).event,
+            Some(key(1))
+        );
         hooks.activate(7);
-        assert_eq!(hooks.filter_input(key(1), 0).event, Some(key(2)));
+        assert_eq!(
+            hooks.filter_input(key(1), &FilterContext::default()).event,
+            Some(key(2))
+        );
         hooks.remove(id);
-        assert_eq!(hooks.filter_input(key(1), 0).event, Some(key(1)));
+        assert_eq!(
+            hooks.filter_input(key(1), &FilterContext::default()).event,
+            Some(key(1))
+        );
         assert!(!hooks.has_input_filters());
     }
 
@@ -654,7 +690,7 @@ mod tests {
         release: Mutex<mpsc::Receiver<()>>,
     }
     impl InputFilter for Blocking {
-        fn filter(&self, _: &mut HookedInput, _: u64, _: &mut Vec<HookedInput>) -> Verdict {
+        fn filter(&self, _: &mut HookedInput, _: &FilterContext<'_>, _: &mut Vec<HookedInput>) -> Verdict {
             lock(&self.entered).send(()).expect("the test listens");
             lock(&self.release).recv().expect("the test lets go");
             Verdict::Pass
@@ -676,7 +712,7 @@ mod tests {
         );
         let compositor = {
             let hooks = hooks.clone();
-            std::thread::spawn(move || hooks.filter_input(key(1), 0))
+            std::thread::spawn(move || hooks.filter_input(key(1), &FilterContext::default()))
         };
         entered.recv().expect("the hook runs");
         let (removed_tx, removed) = mpsc::channel();

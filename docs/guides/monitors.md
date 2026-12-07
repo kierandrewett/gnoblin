@@ -392,8 +392,33 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
   switch its host's monitors and leaves the panel lit.
 - **`black_out`.** `true` shows only black on the output, the pointer included, while the panel stays lit; `false` shows
   the desktop again. A locked session always shows its lock screen.
+- **`colour_matrix`.** A colour transform for everything the monitor shows, the lock screen included. It takes 20
+  numbers: four rows (red, green, blue, alpha out) of five (red, green, blue, alpha in, then an offset). It applies
+  after the [colour filter](/guides/appearance#magnifier-and-colour-filter). Empty, the default, is no transform.
+  Another length is refused with `bad-value`, and a number that isn't finite with `not-finite`.
 
-When the plugin host stops, Gnoblin lights every monitor a plugin switched off and shows the desktop on every black one.
+`colour_matrix` is set on the monitors of `g.host().outputs()`. This makes the whites of every monitor warmer by keeping
+red, dimming green a little and blue more:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    for output in g.host().outputs()? {
+        output.set_colour_matrix(&[
+            1.0, 0.0, 0.0, 0.0, 0.0, //
+            0.0, 0.8, 0.0, 0.0, 0.0, //
+            0.0, 0.0, 0.6, 0.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0, 0.0,
+        ])?;
+    }
+    Ok(())
+}
+```
+
+When the plugin host stops, Gnoblin lights every monitor a plugin switched off, shows the desktop on every black one and
+clears every colour transform.
 
 ## Read a monitor's frame timing
 

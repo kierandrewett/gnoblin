@@ -776,8 +776,8 @@ fn the_capture_protocols_advertise_the_composed_size() {
         plugin.apply(node, "supersample=2").expect("a factor of two applies");
         plugin.wait_published(node, "supersample", &TreeValue::Double(2.0));
 
-        // The capture globals are the session's own processes': the privileged socket.
-        let mut probe = Probe::connect(handle.privileged_socket());
+        // The capture globals are on the session socket.
+        let mut probe = Probe::connect(handle.socket());
         probe.wait("scale 2", |seen| seen.output_scale == Some(2));
         let screencopy = probe.screencopy.clone().expect("zwlr_screencopy_manager_v1");
         let _frame = screencopy.capture_output(0, &probe.output, &probe.qh, ());

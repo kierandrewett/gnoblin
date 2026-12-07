@@ -1,8 +1,8 @@
-//! `gnoblin_view_source_manager_v1`: the owner-only global that makes a View node
+//! `gnoblin_view_source_manager_v1`: the compositor-internal global that makes a View node
 //! capturable, and the `view` role that reads it.
 //!
-//! The global is offered to the owner's privileged connection and to nothing else:
-//! an application, a sandbox and a trusted service must not see it, because a capture
+//! The global is offered to the guardian's `view` role and to nothing else: an application,
+//! a sandbox and a trusted service must not see it, because a capture
 //! source reads a View's pixels. A request that names a node that is not a View is a
 //! protocol error, not a silent no-op.
 //!
@@ -63,20 +63,20 @@ wayland_client::delegate_noop!(App: ignore xdg_wm_base::XdgWmBase);
 wayland_client::delegate_noop!(App: ignore ext_session_lock_manager_v1::ExtSessionLockManagerV1);
 
 #[test]
-fn the_owner_sees_the_view_source_global() {
-    let session = Session::start(Some(ClientRole::Privileged));
-    session.run(|handle| {
-        let client = Connected::connect(handle.socket(), App);
-        assert!(client.has(MANAGER), "the owner's connection advertises {MANAGER}");
-    });
-}
-
-#[test]
 fn an_ordinary_application_does_not_see_the_view_source_global() {
     let session = Session::start(None);
     session.run(|handle| {
         let client = Connected::connect(handle.socket(), App);
         assert!(!client.has(MANAGER), "an application must not read a View's pixels");
+    });
+}
+
+#[test]
+fn a_sandboxed_client_does_not_see_the_view_source_global() {
+    let session = Session::start(Some(ClientRole::Sandboxed));
+    session.run(|handle| {
+        let client = Connected::connect(handle.socket(), App);
+        assert!(!client.has(MANAGER), "a sandbox must not read a View's pixels");
     });
 }
 
@@ -94,16 +94,30 @@ fn a_trusted_service_does_not_see_the_view_source_global() {
 
 #[test]
 fn a_source_for_a_node_that_is_not_a_view_is_a_protocol_error() {
-    let session = Session::start(Some(ClientRole::Privileged));
+    let session = Session::start(None);
     session.run(|handle| {
-        let mut client = Connected::connect(handle.socket(), App);
+        let mut client = handle.connect_bare(ClientRole::View, App);
         let manager: GnoblinViewSourceManagerV1 = client
             .globals
             .bind(&client.qh, 1..=1, ())
-            .expect("the owner sees the view source manager");
+            .expect("the view role sees the view source manager");
         // No View has this node id: the tree is empty, so the request must be refused.
         let _source = manager.create_source(0, 9999, &client.qh, ());
-        client.expect_protocol_error(MANAGER, 0);
+        // The server handles requests in order, so the error is posted before the roundtrip's sync is answered.
+        let refused = client.queue.roundtrip(&mut client.state);
+        assert!(
+            refused.is_err(),
+            "the server accepted a source for a node that is not a View"
+        );
+        let error = client
+            .connection
+            .protocol_error()
+            .expect("a backend failure that names no protocol error");
+        assert_eq!(
+            (error.object_interface.as_str(), error.code),
+            (MANAGER, 0),
+            "the error the server posted"
+        );
     });
 }
 
@@ -203,9 +217,9 @@ fn a_view_role_client_cannot_bind_a_hidden_global_by_name() {
 
 #[test]
 fn the_other_roles_keep_the_core_globals() {
-    // The view role is narrowed by name and no other role is: an application, a trusted
-    // service and the owner each still see every core global.
-    for role in [None, Some(ClientRole::Trusted), Some(ClientRole::Privileged)] {
+    // The view role is narrowed by name and the others keep the core: an application and a trusted
+    // service each still see every core global.
+    for role in [None, Some(ClientRole::Trusted)] {
         let session = Session::start(role);
         session.run(move |handle| {
             let client = Bare::connect(handle.socket(), App);
@@ -217,8 +231,8 @@ fn the_other_roles_keep_the_core_globals() {
 }
 
 #[test]
-fn the_privileged_lists_differ_from_an_applications_by_exactly_the_privileged_globals() {
-    // Three sessions, three roles, one comparison: nothing the narrowing added or removed is
+fn a_trusted_service_sees_exactly_what_an_application_sees() {
+    // Two sessions, two roles, one comparison: nothing the narrowing added or removed is
     // visible to a role it does not apply to.
     let list = |role: Option<ClientRole>| {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -228,28 +242,17 @@ fn the_privileged_lists_differ_from_an_applications_by_exactly_the_privileged_gl
         });
         receiver.recv().expect("a list of interfaces")
     };
-    let application = list(None);
-    let trusted = list(Some(ClientRole::Trusted));
-    let owner = list(Some(ClientRole::Privileged));
-
-    let extra = |larger: &[String], smaller: &[String]| -> Vec<String> {
-        larger.iter().filter(|name| !smaller.contains(name)).cloned().collect()
-    };
-    assert!(
-        extra(&application, &trusted).is_empty(),
-        "a trusted service sees everything an application sees"
-    );
+    let mut application = list(None);
+    let mut trusted = list(Some(ClientRole::Trusted));
+    application.sort();
+    trusted.sort();
     assert_eq!(
-        extra(&owner, &trusted),
-        [MANAGER],
-        "the owner sees the view source manager and a trusted service does not"
+        application, trusted,
+        "a trusted service and an application see the same globals"
     );
     assert!(
-        extra(&trusted, &application).len() > 3,
-        "a trusted service sees the privileged globals"
-    );
-    assert!(
-        extra(&application, &owner).is_empty(),
-        "the owner sees everything an application sees"
+        application.iter().any(|name| name == "zwlr_screencopy_manager_v1")
+            && !application.iter().any(|name| name == MANAGER),
+        "both see the session's globals and neither the view source manager: {application:?}"
     );
 }

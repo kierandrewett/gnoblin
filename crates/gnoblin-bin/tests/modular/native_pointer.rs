@@ -108,8 +108,8 @@ fn assert_the_drag_is_cancelled_by_a_reload(session: &mut Gnoblin, reload: impl 
     // The virtual pointer moves the pointer over every other client's windows, so the session offers it on its own sockets only.
     let (width, height) = screen_size(&session.ipc());
     let mut hands = Hands {
-        keys: Typist::connect(&session.wayland_privileged()),
-        pointer: Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32)),
+        keys: Typist::connect(&session.wayland()),
+        pointer: Pointer::connect(&session.wayland(), (width as u32, height as u32)),
         at: (width as u32 / 3, height as u32 / 2),
     };
     hands.pointer.move_to(hands.at.0, hands.at.1);

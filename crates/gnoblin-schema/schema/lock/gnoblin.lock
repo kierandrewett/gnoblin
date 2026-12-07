@@ -104,6 +104,7 @@ member | settings.accent_red | property double rw | 0.2.0
 member | settings.button_layout | property string rw | 0.2.0
 member | settings.color_scheme | property uint rw | 0.2.0
 member | settings.contrast | property uint rw | 0.2.0
+member | settings.corner_radius | property double rw | 0.2.0
 member | settings.cursor_size | property uint rw | 0.2.0
 member | settings.cursor_theme | property string rw | 0.2.0
 member | settings.document_font_name | property string rw | 0.2.0

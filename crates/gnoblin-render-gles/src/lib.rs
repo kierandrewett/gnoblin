@@ -319,6 +319,8 @@ impl Gles {
             "shader",
             "program",
         ],
+        spatial_effects: gnoblin_render_frame::capabilities::SPATIAL_EFFECTS,
+        meshes: true,
         views: true,
     };
 
@@ -1623,10 +1625,11 @@ impl Painter<'_> {
         } = *parts;
         // The shape the corner radius rounds, the shadow follows when it asks for the frame and a border runs
         // along: the layer's silhouette when it is one part of a larger frame, else its own quad. A layer drawn
-        // through a model matrix is not on the flat plane the silhouette is stated in, so it keeps its own quad.
+        // through a model matrix states its silhouette on its own plane, against its own rectangle, so the same
+        // shape is drawn there.
         let flat = placement.clip.is_none();
-        let shape = silhouette.filter(|_| flat).unwrap_or(quad);
-        let rounded_to = silhouette.filter(|_| flat && radius > 0.0);
+        let shape = silhouette.unwrap_or(quad);
+        let rounded_to = silhouette.filter(|_| radius > 0.0);
         let ready = if flat {
             self.ready_shaders(effects, backdrop.is_some())
         } else {
@@ -1645,6 +1648,7 @@ impl Painter<'_> {
             src,
             tint,
             placement,
+            mesh: effects.mesh(),
             backdrop,
             ready: &ready,
             effects,
@@ -1655,12 +1659,26 @@ impl Painter<'_> {
             },
         };
         if !flat {
-            if !effects.passes().is_empty() {
-                log::warn!(
-                    "unsupported-effect-on-3d: a shadow, border, background, filter, shader or program on a transformed layer is not drawn"
-                );
-            }
-            return self.content(&paint, opacity, false);
+            // On a layer a matrix places, what lies on the layer's own plane is drawn on that plane: its shadows,
+            // backgrounds, inset shadows, pixels and borders. A filter, a shader and a program work on pictures of the
+            // flat output, so they are left out and the node's `skipped` list names them `unsupported-effect-on-3d`.
+            // Only the layer's own pixels write depth: a shadow or a background drawn first on the same plane would
+            // otherwise fail the opaque pixels' `LESS` test. What lies around them is tested like a transparent layer.
+            let around = EffectLayer {
+                placement: QuadPlacement {
+                    depth: match placement.depth {
+                        Depth::Opaque => Depth::Transparent,
+                        depth => depth,
+                    },
+                    ..placement
+                },
+                ..paint
+            };
+            self.shadows(&around, opacity)?;
+            self.backgrounds(&around, opacity)?;
+            self.inset_shadows(&around, opacity)?;
+            self.content(&paint, opacity, false)?;
+            return self.borders(&around, opacity);
         }
         if !picture {
             self.shadows(&paint, opacity)?;
@@ -2155,11 +2173,19 @@ fn spatial_order(layers: &[Layer], physical: Size, scale: Scale) -> Vec<(usize, 
         } else {
             (Depth::Transparent, &mut transparent)
         };
+        // The columns place the layer's own quad; its shadows, backgrounds and borders lie on the same plane against it.
+        let anchor = physical_rect(dst, scale);
+        let anchor = Rect::new(
+            anchor.loc.x,
+            anchor.loc.y,
+            anchor.size.w.max(0) as u32,
+            anchor.size.h.max(0) as u32,
+        );
         bucket.push((
             index,
             QuadPlacement {
                 depth_value: depth,
-                ..QuadPlacement::projected(columns, kind)
+                ..QuadPlacement::projected(columns, kind).anchored(anchor)
             },
         ));
     }
@@ -2300,6 +2326,8 @@ mod downsample_tests;
 mod effect_tests;
 #[cfg(test)]
 mod grade_tests;
+#[cfg(test)]
+mod mesh_tests;
 #[cfg(test)]
 mod program_tests;
 #[cfg(test)]

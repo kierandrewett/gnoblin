@@ -3,8 +3,9 @@
 //! A [`DevkitLink`] is one `gnoblin-client` connection on the session's IPC socket. The devkit runs as the session's own
 //! user, so the connection is the session owner's and may call the owner members: the output members (`output.add`,
 //! `output.remove`, `output.list`), the screen cast and remote desktop grants the devkit gives itself (it is the user's
-//! own viewer, so it asks nobody), `plugin.list`, `config.reload` and `capture.screen`. It subscribes to the whole object
-//! graph and keeps the `output` and `window` objects, which is where an output's place, size and scale come from.
+//! own viewer, so it asks nobody), `plugin.list`, `config.current`, `config.reload` and `capture.screen`. It subscribes
+//! to the whole object graph and keeps the `session`, `output` and `window` objects, which is where the configuration
+//! file, an output's place, size and scale come from.
 //!
 //! Every method is blocking and answers once the session did; the window runs them on a worker thread.
 
@@ -172,7 +173,7 @@ struct KeptObject {
 /// The devkit's connection to the session.
 pub struct DevkitLink {
     client: Client<UnixTransport>,
-    /// The `output` and `window` objects, as the subscription last said.
+    /// The `session`, `output` and `window` objects, as the subscription last said.
     objects: BTreeMap<ObjectId, KeptObject>,
     /// The output number of each output object, from `output.list`.
     numbers: BTreeMap<ObjectId, (u64, String)>,
@@ -333,6 +334,33 @@ impl DevkitLink {
                 height: uint(&kept.properties, "height"),
             })
             .collect()
+    }
+
+    /// The file the session reads its configuration from (its `session` object's `config_file`), as of the last
+    /// [`DevkitLink::pump`]; `None` from a session that reads none or does not say.
+    #[must_use]
+    pub fn config_file(&self) -> Option<PathBuf> {
+        self.objects
+            .values()
+            .find(|kept| kept.ty == "session")
+            .map(|kept| text(&kept.properties, "config_file"))
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+    }
+
+    /// The revision of the configuration in force (`config.current`), `None` before the session accepted one.
+    ///
+    /// # Errors
+    ///
+    /// The session's refusal.
+    pub fn revision(&mut self) -> Result<Option<u64>, DevkitError> {
+        self.client
+            .configuration()
+            .map(|current| current.map(|(revision, _)| revision))
+            .map_err(|error| DevkitError::Session {
+                action: "reading the configuration's revision",
+                error,
+            })
     }
 
     /// Pumps until `ready` answers something, or `patience` passes.
@@ -645,9 +673,9 @@ impl DevkitLink {
         })
     }
 
-    /// Keeps an `output` or `window` object.
+    /// Keeps a `session`, `output` or `window` object.
     fn keep(&mut self, object: ObjectId, ty: &str, properties: Fields) {
-        if ty == "output" || ty == "window" {
+        if matches!(ty, "session" | "output" | "window") {
             self.objects.insert(
                 object,
                 KeptObject {

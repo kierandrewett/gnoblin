@@ -111,12 +111,138 @@ window with a shader is drawn without it. A property that no renderer draws is s
 - A filter's grades and blur apply to everything the window's layer paints: shadows, background, content and borders.
   Its blur spills past the layer's edge.
 - A per-corner radius is drawn as the largest of the four, and the style reports it as `not applied`.
-- A window holds at most 16 effects in all. A window placed in 3D draws no shadow, border or program, and keeps its corner
-  radius.
+- A window holds at most 16 effects in all.
+- A window placed in 3D (a `z`, a tilt or a perspective) draws its shadows, background, borders and rounded corners on its
+  own plane on GLES and Vulkan. A filter, a shader and a program are not drawn on it, and its `skipped` list names them
+  `unsupported-effect-on-3d`. The software renderer draws a 3D window with none of its effects.
 - On Vulkan an outer shadow fades with the window's opacity, as in CSS.
 
 `style_warnings` lists what a limit of the renderer or the compositor changed for a window, in the form
 `not applied: style.<property>: <reason>`.
+
+## Bend a window with a mesh
+
+A window's `mesh` bends it: wobbly windows, a page curl, a ripple. The mesh is a grid of cells over the window, and an
+offset in logical pixels for each corner point of the grid. The window's content, titlebar, popups, shadow and border
+bend with it as one sheet. Write a new mesh each frame to animate it.
+
+This plugin bends the focused window's bottom edge 40 pixels to the right, and straightens it on `Super+B`:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    // 1 column, 4 rows: the 2 x 5 grid points row by row, each moved by `[dx, dy]`.
+    let mut mesh = vec![1.0, 4.0];
+    for row in 0..=4 {
+        let dx = 40.0 * f64::from(row) / 4.0;
+        mesh.extend([dx, 0.0, dx, 0.0]);
+    }
+    for window in g.host().windows()? {
+        if window.is_focused()? {
+            window.set_mesh(&mesh)?;
+        }
+    }
+    // An empty list draws the window flat again.
+    g.host().bind("Super+b", |host| -> gnoblin::Result<()> {
+        for window in host.windows()? {
+            if window.is_focused()? {
+                window.set_mesh(&[])?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+```
+
+| `mesh`                         | Means                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `[]`                           | No mesh: the window is a plain rectangle (the default).                                   |
+| `[columns, rows, dx, dy, ...]` | 1 to 64 cells a side, then `(columns + 1) x (rows + 1)` offset pairs, row by row from the top-left. |
+
+- An offset is at most 16384 pixels either way. A list of the wrong shape is refused with `bad-value`.
+- A list holds at most 4096 numbers, so a mesh has at most about 44 x 44 cells. 8 x 8 is smooth for a wobble.
+- A point outside the window, such as a shadow's edge, moves as the nearest point of the window's edge.
+- Write a new list each frame to animate it. Where the window was and is bent is redrawn.
+- GLES and Vulkan draw a mesh. The software renderer draws the window flat and its `skipped` list names
+  `mesh: unsupported-by-renderer`. A blur filter's picture and a program's glass are drawn unbent.
+- A mesh on a window in 3D bends it on its plane.
+
+## Draw in perspective
+
+A `camera` node whose `projection` is `perspective` is a space: the nodes under it are drawn with depth, as an eye in
+front of it sees them. The bundled `cube` plugin is built this way.
+
+- The eye stands where the camera's rectangle fills its view exactly, so a child at depth 0 is drawn at its own size.
+- A child with a larger `z` is nearer the eye, and one with a smaller `z` is further away.
+- A child turned about its vertical axis draws its far edge smaller.
+- A `buffer` whose pixels are all opaque, at full opacity and with square corners, hides what is behind it. The other
+  nodes are drawn from the back to the front by their middles, so put a node at least a pixel in front of an opaque
+  buffer to show it on that buffer.
+
+This plugin shows the focused window again on a card in the middle of the first monitor, turned 30 degrees away:
+
+```rust
+use gnoblin::Gnoblin;
+
+#[gnoblin::main]
+fn main(g: &Gnoblin) -> gnoblin::Result<()> {
+    let host = g.host();
+    let space = host.create_node("camera")?;
+    space.set("band", "overlay")?;
+    for (key, value) in [("width", 1280.0), ("height", 720.0), ("fov", 50.0), ("far", 10000.0)] {
+        space.set(key, value)?;
+    }
+    space.set("projection", "perspective")?;
+    host.insert_on_top(&space)?;
+    for window in host.windows()? {
+        if window.is_focused()? {
+            // A `view` draws another node, here the window, as a picture.
+            let card = host.create_node("view")?;
+            for (key, value) in [("x", 320.0), ("y", 180.0), ("width", 640.0), ("height", 360.0)] {
+                card.set(key, value)?;
+            }
+            // A rotation is in radians: 30 degrees about the vertical axis.
+            card.set("rotation", vec![0.0, 30f64.to_radians(), 0.0])?;
+            card.set("source", window.id())?;
+            // Clear round the window, so its shadow and rounded corners are not on a black box.
+            card.set("transparent", true)?;
+            card.insert_into(&space, None)?;
+        }
+    }
+    Ok(())
+}
+```
+
+| Key          | Means                                                                                     |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `projection` | `perspective` makes the camera a space; `orthographic` (the default) and `stereo` do not. |
+| `fov`        | The eye's vertical angle in degrees, above 0 and below 180. The default is 60.            |
+| `near`       | How near the eye a point is still drawn, in logical pixels. The default is 0.1.           |
+| `far`        | How far from the eye a point is still drawn, in logical pixels. The default is 1000.      |
+
+- A camera with no height, an `fov` outside the range, or a `near` that is not above 0 and below `far` draws its children
+  flat.
+- Everything in the space is redrawn when anything in it changes.
+
+### Show a window on a view
+
+A `view` draws its `source` node, and everything under it, into a picture. On GLES and Vulkan a window on a view looks as
+it does on the monitor: its titlebar, rounded corners, shadow and border are on the picture, in perspective too.
+
+| Key           | Means                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `source`      | The node to draw, such as a window.                                                                           |
+| `camera`      | A `camera` node to look through. Without one, the view shows the source from its top-left corner, unscaled.   |
+| `transparent` | `true` leaves the picture clear where the source draws nothing. `false` (the default) starts it opaque black. |
+
+- To show a window's whole frame, size the view to the window's `extent`, the area its titlebar and shadow reach, and give
+  it an orthographic camera centred on that area. The `cube` plugin does this for each window on a face.
+- Without `transparent`, a window's shadow and rounded corners sit on a black box.
+- A capture of a transparent view reads alpha 0 where the source draws nothing.
+- The software renderer draws a view's windows without their shadows, borders and rounded corners.
 
 ## Write your own shader
 

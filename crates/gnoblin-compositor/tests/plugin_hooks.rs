@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gnoblin_backend::{DeviceInfo, DeviceKind, InputEvent, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample};
 use gnoblin_compositor::OutputTap;
-use gnoblin_compositor::plugin_hooks::{AxisSource, HookOwner, HookedInput, InputFilter, PluginHooks, Verdict};
+use gnoblin_compositor::plugin_hooks::{
+    AxisSource, FilterContext, HookOwner, HookedInput, InputFilter, PluginHooks, Verdict,
+};
 use gnoblin_types::DeviceId;
 use support::{Session, private_directory, wait_for};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -26,7 +28,7 @@ type Seen = Arc<Mutex<Vec<HookedInput>>>;
 struct Recorder(Seen);
 
 impl InputFilter for Recorder {
-    fn filter(&self, event: &mut HookedInput, _: u64, _: &mut Vec<HookedInput>) -> Verdict {
+    fn filter(&self, event: &mut HookedInput, _: &FilterContext<'_>, _: &mut Vec<HookedInput>) -> Verdict {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -98,13 +100,13 @@ fn an_input_filter_sees_devices_joining_and_leaving_gesture_samples_and_a_virtua
     hooks.add_input(&owner, 0, Box::new(Recorder(Arc::clone(&seen))));
     let tap = OutputTap::new();
     let sockets = private_directory();
-    let privileged = sockets.path().join("privileged.sock");
+    let socket = sockets.path().join("wayland.sock");
     let (_session, _ends) = Session::start_privileged_configured(&[], {
-        let (tap, hooks, privileged) = (tap.clone(), hooks.clone(), privileged.clone());
+        let (tap, hooks, socket) = (tap.clone(), hooks.clone(), socket.clone());
         move |config| {
             config.output_tap = Some(tap);
             config.wayland.hooks = hooks;
-            config.wayland.privileged_socket_path = Some(privileged);
+            config.wayland.socket_path = Some(socket);
         }
     });
 
@@ -169,13 +171,13 @@ fn an_input_filter_sees_devices_joining_and_leaving_gesture_samples_and_a_virtua
 
     // A finger scroll of a virtual pointer, which states a source and a stop, is a scroll frame of its own.
     let connection =
-        Connection::from_socket(std::os::unix::net::UnixStream::connect(&privileged).expect("the privileged socket"))
+        Connection::from_socket(std::os::unix::net::UnixStream::connect(&socket).expect("the session socket"))
             .expect("a client connection");
     let (globals, mut queue) = registry_queue_init::<Client>(&connection).expect("the global list");
     let qh = queue.handle();
     let manager: zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1 = globals
         .bind(&qh, 1..=2, ())
-        .expect("the privileged socket offers zwlr_virtual_pointer_manager_v1");
+        .expect("the session socket offers zwlr_virtual_pointer_manager_v1");
     let pointer = manager.create_virtual_pointer(None, &qh, ());
     pointer.axis_source(wl_pointer::AxisSource::Finger);
     pointer.axis(10, wl_pointer::Axis::VerticalScroll, 9.5);

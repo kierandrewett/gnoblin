@@ -635,7 +635,7 @@ fn a_root_world_matrix_is_its_own_local_matrix() {
     let mut scene = Scene::new();
     let mut root = NodeSpec::new(rect(0, 0, 100, 60));
     root.transform.base.offset = Vec3::new(7.0, 8.0, 0.0);
-    root.transform.base.rotation_degrees = Vec3::new(0.0, 0.0, 30.0);
+    root.transform.base.rotation = Vec3::new(0.0, 0.0, 30.0_f64.to_radians());
     let base = root.transform.base;
     scene.insert(id(1), root).expect("root");
     let local = Mat4::node_local(&base, Vec3::new(50.0, 30.0, 0.0));
@@ -667,12 +667,12 @@ fn a_3d_child_global_transform_is_its_parents_times_its_local() {
     let mut scene = Scene::new();
     let mut parent = NodeSpec::new(rect(0, 0, 200, 100));
     parent.transform.base.offset = Vec3::new(10.0, 20.0, 30.0);
-    parent.transform.base.rotation_degrees = Vec3::new(0.0, 40.0, 0.0);
+    parent.transform.base.rotation = Vec3::new(0.0, 40.0_f64.to_radians(), 0.0);
     parent.transform.base.depth = 5.0;
     scene.insert(id(1), parent).expect("parent");
     let mut child = child_of(id(1), rect(0, 0, 50, 50));
     child.transform.base.offset = Vec3::new(5.0, 6.0, 7.0);
-    child.transform.base.rotation_degrees = Vec3::new(30.0, 0.0, 0.0);
+    child.transform.base.rotation = Vec3::new(30.0_f64.to_radians(), 0.0, 0.0);
     child.transform.base.scale = Vec3::new(1.0, 2.0, 1.0);
     child.transform.base.depth = 3.0;
     let child_base = child.transform.base;
@@ -687,7 +687,7 @@ fn a_3d_child_global_transform_is_its_parents_times_its_local() {
 fn a_node_rotated_40_degrees_about_y_is_hit_at_the_point_in_its_own_coordinates() {
     let mut scene = Scene::new();
     let mut node = NodeSpec::new(rect(0, 0, 100, 100));
-    node.transform.base.rotation_degrees = Vec3::new(0.0, 40.0, 0.0);
+    node.transform.base.rotation = Vec3::new(0.0, 40.0_f64.to_radians(), 0.0);
     scene.insert(id(1), node).expect("node");
     let screen = project(&scene, id(1), [30.0, 20.0]);
     let hit = scene.hit_test(screen).expect("the projected point is inside the node");
@@ -700,7 +700,7 @@ fn a_node_rotated_40_degrees_about_y_is_hit_at_the_point_in_its_own_coordinates(
 fn a_point_in_the_unrotated_rectangle_but_outside_a_rotated_node_hits_nothing() {
     let mut scene = Scene::new();
     let mut node = NodeSpec::new(rect(0, 0, 100, 100));
-    node.transform.base.rotation_degrees = Vec3::new(0.0, 40.0, 0.0);
+    node.transform.base.rotation = Vec3::new(0.0, 40.0_f64.to_radians(), 0.0);
     scene.insert(id(1), node).expect("node");
     // Turned about its centre the node's left edge is drawn inside its own rectangle, so the strip between the two
     // is where the node is no longer drawn.
@@ -782,7 +782,7 @@ fn apply_sequence(scene: &mut Scene) {
     scene.insert(id(2), panel).expect("panel");
     scene.insert(id(3), child_of(id(2), rect(0, 0, 50, 50))).expect("child");
     scene
-        .set_property(id(3), VisualProperty::RotationZ, PropertyValue::Number(15.0))
+        .set_property(id(3), VisualProperty::RotationZ, PropertyValue::Number(0.25))
         .expect("rotation");
     scene.raise(id(3)).expect("raise");
     scene

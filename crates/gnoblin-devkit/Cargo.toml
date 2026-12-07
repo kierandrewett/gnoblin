@@ -35,6 +35,9 @@ gnoblin-model = { path = "../gnoblin-model" }
 # Plugin switches are edits of `config.kdl`, read with the session's own parser so a switch lands where the session
 # reads it, and the bundled plugin list says which plugins are on without a section.
 gnoblin-kdl = { path = "../gnoblin-kdl" }
+# The stats overlay counts the problems of the session's configuration file with the session's own reader and
+# validator, as `gnoblinctl config validate` does.
+gnoblin-config = { path = "../gnoblin-config" }
 # The configuration directory and the `GNOBLIN_CONFIG` variable, as the session finds them.
 gnoblin-plugin-lookup = { path = "../gnoblin-plugin-lookup" }
 # The devkit's own lines (what the log window shows tagged `[devkit]`) go through the gnoblin log, on the console the

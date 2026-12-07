@@ -123,3 +123,11 @@ since = "0.2.0"
 name = "enable_animations"
 type = "bool"
 since = "0.2.0"
+
+# The configuration's `appearance.radius`: the corner radius, in points, of the cards and menus the bundled plugins
+# draw. No toolkit reads it; the core's `appearance` object serves it to plugins as `corner_radius`. Below 0 (-1, the
+# stock value) while the configuration names none: each plugin keeps its own.
+[[object.property]]
+name = "corner_radius"
+type = "double"
+since = "0.2.0"

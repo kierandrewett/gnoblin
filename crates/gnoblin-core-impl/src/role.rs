@@ -176,10 +176,6 @@ fn serve() -> i32 {
         power: Some(gnoblin_services_role::power::system_power_backend()),
         ..SessionConfig::default()
     };
-    // The privileged socket is the one door a user-declared tool uses to reach screencopy. It lives in the runtime
-    // directory and is owner-only, so it is reachable by this user's own processes and nobody else. Sandboxed clients
-    // never get it: they connect through their own listener, which carries no privileged role.
-    config.wayland.privileged_socket_path = gnoblin_compositor::default_privileged_socket_path();
     // The compat adapters are served with the session's default mode until a configuration key selects one. A failure to
     // build them starts the session without them.
     if let Err(error) = gnoblin_compat_host::session::configure(&mut config, gnoblin_compat_host::Mode::default()) {

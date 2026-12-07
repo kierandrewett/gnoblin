@@ -235,6 +235,8 @@ enum Job {
         framebuffer: vk::Framebuffer,
         size: Size,
         plan: FramePlan,
+        /// The scene's picture starts transparent rather than opaque black.
+        transparent: bool,
     },
     /// The layers below a layer, drawn over its rectangle into its backdrop image.
     Backdrop {
@@ -701,6 +703,7 @@ impl Vulkan {
                 framebuffer: handles.framebuffer,
                 size: handles.size,
                 plan,
+                transparent: request.scene.is_transparent(),
             });
         }
         let mut shader_jobs = jobs;
@@ -1205,11 +1208,17 @@ impl Vulkan {
                     framebuffer,
                     size,
                     plan,
+                    transparent: clear_transparent,
                 } => {
-                    // A View's picture is cleared to opaque black, and drawn through the depth-stencil pass.
+                    // A View's picture is cleared to opaque black, or to nothing for a transparent View, and drawn
+                    // through the depth-stencil pass.
                     let whole = [Rect::new(0, 0, size.width, size.height)];
                     let clears = [Clear {
-                        colour: [0.0, 0.0, 0.0, 1.0],
+                        colour: if *clear_transparent {
+                            transparent
+                        } else {
+                            [0.0, 0.0, 0.0, 1.0]
+                        },
                         rects: &whole,
                     }];
                     self.to_drawn(*colour);
@@ -1662,10 +1671,12 @@ impl Vulkan {
                         (PassKind::Border, None) => passes.border,
                         (PassKind::Solid, Some(extras)) => extras.placed(pipelines, QuadBase::Solid, class),
                         (PassKind::Surface, Some(extras)) => extras.placed(pipelines, QuadBase::Surface, class),
-                        // A shadow, an inset shadow and a border are not drawn on a placed layer, as on GLES.
-                        (PassKind::Shadow | PassKind::InsetShadow | PassKind::Border | PassKind::Blur, Some(_)) => {
-                            continue;
-                        }
+                        // What lies on a placed layer's plane around its pixels, as on GLES.
+                        (PassKind::Shadow, Some(extras)) => extras.placed(pipelines, QuadBase::Shadow, class),
+                        (PassKind::InsetShadow, Some(extras)) => extras.placed(pipelines, QuadBase::InsetShadow, class),
+                        (PassKind::Border, Some(extras)) => extras.placed(pipelines, QuadBase::Border, class),
+                        // A blur is drawn into images of the flat output, never in the pass with a depth buffer.
+                        (PassKind::Blur, Some(_)) => continue,
                         (PassKind::User(key) | PassKind::Program { pass: key, .. }, None) => {
                             match bindings.pipelines.iter().find(|(held, _)| *held == key) {
                                 Some((_, pipeline)) => *pipeline,
@@ -1744,7 +1755,7 @@ impl Vulkan {
                 };
                 // The draw is covered by this block's contract: the buffers, sets and scissor are the ones bound above.
                 stamps.bracket(device, cmd, slot.query.as_ref(), key, || {
-                    device.cmd_draw(cmd, 4, 1, 0, draw.instance);
+                    device.cmd_draw(cmd, 4, draw.instances, 0, draw.instance);
                 });
             }
             device.cmd_end_render_pass(cmd);

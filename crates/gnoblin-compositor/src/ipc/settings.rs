@@ -46,7 +46,12 @@ pub mod member {
     pub const BUTTON_LAYOUT: &str = "button_layout";
     /// Whether animations are enabled.
     pub const ENABLE_ANIMATIONS: &str = "enable_animations";
+    /// The corner radius of the bundled plugins' cards, in points, or unset.
+    pub const CORNER_RADIUS: &str = "corner_radius";
 }
+
+/// The corner radius's unset value: below 0, each plugin keeps its own.
+const UNSET_RADIUS: f64 = -1.0;
 
 /// The accent's unset sentinel: any component outside [0, 1].
 const UNSET_ACCENT: f64 = -1.0;
@@ -86,6 +91,7 @@ pub fn defaults() -> Fields {
             Value::Text("appmenu:minimize,maximize,close".to_owned()),
         ),
         (member::ENABLE_ANIMATIONS.to_owned(), Value::Bool(true)),
+        (member::CORNER_RADIUS.to_owned(), Value::Double(UNSET_RADIUS)),
     ])
 }
 
@@ -122,6 +128,20 @@ pub fn from_config(config: &gnoblin_config::Config) -> Fields {
         );
         fields.insert(member::CONTRAST.to_owned(), Value::Uint(u64::from(high_contrast)));
         fields.insert(member::ENABLE_ANIMATIONS.to_owned(), Value::Bool(!reduced_motion));
+        // GTK 3 ships no Adwaita-dark: a dark preference reaches it as `gtk-application-prefer-dark-theme` in the settings.ini of
+        // the dconf layer, which loads the dark variant of whichever theme is named here (the stock Adwaita when none is).
+        let named = |theme: &Option<String>| theme.as_ref().filter(|theme| !theme.trim().is_empty()).cloned();
+        if let Some(theme) = named(&appearance.gtk_theme) {
+            fields.insert(member::GTK_THEME.to_owned(), Value::Text(theme));
+        }
+        if let Some(theme) = named(&appearance.icon_theme) {
+            fields.insert(member::ICON_THEME.to_owned(), Value::Text(theme));
+        }
+        let radius = appearance
+            .radius
+            .and_then(|radius| u32::try_from(radius).ok())
+            .map_or(UNSET_RADIUS, f64::from);
+        fields.insert(member::CORNER_RADIUS.to_owned(), Value::Double(radius));
     }
     if let Some(cursor) = &config.cursor {
         if let Some(theme) = cursor.theme.as_ref().filter(|theme| !theme.trim().is_empty()) {
@@ -203,5 +223,39 @@ mod tests {
         );
         assert_eq!(fields.get(member::CONTRAST), Some(&Value::Uint(1)));
         assert_eq!(fields.get(member::REDUCED_MOTION), Some(&Value::Uint(1)));
+    }
+
+    /// With no `gtk-theme`, every scheme publishes the stock Adwaita (GTK 3 ships no Adwaita-dark; the dconf layer's settings.ini
+    /// asks for its dark variant); a named theme is published as written. A named icon theme replaces the stock one.
+    #[test]
+    fn the_gtk_theme_is_adwaita_until_one_is_named() {
+        let text = |value: &str| Some(Value::Text(value.to_owned()));
+        let theme = |json: &str| published(json).get(member::GTK_THEME).cloned();
+        assert_eq!(theme(r#"{}"#), text("Adwaita"));
+        assert_eq!(
+            theme(r#"{"appearance":{"color-scheme":"prefer-light"}}"#),
+            text("Adwaita")
+        );
+        assert_eq!(
+            theme(r#"{"appearance":{"color-scheme":"prefer-dark"}}"#),
+            text("Adwaita")
+        );
+        assert_eq!(
+            theme(r#"{"appearance":{"color-scheme":"prefer-dark","gtk-theme":"Materia"}}"#),
+            text("Materia")
+        );
+        let fields = published(r#"{"appearance":{"icon-theme":"Papirus"}}"#);
+        assert_eq!(fields.get(member::ICON_THEME).cloned(), text("Papirus"));
+        assert_eq!(fields.get(member::GTK_THEME).cloned(), text("Adwaita"));
+    }
+
+    /// `radius` is published as `corner_radius`; with none it is -1, which tells each plugin to keep its own.
+    #[test]
+    fn the_radius_is_published_or_unset() {
+        let radius = |json: &str| published(json).get(member::CORNER_RADIUS).cloned();
+        assert_eq!(radius(r#"{}"#), Some(Value::Double(-1.0)));
+        assert_eq!(radius(r#"{"appearance":{"accent":"teal"}}"#), Some(Value::Double(-1.0)));
+        assert_eq!(radius(r#"{"appearance":{"radius":6}}"#), Some(Value::Double(6.0)));
+        assert_eq!(radius(r#"{"appearance":{"radius":0}}"#), Some(Value::Double(0.0)));
     }
 }

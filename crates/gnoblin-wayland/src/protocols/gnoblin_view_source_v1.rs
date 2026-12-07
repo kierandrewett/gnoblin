@@ -1,11 +1,11 @@
-//! `gnoblin_view_source_v1`: the owner-only source of View captures.
+//! `gnoblin_view_source_v1`: the source of View captures.
 //!
 //! The global `gnoblin_view_source_manager_v1` makes a View node capturable. A source
 //! names one View by its node id, and a capture session on that source yields the
 //! View's picture through the same `ext_image_copy_capture_v1` path an output uses.
 //!
-//! Only the owner's privileged connection sees the global ([`Global::ViewSource`]). A
-//! trusted service and an application never see it, so neither can read a View's
+//! Only the guardian's view role sees the global ([`Global::ViewSource`]). A trusted
+//! service, an application and a sandbox never see it, so none can read a View's
 //! pixels through it.
 //!
 //! A source is only made for a node that is a View in the scene when the request arrives (the capture
@@ -29,7 +29,7 @@ use gnoblin_wayland_api::access::{Access, AccessPolicy, Global};
 
 /// The global's data: who may bind it.
 pub(crate) struct ViewSourceGlobal {
-    /// The roster that answers which connection is the owner's privileged one.
+    /// The roster that answers which connection may see it.
     access: Arc<Access>,
 }
 

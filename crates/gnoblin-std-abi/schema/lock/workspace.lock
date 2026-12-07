@@ -15,7 +15,7 @@ augment | core.output | members added to a class of the core catalog | 0.2.0
 
 enum | output_policy_mode | values separate duplicate extend | 0.2.0
 enum | place_mode | values smart center cascade | 0.2.0
-enum | snap_zone | values left right top | 0.2.0
+enum | snap_zone | values left right top top_half bottom_half top_left top_right bottom_left bottom_right | 0.2.0
 enum | split_axis | values horizontal vertical | 0.2.0
 enum | workspace_policy_mode | values manual per_output | 0.2.0
 

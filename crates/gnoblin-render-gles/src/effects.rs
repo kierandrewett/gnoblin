@@ -30,6 +30,7 @@ use gnoblin_render_frame::effect::{
 use gnoblin_render_frame::error::RenderError;
 use gnoblin_render_frame::geometry::TextureMap;
 use gnoblin_render_frame::grade::{self, Grade};
+use gnoblin_render_frame::mesh::{self, Cell};
 use gnoblin_render_frame::shader::uniforms::{ProgramBlock, Uniforms};
 use gnoblin_types::{Color, Rect, Size};
 
@@ -60,6 +61,15 @@ pub(crate) struct EffectLayer<'a> {
     pub(crate) effects: &'a Effects,
     /// The grade each piece is drawn with. Identity when the filter grades a picture instead.
     pub(crate) grade: Grade,
+    /// The mesh the layer is bent by, over `quad`: each quad of the layer is drawn as its cells ([`EffectLayer::cells`]).
+    pub(crate) mesh: Option<&'a gnoblin_render::Mesh>,
+}
+
+impl EffectLayer<'_> {
+    /// The cells `quad`, a rectangle of this layer's plane, is drawn as: one unmoved cell when the layer is not bent.
+    pub(crate) fn cells(&self, quad: Rect, scale: f32) -> Vec<Cell> {
+        mesh::cells_of(self.mesh, self.quad, quad, scale)
+    }
 }
 
 fn shifted(rect: Rect, dx: i32, dy: i32) -> Rect {
@@ -128,13 +138,22 @@ impl Painter<'_> {
                 device, passes, bytes, ..
             } = self;
             passes.shadow.pack(&uniforms, bytes);
-            device.draw(&passes.shadow, bytes, quad, None, QuadPlacement::FLAT)?;
+            device.draw_cells(
+                &passes.shadow,
+                bytes,
+                None,
+                quad,
+                None,
+                paint.placement,
+                &paint.cells(quad, factor),
+            )?;
         }
         Ok(())
     }
 
     /// Fills the layer's shape with each background colour, in list order, below its content.
     pub(crate) fn backgrounds(&mut self, paint: &EffectLayer<'_>, opacity: f32) -> Result<(), RenderError> {
+        let factor = self.scale.as_f64() as f32;
         for pass in paint.effects.passes() {
             let Pass::Background { color } = pass else { continue };
             if color.a <= 0.0 {
@@ -146,7 +165,8 @@ impl Painter<'_> {
                 device, passes, bytes, ..
             } = self;
             passes.solid.pack(&uniforms, bytes);
-            device.draw(&passes.solid, bytes, paint.shape, None, QuadPlacement::FLAT)?;
+            let cells = paint.cells(paint.shape, factor);
+            device.draw_cells(&passes.solid, bytes, None, paint.shape, None, paint.placement, &cells)?;
         }
         Ok(())
     }
@@ -184,7 +204,16 @@ impl Painter<'_> {
                 device, passes, bytes, ..
             } = self;
             passes.inset_shadow.pack(&uniforms, bytes);
-            device.draw(&passes.inset_shadow, bytes, paint.quad, None, QuadPlacement::FLAT)?;
+            let cells = paint.cells(paint.quad, factor);
+            device.draw_cells(
+                &passes.inset_shadow,
+                bytes,
+                None,
+                paint.quad,
+                None,
+                paint.placement,
+                &cells,
+            )?;
         }
         Ok(())
     }
@@ -204,7 +233,15 @@ impl Painter<'_> {
                 device, passes, bytes, ..
             } = self;
             passes.border.pack(&uniforms, bytes);
-            device.draw(&passes.border, bytes, quad, None, QuadPlacement::FLAT)?;
+            device.draw_cells(
+                &passes.border,
+                bytes,
+                None,
+                quad,
+                None,
+                paint.placement,
+                &paint.cells(quad, factor),
+            )?;
         }
         Ok(())
     }
@@ -229,6 +266,7 @@ impl Painter<'_> {
             if let Some(frame) = paint.rounded_to {
                 uniforms.round_to(frame);
             }
+            let cells = paint.cells(paint.quad, self.scale.as_f64() as f32);
             let Self {
                 device, passes, bytes, ..
             } = self;
@@ -238,7 +276,7 @@ impl Painter<'_> {
                 &passes.solid
             };
             program.pack(&uniforms, bytes);
-            device.draw(program, bytes, paint.quad, paint.texture, paint.placement)
+            device.draw_cells(program, bytes, None, paint.quad, paint.texture, paint.placement, &cells)
         } else {
             self.draw_shaded(
                 paint.ready,

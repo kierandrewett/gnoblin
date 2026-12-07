@@ -16,10 +16,10 @@ use std::os::fd::BorrowedFd;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use gnoblin_compositor::plugin_hooks::{
-    AxisSource, DeviceCaps, DeviceId, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg,
-    InputEvent, InputFilter, OutArg, OutputId, PluginHooks, Point, PointF, ProtocolError, ProtocolEvent,
-    ProtocolHandler, ProtocolMessage, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample, ScrollAxis, ScrollFrame,
-    TabletEvent, TouchPhase, Verdict,
+    AxisSource, DeviceCaps, DeviceId, FilterContext, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner,
+    HookedInput, InArg, InputEvent, InputFilter, OutArg, OutputId, PluginHooks, Point, PointF, ProtocolError,
+    ProtocolEvent, ProtocolHandler, ProtocolMessage, RawTouchpadKind, RawTouchpadPhase, RawTouchpadSample, ScrollAxis,
+    ScrollFrame, TabletEvent, TouchPhase, Verdict,
 };
 use gnoblin_core_abi::{
     self as abi, GnoblinCtx, GnoblinDropFn, GnoblinFrameHookFn, GnoblinFrameInfo, GnoblinHitQuery, GnoblinHitTestFn,
@@ -141,6 +141,7 @@ fn blank_event() -> GnoblinInputEvent {
         scale: 1.0,
         angle: 0.0,
         name: GnoblinStr::EMPTY,
+        keysym: 0,
     }
 }
 
@@ -270,10 +271,10 @@ fn axis_of(pixels: f64, count: i32, flags: u32, [there, stop, steps]: [u32; 3]) 
 }
 
 /// `event` as a filter sees it, or `None` for an event no filter is offered (the pointer leaving every output; a keyboard's layout
-/// or modifier state never reaches the filters). A device's name is lent from `event`.
-fn to_raw(event: &HookedInput, time_us: u64) -> Option<GnoblinInputEvent> {
+/// or modifier state never reaches the filters). A device's name is lent from `event`; a key is told its code's keysym in `context`.
+fn to_raw(event: &HookedInput, context: &FilterContext<'_>) -> Option<GnoblinInputEvent> {
     let mut raw = GnoblinInputEvent {
-        time_us,
+        time_us: context.time_us,
         ..blank_event()
     };
     let event = match event {
@@ -298,6 +299,7 @@ fn to_raw(event: &HookedInput, time_us: u64) -> Option<GnoblinInputEvent> {
             raw.device = device.get();
             raw.code = *keycode;
             raw.state = u32::from(*pressed);
+            raw.keysym = context.keysym(*keycode);
         }
         InputEvent::PointerMotion {
             device,
@@ -656,8 +658,8 @@ struct ForeignInput {
 }
 
 impl InputFilter for ForeignInput {
-    fn filter(&self, event: &mut HookedInput, time_us: u64, inject: &mut Vec<HookedInput>) -> Verdict {
-        let Some(mut raw) = to_raw(event, time_us) else {
+    fn filter(&self, event: &mut HookedInput, context: &FilterContext<'_>, inject: &mut Vec<HookedInput>) -> Verdict {
+        let Some(mut raw) = to_raw(event, context) else {
             return Verdict::Pass;
         };
         let offered = raw.kind;
@@ -1154,7 +1156,14 @@ mod tests {
             HookedInput::Scroll(ScrollFrame::wheel(0, -240)),
         ];
         for event in events {
-            let raw = to_raw(&event, 99).expect("offered to the filters");
+            let raw = to_raw(
+                &event,
+                &FilterContext {
+                    time_us: 99,
+                    keysyms: &[],
+                },
+            )
+            .expect("offered to the filters");
             assert_eq!(raw.time_us, 99);
             let mut back = event.clone();
             apply(&mut back, &raw, raw.kind);
@@ -1164,7 +1173,7 @@ mod tests {
 
     #[test]
     fn a_scroll_frame_and_a_gesture_cross_with_every_field() {
-        let raw = to_raw(&finger_scroll(), 0).expect("a scroll frame is offered");
+        let raw = to_raw(&finger_scroll(), &FilterContext::default()).expect("a scroll frame is offered");
         assert_eq!(
             (raw.kind, raw.source, raw.x, raw.y),
             (abi::INPUT_POINTER_SCROLL, abi::SCROLL_SOURCE_FINGER, 12.5, 0.0)
@@ -1173,22 +1182,27 @@ mod tests {
             raw.flags,
             abi::SCROLL_HORIZONTAL | abi::SCROLL_VERTICAL | abi::SCROLL_STOP_VERTICAL
         );
-        let wheel = to_raw(&HookedInput::Scroll(ScrollFrame::wheel(120, 0)), 0).expect("offered");
+        let wheel = to_raw(
+            &HookedInput::Scroll(ScrollFrame::wheel(120, 0)),
+            &FilterContext::default(),
+        )
+        .expect("offered");
         assert_eq!(wheel.flags, abi::SCROLL_HORIZONTAL | abi::SCROLL_STEPS_HORIZONTAL);
         assert_eq!(wheel.steps_x, 120);
 
-        let raw = to_raw(&swipe(RawTouchpadPhase::Begin, 1.0), 0).expect("a gesture is offered");
+        let raw =
+            to_raw(&swipe(RawTouchpadPhase::Begin, 1.0), &FilterContext::default()).expect("a gesture is offered");
         assert_eq!(
             (raw.kind, raw.code, raw.state, raw.device),
             (abi::INPUT_GESTURE_SWIPE, 3, abi::GESTURE_BEGIN, 6)
         );
         // A filter that turns a three-finger swipe into a four-finger one, and a scroll into a wheel scroll.
         let mut event = swipe(RawTouchpadPhase::Begin, 1.0);
-        let mut raw = to_raw(&event, 0).expect("offered");
+        let mut raw = to_raw(&event, &FilterContext::default()).expect("offered");
         raw.code = 4;
         apply(&mut event, &raw, abi::INPUT_GESTURE_SWIPE);
         assert!(matches!(event, HookedInput::Event(InputEvent::Touchpad(sample)) if sample.fingers == 4));
-        let mut raw = to_raw(&finger_scroll(), 0).expect("offered");
+        let mut raw = to_raw(&finger_scroll(), &FilterContext::default()).expect("offered");
         raw.source = 99;
         assert_eq!(from_raw(&raw), None, "a source the ABI does not have cannot be routed");
         raw.source = abi::SCROLL_SOURCE_WHEEL;
@@ -1210,7 +1224,7 @@ mod tests {
         );
         device.caps = DeviceCaps::POINTER.union(DeviceCaps::GESTURE);
         let mut added = HookedInput::Event(InputEvent::DeviceAdded { device });
-        let mut raw = to_raw(&added, 0).expect("a device joining is offered");
+        let mut raw = to_raw(&added, &FilterContext::default()).expect("a device joining is offered");
         assert_eq!(raw.kind, abi::INPUT_DEVICE_ADDED);
         assert_eq!(raw.device, 9);
         assert_eq!(raw.code, abi::DEVICE_CAP_POINTER | abi::DEVICE_CAP_GESTURE);
@@ -1225,7 +1239,7 @@ mod tests {
             "a filter cannot turn a device's arrival into something else"
         );
         let removed = HookedInput::Event(InputEvent::DeviceRemoved { id: DeviceId::new(9) });
-        let raw = to_raw(&removed, 0).expect("a device leaving is offered");
+        let raw = to_raw(&removed, &FilterContext::default()).expect("a device leaving is offered");
         assert_eq!((raw.kind, raw.device), (abi::INPUT_DEVICE_REMOVED, 9));
         assert_eq!(from_raw(&raw), None, "a device leaving cannot be injected");
     }
@@ -1233,12 +1247,12 @@ mod tests {
     #[test]
     fn a_filter_rewrites_fields_and_kinds_and_a_bad_state_keeps_the_event() {
         let mut event = key(30, true);
-        let mut raw = to_raw(&event, 0).expect("a key is offered");
+        let mut raw = to_raw(&event, &FilterContext::default()).expect("a key is offered");
         raw.code = 48;
         apply(&mut event, &raw, abi::INPUT_KEY);
         assert_eq!(event, key(48, true));
 
-        let mut raw = to_raw(&event, 0).expect("a key is offered");
+        let mut raw = to_raw(&event, &FilterContext::default()).expect("a key is offered");
         raw.kind = abi::INPUT_POINTER_BUTTON;
         raw.code = 274;
         apply(&mut event, &raw, abi::INPUT_KEY);
@@ -1251,7 +1265,7 @@ mod tests {
             })
         );
 
-        let mut raw = to_raw(&event, 0).expect("a button is offered");
+        let mut raw = to_raw(&event, &FilterContext::default()).expect("a button is offered");
         raw.state = 7;
         let before = event.clone();
         apply(&mut event, &raw, abi::INPUT_POINTER_BUTTON);
@@ -1263,7 +1277,40 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_told_its_codes_keysym_which_a_filter_cannot_change() {
+        // The keymap of `altwin:swap_alt_win`: the left Alt key (56) is Super_L and the left Super key (125) Alt_L.
+        let mut keysyms = vec![0; 126];
+        (keysyms[56], keysyms[125]) = (0xffeb, 0xffe9);
+        let context = FilterContext {
+            time_us: 0,
+            keysyms: &keysyms,
+        };
+        let mut event = key(56, true);
+        let mut raw = to_raw(&event, &context).expect("a key is offered");
+        assert_eq!(raw.keysym, 0xffeb, "the left Alt key is Super_L in this keymap");
+        raw.keysym = 0x61;
+        apply(&mut event, &raw, abi::INPUT_KEY);
+        assert_eq!(event, key(56, true), "the keysym is read only");
+        raw.code = 125;
+        apply(&mut event, &raw, abi::INPUT_KEY);
+        let raw = to_raw(&event, &context).expect("a key is offered");
+        assert_eq!(
+            raw.keysym, 0xffe9,
+            "the next filter is told the keysym of the code a filter changed"
+        );
+        let raw = to_raw(&key(700, false), &context).expect("a key is offered");
+        assert_eq!(raw.keysym, 0, "a code the keymap has no symbol for has none");
+        let button = HookedInput::Event(InputEvent::PointerButton {
+            device: DeviceId::new(3),
+            button: 56,
+            pressed: true,
+        });
+        let raw = to_raw(&button, &context).expect("a button is offered");
+        assert_eq!(raw.keysym, 0, "only a key has a keysym");
+    }
+
+    #[test]
     fn what_a_filter_is_not_offered_passes_untouched() {
-        assert!(to_raw(&HookedInput::Event(InputEvent::PointerLeave), 0).is_none());
+        assert!(to_raw(&HookedInput::Event(InputEvent::PointerLeave), &FilterContext::default()).is_none());
     }
 }

@@ -127,8 +127,8 @@ fn a_window_reaches_the_top_of_the_screen_once_window_frames_is_turned_off() {
 /// Holds Super and drags the window of `app` with the left button from its middle to the point `to` gives for that middle, in ten
 /// steps, then lets go.
 fn super_drag(session: &Gnoblin, app: &str, to: impl Fn((u32, u32)) -> (u32, u32)) {
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let (x, y, width, height) = rect_of(session, app).expect("the window");
     let from = ((x + width / 2.0) as u32, (y + height / 2.0) as u32);
     let (to_x, to_y) = to(from);
@@ -149,7 +149,7 @@ fn super_drag(session: &Gnoblin, app: &str, to: impl Fn((u32, u32)) -> (u32, u32
 /// keeps it mapped. It returns once the tree holds the bar's exclusive zone.
 fn barred() -> (Prefix, Gnoblin, Mapper) {
     let (prefix, mut session) = start("// every bundled plugin is on\n");
-    let mut bar = Mapper::connect(&session.wayland_privileged());
+    let mut bar = Mapper::connect(&session.wayland());
     bar.map_bar("test-bar", BAR);
     session.wait_for("the tree holds the bar's exclusive zone", |session| {
         snapshot(&session.ipc()).iter().any(|node| {

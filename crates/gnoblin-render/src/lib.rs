@@ -147,6 +147,7 @@ mod camera;
 mod damage;
 mod effect;
 mod matrix;
+mod mesh;
 pub mod pixels;
 mod scene;
 pub mod scene_ids;
@@ -175,6 +176,8 @@ pub use effect::{
 pub use gnoblin_types::{OutputId, PointF, Rect, RectF, Scale, Transform, Unsupported3d, Unsupported3dField, Vec3};
 /// The 4x4 matrix every node placement is expressed in.
 pub use matrix::Mat4;
+/// A node drawn as a grid of moved vertices, and its limits.
+pub use mesh::{MAX_MESH_CELLS, MAX_MESH_OFFSET, Mesh};
 /// The node tree, its node kinds, the bands a node is drawn in, hit results and the scene error type.
 pub use scene::{Band, DEFAULT_DAMAGE_RECT_LIMIT, Hit, Node, NodeKind, NodeSpec, Scene, SceneError};
 /// Who may create, move and destroy a node: the compositor or the plugin.

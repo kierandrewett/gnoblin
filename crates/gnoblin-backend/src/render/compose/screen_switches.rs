@@ -52,9 +52,27 @@ impl Composer {
         }
     }
 
-    /// Gives every output back to the compositor: writes each screen's `powered` and `black_out` the plugin wrote back
-    /// to their defaults. Published like any other change, so the next plugin starts from screens nobody switched, and a
-    /// session is never left dark by a plugin that is gone.
+    /// The colour transform the plugin wrote on `output`'s screen node (`colour_matrix`), as four rows of five, or `None`
+    /// for none: nothing written, the empty list, or a value that is not 20 finite numbers (the tree refuses those).
+    #[must_use]
+    pub fn screen_colour_matrix(&self, output: OutputId) -> Option<[[f32; 5]; 4]> {
+        let node = self.screens.get(&output).copied()?;
+        let Some(TreeValue::ListDouble(numbers)) = self.scene.value(node, member::screen::COLOUR_MATRIX) else {
+            return None;
+        };
+        if numbers.len() != 20 || !numbers.iter().all(|number| number.is_finite()) {
+            return None;
+        }
+        let mut rows = [[0.0_f32; 5]; 4];
+        for (index, number) in numbers.iter().enumerate() {
+            rows[index / 5][index % 5] = *number as f32;
+        }
+        Some(rows)
+    }
+
+    /// Gives every output back to the compositor: writes each screen's `powered`, `black_out` and `colour_matrix` the plugin
+    /// wrote back to their defaults. Published like any other change, so the next plugin starts from screens nobody switched,
+    /// and a session is never left dark, or tinted, by a plugin that is gone.
     pub fn release_screen_switches(&mut self) {
         let nodes: Vec<NodeId> = self.screens.values().copied().collect();
         for node in nodes {
@@ -63,6 +81,10 @@ impl Composer {
                 if self.scene.value(node, key).is_some() {
                     self.write(node, key, TreeValue::Bool(unset));
                 }
+            }
+            if matches!(self.scene.value(node, member::screen::COLOUR_MATRIX), Some(TreeValue::ListDouble(numbers)) if !numbers.is_empty())
+            {
+                self.write(node, member::screen::COLOUR_MATRIX, TreeValue::ListDouble(Vec::new()));
             }
         }
     }

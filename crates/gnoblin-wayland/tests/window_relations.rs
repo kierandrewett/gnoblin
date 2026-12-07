@@ -82,10 +82,10 @@ fn a_window_that_redeems_a_launchers_token_is_from_the_launcher_and_one_that_doe
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        // The launcher is a privileged connection: it earns a token without a click, and hands it to the program it
+        // The launcher is a trusted connection: it earns a token without a click, and hands it to the program it
         // starts, which redeems it for its window.
-        let mut launcher = Client::connect(session.privileged_socket());
-        let token = mint_token(&mut launcher).expect("a privileged client earns a token");
+        let mut launcher = session.connect_trusted();
+        let token = mint_token(&mut launcher).expect("a trusted client earns a token");
 
         let mut app = Client::connect(session.socket());
         let launched = app.create_window("org.example.launched", "Launched");

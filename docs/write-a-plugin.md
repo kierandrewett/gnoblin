@@ -438,7 +438,8 @@ The `kind` of an event says which fields mean something:
 
 | Kind                                          | Fields                                                                                 |
 | --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `Key`, `PointerButton`                        | `code` (evdev), `state` 1 pressed or 0 released                                        |
+| `Key`                                         | `code` (evdev), `state` 1 pressed or 0 released, `keysym` what the keymap makes it     |
+| `PointerButton`                               | `code` (evdev), `state` 1 pressed or 0 released                                        |
 | `PointerMotion`, `PointerMotionRelative`      | `x`, `y`, and `output` for a position                                                  |
 | `PointerAxis`                                 | `x`, `y` in 1/120 of a wheel step                                                      |
 | `PointerScroll`                               | a virtual pointer's frame: `x`, `y` in pixels, `source`, `flags`, `steps_x`, `steps_y` |
@@ -446,6 +447,12 @@ The `kind` of an event says which fields mean something:
 | `GestureSwipe`, `GesturePinch`, `GestureHold` | `code` the fingers, `state` a `GestureState`, `x`, `y`, a pinch's `scale` and `angle`  |
 | `TabletToolIn` to `TabletPad`                 | a drawing tablet's tool or pad                                                         |
 | `DeviceAdded`, `DeviceRemoved`                | `device`, and for an arrival `name` and `code` the `device_caps` bits                  |
+
+To find Super or Alt, read a key's `keysym`, not its `code`. The keysym is the key's symbol on the first level of the
+active layout, such as `0xffeb` for Super_L. It follows the keymap, and these put a modifier on another key:
+
+- an XKB option such as `caps:super` or `altwin:swap_alt_win`;
+- a virtual keyboard's own keymap.
 
 A filter may change the fields or the kind, drop the event, or inject events with `inject.inject(...)`: a key, a
 pointer event, a scroll frame, a touch point or a gesture sample. An injected event is routed after the one being

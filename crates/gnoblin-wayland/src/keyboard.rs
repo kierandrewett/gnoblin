@@ -59,7 +59,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use smithay::backend::input::{InputTime, KeyState as SmithayKeyState};
 use smithay::input::keyboard::Keysym as SmithayKeysym;
-use smithay::input::keyboard::{KeyboardSource, Keycode, ModifiersState, XkbConfig, xkb};
+use smithay::input::keyboard::{KeyboardSource, Keycode, Layout, ModifiersState, XkbConfig, xkb};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Serial;
 
@@ -111,6 +111,19 @@ const SEAT_KEYCODE_OFFSET: u32 = 8;
 
 /// The `evdev` code of Escape (`KEY_ESC`), which cancels a client's drag and drop.
 const KEY_ESCAPE: u32 = 1;
+
+/// How many key codes `evdev` has (`KEY_CNT`): the input filters are told the keysym of each.
+const KEY_CODES: u32 = 0x300;
+
+/// The keysym of every key code on the first level of the seat's keymap and active layout, as the plugins' input filters are told
+/// it, and what it was read from.
+#[derive(Debug, Default)]
+pub(crate) struct KeySymbols {
+    /// The keymap generation and the layout the table was read from; `None` before the first read.
+    read_from: Option<(u64, Layout)>,
+    /// The keysym of each `evdev` code, indexed by the code; zero for a code the keymap has no symbol for.
+    table: Vec<u32>,
+}
 
 /// One layout the session can switch between, as the configuration document writes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -184,6 +197,8 @@ pub(crate) struct KeyboardTables {
     /// Which keymap the seat holds, counted up each time it changes, so a keyboard's own state knows
     /// when it was built from an older one.
     pub(crate) keymap_generation: u64,
+    /// The keysym of each key code in the seat's keymap and layout, which the plugins' input filters are told.
+    pub(crate) key_symbols: KeySymbols,
     /// The seat's name for each keyboard, which tells one keyboard's hold of a key from another's.
     pub(crate) key_sources: BTreeMap<DeviceId, KeyboardSource>,
     /// The key codes a client was told are down, so the seat's last release of one is told to it too.
@@ -215,6 +230,7 @@ impl Default for KeyboardTables {
             devices: Vec::new(),
             device_keys: DeviceKeys::new(),
             keymap_generation: 0,
+            key_symbols: KeySymbols::default(),
             key_sources: BTreeMap::new(),
             forwarded_keys: BTreeSet::new(),
             captures: BTreeMap::new(),
@@ -1026,6 +1042,48 @@ impl State {
         self.keyboard_tables.keymap_generation = self.keyboard_tables.keymap_generation.wrapping_add(1);
     }
 
+    /// Runs the plugins' input filters over `event`, telling them when it was taken and the keysym of each key code in the seat's
+    /// keymap and active layout now, so a filter knows a key by what the keymap makes it and not by its code.
+    pub(crate) fn filter_input(&mut self, event: crate::plugin_hooks::HookedInput) -> crate::plugin_hooks::Filtered {
+        let time_us = crate::plugin_hooks::monotonic_us();
+        self.refresh_key_symbols();
+        let context = crate::plugin_hooks::FilterContext {
+            time_us,
+            keysyms: &self.keyboard_tables.key_symbols.table,
+        };
+        self.plugin_hooks.filter_input(event, &context)
+    }
+
+    /// Reads the keysym of every key code again when the seat's keymap or its active layout changed since the last read.
+    fn refresh_key_symbols(&mut self) {
+        let generation = self.keyboard_tables.keymap_generation;
+        let read_from = self.keyboard_tables.key_symbols.read_from;
+        let keyboard = self.keyboard.clone();
+        let read = keyboard.with_xkb_state(self, |context| {
+            let Ok(xkb) = context.xkb().lock() else {
+                return None;
+            };
+            let layout = xkb.active_layout();
+            if read_from == Some((generation, layout)) {
+                return None;
+            }
+            let table = (0..KEY_CODES)
+                .map(|code| {
+                    xkb.raw_syms_for_key_in_layout(Keycode::new(code + SEAT_KEYCODE_OFFSET), layout)
+                        .first()
+                        .map_or(0, |symbol| symbol.raw())
+                })
+                .collect();
+            Some(KeySymbols {
+                read_from: Some((generation, layout)),
+                table,
+            })
+        });
+        if let Some(read) = read {
+            self.keyboard_tables.key_symbols = read;
+        }
+    }
+
     /// Delivers one key edge from a virtual keyboard. The plugins' input filters see it first, as they see a device's key in `input`:
     /// a key they leave a virtual key is delivered here, and anything else they make of it, or inject, is routed as a device's event
     /// is. A modal that stands takes the key, as it takes a physical key in `input`; otherwise the edge goes through
@@ -1038,10 +1096,7 @@ impl State {
                 keycode,
                 pressed,
             };
-            let filtered = self.plugin_hooks.filter_input(
-                crate::plugin_hooks::HookedInput::Event(event),
-                crate::plugin_hooks::monotonic_us(),
-            );
+            let filtered = self.filter_input(crate::plugin_hooks::HookedInput::Event(event));
             match filtered.event {
                 Some(crate::plugin_hooks::HookedInput::Event(InputEvent::Key {
                     device,

@@ -18,7 +18,7 @@
 #   vulkan-foot-pixels     the QMP screendump of the card shows the red window and the desktop
 #   vkms-vulkan            the same on the kernel's `vkms` display (GNOBLIN_DRM_DEVICE), which a client keeps redrawing
 #   vkms-flips             120 frames completed on it
-#   vkms-screenshot        a grim screenshot on the privileged socket, which only a Vulkan output can answer, shows the window
+#   vkms-screenshot        a grim screenshot, which only a Vulkan output can answer, shows the window
 #
 # A kernel without the `vkms` module skips the three vkms checks, with the reason in the result. Exit status is 1 when a check
 # failed.
@@ -126,8 +126,7 @@ else
     else
         check vkms-flips fail "${flips:-0} frames flipped on $vkms_card, 120 are expected (see vkms-vulkan.gnoblin.log)"
     fi
-    # The ordinary socket has no screencopy on purpose; grim goes through the privileged one.
-    guest 'WAYLAND_DISPLAY=gnoblin-wayland-privileged.sock XDG_RUNTIME_DIR=/run/user/$(id -u) grim ~/vkms.png' >"$out/vkms-grim.txt" 2>&1 || true
+    guest 'WAYLAND_DISPLAY=gnoblin-wayland.sock XDG_RUNTIME_DIR=/run/user/$(id -u) grim ~/vkms.png' >"$out/vkms-grim.txt" 2>&1 || true
     guest 'cat ~/vkms.png' >"$out/vkms-grim.png" 2>/dev/null || true
     if [ -s "$out/vkms-grim.png" ]; then
         pixels vkms-screenshot "$out/vkms-grim.png"

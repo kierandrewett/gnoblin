@@ -133,14 +133,14 @@ fn a_3d_value_is_refused_by_name_instead_of_dropped() {
         (
             Unsupported3dField::RotationX,
             Transform {
-                rotation_degrees: Vec3::new(1.0, 0.0, 0.0),
+                rotation: Vec3::new(1.0, 0.0, 0.0),
                 ..Transform::IDENTITY
             },
         ),
         (
             Unsupported3dField::RotationY,
             Transform {
-                rotation_degrees: Vec3::new(0.0, 1.0, 0.0),
+                rotation: Vec3::new(0.0, 1.0, 0.0),
                 ..Transform::IDENTITY
             },
         ),
@@ -169,7 +169,7 @@ fn a_3d_value_is_refused_by_name_instead_of_dropped() {
         Transform::IDENTITY,
         Transform::translate(-3.5, 4.5),
         Transform::scaled(2.0, 0.5),
-        Transform::rotate_z(45.0),
+        Transform::rotate_z(std::f64::consts::FRAC_PI_4),
     ] {
         assert!(transform.is_2d(), "{transform:?}");
         assert!(transform.apply_point(PointF::new(1.0, 2.0)).is_ok());

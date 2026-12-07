@@ -45,20 +45,20 @@ fn with_no_plugin_named_the_session_runs_every_bundled_plugin() {
     let bundled = prefix.install_bundled();
     let mut session = Gnoblin::launch(Home::new(), Launch::guardian(&[]).with_binary(prefix.binary()));
     session.wait_serving();
-    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last.
+    // Every bundled plugin runs from the prefix's plugin directory, in bundled order; media-keys is the last that runs with no
+    // section (the opt-in wallpaper and night-light come after it in the bundled list and stay off).
     let last = session.wait_log("the last bundled plugin runs", |line| {
         line.contains("the plugin media-keys runs from ")
     });
-    assert!(
-        last.text
-            .contains(&bundled.last().expect("a bundled plugin").display().to_string()),
-        "{}",
-        last.text
-    );
+    let media_keys = bundled
+        .iter()
+        .find(|path| path.ends_with("libmedia_keys.so"))
+        .expect("media-keys is bundled");
+    assert!(last.text.contains(&media_keys.display().to_string()), "{}", last.text);
 
     // No configuration declares a workspace, so there is none: the ext-workspace client is told of none (std's internal desk, where
     // the windows go, is named nowhere).
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
 
     // A window that asks for server-side decorations gets the stock titlebar, which draws its title.
     let mut mapper = Mapper::connect(&session.wayland()).requesting_server_side();
@@ -279,7 +279,7 @@ fn the_desktop_has_the_workspaces_the_configuration_declares() {
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the configuration's workspaces are listed", |_| {
         panel.workspaces() == ["main", "web", "code"]
     });
@@ -311,7 +311,7 @@ fn a_declared_workspace_named_desktop_is_listed_and_takes_the_windows() {
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("desktop and web are listed, desktop active", |_| {
         panel.workspaces() == ["desktop", "web"] && panel.active() == ["desktop"]
     });
@@ -356,7 +356,7 @@ fn bare_workspace_lines_are_all_listed_and_replace_the_list_of_a_drop_in_written
             line.contains(&format!("the plugin {plugin} runs from "))
         });
     }
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("a and b are listed", |_| panel.workspaces() == ["a", "b"]);
     let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_2);
@@ -388,7 +388,7 @@ fn with_the_workspace_switcher_off_a_client_sees_no_workspace() {
     session.wait_for("the window is in the tree", |session| {
         window_of(session, "plain").is_some()
     });
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert!(panel.workspaces().is_empty(), "{:?}", panel.workspaces());
     assert!(panel.active().is_empty(), "{:?}", panel.active());

@@ -73,11 +73,38 @@ pub const CLIPBOARD_BYTES: &[u8] = b"gnoblin clipboard";
 #[derive(Clone)]
 pub struct Handle {
     socket: PathBuf,
-    privileged_socket: PathBuf,
     pub control: ControlHandle,
     observation: Arc<Mutex<SessionSnapshot>>,
     /// What each client holds and the bounds on it: the memory budget's ledger.
     pub ledger: Arc<Ledger>,
+}
+
+/// Makes an application sandbox, as Flatpak does: a client on `session_socket` creates a `wp_security_context_v1`
+/// listener, and every connection to the returned socket is sandboxed.
+pub fn sandbox_socket(session_socket: &Path) -> SandboxSocket {
+    use std::os::fd::AsFd;
+
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("sandbox.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("a sandbox listener");
+    let (close_reader, close) = std::io::pipe().expect("a pipe");
+    let mut engine = Client::connect(session_socket);
+    let manager: wp_security_context_manager_v1::WpSecurityContextManagerV1 = engine
+        .globals
+        .bind(&engine.qh, 1..=1, ())
+        .expect("the session socket may create a sandbox");
+    let context = manager.create_listener(listener.as_fd(), close_reader.as_fd(), &engine.qh, ());
+    context.set_sandbox_engine("org.gnoblin.Test".to_owned());
+    context.set_app_id("org.gnoblin.Sandboxed".to_owned());
+    context.commit();
+    engine.roundtrip();
+    SandboxSocket {
+        path,
+        _engine: engine,
+        _context: context,
+        _close: close,
+        _directory: directory,
+    }
 }
 
 impl Handle {
@@ -86,9 +113,30 @@ impl Handle {
         &self.socket
     }
 
-    /// The socket the session's own processes connect to.
-    pub fn privileged_socket(&self) -> &Path {
-        &self.privileged_socket
+    /// Connects a client the compositor treats as one of its own (the trusted role), as the session's launcher or a
+    /// plugin's helper is: the role is promised to this process, the client connects, and the promise is taken back.
+    pub fn connect_trusted(&self) -> Client {
+        let pid = std::process::id();
+        self.control.grant_role(pid, gnoblin_wayland::ClientRole::Trusted);
+        let _ = self.control.sync();
+        let client = Client::connect(self.socket());
+        self.control.grant_role(pid, gnoblin_wayland::ClientRole::Unprivileged);
+        let _ = self.control.sync();
+        client
+    }
+
+    /// Makes an application sandbox on this session ([`sandbox_socket`]).
+    pub fn sandbox_socket(&self) -> SandboxSocket {
+        sandbox_socket(self.socket())
+    }
+
+    /// Connects a client inside a new application sandbox ([`Handle::sandbox_socket`]).
+    pub fn connect_sandboxed(&self) -> Sandboxed {
+        let socket = self.sandbox_socket();
+        Sandboxed {
+            client: Client::connect(&socket.path),
+            _socket: socket,
+        }
     }
 
     /// The window state right now.
@@ -261,6 +309,16 @@ impl Session {
         )
     }
 
+    /// Creates a session whose plugin hooks are `hooks`, so a test can serve a plugin's protocol before clients
+    /// connect.
+    pub fn start_with_hooks(hooks: gnoblin_wayland::PluginHooks) -> Self {
+        let config = Config {
+            hooks,
+            ..crate::stock::config()
+        };
+        Self::launch(Box::new(Headless::new()), config)
+    }
+
     /// Creates a session with a plugin's tree attached: the hooks' queue is the plugin's way in and its publish hook
     /// the plugin's eyes, as the compositor wires them for a connected plugin.
     pub fn start_with_plugin(tree: TreeHooks) -> Self {
@@ -356,16 +414,13 @@ impl Session {
     fn launch(backend: Box<dyn gnoblin_backend::Backend<gnoblin_wayland::State>>, config: Config) -> Self {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let socket = directory.path().join("wayland-0.sock");
-        let privileged_socket = directory.path().join("wayland-0-privileged.sock");
         let config = Config {
             socket_path: Some(socket.clone()),
-            privileged_socket_path: Some(privileged_socket.clone()),
             ..config
         };
         let server = Server::new(backend, config).expect("the session starts");
         let handle = Handle {
             socket,
-            privileged_socket,
             control: server.control(),
             observation: server.observation(),
             ledger: server.gpu_ledger(),
@@ -591,6 +646,24 @@ impl App {
     pub fn has(&self, interface: &str) -> bool {
         self.globals.contains_key(interface)
     }
+}
+
+/// An application sandbox's socket ([`Handle::sandbox_socket`]), with what keeps the sandbox alive: the creating
+/// client, its security context, the close pipe and the socket's directory.
+pub struct SandboxSocket {
+    /// Where a sandboxed client connects.
+    pub path: PathBuf,
+    _engine: Client,
+    _context: wp_security_context_v1::WpSecurityContextV1,
+    _close: std::io::PipeWriter,
+    _directory: tempfile::TempDir,
+}
+
+/// A client inside an application sandbox ([`Handle::connect_sandboxed`]) and the sandbox that keeps it so.
+pub struct Sandboxed {
+    /// The sandboxed client.
+    pub client: Client,
+    _socket: SandboxSocket,
 }
 
 /// A real Wayland client for one connection.

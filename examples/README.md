@@ -109,7 +109,7 @@ These use `gnoblin::services` with the `services` feature, and no std. See the
 | ------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------- |
 | [`40-services-battery`](40-services-battery/src/lib.rs)             | The battery from UPower, and its changes      | Read the `battery` lines                                             |
 | [`41-services-audio`](41-services-audio/src/lib.rs)                 | Volume keys, and the audio and privacy state  | `Super+Up`, `Super+Down`, `Super+m` mute, `Super+n` next output      |
-| [`42-services-media`](42-services-media/src/lib.rs)                 | Media keys, and a now-playing line from MPRIS | `Super+p`, `Super+Right` seeks; turn off `workspace-switcher`        |
+| [`42-services-media`](42-services-media/src/lib.rs)                 | Media keys, and a now-playing line from MPRIS | `Super+p`, `Super+Right` seeks                                       |
 | [`43-services-notifications`](43-services-notifications/src/lib.rs) | Serving notifications, and acting on them     | `Super+Return`, `Super+d`, `Super+r`; turn off `notification-toasts` |
 
 ## Next

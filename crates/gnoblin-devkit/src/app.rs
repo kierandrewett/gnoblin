@@ -38,7 +38,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2, ViewportId};
 use gnoblin_devkit::launch::{self, LOG_LINES, NestedSession};
 use gnoblin_devkit::link::{self, DevkitLink, DevkitOutput};
 use gnoblin_devkit::renderer::{Renderer, RendererChoice};
-use gnoblin_devkit::stats::{Corner, Detail, FrameHistory, PanelState};
+use gnoblin_devkit::stats::{FrameHistory, PanelState};
+use gnoblin_devkit::status::SessionStatus;
 use gnoblin_devkit::stream::CastReceiver;
 use gnoblin_devkit::switches::{PluginSwitches, RowState};
 
@@ -165,14 +166,6 @@ mod label {
     pub const RENDERER_UNKNOWN: &str = "renderer unknown";
     pub const SHOW_STATS: &str = "Show stats";
     pub const STATS_SHORTCUT: &str = "Ctrl+Shift+F12";
-    pub const STATS_LAYOUT: &str = "Stats layout";
-    pub const POSITION: &str = "Position";
-    pub const TOP_LEFT: &str = "Top left";
-    pub const TOP_RIGHT: &str = "Top right";
-    pub const BOTTOM_LEFT: &str = "Bottom left";
-    pub const BOTTOM_RIGHT: &str = "Bottom right";
-    pub const COMPACT: &str = "Compact";
-    pub const FULL: &str = "Full";
     pub const PLUGINS_ON: &str = " on";
 
     /// Every text above.
@@ -181,14 +174,6 @@ mod label {
         MENU_HINT,
         SHOW_STATS,
         STATS_SHORTCUT,
-        STATS_LAYOUT,
-        POSITION,
-        TOP_LEFT,
-        TOP_RIGHT,
-        BOTTOM_LEFT,
-        BOTTOM_RIGHT,
-        COMPACT,
-        FULL,
         OUTPUTS,
         SCALE,
         SUPERSAMPLE,
@@ -437,8 +422,6 @@ enum MenuAction {
     Reload,
     Screenshot,
     ShowStats(bool),
-    StatsCorner(Corner),
-    StatsDetail(Detail),
 }
 
 /// What the actions menu shows. *Emulate touch* and *Show log* change in place; the rest are [`MenuAction`]s.
@@ -495,19 +478,11 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     let stats = Row::new(label::SHOW_STATS)
         .mark(Mark::Check(model.stats.open))
         .state(label::STATS_SHORTCUT, weak);
-    let layout_state = format!(
-        "{} · {}",
-        corner_label(model.stats.corner).to_lowercase(),
-        detail_label(model.stats.detail).to_lowercase()
-    );
-    let layout = Row::new(label::STATS_LAYOUT).state(&layout_state, weak).submenu();
     let painter = ui.painter().clone();
     ui.set_width(style::menu_width(
-        [
-            screenshot, reload, run, outputs, input, plugins, renderer, log, stats, layout,
-        ]
-        .iter()
-        .map(|row| row.width(&painter)),
+        [screenshot, reload, run, outputs, input, plugins, renderer, log, stats]
+            .iter()
+            .map(|row| row.width(&painter)),
     ));
 
     if style::row(ui, screenshot).clicked() {
@@ -571,12 +546,6 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
     if style::row(ui, stats).clicked() {
         actions.push(MenuAction::ShowStats(!model.stats.open));
     }
-    let response = style::row(ui, layout);
-    SubMenu::new().show(ui, &response, |ui| {
-        if let Some(action) = stats_menu(ui, model.stats) {
-            actions.push(action);
-        }
-    });
 
     if !model.alerts.is_empty() {
         style::separator(ui);
@@ -585,54 +554,6 @@ fn actions_menu_ui(ui: &mut egui::Ui, model: &mut MenuModel<'_>) -> Vec<MenuActi
         }
     }
     actions
-}
-
-/// A corner, as the menu names it.
-fn corner_label(corner: Corner) -> &'static str {
-    match corner {
-        Corner::TopLeft => label::TOP_LEFT,
-        Corner::TopRight => label::TOP_RIGHT,
-        Corner::BottomLeft => label::BOTTOM_LEFT,
-        Corner::BottomRight => label::BOTTOM_RIGHT,
-    }
-}
-
-/// A detail, as the menu names it.
-fn detail_label(detail: Detail) -> &'static str {
-    match detail {
-        Detail::Compact => label::COMPACT,
-        Detail::Full => label::FULL,
-    }
-}
-
-/// The *Stats layout* submenu: the corner the overlay is pinned to, under a *Position* header, then its detail.
-/// Answers the choice a click made; the overlay's state is the window's.
-fn stats_menu(ui: &mut egui::Ui, stats: PanelState) -> Option<MenuAction> {
-    let corners = Corner::ALL.map(|corner| Row::new(corner_label(corner)).mark(Mark::Radio(stats.corner == corner)));
-    let details = [Detail::Compact, Detail::Full]
-        .map(|detail| Row::new(detail_label(detail)).mark(Mark::Radio(stats.detail == detail)));
-    let painter = ui.painter().clone();
-    ui.set_width(style::menu_width(
-        corners
-            .iter()
-            .chain(&details)
-            .map(|row| row.width(&painter))
-            .chain([style::header_width(&painter, label::POSITION)]),
-    ));
-    let mut action = None;
-    style::header(ui, label::POSITION);
-    for (corner, row) in Corner::ALL.into_iter().zip(corners) {
-        if style::row(ui, row).clicked() {
-            action = Some(MenuAction::StatsCorner(corner));
-        }
-    }
-    style::separator(ui);
-    for (detail, row) in [Detail::Compact, Detail::Full].into_iter().zip(details) {
-        if style::row(ui, row).clicked() {
-            action = Some(MenuAction::StatsDetail(detail));
-        }
-    }
-    action
 }
 
 /// What the *Input* row says beside it: the switches that are on (none when both are off).
@@ -1128,6 +1049,10 @@ struct Devkit {
     root_title: String,
     /// The stats panel.
     panel: StatsPanel,
+    /// The session's configuration and plugins, as the session thread last read them for the overlay.
+    status: SessionStatus,
+    /// Whether the session thread was last told to read them (it reads them while the overlay is shown).
+    status_watched: Option<bool>,
 }
 
 impl Devkit {
@@ -1196,6 +1121,8 @@ impl Devkit {
             log_seen: 0,
             root_title,
             panel: StatsPanel::load(),
+            status: SessionStatus::default(),
+            status_watched: None,
         })
     }
 
@@ -1252,6 +1179,7 @@ impl Devkit {
                 Update::Plugins(rows) => self.switches.report(rows),
                 Update::PluginWritten { name, enabled, result } => self.switches.written(&name, enabled, result),
                 Update::InputReady(ready) => self.input_ready = ready,
+                Update::Status(status) => self.status = status,
                 Update::Message(text) => {
                     self.note(text.clone());
                     self.alert = Some(text);
@@ -1534,8 +1462,6 @@ impl Devkit {
                         self.panel.toggle();
                     }
                 }
-                MenuAction::StatsCorner(corner) => self.panel.set_corner(corner),
-                MenuAction::StatsDetail(detail) => self.panel.set_detail(detail),
             }
         }
     }
@@ -1884,17 +1810,26 @@ impl Devkit {
             return;
         }
         let stream = self.streams.get(&output.number);
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let view = HudView {
             output: output.lines(),
             refresh: output.refresh(),
-            path: stream.and_then(|stream| stream.path),
             history: stream.map(|stream| &stream.history),
+            path: stream.and_then(|stream| stream.path),
             cpu: self.panel.cpu(),
             now: Instant::now(),
             frames: output.frames,
             renderer: output.renderer.as_ref(),
+            status: &self.status,
+            home: home.as_deref(),
+            gpu_asked: self.plan.as_ref().is_some_and(|plan| {
+                matches!(
+                    plan.choice,
+                    RendererChoice::Auto | RendererChoice::Fixed(Renderer::Gles | Renderer::Vulkan)
+                )
+            }),
         };
-        crate::panel::paint(ctx, area, self.panel.state(), &view);
+        crate::panel::paint(ctx, area, &view);
     }
 }
 
@@ -1934,6 +1869,11 @@ impl eframe::App for Devkit {
         let root_pid = self.session.as_ref().and_then(NestedSession::pid);
         if let Some(line) = self.panel.tick(&ctx, Instant::now(), root_pid) {
             self.note(line);
+        }
+        let open = self.panel.is_open();
+        if self.status_watched != Some(open) {
+            self.send(SessionCommand::WatchStatus(open));
+            self.status_watched = Some(open);
         }
         let mut keyboard = self.window(ui, ViewportId::ROOT, root);
         for &number in others {
@@ -2670,11 +2610,7 @@ mod tests {
             renderer: Some(Renderer::Software),
             restarting: false,
             show_log: log,
-            stats: PanelState {
-                open: true,
-                corner: Corner::TopRight,
-                detail: Detail::Full,
-            },
+            stats: PanelState { open: true },
             alerts,
         }
     }
@@ -2705,8 +2641,6 @@ mod tests {
                 label::SHOW_LOG,
                 label::STATS_SHORTCUT,
                 label::SHOW_STATS,
-                "top right · full",
-                label::STATS_LAYOUT,
             ],
             "the rows in order (a row paints its state, then its label); no header, no field, no Remove output, no status \
              footer"
@@ -2776,11 +2710,6 @@ mod tests {
                 input_menu(ui, true, false, &mut touch);
             });
             assert_fits("Input", scale, menu, &drawn, &[]);
-
-            let (menu, drawn) = open_menu(scale, |ui| {
-                stats_menu(ui, PanelState::default());
-            });
-            assert_fits("Stats layout", scale, menu, &drawn, &[]);
 
             let (menu, drawn) = open_menu(scale, |ui| {
                 plugin_menu(ui, &switches);

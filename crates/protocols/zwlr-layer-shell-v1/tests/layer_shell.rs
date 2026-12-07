@@ -1,6 +1,6 @@
 //! `zwlr_layer_shell_v1` against a real client.
 //!
-//! Each test connects a real `wayland-client` — a bar on the privileged socket — and
+//! Each test connects a real `wayland-client` — a bar on the session socket — and
 //! asserts on what the client was configured with and on what the session published,
 //! because a bar's contract is its configure size and the work area it leaves behind.
 //! The failure modes are the ones at the top of `protocols::zwlr_layer_shell_v1`.
@@ -22,12 +22,12 @@ use session::{Client, LayerWindow, PopupPlace, Session, TIMEOUT};
 use wayland_protocols::xdg::shell::client::xdg_positioner;
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
-/// Binds the layer shell, which only the privileged socket advertises.
+/// Binds the layer shell, which the session socket advertises.
 fn plugin(client: &mut Client) -> zwlr_layer_shell_v1::ZwlrLayerShellV1 {
     client
         .globals
         .bind(&client.qh, 1..=5, ())
-        .expect("the privileged connection sees zwlr_layer_shell_v1")
+        .expect("a client on the session socket sees zwlr_layer_shell_v1")
 }
 
 /// Commits a bar the way a plugin does: attributes first, then the first commit.
@@ -110,7 +110,7 @@ fn map_prompt(client: &mut Client, namespace: &str, layer: zwlr_layer_shell_v1::
 fn a_bar_is_configured_at_its_anchor_and_size() {
     let session = Session::start();
     session.run(|session| {
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let plugin = plugin(&mut client);
         let mut bar = client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
@@ -145,7 +145,7 @@ fn a_bar_is_configured_at_its_anchor_and_size() {
 fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
     let session = Session::start();
     session.run(|session| {
-        let mut plugin_client = Client::connect(session.privileged_socket());
+        let mut plugin_client = Client::connect(session.socket());
         let mut app = Client::connect(session.socket());
 
         let window = app.map_window("org.gnoblin.Window", "Window");
@@ -204,7 +204,7 @@ fn a_bar_shrinks_the_work_area_a_maximised_window_gets() {
 fn a_bar_that_disappears_gives_its_strip_back() {
     let session = Session::start();
     session.run(|session| {
-        let mut plugin_client = Client::connect(session.privileged_socket());
+        let mut plugin_client = Client::connect(session.socket());
         let mut app = Client::connect(session.socket());
         let window = app.map_window("org.gnoblin.Window", "Window");
         window.toplevel.set_maximized();
@@ -246,7 +246,7 @@ fn a_bar_that_disappears_gives_its_strip_back() {
 fn a_zero_size_surface_with_no_anchors_is_a_client_error() {
     let session = Session::start();
     session.run(|session| {
-        let mut offender = Client::connect(session.privileged_socket());
+        let mut offender = Client::connect(session.socket());
         let plugin = plugin(&mut offender);
         let bar = offender.layer_surface(&plugin, "org.gnoblin.NoAnchors", zwlr_layer_shell_v1::Layer::Top);
         bar.layer_surface.set_size(0, 0);
@@ -282,7 +282,7 @@ fn a_zero_size_surface_with_no_anchors_is_a_client_error() {
 fn an_exclusive_surface_keeps_the_keyboard() {
     let session = Session::start();
     session.run(|session| {
-        let mut bar_client = Client::connect(session.privileged_socket());
+        let mut bar_client = Client::connect(session.socket());
         let plugin = plugin(&mut bar_client);
         let mut bar = bar_client.layer_surface(&plugin, "org.gnoblin.Prompt", zwlr_layer_shell_v1::Layer::Overlay);
         bar.layer_surface.set_size(0, 40);
@@ -317,7 +317,7 @@ fn an_exclusive_surface_keeps_the_keyboard() {
 fn a_disconnected_output_reserves_nothing() {
     let (session, outputs) = Session::start_detached();
     session.run(move |session| {
-        let mut plugin_client = Client::connect(session.privileged_socket());
+        let mut plugin_client = Client::connect(session.socket());
         let plugin = plugin(&mut plugin_client);
         let mut bar = plugin_client.layer_surface(&plugin, "org.gnoblin.TestBar", zwlr_layer_shell_v1::Layer::Top);
         commit_bar(
@@ -370,7 +370,7 @@ fn a_disconnected_output_reserves_nothing() {
 fn a_surface_that_changes_layer_is_published_in_the_one_it_moved_to() {
     let session = Session::start();
     session.run(|session| {
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -425,8 +425,8 @@ fn two_bars_in_one_namespace_each_keep_their_own_strip() {
 
         // A namespace is the client's name for its surface. Two clients may use the same one, and the
         // compositor keeps both: each reserves its own strip.
-        let mut first_client = Client::connect(session.privileged_socket());
-        let mut second_client = Client::connect(session.privileged_socket());
+        let mut first_client = Client::connect(session.socket());
+        let mut second_client = Client::connect(session.socket());
         let first = map_bar(
             &mut first_client,
             "org.gnoblin.TestBar",
@@ -476,7 +476,7 @@ fn a_top_layer_surface_holds_the_keyboard_from_a_window_that_may_take_focus() {
     // The default session refuses a new window focus, which would make this test pass for the wrong reason.
     let session = Session::start_allowing_focus();
     session.run(|session| {
-        let mut prompt_client = Client::connect(session.privileged_socket());
+        let mut prompt_client = Client::connect(session.socket());
         let _prompt = map_prompt(
             &mut prompt_client,
             "org.gnoblin.Prompt",
@@ -504,7 +504,7 @@ fn a_bottom_layer_surface_does_not_hold_the_keyboard_from_a_window() {
     // The protocol grants exclusive focus only above the plugin layer, so a bottom surface's request is not one.
     let session = Session::start_allowing_focus();
     session.run(|session| {
-        let mut wallpaper_client = Client::connect(session.privileged_socket());
+        let mut wallpaper_client = Client::connect(session.socket());
         let _wallpaper = map_prompt(
             &mut wallpaper_client,
             "org.gnoblin.Wallpaper",
@@ -526,7 +526,7 @@ fn a_bottom_layer_surface_does_not_hold_the_keyboard_from_a_window() {
 fn a_popup_of_a_bar_is_placed_against_the_bar() {
     let session = Session::start();
     session.run(|session| {
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -563,7 +563,7 @@ fn a_popup_of_a_bar_is_placed_against_the_bar() {
 fn a_popup_of_a_bar_that_is_repositioned_stays_inside_the_bar() {
     let session = Session::start();
     session.run(|session| {
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -611,7 +611,7 @@ fn a_layer_surfaces_node_says_what_the_client_asked_for_and_where_the_protocol_p
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -648,7 +648,7 @@ fn a_write_to_a_layer_surfaces_rectangle_without_the_override_is_not_honoured_an
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -686,7 +686,7 @@ fn a_plugin_that_places_a_layer_surface_sets_its_rectangle_its_configure_and_its
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -762,7 +762,7 @@ fn a_layer_surface_goes_back_to_the_protocol_when_the_plugin_lets_go_or_stops_pl
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let _bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",
@@ -818,7 +818,7 @@ fn a_layer_surface_that_goes_takes_its_node_with_it() {
     let session = Session::start_with_plugin(hooks);
     session.run(move |session| {
         plugin.attach();
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let bar = map_bar(
             &mut client,
             "org.gnoblin.TestBar",

@@ -4757,6 +4757,33 @@ fn a_claimed_corner_fires_when_the_pointer_arrives_and_lets_go_when_it_leaves() 
 }
 
 #[test]
+fn a_corner_claimed_while_the_pointer_rests_in_it_waits_for_the_pointer_to_come_back() {
+    use gnoblin_wayland::ChordState::Press;
+
+    let (queue, batches, config) = claim_session();
+    let session = Session::with_config(config);
+    session.run(move |session| {
+        let rig = PointerRig::start(session, &batches);
+        // The pointer is in the corner before the claim (as it is when a session starts): the claim fires nothing.
+        session.move_pointer(Point::new(0, 0));
+        call_on_plugin(&queue, &batches, rig.seat, "claim_region", vec![1, 0], "top-left");
+        thread::sleep(Duration::from_millis(200));
+        session.move_pointer(Point::new(0, 0));
+        thread::sleep(Duration::from_millis(100));
+        assert!(
+            chord_events(&batches).is_empty(),
+            "a pointer that was already in the corner did not arrive there"
+        );
+
+        // Leaving and coming back fires it.
+        session.move_pointer(rig.at);
+        session.move_pointer(Point::new(0, 0));
+        let heard = wait_for_chords(&batches, 1);
+        assert_eq!(heard, vec![region_event(rig.seat, 1, "top-left", Press)]);
+    });
+}
+
+#[test]
 fn a_claimed_edge_waits_for_the_pointer_to_rest_for_its_dwell() {
     use gnoblin_wayland::ChordState::{Press, Release};
 

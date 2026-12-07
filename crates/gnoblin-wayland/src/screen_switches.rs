@@ -35,6 +35,26 @@ pub(crate) struct ScreenSwitchState {
     dark: BTreeSet<OutputId>,
     /// The outputs drawn black, each with whether its black frame has been described.
     black: BTreeMap<OutputId, bool>,
+    /// The colour transform each output is drawn with, of the ones the plugin gave one.
+    colour: BTreeMap<OutputId, [[f32; 5]; 4]>,
+}
+
+/// The transform that applies `first`, then `then`: four rows of five each (`then` times `first`, with the offsets carried).
+/// Either alone when the other is `None`.
+pub(crate) fn then_colour(first: Option<[[f32; 5]; 4]>, then: Option<[[f32; 5]; 4]>) -> Option<[[f32; 5]; 4]> {
+    let (first, then) = match (first, then) {
+        (None, None) => return None,
+        (Some(only), None) | (None, Some(only)) => return Some(only),
+        (Some(first), Some(then)) => (first, then),
+    };
+    let mut rows = [[0.0_f32; 5]; 4];
+    for (out, row) in rows.iter_mut().enumerate() {
+        for (column, cell) in row.iter_mut().enumerate() {
+            let carried: f32 = (0..4).map(|k| then[out][k] * first[k][column]).sum();
+            *cell = if column == 4 { carried + then[out][4] } else { carried };
+        }
+    }
+    Some(rows)
 }
 
 impl State {
@@ -66,10 +86,24 @@ impl State {
                 }
                 self.composer.damage_output(output);
             }
+            let colour = self.composer.screen_colour_matrix(output);
+            if colour != self.screen_switches.colour.get(&output).copied() {
+                match colour {
+                    Some(rows) => self.screen_switches.colour.insert(output, rows),
+                    None => self.screen_switches.colour.remove(&output),
+                };
+                self.composer.damage_output(output);
+            }
         }
         // An output that went away takes what was asked of it.
         self.screen_switches.dark.retain(|output| outputs.contains(output));
         self.screen_switches.black.retain(|output, _| outputs.contains(output));
+        self.screen_switches.colour.retain(|output, _| outputs.contains(output));
+    }
+
+    /// The colour transform the plugin gave `output`, as last followed.
+    pub(crate) fn screen_colour(&self, output: OutputId) -> Option<[[f32; 5]; 4]> {
+        self.screen_switches.colour.get(&output).copied()
     }
 
     /// Describes the frame of a blacked-out output: black, with no pointer. `None` when the output is not blacked out;
@@ -86,5 +120,59 @@ impl State {
         frame.push_damage(Rect::new(0, 0, rect.width, rect.height));
         self.last_frame = Some((output, frame.damage().to_vec()));
         Some(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::then_colour;
+
+    const IDENTITY: [[f32; 5]; 4] = [
+        [1.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0],
+    ];
+
+    /// The colour of `rgba` through `rows`.
+    fn through(rows: [[f32; 5]; 4], rgba: [f32; 4]) -> [f32; 4] {
+        let mut out = [0.0; 4];
+        for (index, row) in rows.iter().enumerate() {
+            out[index] = row[0] * rgba[0] + row[1] * rgba[1] + row[2] * rgba[2] + row[3] * rgba[3] + row[4];
+        }
+        out
+    }
+
+    #[test]
+    fn one_transform_alone_is_itself_and_none_is_none() {
+        assert_eq!(then_colour(None, None), None);
+        assert_eq!(then_colour(Some(IDENTITY), None), Some(IDENTITY));
+        assert_eq!(then_colour(None, Some(IDENTITY)), Some(IDENTITY));
+    }
+
+    /// The failure this prevents: a night light over an inverting filter warms the colours before they are inverted, so the
+    /// screen turns blue instead of warm.
+    #[test]
+    fn the_second_transform_applies_to_what_the_first_made() {
+        let invert = [
+            [-1.0, 0.0, 0.0, 0.0, 1.0],
+            [0.0, -1.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0],
+        ];
+        let warm = [
+            [1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.8, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.5, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0],
+        ];
+        let both = then_colour(Some(invert), Some(warm)).expect("a transform");
+        let black = [0.0, 0.0, 0.0, 1.0];
+        assert_eq!(through(both, black), through(warm, through(invert, black)));
+        assert_eq!(
+            through(both, black),
+            [1.0, 0.8, 0.5, 1.0],
+            "black inverts to white, then warms"
+        );
     }
 }

@@ -124,3 +124,40 @@ fn a_plugin_that_lets_go_lights_the_outputs_it_switched_off_and_shows_the_deskto
         plugin.wait_published(screen, "black_out", &TreeValue::Bool(false));
     });
 }
+
+/// A transform that shows red as green: every colour's red goes to the green channel, and red and blue are dropped.
+fn red_as_green() -> TreeValue {
+    let mut numbers = vec![0.0; 20];
+    numbers[5] = 1.0;
+    numbers[18] = 1.0;
+    TreeValue::ListDouble(numbers)
+}
+
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+#[test]
+fn a_screens_colour_matrix_changes_what_it_shows_until_the_plugin_clears_it() {
+    let (plugin, hooks) = Plugin::new();
+    let (session, _backend) = Session::start_with_plugin_detached(hooks);
+    session.run(move |session| {
+        let (_window, screen, _client) = red_window(session, &plugin);
+        plugin.write(screen, &[("colour_matrix", red_as_green())]);
+        session.wait_for_pixel(INSIDE.0, INSIDE.1, GREEN);
+        plugin.write(screen, &[("colour_matrix", TreeValue::ListDouble(Vec::new()))]);
+        session.wait_for_pixel(INSIDE.0, INSIDE.1, RED);
+    });
+}
+
+#[test]
+fn a_plugin_that_lets_go_takes_its_colour_matrix_with_it() {
+    let (plugin, hooks) = Plugin::new();
+    let (session, _backend) = Session::start_with_plugin_detached(hooks);
+    session.run(move |session| {
+        let (_window, screen, _client) = red_window(session, &plugin);
+        plugin.write(screen, &[("colour_matrix", red_as_green())]);
+        session.wait_for_pixel(INSIDE.0, INSIDE.1, GREEN);
+        plugin.detach();
+        session.wait_for_pixel(INSIDE.0, INSIDE.1, RED);
+        plugin.wait_published(screen, "colour_matrix", &TreeValue::ListDouble(Vec::new()));
+    });
+}

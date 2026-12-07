@@ -63,7 +63,7 @@ fn scene_of(size: Size, windows: u64, opacity: f32, divisor: u32) -> (Scene, Vec
 fn orthographic(size: Size) -> ViewCamera {
     ViewCamera {
         position: Vec3::new(f64::from(size.width) / 2.0, f64::from(size.height) / 2.0, 100.0),
-        rotation_degrees: Vec3::ZERO,
+        rotation: Vec3::ZERO,
         projection: ViewProjection::Orthographic,
         near: 0.1,
         far: 10_000.0,
@@ -74,7 +74,7 @@ fn perspective(size: Size) -> ViewCamera {
     let (centre_x, centre_y) = (f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
     ViewCamera {
         position: Vec3::new(centre_x, centre_y, f64::from(size.height)),
-        rotation_degrees: Vec3::ZERO,
+        rotation: Vec3::ZERO,
         projection: ViewProjection::Perspective {
             vertical_fov_degrees: 53.0,
         },
@@ -88,7 +88,7 @@ fn stereo(size: Size) -> ViewRig {
     let (centre_x, centre_y) = (f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
     ViewRig::Stereo(StereoRig {
         position: Vec3::new(centre_x, centre_y, f64::from(size.height)),
-        rotation_degrees: Vec3::ZERO,
+        rotation: Vec3::ZERO,
         eye_separation: 63.0,
         left: Frustum::from_degrees(-52.0, 42.0, 43.0, -47.0).expect("a usable frustum"),
         near: 1.0,
@@ -112,7 +112,7 @@ fn median_rig_ms(scene: &Scene, pictures: &[(NodeId, Image)], rig: &ViewRig, siz
     let mut times: Vec<Duration> = Vec::with_capacity(RUNS);
     for run in 0..WARM_UP + RUNS {
         let started = Instant::now();
-        let image = render_rig(scene, id(1), rig, size, lookup);
+        let image = render_rig(scene, id(1), rig, size, lookup, false);
         let elapsed = started.elapsed();
         // Keep the picture alive past the clock, so a redraw nobody reads is not optimised away.
         assert_eq!(image.size(), size);

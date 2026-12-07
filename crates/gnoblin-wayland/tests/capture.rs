@@ -74,9 +74,6 @@ const GREEN: u32 = 0xFF00_FF00;
 #[derive(Clone)]
 struct Handle {
     socket: PathBuf,
-    /// The socket the session's own processes connect on. A connection there is
-    /// privileged and may bind a capture global; an application's may not.
-    privileged_socket: PathBuf,
     control: ControlHandle,
     /// The plugin's side of the tree: the queue it writes a window node's `secure` through.
     tree: TreeQueue,
@@ -88,10 +85,6 @@ struct Handle {
 impl Handle {
     fn socket(&self) -> &Path {
         &self.socket
-    }
-
-    fn privileged_socket(&self) -> &Path {
-        &self.privileged_socket
     }
 
     /// The session state right now.
@@ -353,7 +346,6 @@ impl Session {
     ) -> Self {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let socket = directory.path().join("wayland-0.sock");
-        let privileged_socket = directory.path().join("wayland-0-privileged.sock");
         let tree = TreeQueue::default();
         let config = Config {
             tree: TreeHooks {
@@ -362,7 +354,6 @@ impl Session {
                 ..TreeHooks::default()
             },
             socket_path: Some(socket.clone()),
-            privileged_socket_path: Some(privileged_socket.clone()),
             protocols,
             gpu_limits: limits,
             ..crate::stock::config()
@@ -370,7 +361,6 @@ impl Session {
         let server = Server::new(Box::new(backend), config).expect("the session starts");
         let handle = Handle {
             socket,
-            privileged_socket,
             control: server.control(),
             tree,
             observation: server.observation(),
@@ -856,7 +846,7 @@ fn a_screencopy_of_the_output_returns_the_window_pixels() {
         let _window = app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let frame = capture.screencopy(0);
         let (width, height, _stride, _format) = capture.screencopy_geometry();
         let shm = Shm::new(&capture, width, height, 0);
@@ -910,7 +900,7 @@ fn capturer_with_a_buffer(session: &Handle) -> (Client, Shm, gnoblin_types::Rect
     let mut app = Client::app(session.socket());
     app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
     let geometry = session.only_window();
-    let mut capture = Client::capturer(session.privileged_socket());
+    let mut capture = Client::capturer(session.socket());
     let frame = capture.screencopy(0);
     let (width, height, _stride, _format) = capture.screencopy_geometry();
     let shm = Shm::new(&capture, width, height, 0);
@@ -1032,7 +1022,7 @@ fn capture_output_with_subsurface(session: &Handle, secure: bool) -> (Shm, u32, 
         session.mark_secure("org.gnoblin.Red", true);
     }
 
-    let mut capture = Client::capturer(session.privileged_socket());
+    let mut capture = Client::capturer(session.socket());
     let frame = capture.screencopy(0);
     let (width, height, _stride, _format) = capture.screencopy_geometry();
     let pixels = Shm::new(&capture, width, height, 0);
@@ -1092,7 +1082,7 @@ fn a_screencopy_with_overlay_cursor_draws_the_cursor_and_one_without_does_not() 
         let _window = app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let plain = capture.screencopy_overlaid(0, 0);
         let (width, height, _stride, _format) = capture.screencopy_geometry();
         let plain_shm = Shm::new(&capture, width, height, 0);
@@ -1137,7 +1127,7 @@ fn a_second_image_copy_frame_reports_only_the_changed_region() {
         let window = app.map_window("org.gnoblin.Damaged", "Damaged", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let output = capture.outputs.first().expect("an output").clone();
         let manager = capture.image_copy.clone().expect("a capture client");
         let sources = capture.output_source.clone().expect("a capture client");
@@ -1217,7 +1207,7 @@ fn a_capture_during_the_lock_is_refused() {
         locker.lock_and_cover();
         session.wait_for_lock(LockState::Locked);
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let frame = capture.screencopy(0);
         // The frame object exists and is refused: the client may not even allocate a
         // buffer for an output it cannot see.
@@ -1258,7 +1248,7 @@ fn a_refused_frame_never_repeats_the_previous_pixels() {
         let _window = app.map_window("org.gnoblin.Stale", "Stale", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let frame = capture.screencopy(0);
         let (width, height, _stride, _format) = capture.screencopy_geometry();
         let first = Shm::new(&capture, width, height, 0);
@@ -1294,7 +1284,7 @@ fn a_stream_started_before_the_lock_stops() {
         let _window = app.map_window("org.gnoblin.Streamed", "Streamed", 200, 150, RED);
         session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let output = capture.outputs.first().expect("an output").clone();
         let manager = capture.image_copy.clone().expect("a capture client");
         let sources = capture.output_source.clone().expect("a capture client");
@@ -1339,7 +1329,7 @@ fn a_session_ends_when_its_client_disconnects() {
         session.only_window();
 
         {
-            let mut capture = Client::capturer(session.privileged_socket());
+            let mut capture = Client::capturer(session.socket());
             let output = capture.outputs.first().expect("an output").clone();
             let manager = capture.image_copy.clone().expect("a capture client");
             let sources = capture.output_source.clone().expect("a capture client");
@@ -1374,7 +1364,7 @@ fn a_window_source_follows_its_window_and_ends_with_it() {
         let window = app.map_window("org.gnoblin.Followed", "Followed", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let manager = capture.image_copy.clone().expect("a capture client");
         let source = capture.toplevel_source_for("Followed");
         let copy_session = manager.create_session(
@@ -1434,11 +1424,12 @@ fn a_window_source_follows_its_window_and_ends_with_it() {
 
 #[test]
 fn a_sandboxed_client_cannot_bind_the_capture_globals() {
-    // An application's connection is unprivileged: it may not see another client's
-    // pixels, and the roster is the one answer both capture protocols read.
+    // A sandboxed connection may not see another client's pixels, and the roster is the one
+    // answer both capture protocols read.
     let session = Session::start();
     session.run(|session| {
-        let client = Client::app(session.socket());
+        let sandbox = gnoblin_wayland_testkit::session::sandbox_socket(session.socket());
+        let client = Client::app(&sandbox.path);
         let advertised = client.advertised();
         for global in [
             "zwlr_screencopy_manager_v1",
@@ -1449,18 +1440,18 @@ fn a_sandboxed_client_cannot_bind_the_capture_globals() {
         ] {
             assert!(
                 !advertised.iter().any(|name| name == global),
-                "{global} must not reach an untrusted connection; it saw {advertised:?}"
+                "{global} must not reach a sandboxed connection; it saw {advertised:?}"
             );
         }
         // And binding it anyway fails, because the global is not in the registry list.
         let screens: Result<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1, _> =
             client.globals.bind(&client.qh, 1..=3, ());
-        assert!(screens.is_err(), "an unprivileged connection cannot bind screencopy");
+        assert!(screens.is_err(), "a sandboxed connection cannot bind screencopy");
 
-        // The same globals are exactly what the session's own socket sees, so the denial
+        // The same globals are exactly what the session socket sees, so the denial
         // is the role and not a missing feature.
-        let mut privileged = Client::capturer(session.privileged_socket());
-        let seen = privileged.advertised();
+        let mut capturer = Client::capturer(session.socket());
+        let seen = capturer.advertised();
         for global in [
             "zwlr_screencopy_manager_v1",
             "ext_image_copy_capture_manager_v1",
@@ -1469,10 +1460,10 @@ fn a_sandboxed_client_cannot_bind_the_capture_globals() {
         ] {
             assert!(
                 seen.iter().any(|name| name == global),
-                "a privileged connection sees {global}; it saw {seen:?}"
+                "a connection on the session socket sees {global}; it saw {seen:?}"
             );
         }
-        privileged.roundtrip();
+        capturer.roundtrip();
     });
 }
 
@@ -1486,7 +1477,7 @@ fn a_disabled_protocol_is_not_advertised() {
     session.run(|session| {
         // Only the registry list is read: binding the capture globals would bind the one
         // this test turned off.
-        let mut client = Client::connect(session.privileged_socket());
+        let mut client = Client::connect(session.socket());
         let advertised = client.advertised();
         assert!(
             !advertised.iter().any(|name| name == "zwlr_screencopy_manager_v1"),
@@ -1967,7 +1958,7 @@ fn a_capture_of_a_placed_window_is_its_placed_rectangle() {
                     .is_some_and(|window| window.geometry == gnoblin_types::Rect::new(512, 0, 512, 768))
         });
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         // A capture is the window's placed size, not the 800 by 600 cascade a floating window gets.
         let left = capture_window(&mut capture, "Left");
         assert_eq!(
@@ -2028,7 +2019,7 @@ fn a_window_the_plugin_marks_secure_is_masked_in_its_capture() {
         // The plugin marks the window the way a stock rule does: it writes `secure` on the window's node.
         session.mark_secure("org.gnoblin.Secret", true);
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let secret = capture_window(&mut capture, "Secret");
         assert_ne!(
             secret.pixel(5, 5),
@@ -2060,7 +2051,7 @@ fn a_plugin_that_clears_the_secure_mark_unmasks_the_window() {
         session.wait_for(|observation| observation.titled("Secret").is_some());
 
         session.mark_secure("org.gnoblin.Secret", true);
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         assert_ne!(
             capture_window(&mut capture, "Secret").pixel(5, 5),
             RED,
@@ -2115,7 +2106,7 @@ fn a_view_over_a_secure_window_is_masked_in_an_output_capture(session: Session) 
         session.view_of_window("org.gnoblin.Secret", 600.0, 0.0, 64.0);
         let view = gnoblin_types::Rect::new(600, 0, 64, 64);
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         assert_eq!(
             screencopy_window_pixel_until(&mut capture, view, RED),
             RED,
@@ -2187,7 +2178,7 @@ fn with_no_accessibility_section_the_window_pixels_are_not_filtered() {
         let _window = app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let pixel = screencopy_window_pixel_until(&mut capture, geometry, RED);
         assert_eq!(pixel, RED, "an empty last-good leaves the window's colours alone");
     });
@@ -2207,7 +2198,7 @@ fn a_ring_is_counted_and_the_core_draws_nothing_for_it() {
             .bind(&app.qh, 1..=1, ())
             .expect("the session advertises xdg_system_bell_v1");
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let before = screencopy_window_pixel_until(&mut capture, geometry, RED);
         assert_eq!(before, RED, "the window starts unflashed");
 
@@ -2239,7 +2230,7 @@ fn a_committed_colour_filter_applies_to_the_next_frame_without_a_restart() {
         let _window = app.map_window("org.gnoblin.Red", "Red", 200, 150, RED);
         let geometry = session.only_window();
 
-        let mut capture = Client::capturer(session.privileged_socket());
+        let mut capture = Client::capturer(session.socket());
         let before = screencopy_window_pixel_until(&mut capture, geometry, RED);
         assert_eq!(before, RED, "the window starts unfiltered");
 

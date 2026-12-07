@@ -1081,11 +1081,6 @@ impl Gnoblin {
         self.home().root().join(gnoblin_wayland::DEFAULT_SOCKET_NAME)
     }
 
-    /// The privileged Wayland socket, where the globals an application must not have (the virtual pointer) are offered.
-    pub fn wayland_privileged(&self) -> PathBuf {
-        self.home().root().join(gnoblin_wayland::DEFAULT_PRIVILEGED_SOCKET_NAME)
-    }
-
     /// The directory the test and the fixture plugin command each other through.
     pub fn fixture(&self) -> &Path {
         &self.fixture
@@ -1611,6 +1606,20 @@ impl Typist {
     pub fn release_super(&mut self) {
         self.keyboard.modifiers(0, 0, 0, 0);
         self.key(KEY_LEFTMETA, false);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Presses `Alt` and keeps it down: a key tapped now is tapped with `Alt`, as Alt+Tab is pressed again and again.
+    pub fn hold_alt(&mut self) {
+        self.key(KEY_LEFTALT, true);
+        self.keyboard.modifiers(MOD_ALT, 0, 0, 0);
+        self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
+    }
+
+    /// Lets `Alt` go.
+    pub fn release_alt(&mut self) {
+        self.keyboard.modifiers(0, 0, 0, 0);
+        self.key(KEY_LEFTALT, false);
         self.queue.roundtrip(&mut Typing).expect("the keys are delivered");
     }
 }

@@ -86,11 +86,14 @@ use crate::camera::{Camera, CameraError, Projection};
 use crate::damage::{Damage, OutputDamage, merge_rects};
 use crate::effect::{EffectError, Effects};
 use crate::matrix::Mat4;
+use crate::mesh::Mesh;
 use crate::scene_ids::{Actor, COMPOSITOR_ID_BASE, MAX_DEPTH, MAX_NODES};
 use crate::transaction::TreeValue;
 
 /// The class of a window node. The scene keeps no node of this class inside another's subtree ([`SceneError::WindowNested`]).
 const WINDOW_CLASS: &str = "window";
+/// The class of a node that is a perspective space when its `projection` says so ([`Scene::refresh_space`]).
+const CAMERA_CLASS: &str = "camera";
 
 /// The default number of damage rectangles per output.
 ///
@@ -223,6 +226,9 @@ pub struct Node {
     /// window geometry (a shadow, a bar the client draws outside the window). It is damaged with the node and is not
     /// hit; the hit extent says where a pointer reaches.
     draw_extent: Option<Rect>,
+    /// The grid of moved vertices the node and its subtree are drawn through, over the node's rectangle (the tree key
+    /// `mesh`). Its reach is part of what the node draws over, so a change of it damages where the bent node was and is.
+    mesh: Option<Mesh>,
     behind: bool,
     /// Whether the node is part of its window's frame: the shape rounded corners, a border and a frame shadow follow
     /// includes the node's rectangle. False for a layer over or under the window that is not.
@@ -674,6 +680,7 @@ impl Scene {
             input: spec.input,
             hit_extent: None,
             draw_extent: None,
+            mesh: None,
             behind: false,
             framed: true,
             band: Band::Normal,
@@ -1011,6 +1018,36 @@ impl Scene {
         Ok(())
     }
 
+    /// Draws a node and its subtree through `mesh`, over the node's rectangle, or flat for `None`. Where the bent subtree was
+    /// and where it is now become damage.
+    pub fn set_mesh(&mut self, id: NodeId, mesh: Option<Mesh>) -> Result<(), SceneError> {
+        let node = self.nodes.get(&id).ok_or(SceneError::UnknownNode(id))?;
+        if node.mesh != mesh {
+            self.change(id, |node| node.mesh = mesh);
+        }
+        Ok(())
+    }
+
+    /// The node's own mesh, or `None` when it has none or is unknown.
+    #[must_use]
+    pub fn mesh(&self, id: NodeId) -> Option<&Mesh> {
+        self.nodes.get(&id)?.mesh.as_ref()
+    }
+
+    /// The nearest node at or above `id` that has a mesh, which bends `id` with it; `None` when no node does.
+    #[must_use]
+    pub fn bent_by(&self, id: NodeId) -> Option<NodeId> {
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            let node = self.nodes.get(&node_id)?;
+            if node.mesh.is_some() {
+                return Some(node_id);
+            }
+            current = node.parent;
+        }
+        None
+    }
+
     /// Clip child hits to this node's rectangle, or lift the clip.
     pub fn set_clip(&mut self, id: NodeId, clip: bool) -> Result<(), SceneError> {
         if !self.nodes.contains_key(&id) {
@@ -1152,6 +1189,7 @@ impl Scene {
         }
         check_rect_bounds(bounds)?;
         self.change(id, |node| node.bounds = bounds);
+        self.refresh_space(id);
         Ok(())
     }
 
@@ -1181,7 +1219,12 @@ impl Scene {
             }
         }
         let node = self.nodes.get_mut(&id).expect("node existence checked above");
+        let was_camera = node.class.as_deref() == Some(CAMERA_CLASS);
         node.class = class;
+        if was_camera && node.class.as_deref() != Some(CAMERA_CLASS) && node.kind != NodeKind::Visual {
+            self.change(id, |node| node.kind = NodeKind::Visual);
+        }
+        self.refresh_space(id);
         Ok(())
     }
 
@@ -1202,6 +1245,33 @@ impl Scene {
         None
     }
 
+    /// Makes a `camera` node a perspective space or a flat node from what it holds now. One whose `projection` is
+    /// `perspective` and whose height is positive projects its children with its `fov`, `near` and `far` (60 degrees, 0.1
+    /// and 1000 logical pixels when it sets none); one whose values cannot be projected is flat. A node of another class
+    /// keeps its kind. A change of kind damages the node's subtree where it was and where it is now.
+    fn refresh_space(&mut self, id: NodeId) {
+        let Some(node) = self.nodes.get(&id) else {
+            return;
+        };
+        if node.class.as_deref() != Some(CAMERA_CLASS) {
+            return;
+        }
+        let perspective = self.text(id, "projection") == Some("perspective");
+        let kind = if perspective {
+            let number = |key: &str, default: f64| self.number(id, key).unwrap_or(default) as f32;
+            let camera = Camera::perspective(number("fov", 60.0), number("near", 0.1), number("far", 1000.0));
+            match camera.validate(node.bounds.to_f64()) {
+                Ok(()) => NodeKind::Space(camera),
+                Err(_) => NodeKind::Visual,
+            }
+        } else {
+            NodeKind::Visual
+        };
+        if node.kind != kind {
+            self.change(id, |node| node.kind = kind);
+        }
+    }
+
     /// The value the tree last accepted for `key` on a node, or `None` when it has none.
     /// Read by the tree and its snapshot; the scene draws nothing from it.
     #[must_use]
@@ -1217,9 +1287,10 @@ impl Scene {
             .flat_map(|node| node.values.iter().map(|(key, value)| (key.as_str(), value)))
     }
 
-    /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value:
-    /// bytes are what a `buffer` shows, so writing them bumps the node's [`Scene::content_revision`], damages the
-    /// node's bounds and marks the node dirty for anything drawn from it.
+    /// Store the value the tree accepted for `key` on a node. It damages no pixels by itself, except a byte value and a
+    /// camera's `projection`, `fov`, `near` and `far`: bytes are what a `buffer` shows, so writing them bumps the node's
+    /// [`Scene::content_revision`], damages the node's bounds and marks the node dirty for anything drawn from it, and a
+    /// camera's projection decides whether it is a perspective space ([`Scene::refresh_space`]).
     pub fn set_value(&mut self, id: NodeId, key: &str, value: TreeValue) -> Result<(), SceneError> {
         let node = self.nodes.get_mut(&id).ok_or(SceneError::UnknownNode(id))?;
         let bytes = matches!(value, TreeValue::Bytes(_));
@@ -1231,6 +1302,9 @@ impl Scene {
             }
             self.dirty.insert(id);
             self.dirty.extend(self.ancestors(id));
+        }
+        if matches!(key, "projection" | "fov" | "near" | "far") {
+            self.refresh_space(id);
         }
         Ok(())
     }
@@ -1329,8 +1403,8 @@ impl Scene {
         }
     }
 
-    /// Store a text property on a node. Text is read by the tree and its snapshot, not drawn,
-    /// so it damages no pixels.
+    /// Store a text property on a node. Text is read by the tree and its snapshot, not drawn, so it damages no pixels; a
+    /// camera's `projection` is the one text that changes how its children are drawn ([`Scene::refresh_space`]).
     pub fn set_text(&mut self, id: NodeId, key: &str, value: String) -> Result<(), SceneError> {
         self.set_value(id, key, TreeValue::Text(value))
     }
@@ -1733,8 +1807,18 @@ impl Scene {
     /// The local rectangle a node can draw into: its bounds and its effects' padding, and, for a window whose shadow
     /// follows its frame or that carries a border, the decoration children that lie outside it (a titlebar above the
     /// content), each with the same padding. The shadow and the border are drawn around that whole frame, so a
-    /// change to either has to repaint what they cover above the bar too.
+    /// change to either has to repaint what they cover above the bar too. A node bent by its own mesh or an
+    /// ancestor's ([`Scene::bent_by`]) can draw as far past that as the mesh moves a vertex.
     fn visual_area(&self, id: NodeId, node: &Node) -> RectF {
+        let area = self.flat_area(id, node);
+        match self.bend_reach(id) {
+            Some(reach) => reach.expand(area),
+            None => area,
+        }
+    }
+
+    /// [`Scene::visual_area`] before a mesh bends it.
+    fn flat_area(&self, id: NodeId, node: &Node) -> RectF {
         let own = node.visual_local();
         if !(node.effects.has_frame_shadow() || node.effects.has("border")) || self.class(id) != Some("window") {
             return own;
@@ -1750,6 +1834,28 @@ impl Scene {
                 let local = RectF::new(bounds.x + offset.x, bounds.y + offset.y, bounds.width, bounds.height);
                 area.union(padding.expand(local))
             })
+    }
+
+    /// How far the mesh that bends `id` ([`Scene::bent_by`]) moves a point past each side, in `id`'s own pixels: the
+    /// mesh's reach, grown where a node between them is scaled down, so the damage is never too small.
+    fn bend_reach(&self, id: NodeId) -> Option<crate::EffectExtent> {
+        let mut factor = 1.0_f64;
+        let mut current = id;
+        loop {
+            let node = self.nodes.get(&current)?;
+            if let Some(mesh) = &node.mesh {
+                let reach = mesh.reach();
+                return Some(crate::EffectExtent {
+                    left: reach.left * factor,
+                    top: reach.top * factor,
+                    right: reach.right * factor,
+                    bottom: reach.bottom * factor,
+                });
+            }
+            let scale = node.transform.base.scale;
+            factor = (factor / scale.x.abs().min(scale.y.abs()).max(1e-3)).min(1e3);
+            current = node.parent?;
+        }
     }
 
     /// The rectangle a node's subtree draws into, in the node's own plane and in whole pixels (rounded outward), or
@@ -2284,7 +2390,7 @@ mod tests {
         scene.insert(node, NodeSpec::new(rect(0, 0, 10, 10))).expect("node");
         let transform = VisualTransform {
             base: gnoblin_types::Transform {
-                rotation_degrees: Vec3::new(5.0, 0.0, 0.0),
+                rotation: Vec3::new(5.0_f64.to_radians(), 0.0, 0.0),
                 ..gnoblin_types::Transform::IDENTITY
             },
             ..VisualTransform::IDENTITY
@@ -2319,6 +2425,58 @@ mod tests {
         let error = scene.insert(NodeId::new(2), bad).expect_err("must refuse");
         assert!(matches!(error, SceneError::Camera(CameraError::FieldOfView { .. })));
         assert!(!scene.contains(NodeId::new(2)));
+    }
+
+    /// A `camera` node whose `projection` is `perspective` projects its children; a field of view it cannot draw, no height,
+    /// another projection or another class leaves them flat.
+    #[test]
+    fn a_perspective_camera_node_is_a_space_for_its_children() {
+        let (camera, child) = (NodeId::new(1), NodeId::new(2));
+        let mut scene = Scene::new();
+        scene
+            .insert(camera, NodeSpec::new(rect(0, 0, 800, 600)))
+            .expect("camera");
+        let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
+        spec.parent = Some(camera);
+        scene.insert(child, spec).expect("child");
+        let flat = Some(Projection::Orthographic);
+        // Not a camera yet: the projection text alone changes nothing.
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("projection");
+        assert_eq!(scene.projection_for(child), flat);
+        scene.set_class(camera, Some("camera".to_owned())).expect("class");
+        assert_eq!(
+            scene.projection_for(child),
+            Some(Camera::perspective(60.0, 0.1, 1000.0).projection),
+            "the schema's defaults"
+        );
+        scene.set_value(camera, "fov", TreeValue::Double(40.0)).expect("fov");
+        scene.set_value(camera, "far", TreeValue::Double(5000.0)).expect("far");
+        assert_eq!(
+            scene.projection_for(child),
+            Some(Camera::perspective(40.0, 0.1, 5000.0).projection)
+        );
+        assert!(
+            !scene.world_matrix(child).expect("a world matrix").is_planar(),
+            "the child is drawn in perspective"
+        );
+        scene.set_value(camera, "fov", TreeValue::Double(180.0)).expect("fov");
+        assert_eq!(scene.projection_for(child), flat, "a field of view it cannot draw");
+        scene.set_value(camera, "fov", TreeValue::Double(40.0)).expect("fov");
+        scene.set_bounds(camera, rect(0, 0, 800, 0)).expect("no height");
+        assert_eq!(scene.projection_for(child), flat, "no height to fit");
+        scene.set_bounds(camera, rect(0, 0, 800, 600)).expect("height again");
+        assert_ne!(scene.projection_for(child), flat);
+        scene
+            .set_value(camera, "projection", TreeValue::Text("stereo".to_owned()))
+            .expect("projection");
+        assert_eq!(scene.projection_for(child), flat, "only perspective is a space");
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("projection");
+        scene.set_class(camera, None).expect("class");
+        assert_eq!(scene.projection_for(child), flat, "no longer a camera");
     }
 
     #[test]
@@ -2379,7 +2537,7 @@ mod tests {
         let mut scene = Scene::new();
         let node = NodeId::new(1);
         let mut spec = NodeSpec::new(rect(0, 0, 100, 100));
-        spec.transform.base.rotation_degrees = Vec3::new(0.0, 0.0, 90.0);
+        spec.transform.base.rotation = Vec3::new(0.0, 0.0, std::f64::consts::FRAC_PI_2);
         scene.insert(node, spec).expect("node");
         // A 100x100 square rotated 90 degrees about its centre still occupies
         // 0..100, so a point at the centre hits it and one just outside misses.
@@ -2639,6 +2797,7 @@ mod tests {
                 input: true,
                 hit_extent: None,
                 draw_extent: None,
+                mesh: None,
                 behind: false,
                 framed: true,
                 band: Band::Normal,
@@ -2665,6 +2824,7 @@ mod tests {
                 input: true,
                 hit_extent: None,
                 draw_extent: None,
+                mesh: None,
                 behind: false,
                 framed: true,
                 band: Band::Normal,

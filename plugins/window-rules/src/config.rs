@@ -83,6 +83,7 @@ impl Reader {
             size,
             position,
             centre,
+            cascade,
             workspace,
             output,
             focus,
@@ -106,6 +107,7 @@ impl Reader {
             "size" => *size = Some(self.pair(node)?),
             "position" => *position = Some(self.pair(node)?),
             "centre" => *centre = Some(self.flag(node)?),
+            "cascade" => *cascade = Some(self.flag(node)?),
             "workspace" => *workspace = Some(self.name(node)?),
             "output" => *output = Some(self.name(node)?),
             "focus" => *focus = Some(self.flag(node)?),
@@ -371,6 +373,7 @@ mod tests {
         size 480 "25%"
         position "70%" 20
         centre false
+        cascade true
         workspace 2
         output "DP-1"
         focus false
@@ -401,6 +404,7 @@ mod tests {
             Some((Length::Percent(70.0), Length::Pixels(20.0)))
         );
         assert_eq!(rule.on_open.workspace.as_deref(), Some("2"));
+        assert_eq!(rule.on_open.cascade, Some(true));
         assert_eq!(rule.while_matched.frameless, Some(true));
         assert_eq!(rule.while_matched.idle_inhibit, Some(IdleInhibit::Fullscreen));
         assert_eq!(rule.while_matched.shadow.as_ref().map(|shadow| shadow.blur), Some(24.0));

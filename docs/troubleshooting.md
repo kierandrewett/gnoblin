@@ -203,18 +203,14 @@ systemctl --user status pipewire xdg-desktop-portal-gnoblin
 A log that names a screenshot interface other than Gnoblin's means another portal backend is still running. Log out and
 back in to start the Gnoblin backend.
 
-For a separate screenshot tool, run it on the privileged socket. Plain `grim` on the ordinary socket fails with no screencopy
-global, on purpose:
+A separate screenshot tool works as it does on sway. Run it from a terminal in the session:
 
 ```sh
-WAYLAND_DISPLAY=$GNOBLIN_PRIVILEGED_DISPLAY grim ~/screenshot.png
+grim ~/screenshot.png
 ```
 
-`GNOBLIN_PRIVILEGED_DISPLAY` is set for the programs the session starts, such as a terminal opened from the launcher or a
-[shortcut](/guides/shortcuts). A terminal that the session did not start does not have it set.
-
-The variable is a convenience, not a lock. The socket is owner-only, so any program you run as your user can reach it by
-its path, with or without the variable.
+Every program on `WAYLAND_DISPLAY` can capture the screen. A Flatpak app cannot, because it runs in a sandbox; it uses
+the screenshot portal instead.
 
 ## Apps reach gnome-keyring instead
 

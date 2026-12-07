@@ -126,7 +126,7 @@ fn stacking(session: &Gnoblin) -> Vec<(String, u64, i64)> {
 
 /// The windows' app ids in the order the tree draws them, back to front: the windows that have a parent by their place among its
 /// siblings, then the parentless windows, which the tree draws above everything under the root, in the order they were made.
-fn draw_order(session: &Gnoblin) -> Vec<String> {
+pub(super) fn draw_order(session: &Gnoblin) -> Vec<String> {
     let mut windows: Vec<_> = snapshot(&session.ipc())
         .into_iter()
         .filter(|node| node.class == "window")
@@ -181,7 +181,7 @@ fn a_window_that_opens_focused_is_on_top() {
     wait_focused(&mut session, "second");
     // A click on the first window focuses and raises it.
     let first = window_of(&session, "first").expect("the first window");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to((first.x + 20.0) as u32, (first.y + 20.0) as u32);
     pointer.click(BUTTON_LEFT);
     wait_focused(&mut session, "first");
@@ -213,7 +213,7 @@ fn a_click_on_the_titlebar_of_a_window_under_another_focuses_and_raises_it() {
         !(x >= top.x - 8.0 && x <= top.x + top.width + 8.0 && y >= top.y - 40.0 && y <= top.y + top.height + 8.0),
         "the spot ({x}, {y}) on the lower window's titlebar is clear of the top window's frame: {top:?}"
     );
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(x as u32, y as u32);
     pointer.click(BUTTON_LEFT);
     wait_focused(&mut session, "under");
@@ -247,7 +247,7 @@ fn click_the_window_under_another(session: &mut Gnoblin) -> (Mapper, Mapper, Poi
         x < top.x - 8.0 || y < top.y - 40.0,
         "the spot ({x}, {y}) of the lower window is clear of the top window's frame: {top:?}"
     );
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(x as u32, y as u32);
     pointer.click(BUTTON_LEFT);
     (under_client, top_client, pointer)
@@ -305,7 +305,7 @@ fn with_no_plugin_a_new_window_takes_no_keyboard_and_a_click_neither_focuses_nor
     });
     let before = draw_order(&session);
     // Both windows are at the origin: (500, 400) is on the big window only.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(500, 400);
     pointer.click(BUTTON_LEFT);
     std::thread::sleep(Duration::from_millis(1500));
@@ -346,7 +346,7 @@ fn closing_the_focused_window_gives_the_keyboard_to_another_window_of_its_worksp
     } else {
         (first.x + first.width / 2.0, first.y + first.height - 10.0)
     };
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     pointer.move_to(spot.0 as u32, spot.1 as u32);
     pointer.click(BUTTON_LEFT);
     wait_focused(&mut session, "first");
@@ -474,7 +474,7 @@ fn the_maximise_button_fills_the_work_area_and_shows_where_the_pointer_is() {
     // request does, and a button the pointer is over is drawn with a round fill behind its icon (the plugin tags it `hover`).
     let (_prefix, mut session) = start();
     let _window = open(&mut session, "big", (500, 400));
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut maximise = None;
     session.wait_for("the titlebar has a maximise button", |session| {
         maximise = button_of(session, "big", "window-maximize-symbolic");
@@ -510,7 +510,7 @@ fn a_minimised_window_is_gone_until_super_shift_h_brings_it_back() {
     let _under = open(&mut session, "under", (700, 550));
     let _top = open(&mut session, "top", (500, 400));
     wait_focused(&mut session, "top");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut minimise = None;
     session.wait_for("the titlebar has a minimise button", |session| {
         minimise = button_of(session, "top", "window-minimize-symbolic");
@@ -575,7 +575,7 @@ fn a_window_is_resized_from_its_edges_and_corners_with_the_resize_cursor() {
     // the pointer over a handle shows the resize cursor of its side.
     let (_prefix, mut session) = start();
     let _window = open(&mut session, "edges", (400, 300));
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let before = window_of(&session, "edges").expect("the window");
     let right = (
         (before.x + before.width + 2.0) as u32,
@@ -644,7 +644,7 @@ fn a_resize_handle_outside_the_window_takes_the_pointer_and_one_drag_resizes_it_
     let mut client = open(&mut session, "handles", (400, 300));
     wait_focused(&mut session, "handles");
     let heard = client.pointer();
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let (x, y, width, height) = rect_of(&session, "handles").expect("the window");
     let under = rect_of(&session, "below").expect("the window below");
     assert!(x >= 80.0, "the window leaves room on its left: {x}");
@@ -849,7 +849,7 @@ fn a_titlebar_dropped_on_a_screen_edge_tiles_the_window_and_a_drag_off_a_tiled_o
     // The first window is placed in the corner with its titlebar above the output; the second is placed clear of it.
     let _first = open(&mut session, "first", (200, 150));
     let _window = open(&mut session, "snap", (400, 300));
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let floating = window_of(&session, "snap").expect("the window");
 
     drag_titlebar(&mut session, &mut pointer, "snap", (1, 300));
@@ -978,7 +978,7 @@ fn the_window_menu_opens_after_use_restores_opens_its_submenu_on_hover_and_moves
     let _other = open(&mut session, "other", (300, 200));
     let _window = open(&mut session, "menu", (400, 300));
     wait_focused(&mut session, "menu");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut keys = Typist::connect(&session.wayland());
 
     open_menu(
@@ -1128,7 +1128,7 @@ fn super_right_drag_holds_the_far_corner_whatever_size_the_client_draws_and_supe
         titlebar_of(session, "cells").is_some() && rect_of(session, "cells").is_some_and(|rect| rect.1 > 0.0)
     });
     let (x, y, width, height) = rect_of(&session, "cells").expect("the window");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut keys = Typist::connect(&session.wayland());
 
     // From the top-left quarter: the top-left corner moves 44 to the right and 22 down.
@@ -1214,7 +1214,7 @@ fn a_window_one_plugin_maximised_is_restored_by_another_to_the_size_it_had() {
         titlebar_of(session, "rest").is_some() && rect_of(session, "rest").is_some_and(|rect| rect.1 > 0.0)
     });
     let floating = rect_of(&session, "rest").expect("the window");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     let mut keys = Typist::connect(&session.wayland());
 
     // The window menu maximises it, and a Super+drag takes it out of maximised at the size it had.

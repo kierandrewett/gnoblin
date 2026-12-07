@@ -67,7 +67,6 @@ const LIVE_THEME: &str = "gnoblin-live";
 #[derive(Clone)]
 struct Handle {
     socket: PathBuf,
-    privileged_socket: PathBuf,
     control: ControlHandle,
     observation: Arc<Mutex<SessionSnapshot>>,
 }
@@ -166,10 +165,8 @@ fn run_session(theme: &str, body: impl FnOnce(&Handle) + Send + 'static) {
 fn run_session_with(theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + Send + 'static) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
-    let privileged_socket = directory.path().join("wayland-0-privileged.sock");
     let config = Config {
         socket_path: Some(socket.clone()),
-        privileged_socket_path: Some(privileged_socket.clone()),
         protocols: Protocols::default(),
         cursor: CursorSettings {
             theme: theme.to_owned(),
@@ -182,7 +179,6 @@ fn run_session_with(theme: &str, tree: TreeHooks, body: impl FnOnce(&Handle) + S
     let server = Server::new(Box::new(gnoblin_backend::headless::Headless::new()), config).expect("the session starts");
     let handle = Handle {
         socket,
-        privileged_socket,
         control: server.control(),
         observation: server.observation(),
     };
@@ -346,7 +342,7 @@ impl Client {
         }
     }
 
-    /// A capture connection: screencopy and the output, on the privileged socket.
+    /// A capture connection: screencopy and the output, on the session socket.
     fn capturer(socket: &Path) -> Self {
         let (connection, mut queue, globals) = Self::connect(socket);
         let qh = queue.handle();
@@ -598,7 +594,7 @@ fn a_pointer_shape_is_drawn_by_the_screencopy_overlay_and_not_without_it() {
         |session| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             let (x, y) = tip_sample(at);
             let with_cursor = capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
             assert_eq!(
@@ -625,7 +621,7 @@ fn a_missing_theme_falls_back_to_the_built_in_arrow_with_its_tip_at_the_pointer(
         |session| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             let without_cursor = capture.capture(0);
             let with_cursor = capture_until(&mut capture, |frame| differs_near(frame, &without_cursor, at));
 
@@ -655,7 +651,7 @@ fn the_default_and_text_shapes_draw_different_cursors_at_the_same_size() {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             let default = capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             app.set_pointer_shape(wp_cursor_shape_device_v1::Shape::Text);
@@ -682,7 +678,7 @@ fn a_committed_cursor_theme_replaces_the_one_in_force() {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             session.control.set_cursor_settings(CursorSettings {
@@ -922,7 +918,7 @@ fn a_plugins_cursor_shape_replaces_the_clients_until_the_plugin_clears_it() {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             plugin.attach();
@@ -945,7 +941,7 @@ fn a_plugin_that_hides_the_cursor_shows_none_and_a_plugin_that_detaches_gives_it
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             plugin.attach();
@@ -976,7 +972,7 @@ fn a_plugins_image_is_drawn_with_its_hotspot_on_the_pointer_and_wins_over_a_shap
         |session, plugin| {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             let (x, y) = (at.x as u32, at.y as u32);
             capture_until(&mut capture, |frame| frame.pixel(x + 2, y + 2) == GREEN);
 
@@ -1020,7 +1016,7 @@ fn an_image_that_is_not_a_png_draws_the_next_cursor() {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             plugin.attach();
@@ -1047,7 +1043,7 @@ fn a_plugin_that_does_not_hold_the_tree_has_no_say_in_the_cursor() {
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Default);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == GREEN);
 
             // The write lands in the tree, but the plugin holds nothing: the compositor clears it the next frame.
@@ -1074,7 +1070,7 @@ fn a_pointer_grab_takes_the_clients_cursor_away_and_the_client_has_to_set_it_aga
             let mut app = Client::app(&session.socket);
             let at = pointer_over_window(&mut app, session, wp_cursor_shape_device_v1::Shape::Text);
             let (x, y) = tip_sample(at);
-            let mut capture = Client::capturer(&session.privileged_socket);
+            let mut capture = Client::capturer(&session.socket);
             capture_until(&mut capture, |frame| frame.pixel(x, y) == BLUE);
 
             plugin.attach();

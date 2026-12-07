@@ -23,8 +23,10 @@
 //!   order, so a later sibling is on top of an earlier one.
 //! - A node draws the pixels its buffer supplies. A node with no buffer draws
 //!   nothing, but its children still draw.
-//! - An invisible node, a node whose composed opacity is zero, and a node whose
-//!   projection is not finite or not invertible take their whole subtree with them.
+//! - An invisible node below the root, a node whose composed opacity is zero, and a node whose
+//!   projection is not finite or not invertible take their whole subtree with them. The root itself
+//!   draws though it is invisible: hidden keeps a window out of its own place on screen (a window on a
+//!   workspace no output shows), not out of a View that shows it, which draws its last buffer.
 //! - A node's opacity is multiplied by the opacity of every node from the root down
 //!   to it, and blends its pixels over what is below, straight alpha.
 //! - A node under a clipping ancestor is drawn only where the pixel centre lies in
@@ -54,9 +56,9 @@ use gnoblin_render_frame::image::Image;
 pub struct ViewCamera {
     /// Where the camera sits, in the view's world units (pixels for a flat scene).
     pub position: Vec3,
-    /// The camera's rotation about each axis, in degrees, applied as `Rz · Ry · Rx`
+    /// The camera's rotation about each axis, in radians, applied as `Rz · Ry · Rx`
     /// like a node's rotation.
-    pub rotation_degrees: Vec3,
+    pub rotation: Vec3,
     /// How points are projected onto the image.
     pub projection: ViewProjection,
     /// The nearest eye depth drawn, greater than zero.
@@ -174,7 +176,7 @@ pub fn eye_pixel_matrix(camera: &ViewCamera, size: Size) -> Option<gnoblin_rende
     matrix.is_finite().then_some(matrix)
 }
 
-/// Draws the subtree rooted at `root` through `camera` into an image of `size`.
+/// Draws the subtree rooted at `root` through `camera` into an image of `size`, on opaque black.
 ///
 /// `buffers` supplies a node's pixels by its id, in RGBA8 straight alpha. A node the
 /// lookup does not supply draws nothing. The image is scaled to the node's bounds,
@@ -186,10 +188,26 @@ pub fn render_view<'a, F>(scene: &Scene, root: NodeId, camera: &ViewCamera, size
 where
     F: Fn(NodeId) -> Option<&'a Image>,
 {
-    render_with_scan(scene, root, camera, size, buffers, true)
+    render_with_scan(scene, root, camera, size, buffers, true, false)
 }
 
-/// [`render_view`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
+/// [`render_view`] on a transparent image when `transparent`: what no node covers keeps alpha 0, and a node's pixels
+/// blend over what is below them by both alphas, still straight.
+pub(crate) fn render_eye<'a, F>(
+    scene: &Scene,
+    root: NodeId,
+    camera: &ViewCamera,
+    size: Size,
+    buffers: F,
+    transparent: bool,
+) -> ViewImage
+where
+    F: Fn(NodeId) -> Option<&'a Image>,
+{
+    render_with_scan(scene, root, camera, size, buffers, true, transparent)
+}
+
+/// [`render_eye`], with `restrict_scan` saying whether a node's pixels are looked for only where its bounds project.
 /// The two give the same picture; the unrestricted scan is the definition the restriction is tested against.
 fn render_with_scan<'a, F>(
     scene: &Scene,
@@ -198,6 +216,7 @@ fn render_with_scan<'a, F>(
     size: Size,
     buffers: F,
     restrict_scan: bool,
+    transparent: bool,
 ) -> ViewImage
 where
     F: Fn(NodeId) -> Option<&'a Image>,
@@ -207,16 +226,17 @@ where
         camera.near.is_finite() && camera.far.is_finite() && camera.near > 0.0 && camera.far > camera.near;
     let (Some(rows), true) = (rows, depths_valid) else {
         return ViewImage {
-            image: Image::blank(size),
+            image: empty_picture(size, transparent),
         };
     };
     if size.width == 0 || size.height == 0 {
         return ViewImage {
-            image: Image::blank(size),
+            image: empty_picture(size, transparent),
         };
     }
     let stride = size.width as usize * 4;
-    let mut pixels = [0_u8, 0, 0, 255].repeat(size.width as usize * size.height as usize);
+    let clear = if transparent { [0_u8; 4] } else { [0_u8, 0, 0, 255] };
+    let mut pixels = clear.repeat(size.width as usize * size.height as usize);
     let context = ViewContext {
         scene,
         root,
@@ -230,6 +250,16 @@ where
     draw_node(&context, &buffers, root, 1.0, &mut Vec::new(), &mut pixels);
     let image = Image::new(size, stride, pixels).expect("the pixel buffer is sized for the image");
     ViewImage { image }
+}
+
+/// The picture of `size` nothing has drawn on: opaque black ([`Image::blank`]), or clear when `transparent`. A size with
+/// no pixels has nothing to clear.
+pub(crate) fn empty_picture(size: Size, transparent: bool) -> Image {
+    if !transparent || size.width == 0 || size.height == 0 {
+        return Image::blank(size);
+    }
+    let stride = size.width as usize * 4;
+    Image::new(size, stride, vec![0; stride * size.height as usize]).expect("the pixel buffer is sized for the image")
 }
 
 /// Shared state for one render: the camera, the projection and the output size.
@@ -363,7 +393,7 @@ fn draw_node<'a>(
     clips: &mut Vec<Clipper>,
     pixels: &mut [u8],
 ) {
-    if ctx.scene.visible(id) != Some(true) {
+    if id != ctx.root && ctx.scene.visible(id) != Some(true) {
         return;
     }
     let Some(transform) = ctx.scene.transform(id) else {
@@ -450,11 +480,28 @@ fn paint(
             };
             let alpha = f64::from(colour[3]) / 255.0 * opacity;
             let index = y as usize * row + x as usize * 4;
+            if pixels[index + 3] == 255 {
+                // Over an opaque pixel: the plain mix, and the pixel stays opaque.
+                for channel in 0..3 {
+                    let below = f64::from(pixels[index + channel]);
+                    let above = f64::from(colour[channel]);
+                    pixels[index + channel] = (above * alpha + below * (1.0 - alpha)).round().clamp(0.0, 255.0) as u8;
+                }
+                continue;
+            }
+            // Over a pixel of a transparent picture: straight alpha over straight alpha.
+            let below_alpha = f64::from(pixels[index + 3]) / 255.0;
+            let covered = alpha + below_alpha * (1.0 - alpha);
+            if covered <= 0.0 {
+                continue;
+            }
             for channel in 0..3 {
                 let below = f64::from(pixels[index + channel]);
                 let above = f64::from(colour[channel]);
-                pixels[index + channel] = (above * alpha + below * (1.0 - alpha)).round().clamp(0.0, 255.0) as u8;
+                let mixed = (above * alpha + below * below_alpha * (1.0 - alpha)) / covered;
+                pixels[index + channel] = mixed.round().clamp(0.0, 255.0) as u8;
             }
+            pixels[index + 3] = (covered * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -474,7 +521,7 @@ fn texel(coordinate: f64, origin: i32, extent: u32, texels: u32) -> i32 {
 /// The world-to-eye matrix of a camera: the inverse of its pose, so a point at the
 /// camera's position maps to the origin and the camera looks down negative z.
 fn eye_matrix(camera: &ViewCamera) -> [[f64; 4]; 4] {
-    let rotation = rotation_matrix(camera.rotation_degrees);
+    let rotation = rotation_matrix(camera.rotation);
     let position = [camera.position.x, camera.position.y, camera.position.z];
     let mut eye = [[0.0; 4]; 4];
     for (i, row) in eye.iter_mut().take(3).enumerate() {
@@ -529,11 +576,11 @@ fn projection_rows(projection: ViewProjection, size: Size) -> Option<[[f64; 4]; 
     Some(rows)
 }
 
-/// The camera rotation `Rz · Ry · Rx`, in degrees about each axis.
-pub(crate) fn rotation_matrix(degrees: Vec3) -> [[f64; 3]; 3] {
-    let (sin_x, cos_x) = degrees.x.to_radians().sin_cos();
-    let (sin_y, cos_y) = degrees.y.to_radians().sin_cos();
-    let (sin_z, cos_z) = degrees.z.to_radians().sin_cos();
+/// The camera rotation `Rz · Ry · Rx`, in radians about each axis.
+pub(crate) fn rotation_matrix(radians: Vec3) -> [[f64; 3]; 3] {
+    let (sin_x, cos_x) = radians.x.sin_cos();
+    let (sin_y, cos_y) = radians.y.sin_cos();
+    let (sin_z, cos_z) = radians.z.sin_cos();
     let rx = [[1.0, 0.0, 0.0], [0.0, cos_x, -sin_x], [0.0, sin_x, cos_x]];
     let ry = [[cos_y, 0.0, sin_y], [0.0, 1.0, 0.0], [-sin_y, 0.0, cos_y]];
     let rz = [[cos_z, -sin_z, 0.0], [sin_z, cos_z, 0.0], [0.0, 0.0, 1.0]];
@@ -596,11 +643,12 @@ fn invert3(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 /// node's own plane. `None` when nothing there takes the pointer, and for a picture that is blank.
 ///
 /// It is the inverse of the drawing rules, node for node and in the same order, so a pointer lands on what the
-/// picture shows under it: an invisible node, one outside a clipping ancestor, one behind the camera or beyond
-/// `near`..`far`, and a node whose plane cannot be inverted are never picked. Two rules are the scene's own pick and
-/// not the picture's: a node takes the pointer where `input` is set and the point is inside its rectangle or the
-/// rectangle it also takes hits over, so a node with no pixels of its own takes it as on the main screen; and opacity
-/// does not matter, as it does not on the main screen, so a window that is fading in is picked as it would be there.
+/// picture shows under it: an invisible node below the root, one outside a clipping ancestor, one behind the camera
+/// or beyond `near`..`far`, and a node whose plane cannot be inverted are never picked. Two rules are the scene's
+/// own pick and not the picture's: a node takes the pointer where `input` is set and the point is inside its
+/// rectangle or the rectangle it also takes hits over, so a node with no pixels of its own takes it as on the main
+/// screen; and opacity does not matter, as it does not on the main screen, so a window that is fading in is picked
+/// as it would be there.
 #[must_use]
 pub fn pick_view(
     scene: &Scene,
@@ -639,7 +687,7 @@ fn pick_node(
     accept: &dyn Fn(NodeId) -> bool,
     best: &mut Option<(NodeId, PointF)>,
 ) {
-    if ctx.scene.visible(id) != Some(true) {
+    if id != ctx.root && ctx.scene.visible(id) != Some(true) {
         return;
     }
     let Some(plane) = PlaneMap::new(ctx.scene, ctx.root, id, &ctx.eye, &ctx.rows) else {
@@ -720,7 +768,7 @@ mod tests {
                 y: f64::from(height) / 2.0,
                 z: 100.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Orthographic,
             near: 0.1,
             far: 10_000.0,
@@ -816,7 +864,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
         let child = node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
         let mut spec = *scene.transform(child).expect("the child has a transform");
-        spec.base.rotation_degrees.y = 40.0;
+        spec.base.rotation.y = 40.0_f64.to_radians();
         scene.set_transform(child, spec).expect("the transform is set");
         let buffers = HashMap::from([(child, solid(100, 100, RED))]);
         let camera = ViewCamera {
@@ -825,7 +873,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -879,7 +927,7 @@ mod tests {
         let buffers = HashMap::from([(id(2), solid(100, 100, RED))]);
         let eye = |x: f64| ViewCamera {
             position: Vec3 { x, y: 100.0, z: 300.0 },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Fov {
                 left: -0.45,
                 right: 0.35,
@@ -978,6 +1026,31 @@ mod tests {
         );
     }
 
+    /// A window on a workspace no output shows is hidden, and a View of it (an overview, a window switcher) still draws
+    /// it: the root is drawn though it is invisible. A hidden node below the root still takes its subtree with it.
+    #[test]
+    fn a_hidden_root_draws_and_a_hidden_node_below_it_does_not() {
+        const GREEN: [u8; 4] = [0, 255, 0, 255];
+        let mut scene = Scene::new();
+        let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
+        node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
+        node(&mut scene, 3, Some(1), Rect::new(100, 0, 100, 100));
+        scene.set_visible(root, false).expect("the root is hidden");
+        scene.set_visible(id(3), false).expect("a child is hidden");
+        let buffers = HashMap::from([
+            (root, solid(200, 200, RED)),
+            (id(2), solid(100, 100, BLUE)),
+            (id(3), solid(100, 100, GREEN)),
+        ]);
+
+        let image = render(&scene, root, &ortho_centred(200, 200), Size::new(200, 200), &buffers);
+
+        assert_eq!(pixel(&image, 150, 150), RED, "the hidden root draws its own buffer");
+        assert_eq!(pixel(&image, 50, 50), BLUE, "and its visible children");
+        assert_eq!(pixel(&image, 150, 50), RED, "but not a hidden node below it");
+        assert_eq!(bounding_box_of(&image, GREEN), None);
+    }
+
     #[test]
     fn a_node_with_zero_opacity_draws_nothing() {
         let mut scene = Scene::new();
@@ -1044,7 +1117,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -1099,7 +1172,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 200, 200));
         let tilted = node(&mut scene, 2, Some(1), Rect::new(0, 0, 100, 100));
         let mut spec = *scene.transform(tilted).expect("the child has a transform");
-        spec.base.rotation_degrees.y = 25.0;
+        spec.base.rotation.y = 25.0_f64.to_radians();
         scene.set_transform(tilted, spec).expect("the transform is set");
         node(&mut scene, 3, Some(1), Rect::new(60, 60, 100, 100));
         let buffers = HashMap::from([(tilted, solid(100, 100, RED)), (id(3), solid(100, 100, BLUE))]);
@@ -1109,7 +1182,7 @@ mod tests {
                 y: 50.0,
                 z: 300.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 60.0,
             },
@@ -1169,7 +1242,7 @@ mod tests {
         let root = node(&mut scene, 1, None, Rect::new(0, 0, 80, 60));
         let child = node(&mut scene, 2, Some(1), Rect::new(-100, 0, 200, 60));
         let mut transform = *scene.transform(child).expect("the child has a transform");
-        transform.base.rotation_degrees.y = 80.0;
+        transform.base.rotation.y = 80.0_f64.to_radians();
         scene.set_transform(child, transform).expect("the transform is set");
         let camera = ViewCamera {
             position: Vec3 {
@@ -1177,7 +1250,7 @@ mod tests {
                 y: 30.0,
                 z: 10.0,
             },
-            rotation_degrees: Vec3::ZERO,
+            rotation: Vec3::ZERO,
             projection: ViewProjection::Perspective {
                 vertical_fov_degrees: 90.0,
             },
@@ -1231,10 +1304,10 @@ mod tests {
                 let parent = if index > 0 && seed % 2 == 0 { 2 } else { 1 };
                 let child = node(&mut scene, 2 + index, Some(parent), bounds);
                 let mut transform = *scene.transform(child).expect("the child has a transform");
-                transform.base.rotation_degrees = Vec3 {
-                    x: random.between(-85.0, 85.0),
-                    y: random.between(-85.0, 85.0),
-                    z: random.between(-180.0, 180.0),
+                transform.base.rotation = Vec3 {
+                    x: random.between(-85.0, 85.0).to_radians(),
+                    y: random.between(-85.0, 85.0).to_radians(),
+                    z: random.between(-180.0, 180.0).to_radians(),
                 };
                 transform.opacity = random.between(0.2, 1.0) as f32;
                 scene.set_transform(child, transform).expect("the transform is set");
@@ -1258,10 +1331,10 @@ mod tests {
                         y: random.between(0.0, 56.0),
                         z: random.between(-20.0, 400.0),
                     },
-                    rotation_degrees: Vec3 {
-                        x: random.between(-20.0, 20.0),
-                        y: random.between(-20.0, 20.0),
-                        z: random.between(-20.0, 20.0),
+                    rotation: Vec3 {
+                        x: random.between(-20.0, 20.0).to_radians(),
+                        y: random.between(-20.0, 20.0).to_radians(),
+                        z: random.between(-20.0, 20.0).to_radians(),
                     },
                     projection: ViewProjection::Perspective {
                         vertical_fov_degrees: random.between(35.0, 110.0),
@@ -1270,14 +1343,33 @@ mod tests {
                     far: 5000.0,
                 }
             };
-            let restricted = render_with_scan(&scene, root, &camera, size, |node| buffers.get(&node), true);
-            let whole = render_with_scan(&scene, root, &camera, size, |node| buffers.get(&node), false);
+            // Every other seed draws on a transparent picture, so the blend over a clear pixel is scanned the same way.
+            let transparent = seed % 2 == 1;
+            let restricted = render_with_scan(
+                &scene,
+                root,
+                &camera,
+                size,
+                |node| buffers.get(&node),
+                true,
+                transparent,
+            );
+            let whole = render_with_scan(
+                &scene,
+                root,
+                &camera,
+                size,
+                |node| buffers.get(&node),
+                false,
+                transparent,
+            );
             assert_eq!(
                 restricted.data(),
                 whole.data(),
                 "seed {seed}: the restricted scan drew a different picture"
             );
-            if restricted.data().as_chunks::<4>().0.iter().any(|pixel| *pixel != BLACK) {
+            let empty = if transparent { [0, 0, 0, 0] } else { BLACK };
+            if restricted.data().as_chunks::<4>().0.iter().any(|pixel| *pixel != empty) {
                 painted += 1;
             }
         }
@@ -1310,10 +1402,10 @@ mod tests {
                 let parent = if index > 0 && seed % 2 == 0 { 2 } else { 1 };
                 let child = node(&mut scene, 2 + index, Some(parent), bounds);
                 let mut transform = *scene.transform(child).expect("the child has a transform");
-                transform.base.rotation_degrees = Vec3 {
-                    x: random.between(-60.0, 60.0),
-                    y: random.between(-60.0, 60.0),
-                    z: random.between(-180.0, 180.0),
+                transform.base.rotation = Vec3 {
+                    x: random.between(-60.0, 60.0).to_radians(),
+                    y: random.between(-60.0, 60.0).to_radians(),
+                    z: random.between(-180.0, 180.0).to_radians(),
                 };
                 scene.set_transform(child, transform).expect("the transform is set");
                 if index == 0 && seed % 5 == 0 {
@@ -1330,10 +1422,10 @@ mod tests {
                         y: random.between(0.0, 56.0),
                         z: random.between(-20.0, 400.0),
                     },
-                    rotation_degrees: Vec3 {
-                        x: random.between(-20.0, 20.0),
-                        y: random.between(-20.0, 20.0),
-                        z: random.between(-20.0, 20.0),
+                    rotation: Vec3 {
+                        x: random.between(-20.0, 20.0).to_radians(),
+                        y: random.between(-20.0, 20.0).to_radians(),
+                        z: random.between(-20.0, 20.0).to_radians(),
                     },
                     projection: ViewProjection::Perspective {
                         vertical_fov_degrees: random.between(35.0, 110.0),

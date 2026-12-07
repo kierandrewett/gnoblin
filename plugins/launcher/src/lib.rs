@@ -36,6 +36,37 @@ const TOP: f64 = 200.0;
 const FILL: Color = Color::from_rgb8(0x31, 0x32, 0x44);
 const TEXT: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
 const HINT: Color = Color::from_rgb8(0x6c, 0x70, 0x86);
+/// The corner radius while `appearance.radius` sets none.
+const RADIUS: f64 = 12.0;
+
+/// The `appearance` object's accent (none while it sets none: the entry has no ring) and corner radius (else [`RADIUS`]).
+#[derive(Clone, Copy)]
+struct Look {
+    accent: Option<Color>,
+    radius: f64,
+}
+
+impl Look {
+    fn of(g: &Gnoblin) -> Look {
+        let appearance = g.appearance().ok();
+        let accent = appearance
+            .as_ref()
+            .and_then(|appearance| appearance.accent_colour().ok())
+            .and_then(|colour| hex(&colour));
+        let radius = appearance
+            .and_then(|appearance| appearance.corner_radius().ok())
+            .filter(|radius| *radius >= 0.0)
+            .unwrap_or(RADIUS);
+        Look { accent, radius }
+    }
+}
+
+/// The colour `#rrggbb` spells, as `accent_colour` writes it.
+fn hex(text: &str) -> Option<Color> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color::from_rgb8(red, green, blue))
+}
 
 /// The open command entry.
 struct CommandEntry {
@@ -110,7 +141,6 @@ fn open(shared: &Shared, host: &Host) -> gnoblin::Result<()> {
     node.set("y", sy + TOP)?;
     node.set("width", WIDTH)?;
     node.set("height", HEIGHT)?;
-    node.set("corner_radius", 12.0)?;
     host.insert_on_top(&node)?;
     let listening = {
         let shared = Rc::clone(shared);
@@ -138,14 +168,16 @@ fn draw(shared: &Shared) -> gnoblin::Result<()> {
         return Ok(());
     };
     let scale = entry.node.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
+    let look = Look::of(&launcher.g);
     entry.node.set("label", entry.typed.as_str())?;
+    entry.node.set("corner_radius", look.radius)?;
     launcher
         .painter
-        .paint(&entry.node, view(&entry.typed), WIDTH, HEIGHT, scale)
+        .paint(&entry.node, view(&entry.typed, look), WIDTH, HEIGHT, scale)
 }
 
-/// The entry: the typed text with a caret, or a hint while it is empty.
-fn view(typed: &str) -> Element<'static, (), Theme, Renderer> {
+/// The entry: the typed text with a caret, or a hint while it is empty; with an accent, a ring of it around the entry.
+fn view(typed: &str, look: Look) -> Element<'static, (), Theme, Renderer> {
     let shown = if typed.is_empty() {
         text("Run a command\u{2026}").size(18).color(HINT)
     } else {
@@ -156,11 +188,12 @@ fn view(typed: &str) -> Element<'static, (), Theme, Renderer> {
         .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Vertical::Center)
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(Background::Color(FILL)),
             border: Border {
-                radius: 12.0.into(),
-                ..Border::default()
+                color: look.accent.unwrap_or(Color::TRANSPARENT),
+                width: if look.accent.is_some() { 2.0 } else { 0.0 },
+                radius: (look.radius as f32).into(),
             },
             ..container::Style::default()
         })

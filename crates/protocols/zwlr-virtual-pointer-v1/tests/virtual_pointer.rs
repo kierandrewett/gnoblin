@@ -2,9 +2,9 @@
 //!
 //! The scenarios are the failure modes listed at the top of `crates/protocols/zwlr-virtual-pointer-v1/src/lib.rs`. A virtual
 //! pointer's whole point is what the client *under* it hears, so each test runs two real clients on a real socket
-//! each: the injector on the privileged socket, and an application with a window on the ordinary one. Who may bind
+//! each: the injector on the session socket, and an application with a window on the ordinary one. Who may bind
 //! the manager is `tests/access.rs`: the manager is in its `PRIVILEGED` list, so an application and a sandbox are
-//! refused it and the privileged socket is not.
+//! refused it and the session socket is not.
 
 use gnoblin_wayland_testkit::session;
 
@@ -25,7 +25,7 @@ const INSIDE: (f64, f64) = (100.0, 75.0);
 /// a logical pixel.
 const PIXEL: f64 = 1.5;
 
-/// A virtual pointer made by a client on the privileged socket.
+/// A virtual pointer made by a client on the session socket.
 struct Injector {
     client: Client,
     pointer: ZwlrVirtualPointerV1,
@@ -34,13 +34,13 @@ struct Injector {
 }
 
 impl Injector {
-    /// Connects on the privileged socket and makes a virtual pointer on the session's seat.
+    /// Connects on the session socket and makes a virtual pointer on the session's seat.
     fn connect(session: &Handle) -> Self {
-        let client = Client::connect(session.privileged_socket());
+        let client = Client::connect(session.socket());
         let manager: ZwlrVirtualPointerManagerV1 = client
             .globals
             .bind(&client.qh, 1..=2, ())
-            .expect("a privileged client sees the virtual pointer manager");
+            .expect("a client on the session socket sees the virtual pointer manager");
         let pointer = manager.create_virtual_pointer(Some(&client.seat), &client.qh, ());
         let (width, height) = session.screen();
         Self {
@@ -94,15 +94,15 @@ fn assert_pointer_at(app: &Client, (x, y): (f64, f64)) {
 }
 
 #[test]
-fn an_unprivileged_client_does_not_see_the_virtual_pointer_manager() {
+fn a_sandboxed_client_does_not_see_the_virtual_pointer_manager() {
     Session::start().run(|session| {
+        let sandboxed = session.connect_sandboxed();
+        assert!(!sandboxed.client.has_global("zwlr_virtual_pointer_manager_v1"));
         let application = Client::connect(session.socket());
-        assert!(!application.has_global("zwlr_virtual_pointer_manager_v1"));
-        let privileged = Client::connect(session.privileged_socket());
         assert_eq!(
-            privileged.state.globals.get("zwlr_virtual_pointer_manager_v1"),
+            application.state.globals.get("zwlr_virtual_pointer_manager_v1"),
             Some(&2),
-            "the privileged socket serves version 2, which carries the output"
+            "the session socket serves version 2, which carries the output"
         );
     });
 }

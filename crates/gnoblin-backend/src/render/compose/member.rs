@@ -186,6 +186,8 @@ pub mod screen {
         POWERED = "powered";
         /// Whether the plugin wants the output to show black.
         BLACK_OUT = "black_out";
+        /// The colour transform the plugin wants on the output (a night light), 20 numbers or none.
+        COLOUR_MATRIX = "colour_matrix";
         /// The mean draw time of the period's frames, in milliseconds.
         FRAME_DRAW_MS = "frame_draw_ms";
         /// The longest draw time of the period, in milliseconds.

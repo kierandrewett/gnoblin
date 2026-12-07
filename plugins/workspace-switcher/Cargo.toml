@@ -1,6 +1,6 @@
 [package]
 name = "gnoblin-plugin-workspace-switcher"
-description = "Bundled plugin `workspace-switcher`: the workspaces its block of config.kdl declares (else 1 to 4), Super+1 to 9, Super+Left and Right."
+description = "Bundled plugin `workspace-switcher`: the workspaces its block of config.kdl declares, Super+1 to 9, and exports that switch workspaces and move windows."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

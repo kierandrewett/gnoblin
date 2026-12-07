@@ -184,6 +184,9 @@ pub const RULES: &[ApplyRule] = &[
     live("appearance", "accent"),
     live("appearance", "reduced-motion"),
     live("appearance", "high-contrast"),
+    live("appearance", "gtk-theme"),
+    live("appearance", "icon-theme"),
+    live("appearance", "radius"),
     live("dialogs", "style"),
     unused(
         "input",

@@ -400,6 +400,18 @@ since = "0.2.0"
 default = [0.0, 0.0, 0.0, 0.0]
 readonly = true
 
+# A colour transform the compositor applies to everything the output shows, after the accessibility colour filter
+# (`accessibility.colour-filter`): 20 numbers, four rows (red, green, blue and alpha out) of five (the red, green, blue and
+# alpha in, then an offset), row by row, as that filter's matrix is. A night light writes a warmer white:
+# `[1, 0, 0, 0, 0,  0, 0.8, 0, 0, 0,  0, 0, 0.6, 0, 0,  0, 0, 0, 1, 0]`. Empty (the default) is no transform. Another length
+# is refused `bad-value`, and a number that is not finite `not-finite`. It applies on the lock screen too. Like `black_out`, the
+# compositor writes it empty again when the plugin host lets go of the tree; a plugin that writes it clears it when it stops.
+[[object.property]]
+name = "colour_matrix"
+type = "list<double>"
+since = "0.2.0"
+default = []
+
 # Apply an output configuration through the transactional engine and keep it as the output's profile. The text is one
 # `key=value` per line: `mode` (`3440x1440@144` or `preferred`), `scale` (`1.25` or `default`), `supersample` (`2`, a
 # number from 1 to 16, or `default`), `transform` (`normal`), `position` (`X,Y` or `auto`), `enabled` (`true` or

@@ -93,10 +93,8 @@ fn a_frame_is_blitted_into_a_real_gpu_buffer_the_right_way_up_on_vulkan() {
 fn capture_into_a_gpu_buffer(backend: Headless, renderer: &'static str) {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let socket = directory.path().join("wayland-0.sock");
-    let privileged = directory.path().join("wayland-0-privileged.sock");
     let config = Config {
         socket_path: Some(socket.clone()),
-        privileged_socket_path: Some(privileged.clone()),
         ..crate::stock::config()
     };
     let server = Server::new(Box::new(backend), config).expect("the session starts");
@@ -163,7 +161,7 @@ fn capture_into_a_gpu_buffer(backend: Headless, renderer: &'static str) {
             };
 
             // The capture client.
-            let (_c2, cglobals, mut cqueue) = connect(&privileged);
+            let (_c2, cglobals, mut cqueue) = connect(&socket);
             let cqh = cqueue.handle();
             let mut capture = App::default();
             let output: wl_output::WlOutput = cglobals.bind(&cqh, 1..=4, ()).expect("wl_output");

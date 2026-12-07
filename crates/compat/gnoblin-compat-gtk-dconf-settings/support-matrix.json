@@ -16,6 +16,11 @@
         },
         {
           "kind": "property",
+          "name": "gtk-theme",
+          "support": "supported"
+        },
+        {
+          "kind": "property",
           "name": "icon-theme",
           "support": "supported"
         },

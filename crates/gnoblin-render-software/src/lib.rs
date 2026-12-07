@@ -152,6 +152,8 @@ impl Software {
     /// What this renderer's code draws, on any machine: it needs no device.
     pub const DRAWS: Draws = Draws {
         effect_kinds: &["shadow", "inset-shadow", "border", "background", "filter"],
+        spatial_effects: &[],
+        meshes: false,
         views: false,
     };
 

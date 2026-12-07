@@ -92,7 +92,7 @@ fn random_value(rng: &mut Rng, property: VisualProperty) -> PropertyValue {
     match property {
         VisualProperty::Opacity => PropertyValue::number(rng.coordinate(0.0, 1.0)),
         VisualProperty::OffsetX | VisualProperty::OffsetY => PropertyValue::number(rng.coordinate(-300.0, 900.0)),
-        VisualProperty::RotationZ => PropertyValue::number(rng.coordinate(-180.0, 180.0)),
+        VisualProperty::RotationZ => PropertyValue::number(rng.coordinate(-180.0, 180.0).to_radians()),
         VisualProperty::Scale => PropertyValue::uniform_scale(rng.coordinate(0.2, 2.5)),
         VisualProperty::ScaleX | VisualProperty::ScaleY => PropertyValue::number(rng.coordinate(0.2, 2.5)),
         VisualProperty::CornerRadius => PropertyValue::number(rng.coordinate(0.0, 40.0)),
@@ -163,7 +163,7 @@ fn the_scene_and_the_player_keep_their_invariants() {
                     spec.parent = parent;
                     spec.transform.base.offset = Vec3::new(rng.range(-100.0, 300.0), rng.range(-100.0, 300.0), 0.0);
                     spec.transform.base.scale = Vec3::new(rng.range(0.5, 1.5), rng.range(0.5, 1.5), 1.0);
-                    spec.transform.base.rotation_degrees = Vec3::new(0.0, 0.0, rng.range(-30.0, 30.0));
+                    spec.transform.base.rotation = Vec3::new(0.0, 0.0, rng.range(-30.0, 30.0).to_radians());
                     spec.transform.opacity = rng.coordinate(0.2, 1.0);
                     scene.insert(id, spec).expect("the generator builds a valid node");
                     nodes.push(id);
@@ -184,7 +184,7 @@ fn the_scene_and_the_player_keep_their_invariants() {
                     let mut transform = *scene.transform(id).expect("the node exists");
                     transform.base.offset = Vec3::new(rng.range(-400.0, 900.0), rng.range(-400.0, 900.0), 0.0);
                     transform.base.scale = Vec3::new(rng.range(0.3, 2.5), rng.range(0.3, 2.5), 1.0);
-                    transform.base.rotation_degrees = Vec3::new(0.0, 0.0, rng.range(-180.0, 180.0));
+                    transform.base.rotation = Vec3::new(0.0, 0.0, rng.range(-180.0, 180.0).to_radians());
                     scene.set_transform(id, transform).expect("the transform is 2D");
                     mutations += 1;
                 }

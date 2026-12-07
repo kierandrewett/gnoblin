@@ -61,6 +61,9 @@ that already applies; it never hides one that does not.
 | `appearance.accent`                           | live    | Published in the `settings` object.                                                                           |
 | `appearance.reduced-motion`                   | live    | Published, and `ControlHandle::set_reduced_motion` stops animations in the loop.                              |
 | `appearance.high-contrast`                    | live    | Published in the `settings` object.                                                                           |
+| `appearance.gtk-theme`                        | live    | Published in the `settings` object; the dconf layer and XSETTINGS carry it to GTK 3.                          |
+| `appearance.icon-theme`                       | live    | Published in the `settings` object.                                                                           |
+| `appearance.radius`                           | live    | Published in the `settings` object; the bundled plugins redraw with it.                                       |
 | `dialogs.style`                               | live    | The next dialog is drawn with it; a dialog already open keeps the look it opened with.                        |
 | `input.orientation-lock`                      | unused  | There is no accelerometer and no automatic rotation, so there is nothing for the lock to hold.                |
 | `input.mouse`                                 | live    | `Backend::set_input_settings`: DRM applies it through libinput; nested refuses (the host owns the devices).   |

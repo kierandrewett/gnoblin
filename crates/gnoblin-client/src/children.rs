@@ -30,7 +30,7 @@ use gnoblin_proto::{privilege, report};
 
 /// The variables the session's display server owns. The guardian forwards the same ones to every child it starts after the
 /// compositor published them.
-pub const SESSION_VARIABLES: [&str; 4] = ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "GNOBLIN_PRIVILEGED_DISPLAY"];
+pub const SESSION_VARIABLES: [&str; 3] = ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"];
 
 /// The variables that name a descriptor a parent handed to this process for its own use.
 pub const DESCRIPTOR_VARIABLES: [&str; 4] = [
@@ -178,12 +178,7 @@ mod tests {
             changes.get("GNOBLIN_IPC_SOCKET"),
             Some(&Some("/run/user/1000/gnoblin/ipc.sock".to_owned()))
         );
-        for variable in [
-            "DISPLAY",
-            "XAUTHORITY",
-            "GNOBLIN_PRIVILEGED_DISPLAY",
-            "GNOBLIN_IPC_CONTROL_FD",
-        ] {
+        for variable in ["DISPLAY", "XAUTHORITY", "GNOBLIN_IPC_CONTROL_FD"] {
             assert_eq!(changes.get(variable), Some(&None), "{variable} is removed");
         }
         assert_eq!(command.get_program(), OsStr::new("true"));

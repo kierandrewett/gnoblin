@@ -92,6 +92,23 @@ idle {
 - Saving the file applies the block at once, and the timers count from the save. A wrong value is logged with its file and
   line, and leaves that timer off.
 
+### Keep the session awake from a key
+
+The `idle` plugin exports `idle::toggle`. Bind it to a key in the [shortcuts](/guides/shortcuts) block:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    stay-awake binding="Super+z" call="idle::toggle"
+}
+```
+
+- The first press holds the session awake, as a video player does: neither timer runs out, and apps are not told that
+  the session is idle.
+- The next press lets the session idle again, and the timers count from then.
+- The log says which way it went, and `gnoblinctl plugin call idle::toggle` prints it.
+- Reloading or turning off the `idle` plugin ends the hold.
+
 ## Use another locker
 
 Run the locker's command in your Gnoblin session, for example `hyprlock`, from a key, from your idle daemon or from the

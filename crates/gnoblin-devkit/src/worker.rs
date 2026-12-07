@@ -7,7 +7,9 @@
 //! - a cast is (re)started when its output appears or changes shape (mode, scale or logical size: a stream keeps the
 //!   shape it was started with), and again a few seconds after its receiver failed;
 //! - the EIS connection is made again whenever the layout changes, because its absolute regions are the outputs it was
-//!   connected with, and again a second after the session ended it.
+//!   connected with, and again a second after the session ended it;
+//! - while the stats overlay is shown, the session's configuration and plugins are read once a
+//!   [`gnoblin_devkit::status::POLL`] and sent when they changed ([`StatusWatch`]).
 //!
 //! The thread outlives one session: the window makes it let go of its session before a restart stops it
 //! ([`SessionWorker::detach`]) and hands it the next one ([`SessionWorker::attach`]), and a session whose connection
@@ -24,6 +26,7 @@ use eframe::egui;
 use gnoblin_client::wire::PluginRow;
 use gnoblin_devkit::input::EiSender;
 use gnoblin_devkit::link::{DevkitLink, DevkitOutput, screenshot_path};
+use gnoblin_devkit::status::{SessionStatus, StatusWatch};
 use gnoblin_devkit::stream::CastReceiver;
 
 /// How long one turn waits for a command before it looks at the session again.
@@ -92,6 +95,8 @@ pub enum SessionCommand {
     Reload,
     /// Write a screenshot of the session.
     Screenshot,
+    /// Read the session's configuration and plugins for the stats overlay while it is shown (`true`), or stop (`false`).
+    WatchStatus(bool),
 }
 
 /// What the session thread tells the window.
@@ -112,6 +117,8 @@ pub enum Update {
     InputReady(bool),
     /// A line for the status bar (and the log).
     Message(String),
+    /// The session's configuration and plugins changed, as the stats overlay shows them.
+    Status(SessionStatus),
     /// The connection to the session broke. The thread waits for another session ([`SessionWorker::attach`]).
     Ended(String),
 }
@@ -156,6 +163,8 @@ impl SessionWorker {
                     outputs: Vec::new(),
                     plugin_watch: None,
                     next_plugin_poll: Instant::now(),
+                    status: StatusWatch::default(),
+                    status_shown: false,
                 };
                 state.run(&received, &changes);
             })?;
@@ -253,6 +262,9 @@ struct SessionThread {
     outputs: Vec<DevkitOutput>,
     plugin_watch: Option<Instant>,
     next_plugin_poll: Instant,
+    /// The stats overlay's reads of the session, while it is shown ([`SessionThread::status_shown`]).
+    status: StatusWatch,
+    status_shown: bool,
 }
 
 /// Why the thread stopped serving its session.
@@ -301,6 +313,7 @@ impl SessionThread {
         self.outputs.clear();
         self.input_retry = None;
         self.plugin_watch = None;
+        self.status = StatusWatch::default();
     }
 
     /// Serves the session until the window is gone, asks to let go, or the session ends.
@@ -340,6 +353,7 @@ impl SessionThread {
             }
             self.pump_input();
             self.watch_plugins();
+            self.watch_status();
         }
     }
 
@@ -421,6 +435,12 @@ impl SessionThread {
                 match self.link.screenshot(&path) {
                     Ok(()) => self.message(format!("screenshot written to {}", path.display())),
                     Err(error) => self.message(error.to_string()),
+                }
+            }
+            SessionCommand::WatchStatus(shown) => {
+                self.status_shown = shown;
+                if !shown {
+                    self.status.pause();
                 }
             }
         }
@@ -613,6 +633,17 @@ impl SessionThread {
             if let Ok(rows) = self.link.plugins() {
                 self.send(Update::Plugins(rows));
             }
+        }
+    }
+
+    /// Reads the session's configuration and plugins for the stats overlay while it is shown, and sends them when they
+    /// changed.
+    fn watch_status(&mut self) {
+        if !self.status_shown {
+            return;
+        }
+        if let Some(status) = self.status.poll(&mut self.link, Instant::now()) {
+            self.send(Update::Status(status));
         }
     }
 

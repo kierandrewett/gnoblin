@@ -103,9 +103,9 @@ fn a_rule_gives_a_bar_its_look_and_the_blur_and_a_saved_block_takes_back_what_it
     }
 "#,
     );
-    let mut bar = Mapper::connect(&session.wayland_privileged());
+    let mut bar = Mapper::connect(&session.wayland());
     bar.map_bar("test-bar", BAR);
-    let mut other = Mapper::connect(&session.wayland_privileged());
+    let mut other = Mapper::connect(&session.wayland());
     other.map_bar("other-bar", BAR);
     let ipc = session.ipc();
     session.wait_for("the bar has the rule's look and the alpha-masked blur", |_| {
@@ -147,14 +147,14 @@ fn a_no_input_overlay_lets_the_pointer_through_to_the_window_under_it() {
         start_with("    rule \"none\" {\n        match namespace=\"nobody\"\n        no-input true\n    }\n");
     let mut window = open(&mut session, "under", (400, 300));
     let heard_window = window.pointer();
-    let mut overlay = Mapper::connect(&session.wayland_privileged());
+    let mut overlay = Mapper::connect(&session.wayland());
     let heard_overlay = overlay.pointer();
     overlay.map_overlay("dimmer");
     let ipc = session.ipc();
     session.wait_for("the overlay is in the tree", |_| layer_of(&ipc, "dimmer").is_some());
     let (x, y, width, height) = rect_of(&session, "under").expect("the window");
     let middle = ((x + width / 2.0) as u32, (y + height / 2.0) as u32);
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // With no rule for it, the overlay takes the press over the window.
     pointer.move_to(middle.0 - 10, middle.1);
@@ -212,7 +212,7 @@ fn a_mistake_is_logged_at_its_line_and_leaves_its_rule_out() {
     session.wait_log("the mistake is logged at its line", |line| {
         line.contains("config.kdl:6") && line.contains("`layer`: expected one of background, bottom, top, overlay")
     });
-    let mut bar = Mapper::connect(&session.wayland_privileged());
+    let mut bar = Mapper::connect(&session.wayland());
     bar.map_bar("test-bar", BAR);
     let ipc = session.ipc();
     session.wait_for("the good rule applies", |_| {

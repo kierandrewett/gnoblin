@@ -106,14 +106,8 @@ fn view_of_source(composer: &mut Composer, size: Size) {
         scene
             .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, size.width, size.height)))
             .expect("the source root");
-        scene
-            .insert(VIEW, NodeSpec::new(Rect::new(10, 20, size.width, size.height)))
-            .expect("the view");
-        scene
-            .set_class(VIEW, Some("view".to_owned()))
-            .expect("the view's class");
-        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
     });
+    view_of(composer, SOURCE, size);
 }
 
 /// Gives the View a camera node `projection` at `position`, with `numbers` on top of the defaults.
@@ -354,47 +348,85 @@ fn an_invisible_node_and_a_node_of_no_opacity_take_their_subtrees_with_them() {
     });
 }
 
+/// Adds window 1 at `at`, its picture a repeating run of four colours, and returns its node (which a frame makes).
+fn window(composer: &mut Composer, at: Rect) -> NodeId {
+    let window = WindowId::new(1);
+    composer.insert_window(window, at);
+    let size = at.size();
+    composer.set_window_content(
+        window,
+        Some(Content {
+            src: RectF::new(0.0, 0.0, f64::from(size.width), f64::from(size.height)),
+            size,
+            transform: Transform::Normal,
+        }),
+    );
+    let pixels = [RED, GREEN, BLUE, GREY]
+        .iter()
+        .cycle()
+        .take(size.width as usize * size.height as usize)
+        .flatten()
+        .copied()
+        .collect();
+    composer.set_window_source(
+        window,
+        Some(SurfaceSource::Snapshot(Arc::new(
+            Image::new(size, size.width as usize * 4, pixels).expect("an image of the window's size"),
+        ))),
+    );
+    // The window's node exists from the next frame.
+    composer.begin_frame();
+    composer.end_frame();
+    composer.window_node(window).expect("the window's node")
+}
+
+/// Adds the View, `size` big at (10, 20), of `source`.
+fn view_of(composer: &mut Composer, source: NodeId, size: Size) {
+    composer.with_scene(|scene| {
+        scene
+            .insert(VIEW, NodeSpec::new(Rect::new(10, 20, size.width, size.height)))
+            .expect("the view");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(source)).expect("the view's source");
+    });
+}
+
+/// Adds a 40 by 30 window whose buffer cycles red, green, blue and grey pixel by pixel, and the View of it at (10, 20),
+/// with the window's node hidden first when `hidden` is set, as the std library hides a window on a workspace no output
+/// shows.
+fn window_in_a_view(composer: &mut Composer, hidden: bool) {
+    let node = window(composer, Rect::new(0, 0, 40, 30));
+    if hidden {
+        composer.with_scene(|scene| scene.set_visible(node, false).expect("the window is hidden"));
+    }
+    view_of(composer, node, Size::new(40, 30));
+}
+
 #[test]
 fn a_window_in_the_source_is_drawn_from_its_buffer() {
-    assert_parity("window", 0.0, |composer| {
-        let window = WindowId::new(1);
-        composer.insert_window(window, Rect::new(0, 0, 40, 30));
-        let size = Size::new(40, 30);
-        composer.set_window_content(
-            window,
-            Some(Content {
-                src: RectF::new(0.0, 0.0, 40.0, 30.0),
-                size,
-                transform: Transform::Normal,
-            }),
-        );
-        let pixels = [RED, GREEN, BLUE, GREY]
-            .iter()
-            .cycle()
-            .take(40 * 30)
-            .flatten()
-            .copied()
-            .collect();
-        composer.set_window_source(
-            window,
-            Some(SurfaceSource::Snapshot(Arc::new(
-                Image::new(size, 40 * 4, pixels).expect("an image of the window's size"),
-            ))),
-        );
-        // The window's node exists from the next frame.
-        composer.begin_frame();
-        composer.end_frame();
-        let node = composer.window_node(window).expect("the window's node");
-        composer.with_scene(|scene| {
-            scene
-                .insert(VIEW, NodeSpec::new(Rect::new(10, 20, 40, 30)))
-                .expect("the view");
-            scene
-                .set_class(VIEW, Some("view".to_owned()))
-                .expect("the view's class");
-            scene.set_source(VIEW, Some(node)).expect("the view's source");
-        });
-    });
+    assert_parity("window", 0.0, |composer| window_in_a_view(composer, false));
+}
+
+/// A window on a workspace no output shows is hidden; an overview or a window switcher that shows it in a View still
+/// draws its last buffer, on the CPU path and on every GPU renderer alike.
+#[test]
+fn a_hidden_window_in_a_view_is_drawn_from_its_last_buffer() {
+    let (mut cpu, _) = both(|composer| window_in_a_view(composer, true));
+    let node = cpu.0.window_node(WindowId::new(1)).expect("the window's node");
+    let hidden = cpu.0.with_scene(|scene| scene.visible(node));
+    assert_eq!(hidden, Some(false), "the window is still hidden in its own place");
+    let picture = cpu_picture(&cpu.0);
+    let shown = picture.colour_at(0, 0).expect("the picture's first pixel");
+    assert_eq!(shown, RED, "the View draws the hidden window's first pixel");
+    let visible = both(|composer| window_in_a_view(composer, false));
+    assert_eq!(
+        differing(&picture, &cpu_picture(&visible.0.0)),
+        0,
+        "the hidden window is drawn exactly as a shown one"
+    );
+    assert_parity("hidden window", 0.0, |composer| window_in_a_view(composer, true));
 }
 
 #[test]
@@ -402,7 +434,9 @@ fn a_rotated_node_matches_the_cpu_rig_but_for_its_edges() {
     assert_parity("rotated about z", 0.03, |composer| {
         view_of_source(composer, FLAT);
         canvas(composer, 1, 101, Rect::new(20, 15, 40, 30), RED, BLUE);
-        transform(composer, 1, |transform| transform.base.rotation_degrees.z = 20.0);
+        transform(composer, 1, |transform| {
+            transform.base.rotation.z = 20.0_f64.to_radians()
+        });
     });
 }
 
@@ -411,7 +445,9 @@ fn a_perspective_camera_matches_the_cpu_rig_but_for_edges() {
     assert_parity("perspective", 0.03, |composer| {
         view_of_source(composer, FLAT);
         canvas(composer, 1, 101, Rect::new(10, 10, 60, 40), RED, BLUE);
-        transform(composer, 1, |transform| transform.base.rotation_degrees.y = 30.0);
+        transform(composer, 1, |transform| {
+            transform.base.rotation.y = 30.0_f64.to_radians()
+        });
         camera(
             composer,
             "perspective",
@@ -761,6 +797,356 @@ fn turning_the_gpu_path_on_or_off_draws_the_views_again_in_the_other_form() {
     draw(&mut composer, output);
     assert_eq!(composer.view_pictures().len(), 1);
     assert!(!composer.has_view_scene(VIEW));
+}
+
+/// A View under a perspective `camera` node is drawn through its matrix on either path, as a canvas there is; under an
+/// orthographic camera it is a flat rectangle again. The View's picture was once always drawn flat, so a View on a cube
+/// face lay flat on the screen.
+#[test]
+fn a_view_in_a_perspective_space_is_placed_by_its_matrix_on_either_path() {
+    const SPACE: NodeId = NodeId::new(103);
+    for gpu in [false, true] {
+        let (mut composer, output) = composer();
+        composer.set_gpu_views(gpu);
+        composer.with_scene(|scene| {
+            scene
+                .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+                .expect("a camera node");
+            scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+            scene
+                .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+                .expect("the source root");
+            let mut spec = NodeSpec::new(Rect::new(10, 20, FLAT.width, FLAT.height));
+            spec.parent = Some(SPACE);
+            scene.insert(VIEW, spec).expect("the view, in the camera's space");
+            scene
+                .set_class(VIEW, Some("view".to_owned()))
+                .expect("the view's class");
+            scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+        });
+        canvas(&mut composer, 1, 101, Rect::new(2, 2, 40, 30), RED, BLUE);
+        let placed = |frame: &OutputFrame| {
+            frame
+                .layers()
+                .iter()
+                .filter_map(|layer| match layer {
+                    Layer::Surface(surface) if surface.model.is_some() => Some(surface.dst.size()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let flat = draw(&mut composer, output);
+        assert!(
+            placed(&flat).is_empty(),
+            "gpu {gpu}: an orthographic camera draws the View flat"
+        );
+
+        composer.with_scene(|scene| {
+            scene
+                .set_value(SPACE, "projection", TreeValue::Text("perspective".to_owned()))
+                .expect("the projection")
+        });
+        let frame = draw(&mut composer, output);
+        assert_eq!(
+            placed(&frame),
+            vec![FLAT],
+            "gpu {gpu}: the View's picture is the one layer a matrix places"
+        );
+    }
+}
+
+/// A View on a turned face of a perspective space (the cube plugin's shape) lands where a buffer of its size in its place
+/// does: both are quads of the face's plane, placed by the same matrices.
+#[test]
+fn a_view_on_a_turned_parent_lands_where_a_buffer_in_its_place_does() {
+    const SPACE: NodeId = NodeId::new(103);
+    let (face, twin) = (110, 111);
+    let (mut composer, output) = composer();
+    composer.set_gpu_views(true);
+    composer.with_scene(|scene| {
+        scene
+            .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+        scene
+            .set_text(SPACE, "projection", "perspective".to_owned())
+            .expect("the projection");
+        scene
+            .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+            .expect("the source root");
+    });
+    canvas(&mut composer, 1, SOURCE.get(), Rect::new(2, 2, 40, 30), RED, BLUE);
+    canvas(&mut composer, face, SPACE.get(), Rect::new(0, 0, 800, 600), GREY, GREY);
+    canvas(
+        &mut composer,
+        twin,
+        face,
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        GREEN,
+        GREEN,
+    );
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height));
+        spec.parent = Some(NodeId::new(face));
+        scene.insert(VIEW, spec).expect("the view, on the face");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+    });
+    transform(&mut composer, face, |pose| {
+        pose.base.offset = Vec3::new(240.0, 0.0, -150.0);
+        pose.base.rotation = Vec3::new(0.0, 0.7, 0.0);
+    });
+    for node in [VIEW.get(), twin] {
+        transform(&mut composer, node, |pose| {
+            pose.base.offset = Vec3::new(300.0, 120.0, 1.0)
+        });
+    }
+    let frame = draw(&mut composer, output);
+    // Where the layer's quad lands on the output: its four corners after the perspective divide.
+    let corners = |pick: &dyn Fn(&Surface) -> bool| -> Vec<(i64, i64)> {
+        let surface = frame
+            .layers()
+            .iter()
+            .find_map(|layer| match layer {
+                Layer::Surface(surface) if pick(surface) => Some(surface),
+                _ => None,
+            })
+            .expect("the layer");
+        let model = surface.model.as_ref().expect("a matrix places the layer");
+        let (width, height) = (f64::from(surface.dst.width), f64::from(surface.dst.height));
+        [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
+            .iter()
+            .map(|(x, y)| {
+                let [px, py, _, w] = model.matrix.apply([*x, *y, 0.0, 1.0]);
+                ((px / w).round() as i64, (py / w).round() as i64)
+            })
+            .collect()
+    };
+    let view = corners(&|surface| matches!(surface.source, SurfaceSource::View(_)));
+    let buffer = corners(&|surface| {
+        !matches!(surface.source, SurfaceSource::View(_)) && surface.dst.size() == FLAT && surface.model.is_some()
+    });
+    assert_eq!(view, buffer, "the View's picture lies where the buffer does");
+}
+
+/// On GLES pixels: a View and a buffer on the far half of a turned opaque face, one pixel in front of it, are drawn in
+/// front of it and over the same columns. Before the face wrote depth, the layers were drawn from the back by their
+/// middles, and a face whose middle is nearer than theirs was drawn over them: a cube's face hid its far windows.
+#[test]
+fn a_view_on_the_far_half_of_a_turned_opaque_face_is_drawn_in_front_of_it() {
+    const SPACE: NodeId = NodeId::new(103);
+    let (face, twin) = (110, 111);
+    let size = Size::new(800, 600);
+    let Ok(mut gles) = Gles::new(size) else {
+        eprintln!("no GLES context: skipped");
+        return;
+    };
+    let (mut composer, output) = composer();
+    composer.set_gpu_views(true);
+    composer.with_scene(|scene| {
+        scene
+            .insert(SPACE, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(SPACE, Some("camera".to_owned())).expect("its class");
+        scene
+            .set_text(SPACE, "projection", "perspective".to_owned())
+            .expect("the projection");
+        scene
+            .insert(SOURCE, NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height)))
+            .expect("the source root");
+    });
+    canvas(&mut composer, face, SPACE.get(), Rect::new(0, 0, 800, 600), GREY, GREY);
+    canvas(
+        &mut composer,
+        1,
+        SOURCE.get(),
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        RED,
+        RED,
+    );
+    canvas(
+        &mut composer,
+        twin,
+        face,
+        Rect::new(0, 0, FLAT.width, FLAT.height),
+        GREEN,
+        GREEN,
+    );
+    composer.with_scene(|scene| {
+        let mut spec = NodeSpec::new(Rect::new(0, 0, FLAT.width, FLAT.height));
+        spec.parent = Some(NodeId::new(face));
+        scene.insert(VIEW, spec).expect("the view, on the face");
+        scene
+            .set_class(VIEW, Some("view".to_owned()))
+            .expect("the view's class");
+        scene.set_source(VIEW, Some(SOURCE)).expect("the view's source");
+    });
+    transform(&mut composer, face, |pose| {
+        pose.base.offset = Vec3::new(240.0, 0.0, -150.0);
+        pose.base.rotation = Vec3::new(0.0, 0.7, 0.0);
+    });
+    // On the face's far half, one above the other: a turn about the vertical axis moves both alike across the output.
+    transform(&mut composer, VIEW.get(), |pose| {
+        pose.base.offset = Vec3::new(600.0, 100.0, 1.0)
+    });
+    transform(&mut composer, twin, |pose| {
+        pose.base.offset = Vec3::new(600.0, 300.0, 1.0)
+    });
+    // The source itself is off the output, so only the View shows its colour (a View draws its source from the source's
+    // own plane, whatever the source's offset).
+    transform(&mut composer, SOURCE.get(), |pose| {
+        pose.base.offset = Vec3::new(5000.0, 5000.0, 0.0)
+    });
+    let frame = draw(&mut composer, output);
+    gles.draw(&frame, Scale::IDENTITY).expect("the frame is drawn");
+    let image = gles.capture(false).expect("the output is read");
+    // The columns where `colour` is drawn, from the first to the last.
+    let columns = |colour: [u8; 4]| {
+        let hits: Vec<i32> = (0..size.width as i32)
+            .filter(|x| (0..size.height as i32).any(|y| image.colour_at(*x, y) == Some(colour)))
+            .collect();
+        Some((*hits.first()?, *hits.last()?))
+    };
+    let face_columns = columns(GREY).expect("the face is drawn");
+    let view = columns(RED).expect("the View's picture is drawn in front of the face");
+    let buffer = columns(GREEN).expect("the buffer is drawn in front of the face");
+    assert!(
+        view.0.abs_diff(buffer.0) <= 1 && view.1.abs_diff(buffer.1) <= 1,
+        "the View's picture spans columns {view:?}, the buffer in its place {buffer:?}"
+    );
+    assert!(
+        face_columns.0 < view.0 && view.1 < face_columns.1,
+        "both lie on the face, {face_columns:?}"
+    );
+}
+
+/// A window's corner radius and effects (here a drop shadow and a border).
+fn look(composer: &mut Composer, node: NodeId, radius: f32) {
+    let mut effects = Effects::new();
+    effects
+        .push(Pass::Shadow(gnoblin_render::Shadow {
+            offset: Vec3::ZERO,
+            blur: 4.0,
+            spread: 0.0,
+            opacity: 0.5,
+            color: Color::BLACK,
+            frame: false,
+            inset: false,
+        }))
+        .expect("a pass in range");
+    effects
+        .push(Pass::Border(gnoblin_render::Border {
+            width: 2.0,
+            offset: 0.0,
+            inset: true,
+            color: Color::new(1.0, 0.0, 0.0, 1.0),
+        }))
+        .expect("a pass in range");
+    composer.with_scene(|scene| {
+        scene.set_effects(node, effects).expect("the window's effects");
+        let mut transform = *scene.transform(node).expect("the window's transform");
+        transform.corner_radius = radius;
+        scene.set_transform(node, transform).expect("the window's corners");
+    });
+}
+
+/// A View draws a window as the output does: the window's layer carries its corner radius, its effects but its borders
+/// and the silhouette of its frame, and a ring after it carries the borders round the whole frame. A View once drew the
+/// window's pixels alone, square and without a shadow or a border.
+#[test]
+fn a_view_of_a_window_carries_its_look_and_its_border_ring() {
+    let (mut composer, output) = composer();
+    composer.set_gpu_views(true);
+    let node = window(&mut composer, Rect::new(0, 0, 40, 30));
+    look(&mut composer, node, 8.0);
+    view_of(&mut composer, node, Size::new(40, 30));
+    draw(&mut composer, output);
+
+    let scene = scene_of(&composer);
+    let layers: Vec<&Layer> = scene.eyes(false)[0]
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            ViewOp::Draw(layer) => Some(layer),
+            _ => None,
+        })
+        .collect();
+    let at = layers
+        .iter()
+        .position(|layer| matches!(layer, Layer::Surface(_)))
+        .expect("the window's layer");
+    let Layer::Surface(window) = layers[at] else {
+        unreachable!("the position of a surface")
+    };
+    assert_eq!(window.corner_radius, 8.0, "the window's corners are rounded");
+    assert_eq!(
+        window.silhouette,
+        Some(Rect::new(0, 0, 40, 30)),
+        "the frame the corners round"
+    );
+    let passes = window.effects.passes();
+    assert!(
+        passes.iter().any(|pass| matches!(pass, Pass::Shadow(_))),
+        "the shadow: {passes:?}"
+    );
+    assert!(
+        !passes.iter().any(|pass| matches!(pass, Pass::Border(_))),
+        "the borders are the ring's, not the window's: {passes:?}"
+    );
+    let Some(Layer::Solid(ring)) = layers.get(at + 1) else {
+        panic!("a ring follows the window: {layers:?}")
+    };
+    assert_eq!(ring.dst, Rect::new(0, 0, 40, 30), "round the whole frame");
+    assert_eq!(ring.corner_radius, 8.0);
+    assert_eq!(ring.colour, Color::TRANSPARENT, "the ring has no fill of its own");
+    assert!(
+        ring.effects.passes().iter().all(|pass| matches!(pass, Pass::Border(_))) && !ring.effects.passes().is_empty(),
+        "the ring is the borders"
+    );
+    assert!(ring.model.is_some(), "on the window's plane");
+}
+
+/// A `transparent` View's scene starts clear, and its CPU picture is clear where the source draws nothing; the GPU
+/// renderers draw the same picture. A View that does not say so stays opaque black there.
+#[test]
+fn a_transparent_view_is_clear_where_its_source_draws_nothing() {
+    let build = |transparent: bool| {
+        move |composer: &mut Composer| {
+            view_of_source(composer, FLAT);
+            canvas(composer, 1, 101, Rect::new(2, 2, 40, 30), RED, BLUE);
+            if transparent {
+                composer.with_scene(|scene| {
+                    scene
+                        .set_value(VIEW, "transparent", TreeValue::Bool(true))
+                        .expect("the view's transparent")
+                });
+            }
+        }
+    };
+    let (cpu, gpu) = both(build(true));
+    assert!(scene_of(&gpu.0).is_transparent(), "the scene starts clear");
+    let picture = cpu_picture(&cpu.0);
+    assert_eq!(
+        picture.colour_at(60, 50),
+        Some([0, 0, 0, 0]),
+        "nothing covers it: clear"
+    );
+    assert_eq!(
+        picture.colour_at(30, 20),
+        Some(RED),
+        "the canvas is drawn as on an opaque View"
+    );
+    assert_parity("transparent", 0.0, build(true));
+
+    let (cpu, gpu) = both(build(false));
+    assert!(!scene_of(&gpu.0).is_transparent());
+    assert_eq!(
+        cpu_picture(&cpu.0).colour_at(60, 50),
+        Some([0, 0, 0, 255]),
+        "opaque black"
+    );
 }
 
 /// What one redraw of a View costs on each path.

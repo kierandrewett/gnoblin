@@ -126,7 +126,6 @@ impl Session {
         };
         config.wayland.gpu_limits = limits;
         config.wayland.socket_path = Some(directory.path().join("wayland.sock"));
-        config.wayland.privileged_socket_path = Some(directory.path().join("wayland-privileged.sock"));
         // The password check is scripted, as in `js_lock.rs`: PAM is not what a memory soak is about.
         config.wayland.lock_check = Some(gnoblin_wayland::LockCheck {
             authenticator: Arc::new(gnoblin_lock_auth::FakeAuthenticator::new().accept(USER, PASSWORD)),
@@ -162,10 +161,6 @@ impl Session {
 
     fn wayland(&self) -> PathBuf {
         self.directory.path().join("wayland.sock")
-    }
-
-    fn privileged(&self) -> PathBuf {
-        self.directory.path().join("wayland-privileged.sock")
     }
 
     /// Stops the compositor and waits for its thread. A panic of the thread (`Compositor::run` ended in an error) fails the test with the
@@ -378,8 +373,8 @@ fn the_session_keeps_its_memory_bounded_under_churn() {
     let mut cycle: u64 = 0;
     let mut mapper = Mapper::connect(&session.wayland());
     // The recorder is opened once, before the churn, and kept: the run is about what an open session costs over time.
-    let mut capture = Capture::open(&session.privileged());
-    assert!(capture.is_some(), "the privileged socket offered no capture session");
+    let mut capture = Capture::open(&session.wayland());
+    assert!(capture.is_some(), "the session socket offered no capture session");
     let mut locks = 0u64;
     let mut windows = 0usize;
     let mut extra: Option<u64> = None;

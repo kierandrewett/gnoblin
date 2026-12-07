@@ -35,7 +35,8 @@ sees the event as the filters before it left it.
 
 | `InputKind`                                   | Fields                                                                                     |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `Key`, `PointerButton`                        | `code` (evdev), `state` 1 pressed or 0 released                                            |
+| `Key`                                         | `code` (evdev), `state` 1 pressed or 0 released, `keysym` what the keymap makes it         |
+| `PointerButton`                               | `code` (evdev), `state` 1 pressed or 0 released                                            |
 | `PointerMotion`                               | `x`, `y` on `output`, in logical pixels                                                    |
 | `PointerMotionRelative`                       | `x`, `y` in logical pixels                                                                 |
 | `PointerAxis`                                 | `x`, `y` in 1/120 of a wheel step                                                          |
@@ -50,9 +51,21 @@ sees the event as the filters before it left it.
 `device` is the device's number, as its `device` node names it, and zero for virtual input. `time_us` is when the
 compositor took the event, on `CLOCK_MONOTONIC`.
 
+`keysym` is the key's symbol (an XKB keysym) on the first level of the seat's active layout: what the keymap makes the
+key with no modifier held, such as `0xffeb` for Super_L or `0x61` for the letter a. It is zero for a code the keymap
+has no symbol for and for every other kind.
+
+The symbol follows the keymap, which can give a code another symbol:
+
+- an XKB option that moves a modifier, such as `caps:super` or `altwin:swap_alt_win`;
+- a virtual keyboard's own keymap.
+
+Each filter is told the symbol of the code it is given, so a filter that changes a key's `code` changes the `keysym` the
+next filter sees.
+
 The answer is `Verdict::Pass`, with the event as the filter left it, or `Verdict::Drop`, which no later filter sees.
 
-- A filter may change any field but `time_us`, `tool` and `name`, and a changed `kind` makes it another event.
+- A filter may change any field but `time_us`, `tool`, `name` and `keysym`, and a changed `kind` makes it another event.
 - `inject.inject(event)` routes an event right after the one being filtered, whatever the verdict; it meets no filter.
 - `InputEvent::key`, `button`, `motion_relative`, `axis`, `scroll` and `gesture` make one.
 

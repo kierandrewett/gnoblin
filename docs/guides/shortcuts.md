@@ -106,6 +106,36 @@ booleans, a number is an integer or a decimal, and anything else is text.
 
 [Plugins](/plugins#call-a-plugin-s-functions) shows how to try a call from a terminal first.
 
+### Functions of the bundled plugins
+
+The bundled plugins bind no keys for these; bind the ones you want:
+
+- `window-state::close`, `maximise`, `fullscreen`, `minimise`, `keep-above`, `sticky`, `snap ZONE`, `restore` and
+  `centre` act on the window that has the keyboard: see [Window keys](/guides/window-management#window-keys).
+- `workspace-switcher::next`, `previous`, `go-to N`, `move-to N`, `move-next`, `move-previous`, `focus-left` and
+  `focus-right` switch workspaces and move windows between them: see [Workspace keys](/guides/workspaces#workspace-keys).
+- `idle::toggle` holds the session awake, or lets it idle again: see
+  [Keep the session awake from a key](/guides/lock-screen#keep-the-session-awake-from-a-key).
+
+A block with the keys of Wayfire's defaults:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    close binding="Super+q" call="window-state::close"
+    close-alt binding="Alt+F4" call="window-state::close"
+    fullscreen binding="Super+f" call="window-state::fullscreen"
+    maximise binding="Super+Up" call="window-state::maximise"
+    restore binding="Super+Down" call="window-state::restore"
+    snap-left binding="Super+Left" call="window-state::snap left"
+    snap-right binding="Super+Right" call="window-state::snap right"
+    previous binding="Super+Control+Left" call="workspace-switcher::previous"
+    next binding="Super+Control+Right" call="workspace-switcher::next"
+    move-1 binding="Super+Shift+1" call="workspace-switcher::move-to 1"
+    stay-awake binding="Super+z" call="idle::toggle"
+}
+```
+
 ## Chord syntax
 
 A chord is modifiers and one key, joined by `+`:
@@ -138,8 +168,9 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 | Chord                                                           | What it does                                                       | Plugin               |
 | --------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------- |
 | `Super+1` to `Super+9`                                          | Shows the Nth declared workspace on the monitor under the pointer  | `workspace-switcher` |
-| `Super+Left`, `Super+Right`                                     | Moves the focus between the columns of a strip workspace           | `workspace-switcher` |
 | `Super+space`                                                   | Opens the launcher                                                 | `launcher`           |
+| `Alt+Tab`, `Alt+Shift+Tab`                                      | Switches windows, most recently used first                         | `window-switcher`    |
+| `Super`, tapped on its own                                      | Opens and closes the overview                                      | `overview`           |
 | `Super+Shift+H`                                                 | Brings back the last-opened minimised window, focused              | `window-state`       |
 | `Alt+space`                                                     | Opens the [window menu](/guides/window-menu) of the focused window | `window-menu`        |
 | `Alt+F7`, `Alt+F8`                                              | Moves or resizes the focused window with the arrow keys            | `window-menu`        |
@@ -152,6 +183,10 @@ The [bundled plugins](/plugins#bundled-plugins) bind these. A shortcut cannot us
 `Super+1` to `Super+9` reach the workspaces that the `workspace-switcher` block of `config.kdl` declares, in the order it
 declares them. With no `workspace-switcher` block there are no workspaces, so these keys do nothing. A key past the last
 declared workspace also does nothing. [Workspaces](/guides/workspaces) shows how to declare them.
+
+The overview also opens when the pointer rests in the top-left corner and with a four-finger pinch in on the touchpad. A
+tap of `Super` does not take `Super` from your other chords: `Super` with another key or a click is that chord as before.
+[Window switcher and overview](/guides/window-switcher) sets the keys, the corner and the pinch.
 
 Install `wpctl` (WirePlumber) and `playerctl` if you use those keys. Brightness keys are not bound; the example above binds
 them to `brightnessctl`.
@@ -250,7 +285,10 @@ fn main(g: &Gnoblin) -> gnoblin::Res<()> {
 ```
 
 The closure hears `Press` when the time is up and `Release` when the pointer leaves. Every monitor has the region, and
-the pointer and the window under it behave as usual. Nothing fires while the session is locked.
+the pointer and the window under it behave as usual. Nothing fires while the session is locked. The pointer has to
+come into the region: if it is already there when the plugin starts (the pointer starts in the top-left corner), or
+stays there while the session is locked or the plugin holds a grab of the pointer, the region fires only after the
+pointer leaves and comes back.
 
 ### Touchscreen gestures
 

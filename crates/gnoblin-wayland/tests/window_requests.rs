@@ -35,11 +35,11 @@ fn settle(client: &mut Client) {
 
 /// Binds the taskbar's manager and waits for it to know `count` windows.
 fn taskbar_with(handle: &session::Handle, count: usize) -> Client {
-    let mut taskbar = Client::connect(handle.privileged_socket());
+    let mut taskbar = Client::connect(handle.socket());
     let _manager: zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1 = taskbar
         .globals
         .bind(&taskbar.qh, 1..=3, ())
-        .expect("the privileged connection sees zwlr_foreign_toplevel_manager_v1");
+        .expect("a client on the session socket sees zwlr_foreign_toplevel_manager_v1");
     taskbar.wait_until(&format!("{count} toplevels"), |state| {
         state.toplevels.len() == count && state.toplevels.values().all(|toplevel| toplevel.dones >= 1)
     });

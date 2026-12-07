@@ -6,8 +6,9 @@ in [config.kdl](/guides/configuration-files), and every edit applies when you sa
 
 ## Bundled plugins
 
-These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, which runs only when
-`config.kdl` has a `visual-bell` section. The name is the one you write in `config.kdl`.
+These plugins ship with Gnoblin and run unless `config.kdl` turns them off, except `visual-bell`, `wobbly`, `cube`,
+`wallpaper` and `night-light`, which run only when `config.kdl` has a section for them. The name is the one you write in
+`config.kdl`.
 
 | Plugin                | What it does                                                                                                                                                                        |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,6 +24,8 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `pointer-drags`       | `Super` and a left drag moves a window; `Super` and a right drag resizes it                                                                                                         |
 | `workspace-slide`     | A three-finger swipe slides to the next or previous workspace                                                                                                                       |
 | `launcher`            | `Super+space` opens an entry that starts the program you type                                                                                                                       |
+| `window-switcher`     | `Alt+Tab` cycles through the windows with [live thumbnails](/guides/window-switcher); letting go of `Alt` switches                                                                  |
+| `overview`            | Shows every [workspace](/guides/window-switcher#overview) and its windows: the hot corner, a tap of `Super` or a pinch                                                              |
 | `notification-toasts` | Serves desktop notifications and shows each one as a toast                                                                                                                          |
 | `system-dialogs`      | Draws the [dialogs](/guides/dialogs) asking for consent, a keyring passphrase or polkit password                                                                                    |
 | `lock-screen`         | Draws the clock and the password entry over a [locked session](/guides/lock-screen)                                                                                                 |
@@ -33,17 +36,31 @@ These plugins ship with Gnoblin and run unless `config.kdl` turns them off, exce
 | `autostart`           | Starts the [programs](/guides/autostart) of its block once in the session                                                                                                           |
 | `visual-bell`         | Off until you write `visual-bell true`: a rung bell [flashes](/starting-gnoblin#the-visual-bell)                                                                                    |
 | `window-fades`        | Windows fade in and out and slide to a new place over 200 ms; turned off, they move at once                                                                                         |
+| `wobbly`              | Off until you write `wobbly true`: windows [wobble](/guides/window-effects#bend-a-window-with-a-mesh) when they move, resize or open                                                 |
+| `power-menu`          | Logs out, locks, suspends, restarts or powers off from a menu that asks first; a `call "power-menu::open"` shortcut opens it                                                        |
+| `cube`                | Off until you write `cube true`: `Super+Ctrl` and a left drag [turns the workspaces as a cube](/guides/workspaces#turn-the-workspaces-as-a-cube)                                    |
 | `media-keys`          | The volume, microphone and media keys run `wpctl` and `playerctl`                                                                                                                   |
+| `wallpaper`           | Off until you write a `wallpaper` block: a [picture or a colour](/guides/appearance#wallpaper) under the windows                                                                    |
+| `night-light`         | Off until you write a `night-light` block: [warmer colours](/guides/appearance#night-light) at night, on fixed times or from sunset to sunrise                                      |
 
 More about what some of them do:
 
-- `workspace-switcher` also binds `Super+Left` and `Super+Right`, which move the focus between the columns of a strip
-  workspace.
+- `workspace-switcher`, `window-state` and `idle` export functions that the `shortcuts` block binds to keys with `call`:
+  switching workspaces, moving, snapping, maximising and closing windows, and holding the session awake. See
+  [Functions of the bundled plugins](/guides/shortcuts#functions-of-the-bundled-plugins).
 - `window-state` binds `Super+Shift+H`, which brings back, and focuses, the last-opened window that is still minimised. A
   minimised window is hidden completely, so this key is the way back.
 - `notification-toasts` serves `org.freedesktop.Notifications`. Another daemon that holds the name first keeps it, and the
   plugin keeps running; see [Notifications](/services/notifications).
 - `media-keys` needs `wpctl` (WirePlumber) and `playerctl` installed.
+- `power-menu` binds no key. Open it with a shortcut such as
+  `power binding="Super+Shift+E" call="power-menu::open"` in your `shortcuts` block.
+    - Up, Down and Tab move between the rows, Return or a click picks one, and Escape or a click outside the menu
+      closes it.
+    - Lock acts at once. Log out, Suspend, Restart and Power off ask first, with the keyboard on Cancel, so no single
+      key press ends the session or stops the machine.
+    - Log out ends the session; Suspend locks the session first. A refused request is written to the log with its
+      reason.
 
 [Shortcuts](/guides/shortcuts#keys-the-bundled-plugins-bind) lists every key the bundled plugins bind.
 

@@ -30,7 +30,6 @@
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::AsFd;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -76,13 +75,6 @@ use crate::log;
 /// public: the guardian publishes that variable to every later child, and a second spelling
 /// here would be a session nothing can connect to.
 pub const DEFAULT_SOCKET_NAME: &str = "gnoblin-wayland.sock";
-
-/// The file name of the privileged socket, in the runtime directory.
-///
-/// Exported to the session's children as `GNOBLIN_PRIVILEGED_DISPLAY` so a tool the user
-/// declares can name it as `WAYLAND_DISPLAY`. It is a separate socket from
-/// [`DEFAULT_SOCKET_NAME`] so that the two cannot be confused in a `WAYLAND_DISPLAY`.
-pub const DEFAULT_PRIVILEGED_SOCKET_NAME: &str = "gnoblin-wayland-privileged.sock";
 
 /// How long [`ControlHandle::focus`] waits for the loop's answer.
 ///
@@ -162,13 +154,6 @@ pub struct Config {
     /// where a client looks when it has no explicit socket. A test passes its own
     /// path so the run touches no shared directory.
     pub socket_path: Option<PathBuf>,
-    /// Where the session's own processes connect.
-    ///
-    /// A connection accepted here is recorded as [`gnoblin_wayland_api::access::ClientRole::Privileged`]
-    /// and may bind the privileged globals; a connection on the ordinary socket may
-    /// not. [`None`] means a session with no privileged path, which is the safe
-    /// default: nothing is privileged by accident.
-    pub privileged_socket_path: Option<PathBuf>,
     /// The seat name clients see in `wl_seat.name`.
     pub seat_name: String,
     /// Whether the session offers `wp_fractional_scale_manager_v1`. Off, it is a host that states its scale only as the
@@ -288,7 +273,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             socket_path: None,
-            privileged_socket_path: None,
             seat_name: "seat0".to_owned(),
             fractional_scale: true,
             check_alive_timeout: Duration::from_millis(gnoblin_config::observer::CHECK_ALIVE_TIMEOUT_MS),
@@ -499,6 +483,8 @@ impl Server {
         state.composer.set_secure_treatment(backend.secure_treatment());
         // A node asks for effects the renderer may not draw: the composer names those in its `skipped` list.
         state.composer.set_effect_kinds(capabilities.draws.effect_kinds);
+        state.composer.set_spatial_effects(capabilities.draws.spatial_effects);
+        state.composer.set_meshes(capabilities.draws.meshes);
         // Whether the tree accepts a shader effect: the seat says so, so a plugin can adapt before it writes one.
         state.composer.set_user_shaders(config.user_shaders);
         // A renderer that finishes work after its draw (a shader pipeline built on a worker thread) wakes the loop through the
@@ -567,26 +553,11 @@ impl Server {
             .insert_source(
                 Generic::new(listener, Interest::READ, Mode::Level),
                 |_, listener, state: &mut State| {
-                    accept_clients(listener, state, ClientRole::Unprivileged);
+                    accept_clients(listener, state);
                     Ok(PostAction::Continue)
                 },
             )
             .map_err(|error| StartupError::EventLoop(error.into()))?;
-
-        if let Some(path) = &config.privileged_socket_path {
-            let privileged = bind_owner_only(path)?;
-            log::info!(socket = %path.display(), "listening for privileged clients");
-            event_loop
-                .handle()
-                .insert_source(
-                    Generic::new(privileged, Interest::READ, Mode::Level),
-                    |_, listener, state: &mut State| {
-                        accept_clients(listener, state, ClientRole::Privileged);
-                        Ok(PostAction::Continue)
-                    },
-                )
-                .map_err(|error| StartupError::EventLoop(error.into()))?;
-        }
 
         event_loop
             .handle()
@@ -893,9 +864,10 @@ impl Server {
                 // one turn.
                 state.poll_xwayland(&handle, Instant::now());
                 state.sync_authority_lock();
-                for source in state.take_pending_contexts() {
-                    let inserted = handle.insert_source(source, |stream, (), state: &mut State| {
-                        if let Err(error) = state.accept_sandbox(stream) {
+                for pending in state.take_pending_contexts() {
+                    let creator = pending.creator;
+                    let inserted = handle.insert_source(pending.source, move |stream, (), state: &mut State| {
+                        if let Err(error) = state.accept_sandbox(stream, creator) {
                             log::warn!(area = "access", %error, "a sandboxed client could not be inserted");
                         }
                     });
@@ -1870,18 +1842,6 @@ fn bind(path: &Path) -> Result<UnixListener, StartupError> {
     Ok(listener)
 }
 
-/// Binds the privileged socket and restricts it to its owner.
-///
-/// The privileged socket is the only door to screencopy and the other privileged globals.
-/// The socket file is created under the process umask, so the mode is tightened straight
-/// after the bind. The default location is `XDG_RUNTIME_DIR`, already owner-only, so this
-/// is a second wall rather than the only one.
-fn bind_owner_only(path: &Path) -> Result<UnixListener, StartupError> {
-    let listener = bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(StartupError::Socket)?;
-    Ok(listener)
-}
-
 /// Applies any `zwlr_output_configuration_v1` the clients queued this turn through the output engine, then publishes
 /// the heads when the outputs changed and a configuration has not already published them.
 fn sync_output_manager(state: &mut State, backend: &mut dyn Backend<State>, outputs_changed: bool) {
@@ -1905,17 +1865,19 @@ fn is_output_change(event: &BackendEvent) -> bool {
     )
 }
 
-/// Accepts every client that connected since the last wake.
+/// Accepts every client that connected since the last wake, as an ordinary connection.
 ///
-/// The role is decided by which socket the connection arrived on and is recorded
-/// before the client's first request, so its registry answer already knows.
-fn accept_clients(listener: &UnixListener, state: &mut State, role: ClientRole) {
+/// The role is recorded before the client's first request, so its registry answer already knows; a role the
+/// compositor promised to the process ([`State::grant_role`]) takes its place.
+fn accept_clients(listener: &UnixListener, state: &mut State) {
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Err(error) =
-                    state.insert_client(stream, Arc::new(WlCompositorClientState::new(&state.access())), role)
-                {
+                if let Err(error) = state.insert_client(
+                    stream,
+                    Arc::new(WlCompositorClientState::new(&state.access())),
+                    ClientRole::Unprivileged,
+                ) {
                     log::warn!(%error, "a client could not be inserted");
                 }
             }
@@ -1933,42 +1895,6 @@ fn accept_clients(listener: &UnixListener, state: &mut State, role: ClientRole) 
 fn default_socket_path() -> PathBuf {
     let directory = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     directory.join(DEFAULT_SOCKET_NAME)
-}
-
-/// The privileged socket a session listens on, or [`None`] when there is no runtime
-/// directory to put it in.
-///
-/// Unlike the ordinary socket this never falls back to the temporary directory: that
-/// directory is shared between users, and a privileged socket there would be reachable by
-/// every local account. No runtime directory means no privileged socket at all.
-#[must_use]
-pub fn privileged_socket_path_in(runtime_dir: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    runtime_dir.map(|directory| PathBuf::from(directory).join(DEFAULT_PRIVILEGED_SOCKET_NAME))
-}
-
-/// The privileged socket path for the current user, from `XDG_RUNTIME_DIR`.
-#[must_use]
-pub fn default_privileged_socket_path() -> Option<PathBuf> {
-    privileged_socket_path_in(std::env::var_os("XDG_RUNTIME_DIR").as_deref())
-}
-
-#[cfg(test)]
-mod privileged_path_tests {
-    use super::*;
-
-    #[test]
-    fn the_privileged_socket_lives_in_the_runtime_directory() {
-        let path = privileged_socket_path_in(Some(std::ffi::OsStr::new("/run/user/1000")));
-        assert_eq!(
-            path,
-            Some(PathBuf::from("/run/user/1000/gnoblin-wayland-privileged.sock"))
-        );
-    }
-
-    #[test]
-    fn no_runtime_directory_means_no_privileged_socket_not_a_shared_one() {
-        assert_eq!(privileged_socket_path_in(None), None);
-    }
 }
 
 /// Why a session could not start.

@@ -98,7 +98,7 @@ impl Drag {
         target.map_window_sized("drop-on", "on", 300, 200);
         let from = placed(session, "drag-from");
         let on = placed(session, "drop-on");
-        let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+        let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
         let at = only_in(&from, &on);
         pointer.move_to(at.0, at.1);
         pointer.button(BTN_LEFT, true);
@@ -273,7 +273,7 @@ fn an_x11_drag_drops_on_a_wayland_window() {
     target.map_window_sized("drop-on", "on", 300, 200);
     let from = placed(&mut session, "xdnd-from");
     let on = placed(&mut session, "drop-on");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
     let (start, end) = (only_in(&from, &on), only_in(&on, &from));
     pointer.move_to(start.0, start.1);
     pointer.button(BTN_LEFT, true);
@@ -320,7 +320,7 @@ fn a_wayland_drag_drops_on_an_x11_window() {
     target.accept_drops();
     let from = placed(&mut session, "drag-from");
     let on = placed(&mut session, "xdnd-on");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
     let (start, end) = (only_in(&from, &on), only_in(&on, &from));
     pointer.move_to(start.0, start.1);
     pointer.button(BTN_LEFT, true);

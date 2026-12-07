@@ -205,6 +205,18 @@ abi_consts! {
     pub const STD_SNAP_RIGHT: u32 = 2;
     /// A snap zone: all of the work area.
     pub const STD_SNAP_TOP: u32 = 3;
+    /// A snap zone: the top half of the work area.
+    pub const STD_SNAP_TOP_HALF: u32 = 4;
+    /// A snap zone: the bottom half of the work area.
+    pub const STD_SNAP_BOTTOM_HALF: u32 = 5;
+    /// A snap zone: the top-left quarter of the work area.
+    pub const STD_SNAP_TOP_LEFT: u32 = 6;
+    /// A snap zone: the top-right quarter of the work area.
+    pub const STD_SNAP_TOP_RIGHT: u32 = 7;
+    /// A snap zone: the bottom-left quarter of the work area.
+    pub const STD_SNAP_BOTTOM_LEFT: u32 = 8;
+    /// A snap zone: the bottom-right quarter of the work area.
+    pub const STD_SNAP_BOTTOM_RIGHT: u32 = 9;
     /// `GnoblinStdEvent.kind`: a transition ended. `member` is the transition, `flag` is 1 when it did not reach its target. The
     /// listener hears it once.
     pub const STD_EVENT_TRANSITION_FINISHED: u32 = 11;

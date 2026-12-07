@@ -276,7 +276,7 @@ impl Gles {
             ..
         } = self;
         device.begin(target)?;
-        device.clear_subtree(target)?;
+        device.clear_subtree(target, scene.is_transparent())?;
         let size = scene.size();
         let mut painter = Painter {
             device,
@@ -379,6 +379,7 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
         let v = matrix.apply(point);
         [v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32]
     };
+    // The painter of a View draws at scale 1, so the layer's quad is `dst` and its shadows and borders lie against it.
     QuadPlacement {
         stencil,
         ..QuadPlacement::projected(
@@ -389,6 +390,7 @@ fn placement(screen: &Mat4, model: &Model, dst: Rect, stencil: Stencil) -> QuadP
             ],
             Depth::Off,
         )
+        .anchored(dst)
     }
 }
 
@@ -437,7 +439,8 @@ impl Gles {
 mod tests {
     use std::sync::Arc;
 
-    use gnoblin_render_frame::frame::{Layer, Model, OutputFrame, Surface, SurfaceSource};
+    use gnoblin_render::{Border, Pass, Shadow};
+    use gnoblin_render_frame::frame::{Layer, Model, OutputFrame, Solid, Surface, SurfaceSource};
     use gnoblin_render_frame::view_scene::{ClipPlane, ViewEye, ViewOp, ViewScene, ViewTexture};
     use gnoblin_render_software::{ViewCamera, ViewProjection, eye_pixel_matrix};
     use gnoblin_types::{Color, Rect, RectF, Scale, Size, Vec3};
@@ -459,7 +462,7 @@ mod tests {
                     y: f64::from(size.height) / 2.0,
                     z: 100.0,
                 },
-                rotation_degrees: Vec3::ZERO,
+                rotation: Vec3::ZERO,
                 projection: ViewProjection::Orthographic,
                 near: 0.1,
                 far: 10_000.0,
@@ -709,6 +712,83 @@ mod tests {
             image.data().chunks(4).all(|texel| texel == BLACK),
             "a blank rig is the blank picture the CPU draws"
         );
+    }
+
+    /// A transparent View's picture starts clear: the clear writes alpha 0 where an opaque View's writes opaque black.
+    #[test]
+    fn a_transparent_scene_is_cleared_to_alpha_zero() {
+        let size = Size::new(8, 8);
+        let Some(mut renderer) = gles(size) else {
+            return;
+        };
+        let projection = flat(size);
+        let ops = vec![fill(&projection, Rect::new(0, 0, 4, 4), RED)];
+        let clear = scene(1, 1, size, ops.clone()).transparent(true);
+        let image = renderer.view_pixels(&clear, false).expect("drawn");
+        assert_eq!(pixel(&image, 1, 1), RED, "what is drawn is drawn as on an opaque View");
+        assert_eq!(pixel(&image, 6, 6), [0, 0, 0, 0], "what nothing covers is clear");
+        let opaque = renderer.view_pixels(&scene(2, 1, size, ops), false).expect("drawn");
+        assert_eq!(pixel(&opaque, 6, 6), BLACK, "and black on an opaque View");
+    }
+
+    /// A window as a View's scene states it: its picture with the corner radius and a drop shadow, then the ring of its
+    /// border over its whole frame (the composer's `window_look`).
+    fn window_look(projection: &Mat4, at: Rect) -> Vec<ViewOp> {
+        let mut window = fill(projection, at, GREEN);
+        if let ViewOp::Draw(Layer::Surface(surface)) = &mut window {
+            surface.corner_radius = 12.0;
+            surface
+                .effects
+                .push(Pass::Shadow(Shadow {
+                    offset: Vec3::ZERO,
+                    blur: 0.0,
+                    spread: 4.0,
+                    opacity: 1.0,
+                    color: Color::BLACK,
+                    frame: false,
+                    inset: false,
+                }))
+                .expect("a pass in range");
+        }
+        let mut ring = Solid::new(Rect::new(0, 0, at.width, at.height), Color::TRANSPARENT);
+        ring.corner_radius = 12.0;
+        ring.effects
+            .push(Pass::Border(Border {
+                width: 2.0,
+                offset: 0.0,
+                inset: true,
+                color: Color::new(1.0, 0.0, 0.0, 1.0),
+            }))
+            .expect("a pass in range");
+        ring.model = Some(model(projection, at));
+        vec![window, ViewOp::Draw(Layer::Solid(ring))]
+    }
+
+    /// A View's scene draws a window as the output does, the same pixels as the Vulkan renderer's case of the same name.
+    #[test]
+    fn a_scene_draws_a_windows_look_and_a_transparent_one_stays_clear_round_it() {
+        let size = Size::new(64, 64);
+        let Some(mut renderer) = gles(size) else {
+            return;
+        };
+        let projection = flat(size);
+        let ops = window_look(&projection, Rect::new(8, 8, 48, 48));
+        let clear = scene(1, 1, size, ops).transparent(true);
+        let image = renderer.view_pixels(&clear, false).expect("the transparent scene");
+        assert_eq!(pixel(&image, 1, 32), [0, 0, 0, 0], "nothing covers it: clear");
+        assert_eq!(
+            pixel(&image, 5, 32),
+            BLACK,
+            "the shadow spreads four pixels round the window"
+        );
+        assert_eq!(
+            pixel(&image, 9, 9),
+            BLACK,
+            "the window's corner is cut, and its shadow shows there"
+        );
+        assert_eq!(pixel(&image, 5, 5), [0, 0, 0, 0], "the shadow's corner is round too");
+        assert_eq!(pixel(&image, 8, 32), RED, "the straight edge is the border");
+        assert_eq!(pixel(&image, 32, 32), GREEN, "the middle is the window");
     }
 
     #[test]

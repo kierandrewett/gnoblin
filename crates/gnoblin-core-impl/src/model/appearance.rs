@@ -36,8 +36,12 @@ struct Preferences {
     scheme: &'static str,
     /// A named accent, a colour as `#rrggbb`, or the empty text while none is set.
     accent: String,
+    /// The accent's exact colour as `#rrggbb`, or the empty text while none is set.
+    accent_colour: String,
     high_contrast: bool,
     reduced_motion: bool,
+    /// The corner radius of `appearance.radius`, or -1 while none is set.
+    corner_radius: f64,
 }
 
 impl Default for Preferences {
@@ -46,8 +50,10 @@ impl Default for Preferences {
         Preferences {
             scheme: "default",
             accent: String::new(),
+            accent_colour: String::new(),
             high_contrast: false,
             reduced_motion: false,
+            corner_radius: -1.0,
         }
     }
 }
@@ -73,16 +79,20 @@ fn accent_reading(rgb: AccentRgb) -> String {
         .map_or_else(|| accent_text(Accent::Hex(rgb)), |(name, _)| (*name).to_owned())
 }
 
-/// The accent the compositor's three components say: none when one is outside [0, 1], the portal's sentinel for no accent.
-fn accent_of(red: f64, green: f64, blue: f64) -> String {
+/// The accent the compositor's three components say, as the `accent` reading and as the exact colour: none when one is outside [0, 1],
+/// the portal's sentinel for no accent.
+fn accent_of(red: f64, green: f64, blue: f64) -> (String, String) {
     let byte = |component: f64| {
         (0.0..=1.0)
             .contains(&component)
             .then(|| (component * 255.0).round() as u8)
     };
     match (byte(red), byte(green), byte(blue)) {
-        (Some(red), Some(green), Some(blue)) => accent_reading(AccentRgb::new(red, green, blue)),
-        _ => String::new(),
+        (Some(red), Some(green), Some(blue)) => {
+            let rgb = AccentRgb::new(red, green, blue);
+            (accent_reading(rgb), accent_text(Accent::Hex(rgb)))
+        }
+        _ => (String::new(), String::new()),
     }
 }
 
@@ -107,10 +117,13 @@ fn published() -> Preferences {
     }
     if let (Some(red), Some(green), Some(blue)) = (double("accent_red"), double("accent_green"), double("accent_blue"))
     {
-        reading.accent = accent_of(red, green, blue);
+        (reading.accent, reading.accent_colour) = accent_of(red, green, blue);
     }
     reading.high_contrast = uint("contrast").is_some_and(|contrast| contrast != 0);
     reading.reduced_motion = uint("reduced_motion").is_some_and(|motion| motion != 0);
+    if let Some(radius) = double("corner_radius") {
+        reading.corner_radius = if radius >= 0.0 { radius } else { -1.0 };
+    }
     reading
 }
 
@@ -122,6 +135,7 @@ fn reading(cx: &Cx<'_>) -> Preferences {
     }
     if let Some(DeviceSettingValue::Colour(accent)) = input::written_setting(cx, DeviceSetting::Accent) {
         reading.accent = accent_reading(accent.rgb());
+        reading.accent_colour = accent_text(Accent::Hex(accent.rgb()));
     }
     if let Some(DeviceSettingValue::Flag(high)) = input::written_setting(cx, DeviceSetting::Contrast) {
         reading.high_contrast = high;
@@ -151,6 +165,8 @@ fn refresh(cx: &Cx<'_>, written: Option<&str>) {
     tell("accent", before.accent != now.accent);
     tell("contrast", before.high_contrast != now.high_contrast);
     tell("reduced_motion", before.reduced_motion != now.reduced_motion);
+    tell("accent_colour", before.accent_colour != now.accent_colour);
+    tell("corner_radius", before.corner_radius != now.corner_radius);
 }
 
 /// Whether an event is the compositor publishing one of the appearance's properties.
@@ -227,6 +243,8 @@ pub(super) fn register(builder: &mut Builder) {
         .set("reduced_motion", |_, cx, value| {
             write(cx, DeviceSetting::ReducedMotion, &value, true)
         })
+        .get("accent_colour", |_, cx| Ok(Val::Text(reading(cx).accent_colour)))
+        .get("corner_radius", |_, cx| Ok(Val::Double(reading(cx).corner_radius)))
         .method("reset", |_, cx, args| {
             let setting = setting_named(args[0].text()?)?;
             write(cx, setting, &Val::None, false).map(|()| Val::None)

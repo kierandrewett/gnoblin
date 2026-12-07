@@ -44,7 +44,7 @@ fn a_shortcut_runs_its_command_on_its_edge_and_one_switched_off_binds_nothing() 
             "config.kdl:13: `binding` of `twice` is written twice, at config.kdl:12 and config.kdl:13; write it once",
         )
     });
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_T);
     wait_file(
         &mut session,
@@ -67,7 +67,7 @@ fn a_shortcut_runs_its_command_on_its_edge_and_one_switched_off_binds_nothing() 
 fn with_the_shortcuts_plugin_off_no_shortcut_of_its_block_is_bound() {
     let dir = tempfile::tempdir().expect("a directory");
     let (_prefix, mut session) = start(&block(dir.path(), "    enabled false\n"));
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
     keys.super_shift_plus(KEY_T);
     keys.super_shift_plus(KEY_E);
     std::thread::sleep(QUIET);

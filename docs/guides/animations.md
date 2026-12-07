@@ -158,11 +158,13 @@ layout and a workspace's gaps and name are put back.
 
 ### What animates
 
-| Property                                         | Result                         |
-| ------------------------------------------------ | ------------------------------ |
-| `x`, `y`, `z`, `opacity`                         | Animates from the drawn value. |
-| `width`, `height`, `rotation`, `scale`           | Lands at once.                 |
-| `visible`, `tiled`, shadows, blur, corner radius | Lands at once.                 |
+| Property                                                         | Result                         |
+| ---------------------------------------------------------------- | ------------------------------ |
+| `x`, `y`, `z`, `width`, `height`, `rotation`, `scale`, `opacity` | Animates from the drawn value. |
+| `visible`, `tiled`, shadows, blur, corner radius                 | Lands at once.                 |
+
+An animation goes on smoothly while the application draws new frames, and a `z`, `rotation` or `scale` a plugin wrote stays
+until the plugin writes another.
 
 ### Control a running transition
 

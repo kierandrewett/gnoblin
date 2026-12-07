@@ -9,7 +9,7 @@ use gnoblin_render::transaction::{
     TreeValue, ValueType, validate_and_apply,
 };
 use gnoblin_render::{Band, Border, Effects, FilterParams, Pass, Shadow};
-use gnoblin_render::{NodeSpec, Scene};
+use gnoblin_render::{Camera, NodeSpec, Projection, Scene};
 use gnoblin_types::{Color, NodeId, Rect, Vec3};
 
 /// One property of each kind. `Panel` derives from `Window`, so a `Window` reference accepts it.
@@ -17,7 +17,7 @@ struct Kinds;
 
 impl ClassInfo for Kinds {
     fn has_class(&self, class: &str) -> bool {
-        matches!(class, "Window" | "Panel" | "View" | "surface")
+        matches!(class, "Window" | "Panel" | "View" | "surface" | "camera")
     }
 
     fn is_a(&self, class: &str, ancestor: &str) -> bool {
@@ -29,13 +29,13 @@ impl ClassInfo for Kinds {
             return None;
         }
         let (kind, readonly) = match key {
-            "label" | "frame_policy" | "band" => (ValueType::Text, false),
+            "label" | "frame_policy" | "band" | "projection" => (ValueType::Text, false),
             "layer" => (ValueType::Int, false),
             "count" => (ValueType::Uint, false),
-            "ratio" | "frame_rate" => (ValueType::Double, false),
+            "ratio" | "frame_rate" | "fov" | "near" | "far" => (ValueType::Double, false),
             "visible" | "placement_override" | "pointer_through" => (ValueType::Bool, false),
             "stack" => (ValueType::Int, false),
-            "reserve" => (ValueType::ListDouble, false),
+            "reserve" | "mesh" | "colour_matrix" => (ValueType::ListDouble, false),
             "x" | "width" => {
                 return Some(PropertyInfo {
                     kind: ValueType::Double,
@@ -665,6 +665,54 @@ fn reserve_takes_no_insets_or_four_whole_ones_and_refuses_the_rest() {
     );
 }
 
+/// A screen's `colour_matrix` is nothing or four rows of five numbers; another length is `bad-value`, and a number that is
+/// not finite is `not-finite`, as for every list of numbers.
+#[test]
+fn colour_matrix_takes_no_numbers_or_twenty_finite_ones_and_refuses_the_rest() {
+    let mut scene = scene();
+    let screen = node(&mut scene, 0x400, "Window");
+    let mut warm = vec![0.0; 20];
+    warm[0] = 1.0;
+    warm[6] = 0.8;
+    warm[12] = 0.6;
+    warm[18] = 1.0;
+    for numbers in [vec![], warm.clone()] {
+        assert!(
+            apply(
+                &mut scene,
+                set(screen, "colour_matrix", TreeValue::ListDouble(numbers.clone()))
+            )
+            .is_none(),
+            "{numbers:?}"
+        );
+        assert_eq!(
+            scene.value(screen, "colour_matrix"),
+            Some(&TreeValue::ListDouble(numbers))
+        );
+    }
+    let mut not_finite = warm.clone();
+    not_finite[3] = f64::NAN;
+    let mut infinite = warm.clone();
+    infinite[19] = f64::INFINITY;
+    for numbers in [vec![1.0], vec![1.0; 9], vec![1.0; 21]] {
+        assert_refused(
+            apply(&mut scene, set(screen, "colour_matrix", TreeValue::ListDouble(numbers))),
+            Code::BadValue,
+        );
+    }
+    for numbers in [not_finite, infinite] {
+        assert_refused(
+            apply(&mut scene, set(screen, "colour_matrix", TreeValue::ListDouble(numbers))),
+            Code::NotFinite,
+        );
+    }
+    assert_eq!(
+        scene.value(screen, "colour_matrix"),
+        Some(&TreeValue::ListDouble(warm)),
+        "a refused write leaves the transform as it was"
+    );
+}
+
 /// A surface's place and size are read once a frame and acted on, so a timed write of them is `not-animated`, while the
 /// same write at once applies.
 #[test]
@@ -694,4 +742,64 @@ fn a_timed_write_of_a_surfaces_place_is_not_animated() {
         apply(&mut scene, timed(window, "x")).is_none(),
         "a window's x still animates"
     );
+}
+
+/// `mesh` takes `[columns, rows, dx, dy, ...]` and the scene holds it as the node's mesh; an empty list clears it; a list
+/// of the wrong shape is `bad-value` and leaves the mesh as it was.
+#[test]
+fn mesh_takes_a_grid_of_offsets_and_refuses_a_misshapen_list() {
+    let mut scene = scene();
+    let card = node(&mut scene, 0x41, "View");
+    let grid = vec![1.0, 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 2.0, 4.0, 2.0];
+    assert!(apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(grid))).is_none());
+    let mesh = scene.mesh(card).expect("the node has a mesh");
+    assert_eq!((mesh.columns(), mesh.rows()), (1, 1));
+    assert_eq!(mesh.point(1, 1), [4.0, 2.0]);
+    for bad in [
+        vec![1.0],
+        vec![1.0, 1.0, 0.0, 0.0],
+        vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+        vec![1.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        vec![1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ] {
+        assert_refused(
+            apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(bad.clone()))),
+            Code::BadValue,
+        );
+        assert!(scene.mesh(card).is_some(), "{bad:?} leaves the mesh");
+    }
+    assert!(apply(&mut scene, set(card, "mesh", TreeValue::ListDouble(Vec::new()))).is_none());
+    assert!(scene.mesh(card).is_none(), "an empty list clears the mesh");
+}
+
+/// A `camera` node the plugin writes `projection` `perspective` on is a space: its children are drawn in perspective, with
+/// the `fov` and `far` it writes, and flat again when it writes `orthographic`.
+#[test]
+fn a_camera_the_plugin_makes_perspective_projects_its_children() {
+    let mut scene = scene();
+    let camera = node(&mut scene, 0x51, "camera");
+    let card = NodeId::new(0x52);
+    let mut spec = NodeSpec::new(Rect::new(0, 0, 50, 50));
+    spec.parent = Some(camera);
+    scene.insert_as(Actor::Plugin, card, spec).unwrap();
+    assert_eq!(scene.projection_for(card), Some(Projection::Orthographic));
+    for (key, value) in [
+        ("fov", TreeValue::Double(40.0)),
+        ("far", TreeValue::Double(5000.0)),
+        ("projection", TreeValue::Text("perspective".into())),
+    ] {
+        assert!(apply(&mut scene, set(camera, key, value)).is_none(), "{key}");
+    }
+    assert_eq!(
+        scene.projection_for(card),
+        Some(Camera::perspective(40.0, 0.1, 5000.0).projection)
+    );
+    assert!(
+        apply(
+            &mut scene,
+            set(camera, "projection", TreeValue::Text("orthographic".into()))
+        )
+        .is_none()
+    );
+    assert_eq!(scene.projection_for(card), Some(Projection::Orthographic));
 }

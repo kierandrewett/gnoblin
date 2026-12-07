@@ -1,11 +1,16 @@
 //! Hot corners and screen edges: a plugin claims a corner or an edge of the outputs (`Seat.claim_region`) and hears, on
-//! the `chord` signal, a `press` once the pointer has rested there for the claim's dwell and a `release` when it leaves.
+//! the `chord` signal, a `press` once the pointer has come into it and rested there for the claim's dwell and a `release`
+//! when it leaves.
 //!
 //! The pointer is in a region when it is within one logical pixel of that border of the output it is on, so a region
 //! is on every output; an edge two outputs share is crossed as the pointer passes and only fires if the pointer rests
-//! there for the dwell. A claim takes nothing from anyone: the pointer still moves and the client under it still hears
-//! the motion. Nothing fires while the session is not unlocked or while the plugin grabs the pointer, and a region that
-//! fired is released as soon as either begins.
+//! there for the dwell. The pointer has to come into the region while it can fire: a claim made while the pointer is
+//! already there (the pointer starts at the top-left corner of the layout, and a plugin claims again when it reloads), or
+//! a region the pointer is in while the session is locked or the plugin grabs the pointer, waits for the pointer to leave
+//! and come back. So a corner that opened a plugin's grab does not fire again when that grab ends with the pointer still
+//! in it. A claim takes nothing from anyone: the pointer still moves and the client under it still hears the motion.
+//! Nothing fires while the session is not unlocked or while the plugin grabs the pointer, and a region that fired is
+//! released as soon as either begins.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -91,6 +96,9 @@ struct RegionClaim {
     dwell: Duration,
     /// When the pointer came into the region, while it stays there.
     entered: Option<Instant>,
+    /// Whether the pointer has been outside the region since the claim was made, and since it was last in the region while the
+    /// region could not fire: only then does coming into it count.
+    away: bool,
     /// Whether the owner was told of the press and not yet of the release.
     fired: bool,
 }
@@ -145,14 +153,15 @@ impl State {
                 region,
                 dwell: Duration::from_millis(dwell_ms.unsigned_abs()),
                 entered: None,
+                away: false,
                 fired: false,
             },
         );
         self.follow_hot_regions();
     }
 
-    /// Follows the pointer through the claimed regions: a claim whose region the pointer has rested in for its dwell is
-    /// pressed, one the pointer left is released, and a timer is armed for the next dwell to end.
+    /// Follows the pointer through the claimed regions: a claim whose region the pointer came into and has rested in for its
+    /// dwell is pressed, one the pointer left is released, and a timer is armed for the next dwell to end.
     pub(crate) fn follow_hot_regions(&mut self) {
         if self.hot_regions.claims.is_empty() {
             return;
@@ -174,8 +183,13 @@ impl State {
         let mut told = Vec::new();
         let mut next: Option<Instant> = None;
         for (&(node, id), claim) in &mut self.hot_regions.claims {
-            let inside = open && bounds.is_some_and(|bounds| claim.region.contains(bounds, position.x, position.y));
-            if !inside {
+            let here = bounds.is_some_and(|bounds| claim.region.contains(bounds, position.x, position.y));
+            if !here {
+                claim.away = true;
+            } else if !open {
+                claim.away = false;
+            }
+            if !(open && here && claim.away) {
                 claim.entered = None;
                 if std::mem::take(&mut claim.fired) {
                     told.push((node, id, claim.region, ChordState::Release));

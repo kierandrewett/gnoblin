@@ -7,7 +7,11 @@ name = "view"
 since = "0.2.0"
 base = "node"
 
-# The captured subtree.
+# The captured subtree. It is drawn even while its root is hidden (`visible` false): hidden keeps a window out of its own
+# place on screen (the std library hides every window of a workspace no output shows), not out of a View, which draws the
+# window's last committed buffer. A hidden node below the root still takes its subtree with it. A window that a drawn View
+# shows is answered its frame callbacks, so its picture stays live; a minimised window is also told it is suspended, and a
+# client that stops drawing then leaves the View its last picture.
 [[object.property]]
 name = "source"
 type = "object:node"
@@ -25,6 +29,16 @@ default = 0
 name = "camera"
 type = "object:node"
 since = "0.2.0"
+
+# Whether the picture is clear where the source draws nothing. False (the default) fills it with opaque black first, so
+# a capture or a headset reads a whole picture. True leaves those pixels transparent, so a View of a window shows the
+# window's shadow and rounded corners over what is under the View and not a black box round them. A capture of a
+# transparent View reads alpha 0 there.
+[[object.property]]
+name = "transparent"
+type = "bool"
+since = "0.2.0"
+default = false
 
 # Capture the subtree. Returns an operation id.
 [[object.method]]

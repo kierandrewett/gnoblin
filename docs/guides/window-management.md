@@ -159,6 +159,78 @@ With `edge-tiling true`, the default, a window you drag by its titlebar or with 
 Left and right win over top at a corner. Drag a snapped window away to get its size back. The work area leaves room for
 panels that reserve space, minimum sizes still apply, and fullscreen and fixed-size windows are not snapped.
 
+## Window keys
+
+The `window-state` plugin exports functions for the window that has the keyboard. It binds no keys for them: give each
+one a key in the [shortcuts](/guides/shortcuts) block with `call`. This block binds them as Wayfire does by default:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    close binding="Super+q" call="window-state::close"
+    close-alt binding="Alt+F4" call="window-state::close"
+    fullscreen binding="Super+f" call="window-state::fullscreen"
+    maximise binding="Super+Up" call="window-state::maximise"
+    restore binding="Super+Down" call="window-state::restore"
+    minimise binding="Super+h" call="window-state::minimise"
+    above binding="Super+a" call="window-state::keep-above"
+    sticky binding="Super+s" call="window-state::sticky"
+    centre binding="Super+c" call="window-state::centre"
+    snap-left binding="Super+Left" call="window-state::snap left"
+    snap-right binding="Super+Right" call="window-state::snap right"
+}
+```
+
+A `call` property is one string: the function's name, then its arguments, split as a `command` property is.
+
+| Function                    | What it does to the window that has the keyboard                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| `window-state::close`       | Asks it to close, as its close button does                                                |
+| `window-state::maximise`    | Maximises it, or gives a maximised window its size back                                   |
+| `window-state::fullscreen`  | Makes it fullscreen, or takes a fullscreen window back to its place                       |
+| `window-state::minimise`    | Hides it; `Super+Shift+H` brings it back                                                  |
+| `window-state::keep-above`  | Keeps it above the other windows of its workspace, or stops, as the window menu's item    |
+| `window-state::sticky`      | Takes it along when its monitor shows another workspace, or stops                         |
+| `window-state::snap ZONE`   | Tiles it to a part of its monitor's work area; see the zones below                        |
+| `window-state::restore`     | Leaves fullscreen, else leaves maximised, else takes it out of its snap zone              |
+| `window-state::centre`      | Floats it in the middle of its monitor's work area, at the size it has                    |
+
+`window-state::sticky` also works on a window that a [window rule](/guides/window-rules) makes sticky: the key turns
+it off, and pressed again turns it back on. What you choose with the key wins over the rule until the window closes.
+
+The zones of `window-state::snap`:
+
+| Zone                          | Part of the work area                 |
+| ----------------------------- | ------------------------------------- |
+| `left`, `right`               | The left or right half                |
+| `top`, `bottom`               | The top or bottom half                |
+| `top-left`, `top-right`       | The top-left or top-right quarter     |
+| `bottom-left`, `bottom-right` | The bottom-left or bottom-right quarter |
+| `full`                        | The whole work area                   |
+
+A snapped window gets its size back with `window-state::restore`, or when you drag it away. These keys give the number
+pad the grid of Wayfire's `grid` plugin:
+
+```kdl
+// ~/.config/gnoblin/config.kdl
+shortcuts {
+    grid-7 binding="Control+Alt+KP_Home" call="window-state::snap top-left"
+    grid-8 binding="Control+Alt+KP_Up" call="window-state::snap top"
+    grid-9 binding="Control+Alt+KP_Prior" call="window-state::snap top-right"
+    grid-4 binding="Control+Alt+KP_Left" call="window-state::snap left"
+    grid-5 binding="Control+Alt+KP_Begin" call="window-state::snap full"
+    grid-6 binding="Control+Alt+KP_Right" call="window-state::snap right"
+    grid-1 binding="Control+Alt+KP_End" call="window-state::snap bottom-left"
+    grid-2 binding="Control+Alt+KP_Down" call="window-state::snap bottom"
+    grid-3 binding="Control+Alt+KP_Next" call="window-state::snap bottom-right"
+    grid-0 binding="Control+Alt+KP_Insert" call="window-state::restore"
+}
+```
+
+Each function answers what it did, such as `maximised` or `restored`, and with no window holding the keyboard it does
+nothing and answers `no window has the keyboard`. Try one from a terminal with `gnoblinctl plugin call window-state::snap
+left`.
+
 ## Unresponsive windows
 
 The `window-management` section of `config.kdl` has one setting:

@@ -10,12 +10,17 @@ mod owned;
 
 use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, BorrowedFd};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use gnoblin_backend::InputEvent;
 use gnoblin_render_frame::frame::Overlay;
 use gnoblin_render_frame::image::Image;
-use gnoblin_types::{KeyState, OutputId, Rect, Size};
-use gnoblin_wayland::{ClientRole, Modal, ModalEvent};
-use owned::{Connected, Session};
+use gnoblin_types::{DeviceId, KeyState, OutputId, Rect, Size};
+use gnoblin_wayland::{
+    FilterContext, HookOwner, HookedInput, InputFilter, Modal, ModalEvent, PluginHooks, TreeHooks, Verdict,
+};
+use owned::{Connected, Extras, Session};
 use wayland_client::protocol::{wl_buffer, wl_compositor, wl_registry, wl_seat, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, QueueHandle};
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
@@ -60,12 +65,12 @@ wayland_client::delegate_noop!(App: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(App: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(App: ignore wl_buffer::WlBuffer);
 
-/// Binds the manager, which a privileged client sees.
+/// Binds the manager, which a client on the session socket sees.
 fn manager(client: &Connected<App>) -> ZwpVirtualKeyboardManagerV1 {
     client
         .globals
         .bind(&client.qh, 1..=1, ())
-        .expect("a privileged client sees the virtual keyboard manager")
+        .expect("a client on the session socket sees the virtual keyboard manager")
 }
 
 /// A virtual keyboard on the session's seat.
@@ -109,7 +114,7 @@ fn press(keyboard: &ZwpVirtualKeyboardV1, key: u32) {
 
 #[test]
 fn a_privileged_client_sees_the_virtual_keyboard_manager() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let client = Connected::connect(handle.socket(), App);
         assert!(client.has("zwp_virtual_keyboard_manager_v1"));
     });
@@ -117,7 +122,7 @@ fn a_privileged_client_sees_the_virtual_keyboard_manager() {
 
 #[test]
 fn a_key_before_any_keymap_is_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         press(&keyboard, 30);
@@ -127,7 +132,7 @@ fn a_key_before_any_keymap_is_a_protocol_error() {
 
 #[test]
 fn modifiers_before_any_keymap_are_a_protocol_error() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         keyboard.modifiers(1, 0, 0, 0);
@@ -137,7 +142,7 @@ fn modifiers_before_any_keymap_are_a_protocol_error() {
 
 #[test]
 fn a_key_after_a_valid_keymap_is_delivered() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -153,7 +158,7 @@ fn a_key_after_a_valid_keymap_is_delivered() {
 
 #[test]
 fn a_keymap_is_read_up_to_its_first_nul() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         // The descriptor carries the keymap, a NUL, and bytes that are not part of it.
@@ -172,7 +177,7 @@ fn a_keymap_is_read_up_to_its_first_nul() {
 
 #[test]
 fn a_keymap_sent_the_way_wtype_sends_it_is_accepted() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap_as_wtype(&keyboard, KEYMAP.as_bytes());
@@ -187,7 +192,7 @@ fn a_keymap_sent_the_way_wtype_sends_it_is_accepted() {
 
 #[test]
 fn an_invalid_keymap_is_refused_and_leaves_no_keymap() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         let garbage = b"this is not an xkb keymap at all";
@@ -199,7 +204,7 @@ fn an_invalid_keymap_is_refused_and_leaves_no_keymap() {
 
 #[test]
 fn an_unsupported_keymap_format_is_refused_and_leaves_no_keymap() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, 7, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -228,7 +233,7 @@ fn modal() -> Modal {
 
 #[test]
 fn a_virtual_keyboard_key_under_a_modal_goes_to_the_modal() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -256,7 +261,7 @@ fn a_virtual_keyboard_key_under_a_modal_goes_to_the_modal() {
 
 #[test]
 fn a_key_held_when_its_keyboard_is_destroyed_is_released_to_the_modal() {
-    Session::start(Some(ClientRole::Privileged)).run(|handle| {
+    Session::start(None).run(|handle| {
         let mut client = Connected::connect(handle.socket(), App);
         let keyboard = keyboard(&client);
         send_keymap(&keyboard, XKB_V1, KEYMAP.as_bytes(), KEYMAP.len() as u32);
@@ -273,6 +278,120 @@ fn a_key_held_when_its_keyboard_is_destroyed_is_released_to_the_modal() {
                 state: KeyState::Released,
             }]),
             "the release a destroyed keyboard sends is taken by the modal too"
+        );
+    });
+}
+
+/// `Super_L`, `Alt_L` and `a`, as XKB numbers them.
+const SUPER_L: u32 = 0xffeb;
+const ALT_L: u32 = 0xffe9;
+const LETTER_A: u32 = 0x61;
+
+/// A keymap made the way `wtype` makes one: each symbol it types on a code of its own, from XKB code 9 (`evdev` 1) up.
+const WTYPE_KEYMAP: &str = "xkb_keymap {\n\
+    xkb_keycodes \"(unnamed)\" { minimum = 8; maximum = 10; <K1> = 9; <K2> = 10; };\n\
+    xkb_types \"(unnamed)\" { include \"complete\" };\n\
+    xkb_compat \"(unnamed)\" { include \"complete\" };\n\
+    xkb_symbols \"(unnamed)\" { key <K1> {[ Super_L ]}; key <K2> {[ a ]}; };\n\
+};\n";
+
+/// Every key press the filter saw, with the keysym it was told for the key's code.
+type Told = Arc<Mutex<Vec<(u32, u32)>>>;
+
+/// An input filter that records the keysym each key press is told, and passes it on.
+struct KeysymRecorder(Told);
+
+impl InputFilter for KeysymRecorder {
+    fn filter(&self, event: &mut HookedInput, context: &FilterContext<'_>, _: &mut Vec<HookedInput>) -> Verdict {
+        if let HookedInput::Event(InputEvent::Key {
+            keycode, pressed: true, ..
+        }) = event
+        {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((*keycode, context.keysym(*keycode)));
+        }
+        Verdict::Pass
+    }
+}
+
+/// Presses and releases the key `code` of a keyboard of the session's backend, until the filter was told `keysym` for it.
+fn tap_device_key_until(handle: &owned::Handle, told: &Told, code: u32, keysym: u32) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&(code, keysym))
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the filter was never told keysym {keysym:#x} for code {code}: {:?}",
+            told.lock().unwrap_or_else(PoisonError::into_inner)
+        );
+        for pressed in [true, false] {
+            handle.backend.push_input(InputEvent::Key {
+                device: DeviceId::new(1),
+                keycode: code,
+                pressed,
+            });
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn an_input_filter_is_told_each_keys_keysym_in_the_keymap_that_holds_the_seat() {
+    let hooks = PluginHooks::new();
+    let told = Told::default();
+    let owner = HookOwner {
+        generation: 1,
+        plugin: "keysyms".to_owned(),
+        rank: 0,
+        active: true,
+    };
+    hooks.add_input(&owner, 0, Box::new(KeysymRecorder(Arc::clone(&told))));
+    let extras = Extras {
+        hooks: Some(hooks),
+        ..Extras::default()
+    };
+    Session::start_with_extras(None, TreeHooks::default(), extras).run(move |handle| {
+        let source = gnoblin_config::InputSource {
+            r#type: Some(gnoblin_config::InputSourceType::Xkb),
+            id: Some("us".to_owned()),
+        };
+        handle.control.set_input_sources(gnoblin_config::InputSources {
+            sources: Some(vec![source]),
+            per_window: Some(false),
+        });
+        // The left Alt key (56) is Alt_L in the plain layout.
+        tap_device_key_until(handle, &told, 56, ALT_L);
+        // With Alt and Super swapped, the left Alt key is Super_L and the left Super key (125) Alt_L.
+        handle.control.set_keyboard_settings(gnoblin_config::Keyboard {
+            xkb_options: Some(gnoblin_config::Inherit::Value(vec!["altwin:swap_alt_win".to_owned()])),
+            ..Default::default()
+        });
+        tap_device_key_until(handle, &told, 56, SUPER_L);
+        tap_device_key_until(handle, &told, 125, ALT_L);
+
+        // A virtual keyboard's own keymap holds the seat while it types: its code 1 is Super_L and 2 is `a`.
+        let mut client = Connected::connect(handle.socket(), App);
+        let keyboard = keyboard(&client);
+        send_keymap_as_wtype(&keyboard, WTYPE_KEYMAP.as_bytes());
+        for code in [1, 2] {
+            press(&keyboard, code);
+            release(&keyboard, code);
+        }
+        client.roundtrip();
+        let told = told.lock().unwrap_or_else(PoisonError::into_inner);
+        let virtual_keys: Vec<_> = told.iter().filter(|(code, _)| *code == 1 || *code == 2).collect();
+        assert_eq!(
+            virtual_keys,
+            [&(1, SUPER_L), &(2, LETTER_A)],
+            "the virtual keyboard's keys are told the symbols of its own keymap"
         );
     });
 }

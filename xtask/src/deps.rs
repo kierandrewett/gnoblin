@@ -852,11 +852,13 @@ pub fn load(root: &Path) -> Result<Graph, String> {
     Ok(graph)
 }
 
-/// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader, the
-/// plugin lookup's directories and the log facade. No compositor, engine, core, std, services or plugin-host crate: it
-/// reaches the session through the IPC, the screen cast and the EIS socket like any client.
+/// The workspace crates [`DEVKIT_CRATE`] may depend on: the client half of the IPC, the configuration's reader and
+/// validator, the plugin lookup's directories and the log facade. No compositor, engine, core, std, services or
+/// plugin-host crate: it reaches the session through the IPC, the screen cast and the EIS socket like any client.
 const DEVKIT_DEPS: &[&str] = &[
     "gnoblin-client",
+    // The overlay counts the configuration's problems as `gnoblinctl config validate` does; a foundation crate.
+    "gnoblin-config",
     "gnoblin-kdl",
     // The log facade only: already in the tree through gnoblin-client; the rule keeps the compositor's crates out.
     "gnoblin-log",
@@ -2053,6 +2055,7 @@ mod tests {
                 "gnoblin-devkit",
                 &[
                     "gnoblin-client",
+                    "gnoblin-config",
                     "gnoblin-kdl",
                     "gnoblin-log",
                     "gnoblin-model",
@@ -2074,8 +2077,8 @@ mod tests {
             ]),
             vec![
                 "gnoblin-devkit -> gnoblin-compositor [devkit-isolation]: `gnoblin-devkit` is a client of the session and \
-                 may depend only on gnoblin-client, gnoblin-kdl, gnoblin-log, gnoblin-model, gnoblin-plugin-lookup, \
-                 gnoblin-proto among workspace crates, not `gnoblin-compositor`"
+                 may depend only on gnoblin-client, gnoblin-config, gnoblin-kdl, gnoblin-log, gnoblin-model, \
+                 gnoblin-plugin-lookup, gnoblin-proto among workspace crates, not `gnoblin-compositor`"
                     .to_owned(),
                 "gnoblinctl -> gnoblin-devkit [devkit-isolation]: nothing may depend on `gnoblin-devkit`, a developer \
                  application; `gnoblinctl` does"

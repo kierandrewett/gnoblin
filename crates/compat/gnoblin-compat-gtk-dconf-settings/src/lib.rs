@@ -133,8 +133,9 @@ impl DconfValue {
 
 /// The keys Gnoblin writes into the layer.
 ///
-/// Every key is one GTK actually reads for one of the facts the bridge publishes: fonts, icon
-/// theme, cursor theme and size, button layout, colour scheme and accent colour.
+/// Every key is one GTK actually reads for one of the facts the bridge publishes: fonts, GTK
+/// theme, icon theme, cursor theme and size, button layout, colour scheme and accent colour.
+/// GTK 3 on Wayland takes its theme from `gtk-theme` alone, so that key is its dark look.
 #[must_use]
 pub fn publish(settings: &DesktopSettings) -> Vec<KeyWrite> {
     let mut writes = vec![
@@ -147,6 +148,11 @@ pub fn publish(settings: &DesktopSettings) -> Vec<KeyWrite> {
             group: INTERFACE,
             key: "monospace-font-name",
             value: DconfValue::Text(settings.monospace_font.clone()),
+        },
+        KeyWrite {
+            group: INTERFACE,
+            key: "gtk-theme",
+            value: DconfValue::Text(settings.gtk_theme.clone()),
         },
         KeyWrite {
             group: INTERFACE,
@@ -318,6 +324,7 @@ mod tests {
         };
         assert_eq!(find("font-name"), Some(DconfValue::Text("Cantarell 11".to_owned())));
         assert_eq!(find("icon-theme"), Some(DconfValue::Text("Adwaita".to_owned())));
+        assert_eq!(find("gtk-theme"), Some(DconfValue::Text("Adwaita".to_owned())));
         assert_eq!(find("cursor-size"), Some(DconfValue::Integer(24)));
         assert_eq!(
             find("button-layout"),

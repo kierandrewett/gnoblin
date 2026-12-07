@@ -2149,7 +2149,7 @@ fn a_fresh_attach_carries_the_current_value_of_every_non_default_property() {
     let mut ops = create(1000, attached.root);
     ops.push(set_double(1000, "opacity", 0.5));
     ops.push(set_bool(1000, "visible", false));
-    ops.push(set_list(1000, "rotation", vec![0.0, 0.0, 45.0]));
+    ops.push(set_list(1000, "rotation", vec![0.0, 0.0, 0.75]));
     ops.push(set_text(1000, "name", "hero"));
     ops.push(set_double(1000, "width", 0.0));
     ops.extend(create_view(1001, attached.root));
@@ -2168,7 +2168,7 @@ fn a_fresh_attach_carries_the_current_value_of_every_non_default_property() {
     assert!(!visible.value_bool);
     let rotation = prop_of(&nodes, 1000, "rotation").expect("a non-default list is carried");
     assert_eq!(rotation.value_kind, "list_double");
-    assert_eq!(rotation.value_list, vec![0.0, 0.0, 45.0]);
+    assert_eq!(rotation.value_list, vec![0.0, 0.0, 0.75]);
     let name = prop_of(&nodes, 1000, "name").expect("a non-default text is carried");
     assert_eq!(name.value_kind, "text");
     assert_eq!(name.value_text, "hero");

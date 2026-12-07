@@ -38,6 +38,7 @@ mod device;
 mod dmabuf;
 mod effects;
 mod import;
+mod mesh;
 mod parallel;
 mod program;
 mod scanout;

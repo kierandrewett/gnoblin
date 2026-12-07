@@ -132,3 +132,28 @@ raises = ["invalid_argument"]
 [[object.method.param]]
 name = "name"
 type = "string"
+
+# The accent as a colour to draw with, `#rrggbb`: the exact colour `appearance.accent` gives (a named accent as its colour, a hex
+# colour as written, not the nearest named accent applications are told), with the plugin's own write of `accent` over it. The empty
+# text while no accent is set: a plugin that draws then keeps its own accent. Read-only; its change is told as `accent`'s is.
+[[object.property]]
+name = "accent_colour"
+type = "string"
+since = "0.2.0"
+readonly = true
+example.rust = '''
+use gnoblin::Gnoblin;
+
+fn accent(g: &Gnoblin) -> gnoblin::Result<String> {
+    let colour = g.appearance()?.accent_colour()?;
+    Ok(if colour.is_empty() { "#3584e4".to_owned() } else { colour })
+}
+'''
+
+# The corner radius, in points, of the cards and menus a plugin draws: `appearance.radius`. A plugin keeps the proportion of its smaller
+# corners to it. Below 0 (-1) while the configuration sets none: a plugin then keeps its own radius. Read-only; a change is told.
+[[object.property]]
+name = "corner_radius"
+type = "double"
+since = "0.2.0"
+readonly = true

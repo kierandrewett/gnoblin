@@ -76,9 +76,12 @@ impl State {
             graveyard: Vec::new(),
             slides: Vec::new(),
             holding: HashMap::new(),
+            slide_rest: HashMap::new(),
             policy: Policy::default(),
             wm: crate::policy::WmSettings::default(),
             last_focus: None,
+            focus_count: 0,
+            show_handoff: None,
             active_written: None,
             list_written: None,
             shown_written: None,
@@ -166,6 +169,7 @@ impl State {
         let root = self.roots[0];
         self.notify_one(abi::STD_EVENT_REMOVED, id, root);
         self.rec.remove(&id);
+        self.slide_rest.remove(&id);
         crate::object::client::forget_client(self.ctx, id);
         self.recompute(abi::STD_COLLECTION_CLIENTS, id);
     }
@@ -226,6 +230,14 @@ impl State {
         if matches!(property, "focused" | "fullscreen" | "maximised") {
             // The layout pass reads these three flags of every window of a workspace (`plan_workspace`): it reads them again.
             self.scan_again(id);
+        }
+        if property == "focused"
+            && value.as_bool() == Some(true)
+            && let Some(rec) = self.rec.get_mut(&id)
+        {
+            // The window took the keyboard: showing its workspace gives the keyboard back to the window that had it last.
+            self.focus_count += 1;
+            rec.focused_at = self.focus_count;
         }
         if matches!(property, "fullscreen" | "maximised")
             && let Some(rec) = self.rec.get_mut(&id)

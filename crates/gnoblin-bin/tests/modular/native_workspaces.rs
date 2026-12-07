@@ -139,7 +139,7 @@ impl Dispatch<ExtWorkspaceHandleV1, ()> for Heard {
     }
 }
 
-/// A client that binds the workspace manager on the session's privileged socket and keeps what it is told.
+/// A client that binds the workspace manager on the session socket and keeps what it is told.
 pub(crate) struct Panel {
     _connection: Connection,
     queue: EventQueue<Heard>,
@@ -166,7 +166,7 @@ impl Panel {
         let (globals, queue) = registry_queue_init::<Heard>(&connection).expect("the global list");
         let manager: ExtWorkspaceManagerV1 = globals
             .bind(&queue.handle(), 1..=1, ())
-            .expect("a privileged client sees the workspace manager");
+            .expect("the session socket offers the workspace manager");
         Panel {
             _connection: connection,
             queue,
@@ -234,7 +234,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
                     .any(|prop| prop.key == "active_workspace" && prop.value_text == "main")
         })
     });
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the stock client is told of one active workspace", |_| {
         panel.active().len() == 1
     });
@@ -249,7 +249,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
     });
 
     let (width, height) = screen_size(&session.ipc());
-    let mut keys = Typist::connect(&session.wayland_privileged());
+    let mut keys = Typist::connect(&session.wayland());
 
     // The library's master and stack: the master on the left, the other three stacked on the right with one width.
     wait_rects(session, "master and stack", |now| {
@@ -260,7 +260,7 @@ fn assert_the_workspaces_tile_real_windows_and_a_divider_moves(session: &mut Gno
     // A divider, dragged by a pointer binding of the core: the press is on the master, at its right edge, and the travel moves the divider.
     let master = rects(session)["a"];
     let stack = rects(session)["b"];
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), (width as u32, height as u32));
+    let mut pointer = Pointer::connect(&session.wayland(), (width as u32, height as u32));
     let (x, y) = ((master.0 + master.2 - 3.0) as u32, (master.1 + master.3 / 2.0) as u32);
     pointer.move_to(x, y);
     keys.hold_super();

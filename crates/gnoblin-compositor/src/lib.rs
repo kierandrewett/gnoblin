@@ -108,9 +108,9 @@ pub mod plugin_hooks {
     };
     pub use gnoblin_types::{DeviceId, OutputId, Point, PointF};
     pub use gnoblin_wayland::{
-        AxisSource, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg, InputFilter,
-        OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis, ScrollFrame,
-        Verdict,
+        AxisSource, FilterContext, FrameHook, FrameInfo, FramePhase, Hit, HitTester, HookOwner, HookedInput, InArg,
+        InputFilter, OutArg, PluginHooks, ProtocolError, ProtocolEvent, ProtocolHandler, ProtocolMessage, ScrollAxis,
+        ScrollFrame, Verdict,
     };
 }
 mod renderer;
@@ -136,7 +136,7 @@ pub use eis::EisGate;
 pub use gnoblin_config::{LogConsole, Logging, logging_from_environment};
 pub use gnoblin_proto::LOGOUT_EXIT_CODE;
 pub use gnoblin_types::Version;
-pub use gnoblin_wayland::{Extension, Observer, SessionSnapshot, default_privileged_socket_path};
+pub use gnoblin_wayland::{Extension, Observer, SessionSnapshot};
 pub use gnoblin_xwayland::xsettings::XSettings;
 pub use ipc::{IpcError, Privileged, SessionSync, guardian_from_environment};
 pub use log_store::open_log_file;
@@ -423,13 +423,6 @@ impl Compositor {
                 || gnoblin_wayland::DEFAULT_SOCKET_NAME.to_owned(),
                 |name| name.to_string_lossy().into_owned(),
             );
-        // The privileged display is named the same way, and read here for the same reason.
-        let privileged_display = config
-            .wayland
-            .privileged_socket_path
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned());
         let started_document = config.started_with.as_ref().map(gnoblin_config::Config::document_json);
         // The accepted document the session starts with asks for reduced motion the way a commit does: a plugin that commits no
         // document of its own would otherwise never see its setting take effect.
@@ -565,15 +558,10 @@ impl Compositor {
         // The guardian waits for this report before it starts anything else: the session's
         // later children need the display, and the plan ends the session when a required
         // variable is missing.
-        let mut environment = vec![
+        let environment = vec![
             ("WAYLAND_DISPLAY".to_owned(), display_name.clone()),
             ("GNOBLIN_IPC_SOCKET".to_owned(), path.display().to_string()),
         ];
-        // Only a session with a runtime directory has a privileged socket; without one the
-        // variable is left out, and the guardian then publishes nothing for it.
-        if let Some(name) = &privileged_display {
-            environment.push(("GNOBLIN_PRIVILEGED_DISPLAY".to_owned(), name.clone()));
-        }
         // The programs this process starts for the user (a plugin's, a shortcut's) get the same variables the guardian
         // gives the children it starts from now on, not the ones this process was started with: a nested session's
         // `WAYLAND_DISPLAY` is its host's.

@@ -2330,6 +2330,67 @@ fn the_accent_contrast_and_reduced_motion_are_read_from_the_settings_object_and_
     assert_eq!(motion.1.bool(), Ok(true));
 }
 
+/// `accent_colour` is the accent's exact colour, named or not, and `corner_radius` the published radius; both are read-only, start
+/// unset (the empty text, -1) and tell their changes. A plugin's write of `accent` is what `accent_colour` reads.
+#[test]
+fn the_accent_colour_and_corner_radius_are_read_only_readings_of_the_settings_object() {
+    let rig = Rig::new();
+    let appearance = root_appearance(&rig);
+    let radius = || rig.prop(appearance, "corner_radius").double().expect("a number");
+    assert_eq!(rig.text_of(appearance, "accent_colour"), "");
+    assert_eq!(radius(), -1.0);
+    let told = Told::default();
+    let _watching: Vec<_> = ["accent_colour", "corner_radius"]
+        .into_iter()
+        .map(|name| {
+            let member = rig.member(appearance, abi::MEMBER_PROPERTY, name);
+            let told = Rc::clone(&told);
+            rig.api
+                .listen(appearance, member, move |_, args| {
+                    told.borrow_mut().push((name, args[0].clone()));
+                    Ok(Val::None)
+                })
+                .expect("a listener")
+        })
+        .collect();
+
+    publish_accent(&rig, (0x35, 0x84, 0xe4));
+    rig.settle();
+    assert_eq!(rig.text_of(appearance, "accent"), "blue");
+    assert_eq!(
+        rig.text_of(appearance, "accent_colour"),
+        "#3584e4",
+        "a named accent as its colour"
+    );
+    publish_accent(&rig, (0x12, 0x34, 0x56));
+    rig.settle();
+    assert_eq!(
+        rig.text_of(appearance, "accent_colour"),
+        "#123456",
+        "the exact colour, not the nearest named accent"
+    );
+    rig.owner.publish("settings", "corner_radius", Value::Double(6.0));
+    rig.settle();
+    assert_eq!(radius(), 6.0);
+    rig.owner.publish("settings", "corner_radius", Value::Double(-1.0));
+    rig.settle();
+    assert_eq!(radius(), -1.0);
+    let names: Vec<&str> = told.borrow().iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        names,
+        ["accent_colour", "accent_colour", "corner_radius", "corner_radius"]
+    );
+
+    let write = |name: &str, value: Val| {
+        let member = rig.member(appearance, abi::MEMBER_PROPERTY, name);
+        rig.api.set(appearance, member, &value)
+    };
+    write("accent_colour", Val::Text("#ffffff".to_owned())).expect_err("read-only");
+    write("corner_radius", Val::Double(3.0)).expect_err("read-only");
+    write("accent", Val::Text("#abcdef".to_owned())).expect("a colour");
+    assert_eq!(rig.text_of(appearance, "accent_colour"), "#abcdef");
+}
+
 /// A write is the plugin's override of the `appearance` section: the document the host commits has it, the property reads it back and
 /// tells it, the compositor publishing the same value later tells nothing more, and `reset` takes it back.
 #[test]

@@ -304,6 +304,42 @@ fn a_view_with_a_source_draws_its_picture_where_it_sits() {
 }
 
 #[test]
+fn a_view_under_a_scaled_faded_node_is_drawn_scaled_and_faded() {
+    let (mut composer, output) = screen();
+    let source = NodeId::new(2);
+    let holder = NodeId::new(3);
+    add_source(&mut composer, source, Rect::new(0, 0, 40, 30));
+    composer.with_scene(|scene| {
+        scene
+            .insert(holder, NodeSpec::new(Rect::new(0, 0, 0, 0)))
+            .expect("a holder node");
+        let mut transform = *scene.transform(holder).expect("the holder's transform");
+        transform.base.offset.x = 100.0;
+        transform.base.offset.y = 100.0;
+        transform.base.scale = Vec3::new(0.5, 0.5, 1.0);
+        transform.opacity = 0.5;
+        scene.set_transform(holder, transform).expect("the holder is placed");
+    });
+    add_view(&mut composer, NodeId::new(1), Some(holder), Some(source));
+    composer.begin_frame();
+    let mut frame = OutputFrame::new();
+    composer.compose(output, &mut frame);
+    composer.end_frame();
+    let drawn: Vec<(Rect, f32)> = frame
+        .layers()
+        .iter()
+        .filter_map(|layer| match layer {
+            Layer::Surface(surface) if matches!(surface.source, SurfaceSource::Snapshot(_)) => {
+                Some((surface.dst, surface.opacity))
+            }
+            _ => None,
+        })
+        .collect();
+    // The picture is drawn at the View's own 40 by 30 and placed through the holder: half the size, half the offset.
+    assert_eq!(drawn, vec![(Rect::new(105, 110, 20, 15), 0.5)]);
+}
+
+#[test]
 fn a_view_without_a_source_draws_no_picture() {
     let (mut composer, output) = screen();
     add_view(&mut composer, NodeId::new(1), None, None);
@@ -3817,6 +3853,8 @@ fn queued_skipped(composer: &mut Composer, node: NodeId) -> Option<Vec<String>> 
 fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_flat() {
     use gnoblin_render::{Border, Shadow};
     let (mut composer, _output) = screen();
+    // A renderer that draws no effect on a layer a matrix places (the software renderer).
+    composer.set_spatial_effects(&[]);
     let node = NodeId::new(0x4000);
     let mut chain = Effects::new();
     chain
@@ -3851,7 +3889,7 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
 
     composer.with_scene(|scene| {
         scene
-            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
             .expect("a tilt");
     });
     composer.publish_skipped_effects();
@@ -3883,6 +3921,19 @@ fn an_effect_on_a_node_placed_in_3d_is_reported_skipped_and_cleared_when_it_is_f
         queued_skipped(&mut composer, node),
         Some(Vec::new()),
         "a node that is flat again gets the empty list back"
+    );
+
+    // A GPU renderer draws a border and a shadow on the node's plane, so a tilted node skips neither.
+    composer.set_spatial_effects(gnoblin_render_frame::capabilities::SPATIAL_EFFECTS);
+    composer.with_scene(|scene| {
+        scene
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
+            .expect("a tilt");
+    });
+    composer.publish_skipped_effects();
+    assert!(
+        queued_skipped(&mut composer, node).is_none_or(|list| list.is_empty()),
+        "a renderer that draws them on the plane skips nothing"
     );
 }
 
@@ -4120,6 +4171,7 @@ fn a_filter_whose_blur_the_renderer_does_not_draw_is_named_skipped_for_the_blur(
 #[test]
 fn an_effect_with_both_reasons_names_both_on_one_entry() {
     let (mut composer, _output) = screen();
+    composer.set_spatial_effects(&[]);
     let node = NodeId::new(0x4000);
     composer.with_scene(|scene| {
         scene
@@ -4127,7 +4179,7 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
             .expect("the node");
         scene.set_effects(node, border_and_shadow()).expect("the effects");
         scene
-            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(30.0))
+            .set_property(node, VisualProperty::RotationX, PropertyValue::Number(0.5))
             .expect("a tilt");
     });
     composer.take_tree_changes();
@@ -4140,6 +4192,14 @@ fn an_effect_with_both_reasons_names_both_on_one_entry() {
             "border: unsupported-by-renderer, unsupported-effect-on-3d".to_owned(),
             "shadow: unsupported-effect-on-3d".to_owned(),
         ])
+    );
+
+    // A renderer that draws them on the plane keeps only the reason that is its own.
+    composer.set_spatial_effects(gnoblin_render_frame::capabilities::SPATIAL_EFFECTS);
+    composer.publish_skipped_effects();
+    assert_eq!(
+        queued_skipped(&mut composer, node),
+        Some(vec!["border: unsupported-by-renderer".to_owned()])
     );
 }
 
@@ -5697,4 +5757,127 @@ fn releasing_every_lingering_window_removes_them_all() {
     composer.release_all_lingering();
     assert!(!composer.windows.contains_key(&window));
     assert!(!composer.scene.contains(node));
+}
+
+/// A window the plugin holds, with content, and its node.
+fn held_window(composer: &mut Composer) -> (WindowId, NodeId) {
+    plugin_writes_builtin_motion(composer, false);
+    let window = WindowId::new(1);
+    composer.insert_window(window, Rect::new(20, 30, 40, 50));
+    composer.set_window_content(window, Some(content()));
+    (window, node_of(composer, window))
+}
+
+#[test]
+fn every_transform_property_the_plugin_animates_plays_on_through_a_commit() {
+    for (key, value) in [
+        ("scale", TreeValue::ListDouble(vec![0.5, 0.5, 1.0])),
+        ("rotation", TreeValue::ListDouble(vec![0.25, 0.5, 1.5])),
+        ("z", TreeValue::Double(-40.0)),
+        ("x", TreeValue::Double(200.0)),
+        ("opacity", TreeValue::Double(0.2)),
+        ("corner_radius", TreeValue::Double(16.0)),
+    ] {
+        let (mut composer, _output) = screen();
+        let (window, node) = held_window(&mut composer);
+        composer.apply_plugin_motion(vec![Motion::Play(Animation {
+            node,
+            key: key.to_owned(),
+            value: value.clone(),
+            seconds: 0.2,
+            delay: 0.0,
+            group: None,
+            samples: vec![0.0, 0.5, 1.0],
+        })]);
+        composer.advance_motion(100);
+        let mid = *composer.scene.transform(node).expect("the node has a transform");
+        // The client commits a frame mid-way, which syncs its window.
+        composer.set_window_content(window, Some(content()));
+        let after = *composer.scene.transform(node).expect("the node has a transform");
+        assert_eq!(
+            after, mid,
+            "{key}: a commit leaves the animated value where the track put it"
+        );
+        composer.advance_motion(100);
+        let end = *composer.scene.transform(node).expect("the node has a transform");
+        let landed = match (key, &value) {
+            ("scale", _) => end.base.scale == Vec3::new(0.5, 0.5, 1.0),
+            ("rotation", _) => end.base.rotation == Vec3::new(0.25, 0.5, 1.5),
+            ("z", _) => end.base.offset.z == -40.0,
+            ("x", _) => end.base.offset.x == 200.0,
+            ("opacity", _) => end.opacity == 0.2,
+            _ => end.corner_radius == 16.0,
+        };
+        assert!(landed, "{key}: the track lands on its target: {end:?}");
+    }
+}
+
+#[test]
+fn a_scale_rotation_and_depth_the_plugin_wrote_survive_a_commit_and_a_new_placement_still_moves_them() {
+    let (mut composer, _output) = screen();
+    let (window, node) = held_window(&mut composer);
+    let mut written = *composer.scene.transform(node).expect("the node has a transform");
+    written.base.scale = Vec3::new(0.5, 0.5, 1.0);
+    written.base.rotation = Vec3::new(0.0, 0.5, 0.0);
+    written.base.offset.z = -10.0;
+    composer.with_scene(|scene| {
+        scene
+            .set_transform(node, written)
+            .expect("the scene takes the transform")
+    });
+    composer.set_window_content(window, Some(content()));
+    assert_eq!(
+        composer.scene.transform(node).copied(),
+        Some(written),
+        "the plugin's own values stay through the commit"
+    );
+    let mut base = gnoblin_types::Transform::IDENTITY;
+    base.scale = Vec3::new(2.0, 2.0, 1.0);
+    composer.place_window_animated(window, Rect::new(20, 30, 40, 50), base);
+    let placed = composer.scene.transform(node).expect("the node has a transform");
+    assert_eq!(
+        placed.base.scale,
+        Vec3::new(2.0, 2.0, 1.0),
+        "a placement of the compositor's lands its scale"
+    );
+}
+
+/// A `camera` node whose `projection` is `perspective` places its children through a perspective matrix, which the GPU
+/// renderers draw as they draw any 3D layer; with `orthographic` an upright child is a flat rectangle again.
+#[test]
+fn a_perspective_camera_node_places_its_children_in_perspective() {
+    let (mut composer, _output) = screen();
+    let (camera, card) = (NodeId::new(0x9001), NodeId::new(0x9002));
+    composer.with_scene(|scene| {
+        scene
+            .insert(camera, NodeSpec::new(Rect::new(0, 0, 800, 600)))
+            .expect("a camera node");
+        scene.set_class(camera, Some("camera".to_owned())).expect("its class");
+        let mut spec = NodeSpec::new(Rect::new(0, 0, 200, 100));
+        spec.parent = Some(camera);
+        scene.insert(card, spec).expect("a card under it");
+    });
+    let output = Rect::new(0, 0, 800, 600);
+    assert!(
+        composer.model(card, output).is_none(),
+        "an orthographic camera draws the card flat"
+    );
+    composer.with_scene(|scene| {
+        scene
+            .set_value(camera, "projection", TreeValue::Text("perspective".to_owned()))
+            .expect("the projection")
+    });
+    let model = composer
+        .model(card, output)
+        .expect("a matrix places a child of a perspective camera");
+    assert!(
+        !model.matrix.is_planar(),
+        "the matrix carries the perspective: {model:?}"
+    );
+    composer.with_scene(|scene| {
+        scene
+            .set_value(camera, "projection", TreeValue::Text("orthographic".to_owned()))
+            .expect("the projection")
+    });
+    assert!(composer.model(card, output).is_none());
 }

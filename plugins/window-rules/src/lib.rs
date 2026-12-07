@@ -1,10 +1,12 @@
 //! Bundled plugin `window-rules`: the `window-rules` block of `config.kdl`. Each `rule` matches windows (app id, title, X11 class
 //! and instance, kind, Xwayland, parent, workspace, output) and says how they open and how they look.
 //!
-//! - What a window gets when it opens (float or tile, size, position, centre, workspace, output, focus, fullscreen, maximised) is
+//! - What a window gets when it opens (float or tile, size, position, centre, cascade, workspace, output, focus, fullscreen, maximised) is
 //!   applied once, when it first maps, and never again: a title that changes later cannot move a window the user moved.
 //! - What a window has while it matches (keep above, sticky, no frame, idle inhibition, opacity and the look) follows the window:
-//!   a title or app id that changes into or out of a rule's match turns it on or off.
+//!   a title or app id that changes into or out of a rule's match turns it on or off. Keep above and sticky are the rule's word
+//!   only: std holds keep above and `window-state` holds sticky (`window-state::sticky-rule`), and a choice the user made (the
+//!   window menu's Always on top, the `window-state::sticky` key) wins over it.
 //! - The block comes from the core (`g.config()`), so a mistake is logged with its file and line, and a rule with a mistake is
 //!   left out. A saved change reaches `on_config` without a reload of the plugin: what windows have while they match is worked out
 //!   again for every window; what they get when they open applies to windows opened after it, and again to the open ones only for
@@ -18,7 +20,7 @@ mod config;
 mod rules;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
@@ -27,16 +29,18 @@ use gnoblin::host::{LogLevel, NodeId, Value as NodeValue};
 use gnoblin::std::prelude::*;
 use gnoblin::std::{
     Border as StyleBorder, ClientStyle, CornerRadius, LayoutRect, Shadow as StyleShadow, StyleQuery, WindowState,
-    Workspace, Workspaces,
+    Workspaces,
 };
-use gnoblin::{Client, IdleInhibitor};
+use gnoblin::{Client, IdleInhibitor, Val};
 
-use rules::{Facts, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
+use rules::{Facts, Frame, IdleInhibit, OnOpen, Rule, WhileMatched, resolve};
 
 /// The node tag that asks the frame plugin to leave a window bare.
 const FRAMELESS_TAG: &str = "frameless";
 /// Who holds the idle inhibition, as the session lists it.
 const IDLE_HOLDER: &str = "window-rules";
+/// The export of `window-state` that takes a rule's word that a window is sticky. `window-state` owns whether a window is sticky.
+const STICKY_RULE: &str = "window-state::sticky-rule";
 
 struct State {
     g: Gnoblin,
@@ -45,8 +49,6 @@ struct State {
     applied: HashMap<String, WhileMatched>,
     /// The one style selection of each window the rules styled, by id.
     selections: HashMap<String, ClientStyle>,
-    /// The windows a rule makes sticky.
-    sticky: HashSet<String>,
     /// The windows that had the keyboard, the latest last: a window that opens without taking it gives it back to the one before it,
     /// which std may have already taken it from.
     focus_order: Vec<String>,
@@ -64,7 +66,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
         rules,
         applied: HashMap::new(),
         selections: HashMap::new(),
-        sticky: HashSet::new(),
         focus_order: Vec::new(),
         inhibitor: None,
     }));
@@ -125,7 +126,6 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 refresh_idle(&shared, &g)
             })?;
     }
-    watch_workspaces(&shared, g)?;
     {
         let shared = Rc::clone(&shared);
         host.on_config(move |_, block| {
@@ -226,7 +226,7 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
         client.set_floating(floating)?;
     }
     if on_open.places() {
-        place(client, on_open)?;
+        place(g, client, on_open)?;
     }
     let window_state = WindowState::get(&std)?;
     if on_open.maximised == Some(true) {
@@ -255,8 +255,9 @@ fn open(g: &Gnoblin, client: &Client, on_open: &OnOpen, before: Option<&str>) ->
 
 /// Floats the window at the size and place its rules give, on the work area of its output, and puts it there now. The size is the
 /// content's; the position and the centring are the frame's (the content with the room its frame takes round it). A frame that comes
-/// later keeps its place: std moves the content in by what the frame takes.
-fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
+/// later keeps its place: std moves the content in by what the frame takes. With `cascade true`, a centred or positioned window steps
+/// down and right off the windows already on its output and workspace ([`rules::cascade`]).
+fn place(g: &Gnoblin, client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     let Some(area) = client.output()?.map(|output| output.area()).transpose()?.flatten() else {
         return Ok(());
     };
@@ -279,6 +280,24 @@ fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     } else {
         (client.x()?, client.y()?)
     };
+    let (x, y) = if on_open.cascade == Some(true) && (on_open.centre == Some(true) || on_open.position.is_some()) {
+        let wanted = Frame {
+            x: x - inset.left,
+            y: y - inset.top,
+            width: frame_width,
+            height: frame_height,
+        };
+        let room = Frame {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+        };
+        let spot = rules::cascade(wanted, &neighbours(g, client)?, room);
+        (spot.x + inset.left, spot.y + inset.top)
+    } else {
+        (x, y)
+    };
     let rect = LayoutRect {
         x: x.round(),
         y: y.round(),
@@ -294,6 +313,32 @@ fn place(client: &Client, on_open: &OnOpen) -> gnoblin::Result<()> {
     client.set_width(rect.width)?;
     client.set_height(rect.height)?;
     Ok(())
+}
+
+/// The frames of the other windows on `client`'s output and workspace, which `cascade true` steps a window off.
+fn neighbours(g: &Gnoblin, client: &Client) -> gnoblin::Result<Vec<Frame>> {
+    let id = client.id()?;
+    let output = client.output()?.map(|output| output.id()).transpose()?;
+    let workspace = client.workspace()?.map(|workspace| workspace.id()).transpose()?;
+    let mut frames = Vec::new();
+    for other in g.clients()?.to_list()? {
+        if other.id()? == id || !other.alive()? {
+            continue;
+        }
+        let other_output = other.output()?.map(|output| output.id()).transpose()?;
+        let other_workspace = other.workspace()?.map(|workspace| workspace.id()).transpose()?;
+        if other_output != output || other_workspace != workspace {
+            continue;
+        }
+        let inset = other.frame_inset()?;
+        frames.push(Frame {
+            x: other.x()? - inset.left,
+            y: other.y()? - inset.top,
+            width: other.width()? + inset.left + inset.right,
+            height: other.height()? + inset.top + inset.bottom,
+        });
+    }
+    Ok(frames)
 }
 
 /// Gives `client` what its rules say it has while it matches, and takes away what it no longer matches.
@@ -336,15 +381,11 @@ fn follow(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
             style(shared, &std, &id, &wanted)?;
         }
     }
-    {
-        let mut state = shared.borrow_mut();
-        if wanted.sticky == Some(true) {
-            state.sticky.insert(id.clone());
-        } else {
-            state.sticky.remove(&id);
-        }
-        state.applied.insert(id, wanted);
+    let sticky = wanted.sticky == Some(true);
+    if sticky != (had.sticky == Some(true)) {
+        sticky_rule(g, &id, sticky);
     }
+    shared.borrow_mut().applied.insert(id, wanted);
     refresh_idle(shared, g)
 }
 
@@ -421,7 +462,6 @@ fn closed(shared: &Shared, g: &Gnoblin, client: &Client) -> gnoblin::Result<()> 
     };
     let selection = {
         let mut state = shared.borrow_mut();
-        state.sticky.remove(&id);
         state.focus_order.retain(|held| *held != id);
         state.applied.remove(&id);
         state.selections.remove(&id)
@@ -469,44 +509,17 @@ fn refresh_idle(shared: &Shared, g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// Sticky windows go with the workspace an output shows: when one is shown, the sticky windows of that output move to it.
-fn watch_workspaces(shared: &Shared, g: &Gnoblin) -> gnoblin::Result<()> {
-    let workspaces = Workspaces::get(&g.objects()?.std()?)?;
-    for workspace in workspaces.list()? {
-        watch_workspace(shared, &workspace)?;
+/// Gives `window-state`, which holds whether a window is sticky, the rule's word for the window `id`. Without `window-state` no
+/// window is sticky, and the log says why.
+fn sticky_rule(g: &Gnoblin, id: &str, sticky: bool) {
+    if let Err(error) = g.call_export(STICKY_RULE, &[Val::Text(id.to_owned()), Val::Bool(sticky)]) {
+        g.host().log_at(
+            LogLevel::Warn,
+            &format!(
+                "window-rules: the rule's sticky {sticky} for the window {id} needs the window-state plugin: {error}"
+            ),
+        );
     }
-    let shared = Rc::clone(shared);
-    workspaces
-        .on_added(move |g, workspace| logged(g, watch_workspace(&shared, &workspace)))?
-        .keep();
-    Ok(())
-}
-
-fn watch_workspace(shared: &Shared, workspace: &Workspace) -> gnoblin::Result<()> {
-    let shared = Rc::clone(shared);
-    let shown = workspace.clone();
-    workspace
-        .on_shown(move |g, output| logged(g, bring_sticky(&shared, g, &shown, output)))?
-        .keep();
-    Ok(())
-}
-
-/// Moves the sticky windows of the output `output` to `workspace`, which it shows now.
-fn bring_sticky(shared: &Shared, g: &Gnoblin, workspace: &Workspace, output: u64) -> gnoblin::Result<()> {
-    let sticky: Vec<String> = shared.borrow().sticky.iter().cloned().collect();
-    let clients = g.clients()?;
-    for id in sticky {
-        let Some(client) = clients.get_by_id(&id)? else {
-            continue;
-        };
-        let on_output = client
-            .output()?
-            .is_some_and(|shown| shown.id().is_ok_and(|shown| shown == output.to_string()));
-        if on_output {
-            client.move_to_workspace(workspace)?;
-        }
-    }
-    Ok(())
 }
 
 /// The block changed: its rules replace the ones in force.

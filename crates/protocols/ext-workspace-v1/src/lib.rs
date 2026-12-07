@@ -28,8 +28,8 @@
 //! ## Who may bind it
 //!
 //! The list names every workspace the user has, which is the shape of their work, so the manager is a privileged
-//! global ([`crate::access::Global::Workspace`]): the session's panels and tools see it on the privileged socket, an
-//! application on the ordinary socket does not, and a sandbox never does.
+//! global ([`crate::access::Global::Workspace`]): every connection on the session socket sees it, as on sway, and a
+//! sandbox never does.
 //!
 //! ## Failure modes
 //!

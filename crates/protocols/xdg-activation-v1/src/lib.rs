@@ -16,7 +16,7 @@
 //!    it on an input event, which is the protocol's own way of saying "the user just
 //!    did something here" — a click on a link, a key that opened a window. Only
 //!    serials this session issued are accepted, so a client cannot invent one.
-//! 2. **A privileged or trusted connection.** A plugin asks for a token as part of
+//! 2. **A trusted connection.** A plugin asks for a token as part of
 //!    launching something, and the plugin is the session's own process.
 //!
 //! Anything else is refused, and a refused mint leaves the token nonexistent, so a
@@ -148,7 +148,7 @@ const ISSUED_SERIALS: usize = 64;
 struct XdgActivationV1Minted {
     /// The authority's identity for it.
     token: TokenId,
-    /// Whether a privileged or trusted connection (the session's launcher or plugin) minted it, rather than an
+    /// Whether a trusted connection (the session's launcher or plugin) minted it, rather than an
     /// application with a click's serial. A window that redeems such a token was started by a launcher.
     launcher: bool,
 }
@@ -241,15 +241,15 @@ impl XdgActivationV1 {
 /// This is the body of Smithay's `token_created`, which the compositor's handler calls.
 pub fn token_created<D: Host>(state: &mut D, token: &XdgActivationToken, data: &XdgActivationTokenData) -> bool {
     let serial = data.serial.as_ref().map(|(serial, _seat)| u32::from(*serial));
-    // A sandboxed client is not privileged, but it is a real application asking on
-    // its own behalf: it needs the same trusted context every other application
-    // needs, so sandboxing neither helps nor hurts here.
+    // A sandboxed client is a real application asking on its own behalf: it needs the
+    // same trusted context every other application needs, so sandboxing neither helps
+    // nor hurts here.
     let trusted_context = serial.is_some_and(|serial| state.activation().issued(serial));
-    let privileged = data
+    let trusted = data
         .client_id
         .as_ref()
-        .is_some_and(|client| matches!(state.client_role(client), ClientRole::Privileged | ClientRole::Trusted));
-    if !trusted_context && !privileged {
+        .is_some_and(|client| state.client_role(client) == ClientRole::Trusted);
+    if !trusted_context && !trusted {
         log::debug!(area = "activation", ?serial, "a token was refused: no trusted context");
         return false;
     }
@@ -302,7 +302,7 @@ pub fn token_created<D: Host>(state: &mut D, token: &XdgActivationToken, data: &
         token.as_str().to_owned(),
         XdgActivationV1Minted {
             token: token_id,
-            launcher: privileged,
+            launcher: trusted,
         },
     );
     log::debug!(area = "activation", leader, ?serial, "token minted");

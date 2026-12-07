@@ -34,6 +34,10 @@ pub fn profile_directory() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("gnoblin").join("dconf"))
 }
 
+/// The directory, inside the profile directory, that the guardian puts first on `XDG_CONFIG_DIRS`. It holds only
+/// `gtk-3.0/settings.ini`, which GTK 3 reads from every configuration directory.
+pub const CONFIG_DIR: &str = "xdg";
+
 /// The profile dconf reads: the Gnoblin layer first, then the user's own database for keys the
 /// layer does not set.
 #[must_use]
@@ -41,19 +45,32 @@ pub fn profile_text(directory: &Path) -> String {
     format!("file-db:{}\nuser-db:user\n", directory.join(DATABASE).display())
 }
 
-/// Writes the layer for `settings` into `directory` when `mode` is on, and its profile beside it.
+/// The `gtk-3.0/settings.ini` GTK 3 reads for the one setting GSettings does not carry: its dark variant. GTK 3 has no
+/// colour-scheme key and ships no Adwaita-dark theme, so `gtk-application-prefer-dark-theme` is how a dark preference reaches
+/// it: it loads the dark variant of the theme dconf names. A user's own `~/.config/gtk-3.0/settings.ini` is read after this
+/// one and wins.
+#[must_use]
+pub fn gtk3_settings_text(settings: &DesktopSettings) -> String {
+    let dark = settings.colour_scheme == ColourScheme::PreferDark;
+    format!("[Settings]\ngtk-application-prefer-dark-theme={dark}\n")
+}
+
+/// Writes the layer for `settings` into `directory` when `mode` is on, and its profile and GTK 3's settings.ini beside it.
 ///
 /// A switched-off mode writes nothing, so an earlier session's layer is left for the next one to
 /// rewrite and is never read while the mode is off, because the guardian exports no profile.
 ///
 /// # Errors
 ///
-/// The I/O error when the keyfile or the profile cannot be written.
+/// The I/O error when the keyfile, the profile or the settings.ini cannot be written.
 pub fn write_layer(settings: &DesktopSettings, mode: Mode, directory: &Path) -> std::io::Result<Written> {
     let switch = Switch::from_enabled(mode != Mode::Off);
     let written = apply(&publish(settings), switch, directory)?;
     if switch.is_on() {
         std::fs::write(directory.join(PROFILE), profile_text(directory))?;
+        let gtk3 = directory.join(CONFIG_DIR).join("gtk-3.0");
+        std::fs::create_dir_all(&gtk3)?;
+        std::fs::write(gtk3.join("settings.ini"), gtk3_settings_text(settings))?;
     }
     Ok(written)
 }
@@ -248,7 +265,7 @@ impl LinkedAgent for DconfLayer {
 
 #[cfg(test)]
 mod tests {
-    use super::{DATABASE, DconfLayer, PROFILE, write_layer};
+    use super::{CONFIG_DIR, DATABASE, DconfLayer, PROFILE, write_layer};
     use gnoblin_compat_core::{DesktopSettings, Mode};
     use gnoblin_service_core::{Fields, LinkedAgent, ObjectId, ObjectView, Observation, Revision, TypeKey, Value};
 
@@ -293,6 +310,30 @@ mod tests {
         let target = directory.path().join("dconf");
         write_layer(&DesktopSettings::default(), Mode::Off, &target).expect("nothing to write");
         assert!(!target.exists());
+    }
+
+    fn gtk3_ini(directory: &std::path::Path) -> String {
+        std::fs::read_to_string(directory.join(CONFIG_DIR).join("gtk-3.0").join("settings.ini"))
+            .expect("the settings.ini is written")
+    }
+
+    /// GTK 3 has no colour-scheme key and no Adwaita-dark of its own, so the layer's settings.ini asks for the dark variant while
+    /// the scheme prefers dark, and follows a change of the scheme.
+    #[test]
+    fn the_gtk3_settings_ini_asks_for_the_dark_variant_while_dark_is_preferred() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let mut layer = started(directory.path(), &settings_view(&[]));
+        assert_eq!(
+            gtk3_ini(directory.path()),
+            "[Settings]\ngtk-application-prefer-dark-theme=false\n"
+        );
+        layer.observe(&changed(SETTINGS, "color_scheme", Value::Uint(1)));
+        assert_eq!(
+            gtk3_ini(directory.path()),
+            "[Settings]\ngtk-application-prefer-dark-theme=true\n"
+        );
+        layer.observe(&changed(SETTINGS, "color_scheme", Value::Uint(2)));
+        assert!(gtk3_ini(directory.path()).ends_with("=false\n"));
     }
 
     /// The id of the compositor's `settings` object in these tests.

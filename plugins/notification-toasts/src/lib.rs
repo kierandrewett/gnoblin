@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gnoblin::Gnoblin;
-use gnoblin::host::{Host, Node, NodeId};
+use gnoblin::host::{Node, NodeId};
 use gnoblin::services::notifications::{Notifications, ServerOptions};
 use gnoblin::services::prelude::ObjectsServicesExt as _;
 use iced_core::alignment::Vertical;
@@ -41,6 +41,37 @@ const FADE_OUT_MS: u32 = 300;
 
 const FILL: Color = Color::from_rgb8(0x45, 0x47, 0x5a);
 const TEXT: Color = Color::from_rgb8(0xcd, 0xd6, 0xf4);
+/// The corner radius while `appearance.radius` sets none.
+const RADIUS: f64 = 10.0;
+
+/// The `appearance` object's accent (none while it sets none: the card has no edge) and corner radius (else [`RADIUS`]).
+#[derive(Clone, Copy)]
+struct Look {
+    accent: Option<Color>,
+    radius: f64,
+}
+
+impl Look {
+    fn of(g: &Gnoblin) -> Look {
+        let appearance = g.appearance().ok();
+        let accent = appearance
+            .as_ref()
+            .and_then(|appearance| appearance.accent_colour().ok())
+            .and_then(|colour| hex(&colour));
+        let radius = appearance
+            .and_then(|appearance| appearance.corner_radius().ok())
+            .filter(|radius| *radius >= 0.0)
+            .unwrap_or(RADIUS);
+        Look { accent, radius }
+    }
+}
+
+/// The colour `#rrggbb` spells, as `accent_colour` writes it.
+fn hex(text: &str) -> Option<Color> {
+    let digits = text.strip_prefix('#').filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color::from_rgb8(red, green, blue))
+}
 
 /// What the plugin keeps: the painter and the toasts that are up, top to bottom.
 struct Toasts {
@@ -76,7 +107,7 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
                 &notification.summary().unwrap_or_default(),
                 &notification.body().unwrap_or_default(),
             );
-            if let Err(error) = show(&toasts, g.host(), &text) {
+            if let Err(error) = show(&toasts, g, &text) {
                 g.log(&format!(
                     "notification-toasts: the notification's toast failed: {error}"
                 ));
@@ -94,18 +125,19 @@ fn main(g: &Gnoblin) -> gnoblin::Result<()> {
     Ok(())
 }
 
-/// The card: the message on the toast's fill.
-fn view(message: &str) -> Element<'static, (), Theme, Renderer> {
+/// The card: the message on the toast's fill, edged with the accent when there is one.
+fn view(message: &str, look: Look) -> Element<'static, (), Theme, Renderer> {
     container(text(message.to_owned()).size(13).color(TEXT))
         .padding(14)
         .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Vertical::Center)
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(Background::Color(FILL)),
             border: Border {
-                radius: 10.0.into(),
-                ..Border::default()
+                color: look.accent.unwrap_or(Color::TRANSPARENT),
+                width: if look.accent.is_some() { 2.0 } else { 0.0 },
+                radius: (look.radius as f32).into(),
             },
             ..container::Style::default()
         })
@@ -113,7 +145,9 @@ fn view(message: &str) -> Element<'static, (), Theme, Renderer> {
 }
 
 /// Shows `message` in a toast that fades in, holds, fades out and goes.
-fn show(toasts: &Rc<RefCell<Toasts>>, host: &Host, message: &str) -> gnoblin::Result<()> {
+fn show(toasts: &Rc<RefCell<Toasts>>, g: &Gnoblin, message: &str) -> gnoblin::Result<()> {
+    let host = g.host();
+    let look = Look::of(g);
     let (sx, sy, sw) = host
         .outputs()?
         .into_iter()
@@ -134,13 +168,14 @@ fn show(toasts: &Rc<RefCell<Toasts>>, host: &Host, message: &str) -> gnoblin::Re
     node.set("y", sy + TOP + below * (HEIGHT + GAP))?;
     node.set("width", WIDTH)?;
     node.set("height", HEIGHT)?;
+    node.set("corner_radius", look.radius)?;
     node.set("input", false)?;
     node.set("opacity", 0.0)?;
     host.insert_on_top(&node)?;
     let scale = node.get_f64("buffer_scale").unwrap_or(1.0).max(1.0);
     {
         let mut held = toasts.borrow_mut();
-        held.painter.paint(&node, view(message), WIDTH, HEIGHT, scale)?;
+        held.painter.paint(&node, view(message, look), WIDTH, HEIGHT, scale)?;
         held.up.push(node.id());
     }
     node.set_animated("opacity", 1.0, FADE_IN_S)?;

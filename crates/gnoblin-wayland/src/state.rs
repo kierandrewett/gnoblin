@@ -42,7 +42,7 @@ use smithay::wayland::pointer_constraints::PointerConstraintsState;
 use smithay::wayland::pointer_gestures::PointerGesturesState;
 use smithay::wayland::presentation::PresentationState;
 use smithay::wayland::relative_pointer::RelativePointerManagerState;
-use smithay::wayland::security_context::{SecurityContextListenerSource, SecurityContextState};
+use smithay::wayland::security_context::SecurityContextState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::selection::ext_data_control::DataControlState as ExtDataControlState;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
@@ -591,7 +591,7 @@ pub struct State {
     /// `wp_security_context_v1` hands the compositor a listening socket during a
     /// dispatch, and only the loop can watch one, so the source is queued here and
     /// taken by [`crate::Server`] on the same turn.
-    pub(crate) pending_contexts: Vec<SecurityContextListenerSource>,
+    pub(crate) pending_contexts: Vec<gnoblin_wayland_protocols::wp_security_context_v1::PendingContext>,
     /// The session's turn counter: the only clock the protocol side reads, so a token's
     /// lifetime is measured in the work the session did rather than in seconds.
     pub(crate) turn: Tick,
@@ -1299,8 +1299,7 @@ impl State {
         }
         // A role the compositor promised to the process takes the place of the socket's
         // default. Only an unprivileged connection can be promoted: a sandboxed one
-        // stays sandboxed whatever a promise says, and the privileged socket already
-        // sees more than either single-purpose role.
+        // stays sandboxed whatever a promise says.
         let role = match role {
             ClientRole::Unprivileged => pid.and_then(|pid| self.access.promised(pid)).unwrap_or(role),
             _ => role,
@@ -1383,20 +1382,28 @@ impl State {
     /// Accepts a connection that arrived through a `wp_security_context_v1` sandbox.
     ///
     /// The connection is a client of its own — it has its own registry, its own
-    /// objects and its own resources — and it is marked sandboxed before its first
-    /// request is dispatched, so it never sees a privileged global.
-    pub(crate) fn accept_sandbox(&mut self, stream: std::os::unix::net::UnixStream) -> std::io::Result<Client> {
+    /// objects and its own resources — and it is marked sandboxed, bounded by `creator` (the role of the connection
+    /// that created the security context), before its first request is dispatched, so it never sees a privileged
+    /// global nor more than its creator.
+    pub(crate) fn accept_sandbox(
+        &mut self,
+        stream: std::os::unix::net::UnixStream,
+        creator: ClientRole,
+    ) -> std::io::Result<Client> {
         let client = self.insert_client(
             stream,
             Arc::new(crate::glue::ClientState::new(&self.access)),
             ClientRole::Sandboxed,
         )?;
-        log::debug!(area = "access", client = ?client.id(), "a sandboxed connection joined");
+        self.access.bound_by(&client.id(), creator);
+        log::debug!(area = "access", client = ?client.id(), creator = creator.as_str(), "a sandboxed connection joined");
         Ok(client)
     }
 
     /// The listeners `wp_security_context_v1` created, for the event loop to watch.
-    pub(crate) fn take_pending_contexts(&mut self) -> Vec<SecurityContextListenerSource> {
+    pub(crate) fn take_pending_contexts(
+        &mut self,
+    ) -> Vec<gnoblin_wayland_protocols::wp_security_context_v1::PendingContext> {
         std::mem::take(&mut self.pending_contexts)
     }
 
@@ -2377,10 +2384,7 @@ impl State {
     /// same gates every input event meets, and then routed as a wheel is.
     pub(crate) fn input_scroll(&mut self, scroll: gnoblin_wayland_protocols::zwlr_virtual_pointer_v1::ScrollFrame) {
         if !self.input_filtered {
-            let filtered = self.plugin_hooks.filter_input(
-                crate::plugin_hooks::HookedInput::Scroll(scroll),
-                crate::plugin_hooks::monotonic_us(),
-            );
+            let filtered = self.filter_input(crate::plugin_hooks::HookedInput::Scroll(scroll));
             self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
             return;
         }
@@ -5001,13 +5005,19 @@ impl Host for State {
         // `compose` and `cover_frame` clear the frame, and clearing drops the magnified view
         // and colour transform, so the settings are applied after them. A locked session
         // draws no accessibility, so the lock cover reads the same whatever the user has set.
+        // The plugin's colour transform of the output (a night light, the screen's `colour_matrix`) applies after the
+        // accessibility filter, and on the lock cover too.
+        let screen_colour = self.screen_colour(output);
         let settings = if self.lock.state() == LockState::Unlocked {
             crate::server::VisualAccessibilitySettings {
                 magnifier_zoom: self.composer.zoom(),
-                colour_matrix: self.composer.colour_filter(),
+                colour_matrix: crate::screen_switches::then_colour(self.composer.colour_filter(), screen_colour),
             }
         } else {
-            crate::server::VisualAccessibilitySettings::default()
+            crate::server::VisualAccessibilitySettings {
+                colour_matrix: screen_colour,
+                ..crate::server::VisualAccessibilitySettings::default()
+            }
         };
         let changed = if self.lock.state() == LockState::Unlocked {
             let changed = self.composer.compose(output, frame);
@@ -5074,10 +5084,7 @@ impl Host for State {
         // The plugins' input filters see the event before anything routes it, and what they inject is routed right after it. The
         // routing below runs once for the filtered event and once for each injected one, none of which meets the filters again.
         if !self.input_filtered {
-            let filtered = self.plugin_hooks.filter_input(
-                crate::plugin_hooks::HookedInput::Event(event),
-                crate::plugin_hooks::monotonic_us(),
-            );
+            let filtered = self.filter_input(crate::plugin_hooks::HookedInput::Event(event));
             self.route_filtered(filtered.event.into_iter().chain(filtered.injected));
             return;
         }

@@ -16,8 +16,10 @@ use super::desktop_windows::{
 };
 use super::native_workspaces::Panel;
 
-/// The evdev code of the key `2`.
+/// The evdev codes of the keys `1`, `2` and `S`.
+const KEY_1: u32 = 2;
 const KEY_2: u32 = 3;
+const KEY_S: u32 = 31;
 /// The left pointer button.
 const BUTTON_LEFT: u32 = 0x110;
 /// How long a test waits to see that something does not happen.
@@ -155,8 +157,8 @@ fn what_a_window_gets_when_it_opens_is_applied_once_and_a_move_after_a_title_cha
             .is_some_and(|(x, y, width, height)| x == 100.0 && y >= 50.0 && width == 400.0 && height == 300.0)
     });
     // A move the user makes stays: a title that changes later does not run the opening again.
-    let mut keys = Typist::connect(&session.wayland_privileged());
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     super_drag(&mut session, &mut keys, &mut pointer, "placed", 120);
     session.wait_for("Super+drag moves placed to x 220", |session| {
         rect_of(session, "placed").is_some_and(|rect| (rect.0 - 220.0).abs() < 1.0)
@@ -211,12 +213,23 @@ fn what_a_window_gets_when_it_opens_is_applied_once_and_a_move_after_a_title_cha
 
     // Sticky: the window goes with the workspace its output shows.
     let _pinned = open(&mut session, "pinned", (300, 200));
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     keys.super_plus(KEY_2);
     session.wait_for("Super+2 shows workspace 2", |_| panel.active() == ["2"]);
+    // Workspace 1's windows stay drawn while the switch slides; once first is hidden, so is every window left on workspace 1.
+    session.wait_for("first is hidden with workspace 1", |session| {
+        flag(session, "first", "visible") == Some(false)
+    });
     session.wait_for("pinned still shows on workspace 2", |session| {
         flag(session, "pinned", "visible") != Some(false)
     });
+    std::thread::sleep(QUIET);
+    assert_ne!(
+        flag(&session, "pinned", "visible"),
+        Some(false),
+        "pinned stays shown\n{}",
+        session.log_text()
+    );
     session.wait_for("elsewhere shows on workspace 2", |session| {
         flag(session, "elsewhere", "visible") != Some(false)
     });
@@ -251,7 +264,7 @@ fn what_a_window_has_while_it_matches_follows_its_title_and_a_saved_block_applie
         line.contains("window-rules: the session is kept awake")
     });
     // Kept above: a click on the other window raises it under the follower.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
     click_corner(&mut session, &mut pointer, "other");
     assert_eq!(top_window(&session).as_deref(), Some("follower"));
 
@@ -342,7 +355,7 @@ fn the_users_always_on_top_wins_over_a_rule_and_a_title_change_does_not_take_it_
     );
     let _other = open(&mut session, "other", (300, 200));
     let mut lifted = open(&mut session, "lifted", (300, 200));
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), SCREEN);
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
 
     // The rule keeps lifted above: a click on the other window raises it under lifted.
     lifted.set_title(0, "up");
@@ -410,6 +423,69 @@ fn a_fullscreen_window_covers_a_kept_above_one_until_it_leaves_fullscreen() {
     other.unfullscreen(0);
     session.wait_for("lifted is on top again", |session| {
         flag(session, "other", "fullscreen") != Some(true) && top_window(session).as_deref() == Some("lifted")
+    });
+    assert!(session.exited().is_none(), "{}", session.log_text());
+}
+
+/// Whether the window of `app` is shown: the tree carries `visible` false for a hidden one.
+fn shown(session: &Gnoblin, app: &str) -> bool {
+    flag(session, app, "visible") != Some(false)
+}
+
+#[test]
+fn the_sticky_key_turns_a_rules_sticky_off_for_that_window_and_on_again() {
+    let (_prefix, mut session) = start(&format!(
+        "{FOUR}{NO_PINGS}window-rules {{\n    rule \"pinned\" {{\n        match app-id=\"pinned\"\n        sticky true\n    }}\n}}\n\
+         shortcuts {{\n    sticky binding=\"Super+Shift+s\" call=\"window-state::sticky\"\n}}\n"
+    ));
+    session.wait_log("window-rules read its block", |line| {
+        line.contains("window-rules: rules in force:")
+    });
+    session.wait_log("the shortcuts are bound", |line| line.contains("shortcuts: "));
+    let _other = open(&mut session, "other", (300, 200));
+    let _pinned = open(&mut session, "pinned", (300, 200));
+    let mut keys = Typist::connect(&session.wayland());
+    let mut pointer = Pointer::connect(&session.wayland(), SCREEN);
+    let mut panel = Panel::connect(&session.wayland());
+    session.wait_for("workspace 1 shows", |_| panel.active() == ["1"]);
+
+    // The rule's sticky: pinned goes along to workspace 2 and back.
+    keys.super_plus(KEY_2);
+    session.wait_for("pinned shows on workspace 2, other does not", |session| {
+        panel.active() == ["2"] && shown(session, "pinned") && !shown(session, "other")
+    });
+    keys.super_plus(KEY_1);
+    session.wait_for("back on workspace 1, both show", |session| {
+        panel.active() == ["1"] && shown(session, "pinned") && shown(session, "other")
+    });
+
+    // The key turns it off for pinned: it stays on workspace 1.
+    click_corner(&mut session, &mut pointer, "pinned");
+    keys.super_shift_plus(KEY_S);
+    // Nothing in the tree says a window is sticky: give the plugin time to hear the key before the switch.
+    std::thread::sleep(QUIET);
+    keys.super_plus(KEY_2);
+    session.wait_for("workspace 2 shows without pinned", |session| {
+        panel.active() == ["2"] && !shown(session, "pinned") && !shown(session, "other")
+    });
+    std::thread::sleep(QUIET);
+    assert!(
+        !shown(&session, "pinned"),
+        "pinned is still sticky after the key\n{}",
+        session.log_text()
+    );
+    keys.super_plus(KEY_1);
+    session.wait_for("back on workspace 1, both show", |session| {
+        panel.active() == ["1"] && shown(session, "pinned") && shown(session, "other")
+    });
+
+    // Pressed again, the key makes it sticky again.
+    click_corner(&mut session, &mut pointer, "pinned");
+    keys.super_shift_plus(KEY_S);
+    std::thread::sleep(QUIET);
+    keys.super_plus(KEY_2);
+    session.wait_for("pinned shows on workspace 2 again", |session| {
+        panel.active() == ["2"] && shown(session, "pinned") && !shown(session, "other")
     });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }

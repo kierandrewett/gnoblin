@@ -54,6 +54,9 @@ pub(crate) struct OnOpen {
     pub(crate) size: Option<(Length, Length)>,
     pub(crate) position: Option<(Length, Length)>,
     pub(crate) centre: Option<bool>,
+    /// `cascade true`: a window the rule centres or positions steps down and right, [`CASCADE_STEP`] at a time, off the windows
+    /// already there ([`cascade`]).
+    pub(crate) cascade: Option<bool>,
     pub(crate) workspace: Option<String>,
     pub(crate) output: Option<String>,
     pub(crate) focus: Option<bool>,
@@ -67,6 +70,7 @@ impl OnOpen {
         over(&mut self.size, &later.size);
         over(&mut self.position, &later.position);
         over(&mut self.centre, &later.centre);
+        over(&mut self.cascade, &later.cascade);
         over(&mut self.workspace, &later.workspace);
         over(&mut self.output, &later.output);
         over(&mut self.focus, &later.focus);
@@ -78,6 +82,54 @@ impl OnOpen {
     pub(crate) fn places(&self) -> bool {
         self.size.is_some() || self.position.is_some() || self.centre == Some(true)
     }
+}
+
+/// How far, in logical pixels, `cascade true` moves a window down and right at each step.
+pub(crate) const CASCADE_STEP: f64 = 32.0;
+
+/// The most steps `cascade true` takes before the window stays where it is.
+const MAX_CASCADE_STEPS: usize = 32;
+
+/// A rectangle in the compositor's logical pixels: the frame of a window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Frame {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+}
+
+impl Frame {
+    fn centre(&self) -> (f64, f64) {
+        (self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+}
+
+/// Where `frame` goes with `cascade true`: moved down and right by [`CASCADE_STEP`] while one of `others` (the frames of the
+/// windows already on the same output and workspace) has its top-left corner or its centre less than a step away on both axes, so
+/// two windows centred alike (whatever their sizes) or given one position never cover each other exactly. A step that would push
+/// the frame past the right or bottom edge of `area` starts again from the area's top-left corner plus one step; after
+/// [`MAX_CASCADE_STEPS`] steps the frame stays where it got to.
+pub(crate) fn cascade(frame: Frame, others: &[Frame], area: Frame) -> Frame {
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < CASCADE_STEP && (a.1 - b.1).abs() < CASCADE_STEP;
+    let taken = |spot: &Frame| {
+        others
+            .iter()
+            .any(|other| near((other.x, other.y), (spot.x, spot.y)) || near(other.centre(), spot.centre()))
+    };
+    let mut spot = frame;
+    for _ in 0..MAX_CASCADE_STEPS {
+        if !taken(&spot) {
+            break;
+        }
+        spot.x += CASCADE_STEP;
+        spot.y += CASCADE_STEP;
+        if spot.x + spot.width > area.x + area.width || spot.y + spot.height > area.y + area.height {
+            spot.x = area.x + CASCADE_STEP;
+            spot.y = area.y + CASCADE_STEP;
+        }
+    }
+    spot
 }
 
 /// What a window has while it matches, and loses when it stops matching.
@@ -281,5 +333,49 @@ mod tests {
     fn a_percent_is_a_share_of_the_work_area() {
         assert_eq!(Length::Percent(50.0).resolve(1000.0), 500.0);
         assert_eq!(Length::Pixels(300.0).resolve(1000.0), 300.0);
+    }
+
+    const AREA: Frame = Frame {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    fn frame(x: f64, y: f64, width: f64, height: f64) -> Frame {
+        Frame { x, y, width, height }
+    }
+
+    /// The failure this prevents: every window `centre true` places lands on the one before it, so only the top one shows.
+    #[test]
+    fn a_centred_window_steps_off_the_windows_centred_before_it() {
+        let first = frame(660.0, 340.0, 600.0, 400.0);
+        assert_eq!(cascade(first, &[], AREA), first, "nothing there: it stays centred");
+        let second = cascade(first, &[first], AREA);
+        assert_eq!(second, frame(692.0, 372.0, 600.0, 400.0));
+        let third = cascade(first, &[first, second], AREA);
+        assert_eq!(third, frame(724.0, 404.0, 600.0, 400.0));
+    }
+
+    #[test]
+    fn windows_of_other_sizes_centred_alike_step_too() {
+        let small = frame(860.0, 440.0, 200.0, 200.0);
+        let large = frame(560.0, 240.0, 800.0, 600.0);
+        assert_eq!(cascade(large, &[small], AREA), frame(592.0, 272.0, 800.0, 600.0));
+    }
+
+    #[test]
+    fn a_window_well_away_from_the_others_stays() {
+        let there = frame(100.0, 100.0, 600.0, 400.0);
+        let wanted = frame(660.0, 340.0, 600.0, 400.0);
+        assert_eq!(cascade(wanted, &[there], AREA), wanted);
+    }
+
+    #[test]
+    fn a_step_past_the_edge_starts_again_from_the_top_left() {
+        let area = frame(0.0, 0.0, 800.0, 600.0);
+        let wanted = frame(180.0, 180.0, 600.0, 400.0);
+        let placed = cascade(wanted, &[wanted, frame(212.0, 212.0, 600.0, 400.0)], area);
+        assert_eq!(placed, frame(32.0, 32.0, 600.0, 400.0));
     }
 }

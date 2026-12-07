@@ -663,7 +663,7 @@ field | GnoblinObjectApi.last_error_code | unsafe extern "C" fn(buf: *mut u8, ca
 field | GnoblinObjectApi.retain | unsafe extern "C" fn(ctx: GnoblinCtx, obj: GnoblinObj) -> i32 @160 +8 | 1.0
 field | GnoblinObjectApi.last_failure | unsafe extern "C" fn(out: *mut GnoblinFailure) -> i32 @168 +8 | 1.0
 
-struct | GnoblinInputEvent | size 120 align 8 extensible | 1.0
+struct | GnoblinInputEvent | size 128 align 8 extensible | 1.0
 
 field | GnoblinInputEvent.size | u32 @0 +4 | 1.0
 field | GnoblinInputEvent.kind | u32 @4 +4 | 1.0
@@ -683,6 +683,7 @@ field | GnoblinInputEvent.steps_y | i32 @84 +4 | 1.0
 field | GnoblinInputEvent.scale | f64 @88 +8 | 1.0
 field | GnoblinInputEvent.angle | f64 @96 +8 | 1.0
 field | GnoblinInputEvent.name | GnoblinStr @104 +16 | 1.0
+field | GnoblinInputEvent.keysym | u32 @120 +4 | 1.0
 
 struct | GnoblinInputSink | size 24 align 8 extensible | 1.0
 

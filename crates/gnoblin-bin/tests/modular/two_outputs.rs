@@ -213,14 +213,14 @@ fn on_two_outputs_super_n_shows_a_workspace_under_the_pointer_or_gives_the_keybo
     // under the pointer shows takes the keyboard back from the other output.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the configuration's workspaces are listed", |_| {
         panel.workspaces() == ["main", "web", "code"]
     });
     wait_active(session, &mut panel, "NESTED-1 shows main", "main");
 
     // A window opened over each output is placed on it: NESTED-2 shows a workspace of its own. The keyboard is with `right`.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _left = open_on(session, &mut pointer, 0, "left");
     let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
 
@@ -265,12 +265,12 @@ fn an_idle_session_on_two_outputs_sends_no_stale_transaction() {
     // autostart terminal.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the configuration's workspaces are listed", |_| {
         panel.workspaces() == ["main", "web", "code"]
     });
     wait_active(session, &mut panel, "NESTED-1 shows main", "main");
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _left = open_on(session, &mut pointer, 0, "left");
     let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
     std::thread::sleep(std::time::Duration::from_secs(10));
@@ -296,7 +296,7 @@ fn a_pointer_moving_over_a_window_edge_sends_no_stale_transaction() {
     // writes on the seat (the resize cursor over a frame handle, the focus) were refused stale until dropped after 3 resends.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _left = open_on(session, &mut pointer, 0, "left");
     let _right = open_on(session, &mut pointer, OUTPUT.0, "right");
     let window = window_of(session, "left").expect("left");
@@ -387,7 +387,7 @@ fn workspace_list_shows_the_desktops_workspaces_with_the_output_each_is_on_and_s
     // whether it is the active one, and `set_workspace` with one of them moves the window as the window menu's "Move to workspace" does.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     session.wait_for("the configuration's workspaces are listed", |_| {
         panel.workspaces() == ["main", "web", "code"]
     });
@@ -409,7 +409,7 @@ fn workspace_list_shows_the_desktops_workspaces_with_the_output_each_is_on_and_s
 
     // `set_workspace` with `web`, which NESTED-2 shows: the window goes to NESTED-2, at the place it had on NESTED-1, and the keyboard
     // stays on NESTED-1 with the window that is still there.
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _stays = open_on(session, &mut pointer, 0, "stays");
     let _mover = open_on(session, &mut pointer, 0, "mover");
     let before = window_of(session, "mover").expect("the window");
@@ -462,7 +462,7 @@ fn move_to_workspace_puts_the_window_on_the_output_that_shows_the_workspace_or_h
     // gnoblin-48h8: Move to workspace > Web left the window where it was, on NESTED-1, while NESTED-2 showed Web.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _stays = open_on(session, &mut pointer, 0, "stays");
     let _mover = open_on(session, &mut pointer, 0, "mover");
     let before = window_of(session, "mover").expect("the window");
@@ -523,7 +523,7 @@ fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_til
     // window inside the output it started on, and the edge NESTED-1 shares with NESTED-2 tiled as a screen edge.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _traveller = open_on(session, &mut pointer, 0, "traveller");
     let floating = window_of(session, "traveller").expect("the window");
 
@@ -540,7 +540,7 @@ fn a_window_dragged_to_the_other_output_moves_there_and_only_the_outer_edges_til
     pointer.move_to(OUTPUT.0 / 2, OUTPUT.1 / 2);
     let mut keys = Typist::connect(&session.wayland());
     keys.super_plus(KEY_3);
-    let mut panel = Panel::connect(&session.wayland_privileged());
+    let mut panel = Panel::connect(&session.wayland());
     wait_active(session, &mut panel, "Super+3 shows code on NESTED-1", "code");
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(shown(session, "traveller"), "the window went with web, on NESTED-2");
@@ -612,7 +612,7 @@ fn the_alert_of_a_window_that_stopped_answering_opens_on_the_output_the_window_i
         "{DECLARED}window-management {{\n    check-alive-timeout 800\n}}\n"
     ));
     let session = &mut two.session;
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     // The client reads none of its events once its window is up, so it answers no ping. The alert may take the keyboard as soon as
     // the window is placed, so the window is not waited on to have it.
     let _stuck = place_on(session, &mut pointer, OUTPUT.0, "Stuck");
@@ -636,7 +636,7 @@ fn the_windows_of_an_output_that_moves_and_moves_back_come_back_to_their_place()
     // gnoblin-fqof: NESTED-2 moved to y=200 took its windows down; moved back to y=0 it left them 200 px down.
     let mut two = start(DECLARED);
     let session = &mut two.session;
-    let mut pointer = Pointer::connect(&session.wayland_privileged(), LAYOUT);
+    let mut pointer = Pointer::connect(&session.wayland(), LAYOUT);
     let _mover = open_on(session, &mut pointer, OUTPUT.0, "rider");
     let before = window_of(session, "rider").expect("the window");
     assert!(before.x >= f64::from(OUTPUT.0), "the window is on NESTED-2: {before:?}");

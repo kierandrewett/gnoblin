@@ -605,6 +605,8 @@ impl Vulkan {
             "shader",
             "program",
         ],
+        spatial_effects: gnoblin_render_frame::capabilities::SPATIAL_EFFECTS,
+        meshes: true,
         views: true,
     };
 
