@@ -12,7 +12,7 @@ resolver = "3"
 
 [package]
 name = "gnoblin-devkit"
-description = "Developer viewer for a nested Gnoblin session: a window per output, input through EIS, a menu of session actions."
+description = "Developer viewer for a Gnoblin session it starts: a window per output, frames and input over the devkit link, a menu of session actions."
 # The root workspace's `[workspace.package]` values, which a separate workspace cannot inherit; keep them equal.
 version = "0.2.0-alpha.0"
 edition = "2024"
