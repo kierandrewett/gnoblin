@@ -25,12 +25,17 @@
 //! from an installed layout (`<libdir>/gnoblin/plugins`, which `cargo xtask dist` writes), and a build tree is not one (Cargo writes
 //! the binary `gnoblin` where that directory would be). A test that runs them installs them in a prefix of its own.
 //!
+//! The language SDKs (`crates/gnoblin-python`, `crates/gnoblin-node`) build in workspaces of their own (`just python-sdk`,
+//! `just node-sdk`). When one was built into this target directory, stage assembles its home under `<profile>/sdk/` (see
+//! [`stage_sdks`]), which `cargo xtask dist` installs as `<libdir>/gnoblin/python` and `<libdir>/gnoblin/node`.
+//!
 //! ```text
-//! cargo xtask stage [--release | --profile NAME] [--no-build]
+//! cargo xtask stage [--release | --profile NAME] [--no-build] [--sdks]
 //! ```
 //!
 //! `--profile` names the directory under the target directory (`debug`, the default, or `release`), as for `dist`.
-//! `--no-build` stages what a build already wrote. `CARGO_TARGET_DIR` is honoured.
+//! `--no-build` stages what a build already wrote. `--sdks` stages the SDK homes alone, with no core: what the SDK recipes run.
+//! `CARGO_TARGET_DIR` is honoured.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -40,7 +45,7 @@ use gnoblin_core_abi as abi;
 use crate::dist_check;
 use crate::elf;
 
-pub const USAGE: &str = "usage: cargo xtask stage [--release | --profile NAME] [--no-build]";
+pub const USAGE: &str = "usage: cargo xtask stage [--release | --profile NAME] [--no-build] [--sdks]";
 
 /// Where Cargo writes every library it links, under the profile directory. The SONAME links of the build tree resolve here, as the
 /// links of the library crates' build scripts do.
@@ -67,18 +72,22 @@ struct StageOptions {
     /// The directory under the target directory the build writes to.
     profile: String,
     build: bool,
+    /// Stage the language SDKs' homes alone.
+    sdks_only: bool,
     target_dir: PathBuf,
 }
 
 fn parse(args: &[String], target_dir: PathBuf) -> Result<StageOptions, String> {
     let mut profile = "debug".to_owned();
     let mut build = true;
+    let mut sdks_only = false;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
         match flag.as_str() {
             "--release" => "release".clone_into(&mut profile),
             "--profile" => profile = rest.next().cloned().ok_or("`--profile` needs a value")?,
             "--no-build" => build = false,
+            "--sdks" => sdks_only = true,
             other => return Err(format!("unexpected argument `{other}`")),
         }
     }
@@ -88,6 +97,7 @@ fn parse(args: &[String], target_dir: PathBuf) -> Result<StageOptions, String> {
     Ok(StageOptions {
         profile,
         build,
+        sdks_only,
         target_dir,
     })
 }
@@ -215,6 +225,131 @@ fn stage_services_dir(dir: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(soname))
 }
 
+/// The language SDKs' homes in a build tree, under the profile directory: `sdk/python` and `sdk/node`. `cargo xtask dist` installs
+/// them as `<libdir>/gnoblin/python` and `<libdir>/gnoblin/node` (its `SdkHome` items). A build tree cannot put them under
+/// `gnoblin/`, where an install does: Cargo writes the binary `gnoblin` there.
+const SDK_DIR: &str = "sdk";
+/// What Cargo names the Python module (`crates/gnoblin-python`, library `gnoblin`) in `deps/` when `maturin build` builds it into
+/// this target directory (maturin takes it from there; Cargo does not copy it up), and the name it is staged under: the file
+/// `import gnoblin` finds on the home's path, one module for every CPython from 3.11.
+const PYTHON_BUILT_NAME: &str = "libgnoblin.so";
+const PYTHON_MODULE_NAME: &str = "gnoblin.abi3.so";
+/// Where `maturin generate-stubs` writes the module's stubs (`just python-sdk`), under the profile directory, and the stub-only
+/// package (PEP 561) they are staged as beside the module, which type checkers find on the same path.
+const PYTHON_STUBS_DIR: &str = "python-stubs/gnoblin";
+const PYTHON_STUB_PACKAGE: &str = "gnoblin-stubs";
+/// Where `napi build` writes the Node addon, its loader and its typings (`just node-sdk`), under the profile directory.
+const NODE_BUILT_DIR: &str = "node-addon";
+/// The package manifest of the Node SDK, staged with the addon.
+const NODE_PACKAGE_JSON: &str = "crates/gnoblin-node/package.json";
+
+/// Refuses a module that records a NEEDED entry for a Gnoblin library: the SDKs reach the session over the bridge (the `program`
+/// feature), so a module that links a library was built without it and could not load in a plugin's process.
+fn check_bridge_module(path: &Path) -> Result<(), String> {
+    let module = elf::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    match module.needed.iter().find(|needed| needed.starts_with("libgnoblin")) {
+        Some(needed) => Err(format!(
+            "{} needs {needed}: an SDK module serves the plugin API over the bridge (feature `program`), so it is not staged",
+            path.display()
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Makes `home` empty, so a file the last build had and this one has not does not stay.
+fn fresh_dir(home: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(home) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("{}: {error}", home.display())),
+    }
+    std::fs::create_dir_all(home).map_err(|error| format!("{}: {error}", home.display()))
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::copy(from, to)
+        .map(drop)
+        .map_err(|error| format!("{} -> {}: {error}", from.display(), to.display()))
+}
+
+/// The files directly in `dir` whose names end with `suffix`, sorted.
+fn files_ending(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))? {
+        let path = entry.map_err(|error| format!("{}: {error}", dir.display()))?.path();
+        if path.is_file() && path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(suffix)) {
+            found.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Assembles the home of each language SDK that was built into `dir` (`just python-sdk`, `just node-sdk`), from what the binding
+/// tools wrote there, and says what it staged. An SDK that was not built is skipped: the session builds without them.
+///
+/// ```text
+/// sdk/python/gnoblin.abi3.so                       PYTHONPATH=sdk/python: `import gnoblin`
+/// sdk/python/gnoblin-stubs/{__init__,std,services}.pyi
+/// sdk/node/gnoblin/{package.json,index.js,index.d.ts,gnoblin.<platform>.node}   NODE_PATH=sdk/node: `require("gnoblin")`
+/// ```
+fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
+    let mut staged = Vec::new();
+    let module = dir.join(deps_target(PYTHON_BUILT_NAME));
+    if module.is_file() {
+        check_bridge_module(&module)?;
+        let stubs = dir.join(PYTHON_STUBS_DIR);
+        let pyi = if stubs.is_dir() { files_ending(&stubs, ".pyi")? } else { Vec::new() };
+        if pyi.is_empty() {
+            return Err(format!(
+                "{} has no stubs for {}: `maturin generate-stubs` writes them (`just python-sdk`)",
+                stubs.display(),
+                module.display()
+            ));
+        }
+        let home = dir.join(SDK_DIR).join("python");
+        fresh_dir(&home)?;
+        copy(&module, &home.join(PYTHON_MODULE_NAME))?;
+        let stub_home = home.join(PYTHON_STUB_PACKAGE);
+        std::fs::create_dir_all(&stub_home).map_err(|error| format!("{}: {error}", stub_home.display()))?;
+        for stub in &pyi {
+            copy(stub, &stub_home.join(stub.file_name().unwrap_or_default()))?;
+        }
+        staged.push(format!(
+            "{}: the Python SDK ({PYTHON_MODULE_NAME} and {} stubs); PYTHONPATH={} imports it",
+            home.display(),
+            pyi.len(),
+            home.display()
+        ));
+    }
+    let addon_dir = dir.join(NODE_BUILT_DIR);
+    if addon_dir.join("index.js").is_file() {
+        let addons = files_ending(&addon_dir, ".node")?;
+        let [addon] = addons.as_slice() else {
+            return Err(format!(
+                "{} holds {} addons (`gnoblin.<platform>.node`); build it again with `just node-sdk`",
+                addon_dir.display(),
+                addons.len()
+            ));
+        };
+        check_bridge_module(addon)?;
+        let package = dir.join(SDK_DIR).join("node");
+        let home = package.join("gnoblin");
+        fresh_dir(&home)?;
+        copy(&repo.join(NODE_PACKAGE_JSON), &home.join("package.json"))?;
+        for file in ["index.js", "index.d.ts"] {
+            copy(&addon_dir.join(file), &home.join(file))?;
+        }
+        copy(addon, &home.join(addon.file_name().unwrap_or_default()))?;
+        staged.push(format!(
+            "{}: the Node SDK (the package `gnoblin`); NODE_PATH={} requires it",
+            home.display(),
+            package.display()
+        ));
+    }
+    Ok(staged)
+}
+
 pub fn run(args: &[String]) -> ExitCode {
     let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| PathBuf::from("target"), PathBuf::from);
     let options = match parse(args, target_dir) {
@@ -224,11 +359,32 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let dir = options.target_dir.join(&options.profile);
+    if options.sdks_only {
+        return match stage_sdks(&dir, Path::new(".")) {
+            Ok(staged) if staged.is_empty() => {
+                eprintln!(
+                    "[stage] no SDK was built in {}: `just python-sdk` or `just node-sdk` builds one",
+                    dir.display()
+                );
+                ExitCode::FAILURE
+            }
+            Ok(staged) => {
+                for line in staged {
+                    println!("[stage] {line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("[stage] {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let staged = (|| {
         if options.build {
             build(&options)?;
         }
-        let dir = options.target_dir.join(&options.profile);
         let core = stage_dir(&dir)?;
         let std = stage_std_dir(&dir)?;
         if let Some(services) = stage_services_dir(&dir)? {
@@ -243,6 +399,9 @@ pub fn run(args: &[String]) -> ExitCode {
             "[stage] {bundled} bundled plugin(s) built in {} (installed by `cargo xtask dist`, not loaded from here)",
             dir.display()
         );
+        for line in stage_sdks(&dir, Path::new("."))? {
+            println!("[stage] {line}");
+        }
         if options.build && std.is_none() {
             return Err(format!(
                 "{} was not built",
@@ -427,5 +586,52 @@ mod tests {
         let refused = stage_std_dir(&bad).unwrap_err();
         assert!(refused.contains("gnoblin_get_api"), "{refused}");
         assert!(!bad.join(dist_check::STD_SONAME).exists());
+    }
+
+    #[test]
+    fn a_built_sdk_is_staged_in_its_home_and_one_that_links_a_gnoblin_library_is_refused() {
+        let dir = profile_dir("stage-sdks");
+        let repo = scratch("stage-sdks-repo");
+        assert!(stage_sdks(&dir, &repo).unwrap().is_empty(), "a tree with no SDK built stages none");
+
+        let module_source = "int gnoblin_test_module(void) { return 0; }\n";
+        cc(&dir.join(DEPS_DIR), "module.c", module_source, &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME]);
+        std::fs::create_dir_all(dir.join(PYTHON_STUBS_DIR)).unwrap();
+        assert!(stage_sdks(&dir, &repo).unwrap_err().contains("no stubs"), "a module needs its stubs");
+        for stub in ["__init__.pyi", "std.pyi", "services.pyi"] {
+            std::fs::write(dir.join(PYTHON_STUBS_DIR).join(stub), "class A: ...\n").unwrap();
+        }
+        let addon = dir.join(NODE_BUILT_DIR);
+        std::fs::create_dir_all(&addon).unwrap();
+        let addon_source = "int gnoblin_test_addon(void) { return 0; }\n";
+        cc(&addon, "addon.c", addon_source, &["-shared", "-fPIC", "-o", "gnoblin.linux-x64-gnu.node"]);
+        std::fs::write(addon.join("index.js"), "module.exports = {};\n").unwrap();
+        std::fs::write(addon.join("index.d.ts"), "export {};\n").unwrap();
+        std::fs::create_dir_all(repo.join("crates/gnoblin-node")).unwrap();
+        std::fs::write(repo.join(NODE_PACKAGE_JSON), "{\"name\": \"gnoblin\"}\n").unwrap();
+
+        // A file of an earlier stage that this build no longer has is gone after the next.
+        std::fs::create_dir_all(dir.join("sdk/python")).unwrap();
+        std::fs::write(dir.join("sdk/python/stale.py"), "").unwrap();
+        assert_eq!(stage_sdks(&dir, &repo).unwrap().len(), 2);
+        for file in [
+            "sdk/python/gnoblin.abi3.so",
+            "sdk/python/gnoblin-stubs/__init__.pyi",
+            "sdk/python/gnoblin-stubs/std.pyi",
+            "sdk/python/gnoblin-stubs/services.pyi",
+            "sdk/node/gnoblin/package.json",
+            "sdk/node/gnoblin/index.js",
+            "sdk/node/gnoblin/index.d.ts",
+            "sdk/node/gnoblin/gnoblin.linux-x64-gnu.node",
+        ] {
+            assert!(dir.join(file).is_file(), "{file} is staged");
+        }
+        assert!(!dir.join("sdk/python/stale.py").exists());
+
+        // A module built without the bridge records the core's SONAME, and is refused.
+        let core = good_core(&dir).to_string_lossy().into_owned();
+        cc(&dir.join(DEPS_DIR), "module.c", module_source, &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME, &core]);
+        let refused = stage_sdks(&dir, &repo).unwrap_err();
+        assert!(refused.contains("needs libgnoblin-core.so.1"), "{refused}");
     }
 }

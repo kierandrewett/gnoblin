@@ -1,12 +1,12 @@
 # The Python SDK for Gnoblin plugins: the Rust plugin SDK built as the CPython extension module `gnoblin` (pyo3).
 #
 # A Cargo workspace of its own, with its own lockfile, as `crates/gnoblin-devkit` is. It turns on the `gnoblin` crate's
-# `services` feature, and pyo3's build turns on features of its own; Cargo unifies features across a workspace, so as a
-# member of the root workspace it would change how every native plugin of a `--workspace` build links. The root
+# `services` and `program` features, and pyo3's build turns on features of its own; Cargo unifies features across a workspace,
+# so as a member of the root workspace it would change how every native plugin of a `--workspace` build links. The root
 # workspace excludes it.
 #
-# Build it with maturin, which also writes the type stubs:
-# `maturin build --manifest-path crates/gnoblin-python/Cargo.toml` and `maturin generate-stubs --out DIR` (CONTRIBUTING.md).
+# Build it with `just python-sdk`: maturin builds the module and writes its type stubs, and `cargo xtask stage --sdks` makes the
+# home a plugin's process imports it from (CONTRIBUTING.md).
 [workspace]
 resolver = "3"
 
@@ -27,10 +27,11 @@ name = "gnoblin"
 crate-type = ["cdylib"]
 
 [dependencies]
-# The Rust plugin SDK the module wraps, with the desktop library and the services.
-gnoblin = { path = "../gnoblin", features = ["services"] }
-# The plugin's start and turns, behind the process bridge.
-gnoblin-lang = { path = "../gnoblin-lang" }
+# The Rust plugin SDK the module wraps, with the desktop library and the services. `program`: the plugin API is served over the
+# socket the session gives the plugin's process, so the module links none of libgnoblin-{core,std,services}.so.1.
+gnoblin = { path = "../gnoblin", features = ["services", "program"] }
+# The plugin's start and turns, over the process bridge.
+gnoblin-lang = { path = "../gnoblin-lang", features = ["program"] }
 # The binding. `abi3-py311`: one module for every CPython from 3.11. `experimental-inspect`: the type stubs. `multiple-pymethods`: a
 # class takes members from the namespace that adds them (std's members of the core's `Client`).
 pyo3 = { version = "=0.30.1", features = ["abi3-py311", "experimental-inspect", "multiple-pymethods"] }

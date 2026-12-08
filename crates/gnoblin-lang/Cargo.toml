@@ -8,9 +8,16 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The process bridge (`gnoblin`'s feature `program`), which both bindings turn on: without it every process is outside a plugin. Off
+# here, so a build of the root workspace leaves every native plugin linking the core.
+program = ["gnoblin/program", "dep:gnoblin-bridge-client"]
+
 [dependencies]
 # The plugin SDK the bindings wrap: the root a plugin's entry function receives.
 gnoblin.workspace = true
+# The name of the variable that tells a plugin's process it has a bridge (feature `program`).
+gnoblin-bridge-client = { workspace = true, optional = true }
 # The failure codes a binding's errors carry (`not_found`).
 gnoblin-object.workspace = true
 

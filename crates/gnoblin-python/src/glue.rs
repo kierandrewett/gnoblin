@@ -385,18 +385,54 @@ where
     })
 }
 
-/// Calls `target` with `args`, for a listener: a failure is printed with its traceback, and the listener keeps listening.
+/// Calls `target` with `args`, for a listener: a failure is printed with its traceback, and the listener keeps listening. A listener
+/// written `async def` runs as a task of the running asyncio loop (an `async def` entry runs one).
 pub fn notify<A>(target: Target<'_>, args: impl FnOnce(Python<'_>) -> PyResult<A>)
 where
     A: for<'py> IntoPyObject<'py, Target = PyTuple>,
 {
     Python::attach(|py| {
         let result = callee(py, &target)
-            .and_then(|f| f.call1(args(py)?.into_pyobject(py).map_err(Into::into)?.into_bound()));
+            .and_then(|f| f.call1(args(py)?.into_pyobject(py).map_err(Into::into)?.into_bound()))
+            .and_then(|out| schedule(py, out));
         if let Err(error) = result {
             error.display(py);
         }
     });
+}
+
+thread_local! {
+    /// The tasks [`schedule`] started, until they end: the loop holds a task only weakly.
+    static TASKS: std::cell::RefCell<Option<Py<pyo3::types::PySet>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `out`, what a listener returned, as a task of the running asyncio loop when it is a coroutine.
+fn schedule(py: Python<'_>, out: Bound<'_, PyAny>) -> PyResult<()> {
+    if out.is_none() || !py.import("inspect")?.call_method1("iscoroutine", (&out,))?.is_truthy()? {
+        return Ok(());
+    }
+    let event_loop = match py.import("asyncio")?.call_method0("get_running_loop") {
+        Ok(event_loop) => event_loop,
+        Err(_) => {
+            out.call_method0("close")?;
+            return Err(PyTypeError::new_err(
+                "a listener written `async def` needs an asyncio loop: write the entry function `async def` too",
+            ));
+        }
+    };
+    let task = event_loop.call_method1("create_task", (out,))?;
+    let tasks = match TASKS.with_borrow(|tasks| tasks.as_ref().map(|tasks| tasks.clone_ref(py))) {
+        Some(tasks) => tasks,
+        None => {
+            let tasks = pyo3::types::PySet::empty(py)?.unbind();
+            TASKS.set(Some(tasks.clone_ref(py)));
+            tasks
+        }
+    };
+    let tasks = tasks.bind(py);
+    tasks.add(&task)?;
+    task.call_method1("add_done_callback", (tasks.getattr("discard")?,))?;
+    Ok(())
 }
 
 /// The core's classes for the running generation.

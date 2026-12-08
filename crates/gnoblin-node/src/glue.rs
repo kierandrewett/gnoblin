@@ -144,15 +144,16 @@ impl Glue for Uint {
     }
 }
 
-/// A value of a kind JavaScript has no type for (an object of the library, a record, a closure), handed back as it came.
-#[napi(js_name = "Value")]
+/// A value of a kind JavaScript has no type for (an object of the library, a record, a closure), handed back as it came. The Rust
+/// name is the JavaScript name: napi-rs declares a class whose `js_name` differs as an alias that `index.js` exports as nothing.
+#[napi]
 #[derive(Clone)]
-pub struct Opaque {
+pub struct Value {
     pub(crate) val: Val,
 }
 
 #[napi]
-impl Opaque {
+impl Value {
     /// The kind of the value, in words.
     #[napi]
     pub fn kind(&self) -> String {
@@ -162,9 +163,9 @@ impl Opaque {
 
 /// A value of any kind: `null`, a boolean, a number, a string, a `Buffer`, an array of them, or a `Value` the library gave.
 #[derive(Clone)]
-pub struct Value(pub Val);
+pub struct Any(pub Val);
 
-impl TypeName for Value {
+impl TypeName for Any {
     fn type_name() -> &'static str {
         "unknown"
     }
@@ -174,7 +175,7 @@ impl TypeName for Value {
     }
 }
 
-impl ValidateNapiValue for Value {}
+impl ValidateNapiValue for Any {}
 
 /// The type of a JavaScript value.
 ///
@@ -203,8 +204,8 @@ unsafe fn is(
     unsafe { check(env, value, &mut answer) == sys::Status::napi_ok && answer }
 }
 
-impl FromNapiValue for Value {
-    unsafe fn from_napi_value(env: sys::napi_env, value: sys::napi_value) -> napi::Result<Value> {
+impl FromNapiValue for Any {
+    unsafe fn from_napi_value(env: sys::napi_env, value: sys::napi_value) -> napi::Result<Any> {
         // SAFETY (every call below): napi-rs hands this conversion the live environment and value of the call.
         let kind = unsafe { type_of(env, value) }?;
         let val = match kind {
@@ -223,9 +224,9 @@ impl FromNapiValue for Value {
                 Val::Bytes(unsafe { Buffer::from_napi_value(env, value) }?.to_vec())
             }
             sys::ValueType::napi_object if unsafe { is(env, value, sys::napi_is_array) } => {
-                Val::List(unsafe { Vec::<Value>::from_napi_value(env, value) }?.into_iter().map(|item| item.0).collect())
+                Val::List(unsafe { Vec::<Any>::from_napi_value(env, value) }?.into_iter().map(|item| item.0).collect())
             }
-            sys::ValueType::napi_object if let Some(opaque) = instance::<Opaque>(env, value) => opaque.val,
+            sys::ValueType::napi_object if let Some(held) = instance::<Value>(env, value) => held.val,
             _ => {
                 return Err(napi::Error::new(
                     Status::InvalidArg,
@@ -233,12 +234,12 @@ impl FromNapiValue for Value {
                 ));
             }
         };
-        Ok(Value(val))
+        Ok(Any(val))
     }
 }
 
-impl ToNapiValue for Value {
-    unsafe fn to_napi_value(env: sys::napi_env, value: Value) -> napi::Result<sys::napi_value> {
+impl ToNapiValue for Any {
+    unsafe fn to_napi_value(env: sys::napi_env, value: Any) -> napi::Result<sys::napi_value> {
         // SAFETY (every call below): napi-rs hands this conversion the live environment of the call.
         unsafe {
             match value.0 {
@@ -250,23 +251,23 @@ impl ToNapiValue for Value {
                 Val::Text(text) | Val::Secret(text) => String::to_napi_value(env, text),
                 Val::Bytes(bytes) => Buffer::to_napi_value(env, Buffer::from(bytes)),
                 Val::List(items) | Val::Record { fields: items, .. } => {
-                    Vec::<Value>::to_napi_value(env, items.into_iter().map(Value).collect())
+                    Vec::<Any>::to_napi_value(env, items.into_iter().map(Any).collect())
                 }
-                other => Opaque::to_napi_value(env, Opaque { val: other }),
+                other => Value::to_napi_value(env, Value { val: other }),
             }
         }
     }
 }
 
-impl Glue for Value {
+impl Glue for Any {
     type Rust = Val;
 
     fn to_rust(&self) -> JsResult<Val> {
         Ok(self.0.clone())
     }
 
-    fn from_rust(value: Val) -> JsResult<Value> {
-        Ok(Value(value))
+    fn from_rust(value: Val) -> JsResult<Any> {
+        Ok(Any(value))
     }
 }
 

@@ -35,9 +35,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-bridge-client"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin-core-abi",
+ "rustix",
+]
+
+[[package]]
 name = "gnoblin-core"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core-abi",
  "gnoblin-object",
  "gnoblin-sdkgen",
@@ -52,6 +61,7 @@ name = "gnoblin-lang"
 version = "0.2.0-alpha.0"
 dependencies = [
  "gnoblin",
+ "gnoblin-bridge-client",
  "gnoblin-object",
 ]
 
@@ -100,6 +110,7 @@ dependencies = [
 name = "gnoblin-services"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core",
  "gnoblin-core-abi",
  "gnoblin-object",
@@ -118,6 +129,7 @@ dependencies = [
 name = "gnoblin-std"
 version = "0.2.0-alpha.0"
 dependencies = [
+ "gnoblin-bridge-client",
  "gnoblin-core",
  "gnoblin-core-abi",
  "gnoblin-object",

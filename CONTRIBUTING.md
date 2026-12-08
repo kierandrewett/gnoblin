@@ -78,6 +78,7 @@ Start narrow, then widen when the change crosses crates:
 | What the core does with no plugin                 | `just core-only`                                         |
 | The install or how the session links              | `just dist-check`                                        |
 | The developer viewer                              | `just devkit-ci`                                         |
+| The Python or the Node SDK                        | `just python-sdk-ci` or `just node-sdk-ci`               |
 | A Rust example in `docs/`                         | `cargo xtask docs-examples PAGE.md`                      |
 | A script                                          | `just script-tests`                                      |
 | Anything, before you open a pull request          | `just workspace-ci`                                      |
@@ -132,6 +133,8 @@ the owner's agreement first: open an issue to discuss it.
 | `cargo-deny` (`cargo install cargo-deny --locked`) | `just deny`, `just workspace-ci`              |
 | `bd` and an authenticated `gh`                     | the Beads sync; maintainers                   |
 | Node 22 and Yarn through Corepack                  | building the website (`infra/site`)           |
+| maturin 1.16 and CPython 3.11 or later             | building the Python SDK (`just python-sdk`)   |
+| Node 24 and npm                                    | building the Node SDK (`just node-sdk`)       |
 
 The install script takes groups after the base list:
 
@@ -182,6 +185,29 @@ renderer. `--no-default-features` builds the nested and headless backends with t
 crate that depends on a crate with these features sets `default-features = false`, so the switch keeps working.
 
 `crates/gnoblin-devkit` is a separate Cargo workspace. The root recipes do not reach it; `just devkit-ci` does.
+
+### The Python and Node SDKs
+
+The Python SDK (`crates/gnoblin-python`, the module `gnoblin`) and the Node SDK (`crates/gnoblin-node`, the package
+`gnoblin`) are the Rust SDK built as extension modules with its `program` feature: a plugin written with them runs as
+a program, and the module reaches the session over the socket the session gives it. Each is a Cargo workspace of its
+own with its own lockfile, so the root recipes do not reach them. Their classes are generated at build time, and their
+typings are made by the binding tools; neither is committed.
+
+```sh
+just python-sdk        # maturin builds the module and its .pyi stubs; stage makes target/debug/sdk/python
+just python-sdk-smoke  # no NEEDED libgnoblin-*, the import with PYTHONPATH=target/debug/sdk/python, the stubs match
+just python-sdk-ci     # fmt, clippy, build and smoke
+just node-sdk          # npm install, then napi build: addon, index.js, index.d.ts; stage makes target/debug/sdk/node
+just node-sdk-smoke    # no NEEDED libgnoblin-*, require, index.d.ts matches the addon, tsc --noEmit on a .mts file
+just node-sdk-ci       # fmt, clippy, build and smoke
+```
+
+A plugin needs no pip or npm step: `cargo xtask dist install` puts the staged homes in `<libdir>/gnoblin/python` and
+`<libdir>/gnoblin/node`, where a plugin's process finds `gnoblin`. Outside a session, `import gnoblin` and
+`require("gnoblin")` load, and every call into the session fails with `unavailable: not running as a plugin`. A plugin
+runs only when the session starts it from its block in `config.kdl`. `crates/gnoblin-sdkgen/DESIGN.md` ("The Python
+and Node classes") has the mapping, the homes, the event loops and the failure modes.
 
 ## Run a session
 

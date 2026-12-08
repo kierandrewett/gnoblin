@@ -10,10 +10,9 @@
   "napi": {
     "binaryName": "gnoblin"
   },
-  "scripts": {
-    "build": "napi build --platform --release"
-  },
   "devDependencies": {
-    "@napi-rs/cli": "3.12.0"
+    "@napi-rs/cli": "3.12.0",
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
   }
 }

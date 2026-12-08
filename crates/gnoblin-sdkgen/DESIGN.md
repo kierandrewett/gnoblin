@@ -183,19 +183,76 @@ the program's standard error. A listener's exception is reported the same way, a
 
 ### The root
 
-`gnoblin.main(entry)` starts the plugin through the `Bridge` trait of `crates/gnoblin-lang`, which the process bridge
-implements. Python's `main` returns when the session stops the plugin. It waits on the bridge's descriptor without the
-GIL and runs a turn each time it is readable.
+`gnoblin.main(entry)` starts the plugin through the `Bridge` trait of `crates/gnoblin-lang`. With its feature
+`program`, which both bindings turn on, a process started with `GNOBLIN_PLUGIN_FD` set gets the process bridge over
+`gnoblin::program`: `start` runs the entry on the generation the session made (the current generation and the root
+are the ones `#[gnoblin::main]` gives a Rust plugin) and sends ready, or the entry's failure. `turn` dispatches without
+waiting. Any other process gets no bridge, and every call into the session fails with `not running as a plugin`.
+
+Python's `main` returns when the session stops the plugin. It waits on the bridge's descriptor without the GIL and
+runs a turn each time it is readable, waking every 200 ms to let Python handle a signal (Ctrl+C).
+
+An entry written `async def` runs on an asyncio loop instead (`asyncio.Runner`, Python 3.11 and later). The entry
+runs to its end on the loop before the session takes the plugin as ready, as a Rust entry does. Then the loop waits on
+the descriptor with `add_reader` and runs a turn each time it is readable, so the plugin's own tasks and timers run
+beside its callbacks. A listener written `async def` runs as a task of that loop. Without the loop (a plain entry),
+such a listener's coroutine is closed and the failure is printed. An answering callback (an export, a provider
+method) must answer at once and cannot be `async`: the session waits for its answer.
 
 Node's `main` returns at once. A thread waits on the descriptor and wakes the JavaScript thread through a threadsafe
-function, which runs the turn and keeps the process alive until the session stops the plugin. Outside a plugin, every
-call into the session fails with `not running as a plugin`.
+function, which runs the turn and keeps the process alive until the session stops the plugin. The threadsafe function
+is how a libuv loop learns of a descriptor that Node, Bun and Deno all accept: `uv_poll_t` is libuv's own, which
+Deno does not have. Timers and promises run on the same loop, between turns. The session takes the plugin as ready
+when the entry returns, so an `async` entry's code after its first `await` runs after that. After the session stops
+the plugin, the process lives on only while the plugin's own timers or handles do; the session ends it after its grace.
 
 ### Separate workspaces
 
 `gnoblin-python` and `gnoblin-node` are Cargo workspaces of their own, as `gnoblin-devkit` is. They turn on features
-of the `gnoblin` crate (`services`, and the process bridge's), and a workspace unifies features: as members of the
-root workspace they would change how every native plugin of a `--workspace` build links.
+of the `gnoblin` crate (`services` and `program`), and a workspace unifies features: as members of the root workspace
+they would switch every native plugin of a `--workspace` build to the bridge. For the same reason `gnoblin-lang`, a root
+member, has `program` off by default and the bindings turn it on. With `program` neither the module nor the addon
+records a `NEEDED` entry for `libgnoblin-{core,std,services}.so.1`: `cargo xtask stage` refuses one that does, and
+`just python-sdk-smoke` and `just node-sdk-smoke` show the `NEEDED` list with `readelf -d`.
+
+### Where a plugin's process finds the SDK
+
+A Python or TypeScript plugin imports `gnoblin` with no pip or npm step: the SDK has a home beside the session's own
+libraries, which the session's program spawn puts on the plugin's path.
+
+| Tree                             | Python home (`PYTHONPATH`)    | Node home (`NODE_PATH`)     |
+| -------------------------------- | ----------------------------- | --------------------------- |
+| Install (`cargo xtask dist`)     | `<libdir>/gnoblin/python`     | `<libdir>/gnoblin/node`     |
+| Build tree (`cargo xtask stage`) | `target/<profile>/sdk/python` | `target/<profile>/sdk/node` |
+
+`<libdir>` is the directory the core library is mapped from, where the bundled plugins are found too
+(`<libdir>/gnoblin/plugins`). A build tree cannot use `target/<profile>/gnoblin/`, because Cargo writes the binary
+`gnoblin` there, so its homes are under `sdk/`.
+
+- The Python home holds the module `gnoblin.abi3.so`, one module for every CPython from 3.11, and the stub-only package
+  `gnoblin-stubs/` (`__init__.pyi`, `std.pyi`, `services.pyi`), which type checkers find on the same path (PEP 561).
+- The Node home holds the package `gnoblin/`: `package.json`, `index.js`, `index.d.ts` and
+  `gnoblin.<platform>.node`. `NODE_PATH` reaches `require` only. An ES module (`.mjs`, `.mts`, a `.ts` file with
+  `import`) resolves a bare `gnoblin` from a `node_modules` directory and never reads `NODE_PATH`, so the spawn needs
+  another way for one, such as a resolve hook registered with `node --import`.
+
+`just python-sdk` and `just node-sdk` build an SDK and run `cargo xtask stage --sdks`, which assembles its home from
+what the binding tools wrote (the module Cargo wrote as `target/<profile>/deps/libgnoblin.so` with the stubs from
+`maturin generate-stubs` in `target/<profile>/python-stubs/`; the addon, loader and typings `napi build` wrote in
+`target/<profile>/node-addon/`). A plain `cargo xtask stage` stages the homes of the SDKs that were built and skips
+the others, and `cargo xtask dist install` installs the homes it finds.
+
+### Typings
+
+The typings are made by the binding tools from the built module, like the classes, and none is committed: the
+`.pyi` stubs by `maturin generate-stubs`, `index.d.ts` by `napi build`. The smokes prove they match the module: every
+class and function the module has at run time is declared in its typings, and a TypeScript file that uses the addon
+(`crates/gnoblin-node/tests/typed_smoke.mts`) passes `tsc --noEmit` against `index.d.ts`.
+
+A name the target language reserves is changed where it would be one. A Python parameter or member named after a
+keyword gets a trailing underscore (`raise_`, `from_`). JavaScript reserves `export` as a name to declare, so Python's
+`gnoblin.export` is `gnoblin.exportFunction` in Node. A JavaScript method may have a reserved word as its name, so
+Node's `client.raise()` is Python's `client.raise_()`.
 
 ### How the glue can go wrong
 

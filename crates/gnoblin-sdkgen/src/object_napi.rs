@@ -117,7 +117,7 @@ fn js_out(ty: &Ty, names: &Names) -> String {
         Ty::Double => "f64".to_owned(),
         Ty::Text => "String".to_owned(),
         Ty::Bytes => "::napi::bindgen_prelude::Buffer".to_owned(),
-        Ty::Any => "crate::glue::Value".to_owned(),
+        Ty::Any => "crate::glue::Any".to_owned(),
         Ty::Enum(named) | Ty::Record(named) | Ty::Family(named) => format!("{}::{}", named.ns.module(), named.name),
         Ty::Handle(named) => format!("{}::{}", named.ns.module(), names.class(named.ns, &named.name)),
         Ty::List(inner) => format!("Vec<{}>", js_out(inner, names)),
@@ -351,7 +351,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
             });
             let _ = write!(
                 out,
-                "{}{}    pub fn {}(&self) -> crate::glue::JsResult<{returns}> {{\n        let glue_out = {}.map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
+                "{}{}    pub fn {}(&self) -> ::napi::Result<{returns}> {{\n        let glue_out = {}.map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
                 doc_lines("    ", doc),
                 napi_attr(&item.name(), ts_return),
                 rust_ident(&public_name(ident)),
@@ -366,7 +366,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
             };
             let _ = write!(
                 out,
-                "{}{}    pub fn {ident}(&self, {}value: {}) -> crate::glue::JsResult<()> {{\n{}        {}.map_err(crate::glue::err)\n    }}\n\n",
+                "{}{}    pub fn {ident}(&self, {}value: {}) -> ::napi::Result<()> {{\n{}        {}.map_err(crate::glue::err)\n    }}\n\n",
                 doc_lines("    ", doc),
                 napi_attr(&item.name(), None),
                 ts_arg(&slot, here, names),
@@ -384,7 +384,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
             let args = format!("{}, &timing.to_sdk()", pass(&slot, "value", true));
             let _ = write!(
                 out,
-                "{}{}    pub fn {ident}(&self, {}value: {}, timing: crate::glue::Timing) -> crate::glue::JsResult<()> {{\n{}        {}.map_err(crate::glue::err)\n    }}\n\n",
+                "{}{}    pub fn {ident}(&self, {}value: {}, timing: crate::glue::Timing) -> ::napi::Result<()> {{\n{}        {}.map_err(crate::glue::err)\n    }}\n\n",
                 doc_lines("    ", doc),
                 napi_attr(&item.name(), None),
                 ts_arg(&slot, here, names),
@@ -401,7 +401,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
             };
             let _ = write!(
                 out,
-                "{}{}    pub fn {ident}(&self, {}run: {}) -> crate::glue::JsResult<()> {{\n        let f = run;\n        {}.map_err(crate::glue::err)\n    }}\n\n",
+                "{}{}    pub fn {ident}(&self, {}run: {}) -> ::napi::Result<()> {{\n        let f = run;\n        {}.map_err(crate::glue::err)\n    }}\n\n",
                 doc_lines("    ", doc),
                 napi_attr(&item.name(), None),
                 ts_arg(&slot, here, names),
@@ -460,7 +460,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
             if *function {
                 let _ = write!(
                     out,
-                    "{}{}    pub fn {fn_ident}({}) -> crate::glue::JsResult<{result}> {{\n        let glue_objects = crate::glue::objects_{stem}()?;\n{converts}        let glue_out = {sdk}::{class}::{ident}(&glue_objects{args}).map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
+                    "{}{}    pub fn {fn_ident}({}) -> ::napi::Result<{result}> {{\n        let glue_objects = crate::glue::objects_{stem}()?;\n{converts}        let glue_out = {sdk}::{class}::{ident}(&glue_objects{args}).map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
                     doc_lines("    ", doc),
                     napi_attr(name, ts_return),
                     declared.join(", "),
@@ -473,7 +473,7 @@ fn item_source(out: &mut String, class: &Class, here: Ns, item: &Item, call: &Ca
                 let declared = declared.iter().map(|param| format!(", {param}")).collect::<String>();
                 let _ = write!(
                     out,
-                    "{}{}    pub fn {fn_ident}(&self{declared}) -> crate::glue::JsResult<{result}> {{\n{converts}        let glue_out = {}.map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
+                    "{}{}    pub fn {fn_ident}(&self{declared}) -> ::napi::Result<{result}> {{\n{converts}        let glue_out = {}.map_err(crate::glue::err)?;\n        crate::glue::Glue::from_rust(glue_out)\n    }}\n\n",
                     doc_lines("    ", doc),
                     napi_attr(name, ts_return),
                     call.expr(ident, &args.join(", ")),
@@ -501,7 +501,7 @@ fn listener_source(
     };
     let _ = write!(
         out,
-        "{}{}    pub fn {ident}(&self, {}run: {}) -> crate::glue::JsResult<crate::glue::Listener> {{\n        let f = run;\n        let glue_out = {}.map_err(crate::glue::err)?;\n        Ok(crate::glue::Listener::new(glue_out))\n    }}\n\n",
+        "{}{}    pub fn {ident}(&self, {}run: {}) -> ::napi::Result<crate::glue::Listener> {{\n        let f = run;\n        let glue_out = {}.map_err(crate::glue::err)?;\n        Ok(crate::glue::Listener::new(glue_out))\n    }}\n\n",
         doc_lines("    ", doc),
         napi_attr(&item.name(), None),
         ts_arg(&slot, here, names),
@@ -894,7 +894,7 @@ fn class_source(out: &mut String, class: &Class, derived: &[super::glue::Derived
         let fields: String = handlers.iter().map(|handler| handler_source(handler, names)).collect();
         let _ = write!(
             out,
-            "    /// Makes the object the library calls the methods of `obj` through: each method of the interface that `obj` has, with the\n    /// root first. A method `obj` lacks is left to the library's own default, and one every `{js}` needs is refused here.\n    #[napi]\n    pub fn implement(obj: ::napi::bindgen_prelude::Object<'_>) -> crate::glue::JsResult<{js}> {{\n        let glue_objects = crate::glue::objects_{stem}()?;\n        let held = crate::glue::Held::new(&obj)?;\n{checks}        let handlers = {sdk}Handlers {{\n{fields}        }};\n        Ok({js} {{ inner: handlers.implement(&glue_objects).map_err(crate::glue::err)? }})\n    }}\n\n",
+            "    /// Makes the object the library calls the methods of `obj` through: each method of the interface that `obj` has, with the\n    /// root first. A method `obj` lacks is left to the library's own default, and one every `{js}` needs is refused here.\n    #[napi]\n    pub fn implement(obj: ::napi::bindgen_prelude::Object<'_>) -> ::napi::Result<{js}> {{\n        let glue_objects = crate::glue::objects_{stem}()?;\n        let held = crate::glue::Held::new(&obj)?;\n{checks}        let handlers = {sdk}Handlers {{\n{fields}        }};\n        Ok({js} {{ inner: handlers.implement(&glue_objects).map_err(crate::glue::err)? }})\n    }}\n\n",
             stem = class.ns.stem(),
         );
     }
@@ -905,7 +905,7 @@ fn class_source(out: &mut String, class: &Class, derived: &[super::glue::Derived
         let base_js = names.class(class.ns, &base.name);
         let _ = write!(
             out,
-            "    /// This object as a `{base_js}`, to pass where a `{base_js}` is taken.\n    #[napi(js_name = {:?})]\n    pub fn {as_base}(&self) -> crate::glue::JsResult<{base_js}> {{\n        Ok({base_js} {{ inner: self.inner.{as_base}().map_err(crate::glue::err)? }})\n    }}\n\n",
+            "    /// This object as a `{base_js}`, to pass where a `{base_js}` is taken.\n    #[napi(js_name = {:?})]\n    pub fn {as_base}(&self) -> ::napi::Result<{base_js}> {{\n        Ok({base_js} {{ inner: self.inner.{as_base}().map_err(crate::glue::err)? }})\n    }}\n\n",
             camel(&base.as_base),
             as_base = base.as_base,
         );
@@ -925,7 +925,7 @@ fn class_source(out: &mut String, class: &Class, derived: &[super::glue::Derived
             .collect();
         let _ = write!(
             out,
-            "    /// `value` as a `{js}`, when the object it holds is of that class or of one that extends it, and `null` when it is of another.\n    #[napi]\n    pub fn downcast(#[napi(ts_arg_type = {:?})] value: ::napi::bindgen_prelude::Unknown<'_>) -> crate::glue::JsResult<Option<{js}>> {{\n        let (glue_env, glue_raw) = crate::glue::parts(&value);\n        if let Some(held) = crate::glue::instance::<{js}>(glue_env, glue_raw) {{\n            return Ok(Some(held));\n        }}\n        let glue_objects = crate::glue::objects_{stem}()?;\n{tries}        let _ = &glue_objects;\n        Err(crate::glue::type_error(\"`{js}.downcast` takes a `{}`\"))\n    }}\n\n",
+            "    /// `value` as a `{js}`, when the object it holds is of that class or of one that extends it, and `null` when it is of another.\n    #[napi]\n    pub fn downcast(#[napi(ts_arg_type = {:?})] value: ::napi::bindgen_prelude::Unknown<'_>) -> ::napi::Result<Option<{js}>> {{\n        let (glue_env, glue_raw) = crate::glue::parts(&value);\n        if let Some(held) = crate::glue::instance::<{js}>(glue_env, glue_raw) {{\n            return Ok(Some(held));\n        }}\n        let glue_objects = crate::glue::objects_{stem}()?;\n{tries}        let _ = &glue_objects;\n        Err(crate::glue::type_error(\"`{js}.downcast` takes a `{}`\"))\n    }}\n\n",
             held.join(" | "),
             held.join("`, `"),
             stem = class.ns.stem(),

@@ -9,6 +9,8 @@
 //! ```js
 //! const gnoblin = require("gnoblin");
 //!
+//! gnoblin.exportFunction("osd::count", (g, args) => args.length);
+//!
 //! gnoblin.main((g) => {
 //!   const workspace = new gnoblin.std.Workspace("main", { name: "Main" });
 //!   g.log(`made ${workspace.name()}`);
@@ -46,10 +48,10 @@ use napi::{Env, Status};
 use napi_derive::napi;
 use rustix::event::{PollFd, PollFlags, poll};
 
-use glue::{JsResult, Value, err};
+use glue::{Any, JsResult, err};
 
 /// An export's function: the root, then the caller's arguments; what it returns is the answer.
-type ExportFn = FunctionRef<FnArgs<(model::Gnoblin, Vec<Value>)>, Value>;
+type ExportFn = FunctionRef<FnArgs<(model::Gnoblin, Vec<Any>)>, Any>;
 
 thread_local! {
     /// The exports registered before the plugin started, which `main` registers.
@@ -65,10 +67,10 @@ fn register(g: &'static gnoblin::Gnoblin, name: &str, f: ExportFn) -> gnoblin::R
                 || {
                     Ok(FnArgs::from((
                         model::Gnoblin { inner: g.clone() },
-                        args.iter().cloned().map(Value).collect(),
+                        args.iter().cloned().map(Any).collect(),
                     )))
                 },
-                |answer: Value| Ok(answer.0),
+                |answer: Any| Ok(answer.0),
             )
         })
         .map(|_| ())
@@ -77,19 +79,20 @@ fn register(g: &'static gnoblin::Gnoblin, name: &str, f: ExportFn) -> gnoblin::R
 
 /// Runs the plugin: connects to the session, calls `entry` with the root of the plugin's generation, and from then on runs every
 /// callback the plugin gave on this thread, until the session stops the plugin. It returns at once; the process stays alive while the
-/// plugin runs.
+/// plugin runs, and the plugin's own timers and promises run beside its callbacks on the same event loop.
+///
+/// The session takes the plugin as ready when `entry` returns: an `async` entry's code after its first `await` runs after that.
 ///
 /// Outside a plugin (a script started by hand) it throws an error whose `code` is `unavailable`.
-#[napi(ts_args_type = "entry: (g: Gnoblin) => void")]
-pub fn main(env: Env, entry: Function<'_, model::Gnoblin, ()>) -> JsResult<()> {
+#[napi(ts_args_type = "entry: (g: Gnoblin) => void | Promise<void>")]
+pub fn main(env: Env, entry: Function<'_, model::Gnoblin, ()>) -> napi::Result<()> {
     let _scope = glue::enter(&env);
-    gnoblin_lang::start(&mut |g| {
+    let entry = entry.create_ref()?;
+    gnoblin_lang::start(move |g| {
         for (name, export) in PENDING.with_borrow_mut(std::mem::take) {
             register(g, &name, export)?;
         }
-        entry
-            .call(model::Gnoblin { inner: g.clone() })
-            .map_err(|error| gnoblin::Fail::err(error.reason.clone()))
+        glue::call(&entry, || Ok(model::Gnoblin { inner: g.clone() }), |()| Ok(()))
     })
     .map_err(err)?;
     let fd = gnoblin_lang::fd().ok_or_else(|| err(gnoblin_lang::not_running()))?;
@@ -135,8 +138,9 @@ fn wake_for_turns(env: &Env, fd: BorrowedFd<'static>) -> JsResult<()> {
 
 /// Registers `f` as the export `name`, which a `call` shortcut in `config.kdl` and `gnoblinctl plugin call NAME ARGS` run with the root
 /// first and the caller's arguments; what `f` returns is the answer. Before the plugin starts, it is registered when `main` starts it.
+/// Python's `gnoblin.export`: JavaScript reserves the word `export`, so no module can declare a function of that name.
 #[napi(ts_args_type = "name: string, f: (g: Gnoblin, args: Array<unknown>) => unknown")]
-pub fn export(name: String, f: ExportFn) -> JsResult<()> {
+pub fn export_function(name: String, f: ExportFn) -> napi::Result<()> {
     match gnoblin_lang::root() {
         Ok(g) => register(g, &name, f).map_err(err),
         Err(_) => {

@@ -1,10 +1,10 @@
 // The addon outside a plugin: its classes load, and every call into the session fails with `not running as a plugin`.
 //
-// Run by `just node-sdk-smoke` after `napi build`, with the core, std and services libraries on the library path.
+// Run by `just node-sdk-smoke` with NODE_PATH naming the staged home (`target/debug/sdk/node`), the way a plugin's process finds the
+// package. The addon needs no Gnoblin library: it reaches the session over the bridge, which a process started by hand does not have.
 const assert = require("node:assert/strict");
-const path = require("node:path");
 
-const gnoblin = require(path.join(__dirname, ".."));
+const gnoblin = require("gnoblin");
 
 assert.equal(typeof gnoblin.Client, "function");
 assert.equal(typeof gnoblin.std.Workspace, "function");

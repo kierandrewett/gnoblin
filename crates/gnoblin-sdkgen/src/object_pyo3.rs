@@ -60,8 +60,13 @@ fn py_name(name: &str) -> String {
     }
 }
 
-/// A Rust identifier for a parameter of a generated function, kept off the names the function uses itself.
+/// A Rust identifier for a parameter of a generated function, kept off the names the function uses itself. pyo3 names the Python
+/// parameter after it, so a Python keyword gets a trailing underscore as a member does (`raise_`): `raise` would be a keyword
+/// argument no call could write, and a stub no parser reads.
 fn param_ident(name: &str) -> String {
+    if PY_KEYWORDS.contains(&name) {
+        return format!("{name}_");
+    }
     let ident = rust_ident(name);
     match ident.as_str() {
         "py" | "glue_objects" | "glue_out" | "value" | "run" | "timing" => format!("{ident}_"),
@@ -416,9 +421,9 @@ fn record_source(out: &mut String, record: &Record) {
         } else {
             format!("    #[pyo3(name = {:?})]\n", py_name(&field.name))
         };
-        let _ = write!(
+        let _ = writeln!(
             out,
-            "{}{rename}    pub {}: {},\n",
+            "{}{rename}    pub {}: {},",
             doc_lines("    ", &field.doc),
             field.ident,
             field_store(&field.ty, field.absent)
@@ -954,6 +959,9 @@ mod tests {
     fn a_python_keyword_gets_an_underscore() {
         assert_eq!(py_name("from"), "from_");
         assert_eq!(py_name("name"), "name");
+        assert_eq!(param_ident("raise"), "raise_");
+        assert_eq!(param_ident("in"), "in_");
+        assert_eq!(param_ident("value"), "value_");
     }
 
     #[test]

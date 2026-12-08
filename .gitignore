@@ -34,8 +34,5 @@ infra/site/.svelte-kit/
 /crates/gnoblin-devkit/target/
 /crates/gnoblin-python/target/
 /crates/gnoblin-node/target/
-# What `napi build` writes beside the Node addon's sources: the loader, the typings and the addon itself
-/crates/gnoblin-node/index.js
-/crates/gnoblin-node/index.d.ts
-/crates/gnoblin-node/*.node
+# What `npm install` writes for the Node SDK's build tools (`just node-sdk`)
 /crates/gnoblin-node/package-lock.json
