@@ -94,6 +94,7 @@ export const NAV: NavSection[] = [
         label: "Write plugins",
         items: [
             { label: "Write a plugin", slug: "write-a-plugin" },
+            { label: "Python, JavaScript, TypeScript", slug: "write-a-plugin-in-python-or-javascript" },
             { label: "Window rules", slug: "guides/window-rules" },
             { label: "Window effects", slug: "guides/window-effects" },
             { label: "Animations", slug: "guides/animations" },
