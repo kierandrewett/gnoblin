@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use crate::support::Mapper;
 use crate::support::native_plugin::{
-    BIN, Gnoblin, Home, KEY_1, KEY_3, KEY_DOWN, KEY_ENTER, KEY_M, KEY_R, KEY_RIGHT, KEY_T, Launch, Typist, ctl, plugin_row,
-    scene_ids, screen_size, wait_plugin_state,
+    BIN, Gnoblin, Home, KEY_1, KEY_3, KEY_DOWN, KEY_ENTER, KEY_M, KEY_R, KEY_RIGHT, KEY_T, Launch, Typist, ctl,
+    plugin_row, scene_ids, screen_size, wait_plugin_state,
 };
 use crate::{near, repo_root};
 
@@ -249,7 +249,10 @@ fn example_52_a_typescript_plugin_of_two_modules_tiles_columns_then_rows_with_no
     session.wait_log("the plugin runs", |line| {
         line.contains("typescript: running with at most 3 columns")
     });
-    assert!(!live.join("main.js").exists() && !live.join("tiles.js").exists(), "nothing was compiled");
+    assert!(
+        !live.join("main.js").exists() && !live.join("tiles.js").exists(),
+        "nothing was compiled"
+    );
 
     let mut mapper = Mapper::connect(&session.wayland());
     for app in ["a", "b", "c"] {
@@ -260,12 +263,19 @@ fn example_52_a_typescript_plugin_of_two_modules_tiles_columns_then_rows_with_no
         let rects = rects(session);
         rects.len() == 3
             && rects.iter().all(|(_, rect)| near(rect[1], rects[0].1[1]))
-            && rects.iter().map(|(_, rect)| rect[0].round() as i64).collect::<std::collections::BTreeSet<_>>().len() == 3
+            && rects
+                .iter()
+                .map(|(_, rect)| rect[0].round() as i64)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == 3
     });
     // A fourth: two rows, the fourth window under the first.
     mapper.map_window("d", "d");
     let first = rect_of(&session, "a").expect("a");
-    wait_placed(&mut session, "d", PLACED_WITHIN, |rect| near(rect[0], first[0]) && rect[1] > first[1] + 1.0);
+    wait_placed(&mut session, "d", PLACED_WITHIN, |rect| {
+        near(rect[0], first[0]) && rect[1] > first[1] + 1.0
+    });
     assert_eq!(call(&session, &["typescript::columns"]), (0, "3".to_owned()));
     assert_eq!(count(&session, "compute failed"), 0, "{}", session.log_text());
     mapper.roundtrip();
@@ -316,16 +326,23 @@ fn example_53_a_python_binding_resizes_a_real_window_with_keys_it_binds_only_whi
     assert_eq!(call(&session, &["resizer::state"]), (0, "idle".to_owned()));
 
     typist.super_plus(KEY_R);
-    session.wait_for("a second resize", |session| count(session, "resizer: resizing sized") == 2);
+    session.wait_for("a second resize", |session| {
+        count(session, "resizer: resizing sized") == 2
+    });
     session.wait_claims(13, 6);
     typist.tap(KEY_RIGHT);
     typist.tap(KEY_ENTER);
     session.wait_log("kept", |line| line.contains("resizer: kept"));
-    wait_placed(&mut session, "sized", PLACED_WITHIN, |rect| near(rect[2], start[2] + 50.0));
+    wait_placed(&mut session, "sized", PLACED_WITHIN, |rect| {
+        near(rect[2], start[2] + 50.0)
+    });
     session.wait_claims(13, 12);
     typist.tap(KEY_RIGHT);
     mapper.roundtrip();
-    assert!(near(rect_of(&session, "sized").expect("the window")[2], start[2] + 50.0));
+    assert!(near(
+        rect_of(&session, "sized").expect("the window")[2],
+        start[2] + 50.0
+    ));
     assert_eq!(count(&session, "resizer: sized is"), 4, "{}", session.log_text());
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
@@ -368,7 +385,12 @@ fn example_11_editing_a_python_plugin_reloads_it_while_a_client_stays_and_nothin
     let processes: Vec<String> = session
         .log()
         .iter()
-        .filter_map(|line| line.text.split("python-std: running as process ").nth(1).map(str::to_owned))
+        .filter_map(|line| {
+            line.text
+                .split("python-std: running as process ")
+                .nth(1)
+                .map(str::to_owned)
+        })
         .map(|rest| rest.split(' ').next().unwrap_or_default().to_owned())
         .collect();
     assert_eq!(processes.len(), 2, "{}", session.log_text());
@@ -391,10 +413,17 @@ fn example_11_editing_a_python_plugin_reloads_it_while_a_client_stays_and_nothin
 
     let mut typist = Typist::connect(&session.wayland());
     typist.super_plus(KEY_2);
-    session.wait_log("the chord", |line| line.contains("python-std: the layout is master-stack"));
+    session.wait_log("the chord", |line| {
+        line.contains("python-std: the layout is master-stack")
+    });
     typist.super_plus(KEY_3);
     session.wait_log("the chord", |line| line.contains("python-std: the layout is grid"));
-    assert_eq!(count(&session, "python-std: the layout is master-stack"), 1, "{}", session.log_text());
+    assert_eq!(
+        count(&session, "python-std: the layout is master-stack"),
+        1,
+        "{}",
+        session.log_text()
+    );
     mapper.roundtrip();
     assert_eq!(scene_ids(&session.ipc()).len(), 3);
     assert!(session.exited().is_none(), "{}", session.log_text());
@@ -419,7 +448,11 @@ fn example_11_editing_a_typescript_module_reloads_the_plugin_while_a_client_stay
     });
     let ids = scene_ids(&session.ipc());
 
-    edit(&live.join("tiles.ts"), "export const MAX_COLUMNS = 3;", "export const MAX_COLUMNS = 1;");
+    edit(
+        &live.join("tiles.ts"),
+        "export const MAX_COLUMNS = 3;",
+        "export const MAX_COLUMNS = 1;",
+    );
     session.wait_log("the plugin reloaded", |line| {
         line.contains("the plugin typescript reloaded: generation")
     });
@@ -435,11 +468,18 @@ fn example_11_editing_a_typescript_module_reloads_the_plugin_while_a_client_stay
     assert_eq!(scene_ids(&session.ipc()), ids, "the same client and windows");
 
     mapper.map_window("c", "c");
-    session.wait_log("the new listener heard the window", |line| line.contains("typescript: c opened"));
+    session.wait_log("the new listener heard the window", |line| {
+        line.contains("typescript: c opened")
+    });
     mapper.roundtrip();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(count(&session, "typescript: c opened"), 1, "{}", session.log_text());
-    assert_eq!(count(&session, "typescript: c opened, at most 1 columns"), 1, "{}", session.log_text());
+    assert_eq!(
+        count(&session, "typescript: c opened, at most 1 columns"),
+        1,
+        "{}",
+        session.log_text()
+    );
     assert_eq!(call(&session, &["typescript::columns"]), (0, "1".to_owned()));
     let mut typist = Typist::connect(&session.wayland());
     typist.super_plus(KEY_T);
@@ -459,11 +499,15 @@ fn a_python_plugin_that_raises_in_main_is_crashed_with_its_traceback_in_the_log(
     let mut session = start(home, &[("raises", &live)], &[]);
     let row = wait_plugin_state(&mut session, "raises", "crashed");
     assert_eq!(row["kind"], "python", "{row}");
-    session.wait_log("the traceback", |line| line.contains("Traceback (most recent call last)"));
+    session.wait_log("the traceback", |line| {
+        line.contains("Traceback (most recent call last)")
+    });
     session.wait_log("the line that raised", |line| {
         line.contains("raise RuntimeError(\"the plugin cannot start\")")
     });
-    session.wait_log("the exception", |line| line.contains("RuntimeError: the plugin cannot start"));
+    session.wait_log("the exception", |line| {
+        line.contains("RuntimeError: the plugin cannot start")
+    });
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
@@ -538,8 +582,10 @@ fn a_program_finds_the_sdks_first_on_its_paths_and_keeps_the_users_own_values() 
     let profile = Path::new(BIN).parent().expect("the binary's directory");
     let line = session.wait_log("PYTHONPATH", |line| line.contains("paths: PYTHONPATH="));
     assert!(
-        line.text
-            .contains(&format!("PYTHONPATH={}:/opt/mine", profile.join("sdk/python").display())),
+        line.text.contains(&format!(
+            "PYTHONPATH={}:/opt/mine",
+            profile.join("sdk/python").display()
+        )),
         "{}",
         line.text
     );
