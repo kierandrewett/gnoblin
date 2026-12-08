@@ -430,6 +430,29 @@ fn a_request_times_out_fail_closed() {
 }
 
 #[test]
+fn the_next_deadline_is_the_earliest_live_one_and_none_once_nothing_is_live() {
+    let mut broker = RequestBroker::new();
+    assert_eq!(broker.next_deadline(), None, "an empty broker needs no tick");
+    let late = broker.offer(Tick::new(900));
+    let early = broker.offer(Tick::new(300));
+    assert_eq!(broker.next_deadline(), Some(Tick::new(300)));
+    assert!(broker.abandon(early));
+    assert_eq!(
+        broker.next_deadline(),
+        Some(Tick::new(900)),
+        "a finished request has no deadline"
+    );
+    broker.claim(late, OwnerId::new(1)).expect("claim");
+    assert_eq!(
+        broker.next_deadline(),
+        Some(Tick::new(900)),
+        "a claim keeps the deadline"
+    );
+    assert_eq!(broker.tick(Tick::new(900)), 1);
+    assert_eq!(broker.next_deadline(), None);
+}
+
+#[test]
 fn a_request_whose_host_gave_up_is_finished_once() {
     // The failure this prevents: the services role offers a prompt, the connection that
     // needs the decision goes away before anyone claims it, and the provider holds a
