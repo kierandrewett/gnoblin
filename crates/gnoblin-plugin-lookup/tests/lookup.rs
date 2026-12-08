@@ -1,9 +1,12 @@
 //! Finding a plugin's file: the block's `path`, then the user's, the installed and the bundled directories, first match wins.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 
-use gnoblin_plugin_lookup::{Environment, LookupError, PluginKind, Source, file_names, find, program_command};
+use gnoblin_plugin_lookup::{
+    Environment, LookupError, PluginKind, Source, file_names, find, program_command, program_environment,
+};
 
 /// A home with the four kinds of plugin directory under it.
 struct Home {
@@ -286,4 +289,75 @@ fn a_python_directory_with_no_main_says_so() {
     let found = find(&home.environment(), "tint", None).expect("a Python project");
     let error = program_command(&found).expect_err("nothing to run");
     assert!(error.contains("no __main__.py"), "{error}");
+}
+
+/// The session's own variables a program plugin's values extend in these tests.
+fn inherited(name: &str) -> Option<OsString> {
+    match name {
+        "PYTHONPATH" => Some("/home/k/py".into()),
+        "NODE_OPTIONS" => Some("--max-old-space-size=64".into()),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_program_finds_the_installed_sdks_first_on_its_paths_and_keeps_the_users_entries() {
+    let home = Home::new();
+    home.file("lib/gnoblin/python/gnoblin.abi3.so");
+    let hook = home.file("lib/gnoblin/node/gnoblin/register.mjs");
+    let url = format!("file://{}", hook.display()).replace(' ', "%20");
+    assert_eq!(
+        program_environment(&home.environment(), inherited),
+        vec![
+            (
+                "PYTHONPATH",
+                OsString::from(format!("{}:/home/k/py", home.path("lib/gnoblin/python").display()))
+            ),
+            (
+                "NODE_OPTIONS",
+                OsString::from(format!("--import={url} --max-old-space-size=64"))
+            ),
+        ]
+    );
+    // With nothing of the user's, the SDK's entry is the whole value.
+    assert_eq!(
+        program_environment(&home.environment(), |_| None)[0].1,
+        home.path("lib/gnoblin/python").into_os_string()
+    );
+}
+
+#[test]
+fn a_build_tree_has_its_sdks_under_sdk_beside_the_binary_and_a_missing_sdk_adds_nothing() {
+    let home = Home::new();
+    // A build tree: Cargo's binary `gnoblin` is a file where an install has the directory.
+    home.file("lib/gnoblin");
+    assert_eq!(program_environment(&home.environment(), inherited), Vec::new());
+    home.file("lib/sdk/python/gnoblin.abi3.so");
+    assert_eq!(
+        program_environment(&home.environment(), |_| None),
+        vec![("PYTHONPATH", home.path("lib/sdk/python").into_os_string())]
+    );
+    // The Node home counts only with its hook, which is what Node is told to import.
+    home.file("lib/sdk/node/gnoblin/index.js");
+    assert_eq!(program_environment(&home.environment(), |_| None).len(), 1);
+    home.file("lib/sdk/node/gnoblin/register.mjs");
+    assert_eq!(program_environment(&home.environment(), |_| None).len(), 2);
+}
+
+#[test]
+fn the_hook_url_escapes_what_would_split_node_options() {
+    let home = Home::new();
+    let environment = Environment {
+        core_libdir: Some(home.path("a dir%/lib")),
+        ..home.environment()
+    };
+    home.file("a dir%/lib/gnoblin/node/gnoblin/register.mjs");
+    let options = program_environment(&environment, |_| None);
+    let value = options[0].1.to_str().expect("UTF-8");
+    assert!(value.starts_with("--import=file:///"), "{value}");
+    assert!(
+        value.ends_with("/a%20dir%25/lib/gnoblin/node/gnoblin/register.mjs"),
+        "{value}"
+    );
+    assert!(!value.contains(' '), "{value}");
 }

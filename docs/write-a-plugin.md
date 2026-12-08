@@ -6,6 +6,9 @@ A plugin is a Rust library that Gnoblin loads into your session. It runs beside 
 This page takes you from an empty folder to a plugin that runs in your session and reloads each time you rebuild it.
 Then it shows how to react to windows, use workspaces and services, and find out what went wrong.
 
+A plugin can also be a Python, JavaScript or TypeScript program: see
+[Write a plugin in Python, JavaScript or TypeScript](/write-a-plugin-in-python-or-javascript).
+
 ## Before you start
 
 You need:
@@ -571,6 +574,8 @@ A panic in a callback is caught and logged, and the next event still arrives. Th
 
 ## Next steps
 
+- [Write a plugin in Python, JavaScript or TypeScript](/write-a-plugin-in-python-or-javascript): the same API from a
+  program of its own, with no build step.
 - The [API reference](/reference) lists every class, member and event. Start with [Concepts](/reference/concepts).
   `rust-analyzer` shows the same documentation as you type.
 - The [examples](https://github.com/kierandrewett/gnoblin/tree/main/examples) are small plugins, grouped by what they

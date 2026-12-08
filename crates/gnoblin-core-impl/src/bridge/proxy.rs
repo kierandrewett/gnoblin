@@ -27,8 +27,11 @@ use crate::log;
 pub(crate) enum Answers {
     /// A signal listener or an event: the program runs it on its next dispatch, and the table is answered `E_OK` at once.
     Never,
-    /// A closure or an implemented method: the table is answered with the program's last answer for the member, and the program is
-    /// asked again for the next time.
+    /// A closure or an implemented method: the host waits up to [`super::ANSWER_WITHIN`] for the program's answer, as an
+    /// implementation in the host would be waited for. A late one fails the ask with `E_BUSY` ("no answer yet: ask again", its words
+    /// as the value), which a library treats as it does a busy implementation (std's layout pass keeps the windows where they are
+    /// and computes the workspace again); the late answer is kept for an ask that cannot wait (one made while the program's own
+    /// message is handled), which is answered with the last answer at once.
     Last,
     /// An export: a synchronous call cannot wait for the program, so it is refused.
     Refused,
@@ -78,6 +81,11 @@ pub(crate) fn answered(token: u64, rc: i32, value: Value) -> bool {
         remote.last.borrow_mut().insert(member, (rc, value));
     }
     true
+}
+
+/// Whether the program answered the ask `token` (or it is no proxy's ask).
+pub(crate) fn is_answered(token: u64) -> bool {
+    ASKED.with(|asked| !asked.borrow().contains_key(&token))
 }
 
 /// Forgets the asks of proxies that are gone.
@@ -284,12 +292,22 @@ pub(crate) unsafe extern "C" fn invoke(
     let weak = Rc::downgrade(&held);
     ASKED.with(|asked| asked.borrow_mut().insert(token, (weak, member)));
     this.invoke(kind::INVOKE, token, &payload);
-    let (rc, value) = this
-        .last
-        .borrow()
-        .get(&member)
-        .cloned()
-        .unwrap_or((abi::E_OK, Value::None));
+    let late = super::await_answer(this.ctx, token) == Some(false);
+    let (rc, value) = if late {
+        let words = format!(
+            "the program plugin did not answer within {} ms",
+            super::ANSWER_WITHIN.as_millis()
+        );
+        crate::guard::set_code_error(abi::E_BUSY, &words);
+        // A failing implementation gives its words as the value.
+        (abi::E_BUSY, Value::Text(words.into_bytes()))
+    } else {
+        this.last
+            .borrow()
+            .get(&member)
+            .cloned()
+            .unwrap_or((abi::E_OK, Value::None))
+    };
     // SAFETY: the table passes null or a writable value.
     if let Some(out) = unsafe { out.as_mut() } {
         let value = Box::new(value);

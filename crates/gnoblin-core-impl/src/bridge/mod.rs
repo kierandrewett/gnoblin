@@ -4,7 +4,8 @@
 //! half; its `DESIGN.md` has the protocol). Here, on the plugin host thread:
 //!
 //! - [`ProgramPlugin::start`] makes a socket pair and a staged generation of the plugin, and starts the program through this bridge's
-//!   process table with its end of the pair as descriptor 3 (`GNOBLIN_PLUGIN_FD=3`) and its name (`GNOBLIN_PLUGIN_NAME`).
+//!   process table with its end of the pair as descriptor 3 (`GNOBLIN_PLUGIN_FD=3`), its name (`GNOBLIN_PLUGIN_NAME`) and the
+//!   language SDKs' homes on `PYTHONPATH` and `NODE_OPTIONS` (`gnoblin_plugin_lookup::program_environment`).
 //! - The link's reader thread keeps what the program sends and wakes the host thread with a job posted to the bridge's own context,
 //!   which never retires; the job ([`serve_all`]) answers `Hello` with `Welcome`, replays each `Call` against the real tables with the
 //!   program's context (`serve`), and keeps `Ready`, the answers and the notifications. The host thread never waits for a program:
@@ -35,7 +36,7 @@ use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinObjectApi};
 use gnoblin_object::Val;
 use gnoblin_plugin_host::generation::PluginRef;
 use gnoblin_plugin_host::process::{Inherit, ProcessExit, Processes, SpawnOptions};
-use gnoblin_plugin_lookup::{FoundPlugin, Source};
+use gnoblin_plugin_lookup::{Environment, FoundPlugin, Source};
 
 use self::link::{Incoming, Link};
 use crate::guard::{last_error, set_code_error, set_error};
@@ -50,6 +51,9 @@ const READY_WITHIN: Duration = Duration::from_secs(5);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 /// How long an export of a program has to answer.
 const EXPORT_WITHIN: Duration = Duration::from_secs(2);
+/// How long the host waits for a program's answer to an implemented method or a closure that returns a value, serving the program's
+/// own calls meanwhile ([`await_answer`]).
+pub(crate) const ANSWER_WITHIN: Duration = Duration::from_millis(250);
 /// Missed export deadlines that kill a program, within [`MISSES_WITHIN`].
 const MISSES: usize = 3;
 const MISSES_WITHIN: Duration = Duration::from_secs(30);
@@ -174,19 +178,15 @@ impl Gen {
     }
 
     /// A missed export deadline: the third within 30 s kills the program.
-    fn missed(&self, now: Instant) {
+    /// The program missed a deadline (`what` says which, as in "its exports missed their 2 s deadline"): the third within 30 s
+    /// stops it as hung.
+    fn missed(&self, now: Instant, what: &str) {
         let mut misses = self.misses.borrow_mut();
         misses.retain(|at| now.duration_since(*at) < MISSES_WITHIN);
         misses.push_back(now);
         if misses.len() >= MISSES {
             drop(misses);
-            self.fail(
-                format!(
-                    "its exports missed their {} s deadline {MISSES} times within 30 s",
-                    EXPORT_WITHIN.as_secs()
-                ),
-                true,
-            );
+            self.fail(format!("{what} {MISSES} times within 30 s"), true);
         }
     }
 }
@@ -286,7 +286,10 @@ pub(crate) fn tick() {
                 .cloned()
         });
         if let Some(program) = program {
-            program.missed(now);
+            program.missed(
+                now,
+                &format!("its exports missed their {} s deadline", EXPORT_WITHIN.as_secs()),
+            );
         }
         let plugin = crate::plugin_exports::holder_name(waiting.generation);
         (waiting.answer)(Err(format!(
@@ -324,6 +327,73 @@ fn exit_words(exit: &ProcessExit) -> String {
     }
 }
 
+thread_local! {
+    /// The context of the program whose message the host thread is handling, 0 when none: an ask of that program's own callback
+    /// made from inside it cannot be answered until the message is, so it is not waited for.
+    static SERVING: Cell<GnoblinCtx> = const { Cell::new(0) };
+}
+
+/// Handles one message of `program`, as the program it is from.
+fn handle_as(program: &Gen, message: Message) {
+    let outer = SERVING.with(|serving| serving.replace(program.ctx));
+    let handled = handle(program, message);
+    SERVING.with(|serving| serving.set(outer));
+    if let Err(error) = handled {
+        program.fail(format!("it sent what the bridge cannot read: {error}"), true);
+    }
+}
+
+/// Waits until the program of `ctx` answers the ask `token`, or `ANSWER_WITHIN` passes, handling everything else it sends meanwhile
+/// (its calls into the session above all, which its answer may wait for). `Some(true)` when it answered, `Some(false)` when it did
+/// not in time, which counts toward the three misses that stop a hung program. `None` when it was not waited for: the ask was made
+/// while the program's own message is handled (the program waits for that message's reply first), or the program is gone.
+pub(crate) fn await_answer(ctx: GnoblinCtx, token: u64) -> Option<bool> {
+    if SERVING.with(Cell::get) == ctx {
+        return None;
+    }
+    let program = BRIDGE.with(|bridge| {
+        bridge
+            .try_borrow()
+            .ok()
+            .and_then(|bridge| bridge.as_ref().and_then(|bridge| bridge.gens.get(&ctx).cloned()))
+    });
+    let program = program?;
+    let until = Instant::now() + ANSWER_WITHIN;
+    while program.gone.borrow().is_none() {
+        let mut incoming = program.link.wait_incoming(until).into_iter();
+        if incoming.as_slice().is_empty() {
+            log::info!(
+                generation = program.generation,
+                "a program plugin did not answer within {} ms; the session asks it again",
+                ANSWER_WITHIN.as_millis()
+            );
+            program.missed(
+                Instant::now(),
+                &format!(
+                    "its implemented methods missed their {} ms deadline",
+                    ANSWER_WITHIN.as_millis()
+                ),
+            );
+            return Some(false);
+        }
+        while let Some(item) = incoming.next() {
+            match item {
+                Incoming::Message(message) => handle_as(&program, message),
+                // The end of the program is the regular serve's to hear, in order.
+                ended => {
+                    program.link.put_back(std::iter::once(ended).chain(incoming).collect());
+                    return Some(proxy::is_answered(token));
+                }
+            }
+            if proxy::is_answered(token) {
+                program.link.put_back(incoming.collect());
+                return Some(true);
+            }
+        }
+    }
+    Some(proxy::is_answered(token))
+}
+
 /// Serves what the program of `program` sent.
 fn serve_gen(program: &Gen) {
     for incoming in program.link.take_incoming() {
@@ -331,11 +401,7 @@ fn serve_gen(program: &Gen) {
             continue;
         }
         match incoming {
-            Incoming::Message(message) => {
-                if let Err(error) = handle(program, message) {
-                    program.fail(format!("it sent what the bridge cannot read: {error}"), true);
-                }
-            }
+            Incoming::Message(message) => handle_as(program, message),
             Incoming::Closed(why) => {
                 log::debug!(generation = program.generation, "a program's bridge closed: {why}");
                 if program.closed.get().is_none() {
@@ -597,17 +663,20 @@ pub(crate) enum Event {
 pub(crate) struct ProgramPlugin {
     plugin: PluginRef,
     path: PathBuf,
+    /// The session's environment, which says where the language SDKs are (see `gnoblin_plugin_lookup::program_environment`).
+    environment: Environment,
     serving: Option<Rc<Gen>>,
     staging: Option<Rc<Gen>>,
     starts: u32,
 }
 
 impl ProgramPlugin {
-    /// The program plugin `plugin`, run from `path` (a file or a directory).
-    pub(crate) fn new(plugin: PluginRef, path: impl Into<PathBuf>) -> ProgramPlugin {
+    /// The program plugin `plugin`, run from `path` (a file or a directory) in the session's `environment`.
+    pub(crate) fn new(plugin: PluginRef, path: impl Into<PathBuf>, environment: Environment) -> ProgramPlugin {
         ProgramPlugin {
             plugin,
             path: path.into(),
+            environment,
             serving: None,
             staging: None,
             starts: 0,
@@ -671,6 +740,14 @@ impl ProgramPlugin {
         options
             .env
             .insert(wire::NAME_VARIABLE.to_owned(), self.plugin.name.clone());
+        for (name, value) in
+            gnoblin_plugin_lookup::program_environment(&self.environment, |name| std::env::var_os(name))
+        {
+            let value = value
+                .into_string()
+                .map_err(|value| format!("{name}={} is not UTF-8", value.display()))?;
+            options.env.insert(name.to_owned(), value);
+        }
         let plugin = &self.plugin;
         let path = self.path.display().to_string();
         let starts = self.starts;

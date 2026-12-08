@@ -418,3 +418,63 @@ pub fn program_command(found: &FoundPlugin) -> Result<ProgramCommand, String> {
     argv.push(target);
     Ok(ProgramCommand { argv, cwd })
 }
+
+/// The variables every program plugin starts with, so that `import gnoblin` finds the language SDKs Gnoblin installs, with no pip
+/// or npm step and nothing in the plugin's own directory. `inherited` reads the session's own value of a variable, which the
+/// plugin's value extends: a user's own entries stay, after the SDK's.
+///
+/// - `PYTHONPATH` starts with the Python SDK's home ([`Environment::sdk_home`]`("python")`), which holds the module `gnoblin`.
+/// - `NODE_OPTIONS` starts with `--import=<register.mjs of the Node SDK's package>`. Node reads `NODE_PATH` for `require` only,
+///   and an ES module (`.mjs`, `.mts`, a `.ts` or `.js` file with `import`) resolves a bare `gnoblin` from a `node_modules`
+///   directory alone. The file Node imports before the plugin registers a resolve hook (`module.registerHooks`) that answers
+///   `gnoblin` with the package's entry for `import` and `require` alike. The variable reaches Node however the plugin's
+///   program starts it (`node`, or a `#!/usr/bin/env node` line), where a command-line flag would reach only the first.
+///
+/// Both are set for every kind of program, so a script with a `#!` line and no extension finds its SDK too. An SDK that is not
+/// installed adds nothing: the plugin's import fails and says what is missing.
+pub fn program_environment(
+    environment: &Environment,
+    inherited: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, OsString)> {
+    let extend = |name: &'static str, first: OsString, separator: &str| {
+        let mut value = first;
+        if let Some(theirs) = inherited(name).filter(|theirs| !theirs.is_empty()) {
+            value.push(separator);
+            value.push(theirs);
+        }
+        (name, value)
+    };
+    let mut variables = Vec::new();
+    if let Some(home) = environment.sdk_home("python") {
+        variables.push(extend("PYTHONPATH", home.into_os_string(), ":"));
+    }
+    if let Some(hook) = environment
+        .sdk_home("node")
+        .map(|home| home.join(NODE_REGISTER))
+        .filter(|hook| hook.is_file())
+    {
+        let mut import = OsString::from("--import=");
+        import.push(file_url(&hook));
+        variables.push(extend("NODE_OPTIONS", import, " "));
+    }
+    variables
+}
+
+/// The file of the Node SDK's home that Node imports before a plugin: it makes a bare `gnoblin` resolve to the package.
+const NODE_REGISTER: &str = "gnoblin/register.mjs";
+
+/// `path` as a `file://` URL: every byte other than an unreserved one or `/` is percent-encoded, so the URL holds no space (which
+/// would split `NODE_OPTIONS`) and names a file whatever its bytes are.
+fn file_url(path: &Path) -> String {
+    use std::fmt::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+    let mut url = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            url.push(char::from(byte));
+        } else {
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+    url
+}

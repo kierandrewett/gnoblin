@@ -45,6 +45,7 @@ mod native_workspaces;
 mod no_workspaces;
 mod output_profiles;
 mod plugin_hooks;
+mod program_languages;
 mod program_plugins;
 mod services_audio;
 mod services_battery;

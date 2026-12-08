@@ -1,0 +1,6 @@
+{
+  "name": "javascript",
+  "private": true,
+  "type": "module",
+  "main": "main.js"
+}

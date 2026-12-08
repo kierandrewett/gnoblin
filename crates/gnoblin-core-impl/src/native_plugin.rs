@@ -563,7 +563,7 @@ impl HostThread {
         }
         slot.kind = Some(found.kind);
         if found.kind.is_program() {
-            update_program(slot, &found.path, edited, keys_changed, moved);
+            update_program(slot, &self.environment, &found.path, edited, keys_changed, moved);
         } else {
             match slot.plugin.as_mut() {
                 Some(plugin) if plugin.current().is_some() => {
@@ -938,8 +938,16 @@ fn told(id: PluginId, name: &str) -> bool {
     }
 }
 
-/// Brings a program plugin in line with its entry, as [`HostThread::update`] does a native one: `path` is its file or directory.
-fn update_program(slot: &mut PluginSlot, path: &Path, edited: bool, keys_changed: bool, moved: bool) {
+/// Brings a program plugin in line with its entry, as [`HostThread::update`] does a native one: `path` is its file or directory, and
+/// `environment` the session's, which a new program plugin is started in.
+fn update_program(
+    slot: &mut PluginSlot,
+    environment: &gnoblin_config::Environment,
+    path: &Path,
+    edited: bool,
+    keys_changed: bool,
+    moved: bool,
+) {
     let name = slot.entry.name.clone();
     match slot.program.as_mut() {
         Some(program) if program.current().is_some() || program.starting() => {
@@ -957,7 +965,11 @@ fn update_program(slot: &mut PluginSlot, path: &Path, edited: bool, keys_changed
         }
         Some(_) => {}
         None => {
-            slot.program = Some(ProgramPlugin::new(PluginRef::new(slot.id, name), path));
+            slot.program = Some(ProgramPlugin::new(
+                PluginRef::new(slot.id, name),
+                path,
+                environment.clone(),
+            ));
             start(slot);
         }
     }

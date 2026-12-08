@@ -247,8 +247,21 @@ jobs:
         run: |
           rustup toolchain install
           rustup show active-toolchain
+      # The program-language session tests run Python and Node plugins on the SDKs `just sdks` builds: maturin builds the
+      # Python module, and Node 24 runs TypeScript with no build step. `just program-languages` runs them; `test` and
+      # `modular` skip them, since the distribution containers of matrix.yml have neither tool.
+      - name: Install Node and maturin for the language SDKs
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install maturin
+        run: pipx install maturin
       - name: Run the modular sessions
         run: just modular
+      # Its own step, run even when the modular sessions fail, so the program-language tests always report.
+      - name: Run the program-language sessions
+        if: ${{ !cancelled() }}
+        run: just program-languages
 
   # Gnoblin draws no UI (`cargo xtask no-ui`): no UI library outside plugins/<name>, no schema class named after drawn UI, no
   # package named after a shell. The workspace gate runs it too; this job names it and fails after an xtask compile.
