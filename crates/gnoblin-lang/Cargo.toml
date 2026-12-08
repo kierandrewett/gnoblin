@@ -1,0 +1,18 @@
+[package]
+name = "gnoblin-lang"
+description = "What the Python and Node bindings of the plugin SDK share besides the binding: the plugin's start and its turns, behind the trait the process bridge implements."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The plugin SDK the bindings wrap: the root a plugin's entry function receives.
+gnoblin.workspace = true
+# The failure codes a binding's errors carry (`not_found`).
+gnoblin-object.workspace = true
+
+[lints]
+workspace = true

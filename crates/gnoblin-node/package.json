@@ -1,0 +1,19 @@
+{
+  "name": "gnoblin",
+  "description": "Write Gnoblin plugins in JavaScript and TypeScript.",
+  "version": "0.2.0-alpha.0",
+  "license": "GPL-2.0-or-later",
+  "private": true,
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "*.node"],
+  "napi": {
+    "binaryName": "gnoblin"
+  },
+  "scripts": {
+    "build": "napi build --platform --release"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "3.12.0"
+  }
+}

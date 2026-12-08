@@ -17,8 +17,7 @@ use std::process::ExitCode;
 
 use gnoblin_sdkgen::{SdkSpec, check_surface_lock, files_of, format_all, render, render_surface_locks, write_files};
 
-const USAGE: &str =
-    "usage: cargo xtask gen-sdks [--out DIR] [--check] [--update] [--target rust|objects|object-api|reference]";
+const USAGE: &str = "usage: cargo xtask gen-sdks [--out DIR] [--check] [--update] [--target rust|objects|object-api|object-pyo3|object-napi|reference]";
 
 /// Where the readable copy goes by default, under the ignored `target/`.
 const DEFAULT_OUT: &str = "target/sdk";

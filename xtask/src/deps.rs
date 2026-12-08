@@ -1406,6 +1406,9 @@ const SDKGEN_USERS: &[&str] = &[
     "gnoblin-std-impl",
     "gnoblin-services",
     "gnoblin-services-impl",
+    // The Python module and the Node addon, each a workspace of its own: their classes are rendered by their `build.rs`.
+    "gnoblin-python",
+    "gnoblin-node",
     "xtask",
 ];
 

@@ -1755,6 +1755,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gnoblin-lang"
+version = "0.2.0-alpha.0"
+dependencies = [
+ "gnoblin",
+ "gnoblin-object",
+]
+
+[[package]]
 name = "gnoblin-lock"
 version = "0.2.0-alpha.0"
 dependencies = [

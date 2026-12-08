@@ -24,6 +24,8 @@
 //! | target       | writes                                                                                        |
 //! | ------------ | --------------------------------------------------------------------------------------------- |
 //! | `rust`       | `rust-core/generated.rs`: schema names, typed node classes, the error kinds, as one file       |
+//! | `object-pyo3` | `rust-pyo3/{model,std,services,module}.rs`: the Python classes over the typed Rust API        |
+//! | `object-napi` | `rust-napi/{model,std,services}.rs`: the Node classes over the typed Rust API                 |
 //! | `reference`  | `reference/reference.json`: every class, member, enum and callback of the libraries, with its docs |
 
 pub mod abi_c;
@@ -33,9 +35,12 @@ mod coverage;
 mod declarations;
 mod describe;
 mod docs;
+mod glue;
 mod layout_schema;
 mod model;
 mod object_api;
+mod object_napi;
+mod object_pyo3;
 mod objects;
 mod reference;
 mod rust;
@@ -89,6 +94,8 @@ pub fn targets() -> Vec<Box<dyn Target>> {
         Box::new(rust::RustTarget),
         Box::new(objects::ObjectsTarget),
         Box::new(object_api::ObjectApiTarget),
+        Box::new(object_pyo3::ObjectPyo3Target),
+        Box::new(object_napi::ObjectNapiTarget),
         Box::new(reference::ReferenceTarget),
     ]
 }

@@ -1,0 +1,54 @@
+# The Python SDK for Gnoblin plugins: the Rust plugin SDK built as the CPython extension module `gnoblin` (pyo3).
+#
+# A Cargo workspace of its own, with its own lockfile, as `crates/gnoblin-devkit` is. It turns on the `gnoblin` crate's
+# `services` feature, and pyo3's build turns on features of its own; Cargo unifies features across a workspace, so as a
+# member of the root workspace it would change how every native plugin of a `--workspace` build links. The root
+# workspace excludes it.
+#
+# Build it with maturin, which also writes the type stubs:
+# `maturin build --manifest-path crates/gnoblin-python/Cargo.toml` and `maturin generate-stubs --out DIR` (CONTRIBUTING.md).
+[workspace]
+resolver = "3"
+
+[package]
+name = "gnoblin-python"
+description = "The Python SDK for Gnoblin plugins: the Rust plugin SDK built as the CPython extension module `gnoblin`."
+# The root workspace's `[workspace.package]` values, which a separate workspace cannot inherit; keep them equal.
+version = "0.2.0-alpha.0"
+edition = "2024"
+rust-version = "1.97.0"
+license = "GPL-2.0-or-later"
+repository = "https://github.com/kierandrewett/gnoblin"
+publish = false
+
+[lib]
+# The module is `gnoblin`: `import gnoblin`.
+name = "gnoblin"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The Rust plugin SDK the module wraps, with the desktop library and the services.
+gnoblin = { path = "../gnoblin", features = ["services"] }
+# The plugin's start and turns, behind the process bridge.
+gnoblin-lang = { path = "../gnoblin-lang" }
+# The binding. `abi3-py311`: one module for every CPython from 3.11. `experimental-inspect`: the type stubs. `multiple-pymethods`: a
+# class takes members from the namespace that adds them (std's members of the core's `Client`).
+pyo3 = { version = "=0.30.1", features = ["abi3-py311", "experimental-inspect", "multiple-pymethods"] }
+# `poll` on the bridge's descriptor between turns.
+rustix = { version = "=1.1.6", features = ["event"] }
+
+[build-dependencies]
+# The Python classes are generated at build time from the catalog and never committed.
+gnoblin-sdkgen = { path = "../gnoblin-sdkgen" }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"

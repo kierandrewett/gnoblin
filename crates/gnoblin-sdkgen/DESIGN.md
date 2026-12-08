@@ -8,7 +8,7 @@ copy:
 
 ```sh
 cargo xtask gen-sdks                       # a readable copy of every generated file, in target/sdk
-cargo xtask gen-sdks --target object-api   # one target: rust, objects, object-api or reference
+cargo xtask gen-sdks --target object-api   # one target: rust, objects, object-api, object-pyo3, object-napi or reference
 cargo xtask gen-sdks --check               # prove the generator is sound (CI runs this)
 cargo xtask gen-sdks --update              # record an additive change of a catalog in the surface locks
 ```
@@ -33,6 +33,8 @@ never source text. `Catalog::fingerprint()` hashes everything a target reads; th
 | `rust`       | `rust-core/generated.rs`: name constants, the catalog hash, a wrapper per node class, `ErrorKind` | `build.rs` of `gnoblin-core`                                     |
 | `objects`    | `rust-objects/{model,std,services}_catalog.rs`: the static `CATALOG` of each namespace            | `build.rs` of `gnoblin-core-impl`, `-std-impl`, `-services-impl` |
 | `object-api` | `rust-objects/{model,std,services}_api.rs`: the typed Rust API of each namespace                  | `build.rs` of `gnoblin-core`, `gnoblin-std`, `gnoblin-services`  |
+| `object-pyo3` | `rust-pyo3/{model,std,services}.rs` and `module.rs`: the Python classes over the typed Rust API  | `build.rs` of `gnoblin-python`                                   |
+| `object-napi` | `rust-napi/{model,std,services}.rs`: the Node classes over the typed Rust API                    | `build.rs` of `gnoblin-node`                                     |
 | `reference`  | `reference/reference.json`: classes, members, descriptions and declarations                       | `yarn build` in `infra/site`                                     |
 
 A `build.rs` renders only its own targets, and rewrites a file only when its text changed, so a build that did not touch
@@ -120,6 +122,95 @@ variant is a value class of its own (`BlurFilter`, ...) and the family is a Rust
 variant property's `field` says where the family's record carries it, and may be a list of records (`ProgramFilter.passes`
 is a `list<object:program_pass>` carried in `program.passes`). The wire carries only the family's record, so a variant
 adds no class to the object table and no byte to the encoding.
+
+## The Python and Node classes
+
+The Python module (`crates/gnoblin-python`, pyo3) and the Node addon (`crates/gnoblin-node`, napi-rs) are the Rust SDK
+built as extension modules. `object-pyo3` and `object-napi` write one binding type over each type of the typed Rust API,
+and every call goes through that API, so a binding cannot behave differently from it. Their typings come from the
+binding tools: the `.pyi` stubs from pyo3's introspection (`maturin generate-stubs`), `index.d.ts` from `napi build`.
+
+### What each catalog type becomes
+
+| Catalog          | Rust                       | Python                                             | Node                                                |
+| ---------------- | -------------------------- | -------------------------------------------------- | --------------------------------------------------- |
+| enum             | enum                       | enum class, members in capitals (`HORIZONTAL`)      | string enum of the catalog's values (`horizontal`)  |
+| record           | struct, a detached value   | class with read-write attributes, keyword arguments | plain object, an interface in `index.d.ts`          |
+| family           | enum over its variants     | a class per variant; a slot takes any of them       | object whose `kind` names the variant               |
+| handle, service  | struct over one reference  | class that holds the Rust value                    | class that holds the Rust value                     |
+| interface        | struct of boxed handlers   | `Layout.implement(obj)` calls the methods of `obj` | `Layout.implement(obj)` calls the methods of `obj`  |
+| callback         | closure, the root first    | callable, the root first                           | function, the root first                            |
+| `int`, `uint`    | `i64`, `u64`               | `int`                                              | `number`; a `uint` must be whole and 0 or more      |
+| `bytes`, `any`   | `Octets`, `Val`            | `bytes`; `None`, `bool`, `int`, `float`, `str`, `bytes`, `list` | `Buffer`; the same kinds in JavaScript  |
+
+Core classes are at the root of the module (`gnoblin.Client`), std classes in `gnoblin.std` and service classes in
+`gnoblin.services`. Names are the Rust names. Node spells members in camel case, as napi-rs does (`onNameChanged`).
+
+### Members
+
+- A handle has the members of its Rust type: `name()`, `set_name(value)`, `set_x_timed(value, timing)`,
+  `on_name_changed(f)`, `on_<signal>(f)` and its methods. A property is a method, as in Rust, because a read crosses
+  into the library and can fail.
+- A method with optional parameters is one method. Python takes them as keyword arguments and Node as trailing
+  optional arguments; the glue calls `<name>_with`.
+- The constructor is `Workspace("main", name=...)` in Python and `new std.Workspace("main", { name })` in Node; it calls
+  `new` or `new_with`. A service is `Power.get()`, and a function of a class is a static method.
+- `as_<base>()` and `Class.downcast(value)` are as in Rust. A parameter of a base class takes any class that extends
+  it, through `as_<base>`.
+- The members std adds to a core class (an augment) are methods of that class. A binding has no prelude.
+- The glue finds the namespace's `Objects` for the running generation itself, so no call takes it.
+- `find::<T>` and `find_matching` have no binding: the named finders they call do (`windows(filter)`), and a list
+  comprehension or `filter` does what `find_matching` does.
+
+### Ownership and threads
+
+- A Python class is `unsendable` and a napi-rs class lives on the JavaScript thread, so the `Rc` handles of the Rust
+  API never cross a thread. pyo3 refuses a call from another thread.
+- A callback runs only inside the bridge's turn, on the plugin thread, with the GIL held or a JavaScript environment
+  at hand. The glue keeps that environment while a turn runs.
+- `on_*` returns a `Listener` that listens until its `stop()` or the end of the generation. Unlike Rust, dropping it
+  does not stop it: a garbage collector drops an unused value at a time no plugin can predict.
+
+### Errors
+
+In Python a `Fail` is a `TypeError` for a bad argument, a `ValueError` for a number out of range, and otherwise a
+`gnoblin.Error` with `code` (`not_found`) and `target` (`Workspace#3.name`). In Node it is an `Error` whose message
+starts with the code and names the call (`not_found: Workspace#3.name: ...`): napi-rs sets an error's `code` from its
+own status.
+
+An exception a callback raises fails the call the library made, with the exception's text, and the traceback goes to
+the program's standard error. A listener's exception is reported the same way, and the listener keeps listening.
+
+### The root
+
+`gnoblin.main(entry)` starts the plugin through the `Bridge` trait of `crates/gnoblin-lang`, which the process bridge
+implements. Python's `main` returns when the session stops the plugin. It waits on the bridge's descriptor without the
+GIL and runs a turn each time it is readable.
+
+Node's `main` returns at once. A thread waits on the descriptor and wakes the JavaScript thread through a threadsafe
+function, which runs the turn and keeps the process alive until the session stops the plugin. Outside a plugin, every
+call into the session fails with `not running as a plugin`.
+
+### Separate workspaces
+
+`gnoblin-python` and `gnoblin-node` are Cargo workspaces of their own, as `gnoblin-devkit` is. They turn on features
+of the `gnoblin` crate (`services`, and the process bridge's), and a workspace unifies features: as members of the
+root workspace they would change how every native plugin of a `--workspace` build links.
+
+### How the glue can go wrong
+
+| Failure                                                     | What happens                                                                 |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A catalog type with no binding                              | The target fails and names the member, as `object-api` does                  |
+| One class name in two namespaces                            | napi-rs keys classes by name alone, so the later one is named with its namespace (`StdClientCollection`) |
+| A list attribute of a Python record is changed in place     | Nothing changes: a read is a new list. Assign the list                       |
+| A record read from the library is changed                   | Nothing changes, as in Rust: write it back                                   |
+| A `uint` above 2^53 in JavaScript                           | It loses precision, as any JavaScript number does                            |
+| A JavaScript exception in a callback                        | It is cleared and becomes the callback's failure, never the next call's     |
+| A call from a thread that is not the plugin thread          | pyo3 raises; napi-rs reaches the JavaScript thread only                      |
+| A handle used after its generation retired                  | `invalid_state`, as in Rust                                                  |
+| A callback that blocks                                      | The plugin stops; the session never waits for it and keeps the last answer  |
+| pyo3 cannot introspect a type                               | The stub writes it as `Incomplete`; `object-pyo3` gives every value a type it can |
 
 ## Ids and locks
 
