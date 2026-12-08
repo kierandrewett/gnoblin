@@ -25,8 +25,9 @@ gles = ["gnoblin-compositor/gles", "gnoblin-compat-host/gles"]
 # Test only: adds the `gnoblin_test_main` export, the scenario driver the integration tests run through a launcher, and
 # turns the log console on. Never in a build that ships; `cargo xtask dist-check` rejects the export.
 test-driver = ["dep:gnoblin-testkit"]
-# Test only: a core of a hypothetical ABI 1.1 (one function appended to the table). See `gnoblin-core-abi`.
-next-minor = ["gnoblin-core-abi/next-minor"]
+# Test only: a core of a hypothetical ABI 1.1 (one function appended to the table). See `gnoblin-core-abi`. The bridge's wire
+# layouts follow the table, so the bridge client's feature goes with it.
+next-minor = ["gnoblin-core-abi/next-minor", "gnoblin-bridge-client/next-minor"]
 # Test only: a core that reports ABI major 2 (its file is still `libgnoblin-core.so.1`). See `gnoblin-core-abi`.
 next-major = ["gnoblin-core-abi/next-major"]
 
