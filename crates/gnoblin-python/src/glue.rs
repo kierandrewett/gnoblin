@@ -194,7 +194,9 @@ fn val_of(obj: &Bound<'_, PyAny>) -> PyResult<Val> {
         return Ok(opaque.borrow().0.clone());
     }
     if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
-        return Ok(Val::List(obj.try_iter()?.map(|item| val_of(&item?)).collect::<PyResult<_>>()?));
+        return Ok(Val::List(
+            obj.try_iter()?.map(|item| val_of(&item?)).collect::<PyResult<_>>()?,
+        ));
     }
     Err(PyTypeError::new_err(format!(
         "a value of type {} cannot be sent to the session",
@@ -212,7 +214,10 @@ fn py_of(py: Python<'_>, value: Val) -> PyResult<Py<PyAny>> {
         Val::Text(text) | Val::Secret(text) => text.into_pyobject(py)?.into_any().unbind(),
         Val::Bytes(bytes) => PyBytes::new(py, &bytes).into_any().unbind(),
         Val::List(items) | Val::Record { fields: items, .. } => {
-            let items = items.into_iter().map(|item| py_of(py, item)).collect::<PyResult<Vec<_>>>()?;
+            let items = items
+                .into_iter()
+                .map(|item| py_of(py, item))
+                .collect::<PyResult<Vec<_>>>()?;
             PyList::new(py, items)?.into_any().unbind()
         }
         other => Py::new(py, Opaque(other))?.into_any(),
@@ -244,7 +249,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Callable {
         if obj.is_callable() {
             Ok(Callable(obj.to_owned().unbind()))
         } else {
-            Err(PyTypeError::new_err(format!("expected a callable, got {}", type_name(&obj))))
+            Err(PyTypeError::new_err(format!(
+                "expected a callable, got {}",
+                type_name(&obj)
+            )))
         }
     }
 }
@@ -408,7 +416,12 @@ thread_local! {
 
 /// Runs `out`, what a listener returned, as a task of the running asyncio loop when it is a coroutine.
 fn schedule(py: Python<'_>, out: Bound<'_, PyAny>) -> PyResult<()> {
-    if out.is_none() || !py.import("inspect")?.call_method1("iscoroutine", (&out,))?.is_truthy()? {
+    if out.is_none()
+        || !py
+            .import("inspect")?
+            .call_method1("iscoroutine", (&out,))?
+            .is_truthy()?
+    {
         return Ok(());
     }
     let event_loop = match py.import("asyncio")?.call_method0("get_running_loop") {

@@ -12,8 +12,8 @@
 use std::fmt::Write as _;
 
 use super::glue::{
-    Augment, Class, ClassKind, Ctor, Enum, Family, FieldAbsent, Handler, Item, Named, Ns, Record, Shape, Slot, Space, Ty,
-    doc_lines, earlier_classes, lower, pass, public_name,
+    Augment, Class, ClassKind, Ctor, Enum, Family, FieldAbsent, Handler, Item, Named, Ns, Record, Shape, Slot, Space,
+    Ty, doc_lines, earlier_classes, lower, pass, public_name,
 };
 use super::text::{pascal, rust_ident};
 use super::{Comment, File, SdkSpec, Target};
@@ -280,10 +280,7 @@ fn closure(shape: &Shape, method: Option<&str>, names: &Names) -> String {
     let (returns, answer) = match &shape.returns {
         Some(ty) => (
             ty.rust(),
-            format!(
-                "|answer: {}| crate::glue::Glue::to_rust(&answer)",
-                js_in(ty, names)
-            ),
+            format!("|answer: {}| crate::glue::Glue::to_rust(&answer)", js_in(ty, names)),
         ),
         None => ("()".to_owned(), "|_: ()| Ok(())".to_owned()),
     };
@@ -594,7 +591,11 @@ fn record_source(out: &mut String, record: &Record, names: &Names) {
         format!("{sdk}::new({})", args.join(", "))
     };
     let mut sets = String::new();
-    for field in record.fields.iter().filter(|field| field.absent != FieldAbsent::Required) {
+    for field in record
+        .fields
+        .iter()
+        .filter(|field| field.absent != FieldAbsent::Required)
+    {
         let ident = rust_ident(&field.name);
         if field.absent == FieldAbsent::None {
             let _ = writeln!(
@@ -772,7 +773,11 @@ fn ctor_source(out: &mut String, class: &Class, names: &Names) {
     let mut args = Vec::new();
     for slot in &ctor.positional {
         let id = param_ident(&slot.name);
-        declared.push(format!("{}{id}: {}", ts_arg(slot, class.ns, names), slot_in(slot, names)));
+        declared.push(format!(
+            "{}{id}: {}",
+            ts_arg(slot, class.ns, names),
+            slot_in(slot, names)
+        ));
         converts.push_str(&convert(slot, &id, names));
         args.push(pass(slot, &id, true));
     }
@@ -788,10 +793,7 @@ fn ctor_source(out: &mut String, class: &Class, names: &Names) {
                         field.name,
                         closure(shape, None, names)
                     )),
-                    _ => inits.push(format!(
-                        "{}: crate::glue::Glue::to_rust(&options.{ident})?",
-                        field.name
-                    )),
+                    _ => inits.push(format!("{}: crate::glue::Glue::to_rust(&options.{ident})?", field.name)),
                 }
             }
             converts.push_str(&format!(
@@ -816,7 +818,11 @@ fn ctor_source(out: &mut String, class: &Class, names: &Names) {
 
 /// The options object of a constructor: every field optional, read from JavaScript only.
 fn options_source(out: &mut String, class: &Class, names: &Names) {
-    let Some(Ctor { options: Some((options, fields)), .. }) = &class.ctor else {
+    let Some(Ctor {
+        options: Some((options, fields)),
+        ..
+    }) = &class.ctor
+    else {
         return;
     };
     let _ = write!(
@@ -827,7 +833,8 @@ fn options_source(out: &mut String, class: &Class, names: &Names) {
     );
     for field in fields {
         let public = public_name(&field.name);
-        let ts_type = needs_ts(&field.ty, true).then(|| format!(", ts_type = {:?}", ts(&field.ty, class.ns, true, names)));
+        let ts_type =
+            needs_ts(&field.ty, true).then(|| format!(", ts_type = {:?}", ts(&field.ty, class.ns, true, names)));
         let _ = writeln!(
             out,
             "    #[napi(js_name = {:?}{})]\n    pub {}: Option<{}>,",
@@ -1019,11 +1026,23 @@ mod tests {
         let spec = SdkSpec::load(&crate::workspace_root()).expect("the spec loads");
         let files = ObjectNapiTarget.generate(&spec).expect("the target renders");
         let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-        assert_eq!(paths, ["rust-napi/model.rs", "rust-napi/std.rs", "rust-napi/services.rs"]);
+        assert_eq!(
+            paths,
+            ["rust-napi/model.rs", "rust-napi/std.rs", "rust-napi/services.rs"]
+        );
         let std = &files[1].text;
-        assert!(std.contains("pub struct Workspace {\n    pub(crate) inner: ::gnoblin::std::objects::Workspace,"), "{std}");
-        assert!(std.contains("mod augment_client {"), "an augment is a member of the core class");
+        assert!(
+            std.contains("pub struct Workspace {\n    pub(crate) inner: ::gnoblin::std::objects::Workspace,"),
+            "{std}"
+        );
+        assert!(
+            std.contains("mod augment_client {"),
+            "an augment is a member of the core class"
+        );
         assert!(std.contains("    use crate::model::Client;"), "{std}");
-        assert!(std.contains("pub struct StdClientCollection {"), "std's `ClientCollection` is named apart from the core's");
+        assert!(
+            std.contains("pub struct StdClientCollection {"),
+            "std's `ClientCollection` is named apart from the core's"
+        );
     }
 }

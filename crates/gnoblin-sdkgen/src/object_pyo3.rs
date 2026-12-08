@@ -12,8 +12,8 @@
 use std::fmt::Write as _;
 
 use super::glue::{
-    Augment, Class, ClassKind, Enum, Family, FieldAbsent, Handler, Item, Named, Ns, Record, Shape, Slot, Space, Ty, doc_lines,
-    lower, pass, public_name,
+    Augment, Class, ClassKind, Enum, Family, FieldAbsent, Handler, Item, Named, Ns, Record, Shape, Slot, Space, Ty,
+    doc_lines, lower, pass, public_name,
 };
 use super::text::rust_ident;
 use super::{Comment, File, SdkSpec, Target};
@@ -46,9 +46,9 @@ impl Target for ObjectPyo3Target {
 }
 
 const PY_KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
-    "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or",
-    "pass", "raise", "return", "try", "while", "with", "yield",
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
+    "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
+    "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
 ];
 
 /// The name a member has in Python: its binding name, with a trailing underscore for a Python keyword.
@@ -312,7 +312,11 @@ fn item_source(out: &mut String, class: &Class, item: &Item, call: &Call<'_>) {
             let mut args = Vec::new();
             for slot in params {
                 let id = param_ident(&slot.name);
-                signature.push(if slot.optional { format!("{id} = None") } else { id.clone() });
+                signature.push(if slot.optional {
+                    format!("{id} = None")
+                } else {
+                    id.clone()
+                });
                 declared.push(format!("{id}: {}", slot_in(slot)));
                 converts.push_str(&convert(slot, &id));
                 args.push(pass(slot, &id, false));
@@ -471,12 +475,7 @@ fn record_source(out: &mut String, record: &Record) {
     } else {
         let args: Vec<String> = required
             .iter()
-            .map(|field| {
-                format!(
-                    "crate::glue::Glue::to_rust(&{}, py)?",
-                    param_ident(&field.name)
-                )
-            })
+            .map(|field| format!("crate::glue::Glue::to_rust(&{}, py)?", param_ident(&field.name)))
             .collect();
         format!("{sdk}::new({})", args.join(", "))
     };
@@ -543,9 +542,7 @@ fn family_source(out: &mut String, family: &Family) {
         .variants
         .iter()
         .map(|(member, class, _)| {
-            format!(
-                "            {sdk}::{member}(value) => ::pyo3::Py::new(py, {class}::of(py, value)?)?.into_any(),"
-            )
+            format!("            {sdk}::{member}(value) => ::pyo3::Py::new(py, {class}::of(py, value)?)?.into_any(),")
         })
         .collect();
     let _ = write!(
@@ -714,10 +711,7 @@ fn ctor_source(out: &mut String, class: &Class) {
                         field.name,
                         closure(shape, None)
                     )),
-                    _ => inits.push(format!(
-                        "{}: crate::glue::Glue::to_rust(&{id}, py)?",
-                        field.name
-                    )),
+                    _ => inits.push(format!("{}: crate::glue::Glue::to_rust(&{id}, py)?", field.name)),
                 }
             }
             args.push(format!("{}::{options} {{ {} }}", class.ns.sdk(), inits.join(", ")));
@@ -790,10 +784,7 @@ fn class_source(out: &mut String, class: &Class, derived: &[super::glue::Derived
                 "        if !obj.bind(py).hasattr({method:?})? {{\n            return Err(::pyo3::exceptions::PyTypeError::new_err(\"a `{name}` needs the method `{method}`\"));\n        }}\n"
             );
         }
-        let fields: String = handlers
-            .iter()
-            .map(handler_source)
-            .collect();
+        let fields: String = handlers.iter().map(handler_source).collect();
         let _ = write!(
             out,
             "    /// Makes the object the library calls the methods of `obj` through: each method of the interface that `obj` has, with the\n    /// root first. A method `obj` lacks is left to the library's own default, and one every `{name}` needs is refused here.\n    #[staticmethod]\n    fn implement(py: Python<'_>, obj: ::pyo3::Py<::pyo3::PyAny>) -> PyResult<{name}> {{\n        let glue_objects = crate::glue::objects_{stem}()?;\n{checks}        let handlers = {sdk}Handlers {{\n{fields}        }};\n        Ok({name}(handlers.implement(&glue_objects).map_err(crate::glue::err)?))\n    }}\n\n",
@@ -979,8 +970,14 @@ mod tests {
             ]
         );
         let std = &files[1].text;
-        assert!(std.contains("pub struct Workspace(pub ::gnoblin::std::objects::Workspace);"), "{std}");
-        assert!(std.contains("impl crate::model::Client {"), "an augment is a member of the core class");
+        assert!(
+            std.contains("pub struct Workspace(pub ::gnoblin::std::objects::Workspace);"),
+            "{std}"
+        );
+        assert!(
+            std.contains("impl crate::model::Client {"),
+            "an augment is a member of the core class"
+        );
         let module = &files[3].text;
         assert!(module.contains("#[::pyo3::pymodule(name = \"std\")]"), "{module}");
         assert!(module.contains("Workspace"), "{module}");

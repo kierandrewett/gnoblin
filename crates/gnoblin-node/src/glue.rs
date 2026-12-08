@@ -223,9 +223,12 @@ impl FromNapiValue for Any {
             sys::ValueType::napi_object if unsafe { is(env, value, sys::napi_is_buffer) } => {
                 Val::Bytes(unsafe { Buffer::from_napi_value(env, value) }?.to_vec())
             }
-            sys::ValueType::napi_object if unsafe { is(env, value, sys::napi_is_array) } => {
-                Val::List(unsafe { Vec::<Any>::from_napi_value(env, value) }?.into_iter().map(|item| item.0).collect())
-            }
+            sys::ValueType::napi_object if unsafe { is(env, value, sys::napi_is_array) } => Val::List(
+                unsafe { Vec::<Any>::from_napi_value(env, value) }?
+                    .into_iter()
+                    .map(|item| item.0)
+                    .collect(),
+            ),
             sys::ValueType::napi_object if let Some(held) = instance::<Value>(env, value) => held.val,
             _ => {
                 return Err(napi::Error::new(

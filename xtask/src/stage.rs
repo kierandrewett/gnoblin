@@ -277,7 +277,11 @@ fn files_ending(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, String> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))? {
         let path = entry.map_err(|error| format!("{}: {error}", dir.display()))?.path();
-        if path.is_file() && path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(suffix)) {
+        if path.is_file()
+            && path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().ends_with(suffix))
+        {
             found.push(path);
         }
     }
@@ -299,7 +303,11 @@ fn stage_sdks(dir: &Path, repo: &Path) -> Result<Vec<String>, String> {
     if module.is_file() {
         check_bridge_module(&module)?;
         let stubs = dir.join(PYTHON_STUBS_DIR);
-        let pyi = if stubs.is_dir() { files_ending(&stubs, ".pyi")? } else { Vec::new() };
+        let pyi = if stubs.is_dir() {
+            files_ending(&stubs, ".pyi")?
+        } else {
+            Vec::new()
+        };
         if pyi.is_empty() {
             return Err(format!(
                 "{} has no stubs for {}: `maturin generate-stubs` writes them (`just python-sdk`)",
@@ -592,19 +600,35 @@ mod tests {
     fn a_built_sdk_is_staged_in_its_home_and_one_that_links_a_gnoblin_library_is_refused() {
         let dir = profile_dir("stage-sdks");
         let repo = scratch("stage-sdks-repo");
-        assert!(stage_sdks(&dir, &repo).unwrap().is_empty(), "a tree with no SDK built stages none");
+        assert!(
+            stage_sdks(&dir, &repo).unwrap().is_empty(),
+            "a tree with no SDK built stages none"
+        );
 
         let module_source = "int gnoblin_test_module(void) { return 0; }\n";
-        cc(&dir.join(DEPS_DIR), "module.c", module_source, &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME]);
+        cc(
+            &dir.join(DEPS_DIR),
+            "module.c",
+            module_source,
+            &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME],
+        );
         std::fs::create_dir_all(dir.join(PYTHON_STUBS_DIR)).unwrap();
-        assert!(stage_sdks(&dir, &repo).unwrap_err().contains("no stubs"), "a module needs its stubs");
+        assert!(
+            stage_sdks(&dir, &repo).unwrap_err().contains("no stubs"),
+            "a module needs its stubs"
+        );
         for stub in ["__init__.pyi", "std.pyi", "services.pyi"] {
             std::fs::write(dir.join(PYTHON_STUBS_DIR).join(stub), "class A: ...\n").unwrap();
         }
         let addon = dir.join(NODE_BUILT_DIR);
         std::fs::create_dir_all(&addon).unwrap();
         let addon_source = "int gnoblin_test_addon(void) { return 0; }\n";
-        cc(&addon, "addon.c", addon_source, &["-shared", "-fPIC", "-o", "gnoblin.linux-x64-gnu.node"]);
+        cc(
+            &addon,
+            "addon.c",
+            addon_source,
+            &["-shared", "-fPIC", "-o", "gnoblin.linux-x64-gnu.node"],
+        );
         std::fs::write(addon.join("index.js"), "module.exports = {};\n").unwrap();
         std::fs::write(addon.join("index.d.ts"), "export {};\n").unwrap();
         std::fs::create_dir_all(repo.join("crates/gnoblin-node")).unwrap();
@@ -630,7 +654,12 @@ mod tests {
 
         // A module built without the bridge records the core's SONAME, and is refused.
         let core = good_core(&dir).to_string_lossy().into_owned();
-        cc(&dir.join(DEPS_DIR), "module.c", module_source, &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME, &core]);
+        cc(
+            &dir.join(DEPS_DIR),
+            "module.c",
+            module_source,
+            &["-shared", "-fPIC", "-o", PYTHON_BUILT_NAME, &core],
+        );
         let refused = stage_sdks(&dir, &repo).unwrap_err();
         assert!(refused.contains("needs libgnoblin-core.so.1"), "{refused}");
     }

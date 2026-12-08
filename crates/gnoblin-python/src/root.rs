@@ -136,9 +136,7 @@ fn serve_async(py: Python<'_>, runner: &Bound<'_, PyAny>) -> PyResult<()> {
     })?;
     event_loop.call_method1("add_reader", (fd, reader))?;
     // `Runner.run` takes a coroutine, not a future: `wait_for` with no timeout is the coroutine that awaits it.
-    let wait = py
-        .import("asyncio")?
-        .call_method1("wait_for", (stopped, py.None()))?;
+    let wait = py.import("asyncio")?.call_method1("wait_for", (stopped, py.None()))?;
     runner.call_method1("run", (wait,)).map(drop)
 }
 

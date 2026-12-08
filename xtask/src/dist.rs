@@ -1273,7 +1273,9 @@ mod tests {
         let installed = |planned: &[Planned]| -> Vec<String> {
             planned
                 .iter()
-                .filter(|entry| entry.to.starts_with("lib64/gnoblin/python") || entry.to.starts_with("lib64/gnoblin/node"))
+                .filter(|entry| {
+                    entry.to.starts_with("lib64/gnoblin/python") || entry.to.starts_with("lib64/gnoblin/node")
+                })
                 .map(|entry| entry.to.clone())
                 .collect()
         };

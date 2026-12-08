@@ -10,15 +10,15 @@ use std::collections::BTreeMap;
 
 use gnoblin_schema::{Catalog, Field, Method, Namespace, ObjectKind, ObjectType, Property, Type};
 
+use super::SdkSpec;
 use super::docs::{NamespaceDocs, base_of};
 use super::object_api::{class_name, member_ident, property_ident, property_stem, with_ident};
+use super::objects::stem_of;
 use super::objects::{
     Member, augment_target, augments_of, check_foreign, ctor_properties, foreign_handle, options_type_name, slots_of,
 };
 use super::text::{pascal, reads_absent, rust_ident, snake};
 use super::values::{self, Absent, absent, is_family};
-use super::SdkSpec;
-use super::objects::stem_of;
 
 /// A namespace a library serves, and where each binding and the Rust SDK keep its types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -185,7 +185,12 @@ pub(super) fn public_name(ident: &str) -> String {
 #[derive(Clone, Debug)]
 pub(super) enum Item {
     /// A property read: `ident()`. `absent` when it reads as an `Option`.
-    Get { ident: String, ty: Ty, absent: bool, doc: String },
+    Get {
+        ident: String,
+        ty: Ty,
+        absent: bool,
+        doc: String,
+    },
     /// A property write: `ident(value)`.
     Set { ident: String, ty: Ty, doc: String },
     /// A property write over a time: `ident(value, timing)`.
@@ -193,9 +198,18 @@ pub(super) enum Item {
     /// A property that holds a closure, set with `ident(run)`.
     SetCallback { ident: String, shape: Shape, doc: String },
     /// A watch of a property: `ident(run)`, with the value the getter reads.
-    Watch { ident: String, ty: Ty, absent: bool, doc: String },
+    Watch {
+        ident: String,
+        ty: Ty,
+        absent: bool,
+        doc: String,
+    },
     /// A signal: `ident(run)` with its fields.
-    Signal { ident: String, fields: Vec<Slot>, doc: String },
+    Signal {
+        ident: String,
+        fields: Vec<Slot>,
+        doc: String,
+    },
     /// A method or a function of the class. `ident` is the Rust member called (`name_with` when some parameters are optional) and
     /// `name` the member's name in a binding.
     Method {
@@ -424,7 +438,9 @@ impl<'a> Lowering<'a> {
             Type::Any => Ty::Any,
             Type::Enum(name) => {
                 if name.contains('.') {
-                    return Err(format!("`{name}` is an enum of another namespace, which no binding takes"));
+                    return Err(format!(
+                        "`{name}` is an enum of another namespace, which no binding takes"
+                    ));
                 }
                 Ty::Enum(Named {
                     ns: self.ns,
@@ -709,7 +725,11 @@ impl<'a> Lowering<'a> {
                 None
             };
             Some(Ctor {
-                ident: if object.kind == ObjectKind::Service { "get" } else { "new" },
+                ident: if object.kind == ObjectKind::Service {
+                    "get"
+                } else {
+                    "new"
+                },
                 positional,
                 options,
             })
@@ -807,7 +827,11 @@ impl<'a> Lowering<'a> {
         }
         let receiver = class.augment_getters.is_some();
         for method in &class.methods {
-            let own = if receiver { &method.params[1..] } else { &method.params[..] };
+            let own = if receiver {
+                &method.params[1..]
+            } else {
+                &method.params[..]
+            };
             items.push(self.method_item(&class.name, method, own)?);
         }
         Ok(Augment {
