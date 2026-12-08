@@ -64,7 +64,8 @@ def plugin(g: Gnoblin) -> None:
     for chord, (name, make) in LAYOUTS.items():
         keys.bind(chord, switch(workspace, name, make))
 
-    g.on_client_created(
-        lambda g, client: g.log(f"python-std: {client.app_id()} opened on {workspace.id()} (process {os.getpid()})")
-    )
+    def opened(g: Gnoblin, client: gnoblin.Client, *_) -> None:
+        g.log(f"python-std: {client.app_id()} opened on {workspace.id()} (process {os.getpid()})")
+
+    g.on_client_created(opened)
     g.log(f"python-std: running as process {os.getpid()} with the layout {current}")

@@ -1,6 +1,6 @@
 """Example 53: an input binding whose whole logic is Python, resize with keys.
 
-    resize-keys {
+    resizer {
         path "/path/to/examples/53-python-binding/resize_keys.py"
     }
 
@@ -12,7 +12,7 @@ The arrows, ``Return`` and ``Escape`` are bound only while a resize runs, and un
 they reach the windows as ever. The state is a small machine of two states, ``idle`` and ``resizing``, kept in this
 file.
 
-Every line it logs starts with ``resize-keys:``.
+Every line it logs starts with ``resizer:``.
 """
 
 import gnoblin
@@ -42,7 +42,7 @@ class Resize:
         clients = g.clients().to_list()
         window = next((client for client in clients if client.focused()), clients[0] if clients else None)
         if window is None or window.bounds() is None:
-            g.log("resize-keys: no window to resize")
+            g.log("resizer: no window to resize")
             return True
         self.window, self.before = window, window.bounds()
         context = g.input().primary()
@@ -50,7 +50,7 @@ class Resize:
             self.keys.append(context.bind(key, self.grow(dw, dh)))
         self.keys.append(context.bind("Return", self.end(keep=True)))
         self.keys.append(context.bind("Escape", self.end(keep=False)))
-        g.log(f"resize-keys: resizing {window.app_id()} from {size(self.before)}")
+        g.log(f"resizer: resizing {window.app_id()} from {size(self.before)}")
         return True
 
     def grow(self, dw: float, dh: float):
@@ -59,7 +59,7 @@ class Resize:
                 return False
             now = Rect(x=now.x, y=now.y, width=max(now.width + dw, STEP), height=max(now.height + dh, STEP))
             self.window.set_bounds(now)
-            g.log(f"resize-keys: {self.window.app_id()} is {size(now)}")
+            g.log(f"resizer: {self.window.app_id()} is {size(now)}")
             return True
 
         return press
@@ -74,7 +74,7 @@ class Resize:
             for binding in self.keys:
                 binding.unbind()
             self.window, self.before, self.keys = None, None, []
-            g.log(f"resize-keys: {'kept' if keep else 'put back'} {size(kept)}, {self.state}")
+            g.log(f"resizer: {'kept' if keep else 'put back'} {size(kept)}, {self.state}")
             return True
 
         return press
@@ -84,7 +84,7 @@ def size(rect: Rect | None) -> str:
     return "nothing" if rect is None else f"{rect.width:.0f}x{rect.height:.0f}"
 
 
-@gnoblin.export("resize-keys::state")
+@gnoblin.export("resizer::state")
 def state(g: Gnoblin) -> str:
     return machine.state
 
@@ -95,4 +95,4 @@ machine = Resize()
 @gnoblin.main
 def plugin(g: Gnoblin) -> None:
     g.input().primary().bind("Super+r", machine.start)
-    g.log(f"resize-keys: {machine.state}, Super+r resizes")
+    g.log(f"resizer: {machine.state}, Super+r resizes")

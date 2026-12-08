@@ -281,10 +281,10 @@ fn example_53_a_python_binding_resizes_a_real_window_with_keys_it_binds_only_whi
         &repo_root().join("examples/53-python-binding/resize_keys.py"),
         "live/resize_keys.py",
     );
-    let mut session = start(home, &[("resize-keys", &live)], &[]);
-    let row = wait_plugin_state(&mut session, "resize-keys", "running");
+    let mut session = start(home, &[("resizer", &live)], &[]);
+    let row = wait_plugin_state(&mut session, "resizer", "running");
     assert_eq!(row["kind"], "python", "{row}");
-    session.wait_log("idle", |line| line.contains("resize-keys: idle, Super+r resizes"));
+    session.wait_log("idle", |line| line.contains("resizer: idle, Super+r resizes"));
     session.wait_claims(1, 0);
 
     let mut mapper = Mapper::connect(&session.wayland());
@@ -292,14 +292,14 @@ fn example_53_a_python_binding_resizes_a_real_window_with_keys_it_binds_only_whi
     let before = wait_placed(&mut session, "sized", PLACED_WITHIN, |rect| rect[2] > 0.0);
     let start = rect_of(&session, "sized").expect("the window");
     let _ = before;
-    assert_eq!(call(&session, &["resize-keys::state"]), (0, "idle".to_owned()));
+    assert_eq!(call(&session, &["resizer::state"]), (0, "idle".to_owned()));
 
     let mut typist = Typist::connect(&session.wayland());
     typist.super_plus(KEY_R);
-    session.wait_log("resizing", |line| line.contains("resize-keys: resizing sized"));
+    session.wait_log("resizing", |line| line.contains("resizer: resizing sized"));
     // Super+r and the six keys of a resize.
     session.wait_claims(7, 0);
-    assert_eq!(call(&session, &["resize-keys::state"]), (0, "resizing".to_owned()));
+    assert_eq!(call(&session, &["resizer::state"]), (0, "resizing".to_owned()));
     typist.tap(KEY_RIGHT);
     typist.tap(KEY_RIGHT);
     typist.tap(KEY_DOWN);
@@ -307,24 +307,26 @@ fn example_53_a_python_binding_resizes_a_real_window_with_keys_it_binds_only_whi
         near(rect[2], start[2] + 100.0) && near(rect[3], start[3] + 50.0)
     });
     typist.tap(KEY_ESC);
-    session.wait_log("put back", |line| line.contains("resize-keys: put back"));
+    session.wait_log("put back", |line| line.contains("resizer: put back"));
     wait_placed(&mut session, "sized", PLACED_WITHIN, |rect| {
         near(rect[2], start[2]) && near(rect[3], start[3])
     });
     // The six keys are released: an arrow now reaches the window and resizes nothing.
     session.wait_claims(7, 6);
-    assert_eq!(call(&session, &["resize-keys::state"]), (0, "idle".to_owned()));
+    assert_eq!(call(&session, &["resizer::state"]), (0, "idle".to_owned()));
 
     typist.super_plus(KEY_R);
+    session.wait_for("a second resize", |session| count(session, "resizer: resizing sized") == 2);
+    session.wait_claims(13, 6);
     typist.tap(KEY_RIGHT);
     typist.tap(KEY_ENTER);
-    session.wait_log("kept", |line| line.contains("resize-keys: kept"));
+    session.wait_log("kept", |line| line.contains("resizer: kept"));
     wait_placed(&mut session, "sized", PLACED_WITHIN, |rect| near(rect[2], start[2] + 50.0));
     session.wait_claims(13, 12);
     typist.tap(KEY_RIGHT);
     mapper.roundtrip();
     assert!(near(rect_of(&session, "sized").expect("the window")[2], start[2] + 50.0));
-    assert_eq!(count(&session, "resize-keys: sized is"), 4, "{}", session.log_text());
+    assert_eq!(count(&session, "resizer: sized is"), 4, "{}", session.log_text());
     assert!(session.exited().is_none(), "{}", session.log_text());
 }
 
