@@ -17,6 +17,7 @@ export | gnoblin_std_abi_version | unsafe extern "C" fn(major: *mut u32, minor: 
 export | gnoblin_std_get_api | unsafe extern "C" fn(want_major: u32, built_minor: u32, out: *mut *const GnoblinStdApi) -> i32 | 1.0
 export | gnoblin_std_last_error | unsafe extern "C" fn(buf: *mut u8, cap: usize) -> usize | 1.0
 export | gnoblin_std_init | unsafe extern "C" fn(ctx: GnoblinCtx) -> i32 | 1.0
+export | gnoblin_std_object_api | unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32 | 1.0
 
 const | STD_COLLECTION_CLIENTS | u32 = 1 | 1.0
 const | STD_COLLECTION_OUTPUTS | u32 = 2 | 1.0

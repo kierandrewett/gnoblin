@@ -161,6 +161,10 @@ pub struct SpawnOptions {
     pub output_limit: Option<u64>,
     /// Milliseconds before the group is terminated.
     pub timeout: Option<f64>,
+    /// A descriptor the program inherits under a number of the host's choosing: a program plugin's end of the bridge. Never set by a
+    /// script: it is not in the options a script hands over.
+    #[serde(skip)]
+    pub inherit: Option<Inherit>,
 }
 
 /// How a process ended.
@@ -556,6 +560,9 @@ impl Processes {
         if let Some(cwd) = &options.cwd {
             command.current_dir(cwd);
         }
+        if let Some(inherit) = &options.inherit {
+            inherit::apply(&mut command, inherit);
+        }
         let mut child = command.spawn().map_err(|error| {
             let code = if error.kind() == std::io::ErrorKind::NotFound {
                 ProcessCode::NotFound
@@ -762,6 +769,9 @@ impl Drop for Processes {
         }
     }
 }
+
+mod inherit;
+pub use inherit::Inherit;
 
 #[cfg(test)]
 mod tests;

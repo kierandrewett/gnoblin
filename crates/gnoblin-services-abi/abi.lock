@@ -16,6 +16,7 @@ soname | soname | libgnoblin-services.so.1 | 1.0
 export | gnoblin_services_abi_version | unsafe extern "C" fn(major: *mut u32, minor: *mut u32, patch: *mut u32) | 1.0
 export | gnoblin_services_get_api | unsafe extern "C" fn(want_major: u32, built_minor: u32, out: *mut *const GnoblinServicesApi) -> i32 | 1.0
 export | gnoblin_services_last_error | unsafe extern "C" fn(buf: *mut u8, cap: usize) -> usize | 1.0
+export | gnoblin_services_object_api | unsafe extern "C" fn(ctx: GnoblinCtx, namespace: GnoblinStr, out: *mut *const GnoblinObjectApi) -> i32 | 1.0
 
 struct | GnoblinServicesApi | size 24 align 8 extensible | 1.0
 

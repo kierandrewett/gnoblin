@@ -20,6 +20,10 @@ services = ["dep:gnoblin-services"]
 # Test only: the SDK of a hypothetical ABI 1.1 or 2.0 (see `gnoblin-core-abi`), for the plugin fixtures of the upgrade tests.
 next-minor = ["gnoblin-core/next-minor"]
 next-major = ["gnoblin-core/next-major"]
+# A program plugin: a binary the compositor starts, instead of a library it loads, built from the same source. `#[gnoblin::main]`
+# writes its `fn main`, and the plugin API is served over the socket the compositor gives it (see `gnoblin-bridge-client`). A crate
+# that turns it on is built apart from native plugins: Cargo unifies features within one build.
+program = ["gnoblin-core/program", "gnoblin-std?/program", "gnoblin-services?/program"]
 
 [dependencies]
 # The core SDK: the root of the object model and its classes, re-exported at this crate's root.

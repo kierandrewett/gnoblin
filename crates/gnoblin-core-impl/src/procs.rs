@@ -93,6 +93,7 @@ unsafe fn read_options(options: *const GnoblinSpawn) -> Result<SpawnOptions, Str
         stderr: stream(raw.stderr, "stderr")?,
         output_limit: (raw.output_limit > 0).then_some(raw.output_limit),
         timeout: (raw.timeout_ms > 0.0).then_some(raw.timeout_ms),
+        inherit: None,
     })
 }
 

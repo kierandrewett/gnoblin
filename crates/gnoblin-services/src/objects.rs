@@ -11,10 +11,12 @@
 
 use std::cell::RefCell;
 
-use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinObjectApi};
+use gnoblin_core_abi::{self as abi, GnoblinCtx, GnoblinObjectApi, GnoblinStr};
 use gnoblin_object::client::Api;
 use gnoblin_object::{Fail, Res};
-use gnoblin_services_abi::{ABI_MAJOR, ABI_MINOR, GnoblinServicesApi, NAMESPACE, SONAME};
+#[cfg(not(feature = "program"))]
+use gnoblin_services_abi::{ABI_MAJOR, ABI_MINOR, GnoblinServicesApi};
+use gnoblin_services_abi::{NAMESPACE, SONAME};
 
 use crate::sys;
 
@@ -44,8 +46,12 @@ fn last_error_text() -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// The library's function table, checked against this SDK.
-fn table() -> Res<&'static GnoblinServicesApi> {
+/// `object_api` of the library's table: the object protocol of a namespace.
+type ObjectApiFn = unsafe extern "C" fn(GnoblinCtx, GnoblinStr, *mut *const GnoblinObjectApi) -> i32;
+
+/// The library's `object_api`, from its function table checked against this SDK.
+#[cfg(not(feature = "program"))]
+fn object_api() -> Res<ObjectApiFn> {
     let mut table: *const GnoblinServicesApi = core::ptr::null();
     // SAFETY: `gnoblin_services_get_api` writes one pointer through the pointer it is given, a live local.
     let code = unsafe { sys::gnoblin_services_get_api(ABI_MAJOR, ABI_MINOR, &raw mut table) };
@@ -66,7 +72,13 @@ fn table() -> Res<&'static GnoblinServicesApi> {
             ),
         ));
     }
-    Ok(api)
+    Ok(api.object_api)
+}
+
+/// In a program plugin the bridge serves the object table, and the compositor attaches the library to the generation with it.
+#[cfg(feature = "program")]
+fn object_api() -> Res<ObjectApiFn> {
+    Ok(sys::program_object_api)
 }
 
 /// The typed classes of `gnoblin.services` for the generation `ctx`. Asked again for the same generation, it gives the handle it made
@@ -81,10 +93,10 @@ fn objects_for(ctx: GnoblinCtx) -> Res<Objects> {
     }) {
         return Ok(objects);
     }
-    let api = table()?;
+    let object_api = object_api()?;
     let mut raw: *const GnoblinObjectApi = core::ptr::null();
     // SAFETY: `raw` is a live local the library writes, and the name is borrowed for the call.
-    let code = unsafe { (api.object_api)(ctx, abi::GnoblinStr::borrowed(NAMESPACE), &raw mut raw) };
+    let code = unsafe { object_api(ctx, abi::GnoblinStr::borrowed(NAMESPACE), &raw mut raw) };
     if code != abi::E_OK {
         return Err(Fail::new(code, last_error_text()));
     }

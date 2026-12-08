@@ -10,6 +10,11 @@ repository.workspace = true
 publish = true
 build = "build.rs"
 
+[features]
+# Part of a program plugin (`gnoblin`'s feature `program`): std's classes are served over the bridge, and nothing links
+# `libgnoblin-std`.
+program = ["gnoblin-core/program", "dep:gnoblin-bridge-client"]
+
 [dependencies]
 # The core SDK: `Gnoblin`, `Window`, `Node`, `Rect`. The std SDK builds on it and re-exports what a plugin author needs of it.
 gnoblin-core.workspace = true
@@ -17,6 +22,8 @@ gnoblin-core-abi.workspace = true
 gnoblin-std-abi.workspace = true
 # The client half of the object protocol, which the typed classes of `gnoblin.std` are written over.
 gnoblin-object.workspace = true
+# The bridge std's classes are served over in a program plugin (feature `program`).
+gnoblin-bridge-client = { workspace = true, optional = true }
 
 [build-dependencies]
 # The link stub runs in build.rs, so the helper code is a build dependency only.

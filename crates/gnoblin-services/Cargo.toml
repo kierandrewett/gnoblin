@@ -10,6 +10,11 @@ repository.workspace = true
 publish = true
 build = "build.rs"
 
+[features]
+# Part of a program plugin (`gnoblin`'s feature `program`): the services' classes are served over the bridge, and nothing links
+# `libgnoblin-services`.
+program = ["gnoblin-core/program", "dep:gnoblin-bridge-client"]
+
 [dependencies]
 # The core SDK: `Gnoblin`, the root a service's closures receive, and the core's object table a service handle is reached from.
 gnoblin-core.workspace = true
@@ -17,6 +22,8 @@ gnoblin-core-abi.workspace = true
 gnoblin-services-abi.workspace = true
 # The client half of the object protocol, which the typed classes of `gnoblin.services` are written over.
 gnoblin-object.workspace = true
+# The bridge the services' classes are served over in a program plugin (feature `program`).
+gnoblin-bridge-client = { workspace = true, optional = true }
 
 [build-dependencies]
 # The link stub runs in build.rs, so the helper code is a build dependency only.

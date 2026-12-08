@@ -63,7 +63,7 @@ impl Std {
         }
         let mut raw: *const GnoblinObjectApi = core::ptr::null();
         // SAFETY: `raw` is a live local the library writes, and the name is borrowed for the call.
-        let code = unsafe { (self.api().object_api)(ctx, abi::GnoblinStr::borrowed("gnoblin.std"), &raw mut raw) };
+        let code = unsafe { (self.object_api())(ctx, abi::GnoblinStr::borrowed("gnoblin.std"), &raw mut raw) };
         self.check(code)?;
         // SAFETY: the table the library returns is static.
         let raw =

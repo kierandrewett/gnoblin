@@ -8,8 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 # The workspace's lint table with one difference: `unsafe_code` is `deny` rather than `forbid`. Only the `native` module
-# (`dlopen`, `dlsym`, `dlclose` and the calls into a plugin's entry descriptor) opens with `#![allow(unsafe_code)]` and a
-# SAFETY note; nothing else in the crate may use it.
+# (`dlopen`, `dlsym`, `dlclose` and the calls into a plugin's entry descriptor) and `process::inherit` (a program plugin's socket,
+# put in place between `fork` and `exec`) open with `#![allow(unsafe_code)]` and a SAFETY note; nothing else in the crate may use it.
 [lints.rust]
 unsafe_code = "deny"
 

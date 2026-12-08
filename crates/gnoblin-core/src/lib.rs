@@ -59,6 +59,8 @@ mod input;
 pub mod objects;
 mod owned;
 mod process;
+#[cfg(feature = "program")]
+pub mod program;
 mod stage;
 mod sys;
 mod timed;
@@ -72,6 +74,30 @@ pub mod private;
 /// Not public API: the names the macro expansion refers to.
 #[doc(hidden)]
 pub use private as __private;
+
+/// Not public API: what `#[gnoblin::main]` adds after the entry function. In a program plugin (feature `program`) it is the
+/// program's `fn main`, which starts the plugin and serves it; in a native plugin it is nothing.
+#[cfg(feature = "program")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __program_main {
+    ($entry:ident) => {
+        fn main() {
+            ::std::process::exit($crate::program::run(|host| {
+                let gnoblin = $crate::__private::root(host)?;
+                $crate::__private::IntoInit::into_init($entry(gnoblin))
+            }));
+        }
+    };
+}
+
+/// Not public API: what `#[gnoblin::main]` adds after the entry function. In a native plugin it is nothing.
+#[cfg(not(feature = "program"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __program_main {
+    ($entry:ident) => {};
+}
 
 pub use gnoblin_object::typed::{Listener, Octets};
 pub use gnoblin_object::{Fail, Res, Timing, Val};
