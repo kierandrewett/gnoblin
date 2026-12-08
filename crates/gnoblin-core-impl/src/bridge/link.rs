@@ -122,7 +122,10 @@ impl Link {
     pub(crate) fn wait_incoming(&self, until: Instant) -> Vec<Incoming> {
         let mut items = self.inbox.items.lock().unwrap_or_else(PoisonError::into_inner);
         while items.is_empty() {
-            let Some(left) = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) else {
+            let Some(left) = until
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+            else {
                 return Vec::new();
             };
             items = self
@@ -151,7 +154,11 @@ impl Drop for Link {
 }
 
 fn keep(inbox: &Inbox, incoming: Incoming) {
-    inbox.items.lock().unwrap_or_else(PoisonError::into_inner).push_back(incoming);
+    inbox
+        .items
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push_back(incoming);
     inbox.arrived.notify_all();
 }
 

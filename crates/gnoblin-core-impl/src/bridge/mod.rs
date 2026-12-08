@@ -740,7 +740,9 @@ impl ProgramPlugin {
         options
             .env
             .insert(wire::NAME_VARIABLE.to_owned(), self.plugin.name.clone());
-        for (name, value) in gnoblin_plugin_lookup::program_environment(&self.environment, |name| std::env::var_os(name)) {
+        for (name, value) in
+            gnoblin_plugin_lookup::program_environment(&self.environment, |name| std::env::var_os(name))
+        {
             let value = value
                 .into_string()
                 .map_err(|value| format!("{name}={} is not UTF-8", value.display()))?;

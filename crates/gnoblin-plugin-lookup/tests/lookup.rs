@@ -355,6 +355,9 @@ fn the_hook_url_escapes_what_would_split_node_options() {
     let options = program_environment(&environment, |_| None);
     let value = options[0].1.to_str().expect("UTF-8");
     assert!(value.starts_with("--import=file:///"), "{value}");
-    assert!(value.ends_with("/a%20dir%25/lib/gnoblin/node/gnoblin/register.mjs"), "{value}");
+    assert!(
+        value.ends_with("/a%20dir%25/lib/gnoblin/node/gnoblin/register.mjs"),
+        "{value}"
+    );
     assert!(!value.contains(' '), "{value}");
 }
