@@ -123,7 +123,7 @@ beside Gnoblin's callbacks.
 Import `gnoblin` as an ES module and pass your main function to `main`. This is `examples/51-javascript/main.js`, cut
 down:
 
-```js
+```javascript
 import { exportFunction, main, std } from "gnoblin";
 
 import { bindLayouts } from "./keys.js";
